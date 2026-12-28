@@ -91,24 +91,26 @@ try {
   const exit = once(child, "close");
   let index = 0;
   for await (const line of createInterface({ input: child.stdout })) {
-    const [method, path, body, guard, sourcePin] = JSON.parse(line);
+    const [method, path, body, headers] = JSON.parse(line);
     const [verb, endpoint, status, actor = owner, version, expected = current] = sequence[index++];
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === done) assert.equal(body, "{}");
-    assert.deepEqual(sourcePin, [sourceHeader, expected]);
+    const required = [[sourceHeader, expected]];
     const auth = { ...actor, [sourceHeader]: expected };
     if (version !== undefined) {
       assert.ok(versions.has(version));
-      assert.deepEqual(guard, [guardHeader, versions.get(version)]);
-      auth[guardHeader] = guard[1];
-    } else assert.equal(guard, null);
+      required.push([guardHeader, versions.get(version)]);
+      auth[guardHeader] = versions.get(version);
+    }
+    assert.deepEqual(headers, required);
     const denied = [400, 403, 412].includes(status);
     const target = endpoint === shared ? shared : row;
     const before = denied && await snapshot(target);
     const response = await call(auth, verb, endpoint, body, status);
-    assert.equal(response.headers.get("X-Semaprax-Source-Mismatch"), expected === stale ? "1" : null);
+    const mismatch = response.headers.get("X-Semaprax-Source-Mismatch");
+    assert.equal(mismatch, expected === stale ? "1" : null);
     const payload = Buffer.from(await response.arrayBuffer());
     const text = payload.toString("utf8");
     if (endpoint.startsWith(list + "?format=csv")) {
@@ -135,7 +137,7 @@ try {
       assert.deepEqual(JSON.parse(history).map((e) => [e.action, e.by]),
         [["create", 1], ["update", 1], ["update", 1], ["update", 1]]);
     }
-    child.stdin.write(JSON.stringify([response.status, text, digest]) + "\n");
+    child.stdin.write(JSON.stringify([response.status, text, digest, mismatch]) + "\n");
   }
   assert.deepEqual(await exit, [0, null]);
   assert.equal(index, sequence.length);

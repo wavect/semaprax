@@ -1,5 +1,5 @@
 //! Exercise decoding independently of the server's own JSON writer.
-use super::{send, task, Error, Stage};
+use super::{task, transport, Error, Failure, Stage};
 
 fn decoder() -> Result<(), Error> {
     let filters = task::Filters::default();
@@ -67,7 +67,7 @@ fn decoder() -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn exercise() -> Result<(), Error> {
+pub(super) fn exercise() -> Result<(), Failure> {
     decoder()?;
     // The test transport writes as owner but reads pages as a restricted viewer.
     let filters = task::Filters {
@@ -86,9 +86,9 @@ pub(super) fn exercise() -> Result<(), Error> {
             stage: Stage::Open,
             review: Stage::Open,
         };
-        assert_eq!(send(task::create(&fields)?)?.id, id);
+        assert_eq!(task::create(&fields)?.send_with(transport)?.id, id);
     }
-    let labels = send(task::labels())?;
+    let labels = task::labels().send_with(transport)?;
     assert_eq!(
         labels
             .iter()
@@ -98,35 +98,38 @@ pub(super) fn exercise() -> Result<(), Error> {
     );
     // The viewer cannot read 3 or 5. Both full-list formats must enforce
     // this before matching the search and both namespaced enum filters.
-    let rows = send(task::filtered(&filters))?;
+    let rows = task::filtered(&filters).send_with(transport)?;
     assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 4]);
     let header = "id,title,points,stage,review\r\n";
     let quoted = "4,\"'=Snow 雪&+?#% 4, \"\"four\"\"\",8,Open,Open\r\n";
     assert_eq!(
-        send(task::csv(&filters))?,
+        task::csv(&filters).send_with(transport)?,
         format!("{header}2,Snow 雪&+?#% 2,1,Open,Open\r\n{quoted}")
     );
     let narrow = task::Filters {
         search: Some("snow 雪&+?#% 4".into()),
         ..filters.clone()
     };
-    assert_eq!(send(task::filtered(&narrow))?, rows[1..]);
-    assert_eq!(send(task::csv(&narrow))?, format!("{header}{quoted}"));
+    assert_eq!(task::filtered(&narrow).send_with(transport)?, rows[1..]);
+    assert_eq!(
+        task::csv(&narrow).send_with(transport)?,
+        format!("{header}{quoted}")
+    );
     let done = task::Filters {
         review: Some(Stage::Done),
         ..Default::default()
     };
-    assert!(send(task::filtered(&done))?.is_empty());
-    assert_eq!(send(task::csv(&done))?, header);
-    let first = send(task::page(1, None, &filters)?)?;
+    assert!(task::filtered(&done).send_with(transport)?.is_empty());
+    assert_eq!(task::csv(&done).send_with(transport)?, header);
+    let first = task::page(1, None, &filters)?.send_with(transport)?;
     assert_eq!(first.rows.len(), 1);
     assert_eq!((first.rows[0].id, first.next_after), (2, Some(2)));
-    send(task::delete(2)?)?;
-    let last = send(task::page(1, first.next_after, &filters)?)?;
+    task::delete(2)?.send_with(transport)?;
+    let last = task::page(1, first.next_after, &filters)?.send_with(transport)?;
     assert_eq!(last.rows.len(), 1);
     assert_eq!((last.rows[0].id, last.next_after), (4, None));
     for id in 3..=5 {
-        send(task::delete(id)?)?;
+        task::delete(id)?.send_with(transport)?;
     }
     Ok(())
 }

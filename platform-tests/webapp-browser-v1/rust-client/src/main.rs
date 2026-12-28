@@ -5,68 +5,43 @@ mod pages;
 mod web;
 
 use std::io::{self, Write};
-use web::client::{Error, Guarded, Request, Snapshot, ROW_HEADER};
+use web::client::{Error, SendError, ROW_HEADER};
 use web::task::actions::{add_points, complete};
 use web::{enums::Stage, task};
 
 // One UTF-8 JSON frame each way. Treat the HTTP payload as text so the
 // transport never rounds an integer through a JavaScript number.
-fn exchange(
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    header: Option<(&str, &str)>,
-    source: (&str, &str),
-) -> (u16, String, Option<String>) {
-    let frame = (
-        method,
-        path,
-        body.map(|b| std::str::from_utf8(b).unwrap()),
-        header,
-        source,
-    );
-    println!("{}", serde_json::to_string(&frame).unwrap());
-    io::stdout().flush().unwrap();
-    let mut line = String::new();
-    io::stdin().read_line(&mut line).unwrap();
-    serde_json::from_str(&line).unwrap()
+// Each independently generated module owns its Rust types.
+macro_rules! transport {
+    ($module:ident, $name:ident) => {
+        fn $name(out: $module::client::Outgoing<'_>) -> io::Result<$module::client::Response> {
+            let frame = (
+                out.method,
+                out.path,
+                out.body.map(|b| std::str::from_utf8(b).unwrap()),
+                out.headers().collect::<Vec<_>>(),
+            );
+            writeln!(io::stdout(), "{}", serde_json::to_string(&frame)?)?;
+            io::stdout().flush()?;
+            let mut line = String::new();
+            io::stdin().read_line(&mut line)?;
+            let (status, text, row, source_mismatch): (_, String, _, _) =
+                serde_json::from_str(&line)?;
+            Ok($module::client::Response {
+                status,
+                body: text.into_bytes(),
+                row,
+                source_mismatch,
+            })
+        }
+    };
 }
+transport!(web, transport);
+transport!(other, old_transport);
 
-fn send<T>(request: Request<T>) -> Result<T, Error> {
-    let (status, text, _) = exchange(
-        request.method(),
-        request.path(),
-        request.body(),
-        None,
-        request.source_header(),
-    );
-    request.decode(status, text.as_bytes())
-}
+type Failure = SendError<io::Error>;
 
-fn guarded<T>(request: Guarded<T>) -> Result<T, Error> {
-    let (status, text, _) = exchange(
-        request.method(),
-        request.path(),
-        request.body(),
-        Some(request.header()),
-        request.source_header(),
-    );
-    request.decode(status, text.as_bytes())
-}
-
-fn snapshot(id: i64) -> Result<Snapshot<task::Row>, Error> {
-    let get = task::get(id)?;
-    let (status, text, header) = exchange(
-        get.method(),
-        get.path(),
-        get.body(),
-        None,
-        get.source_header(),
-    );
-    task::snapshot(id, status, text.as_bytes(), header.as_deref())
-}
-
-fn concurrent_edits() -> Result<(), Error> {
+fn concurrent_edits() -> Result<(), Failure> {
     assert_eq!(ROW_HEADER, "X-Semaprax-Row");
     let fields = task::Fields {
         title: "Shared".into(),
@@ -74,32 +49,38 @@ fn concurrent_edits() -> Result<(), Error> {
         stage: Stage::Open,
         review: Stage::Open,
     };
-    let id = send(task::create(&fields)?)?.id;
-    let first = snapshot(id)?;
-    let second = snapshot(id)?;
+    let id = task::create(&fields)?.send_with(transport)?.id;
+    let first = task::snapshot_with(id, transport)?;
+    let second = task::snapshot_with(id, transport)?;
     assert_eq!(first.row().points, 2);
     let mut fields = first.fields();
     fields.points = 3;
     // The viewer may read this row but never replace it, even with its digest.
     assert!(matches!(
-        guarded(first.replace(&fields)?),
-        Err(Error::Status(403))
+        first.replace(&fields)?.send_with(transport),
+        Err(SendError::Client(Error::Status(403)))
     ));
-    assert_eq!(guarded(first.replace(&fields)?)?.points, 3);
+    assert_eq!(first.replace(&fields)?.send_with(transport)?.points, 3);
     fields.points = 4;
     assert!(matches!(
-        guarded(second.replace(&fields)?),
-        Err(Error::Status(412))
+        second.replace(&fields)?.send_with(transport),
+        Err(SendError::Client(Error::Status(412)))
     ));
-    assert!(matches!(guarded(second.delete()?), Err(Error::Status(412))));
-    let latest = snapshot(id)?;
+    assert!(matches!(
+        second.delete()?.send_with(transport),
+        Err(SendError::Client(Error::Status(412)))
+    ));
+    let latest = task::snapshot_with(id, transport)?;
     assert_eq!(latest.row().points, 3);
-    guarded(latest.delete()?)?;
-    assert!(matches!(snapshot(id), Err(Error::Status(404))));
+    latest.delete()?.send_with(transport)?;
+    assert!(matches!(
+        task::snapshot_with(id, transport),
+        Err(SendError::Client(Error::Status(404)))
+    ));
     Ok(())
 }
 
-fn main() -> Result<(), Error> {
+fn main() -> Result<(), Failure> {
     let mut fields = task::Fields {
         title: "Estimate".into(),
         points: 2,
@@ -164,7 +145,7 @@ fn main() -> Result<(), Error> {
         assert!(complete::request(id, &complete::Input {}).is_err());
     }
 
-    let row = send(task::create(&fields)?)?;
+    let row = task::create(&fields)?.send_with(transport)?;
     assert_eq!((row.id, row.points), (1, 2));
     let increase = || {
         add_points::request(
@@ -175,52 +156,73 @@ fn main() -> Result<(), Error> {
         )
     };
     // The transport dispatches the same request as a viewer, then the owner.
-    assert!(matches!(send(increase()?), Err(Error::Status(403))));
+    assert!(matches!(
+        increase()?.send_with(transport),
+        Err(SendError::Client(Error::Status(403)))
+    ));
     // Two independently generated clients agree on the wire call, but their
     // action implementations differ. Only the deployed source should run.
     use other::task::actions::add_points as stale;
-    let old = stale::request(
-        1,
-        &stale::Input {
-            input_amount: 9_007_199_254_740_993,
-        },
-    )
-    .unwrap();
+    let stale_request = || {
+        stale::request(
+            1,
+            &stale::Input {
+                input_amount: 9_007_199_254_740_993,
+            },
+        )
+        .unwrap()
+    };
+    let old = stale_request();
     let current = increase()?;
     assert_eq!(old.body(), current.body());
     assert_eq!(old.path(), current.path());
     assert_ne!(old.source_header(), current.source_header());
-    let (status, text, _) = exchange(
-        old.method(),
-        old.path(),
-        old.body(),
-        None,
-        old.source_header(),
-    );
+    // Compare the old body decoder and the header-aware result on one
+    // real response, without dispatching the mutation twice.
+    let refusal = stale_request().send_with(|out| {
+        let response = old_transport(out)?;
+        assert!(matches!(
+            old.decode(response.status, &response.body),
+            Err(other::client::Error::Status(412))
+        ));
+        Ok::<_, io::Error>(response)
+    });
     assert!(matches!(
-        old.decode(status, text.as_bytes()),
-        Err(other::client::Error::Status(412))
+        refusal,
+        Err(other::client::SendError::SourceChanged)
     ));
     let total = 9_007_199_254_740_995;
-    assert_eq!(send(current)?.points, total);
-    let list = send(task::list())?;
+    assert_eq!(current.send_with(transport)?.points, total);
+    let list = task::list().send_with(transport)?;
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].id, list[0].points), (1, total));
-    assert_eq!(send(get)?.points, total);
+    assert_eq!(get.send_with(transport)?.points, total);
     // The viewer cannot read the large row. Its digest must also be hidden.
-    assert!(matches!(snapshot(1), Err(Error::Status(404))));
+    assert!(matches!(
+        task::snapshot_with(1, transport),
+        Err(SendError::Client(Error::Status(404)))
+    ));
     let complete = || complete::request(1, &complete::Input {});
-    let done = send(complete()?)?;
+    let done = complete()?.send_with(transport)?;
     assert!(matches!(done.stage, Stage::Done) && matches!(done.review, Stage::Done));
-    assert!(matches!(send(complete()?), Err(Error::Status(400))));
+    assert!(matches!(
+        complete()?.send_with(transport),
+        Err(SendError::Client(Error::Status(400)))
+    ));
     fields.title = "Revised".into();
     fields.points = total;
     fields.stage = Stage::Done;
     fields.review = Stage::Done;
-    assert_eq!(send(task::replace(1, &fields)?)?.title, fields.title);
-    send(task::delete(1)?)?;
-    assert!(matches!(send(task::get(1)?), Err(Error::Status(404))));
-    assert!(send(task::list())?.is_empty());
+    assert_eq!(
+        task::replace(1, &fields)?.send_with(transport)?.title,
+        fields.title
+    );
+    task::delete(1)?.send_with(transport)?;
+    assert!(matches!(
+        task::get(1)?.send_with(transport),
+        Err(SendError::Client(Error::Status(404)))
+    ));
+    assert!(task::list().send_with(transport)?.is_empty());
     pages::exercise()?;
     concurrent_edits()?;
     Ok(())

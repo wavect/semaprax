@@ -73,6 +73,31 @@ before and after a workflow transition, an overflowing sum and a switch
 to a reader with limited visibility. Flags isolates Boolean counts and
 checks that HTML-like strings stay plain text.
 
+## Application source changes
+
+Generate two Workboard applications with the same action signature and
+different checked bodies. Run from the repository root with the browser
+dependencies installed as above.
+
+```sh
+WORK="$(mktemp -d)"
+sed 's/points: points + input_amount,/points: points + (input_amount - 1),/' \
+  examples/webapp/workboard.spx > "$WORK/previous.spx"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORK/current"
+"$SEMAPRAX_BIN" webapp "$WORK/previous.spx" -o "$WORK/previous"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_WORKBOARD_ROOT="$WORK/current" SEMAPRAX_OLD_WORKBOARD_ROOT="$WORK/previous" \
+  ./node_modules/.bin/playwright test tests/source.spec.mjs --workers=1
+```
+
+The [browser case](tests/source.spec.mjs) loads the earlier schema once
+against the current server. It also switches the CSRF request to the
+other server after a current page has rendered. The browser must stop
+and offer a reload, without sending or retrying the pending write.
+The [Rust fixture](rust-client/verify.sh) uses both source revisions
+to send identical action bytes to the same server and checks row and
+history preservation after a refusal.
+
 ## API reads by destination
 
 With the generated TeamDesk directory and Chromium from the first example, run
@@ -163,6 +188,16 @@ One [label response](../../docs/WEBAPP-PROJECTION-V3.md#display-labels)
 used 260. The server still scans all requested targets. The task list
 still downloads all 26 tasks. This comparison excludes headers and
 establishes no latency improvement.
+
+Run the [large form case](tests/label-batches.spec.mjs) from this
+directory with `SEMAPRAX_BIN` set to the absolute path of the compiler.
+It projects 80 reference fields and checks that a malformed second
+batch leaves the form empty. A retry must restore all 80 selectors
+in order with no missing or repeated targets.
+
+```sh
+SEMAPRAX_BIN="$SEMAPRAX_BIN" ./node_modules/.bin/playwright test tests/label-batches.spec.mjs --workers=1
+```
 
 ## Incremental collection reads
 

@@ -91,6 +91,11 @@ The digest covers the original source bytes. A non-empty output directory is rep
 that header; otherwise the command fails with `SPX-WA104` and writes
 nothing.
 
+The schema exports the same digest as `sourceDigest`. The browser
+uses it for the [source precondition](WEBAPP-PROJECTION-V3.md#application-source-changes).
+The original source bytes determine the value, including whitespace.
+The basename, output directory and title override do not enter it.
+
 `node server.mjs [--port N] [--host H] [--data DIR]` serves:
 
 - `GET/POST /api/<entity>` and `GET/PUT/DELETE /api/<entity>/<id>`. Bodies

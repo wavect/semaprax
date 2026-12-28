@@ -10,6 +10,36 @@ platform completion row remains Partial. No hosted or production evidence.
 Workboard example uses readable row fields for cards, boards and details.
 Its two workflows demonstrate how to save a coordinated change.
 
+## Application source changes
+
+An open page can outlive a deployment. Even with the same account,
+row and request body, an action can have a different meaning after
+its SEMAPRAX definition changes. To bind a request to the loaded
+source, send `X-Semaprax-Source` with the exact `sourceDigest` from
+`schema.js`. This is the `sha256:` prefix and 64 lowercase hexadecimal
+digits from the original source bytes.
+
+The server checks the optional header before dispatching any API
+request, including CSRF discovery, sign-in and sign-out. A mismatched,
+malformed or repeated value gives HTTP 412 with
+`X-Semaprax-Source-Mismatch: 1` and
+`{"error":"Application changed. Reload this page."}`. No handler runs.
+A stale row can also give 412 and omits that marker. A matching
+digest still requires the ordinary credentials, CSRF, session, row
+checks and permissions for the operation.
+
+The generated browser sends the digest on every API fetch, including
+CSV downloads. On a marked refusal in the current view, it discards
+the view and offers **Reload page**. Reloading fetches the application
+again. No pending action is replayed. A separately opened CSV URL uses
+the ordinary HTTP behavior without the custom headers.
+
+The digest is public. HTTP clients can omit it, and older servers can
+ignore it. It detects a changed source on an enforcing server. It
+does not authenticate a user, identify a compiler or runtime version,
+or verify that a server is running unmodified code. A client with the
+same source still needs compatible generated code.
+
 ## Sign-in and CSRF
 
 The generated server accepts at most five sign-in attempts per login and twenty

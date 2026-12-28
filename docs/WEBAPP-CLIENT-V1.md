@@ -328,6 +328,23 @@ and cannot detect a change that was reversed. Account clients remain
 read-only. See the [complete Rust caller](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
 and [loopback transport](../platform-tests/webapp-browser-v1/rust-client/workboard.mjs).
 
+## Check the deployed source
+
+Forward `request.source_header()` on every generated Rust request.
+It returns `("X-Semaprax-Source", web::SOURCE_DIGEST)`. Both `Request<T>`
+and `Guarded<T>` expose this method. A guarded write also needs
+`request.header()` for the stored row. A transport can attach both
+pairs alongside its session and CSRF headers.
+
+A server enforcing the [source precondition](WEBAPP-PROJECTION-V3.md#application-source-changes)
+returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` on a mismatch.
+Check the response headers in the transport. The body decoder reports
+`Error::Status(412)` for a source mismatch and for a stale row. On a
+source mismatch, review the new application and regenerate the Rust
+client before submitting another write. Never copy a different digest
+into a stale request to make it pass. Servers predating this precondition
+may ignore the header.
+
 ## Keep transport and authority separate
 
 Supply a trusted server origin, a bounded HTTP transport and a cookie jar.
@@ -449,6 +466,12 @@ to 59,200 bytes / 16,066 / 16,014 tokens. Task-only output grew to
 5,529 / 5,531 tokens. Each inventory gained 66 o200k_base tokens for
 the route and wire format. See the [transfer comparison](../platform-tests/webapp-browser-v1/README.md#display-label-reads)
 for the effect on browser requests.
+
+At `53471376b`, the source header helpers added 233 bytes and 63
+o200k_base tokens per Rust client. The source precondition added 174
+bytes and 46 o200k_base tokens to each JSON report. TeamDesk Rust
+output measured 59,433 bytes / 16,129 / 16,076 tokens in full and
+21,880 bytes / 5,784 / 5,789 for the task-only projection.
 
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.

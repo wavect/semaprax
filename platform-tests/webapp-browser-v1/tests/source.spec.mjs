@@ -122,8 +122,34 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
       expect(requests).toContainEqual(["GET", target, current]);
     }
     expect(requests.filter(([method]) => method !== "GET")).toEqual([["POST", action, current]]);
-    const [saved, history] = await stored();
+    const [saved, history, account] = await stored();
     expect(JSON.parse(saved).points).toBe(4);
     expect(JSON.parse(history).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
+
+    // Simulate deployment after rendering. Only the CSRF request goes to
+    // the other real server. Don't forward the original session cookies.
+    await page.goto(url("#/task/1"));
+    await expect(page.locator(".hist > li")).toHaveCount(3);
+    const changed = await start(resolve(previous));
+    try {
+      await page.route(session + "/csrf", async (route) => {
+        const response = await fetch(new URL("api/session/csrf", changed.baseURL), {
+          headers: { [source]: route.request().headers()[source] }, redirect: "error",
+        });
+        expect(response.status).toBe(412);
+        expect(response.headers.has("set-cookie")).toBe(false);
+        await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers),
+          body: await response.text() });
+      }, { times: 1 });
+      requests.length = 0;
+      await page.getByRole("button", { name: "Add point", exact: true }).click();
+      await expect(reload).toBeVisible();
+      expect(requests).toEqual([["GET", session + "/csrf", current]]);
+      expect(await stored()).toEqual([saved, history, account]);
+      await reload.click();
+      await expect(page.locator(".view-subtitle")).toHaveText("Points 4");
+      await expect(page.locator(".hist > li")).toHaveCount(3);
+      expect(requests.some(([method]) => method !== "GET")).toBe(false);
+    } finally { await stop(changed); }
   } finally { await stop(fixture); }
 });

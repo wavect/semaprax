@@ -38,8 +38,12 @@ async function sourceFetch(url, options = {}) {
   if (!/^sha256:[0-9a-f]{64}$/.test(S.sourceDigest)) throw new SourceMismatch();
   const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest };
   const response = await fetch(url, { ...options, headers, redirect: "error" });
-  if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1")
+  if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1") {
+    // Consume the server's small refusal before discarding the view.
+    // The marker remains authoritative even if the body is interrupted.
+    await response.text().catch(() => {});
     throw new SourceMismatch();
+  }
   return response;
 }
 async function api(method, url, pin, body, current, match) {

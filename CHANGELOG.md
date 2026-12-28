@@ -1,3 +1,11 @@
+## Web source preconditions
+
+- The browser requests an explicit reload when the server runs a different
+  [SEMAPRAX source revision](docs/WEBAPP-PROJECTION-V3.md#application-source-changes).
+  Generated Rust requests expose [the same header](docs/WEBAPP-CLIENT-V1.md#check-the-deployed-source).
+  An enforcing server refuses a stale request before executing any action
+  or changing a session (#3465).
+
 ## Web display labels
 
 - [Group reference labels](docs/WEBAPP-PROJECTION-V3.md#display-labels)

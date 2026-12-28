@@ -108,6 +108,7 @@ try {
     const target = endpoint === shared ? shared : row;
     const before = denied && await snapshot(target);
     const response = await call(auth, verb, endpoint, body, status);
+    assert.equal(response.headers.get("X-Semaprax-Source-Mismatch"), expected === stale ? "1" : null);
     const payload = Buffer.from(await response.arrayBuffer());
     const text = payload.toString("utf8");
     if (endpoint.startsWith(list + "?format=csv")) {

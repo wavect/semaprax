@@ -297,7 +297,10 @@ fn crossing_budget() -> Result<(), Error> {
         assert_eq!(named::apply { value: 20 }.call(&mut sdk)?, 42);
         assert_eq!(remaining_crossings(&sdk), 4090);
     }
-    assert_eq!(&other.events[2..other.count], &[("double", 20), ("adjust", 40)]);
+    assert_eq!(
+        &other.events[2..other.count],
+        &[("double", 20), ("adjust", 40)]
+    );
     Ok(())
 }
 

@@ -1,3 +1,9 @@
+## Native Rust calls with named arguments
+
+- [Name the operands of an export](examples/calculator-rust/README.md#pass-arguments-by-name)
+  in a source or Project scalar SDK. Named calls check crossing capacity
+  before dispatch. Parameter renames change the corresponding Rust fields (#3479).
+
 ## Sorted windows for Rust Web clients
 
 - [Read up to 25 rows and the exact readable total](docs/WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)

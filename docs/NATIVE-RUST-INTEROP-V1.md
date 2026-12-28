@@ -599,6 +599,40 @@ Existing SDK methods remain available with their original behavior.
 The [boundary regression](../scripts/opt3466.sh) checks a full bridge
 and an inconclusive estimate in the same generated package.
 
+### Named arguments
+
+Non-indexed scalar source and Project packages expose a `named` module.
+Every selected export has a public struct under its encoded method name
+and the same short alias as the preflight function when one is available.
+Use braces even for zero arguments. For example,
+`named::divide { right: 2, left: 84 }.call(&mut sdk)` returns `Ok(42)`
+in the [calculator example](../examples/calculator-rust/README.md#pass-arguments-by-name).
+The equivalent encoded name is `named::spx_calculator_dot_divide`.
+
+The struct takes one field per parameter in the replayed descriptor.
+A name starting with an ASCII letter and containing only ASCII letters,
+digits and underscores passes through when it is a plain Rust identifier
+admitted by the SDK. Rust keywords, `union`, `macro_rules`, `raw`, `safe`,
+`auto`, `default`, names starting with `spx_` and other rejected spellings
+use `spx_` followed by lowercase hexadecimal UTF-8 bytes. For example,
+`dyn` becomes `spx_64796e`, and a literal `spx_64796e` becomes
+`spx_7370785f363437393665`. Renaming a parameter changes its Rust
+field even if the stable export ID and positional types stay the same.
+
+Construction only stores the values. The consuming `call` method reads
+them in descriptor order and invokes the encoded preflight function on
+the supplied SDK. It returns the same `Result<T, preflight::PreflightError>`
+and makes no extra crossings. Insufficient capacity or an inconclusive
+bound prevents dispatch. A dispatched call can still fail after effects.
+Existing positional methods remain available. The outer facade and
+package digest include the new module. The private ABI stays unchanged.
+
+In local macOS SDKs generated at `b0c3b8448`, the named module
+occupies 2,518 of 16,641 bytes of `src/lib.rs` for the six-export
+calculator, both standalone and linked. It occupies 463 of 10,549
+bytes for the single-export mixed callback example. These are source
+sizes from a builder linked against the `53471376b` compiler library.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API

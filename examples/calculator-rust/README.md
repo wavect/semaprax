@@ -55,6 +55,34 @@ and then divide successfully. Only non-indexed scalar packages without
 imports or capabilities expose these functions. Use the encoded method
 for ambiguous names or tails such as `is-negative`.
 
+## Pass arguments by name
+
+Both operands of `divide` are `i64`. To make the divisor explicit,
+construct a call by field name. The generated adapter forwards the
+values in SEMAPRAX declaration order even when you write `right` first.
+
+```rust
+use semaprax_generated_native_rust_sdk::{named, NativeRustSdk, NativeRustSdkImports};
+
+struct Host;
+impl NativeRustSdkImports for Host {}
+
+let mut sdk = NativeRustSdk::new(Host, &[]).unwrap();
+assert_eq!(named::divide { right: 2, left: 84 }.call(&mut sdk), Ok(42));
+```
+
+The [source consumer](consumer/src/main.rs) and [Project consumer](project-consumer/src/main.rs)
+first try zero as the divisor. They check the contract error, then
+reuse the SDK for the successful call. The [callback example](functions/main.rs)
+also uses `named::apply { value: 20 }.call(&mut sdk)`. When only two
+crossings remain, the adapter refuses the call before either Rust
+callback runs.
+
+Named calls use [preflight](#check-capacity-before-dispatch). Use
+`preview --call-plan` or `preview-project --call-plan` to see the
+source names. Check the [field naming rules](../../docs/NATIVE-RUST-INTEROP-V1.md#named-arguments)
+when a parameter is a Rust keyword or begins with `spx_`.
+
 ## Inspect the Project before building
 
 From the repository root, an installed builder can show the six signatures

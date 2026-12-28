@@ -344,6 +344,7 @@ function formView(e, row, current) {
   // the controls, including deliberate clears, zero and unchecked boxes.
   const defaults = !row && !isAcc && e.defaults
     ? new Map(e.defaults.map(({ name, value }) => [name, value])) : null;
+  const normalized = new Map();
   const inputFor = (f) => {
     const v = row ? row[f.name] : defaults?.get(f.name);
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
@@ -355,6 +356,13 @@ function formView(e, row, current) {
     }
     if (f.type === "ref") return h("select", {}, h("option", { value: "" }, "— select —"), D[f.ref].map((r) => h("option", { value: String(r.id), selected: v === r.id }, labelOf(f.ref, r.id))));
     if (f.type === "int" || f.type === "float") return h("input", { type: "number", step: f.type === "int" ? "1" : "any", value: v === undefined ? "" : String(v) });
+    // A text input strips line breaks. A textarea keeps them but presents
+    // CR and CRLF as LF. Remember only lossy initial values for this form.
+    if (row && (f.type === "string" || f.type === "char") && /[\r\n]/.test(v)) {
+      const area = h("textarea", { rows: 4, value: v });
+      if (area.value !== v) normalized.set(f.name, area.value);
+      return area;
+    }
     if (f.type === "string" && /body|details|description|text|note/.test(f.name)) return h("textarea", { rows: 4, value: v ?? "" });
     return h("input", { type: "text", value: v ?? "" });
   };
@@ -383,7 +391,10 @@ function formView(e, row, current) {
   };
   const draft = () => {
     const raw = Object.create(null);
-    for (const f of e.fields) raw[f.name] = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
+    for (const f of e.fields) {
+      const value = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
+      raw[f.name] = normalized.has(f.name) && normalized.get(f.name) === value ? row[f.name] : value;
+    }
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
     errors.push(...rt.evalRules(e, r, bad));

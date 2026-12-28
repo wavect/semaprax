@@ -54,3 +54,60 @@ test("render typed views, write both workflow fields, and keep presentation out 
     expect(errors).toEqual([]);
   } finally { await stop(fixture); }
 });
+
+test("preserve stored line breaks through preview and unrelated edits", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  const post = async (path, data, status) => {
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const response = await page.request.post(url(path), {
+      headers: { "x-csrf-token": (await csrf.json()).token }, data,
+    });
+    expect(response.status()).toBe(status);
+  };
+  try {
+    const email = "owner@example.test", password = "workboard-passphrase";
+    await post("api/member", { email, active: true, viewer: false, password }, 201);
+    await post("api/session", { login: email, password }, 200);
+    const original = "A\r\nB\rC\nD";
+    await post("api/task", { title: original, points: 2, stage: "Open", review: "Open" }, 201);
+    const read = async () => (await page.request.get(url("api/task/1"))).json();
+    expect((await read()).title).toBe(original);
+
+    await page.goto(url("#/task/1/edit"));
+    const title = page.getByLabel("Task title");
+    const preview = page.locator('form section[aria-label="Draft preview"]');
+    const save = page.getByRole("button", { name: "Save" });
+    const writes = [];
+    page.on("request", (req) => {
+      if (req.method() === "PUT" && req.url() === url("api/task/1")) writes.push(req.postDataJSON());
+    });
+    await expect(title).toHaveJSProperty("tagName", "TEXTAREA");
+    await expect(title).toHaveValue("A\nB\nC\nD");
+    await page.getByLabel("Story points").fill("5");
+    await expect(preview.locator(".view-title")).toHaveJSProperty("textContent", original);
+    await expect(preview.locator(".view-subtitle")).toHaveText("Points 5");
+    await save.click();
+    const edit = page.getByRole("link", { name: "Edit", exact: true });
+    await expect(edit).toBeVisible();
+    expect(writes).toEqual([{ title: original, points: 5, stage: "Open", review: "Open" }]);
+    expect(await read()).toEqual({ id: 1, ...writes[0] });
+
+    await edit.click();
+    await title.fill("");
+    await expect(preview).toBeHidden();
+    await save.click();
+    await expect(title).toHaveValue("");
+    await expect(title).toHaveAccessibleDescription(/string_len/);
+    expect(writes).toHaveLength(1);
+    const replacement = "New\ntitle";
+    await title.fill(replacement);
+    await expect(preview.locator(".view-title")).toHaveJSProperty("textContent", replacement);
+    await save.click();
+    await expect(edit).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[1].title).toBe(replacement);
+    expect((await read()).title).toBe(replacement);
+  } finally { await stop(fixture); }
+});

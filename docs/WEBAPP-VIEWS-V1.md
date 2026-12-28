@@ -259,6 +259,13 @@ above is still stored as `points: i64` in the second position. Passwords
 and account forms stay under the built-in sign-in convention. A scalar
 `task_form` still defines a computed field.
 
+When a stored string or character contains a line break, the edit form
+uses a multiline control. Browsers display CR and CRLF as LF. If the
+visible value matches the initial text, validation, permissions, preview
+and saving use the original line endings. Changing the text uses the
+control's current value, including any LF line breaks. Clearing the
+control sends an empty value through the usual checks.
+
 ## Set editable starting values
 
 Workboard starts each new task at three points. Enter a title to see

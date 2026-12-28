@@ -7,10 +7,14 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 fn start_child(root: &Path) -> std::process::Child {
+    start_mode(root, "--jsonl")
+}
+
+fn start_mode(root: &Path, mode: &str) -> std::process::Child {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("dev")
         .arg(root.join("semaprax.toml"))
-        .arg("--jsonl")
+        .arg(mode)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -228,15 +232,7 @@ fn dev_jsonl_child_discards_a_pending_candidate_when_source_returns_to_the_activ
 #[test]
 fn runtime_status_dev_invocation_agrees_across_renderers_and_remains_usable() {
     fn invoke(root: &Path, mode: &str) -> Vec<String> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("dev")
-            .arg(root.join("semaprax.toml"))
-            .arg(mode)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = start_mode(root, mode);
         let mut input = child.stdin.take().unwrap();
         send(&mut input, 1, "start");
         send(&mut input, 2, "invoke");
@@ -300,4 +296,143 @@ fn runtime_status_dev_invocation_agrees_across_renderers_and_remains_usable() {
         "{human:?}"
     );
     assert!(human[2].contains("SEMAPRAX dev status"));
+}
+
+#[test]
+fn dev_depth_denial_follows_the_active_import_across_recovery() {
+    use semaprax::project::{
+        prepare_project_interpreter, verify_project_source_trace_against_revision,
+        with_authenticated_project, PreparedProjectExecutionOptions,
+        PreparedProjectInterpreterOptions, ProjectExecutionCancellation,
+    };
+
+    let fixture = calculator("dev-depth");
+    let core = fixture.join("src/core.spx");
+    let app = fixture.join("src/app.spx");
+    // Both imported calls are arguments to add. Each recursive step also
+    // leaves a pending addition, so no tail transfer can elide the denial.
+    rewrite(
+        &core,
+        "left * right",
+        "if right == 9 { 1 + multiply(left, right) } else { left * right }",
+    );
+    rewrite(
+        &core,
+        "left - right",
+        "if right == 9 { 1 + subtract(left, right) } else { left - right }",
+    );
+    rewrite(&app, "multiply(6, 7)", "multiply(6, 9)");
+    let source = fs::read_to_string(&core).unwrap();
+    let site = |name: &str| {
+        let line = source
+            .lines()
+            .position(|line| line.starts_with(&format!("fn {name}(")))
+            .unwrap()
+            + 1;
+        format!(r#"refused call to fn {name} @id("calculator.{name}") at src/core.spx:{line}:1"#)
+    };
+
+    with_authenticated_project(&fixture.join("semaprax.toml"), |snapshot| {
+        let revision = snapshot.retain_revision();
+        let prepared = prepare_project_interpreter(
+            revision.clone(),
+            PreparedProjectInterpreterOptions::default(),
+        )?;
+        let options = PreparedProjectExecutionOptions {
+            max_trace_events: 1,
+            ..PreparedProjectExecutionOptions::default()
+        };
+        let cancellation = ProjectExecutionCancellation::new();
+        let traced = prepared.execute_entry(&options, &cancellation)?;
+        assert!(traced.trace().truncated());
+        assert_eq!(traced.trace().recorded_events(), 1);
+        assert_eq!(traced.depth_site().unwrap().trim_start(), site("multiply"));
+        assert!(!traced.trace().envelope().contains("refused call"));
+        verify_project_source_trace_against_revision(&revision, traced.trace().envelope())
+            .map_err(|error| vec![error])?;
+        cancellation.cancel();
+        let cancelled = prepared.execute_entry(&options, &cancellation)?;
+        assert!(cancelled.depth_site().is_none());
+        Ok(())
+    })
+    .unwrap();
+
+    let mut json = start_child(&fixture);
+    let mut input = json.stdin.take().unwrap();
+    let mut output = BufReader::new(json.stdout.take().unwrap());
+    send(&mut input, 1, "start");
+    assert_eq!(receive(&mut output)["event"], "started");
+    send(&mut input, 2, "invoke");
+    let row = receive(&mut output);
+    let steps = row["invocation"]["steps_used"].as_u64().unwrap();
+    assert!(steps > 0);
+    assert_eq!(
+        row["invocation"],
+        serde_json::json!({"outcome": {"kind":"call_depth_exceeded"}, "steps_used":steps})
+    );
+    assert!(!row.to_string().contains("refused call"));
+    send(&mut input, 3, "stop");
+    assert_eq!(receive(&mut output)["event"], "stopped");
+    drop(input);
+    assert!(json.wait().unwrap().success());
+
+    let mut child = start_mode(&fixture, "--human");
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut exchange = |id, op: &str, event: &str, generation: usize| {
+        send(&mut input, id, op);
+        let mut text = String::new();
+        output.read_line(&mut text).unwrap();
+        assert!(text.len() <= 8192 && text.ends_with('\n'));
+        assert!(
+            text.starts_with(&format!(
+                "SEMAPRAX dev {event}: generation {generation}; active "
+            )),
+            "{text}"
+        );
+        text
+    };
+    exchange(1, "start", "started", 0);
+    // Disk changes before a plan cannot alter the active source location.
+    fs::write(&core, "invalid").unwrap();
+    let first = exchange(2, "invoke", "invoked", 0);
+    assert!(
+        first.ends_with(&format!(
+            "call-depth bound exceeded, {}, steps used {steps}\n",
+            site("multiply")
+        )),
+        "{first}"
+    );
+    fs::write(&core, &source).unwrap();
+    rewrite(&app, "multiply(6, 9)", "multiply(6, 7)");
+    exchange(3, "plan", "candidate_admitted", 0);
+    exchange(4, "activate", "activated", 1);
+    let recovered = exchange(5, "invoke", "invoked", 1);
+    assert!(
+        recovered.contains("returned 42, steps used "),
+        "{recovered}"
+    );
+    assert!(!recovered.contains("refused call"));
+    rewrite(
+        &app,
+        "subtract(divide(4, 2), 2)",
+        "subtract(divide(4, 2), 9)",
+    );
+    exchange(6, "plan", "candidate_admitted", 1);
+    exchange(7, "activate", "activated", 2);
+    let next = exchange(8, "invoke", "invoked", 2);
+    assert!(
+        next.contains(&format!(
+            "call-depth bound exceeded, {}, steps used ",
+            site("subtract")
+        )),
+        "{next}"
+    );
+    assert!(!next.contains("multiply"));
+    send(&mut input, 9, "stop");
+    drop(input);
+    let mut stopped = String::new();
+    output.read_line(&mut stopped).unwrap();
+    assert!(stopped.starts_with("SEMAPRAX dev stopped:"));
+    assert!(child.wait().unwrap().success());
 }

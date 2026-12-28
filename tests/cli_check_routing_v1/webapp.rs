@@ -64,6 +64,7 @@ fn inventory(example: &str, module: &str) -> Value {
         ("create", "POST", "/api/{entity}", 201),
         ("update", "PUT", "/api/{entity}/{id}", 200),
         ("delete", "DELETE", "/api/{entity}/{id}", 204),
+        ("links", "GET", "/api/{entity}/{id}/links", 200),
         ("history", "GET", "/api/{entity}/{id}/history", 200),
         ("audit", "GET", "/api/audit", 200),
         ("csrf", "GET", "/api/session/csrf", 200),
@@ -95,6 +96,13 @@ fn inventory(example: &str, module: &str) -> Value {
         "one_or_more_distinct_paths"
     );
     assert_eq!(routes["labels"]["invalid_query"], 400);
+    assert_eq!(routes["links"]["invalid_query"], 400);
+    assert_eq!(routes["links"]["unreadable_parent"], 404);
+    assert_eq!(
+        doc["wire"]["links"],
+        json!({"groups":"schema_entity_then_field","fields":["entity","field","labels"],
+               "labels":"readable_matching_labels_in_collection_order"})
+    );
     assert_eq!(
         doc["wire"]["labels"],
         json!({"groups":"request_order","labels":"readable_collection_order",
@@ -298,6 +306,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     let plain = run(&["app.spx", "--api"]);
     assert!(plain.contains("<member.email>"));
     assert!(plain.contains("GET /api/~labels?entity=<entity>"));
+    assert!(plain.contains("GET /api/<entity>/<id>/links"));
     assert!(plain.contains("task project_id->project"));
 
     // Comment sorts before Task alphabetically but follows it in the source.

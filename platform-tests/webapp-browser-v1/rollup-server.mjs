@@ -1,0 +1,68 @@
+// Generated TeamDesk JSON and CSV must agree with the single-parent path.
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { start, stop } from "./tests/fixture.mjs";
+
+assert.equal(process.argv.length, 3);
+const fixture = await start(resolve(process.argv[2]));
+const url = (path) => new URL("api/" + path, fixture.baseURL);
+let sid = "";
+async function request(path, method = "GET", data, expected = 200) {
+  const headers = { cookie: sid };
+  if (method !== "GET") {
+    const csrf = await fetch(url("session/csrf"), { headers, redirect: "error" });
+    assert.equal(csrf.status, 200);
+    headers.cookie = [sid, csrf.headers.get("set-cookie").split(";")[0]].filter(Boolean).join("; ");
+    headers["x-csrf-token"] = (await csrf.json()).token;
+    headers["content-type"] = "application/json";
+  }
+  const res = await fetch(url(path), { method, headers, body: JSON.stringify(data), redirect: "error" });
+  const body = await res.text();
+  assert.equal(res.status, expected, method + " " + path + " " + body);
+  if (path === "session" && method === "POST") sid = res.headers.get("set-cookie").split(";")[0];
+  return body;
+}
+const create = (path, data) => request(path, "POST", data, 201);
+async function check(amount) {
+  const first = await request("project/1"), second = await request("project/2");
+  assert.equal(await request("project"), "[" + first + "," + second + "]");
+  assert.equal(await request("project?q=alpha"), "[" + first + "]");
+  assert.equal(await request("project?status=Done"), "[]");
+  assert.equal(JSON.parse(first).expenses, amount);
+  assert.equal(JSON.parse(first).over_budget, amount > 10);
+  assert.equal(JSON.parse(second).expenses, 0);
+  const csv = await request("project?format=csv");
+  const [header, alpha, beta, end] = csv.split("\r\n");
+  assert.equal(end, "");
+  assert.ok(header.endsWith(",tasks,open_tasks,spent,expenses,over_budget"));
+  assert.ok(alpha.endsWith(",0,0,0," + amount + "," + (amount > 10)), alpha);
+  assert.ok(beta.endsWith(",0,0,0,0,false"), beta);
+  assert.equal(await request("project?q=alpha&format=csv"), header + "\r\n" + alpha + "\r\n");
+}
+try {
+  await create("team", { name: "Rollups", description: "" });
+  const password = "rollup-test-password";
+  const member = (name, role) => ({ name, email: name + "@example.test", role, active: true, team_id: 1, password });
+  const admin = member("Admin", "Admin"), viewer = member("Reader", "Viewer");
+  await create("member", admin);
+  await request("session", "POST", { login: admin.email, password });
+  await create("member", viewer);
+  await create("customer", { company: "Example", contact: "Owner", email: "customer@example.test", phone: "555", tier: "Free", seats: 2 });
+  for (const name of ["Alpha", "Beta"]) {
+    await create("project", { team_id: 1, customer_id: 1, name, code: name, status: "Planned", budget: 10, start_day: 1, due_day: 5 });
+  }
+  await create("vendor", { name: "Supplier", email: "vendor@example.test" });
+  const expense = { project_id: 1, vendor_id: 1, member_id: 1, description: "Delivery", amount: 4.5, day: 2, state: "Draft" };
+  await create("expense", expense);
+  await check(4.5);
+  await request("expense/1", "PUT", { ...expense, amount: 12.5 });
+  await check(12.5);
+  await request("session", "POST", { login: viewer.email, password });
+  assert.equal(await request("expense"), "[]");
+  await request("expense/1", "GET", undefined, 404);
+  // v2 explicitly aggregates all children of readable parents.
+  await check(12.5);
+  console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");
+} finally {
+  await stop(fixture);
+}

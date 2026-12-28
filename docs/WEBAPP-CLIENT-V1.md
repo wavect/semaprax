@@ -217,10 +217,40 @@ first occurrence.
 
 Each `send_with` consumes the request and invokes the callback once.
 The client never retries. A connection error can follow a committed
-write. Check the server state before deciding what to do next. For
-asynchronous transports the existing request accessors and `decode`
-remain available. See the [complete Rust adapter](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
+write. Check the server state before deciding what to do next.
+See the [complete Rust adapter](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
 and its [authenticated transport](../platform-tests/webapp-browser-v1/rust-client/workboard.mjs).
+
+### Borrow an async transport
+
+With Rust 1.88, the repository baseline, the same Workboard operation
+can borrow a mutable transport across the read and guarded write.
+The callback can borrow the outgoing body and headers across an
+`.await` while it uses host state such as a cookie jar.
+
+```rust
+use web::{client, task};
+
+pub async fn rename_async<E>(
+    id: i64,
+    title: String,
+    mut send: impl std::ops::AsyncFnMut(client::Outgoing<'_>) -> Result<client::Response, E>,
+) -> Result<task::Row, client::SendError<E>> {
+    let saved = task::snapshot_with_async(id, &mut send).await?;
+    let mut fields = saved.fields();
+    fields.title = title;
+    saved.replace(&fields)?.send_with_async(send).await
+}
+```
+
+Both `Request` and `Guarded` support `send_with_async`. The same source
+and row headers, validation and error mapping above apply. The host runs
+the future and supplies all I/O and authorization. The client adds no
+executor, boxing requirement or dependency.
+
+Dropping the future before its first poll sends nothing. After dispatch,
+cancellation can leave the outcome unknown. The client never retries or
+rolls back a write. Read the current row before considering another edit.
 
 ## Read display labels from Rust
 

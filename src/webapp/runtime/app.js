@@ -24,8 +24,18 @@ function h(tag, attrs, ...kids) {
 const link = (href, text, cls) => h("a", { href, class: cls }, text);
 
 // ---- data ----
-async function api(method, url, body, current, match) {
-  const headers = body ? { "content-type": "application/json" } : {};
+const sessionHeader = "x-semaprax-session";
+const validPin = (pin) => typeof pin === "string" && /^[0-9a-f]{64}$/.test(pin);
+function boundHeaders(pin) {
+  if (!ACC) return {};
+  if (!validPin(pin)) throw new Error("invalid session precondition");
+  return { [sessionHeader]: pin };
+}
+async function api(method, url, pin, body, current, match) {
+  // Only session discovery and explicit sign-in start outside a view.
+  const unbound = url === "/api/session" && (method === "GET" || method === "POST");
+  const headers = unbound ? {} : boundHeaders(pin);
+  if (body) headers["content-type"] = "application/json";
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await fetch("/api/session/csrf");
     if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
@@ -33,14 +43,16 @@ async function api(method, url, body, current, match) {
     if (current && !current()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
-  const r = await fetch(url, { method, headers, body });
+  const r = await fetch(url, { method, headers, body, redirect: "error" });
   const text = await r.text();
   let data = null;
   if (text) try { data = rt.parseJSON(text); } catch { /* non-JSON body */ }
-  return { status: r.status, data };
+  const received = unbound && method === "GET" && r.status === 200 ? r.headers?.get(sessionHeader) : null;
+  return { status: r.status, data, pin: received };
 }
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
 let I = Object.create(null); // path -> Map(id -> row)
+let PIN = null; // in-memory precondition for the displayed session only
 let ME = null, SETUP = false; // signed-in account row; setup mode
 const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
 function decode(e, o) {
@@ -93,13 +105,13 @@ function collections({ kind, e }, me, setup) {
   return entities.filter((entity) => paths.has(entity.path));
 }
 
-async function loadRoute(target, me, setup, current) {
+async function loadRoute(target, me, setup, pin, current) {
   const { kind, e, key } = target;
   const needed = collections(target, me, setup);
   const rows = Object.create(null), index = Object.create(null);
   // A self-reference or actor lookup already needs the entire collection.
   if (kind === "detail" && !needed.includes(e)) {
-    const { status, data } = await api("GET", "/api/" + e.path + "/" + key);
+    const { status, data } = await api("GET", "/api/" + e.path + "/" + key, pin);
     if (!current() || (ACC && status === 401)) return null;
     if (status === 404) return { rows, index };
     if (status !== 200 || !data || Array.isArray(data)) throw new Error("invalid row for " + e.path + " (" + status + ")");
@@ -108,7 +120,7 @@ async function loadRoute(target, me, setup, current) {
     rows[e.path] = [row];
     index[e.path] = new Map([[key, row]]);
   }
-  const res = await Promise.all(needed.map((entity) => api("GET", "/api/" + entity.path)));
+  const res = await Promise.all(needed.map((entity) => api("GET", "/api/" + entity.path, pin)));
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
   needed.forEach((entity, i) => {
     const { status, data } = res[i];
@@ -227,6 +239,26 @@ function workflowBoard(e, field, rows) {
       group.length ? h("ul", {}, group.map(card)) : h("p", { class: "empty" }, "No rows on this page"))));
 }
 
+// A plain navigation cannot send a session precondition. Fetch the exact
+// CSV bytes for this view and keep the download URL local and short lived.
+async function exportCsv(url, filename) {
+  const view = visible, pin = PIN;
+  if (!view.current()) return;
+  try {
+    const res = await fetch(url, { headers: boundHeaders(pin), redirect: "error" });
+    if (!view.current()) return;
+    if (res.status === 401) return signIn();
+    if (res.status !== 200) throw new Error("CSV unavailable");
+    const file = await res.blob();
+    if (!view.current()) return;
+    const href = URL.createObjectURL(file);
+    try { h("a", { href, download: filename }).click(); }
+    finally { setTimeout(() => URL.revokeObjectURL(href), 0); }
+  } catch {
+    if (view.current()) flash("CSV download failed.");
+  }
+}
+
 const LS = Object.create(null); // per-entity list state
 function listView(e) {
   const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: e.view ? ":cards" : "" });
@@ -263,7 +295,12 @@ function listView(e) {
     const qs = new URLSearchParams({ format: "csv" });
     if (S.q) qs.set("q", S.q);
     for (const [k, v] of Object.entries(S.filters)) if (v) qs.set(k, v);
-    csv.href = `/api/${e.path}?${qs}`;
+    const url = `/api/${e.path}?${qs}`;
+    csv.href = url;
+    if (ACC) csv.onclick = (event) => {
+      event.preventDefault();
+      if (csv.isConnected) void exportCsv(url, csv.download);
+    };
     const field = workflows.find((f) => f.name === S.board);
     const page = rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
     for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
@@ -311,12 +348,9 @@ function historyBox(url, withRow) {
   const box = h("div", {}, h("p", { class: "mut" }, "Loading…"));
   const my = seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
-  api("GET", url).then((res) => {
+  api("GET", url, PIN).then((res) => {
     if (!current()) return;
-    if (ACC && res.status === 401) {
-      ++seq; // invalidate pending mutations on the now signed-out view
-      return signIn();
-    }
+    if (ACC && res.status === 401) return signIn();
     box.replaceChildren(Array.isArray(res.data) && res.data.length
       ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
       : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable"));
@@ -435,7 +469,7 @@ function detailView(e, row) {
 // route is loading. Do not retry if the server may already have committed.
 let visible;
 async function mutate(method, url, body, finish, original) {
-  const view = visible;
+  const view = visible, pin = PIN;
   if (!view.current() || view.busy) return;
   view.busy = true;
   flash(null);
@@ -453,8 +487,9 @@ async function mutate(method, url, body, finish, original) {
       if (!view.current()) return;
       match = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
     }
-    const res = await api(method, url, body, view.current, match);
+    const res = await api(method, url, pin, body, view.current, match);
     if (!res || !view.current()) return;
+    if (ACC && sessionRejected(res)) return signIn();
     if (res.status === 401) return void route();
     await finish(res);
   } catch {
@@ -592,13 +627,17 @@ function del(e, row) {
 
 // ---- accounts ----
 let changingSession = false;
+// A switch between CSRF issuance and dispatch may fail CSRF first.
+const sessionRejected = (res) => res.status === 401 ||
+  (res.status === 403 && res.data?.error === "invalid CSRF token");
 function clearSession() {
   for (const key of Object.keys(LS)) delete LS[key];
   D = Object.create(null); I = Object.create(null);
-  ME = null; SETUP = false;
+  PIN = null; ME = null; SETUP = false;
   $nav.replaceChildren(); $who.replaceChildren(); $main.replaceChildren();
 }
 function signIn() {
+  ++seq; // invalidate all work belonging to the discarded view
   clearSession();
   const login = h("input", { type: "text", autocomplete: "username" }), pw = h("input", { type: "password", autocomplete: "current-password" }), err = h("div", { class: "err", role: "alert" });
   const submit = async (ev) => {
@@ -607,7 +646,7 @@ function signIn() {
     changingSession = true;
     ++seq;
     try {
-      const res = await api("POST", "/api/session", JSON.stringify({ login: login.value, password: pw.value }));
+      const res = await api("POST", "/api/session", null, JSON.stringify({ login: login.value, password: pw.value }));
       if (res.status !== 200) {
         err.textContent = res.data?.error || "sign-in failed (" + res.status + ")";
         return;
@@ -626,12 +665,14 @@ function signIn() {
 }
 async function signOut() {
   if (changingSession || !ME) return;
+  const pin = PIN;
   changingSession = true;
   ++seq;
   clearSession();
   try {
-    const res = await api("DELETE", "/api/session");
-    if (res.status !== 204 && res.status !== 401) throw new Error("sign-out failed (" + res.status + ")");
+    const res = await api("DELETE", "/api/session", pin);
+    if (sessionRejected(res)) return signIn();
+    if (res.status !== 204) throw new Error("sign-out failed (" + res.status + ")");
   } catch (err) {
     return unavailable(err);
   } finally { changingSession = false; }
@@ -657,20 +698,22 @@ async function route() {
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
   try {
-    let setup = false, me = null;
+    let setup = false, me = null, pin = null;
     if (ACC) {
       const s = await api("GET", "/api/session");
       if (!current()) return;
       if (s.status === 401) return signIn();
       if (s.status !== 200) throw new Error("invalid session (" + s.status + ")");
+      if (!validPin(s.pin)) throw new Error("invalid session precondition");
+      pin = s.pin;
       setup = s.data?.setup === true && Object.keys(s.data).length === 1;
       if (!setup) me = decode(ents[ACC.entity], s.data);
     }
-    const data = await loadRoute(target, me, setup, current);
+    const data = await loadRoute(target, me, setup, pin, current);
     if (!current()) return;
     if (!data) return signIn();
-    if (ME?.id !== me?.id || SETUP !== setup) clearSession();
-    ME = me; SETUP = setup;
+    if (PIN !== pin || ME?.id !== me?.id || SETUP !== setup) clearSession();
+    PIN = pin; ME = me; SETUP = setup;
     D = data.rows; I = data.index;
   } catch (err) {
     if (current()) unavailable(err);

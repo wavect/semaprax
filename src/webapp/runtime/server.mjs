@@ -167,6 +167,19 @@ function who(req) {
   if (SETUP && auth.pw.size === 0) return { u: null, free: true, setup: true };
   return null;
 }
+// A request precondition, never a credential. Only the server sees the
+// HttpOnly cookie. A restart invalidates old views without revoking logins.
+const sessionSecret = crypto.randomBytes(32);
+const sessionHeader = "x-semaprax-session";
+const binding = (req, c) => crypto.createHmac("sha256", sessionSecret)
+  .update("semaprax.webapp.session.v1\0")
+  .update(c.setup ? "setup" : "sid:" + sid(req)).digest("hex");
+function matchesSession(req, c) {
+  const value = req.headers[sessionHeader];
+  if (value === undefined) return true; // ordinary HTTP clients
+  return !!ACCOUNT && typeof value === "string" && /^[0-9a-f]{64}$/.test(value) &&
+    crypto.timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(binding(req, c), "hex"));
+}
 const canR = (c, t, r) => c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
 const canW = (c, t, r) => c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
 const canNew = (c, t) => rt.canNew(c, t);
@@ -182,11 +195,13 @@ async function session(req, res) {
   if (m === "GET") {
     const c = who(req);
     if (!c) return fail(res, 401, "sign in required");
-    return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u));
+    return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u), undefined, { [sessionHeader]: binding(req, c) });
   }
   if (m === "DELETE") {
-    if (!who(req)) return fail(res, 401, "sign in required");
+    const c = who(req);
+    if (!c) return fail(res, 401, "sign in required");
     if (!protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+    if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
     const tok = sid(req), key = tok && sha(tok), previous = key && auth.sess.get(key);
     if (previous !== undefined && key) {
       auth.sess.delete(key);
@@ -195,6 +210,9 @@ async function session(req, res) {
         return fail(res, e.committed ? 503 : 500, e.committed ? "session change committed; restart repairs persistence mirrors" : "could not persist: " + e.message);
       }
     }
+    // A bound sign-out revoked its exact session. Never clear a newer
+    // cookie that may have arrived in another tab while this reply waited.
+    if (req.headers[sessionHeader] !== undefined) return send(res, 204);
     return send(res, 204, "", undefined, { "set-cookie": "sid=; Max-Age=0" + COOKIE });
   }
   if (m !== "POST") return fail(res, 405, "method not allowed");
@@ -390,7 +408,7 @@ async function api(req, res, parts, c) {
     try { input = rt.parseJSON(text); } catch { return verrs(res, [{ field: "", message: "body is not valid JSON" }]); }
   }
   c = who(req);
-  if (!c || (action && actor !== c.u?.id)) return fail(res, 401, "sign in required");
+  if (!c || !matchesSession(req, c) || (action && actor !== c.u?.id)) return fail(res, 401, "sign in required");
   cur = hasId ? t.rows.get(id) : null;
   if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
   if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
@@ -437,6 +455,7 @@ async function route(req, res, p) {
   const c = who(req);
   if (!c) return fail(res, 401, "sign in required");
   if (!["GET", "HEAD"].includes(req.method) && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+  if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
   if (p.length === 1 && p[0] === "audit" && !tables.has("audit")) {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     if (!canAudit(c)) return fail(res, 403, "not allowed to read the audit log");

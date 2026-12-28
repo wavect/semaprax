@@ -1024,6 +1024,8 @@ fn build_sdk_inner(
                 &descriptor_facts,
                 inner_facts.crossing_bounds(),
             )?;
+            // Source names and argument order come from this same held descriptor.
+            package::render_named(&mut sources.lib_rs, &descriptor_facts)?;
         }
         Ok((
             descriptor,

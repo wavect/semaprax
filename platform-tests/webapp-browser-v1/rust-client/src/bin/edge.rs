@@ -132,6 +132,40 @@ fn main() -> Result<(), web::client::Error> {
     assert_eq!(original.replace(&draft)?.body(), Some(wire.as_bytes()));
     draft.label.push('!');
     assert_eq!(original.row().label, "雪");
+
+    // Count wire bytes independently, including raw UTF-8 and JSON escapes.
+    {
+        const LIMIT: usize = 1 << 20;
+        let mut large = original.fields();
+        let (prefix, suffix) = wire.split_once('雪').unwrap();
+        let escaped = r#"雪\n\u0000\"\\"#;
+        let fill = "x".repeat(LIMIT - prefix.len() - escaped.len() - suffix.len());
+        large.label = format!("{fill}雪\n\0\"\\");
+        let expected = format!("{prefix}{fill}{escaped}{suffix}");
+        assert_eq!(expected.len(), LIMIT);
+        let exact = Some(expected.as_bytes());
+        assert_eq!(client::create(&large)?.body(), exact);
+        assert_eq!(client::replace(1, &large)?.body(), exact);
+        assert_eq!(original.replace(&large)?.body(), exact);
+
+        large.label.push('x');
+        assert!(matches!(client::create(&large), Err(Error::BodyTooLarge)));
+        assert!(matches!(
+            client::replace(1, &large),
+            Err(Error::BodyTooLarge)
+        ));
+        assert!(matches!(original.replace(&large), Err(Error::BodyTooLarge)));
+
+        // Already over budget inside the label, before visiting weight.
+        large.label = "x".repeat(LIMIT + 1);
+        large.weight = f64::INFINITY;
+        assert!(matches!(client::create(&large), Err(Error::InvalidBody)));
+        assert!(matches!(
+            client::replace(1, &large),
+            Err(Error::InvalidBody)
+        ));
+        assert!(matches!(original.replace(&large), Err(Error::InvalidBody)));
+    }
     assert_eq!(row.spx_64796e, fields.spx_64796e);
     assert!(row.spx_7370785f363437393665);
     assert_eq!(

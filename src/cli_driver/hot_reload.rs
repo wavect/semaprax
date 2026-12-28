@@ -399,6 +399,7 @@ fn run_jsonl(
                         Some(invocation(
                             execution.outcome(),
                             execution.steps_used(),
+                            execution.depth_site(),
                             mode,
                         )),
                         mode,
@@ -556,7 +557,12 @@ fn write_json(mode: OutputMode, output: &mut impl Write, value: Value) -> Result
     output.flush().map_err(|_| 1)
 }
 
-fn invocation(outcome: &ProjectPreparedExecutionOutcome, steps: usize, mode: OutputMode) -> Value {
+fn invocation(
+    outcome: &ProjectPreparedExecutionOutcome,
+    steps: usize,
+    depth_site: Option<&str>,
+    mode: OutputMode,
+) -> Value {
     use ProjectPreparedExecutionOutcome as Outcome;
     if matches!(mode, OutputMode::Jsonl) {
         return json!({"outcome": outcome_json(outcome), "steps_used": steps});
@@ -570,7 +576,10 @@ fn invocation(outcome: &ProjectPreparedExecutionOutcome, steps: usize, mode: Out
             super::source_execution::status_meaning(status.domain_id(), u64::from(status.code()))
         ),
         Outcome::FuelExhausted => "step budget exhausted".to_owned(),
-        Outcome::CallDepthExceeded => "call-depth bound exceeded".to_owned(),
+        Outcome::CallDepthExceeded => match depth_site {
+            Some(site) => format!("call-depth bound exceeded, {}", site.trim_start()),
+            None => "call-depth bound exceeded".to_owned(),
+        },
         Outcome::Cancelled { before_step } => format!("cancelled before step {before_step}"),
     };
     Value::String(format!("{summary}, steps used {steps}"))
@@ -726,7 +735,7 @@ mod tests {
                 "language failure semaprax.contract.v1/1 (a `requires` precondition was false)",
             ),
         ] {
-            let value = invocation(&outcome, 7, OutputMode::Human);
+            let value = invocation(&outcome, 7, None, OutputMode::Human);
             assert_eq!(value, Value::String(format!("{text}, steps used 7")));
         }
     }

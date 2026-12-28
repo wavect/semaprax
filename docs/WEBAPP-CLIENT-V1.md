@@ -232,6 +232,48 @@ and action replies must match the requested ID. A successful delete must
 have an empty body. Even a new computed field can make a previous Rust
 client reject a response. Deploy matching schemas and clients together.
 
+## Edit a row from Rust
+
+Send `task::get(id)?` using your transport. Keep the status, original
+response bytes and `client::ROW_HEADER` value from that **same response**
+together. The header is `X-Semaprax-Row`, also named by
+`preconditions.row_match.detail_header` in the JSON contract.
+
+```rust
+use web::{client, task};
+
+fn rename(
+    id: i64,
+    status: u16,
+    body: &[u8],
+    header: Option<&str>,
+    title: String,
+) -> Result<client::Guarded<task::Row>, client::Error> {
+    let original = task::snapshot(id, status, body, header)?;
+    let mut draft = original.fields();
+    draft.title = title;
+    original.replace(&draft)
+}
+```
+
+`original.row()` borrows the decoded row. `fields()` copies only the
+stored fields that can be submitted. For a deletion use `original.delete()?`.
+The snapshot checks the status, body, ID and header format. A missing
+header or anything other than 64 lowercase hexadecimal digits on a
+successful read gives `InvalidResponse`. The client trusts the transport
+to pair the header with the right response.
+
+**Send the header returned by `guarded.header()` with the write.** It
+supplies the name `X-Semaprax-If-Row` and the digest. The other request
+methods and response decoding work as above. Omitting that header sends
+an unconditional request. The server still checks permissions. If the
+stored values changed, decoding gives `Error::Status(412)`. Fetch the
+latest row and review the draft before sending another write. The
+[stored-row digest](WEBAPP-PROJECTION-V1.md) excludes computed fields
+and cannot detect a change that was reversed. Account clients remain
+read-only. See the [complete Rust caller](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
+and [loopback transport](../platform-tests/webapp-browser-v1/rust-client/workboard.mjs).
+
 ## Keep transport and authority separate
 
 Supply a trusted server origin, a bounded HTTP transport and a cookie jar.

@@ -180,10 +180,18 @@ fixture under `TMPDIR`. It compares each JSON contract with the generated
 application schema, then builds all three consumers offline in one
 private target directory. The [Workboard driver](rust-client/workboard.mjs)
 provides the loopback transport. Only the driver handles passwords, session
-cookies and CSRF tokens. The Rust client sends method, relative path and
-JSON bytes to the driver over pipes. Each request must match a predetermined
+cookies and CSRF tokens. The Rust client sends method, relative path,
+JSON bytes and an optional row precondition to the driver over pipes. Each request must match a predetermined
 route. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
 history after denied requests. It also follows a viewer's page cursor
 after deleting the previous row. Higher hidden IDs cannot induce a
-continuation. TeamDesk and the scalar fixture exercise
-local decoding and request construction. No browser installation is needed.
+continuation.
+
+Two Workboard readers start from the same authorized detail response
+values. One replacement succeeds. The other reader's stale PUT and
+DELETE both return 412 with unchanged row and history. A viewer with a
+valid digest gets 403 on replacement. A hidden row returns 404 without
+the digest. A fresh guarded deletion succeeds. TeamDesk compiles both
+the full and task-only modules. The scalar fixture builds a draft with
+escaped names, an integer above 2⁵³, Unicode, a float and an enum.
+No browser installation is needed.

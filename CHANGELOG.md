@@ -1,3 +1,9 @@
+## Guarded Web edits from Rust
+
+- [Start a draft from a detail response](docs/WEBAPP-CLIENT-V1.md#edit-a-row-from-rust)
+  and forward the generated row precondition to detect conflicting edits
+  on replacement or deletion (#3456).
+
 ## Smaller Web clients
 
 - Repeat `--entity` on [Web API reports and Rust clients](docs/WEBAPP-CLIENT-V1.md#select-entities)

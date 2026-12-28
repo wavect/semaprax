@@ -108,6 +108,11 @@ nothing.
 - 400 with `{"errors":[{field, message}]}` for type errors, failed rules, and
   missing reference targets. 404 for unknown rows. 409 when deleting a row
   that another row references.
+- A successful detail GET includes `X-Semaprax-Row`. It carries the digest
+  of the same stored row as the response. A hidden or missing row returns
+  404 without this header. Collections, history and mutations omit it.
+  [Rust clients](WEBAPP-CLIENT-V1.md#edit-a-row-from-rust) can forward the
+  digest on PUT or DELETE without reproducing the server's number encoding.
 - Generated edit and delete controls send `X-Semaprax-If-Row`. Its value
   is the lowercase hexadecimal SHA-256 of UTF-8 bytes for the entity path,
   one LF and the original row encoded by [`toJSON`](../src/webapp/runtime/runtime.js)

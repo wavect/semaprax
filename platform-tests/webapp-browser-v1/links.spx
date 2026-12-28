@@ -1,0 +1,11 @@
+module links;
+
+record Node {
+    node_id: i64,
+    weight: i64,
+}
+
+fn node_positive(weight: i64) -> bool
+{
+    weight > 0
+}

@@ -1,0 +1,1 @@
+{"path":"milestone/1","requests":5,"bodyBytes":602,"reads":[{"path":"/api/milestone/1","bytes":74},{"path":"/api/milestone/1/history","bytes":205},{"path":"/api/milestone/1/links","bytes":86},{"path":"/api/session","bytes":109},{"path":"/api/~labels","bytes":128}]}

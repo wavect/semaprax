@@ -132,3 +132,22 @@ test("detail links isolate readable children, reject malformed groups and discar
     await expect(page.getByRole("alert")).toHaveCount(0);
   } finally { await stop(fixture); }
 });
+
+test("incoming self-links keep exact IDs, stored order and numeric labels", async ({ page }) => {
+  const root = process.env.SEMAPRAX_LINKS_ROOT;
+  test.skip(!root, "set SEMAPRAX_LINKS_ROOT to the links.spx projection");
+  const parent = "9007199254740992", child = "9007199254740993";
+  const node = [child, parent].map(id => ({ id, node_id: parent, weight: "10" }));
+  const fixture = await start(root, { version: 1, rows: { node }, next: { node: "9007199254740994" } });
+  try {
+    const path = "node/" + parent;
+    const groups = await page.request.get(new URL("api/" + path + "/links", fixture.baseURL).href);
+    const pairs = node.map(({ id }) => '{"id":' + id + ',"label":"#' + id + '"}');
+    expect(await groups.text()).toBe('[{"entity":"node","field":"node_id","labels":[' + pairs.join(",") + ']}]');
+    await page.goto(new URL("#/" + path, fixture.baseURL).href);
+    const group = page.getByRole("heading", { name: "Node (via node_id) · 2" }).locator("..");
+    await expect(group.locator("a")).toHaveText(["#" + child, "#" + parent]);
+    await expect(group.locator("a").first()).toHaveAttribute("href", "#/node/" + child);
+    await expect(page.locator("dd a")).toHaveText("#" + parent);
+  } finally { await stop(fixture); }
+});

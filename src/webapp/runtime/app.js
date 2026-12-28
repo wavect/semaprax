@@ -97,8 +97,8 @@ function collections({ kind, e }, me, setup) {
     for (const other of entities)
       if (other.fields.some((f) => f.type === "ref" && f.ref === e.path)) paths.add(other.path);
   } else if (kind === "list" || kind === "new" || kind === "edit") {
-    paths.add(e.path); // list, key checks and edit lookup
-    labels(e);
+    if (kind === "list" || rt.keysOf(e, ACC).length) paths.add(e.path);
+    labels(e); // includes the form's own collection for a self-reference
   }
   // History names only actors in the readable collection, even for self.
   if (ACC && (kind === "audit" || kind === "detail")) paths.add(ACC.entity);
@@ -109,8 +109,8 @@ async function loadRoute(target, me, setup, pin, current) {
   const { kind, e, key } = target;
   const needed = collections(target, me, setup);
   const rows = Object.create(null), index = Object.create(null);
-  // A self-reference or actor lookup already needs the entire collection.
-  if (kind === "detail" && !needed.includes(e)) {
+  // Skip the single read when keys, self-references or actors already need all rows.
+  if ((kind === "detail" || kind === "edit") && !needed.includes(e)) {
     const { status, data } = await api("GET", "/api/" + e.path + "/" + key, pin);
     if (!current() || (ACC && status === 401)) return null;
     if (status === 404) return { rows, index };

@@ -253,8 +253,16 @@ test("read only the signed-in route data and reject invalid detail responses", a
       await actor();
     });
     await visit("task", ["task"], () => heading("Task list"));
-    await visit("task/1/edit", ["task"], () => expect(page.getByLabel("Task title")).toHaveValue("Focused"));
-    await visit("task/new", ["task"], () => heading("New Task"));
+    await visit("task/1/edit", ["task/1"], () => expect(page.getByLabel("Task title")).toHaveValue("Focused"));
+    await visit("task/new", [], () => heading("New Task"));
+    await visit("member/1/edit", ["member"], () => expect(page.getByLabel("email")).toHaveValue("owner@example.test"));
+    await visit("member/new", ["member"], async () => {
+      await heading("New Member");
+      await page.getByLabel("email").fill("owner@example.test");
+      await page.getByLabel("password").fill("workboard-passphrase");
+      await page.getByRole("button", { name: "Create" }).click();
+      await expect(page.getByText("email must be unique", { exact: true })).toBeVisible();
+    });
     await visit("~audit", ["member", "audit"], async () => {
       await heading("Audit log");
       await actor();
@@ -264,15 +272,22 @@ test("read only the signed-in route data and reject invalid detail responses", a
 
     const detail = url("api/task/1");
     const real = await (await page.request.get(detail)).json();
-    for (const json of [{ id: 1 }, { ...real, id: 2 }]) {
-      await page.route(detail, (route) => route.fulfill({ json }), { times: 1 });
-      await visit("task/1", ["task/1"], async () => {
-        await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
-        await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-        await expect(page.locator(".view-title")).toHaveCount(0);
-      });
-      await visit("task", ["task"], () => heading("Task list"));
+    await visit("task/2/edit", ["task/2"], () => expect(page.locator("#main")).toContainText("Task 2 not found."));
+    for (const path of ["task/1", "task/1/edit"]) {
+      for (const json of [{ id: 1 }, { ...real, id: 2 }]) {
+        await page.route(detail, (route) => route.fulfill({ json }), { times: 1 });
+        await visit(path, ["task/1"], async () => {
+          await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
+          await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+          await expect(page.locator(".view-title, form")).toHaveCount(0);
+        });
+        await visit("task", ["task"], () => heading("Task list"));
+      }
     }
+    await page.route(detail, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await visit("task/1/edit", ["task/1"], () => expect(page.getByRole("button", { name: "Retry" })).toBeVisible());
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByLabel("Task title")).toHaveValue("Focused");
     await page.route(detail, (route) => route.fulfill({ status: 401, json: {} }), { times: 1 });
     await visit("task/1", ["task/1"], () => expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible());
     await expect(page.locator("#who")).toBeEmpty();

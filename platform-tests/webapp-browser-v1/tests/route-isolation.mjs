@@ -96,7 +96,19 @@ export async function routeIsolation(page, baseURL) {
       await expect(page.locator(".hist > li > .mut").filter({ hasText: "Browser Smoke Admin" }).first()).toBeVisible();
       await expect(page.locator('.hist a[href="#/project/1"]').filter({ hasText: "Browser Smoke Project" }).first()).toBeVisible();
     });
-    await routeReads(page, baseURL, "task", ["task", "project", "milestone", "sprint", "member"], async () => {
+    const references = ["project", "milestone", "sprint", "member"];
+    await routeReads(page, baseURL, "task/new", references, async () => {
+      await expect(page.getByRole("heading", { name: "New Task" })).toBeVisible();
+      await expect(page.getByLabel("project_id").locator('option[value="1"]')).toHaveText("Browser Smoke Project");
+    });
+    await routeReads(page, baseURL, "task/1/edit", ["task/1", ...references], async () => {
+      await expect(page.getByLabel("title")).toHaveValue("Browser smoke task");
+      await expect(page.getByLabel("member_id")).toHaveValue("1");
+    });
+    await routeReads(page, baseURL, "project/1/edit", ["project", "team", "customer"], async () => {
+      await expect(page.getByLabel("code")).toHaveValue("SMOKE604");
+    });
+    await routeReads(page, baseURL, "task", ["task", ...references], async () => {
       await expect(task).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Project" })).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Admin" })).toBeVisible();

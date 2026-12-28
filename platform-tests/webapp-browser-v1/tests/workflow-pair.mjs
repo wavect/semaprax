@@ -113,9 +113,10 @@ export async function workflowPair(page, baseURL) {
   // must not inherit the editable row's identity, title or edit link.
   const url = new URL("api/task", baseURL).href;
   const high = "9007199254740993", other = "9007199254740992";
+  const deniedRow = `{"id":${other},"title":"Denied","points":1,"stage":"Done","review":"Open"}`;
   const project = (route) => route.fulfill({ contentType: "application/json", body:
     `[{"id":${high},"title":${JSON.stringify(title)},"points":${points},"stage":"Open","review":"Open"},` +
-    `{"id":${other},"title":"Denied","points":1,"stage":"Done","review":"Open"}]` });
+    deniedRow + "]" });
   await page.route(url, project);
   try {
     await page.goto(new URL("#/task", baseURL).href);
@@ -123,6 +124,9 @@ export async function workflowPair(page, baseURL) {
     await expect(lane.getByRole("link", { name: title })).toHaveAttribute("href", "#/task/" + high);
     await expect(edit).toHaveCount(1);
     await expect(edit).toHaveAttribute("href", "#/task/" + high + "/edit");
+    await page.route(url + "/" + other, (route) => route.fulfill({
+      contentType: "application/json", body: deniedRow,
+    }), { times: 1 });
     await page.goto(new URL("#/task/" + other + "/edit", baseURL).href);
     await expect(page.getByText("You may not edit this Task.")).toBeVisible();
     await expect(button("Save")).toHaveCount(0);

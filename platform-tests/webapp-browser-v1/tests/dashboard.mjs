@@ -36,6 +36,10 @@ export async function viewerDashboard(page, baseURL) {
     await expect(page.locator("#main")).toContainText("Task 1 not found.");
     await expect(page.locator(".hist")).toHaveCount(0);
   });
+  await routeReads(page, baseURL, "task/2/edit", ["task/2"], async () => {
+    await expect(page.locator("#main")).toContainText("Task 2 not found.");
+    await expect(page.locator("form")).toHaveCount(0);
+  });
   await page.goto(url("#/task/3"));
   await expect(page.locator(".view-title")).toHaveText("Ship the release");
   await expect(page.getByRole("group", { name: "Task actions" })).toHaveCount(0);

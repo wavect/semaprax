@@ -55,10 +55,7 @@ test("render typed views, write both workflow fields, and keep presentation out 
   } finally { await stop(fixture); }
 });
 
-test("preserve stored line breaks through preview and unrelated edits", async ({ page }) => {
-  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
-  const fixture = await start(resolve(root));
-  const url = (path) => new URL(path, fixture.baseURL).href;
+async function createTask(page, url, title, points) {
   const post = async (path, data, status) => {
     const csrf = await page.request.get(url("api/session/csrf"));
     const response = await page.request.post(url(path), {
@@ -66,12 +63,19 @@ test("preserve stored line breaks through preview and unrelated edits", async ({
     });
     expect(response.status()).toBe(status);
   };
+  const email = "owner@example.test", password = "workboard-passphrase";
+  await post("api/member", { email, active: true, viewer: false, password }, 201);
+  await post("api/session", { login: email, password }, 200);
+  await post("api/task", { title, points, stage: "Open", review: "Open" }, 201);
+}
+
+test("preserve stored line breaks through preview and unrelated edits", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
   try {
-    const email = "owner@example.test", password = "workboard-passphrase";
-    await post("api/member", { email, active: true, viewer: false, password }, 201);
-    await post("api/session", { login: email, password }, 200);
     const original = "A\r\nB\rC\nD";
-    await post("api/task", { title: original, points: 2, stage: "Open", review: "Open" }, 201);
+    await createTask(page, url, original, 2);
     const read = async () => (await page.request.get(url("api/task/1"))).json();
     expect((await read()).title).toBe(original);
 
@@ -118,13 +122,6 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
   const url = (path) => new URL(path, fixture.baseURL).href;
   const task = url("api/task/1");
   const conflict = "This row changed. Reload to review the latest values before trying again.";
-  const post = async (path, data, status) => {
-    const csrf = await page.request.get(url("api/session/csrf"));
-    const response = await page.request.post(url(path), {
-      headers: { "x-csrf-token": (await csrf.json()).token }, data,
-    });
-    expect(response.status()).toBe(status);
-  };
   const snapshot = async (title, updates) => {
     const row = await page.request.get(task);
     expect(row.status()).toBe(200);
@@ -147,12 +144,9 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
     return guard;
   };
   try {
-    const email = "owner@example.test", password = "workboard-passphrase";
-    await post("api/member", { email, active: true, viewer: false, password }, 201);
-    await post("api/session", { login: email, password }, 200);
     // Only the low bit of the i64 changes on the first save.
     const original = "A\r\nB", draft = "My draft";
-    await post("api/task", { title: original, points: 9007199254740992, stage: "Open", review: "Open" }, 201);
+    await createTask(page, url, original, 9007199254740992);
     const other = await page.context().newPage();
     await page.goto(url("#/task/1/edit"));
     await other.goto(url("#/task/1/edit"));
@@ -163,6 +157,14 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
     const initial = await submit(page, "PUT", 200);
     await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
     const first = await snapshot(original, 1);
+
+    // A malformed precondition must never fall back to an unconditional delete.
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const malformed = await page.request.delete(task, {
+      headers: { "x-csrf-token": (await csrf.json()).token, "x-semaprax-if-row": "invalid" },
+    });
+    expect(malformed.status()).toBe(412);
+    expect(await snapshot(original, 1)).toBe(first);
 
     expect(await submit(other, "PUT", 412)).toBe(initial);
     await expect(other.locator("form")).toContainText(conflict);

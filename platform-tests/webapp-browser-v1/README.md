@@ -30,6 +30,16 @@ SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" npm test
 The browser smoke checks the UI against a fresh local fixture. It does not
 exercise hosted deployment, external services, or production data.
 
+To check typed table columns, generate Repairs from the repository root
+and run the focused case with the installed browser dependencies.
+
+```sh
+REPAIRS="$(mktemp -d)/repairs"
+"$SEMAPRAX_BIN" webapp examples/webapp/repairs.spx -o "$REPAIRS"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_REPAIRS_ROOT="$REPAIRS" ./node_modules/.bin/playwright test tests/tables.spec.mjs --workers=1
+```
+
 For typed views, actions and dashboards, generate both additional
 applications from the repository root. Supply all three output directories
 to the same serial run.

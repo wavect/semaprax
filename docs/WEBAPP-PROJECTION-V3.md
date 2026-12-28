@@ -111,6 +111,13 @@ reads from the route and schema, without reusing rows from a previous view.
 | Permitted audit | The audit log, actor labels and reference labels for changes |
 | Unknown route, invalid ID or denied audit | No collections or history |
 
+With a [typed table](WEBAPP-VIEWS-V1.md#choose-table-columns), the list
+requests labels only for reference targets visible in its columns or in
+the tags of any available workflow board. This includes visible self-links.
+The browser can then switch boards without a new request. Custom cards
+replace the default board tags. The window still returns complete readable
+rows, including fields omitted from the table.
+
 The account login field counts as a unique key even without a declared
 key function. A self-reference needs the entity collection to populate
 the selector. A new task with neither keys nor references needs no row

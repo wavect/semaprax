@@ -1,0 +1,60 @@
+module repairs;
+
+variant Stage {
+    Open,
+    Ready,
+}
+
+record Customer {
+    name: string,
+}
+
+record Technician {
+    name: string,
+}
+
+record Repair {
+    item: string,
+    customer_id: i64,
+    technician_id: i64,
+    notes: string,
+    estimated: i64,
+    spent: i64,
+    stage: Stage,
+}
+    requires string_len(item) > 0
+    requires estimated >= 0
+    requires spent >= 0
+
+record RepairTable {
+    item: string,
+    stage: string,
+    remaining: string,
+    technician_id: string,
+}
+
+record RepairView {
+    title: string,
+    badge: string,
+    highlight: bool,
+}
+
+fn repair_table() -> RepairTable
+{
+    RepairTable { item: "Item", stage: "Status", remaining: "Hours left", technician_id: "Assigned to" }
+}
+
+fn repair_remaining(estimated: i64, spent: i64) -> i64
+{
+    estimated - spent
+}
+
+fn repair_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Ready {}
+}
+
+fn repair_view(item: string, estimated: i64, spent: i64, stage: Stage) -> RepairView
+{
+    RepairView { title: item, badge: if (stage == Stage::Ready {}) { "Ready for pickup" } else { "In progress" }, highlight: spent > estimated }
+}

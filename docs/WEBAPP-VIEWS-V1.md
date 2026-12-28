@@ -287,6 +287,48 @@ Malformed counts or missing tiles leave a retry prompt. The route
 transmits no rows or computed columns. Its work still scales with
 the number of stored rows and aggregate inputs.
 
+## Choose table columns
+
+[Repairs](../examples/webapp/repairs.spx) shows the item, stage, remaining
+hours and technician in **List**. Choose **Hours left** to sort all matching
+repairs by the computed value `estimated - spent`, across pages. Choose
+**Assigned to** to sort by the stored technician ID. Each cell links to
+the technician using their display name.
+
+```spx
+record RepairTable {
+    item: string,
+    stage: string,
+    remaining: string,
+    technician_id: string,
+}
+
+fn repair_table() -> RepairTable
+{
+    RepairTable { item: "Item", stage: "Status", remaining: "Hours left", technician_id: "Assigned to" }
+}
+```
+
+Pair a non-account entity with a pure, parameterless `<entity>_table`
+function that directly constructs `<Entity>Table`. Declare one or more
+stored or computed field names on the table record. The declaration
+sets column order, even when the constructor lists labels in another
+order. Computations such as `repair_remaining` can appear later in the module.
+
+Each column has type `string` and a literal heading. Headings render as
+plain text and must be nonblank and unique after collapsing whitespace.
+The browser always puts `id` first and `Actions` last. Both headings are
+reserved in any ASCII letter case. Invalid table declarations produce
+`SPX-WA102`. An indirect constructor produces `SPX-WA103`.
+An unpaired record remains a normal entity. A scalar computation named
+`<entity>_table` keeps its ordinary meaning.
+
+The table only controls presentation. Omitted fields still reach the
+browser in readable rows, and stored strings such as `notes` remain
+searchable. Forms, workflow rules, validation, JSON, CSV order and Rust
+client types stay the same. Apply read policies to control access to rows.
+Without a table declaration **List** shows all columns.
+
 ## Order and label the form
 
 Workboard puts both workflow selectors next to each other above the

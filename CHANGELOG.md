@@ -1,3 +1,11 @@
+## Typed Web table columns
+
+- [Choose and label list columns](docs/WEBAPP-VIEWS-V1.md#choose-table-columns)
+  in SEMAPRAX. The [Repairs example](examples/webapp/README.md#repairs)
+  sorts by computed hours and links to technicians (#3474).
+- Web projection tests now check both source digests before comparing
+  schemas from distinct inputs (#3475).
+
 ## Shared Rust callback state
 
 - Use [`preview --rust-state`](examples/calculator-rust/README.md#generate-callbacks-that-share-state)

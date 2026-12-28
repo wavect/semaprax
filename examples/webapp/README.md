@@ -73,3 +73,23 @@ For an incremental read of open tasks, request
 `GET /api/task/page?limit=25&filter.stage=Open` with the signed-in session.
 The [typed Rust example](../../docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)
 uses `task::page` and passes the returned cursor to the next request.
+
+## Repairs
+
+[repairs.spx](repairs.spx) defines a repair queue with a computed hours
+column, technician links and a one-way transition from Open to Ready.
+Run this example from the repository root with Node.js 22 or later.
+It has no sign-in. Keep it on loopback and use disposable data.
+
+```sh
+REPAIRS="$(mktemp -d)"
+semaprax webapp examples/webapp/repairs.spx -o "$REPAIRS/app"
+node "$REPAIRS/app/server.mjs" --host 127.0.0.1 --port 0 --data "$REPAIRS/data"
+```
+
+Open the printed URL. Create a **Customer** and a **Technician**, then
+create a **Repair** using both. Set `estimated` to 8, `spent` to 3 and
+`notes` to `rear axle`. Choose **Back to list** and switch from **Cards**
+to **List**. The [table](../../docs/WEBAPP-VIEWS-V1.md#choose-table-columns)
+shows 5 under **Hours left**. Select that heading to sort. Search for
+`axle` to find the repair even though the table omits the notes.

@@ -110,7 +110,7 @@ fn known_sibling_generic_profile_refusal_and_all_admitted_validation_stay_indepe
                 expected[0].message,
                 "generic function `f` requires one or two type parameters"
             );
-            expected[0].message = "generic function `f` takes one or two type parameters, or up to eight for a plain signature with each type parameter used directly as an input".to_owned();
+            expected[0].message = "generic function `f` takes one or two type parameters, or up to eight for a plain signature with each type parameter used directly as an input".into();
         }
         assert_eq!(crate::source_verify::verify(&program), expected);
     }

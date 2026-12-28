@@ -55,7 +55,7 @@ try{
   linked=await instantiateCore(wasm);
 }finally{WebAssembly.instantiate=instantiate;}
 const e=linked.instance.exports;
-assert.equal(e.memory.buffer.byteLength,131072);
+assert.equal(e.memory.buffer.byteLength,4*65536);
 assert.equal(e.__spx_data_scratch_base_v1.value,0);
 assert.equal(e.__spx_data_scratch_capacity_v1.value,65536);
 const bytes=new Uint8Array(e.memory.buffer),view=new DataView(e.memory.buffer);

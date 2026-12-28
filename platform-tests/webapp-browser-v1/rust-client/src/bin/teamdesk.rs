@@ -5,6 +5,7 @@ mod selected;
 #[path = "../teamdesk_web.rs"]
 mod web;
 
+use std::future::Future;
 use web::{
     client::Computed,
     enums::{Priority, TaskStatus},
@@ -296,6 +297,31 @@ fn compare_labels() -> Result<(), selected::client::Error> {
     Ok(())
 }
 
+// A single deterministic yield, with no executor or wall-clock waits.
+async fn suspend_once() {
+    use std::task::Poll;
+    let mut first = true;
+    std::future::poll_fn(|cx| {
+        if std::mem::take(&mut first) {
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    })
+    .await
+}
+
+fn after_yields(future: impl Future<Output = ()>, count: usize) {
+    use std::task::{Context, Poll, Waker};
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    for _ in 0..count {
+        assert_eq!(future.as_mut().poll(&mut cx), Poll::Pending);
+    }
+    assert_eq!(future.as_mut().poll(&mut cx), Poll::Ready(()));
+}
+
 // The selected client emits these methods inline. The full client's shared
 // methods must forward the same bytes and enforce the same response rules.
 fn transport_checks(row: &str, wire: &str) {
@@ -385,6 +411,125 @@ fn transport_checks(row: &str, wire: &str) {
                     Err(SendError::Client(Error::InvalidResponse))
                 ));
             }
+
+            let mut events = Vec::new();
+            after_yields(
+                async {
+                    assert!(matches!(
+                        task::snapshot_with_async::<()>(0, async |_| {
+                            events.push("invalid dispatch");
+                            Ok(response(200, None))
+                        })
+                        .await,
+                        Err(SendError::Client(Error::InvalidId))
+                    ));
+                    let fetched = task::get(5)
+                        .unwrap()
+                        .send_with_async(async |out| {
+                            events.push("get");
+                            suspend_once().await;
+                            assert_eq!((out.method, out.path), ("GET", "/api/task/5"));
+                            assert_eq!(out.headers().collect::<Vec<_>>(), [pin]);
+                            assert!(out.body.is_none());
+                            events.push("received");
+                            Ok::<_, ()>(response(200, None))
+                        })
+                        .await
+                        .unwrap();
+                    assert_eq!(&fetched, snapshot.row());
+
+                    let saved = task::snapshot_with_async::<()>(5, async |out| {
+                        suspend_once().await;
+                        assert_eq!(out.path, "/api/task/5");
+                        assert_eq!(out.headers().collect::<Vec<_>>(), [pin]);
+                        events.push("snapshot");
+                        Ok(response(200, None))
+                    })
+                    .await
+                    .unwrap();
+                    assert_eq!(saved.row(), &fetched);
+                    let changed = saved
+                        .replace(&saved.fields())
+                        .unwrap()
+                        .send_with_async(async |out| {
+                            let headers = out.headers();
+                            let body = out.body.unwrap();
+                            events.push("put");
+                            suspend_once().await;
+                            assert_eq!((out.method, out.path), ("PUT", "/api/task/5"));
+                            assert_eq!(headers.collect::<Vec<_>>(), [pin, guard]);
+                            assert_eq!(body, wire.as_bytes());
+                            events.push("saved");
+                            Ok::<_, ()>(response(200, None))
+                        })
+                        .await
+                        .unwrap();
+                    assert_eq!(changed, fetched);
+                },
+                3,
+            );
+            assert_eq!(events, ["get", "received", "snapshot", "put", "saved"]);
+
+            after_yields(
+                async {
+                    let lost = replace()
+                        .send_with_async(async |_| {
+                            events.push("lost");
+                            suspend_once().await;
+                            Err("connection lost")
+                        })
+                        .await;
+                    assert!(matches!(lost, Err(SendError::Transport("connection lost"))));
+                    assert!(matches!(
+                        replace()
+                            .send_with_async(async |_| Ok::<_, ()>(response(412, None)))
+                            .await,
+                        Err(SendError::Client(Error::Status(412)))
+                    ));
+                    assert!(matches!(
+                        task::snapshot_with_async::<()>(5, async |_| Ok(response(412, Some("1"))))
+                            .await,
+                        Err(SendError::SourceChanged)
+                    ));
+                    for invalid in [
+                        Response {
+                            row: None,
+                            ..response(200, None)
+                        },
+                        Response {
+                            body: row.replace(r#""id":5"#, r#""id":6"#).into_bytes(),
+                            ..response(200, None)
+                        },
+                        response(200, Some("1")),
+                    ] {
+                        assert!(matches!(
+                            task::snapshot_with_async::<()>(5, async move |_| Ok(invalid)).await,
+                            Err(SendError::Client(Error::InvalidResponse))
+                        ));
+                    }
+                },
+                1,
+            );
+
+            // Dropping before polling must not dispatch. Dropping while
+            // pending releases the borrow without finishing or retrying.
+            for start in [false, true] {
+                use std::task::{Context, Waker};
+                let mut pending = std::pin::pin!(replace().send_with_async(async |out| {
+                    events.push("started");
+                    suspend_once().await;
+                    assert_eq!(out.body, Some(wire.as_bytes()));
+                    events.push("completed");
+                    Ok::<_, ()>(response(200, None))
+                }));
+                if start {
+                    assert!(pending
+                        .as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()))
+                        .is_pending());
+                }
+            }
+            assert_eq!(&events[5..], ["lost", "started"]);
         }};
     }
     exercise!(web);

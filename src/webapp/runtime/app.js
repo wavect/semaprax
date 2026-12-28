@@ -166,6 +166,13 @@ function decodeLinks(incoming, { status, data }) {
 
 const sameSession = (me, setup, pin) => PIN === pin && ME?.id === me?.id && SETUP === setup;
 
+function singleRow(e, key, status, data) {
+  if (status !== 200 || !data || Array.isArray(data)) throw new Error("invalid row for " + e.path + " (" + status + ")");
+  const row = decode(e, data);
+  if (row.id !== key) throw new Error("wrong row id for " + e.path);
+  return row;
+}
+
 async function loadRoute(target, me, setup, pin, current) {
   const { kind, e, key } = target;
   const rows = Object.create(null), index = Object.create(null);
@@ -181,9 +188,7 @@ async function loadRoute(target, me, setup, pin, current) {
     const { status, data } = await api("GET", "/api/" + e.path + "/" + key, pin);
     if (!current() || (ACC && status === 401)) return null;
     if (status === 404) return { rows, index };
-    if (status !== 200 || !data || Array.isArray(data)) throw new Error("invalid row for " + e.path + " (" + status + ")");
-    const row = decode(e, data);
-    if (row.id !== key) throw new Error("wrong row id for " + e.path);
+    const row = singleRow(e, key, status, data);
     rows[e.path] = [row];
     index[e.path] = new Map([[key, row]]);
   }
@@ -722,6 +727,41 @@ async function mutate(method, url, body, finish, original) {
   } finally { view.busy = false; }
 }
 
+// Keep the opened row as the write precondition. A comparison is a read
+// for this refusal only, even if the user submits again on the same route.
+function compareChanges(e, opened, current) {
+  const result = h("div", {});
+  const active = () => current() && button.isConnected;
+  const compare = async () => {
+    if (!active() || button.disabled) return;
+    button.disabled = true;
+    result.replaceChildren("Checking for changes…");
+    try {
+      const { status, data } = await api("GET", `/api/${e.path}/${opened.id}`, PIN);
+      if (!active()) return;
+      if (ACC && status === 401) return signIn();
+      if (!exactKeys(data, ...colsOf(e).map((c) => c.name))) throw new Error("invalid comparison row");
+      const latest = singleRow(e, opened.id, status, data);
+      const fields = new Map(e.fields.map((f) => [f.name, f]));
+      const changes = [];
+      for (const { name, label } of e.form || e.fields) {
+        if (opened[name] === latest[name]) continue;
+        const field = fields.get(name);
+        changes.push(h("h3", {}, label || name), h("dl", {},
+          h("dt", {}, "When opened"), h("dd", {}, rt.encValue(field, opened[name])),
+          h("dt", {}, "Latest"), h("dd", {}, rt.encValue(field, latest[name]))));
+      }
+      result.replaceChildren(...(changes.length ? changes : ["Stored values match again."]));
+    } catch (err) {
+      if (!active()) return;
+      if (err instanceof SourceMismatch) return requireReload();
+      result.replaceChildren("Could not compare changes.");
+    } finally { button.disabled = false; }
+  };
+  const button = h("button", { type: "button", onclick: compare }, "Compare changes");
+  return h("section", { class: "changes", "aria-label": "Stored changes" }, button, result);
+}
+
 function formView(e, row, current) {
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
   // A denial against the old values of other movable workflow fields
@@ -827,6 +867,9 @@ function formView(e, row, current) {
     mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
       if (res.status === 200 || res.status === 201) {
         location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
+      } else if (row && !isAcc && res.status === 412) {
+        show([{ field: "", message: res.data?.error || "This row changed." }]);
+        general.append(compareChanges(e, row, current));
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
     }, row && { entity: e, row });

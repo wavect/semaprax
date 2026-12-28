@@ -1,3 +1,12 @@
+## Web display labels
+
+- [Group reference labels](docs/WEBAPP-PROJECTION-V3.md#display-labels)
+  for selectors, links and audit entries. The generated TeamDesk task
+  form fetches just IDs and names for four target collections in one
+  request after session discovery (#3463).
+- [Read display labels from Rust](docs/WEBAPP-CLIENT-V1.md#read-display-labels-from-rust)
+  with `task::labels()` and the same session and read policies (#3464).
+
 ## Named Rust callbacks and smaller Web clients
 
 - Generate [typed Rust closures](examples/calculator-rust/README.md#start-with-named-rust-callbacks)

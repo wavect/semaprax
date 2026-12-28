@@ -140,6 +140,30 @@ the member form still needs its implicit login check. The browser cases
 also cover hidden rows, retry after a failed read, a stale save and an
 account switch while a request is pending.
 
+## Display label reads
+
+Run the two measurements above for forms and destinations with the
+same TeamDesk seed. The form check compares each selector's display
+text and option ID. The edit check also compares the selected values.
+Each local Chromium cell below counts successful API GETs and decoded
+response-body bytes. The baseline uses the binary from `32b55c77d`
+with its runtime checked against `17eba18be`. Both runs used the same
+measurement script and byte-identical application schemas.
+
+| Destination | [17eba18be](evidence/17eba18be-labels.jsonl) | [4a476ec33](evidence/4a476ec33-labels.jsonl) |
+| --- | ---: | ---: |
+| New task | 5 / 613 | 2 / 369 |
+| Edit task 1 | 6 / 864 | 3 / 620 |
+| Team list | 2 / 184 | 2 / 184 |
+| Task list | 6 / 7,183 | 3 / 6,939 |
+| Task 1 | 9 / 1,230 | 6 / 986 |
+
+On each task route, the four reference collections used 504 bytes.
+One [label response](../../docs/WEBAPP-PROJECTION-V3.md#display-labels)
+used 260. The server still scans all requested targets. The task list
+still downloads all 26 tasks. This comparison excludes headers and
+establishes no latency improvement.
+
 ## Incremental collection reads
 
 Run `node pages.mjs "$WORKBOARD"` on a generated Workboard. The fixture

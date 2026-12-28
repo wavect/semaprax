@@ -443,6 +443,13 @@ compiles both forms together and compares filters, request bodies and
 write preconditions on the same row. The 34.85% reduction in TeamDesk
 o200k_base tokens measures generated source only.
 
+Adding label reads at `4a476ec33` increased full TeamDesk Rust output
+to 59,200 bytes / 16,066 / 16,014 tokens. Task-only output grew to
+21,647 bytes / 5,721 / 5,727 tokens. Full Workboard used 20,641 bytes /
+5,529 / 5,531 tokens. Each inventory gained 66 o200k_base tokens for
+the route and wire format. See the [transfer comparison](../platform-tests/webapp-browser-v1/README.md#display-label-reads)
+for the effect on browser requests.
+
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.
 The JavaScript includes executable application logic omitted from both

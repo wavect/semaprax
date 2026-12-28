@@ -70,7 +70,7 @@ fn bounded_collection_outcomes_and_copy_record_loop_results_execute_and_settle()
     // Failure constructing the second owner releases the first staged owner.
     let failing = text("consume(make(true))").replace(
         "vec_with_capacity<Job>(256usize)",
-        "vec_with_capacity<Job>(1366usize)",
+        "vec_with_capacity<Job>(2796203usize)",
     );
     runtime::run("outcome-allocation", &failing, 3, 0, false);
 }

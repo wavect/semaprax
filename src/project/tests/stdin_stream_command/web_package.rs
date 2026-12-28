@@ -118,7 +118,7 @@ const show=async(name,options)=>{
   }
 };
 const reads=(...steps)=>buffer=>{
-  const step=steps.shift()??0;
+  const step=steps.length ? steps.shift() : 0;
   if(step===null)throw Error('device');
   return buffer.fill(49,0,step).length&&step;
 };

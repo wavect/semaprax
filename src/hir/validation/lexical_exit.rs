@@ -430,7 +430,13 @@ mod witness_tests {
     fn borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors() {
         let missing_comma = SCALAR.replacen("n=>n,}", "n=>n}", 1);
         assert_ne!(missing_comma, SCALAR);
-        let syntax = crate::check(&missing_comma, "witness-missing-comma.spx").unwrap_err();
+        let accepted = crate::check(&missing_comma, "witness-no-trailing-comma.spx").unwrap();
+        assert_eq!(
+            crate::format::canonical(&accepted),
+            crate::format::canonical(&crate::check(SCALAR, "witness.spx").unwrap())
+        );
+        let no_separator = SCALAR.replacen("0=>1, n", "0=>1 n", 1);
+        let syntax = crate::check(&no_separator, "witness-missing-comma.spx").unwrap_err();
         assert_eq!(syntax[0].code, "SPX-P106");
         // Mixed returning/fallthrough arms are a retained negative, not an
         // admitted positive fixture. The positive corpus keeps block/scalar arms.

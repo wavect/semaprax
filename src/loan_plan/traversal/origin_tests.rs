@@ -122,7 +122,12 @@ fn composed_read_forms_roundtrip_without_rewriting_the_original_receiver() {
     });
     assert!(!refused);
     assert_eq!(
-        include_str!("paid_legacy.rs").replace("                origin: _,\n", ""),
+        crate::source_reflows::original_fixture_source(
+            "src/loan_plan/traversal/paid_legacy.rs",
+            "cb2c86378510c7744e033fad5f3a0b00b4a4a28ba2b4646e25505ac77766fe06",
+            include_str!("paid_legacy.rs")
+        )
+        .replace("                origin: _,\n", ""),
         include_str!(
             "../../../docs/evidence/catalog-record-freeze-composition/original-paid-traversal.txt"
         )

@@ -371,7 +371,10 @@ fn later_owner<'a, E>(
                         // A renewed update keeps the binding before later owners.
                         // Even if every arm of a nested branch updates it again,
                         // those arms must still agree with the outer sibling.
+                        // A consumed later owner can select a legacy reservation,
+                        // but cannot change the order at the next nested join.
                         later = later
+                            && after.is_some()
                             && kept
                             && matches!(statement, ResolvedStatement::Assign { value, .. }
                                 if reopens(value));

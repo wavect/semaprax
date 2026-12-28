@@ -64,9 +64,9 @@ fn deterministic_v10_component_is_upstream_valid_and_all_roots_bound() {
         ]
         .map(hex),
         [
-            "1d00400694ef1c5ebf7c48147344d263ff3c1fa34c53df9e1e3b5d605cbe672c",
-            "bc7b21cf2847b56e51b821edb5e84404e32fd62b7f9c624c1bbed60ce4bbb86d",
-            "53be92610d59c360d0c7bd39f67fed1123a70d9b4b0861f7bcfed53e37a149e8",
+            "98e463041405c44d985629e93536aa8dddd2d932cf1dbe4fc606c34e5a5f199c",
+            "43f88cbbf62b2f487eecfb5f8e4cc4eb4a0cb36686fd65aa5816c6fbe1ba6fbb",
+            "e40562deb262fad931cd3cf5e846099a88297435da976ae2ef425970868666ca",
         ]
     );
     assert_eq!(

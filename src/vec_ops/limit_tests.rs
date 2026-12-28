@@ -9,7 +9,7 @@ const WEB_LEAVES: &str = include_str!("../wasm/aggregate/leaf_memory.txt");
 const WEB_TEXTS: &str = include_str!("../wasm/aggregate/text_memory.js");
 const WEB_HOST: &str = include_str!("../wasm/owned_vec_runtime.js");
 const NATIVE_REASONS: &str = include_str!("../codegen/native_scalar_runtime/public_failure.c");
-const REASONS: &str = include_str!("../cli_driver/source_execution.rs");
+const REASONS: &str = include_str!("../cli_driver/source_execution/status_meaning.rs");
 
 #[test]
 fn every_engine_states_the_same_limits() {

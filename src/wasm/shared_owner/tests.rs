@@ -319,16 +319,7 @@ fn emitter_literals(directory: &Path, found: &mut BTreeSet<String>) {
         if path.is_dir() {
             emitter_literals(&path, found);
         } else if name.ends_with(".rs") {
-            let mut body = std::fs::read_to_string(&path).unwrap();
-            if name == "web_import_inventory.rs" {
-                // Remove only the three diagnostic prefix checks. An exact
-                // import literal elsewhere in this file must still be audited.
-                for prefix in ["spx_box_", "spx_iter_record_", "spx_iter_bytes_"] {
-                    let check = format!("name.starts_with(\"{prefix}\")");
-                    assert_eq!(body.matches(&check).count(), 1);
-                    body = body.replacen(&check, "", 1);
-                }
-            }
+            let body = std::fs::read_to_string(&path).unwrap();
             found.extend(quoted_names(&body));
         }
     }

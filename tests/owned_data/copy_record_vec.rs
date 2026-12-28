@@ -105,13 +105,14 @@ fn scalar_field_total_orders_execute_across_engines() {
 
 #[test]
 fn capacity_bounds_and_failed_calls_settle_across_engines() {
+    // A six-word Job holds floor(16_777_216 / 6) elements.
     for (name,body,code) in [
-        ("capacity-edge", "let n=1365usize; let v=vec_with_capacity<Job>(n); if vec_capacity<Job>(v)==n {42}else{1}".to_owned(),0),
-        ("capacity-over", "let n=1366usize; let v=vec_with_capacity<Job>(n); 42".to_owned(),3),
+        ("capacity-edge", "let n=2796202usize; let v=vec_with_capacity<Job>(n); if vec_capacity<Job>(v)==n {42}else{1}".to_owned(),0),
+        ("capacity-over", "let n=2796203usize; let v=vec_with_capacity<Job>(n); 42".to_owned(),3),
         ("full",format!("let v=vec_with_capacity<Job>(0usize); let w=vec_push<Job>(v,{JOB}); 42"),1),
         ("get-bounds","let v=vec_with_capacity<Job>(0usize); let j=vec_get<Job>(v,18446744073709551615usize); j.id".to_owned(),2),
         ("set-bounds",format!("let v=vec_with_capacity<Job>(0usize); let w=vec_set<Job>(v,18446744073709551615usize,{JOB}); 42"),2),
-        ("reserve-over",format!("let v=vec_with_capacity<Job>(1usize); let w=vec_push<Job>(v,{JOB}); let x=vec_reserve_exact<Job>(w,1365usize); 42"),3),
+        ("reserve-over",format!("let v=vec_with_capacity<Job>(1usize); let w=vec_push<Job>(v,{JOB}); let x=vec_reserve_exact<Job>(w,2796202usize); 42"),3),
     ] { runtime::run(name,&program(&body),code,42,false); }
     runtime::run(
         "refused-allocation",

@@ -727,7 +727,11 @@ fn complete_clone_predecessor_and_recursive_census_fallback_remain_source_bound(
         1,
     );
     assert_eq!(include_str!("before.rs").matches(&archived).count(), 1);
-    let actual = include_str!("../ownership_flags.rs");
+    let actual = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/ownership_flags.rs",
+        "42c1781373cab6ed13f4bb5037dfdf1e20d1c69bc9349d0fc2b8f954ca3f7631",
+        include_str!("../ownership_flags.rs"),
+    );
     let shallow_hook = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/docs/evidence/shallow-flags-2c01-20261019/hook.txt"

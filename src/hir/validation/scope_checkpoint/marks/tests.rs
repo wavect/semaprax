@@ -102,13 +102,17 @@ fn inert_roots(program: &ResolvedProgram) -> Vec<ResolvedExpr> {
 
 #[test]
 fn complete_predecessor_and_exact_inert_shape_set_remain_independent() {
-    let before = include_str!("before.rs")
-        .replacen("use super::super::super::*;", "use super::super::*;", 1)
-        .replacen(
-            "fn mark_value_sources_moved_before_inert_root(",
-            "fn mark_value_sources_moved(",
-            1,
-        );
+    let before = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/scope_checkpoint/marks/before.rs",
+        "429e331bf13d326e4ea5e26185f0d4d6945c2ad13dbadc5c457da65f4867140c",
+        include_str!("before.rs"),
+    )
+    .replacen("use super::super::super::*;", "use super::super::*;", 1)
+    .replacen(
+        "fn mark_value_sources_moved_before_inert_root(",
+        "fn mark_value_sources_moved(",
+        1,
+    );
     assert_eq!(
         format!(
             "{:x}",

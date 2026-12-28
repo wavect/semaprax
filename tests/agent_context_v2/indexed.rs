@@ -1,11 +1,9 @@
 //! Exercise the real CLI and reverse the positional wire without its renderer.
-#[path = "../support/temp_dir.rs"]
-mod temp_dir;
+use crate::context_cli::TempDir;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use temp_dir::TempDir;
 
 fn query(path: &Path, target: &str, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))

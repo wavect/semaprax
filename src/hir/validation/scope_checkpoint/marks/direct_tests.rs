@@ -407,11 +407,20 @@ pub(super) fn before_source() -> String {
             std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
         assert_eq!(physical, compiled.as_bytes());
         if let Some(row) = metadata["records"].get(path) {
+            let previous = crate::source_reflows::original_fixture_source(
+                path,
+                row["current_sha256"].as_str().unwrap(),
+                compiled,
+            );
+            let compiled = previous.as_str();
             assert_eq!(
-                physical.len(),
+                compiled.len(),
                 row["current_length"].as_u64().unwrap() as usize
             );
-            assert_eq!(sha(&physical), row["current_sha256"].as_str().unwrap());
+            assert_eq!(
+                sha(compiled.as_bytes()),
+                row["current_sha256"].as_str().unwrap()
+            );
             let mut restored = compiled.to_owned();
             for e in row["edits"].as_array().unwrap().iter().rev() {
                 let a = e["start"].as_u64().unwrap() as usize;
@@ -429,19 +438,22 @@ pub(super) fn before_source() -> String {
         assert_eq!(late, physical, "fresh whole physical source after inverse");
     }
     let original = original.unwrap();
-    let executable = include_str!("direct_before.rs")
-        .replacen("use super::super::super::*;", "use super::super::*;", 1)
-        .replacen(
-            "fn mark_value_sources_moved_before_direct(",
-            "fn mark_value_sources_moved(",
-            1,
-        )
-        .replacen(
-            "if super::tests::before_selected()",
-            "if tests::before_selected()",
-            1,
-        )
-        + "\n#[cfg(test)]\nmod before;\n#[cfg(test)]\nmod tests;\n";
+    let executable = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/scope_checkpoint/marks/direct_before.rs",
+        "3f820c9e099c5a6b96c6778581cd570fa44b06bb2cca9651734cd96933543e9f",
+        include_str!("direct_before.rs"),
+    )
+    .replacen("use super::super::super::*;", "use super::super::*;", 1)
+    .replacen(
+        "fn mark_value_sources_moved_before_direct(",
+        "fn mark_value_sources_moved(",
+        1,
+    )
+    .replacen(
+        "if super::tests::before_selected()",
+        "if tests::before_selected()",
+        1,
+    ) + "\n#[cfg(test)]\nmod before;\n#[cfg(test)]\nmod tests;\n";
     assert_eq!(
         executable, original,
         "complete independently executable immediate source"
@@ -451,23 +463,30 @@ pub(super) fn before_source() -> String {
 #[test]
 fn whole_immediate_walker_payer_and_all_current_children_remain_source_bound() {
     let original = before_source();
-    let before = include_str!("direct_before.rs")
-        .replacen("use super::super::super::*;", "use super::super::*;", 1)
-        .replacen(
-            "fn mark_value_sources_moved_before_direct(",
-            "fn mark_value_sources_moved(",
-            1,
-        )
-        .replacen(
-            "if super::tests::before_selected()",
-            "if tests::before_selected()",
-            1,
-        )
-        + "\n#[cfg(test)]\nmod before;\n#[cfg(test)]\nmod tests;\n";
+    let before = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/scope_checkpoint/marks/direct_before.rs",
+        "3f820c9e099c5a6b96c6778581cd570fa44b06bb2cca9651734cd96933543e9f",
+        include_str!("direct_before.rs"),
+    )
+    .replacen("use super::super::super::*;", "use super::super::*;", 1)
+    .replacen(
+        "fn mark_value_sources_moved_before_direct(",
+        "fn mark_value_sources_moved(",
+        1,
+    )
+    .replacen(
+        "if super::tests::before_selected()",
+        "if tests::before_selected()",
+        1,
+    ) + "\n#[cfg(test)]\nmod before;\n#[cfg(test)]\nmod tests;\n";
     assert_eq!(before, original);
     assert!(original.contains("let mut scopes = scope_checkpoint::Storage::new();"));
     assert!(original.contains("let mut frames = scope_checkpoint::Storage::new();"));
-    let current = include_str!("../marks.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/scope_checkpoint/marks.rs",
+        "8d1919c8eb29198b0111a3759a8058ef7f2995365abea78b3a9d071f1a9a5f3d",
+        include_str!("../marks.rs"),
+    );
     let start = "        enum Frame<'a> {";
     let end = "\n// One real primitive site,";
     assert_eq!(

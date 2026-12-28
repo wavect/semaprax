@@ -12,6 +12,46 @@ record Member {
 }
     requires string_contains(email, "@")
 
+record Task {
+    title: string,
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+    requires string_len(title) > 0
+    requires points >= 0
+
+record TaskView {
+    title: string,
+    subtitle: string,
+    badge: string,
+    highlight: bool,
+}
+
+record TaskChanges {
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+
+record TaskSummary {
+    title: string,
+    value: i64,
+    detail: string,
+    highlight: bool,
+}
+
+record TaskForm {
+    title: string,
+    stage: string,
+    review: string,
+    points: string,
+}
+
+record TaskDefaults {
+    points: i64,
+}
+
 fn member_account(email: string, active: bool) -> bool
 {
     active
@@ -21,15 +61,6 @@ fn member_can_write(my_viewer: bool) -> bool
 {
     !my_viewer
 }
-
-record Task {
-    title: string,
-    points: i64,
-    stage: Stage,
-    review: Stage,
-}
-    requires string_len(title) > 0
-    requires points >= 0
 
 fn task_stage_step(from: Stage, to: Stage) -> bool
 {
@@ -51,90 +82,34 @@ fn task_can_write(stage: Stage, review: Stage, my_viewer: bool) -> bool
     !my_viewer && stage == review
 }
 
-record TaskView {
-    title: string,
-    subtitle: string,
-    badge: string,
-    highlight: bool,
-}
-
 fn task_view(title: string, points: i64, stage: Stage) -> TaskView
 {
-    TaskView {
-        title: title,
-        subtitle: string_concat("Points ", string_from_i64(points)),
-        badge: if stage == Stage::Done {} { "Complete" } else { "Ready" },
-        highlight: points * 2 >= 16,
-    }
-}
-
-record TaskChanges {
-    points: i64,
-    stage: Stage,
-    review: Stage,
+    TaskView { title: title, subtitle: string_concat("Points ", string_from_i64(points)), badge: if (stage == Stage::Done {}) { "Complete" } else { "Ready" }, highlight: points * 2 >= 16 }
 }
 
 fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
-    requires stage == Stage::Open {}
+    requires (stage == Stage::Open {})
 {
-    TaskChanges {
-        points: points,
-        stage: Stage::Done {},
-        review: Stage::Done {},
-    }
+    TaskChanges { points: points, stage: Stage::Done {}, review: Stage::Done {} }
 }
 
 fn task_action_add_point(points: i64, stage: Stage, review: Stage) -> TaskChanges
-    requires stage == Stage::Open {}
+    requires (stage == Stage::Open {})
 {
-    TaskChanges {
-        points: points + 1,
-        stage: stage,
-        review: review,
-    }
-}
-
-record TaskSummary {
-    title: string,
-    value: i64,
-    detail: string,
-    highlight: bool,
+    TaskChanges { points: points + 1, stage: stage, review: review }
 }
 
 fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary
 {
-    TaskSummary {
-        title: "Open tasks",
-        value: count_stage_open,
-        detail: string_concat(string_from_i64(count_rows), string_concat(if count_rows == 1 { " task · " } else { " tasks · " }, string_concat(string_from_i64(sum_points), " points"))),
-        highlight: count_stage_open > 0,
-    }
-}
-
-record TaskForm {
-    title: string,
-    stage: string,
-    review: string,
-    points: string,
+    TaskSummary { title: "Open tasks", value: count_stage_open, detail: string_concat(string_from_i64(count_rows), string_concat(if count_rows == 1 { " task · " } else { " tasks · " }, string_concat(string_from_i64(sum_points), " points"))), highlight: count_stage_open > 0 }
 }
 
 fn task_form() -> TaskForm
 {
-    TaskForm {
-        title: "Task title",
-        stage: "Delivery stage",
-        review: "Review status",
-        points: "Story points",
-    }
-}
-
-record TaskDefaults {
-    points: i64,
+    TaskForm { title: "Task title", stage: "Delivery stage", review: "Review status", points: "Story points" }
 }
 
 fn task_defaults() -> TaskDefaults
 {
-    TaskDefaults {
-        points: 3,
-    }
+    TaskDefaults { points: 3 }
 }

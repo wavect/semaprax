@@ -58,7 +58,7 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("string && bool", main("    if \"a\" && true { 1 } else { 0 }"), "SPX-T250"),
         ("string + string in a contract", helper("fn f(a: string) -> i64\n    requires a + a == \"xx\"", "    1"), "SPX-T250"),
         // An unknown function has no result type.
-        ("unknown function bound, then used", main("    let x = abs(-3);\n    x + 1"), "SPX-T203"),
+        ("unknown function bound, then used", main("    let x = missing_abs(-3);\n    x + 1"), "SPX-T203"),
         ("unknown function as a string result", helper("fn f() -> string", "    to_upper(\"a\")"), "SPX-T203"),
         ("unknown function as an argument", main("    string_len(to_upper(\"a\"))"), "SPX-T203"),
         ("unknown function as a condition", main("    if is_even(4) { 1 } else { 0 }"), "SPX-T203"),
@@ -225,7 +225,9 @@ fn refused_patterns_and_signatures_excuse_only_their_own_names() {
 fn an_unknown_value_is_still_reported_when_no_refused_let_declares_it() {
     // Read before the `let` that declares it.
     assert_eq!(
-        codes(&main("    let y = x + 1;\n    let x = abs(-3);\n    y")),
+        codes(&main(
+            "    let y = x + 1;\n    let x = missing_abs(-3);\n    y"
+        )),
         ["SPX-T202", "SPX-T203"]
     );
     // Read inside the declaring initializer.
@@ -233,13 +235,13 @@ fn an_unknown_value_is_still_reported_when_no_refused_let_declares_it() {
     // Declared only inside a sibling block that has already ended.
     assert_eq!(
         codes(&main(
-            "    let a = if true { let x = abs(-3); 1 } else { 0 };\n    a + x"
+            "    let a = if true { let x = missing_abs(-3); 1 } else { 0 };\n    a + x"
         )),
         ["SPX-T203", "SPX-T202"]
     );
     // A refused `let` of another name does not excuse this one.
     assert_eq!(
-        codes(&main("    let x = abs(-3);\n    y + 1")),
+        codes(&main("    let x = missing_abs(-3);\n    y + 1")),
         ["SPX-T203", "SPX-T202"]
     );
     // A successful `let` binds normally; a later unknown name is unrelated.

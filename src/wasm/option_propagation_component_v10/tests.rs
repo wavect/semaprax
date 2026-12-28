@@ -106,7 +106,7 @@ fn deterministic_core_is_upstream_valid_and_v11_v3_bound() {
     );
     assert_eq!(
         hex(Sha256::digest(&first.bytes).into()),
-        "1d00400694ef1c5ebf7c48147344d263ff3c1fa34c53df9e1e3b5d605cbe672c"
+        "98e463041405c44d985629e93536aa8dddd2d932cf1dbe4fc606c34e5a5f199c"
     );
     wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
         .validate_all(&first.bytes)

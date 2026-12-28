@@ -613,17 +613,11 @@ fn a_field_and_a_vector_of_itself_say_what_to_write() {
 
 #[test]
 fn a_box_says_what_to_write() {
-    for (body, text) in [
-        (
-            "    let root = Tree::Node { left: Box::new(Tree::Leaf), key: 1, right: Tree::Leaf };\n    0",
-            "needs no box",
-        ),
-    ] {
-        let source = format!("{HEAD}{TREE}\nfn main() -> i64 {{\n{body}\n}}\n");
-        let found = semaprax::check(&source, "recursive.spx").unwrap_err();
-        let help = found[0].help.as_deref().unwrap_or_default();
-        assert!(help.contains(text), "{found:?}");
-    }
+    let body = "    let root = Tree::Node { left: Box::new(Tree::Leaf), key: 1, right: Tree::Leaf };\n    0";
+    let source = format!("{HEAD}{TREE}\nfn main() -> i64 {{\n{body}\n}}\n");
+    let found = semaprax::check(&source, "recursive.spx").unwrap_err();
+    let help = found[0].help.as_deref().unwrap_or_default();
+    assert!(help.contains("needs no box"), "{found:?}");
 }
 
 #[test]

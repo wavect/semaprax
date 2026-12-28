@@ -1,3 +1,9 @@
+## Async Rust Web clients
+
+- [Borrow an async transport](docs/WEBAPP-CLIENT-V1.md#borrow-an-async-transport)
+  for reads, actions and guarded writes. The generated client checks
+  source and row preconditions and leaves I/O to the caller (#3476).
+
 ## Typed Web table columns
 
 - [Choose and label list columns](docs/WEBAPP-VIEWS-V1.md#choose-table-columns)

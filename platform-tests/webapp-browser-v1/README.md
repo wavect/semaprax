@@ -360,7 +360,10 @@ values. One replacement succeeds. The other reader's stale PUT and
 DELETE both return 412 with unchanged row and history. A viewer with a
 valid digest gets 403 on replacement. A hidden row returns 404 without
 the digest. A fresh guarded deletion succeeds. TeamDesk compiles both
-the full and task-only modules. The scalar fixture builds a draft with
+the full and task-only modules. It checks synchronous and asynchronous
+callbacks in memory, including borrowed bytes across a suspension,
+source and row errors, and cancellation before and after dispatch.
+The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
 

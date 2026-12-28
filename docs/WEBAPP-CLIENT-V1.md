@@ -632,3 +632,23 @@ the new transport support, it uses 10.2% fewer than the earlier
 16,129-token client. Workboard grows by 189 tokens because it pays for
 the string visitor without sharing it. These figures measure generated
 source. They establish no runtime speed or allocation count.
+
+### Async transport cost
+
+The async adapter adds 306 o200k_base tokens to each writable client
+below. The account-only client omits the public snapshot and write
+methods. These counts cover generated Rust source including the final
+LF, using the same two encodings and counting method as above.
+
+| Generated Rust | 21f5e5e8e | b9217b561 |
+| --- | ---: | ---: |
+| Workboard | 25,596 / 6,835 / 6,838 | 26,719 / 7,141 / 7,147 |
+| TeamDesk | 53,684 / 14,697 / 14,635 | 54,807 / 15,003 / 14,944 |
+| TeamDesk task only | 25,443 / 6,746 / 6,749 | 26,566 / 7,052 / 7,058 |
+| TeamDesk member only | 22,474 / 5,943 / 5,946 | 23,339 / 6,177 / 6,181 |
+
+A local harness ran both Web projections against the same inputs with
+the compiler library from `53471376b`. The [TeamDesk consumer](../platform-tests/webapp-browser-v1/rust-client/src/bin/teamdesk.rs)
+polls futures directly and checks that borrowed request data survives a
+suspension. The test uses in-memory responses and measures no network
+latency.

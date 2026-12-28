@@ -30,7 +30,7 @@ fn golden_envelope_digest_is_pinned() {
         .expect("envelope");
     assert_eq!(
         sha256_hex(envelope.as_bytes()),
-        "sha256:8de66b6f34058c0eb1bf86fa6c9e5fe9bafe4cc9bca3018658ec5ab13d24f8ce"
+        "sha256:bd0ab32558a1aac6f5c75b2df9c56bbf5aab1bf1161c92ce65edec1b3a561144"
     );
     assert!(envelope.contains("\"schema\":\"semaprax.freestanding.v1\""));
     assert!(envelope.contains("\"no_runtime\":true"));
@@ -50,7 +50,7 @@ fn golden_translation_unit_digest_is_pinned_and_path_independent() {
     assert_eq!(from_examples, from_temp);
     assert_eq!(
         sha256_hex(from_examples.as_bytes()),
-        "sha256:c68fc12e4dc27872bf911faee9b8b5b72e8208f8f578a367f6eddb44deb25c78"
+        "sha256:c07793fe6d07e2cd5d1c46c377c68957b4685bdb5bf5996f3fcb56424f479eca"
     );
 }
 

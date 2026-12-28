@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2394080;
+const CURRENT_LENGTH: usize = 2394109;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "8116017cb2c256febb3184bc0ee87c54e051f95554c715999db3bd053fac8f10";
+const CURRENT_SHA: &str = "ebbd6dd26d9a30bc0a393cb7e4f0aa1ae6c6075acce3a79dcdbb8f201fc9449b";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -150,7 +150,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs")), 19806, "6745c50ef06c4bab501efe623044c0044977a946df0aff8c95873a0c92de0fd1"),
     ("src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs")), 34068, "1c284867e62b0585a7975471511a9192b49a5cc03d595bd8d019d2dad927ab08"),
     ("src/cleanup_plan/replay/workspace_oracle.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/workspace_oracle.rs")), 5815, "6c63393760f3fda3393673428df55a615bac6b25068b6d3d3d21f30aae7594bc"),
-    ("src/hir/inspection/paid_nul/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/tests.rs")), 45552, "014646f0e18660029db197ac83b0568b464c4dbc1e25df75093257da6de468d2"),
+    ("src/hir/inspection/paid_nul/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/tests.rs")), 45581, "48f11b5b4bfca8fe9ae8bb9f80d0d99743f5125518035fc4d79bbbf36d2c6824"),
     ("src/hir/inspection/paid_nul/reuse_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/reuse_before.rs")), 38542, "8efee90e0433f7e539a553397dc4f3218961fc15c9439a21c1c2a7d3b783f7f0"),
     ("src/hir/inspection/paid_nul/reuse_before/pending.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/reuse_before/pending.rs")), 2490, "27622dc1bce1918fa8366f1ec97267692a655758907e270ff032156b385b0ebd"),
     ("src/hir/inspection/paid_nul/type_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/inspection/paid_nul/type_scratch.rs")), 8339, "759b90b5f830db1098f8a6e1fc0fb7ea9937c378f20f61dfc128602f88212555"),
@@ -706,12 +706,16 @@ pub(super) fn current_for_named(
     supplied: &str,
 ) -> Option<&'static str> {
     let previous = named_part(source, length, sha, &mut ProjectionInvocation::new())?;
+    Some(authenticated_channel(source, supplied, &previous))
+}
+
+fn authenticated_channel(source: &str, supplied: &str, previous: &str) -> &'static str {
     let current = physical(source).unwrap();
     assert!(
         supplied == current || supplied == previous,
         "foreign named source channel"
     );
-    Some(current)
+    current
 }
 pub(super) fn named_file(path: &std::path::Path, length: usize, sha: &str) -> Option<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1206,12 +1210,19 @@ mod tests {
             let current = physical(source).unwrap();
             let previous = read_superseded_current(length, sha);
             assert_ne!(previous, current);
-            // The census has an older named image than the last merged join.
-            let &(_, named_length, named_sha) = V10_CURRENT_PARTS
-                .iter()
-                .find(|part| part.0 == source)
-                .unwrap();
-            let acquire = |text| current_for_named(source, named_length, named_sha, text);
+            let acquire = |text| {
+                // The browser member joined after V10. Its previous image
+                // belongs to the merged projection only.
+                if source == "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs" {
+                    assert!(current_for_named(source, length, sha, text).is_none());
+                    return Some(authenticated_channel(source, text, &previous));
+                }
+                let &(_, named_length, named_sha) = V10_CURRENT_PARTS
+                    .iter()
+                    .find(|part| part.0 == source)
+                    .unwrap();
+                current_for_named(source, named_length, named_sha, text)
+            };
             assert_eq!(acquire(current), Some(current));
             let mut foreign = current.as_bytes().to_vec();
             foreign[0] ^= 1;

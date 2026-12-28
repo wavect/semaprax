@@ -868,24 +868,11 @@ numbers` on stderr, exit 1; two arguments: usage, exit 2.
 
 - The value of `main` is the exit status, `0..=255` (`SPX-F116` outside it); by
   habit 2 is a usage error. `return 2;` leaves early.
-- A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
-  `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
-  `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
-  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
-  another value is `SPX-T312`: bind first.
-- Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
-  `1usize` (`SPX-T208`).
-- A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
-  `arg.starts_with("--")`.
 - Limits of one run: stdin and arguments 16 MiB together (exit 2); stdout and
   stderr 16 MiB together, also on the web; a file 1 MiB, its path relative and below
   the current directory. A failed run keeps what it printed, names the
   reason on stderr and exits 1; a missing file is such a failure unless
   `file_status(path)` was asked first (2: no such file).
-- `run f.spx --allow-write out --allow-env N`: with `fs.write`,
-  `file_write_atomic` writes below `out/` only; with
-  `process.environment.read`, `env_get_or("N", "none")` sees `N` only.
-  `--allow-read d` reads paths that begin with `d/`. No flag: exit 2.
 - `SPX-T269`: a loop condition cannot write.
   [Text Toolkit](TEXT-TOOLKIT-V1.md),
   [Transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md).
@@ -1753,6 +1740,20 @@ gate pending: [scoped reads](SCOPED-VEC-FIELD-READS-V1.md).
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 
 ### Native commands and patterns
+
+- A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
+  `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
+  `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
+  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
+  another value is `SPX-T312`: bind first.
+- Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
+  `1usize` (`SPX-T208`).
+- A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
+  `arg.starts_with("--")`.
+- `run f.spx --allow-write out --allow-env N`: with `fs.write`,
+  `file_write_atomic` writes below `out/` only; with
+  `process.environment.read`, `env_get_or("N", "none")` sees `N` only.
+  `--allow-read d` reads paths that begin with `d/`. No flag: exit 2.
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
 `[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.

@@ -517,7 +517,9 @@ pub(in super::super) fn next_custody_before(owner: &str, source: &str, supplied:
             // complete current bytes in declared history. The length and
             // digest checks below authenticate the restored text.
             use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
-            if supplied != compiled {
+            // The registry revisits the interface with its exact before_text.
+            // Reconstruct from the authenticated physical file on both passes.
+            if supplied != compiled && !interface_predecessor {
                 return None;
             }
             let (part, index) = history::slot(source, row["current_sha256"].as_str().unwrap())?;

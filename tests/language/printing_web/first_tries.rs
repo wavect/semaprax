@@ -713,7 +713,8 @@ fn fmt_writes_back_fields_of_elements_and_pops() {
         "{explicit}"
     );
     let short = semaprax::formatted(&source, path).unwrap();
-    for line in [lines[4], lines[6], lines[8], lines[9], lines[10], lines[13]] {
+    let branch = format!("{} {} }}", lines[9], lines[10].trim());
+    for line in [lines[4], lines[6], lines[8], &branch, lines[13]] {
         assert!(short.contains(&format!("\n{line}\n")), "{line}\n{short}");
     }
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);

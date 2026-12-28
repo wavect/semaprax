@@ -472,6 +472,7 @@ fn reuse_source_before(path: &str, supplied: &str) -> String {
     };
     assert_eq!(supplied, compiled);
     assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
+    let physical = compiled;
     let archived;
     let compiled = if path == "src/hir/inspection/paid_nul.rs" {
         archived = crate::source_reflows::original_fixture_source(
@@ -525,7 +526,7 @@ fn reuse_source_before(path: &str, supplied: &str) -> String {
         hash(restored.as_bytes()),
         row["before_sha256"].as_str().unwrap()
     );
-    assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
+    assert_eq!(std::fs::read(root.join(path)).unwrap(), physical.as_bytes());
     assert_eq!(
         std::fs::read(root.join("src/hir/inspection/paid_nul/reuse_before/inverse.json")).unwrap(),
         packet_bytes

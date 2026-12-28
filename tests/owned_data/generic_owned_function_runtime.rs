@@ -482,7 +482,7 @@ fn growth_bodies(bytes: &[u8]) -> Vec<&[u8]> {
                     reader.read().unwrap(),
                     wasmparser::Operator::MemoryGrow { .. }
                 ) {
-                    found.push(&bytes[body.range()]);
+                    found.push(body.as_bytes());
                 }
             }
         }

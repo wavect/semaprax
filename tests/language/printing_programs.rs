@@ -580,9 +580,11 @@ fn fmt_round_trips_a_branch_pop_and_preserves_a_rejected_file() {
         "{printed}"
     );
     assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    // Formatting publishes the derived main identity on the first pass.
+    let identified = source.replace("fn main()", "@id(\"left.main\")\nfn main()");
     assert_eq!(
         format::canonical(&parse(&printed, path).unwrap()),
-        format::canonical(&parse(source, path).unwrap())
+        format::canonical(&parse(&identified, path).unwrap())
     );
 
     let malformed = source.replace("stack.push(b);", "stack.push(b;");

@@ -280,10 +280,11 @@ use function @id("alias.current.value") from alias.current as current;
         .err()
         .expect("the original scalar profile must keep rejecting generic templates");
     assert_eq!(errors.len(), 1);
-    let expected = crate::diagnostic::Diagnostic::io(
+    let expected = crate::diagnostic::Diagnostic::error(
         "SPX-W115",
-        "Public Scalar Export Profile v1 does not admit generic function templates or instances",
-    );
+            "Public Scalar Export Profile v1 does not admit generic function templates or instances",
+            crate::ast::Span { start: 520, end: 605, line: 28, column: 1 },
+        ).with_help("generic function `get`: a web export takes one whose instances have only scalar parameters, bodies and results; write it for one type, or build the whole program from `main` without `--export`");
     assert_eq!(errors[0].code, expected.code);
     assert_eq!(errors[0].severity, expected.severity);
     assert_eq!(errors[0].message, expected.message);

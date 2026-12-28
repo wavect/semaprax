@@ -304,7 +304,11 @@ fn whole_original_sources_and_named_observer_projection_preserve_every_old_contr
         old_observation
     );
     let old_controls = include_str!("../../../../../docs/evidence/capacity-attribution-811/src__cleanup_plan__build__capacity_observation__tests.rs.before.txt");
-    let current_controls = include_str!("../tests.rs");
+    let current_controls = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/build/capacity_observation/tests.rs",
+        "8f790dab3853ef54f727b3ccabaca00ad7073358402c4897c484a181119bf780",
+        include_str!("../tests.rs"),
+    );
     let old_binding = "    let current = include_str!(\"../helper_index.rs\");";
     let current_binding = "    let current =\n        super::actual_attribution::project_original_helper(include_str!(\"../helper_index.rs\"));";
     assert_eq!(current_controls.matches(current_binding).count(), 1);

@@ -366,11 +366,14 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
         let parsed = parse(source, Path::new("loops.spx")).unwrap();
         assert_eq!(format::canonical(&parsed), canonical);
         let refusal = semaprax::codegen::emit_c(&parsed).unwrap_err();
+        assert_eq!(refusal.code, "SPX-B103", "{refusal}");
+        assert!(refusal.message.contains("stdout_append"), "{refusal}");
+        let refusal = semaprax::codegen::emit_c_with_source_command(&parsed).unwrap_err();
         assert_eq!(refusal.code, "SPX-B104", "{refusal}");
         assert!(
             refusal
                 .message
-                .contains("iteration execution-boundary certificate"),
+                .contains("metered loop iteration without an iteration certificate"),
             "{refusal}"
         );
     }

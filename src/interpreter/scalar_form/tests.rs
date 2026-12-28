@@ -47,6 +47,7 @@ impl Program {
         let admitted = functions
             .iter()
             .map(|function| (function.id.as_str(), function))
+            .chain(crate::interpreter::admitted_instances(&self.resolved))
             .collect();
         let main = functions
             .iter()

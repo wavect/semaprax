@@ -197,7 +197,10 @@ mod physical_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        buffer, field_unique, field_update, sort_keys, FieldDeclaration, Type, TypeDeclaration,
+        TypeDeclarationKind, BUFFER, ELEMENT, FIELDS, FIELD_TAIL, LAYOUT, SORT,
+    };
     use crate::test_allocation_observer::measure;
     use sort_keys::MAX_DESCRIPTOR_BYTES as FULL;
 

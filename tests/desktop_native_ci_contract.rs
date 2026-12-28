@@ -193,7 +193,7 @@ fn macos_source_lock_rejects_hostile_gate_removal() {
         source.replace("\"$load_commands\" | sed '1d'", "\"$load_commands\""),
         source.replace("nm -gjU", "nm"),
         source.replace(
-            "_spx_8bf5c6f35e6d3d9de4960be48d51de61f572376449412e37_settle_v3",
+            "_spx_32d6f3ad71666bdfae1e91bd42a1ac7fdcd05a1174ef4342_settle_v3",
             "_spx_forged_settle_v3",
         ),
         source.replace("build_once second", ": second build removed"),
@@ -436,7 +436,7 @@ fn macos_contract(source: &str) -> Result<(), String> {
             "actual_provider_images",
             "nm -gjU",
             "actual_provider_exports",
-            "expected_provider_exports='_spx_5a653213b03a1a7d61b5933a954200f3c0975fcc1e8124f5_execute_v3\n_spx_84dc09e6c06af70917351f0b1c505ce890c18b824a779631_descriptor_v3\n_spx_8bf5c6f35e6d3d9de4960be48d51de61f572376449412e37_settle_v3'",
+            "expected_provider_exports='_spx_289cfbdb51e6c929cb3bd35da3738d615c4a3f05ececc545_execute_v3\n_spx_32d6f3ad71666bdfae1e91bd42a1ac7fdcd05a1174ef4342_settle_v3\n_spx_a5788f0a6ab5a30e2fbdd63b9adfe2827b8a30efb12b9b93_descriptor_v3'",
             "actual_app_exports",
             "expected_inventory=",
             "find \"$app\" -type l",

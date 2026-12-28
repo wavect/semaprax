@@ -74,6 +74,11 @@ fn result_text() -> i64
 /// Wasm. One Wasm instance serves every call several times, so text that a call
 /// kept would refuse the next one.
 pub(super) fn assert_outcomes(source: &str, cases: &[(&str, &str, &str)]) {
+    assert_host_outcomes(source, cases);
+    assert_toolkit_outcomes(source, cases);
+}
+
+pub(super) fn assert_host_outcomes(source: &str, cases: &[(&str, &str, &str)]) {
     for (_, function, expected) in cases {
         let main =
             format!("{source}\n@id(\"c.main\")\nfn main() -> i64\n{{\n    {function}()\n}}\n");
@@ -98,6 +103,9 @@ pub(super) fn assert_outcomes(source: &str, cases: &[(&str, &str, &str)]) {
             assert!(found.contains(part), "{function} native={native}: {found}");
         }
     }
+}
+
+fn assert_toolkit_outcomes(source: &str, cases: &[(&str, &str, &str)]) {
     if !command_available("node") {
         return;
     }

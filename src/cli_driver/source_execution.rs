@@ -919,6 +919,7 @@ fn run_source_command(
     use interpreter::ResolvedEvaluationOutcome;
 
     let grants = &options.grants;
+    #[cfg(unix)]
     let granted = !grants.is_empty() || semaprax::source_grants::selects(&program.permits);
     let refuse = |refusal: String| refuse_grant(&refusal, options.json);
     // As the built program: the directories, then the variables, then standard
@@ -936,6 +937,8 @@ fn run_source_command(
     let opened = std::cell::RefCell::new(opened);
     let environment =
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
+    #[cfg(not(unix))]
+    let _ = environment;
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
     let https = (!options.https.hosts.is_empty())

@@ -140,6 +140,21 @@ const ORDINARY_IMPORTS: &[&str] = &[
     "spx_output_write_v1",
     "spx_command_owned_bytes_validate_v1",
     "spx_command_stdin_read_v1",
+    "spx_arg_utf8_v1",
+    "spx_args_len_v1",
+    "spx_clock_read_v1",
+    "spx_env_len_v1",
+    "spx_env_name_utf8_v1",
+    "spx_env_value_utf8_v1",
+    "spx_file_status_v1",
+    "spx_stdin_read_v1",
+    "spx_stdin_stream_chunk_v1",
+    "spx_stdin_stream_drop_v1",
+    "spx_stdin_stream_eof_v1",
+    "spx_stdin_stream_next_v1",
+    "spx_stdin_stream_open_v1",
+    "spx_print_i64_v1",
+    "spx_print_literal_v1",
     "spx_environment_len_v1",
     "spx_environment_name_utf8_v1",
     "spx_environment_value_utf8_v1",
@@ -320,7 +335,26 @@ fn emitter_literals(directory: &Path, found: &mut BTreeSet<String>) {
             emitter_literals(&path, found);
         } else if name.ends_with(".rs") {
             let body = std::fs::read_to_string(&path).unwrap();
-            found.extend(quoted_names(&body));
+            if name == "web_import_inventory.rs" {
+                // The inline negative tests construct intentionally unknown
+                // imports. Audit the entire production half and every other
+                // literal in the test half.
+                let (production, tests) = body.split_once("#[cfg(test)]\nmod tests {").unwrap();
+                found.extend(quoted_names(production));
+                let mut fixtures = quoted_names(tests);
+                for unknown in ["spx_box_get_v9", "spx_box_new_v9"] {
+                    assert!(fixtures.remove(unknown));
+                    for host in HOSTS {
+                        assert_eq!(
+                            classify(host, "env", unknown),
+                            Err(Refusal::Unknown(unknown.to_owned()))
+                        );
+                    }
+                }
+                found.extend(fixtures);
+            } else {
+                found.extend(quoted_names(&body));
+            }
         }
     }
 }

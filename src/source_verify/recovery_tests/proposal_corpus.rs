@@ -158,8 +158,20 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
             expected_current,
             "current {mistake}:\n{source}"
         );
-        assert_eq!(current.first(), old.first(), "first refusal: {mistake}");
-        let mut remaining = old.iter();
+        let mut expected = old.clone();
+        if mistake == "method call on a string" {
+            assert_eq!(
+                expected[0].message,
+                "method `len` requires a class receiver, found `string`"
+            );
+            expected[0].message = "`string` has no method `len`".into();
+        }
+        assert_eq!(
+            current.first(),
+            expected.first(),
+            "first refusal: {mistake}"
+        );
+        let mut remaining = expected.iter();
         for diagnostic in &current {
             assert!(
                 remaining.any(|original| original == diagnostic),

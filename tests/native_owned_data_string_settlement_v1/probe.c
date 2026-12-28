@@ -62,6 +62,9 @@ static void exercise(spx_context_v1 *context) {
     size_t allocated, freed; begin(&allocated, &freed, context); \
     tag = UINT32_MAX; handle = 0; error = INT64_MIN; \
     REQUIRE((call) == 0 && tag == 0 && handle != 0 && error == 0); \
+    if (fixture_allocations - allocated != (count)) { \
+        fprintf(stderr, "%s: got %zu allocations, expected %zu\n", #call, fixture_allocations - allocated, (size_t)(count)); \
+    } \
     consume(allocated, freed, (count), context, handle, (bytes), (length)); \
 } while (0)
 #define CALL(name, zero) spx_owned_data_call_spx_s_dot_##name##_v1(context, input, sizeof(input), zero, &tag, &handle, &error)
@@ -87,7 +90,8 @@ static void exercise(spx_context_v1 *context) {
         SUCCESS(CALL(mixed_hyphen_reverse, 1), 2, input, sizeof(input));
         FAILURE(CALL(loop, 2), 3);
         SUCCESS(CALL(loop, 10), 5, input, sizeof(input));
-        SUCCESS(VALUE(clone), 4, input, sizeof(input));
+        /* original, retained copy, comparison copy and literal, result Bytes */
+        SUCCESS(VALUE(clone), 5, input, sizeof(input));
         SUCCESS(VALUE(concat), 5, input, sizeof(input)); /* no concat scratch allocation */
         SUCCESS(VALUE(nul), 7, input, sizeof(input));
         /* Empty String still allocates its header; empty Bytes has a real

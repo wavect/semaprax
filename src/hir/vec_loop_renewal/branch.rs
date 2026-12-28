@@ -239,6 +239,7 @@ fn later_owner<'a, E>(
     // binding, `branched` tells that a branch was entered, and `kept` that an
     // update in that branch is renewed, so that the binding kept its place.
     let (mut declared, mut later) = (false, false);
+    let mut consumed_later = false;
     let mut after: Option<After<'a>> = None;
     let (mut branched, mut kept) = (false, false);
     for (index, (cursor, child)) in cursors().zip(children).take(innermost + 1).enumerate() {
@@ -351,6 +352,10 @@ fn later_owner<'a, E>(
                                     index,
                                     named: Some(owner),
                                 });
+                            } else if !later && matches!(statement, ResolvedStatement::Let { .. }) {
+                                // This declaration alone selects a legacy reservation.
+                                // Its move leaves no owner to order at a nested join.
+                                consumed_later = true;
                             }
                         }
                     }
@@ -371,13 +376,12 @@ fn later_owner<'a, E>(
                         // A renewed update keeps the binding before later owners.
                         // Even if every arm of a nested branch updates it again,
                         // those arms must still agree with the outer sibling.
-                        // A consumed later owner can select a legacy reservation,
-                        // but cannot change the order at the next nested join.
                         later = later
-                            && after.is_some()
+                            && (!consumed_later || after.is_some())
                             && kept
                             && matches!(statement, ResolvedStatement::Assign { value, .. }
                                 if reopens(value));
+                        consumed_later = false;
                         if matches!(statement, ResolvedStatement::Let { .. }) {
                             after = None;
                         }

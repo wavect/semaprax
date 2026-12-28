@@ -295,7 +295,7 @@ test("read only the signed-in route data and reject invalid detail responses", a
       group({ ...item, id: 0 }), group({ ...item, id: "1" }), group({ ...item, label: 1 }),
       group({ ...item, viewer: false }),
     ]) {
-      await visit("task", ["task"], () => heading("Task list"));
+      await visit("task", ["task/window?page=1"], () => heading("Task list"));
       await page.route(url("api/" + names), route => route.fulfill({ json }), { times: 1 });
       await visit("task/1", ["task/1", names], async () => {
         await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
@@ -305,7 +305,7 @@ test("read only the signed-in route data and reject invalid detail responses", a
     }
     await page.getByRole("button", { name: "Retry" }).click();
     await actor();
-    await visit("task", ["task"], () => heading("Task list"));
+    await visit("task", ["task/window?page=1"], () => heading("Task list"));
     await visit("task/1/edit", ["task/1"], () => expect(page.getByLabel("Task title")).toHaveValue("Focused"));
     await visit("task/new", [], () => heading("New Task"));
     // The actor lookup already needs the destination. Keep the full
@@ -340,7 +340,7 @@ test("read only the signed-in route data and reject invalid detail responses", a
           await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
           await expect(page.locator(".view-title, form")).toHaveCount(0);
         });
-        await visit("task", ["task"], () => heading("Task list"));
+        await visit("task", ["task/window?page=1"], () => heading("Task list"));
       }
     }
     await page.route(detail, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
@@ -462,7 +462,7 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     });
     await page.waitForFunction(() => !!window.releaseSession);
     const last = await replace(second);
-    const [read] = await Promise.all([observe("GET", url("api/task")), page.evaluate(() => window.releaseSession())]);
+    const [read] = await Promise.all([observe("GET", url("api/task/window?page=1")), page.evaluate(() => window.releaseSession())]);
     await refused(read, again, second, last);
 
     const [history] = await Promise.all([observe("GET", task + "/history"), page.goto(url("#/task/1"))]);

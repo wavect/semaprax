@@ -118,7 +118,7 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     expect(await download.failure()).toBeNull();
     expect(requests.every(([, , digest]) => digest === current)).toBe(true);
     for (const target of [session, row, endpoint("~labels?entity=member"), row + "/history",
-      session + "/csrf", endpoint("task"), endpoint("task?format=csv")]) {
+      session + "/csrf", endpoint("task/window?page=1"), endpoint("task?format=csv")]) {
       expect(requests).toContainEqual(["GET", target, current]);
     }
     expect(requests.filter(([method]) => method !== "GET")).toEqual([["POST", action, current]]);

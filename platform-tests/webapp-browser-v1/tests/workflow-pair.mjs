@@ -112,12 +112,12 @@ export async function workflowPair(page, baseURL) {
   // Read-only synthetic IDs beyond Number precision. The denied neighbor
   // must not inherit the editable row's identity, title or edit link.
   const url = new URL("api/task", baseURL).href;
+  const list = url + "/window?page=1";
   const high = "9007199254740993", other = "9007199254740992";
   const deniedRow = `{"id":${other},"title":"Denied","points":1,"stage":"Done","review":"Open"}`;
   const project = (route) => route.fulfill({ contentType: "application/json", body:
-    `[{"id":${high},"title":${JSON.stringify(title)},"points":${points},"stage":"Open","review":"Open"},` +
-    deniedRow + "]" });
-  await page.route(url, project);
+    `{"page":1,"total":2,"rows":[{"id":${high},"title":${JSON.stringify(title)},"points":${points},"stage":"Open","review":"Open"},${deniedRow}]}` });
+  await page.route(list, project);
   try {
     await page.goto(new URL("#/task", baseURL).href);
     const lane = await board("stage", "Open");
@@ -130,5 +130,5 @@ export async function workflowPair(page, baseURL) {
     await page.goto(new URL("#/task/" + other + "/edit", baseURL).href);
     await expect(page.getByText("You may not edit this Task.")).toBeVisible();
     await expect(button("Save")).toHaveCount(0);
-  } finally { await page.unroute(url, project); }
+  } finally { await page.unroute(list, project); }
 }

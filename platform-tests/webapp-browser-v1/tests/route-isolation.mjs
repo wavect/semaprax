@@ -19,16 +19,16 @@ export async function routeIsolation(page, baseURL) {
     window.fetch = async (url, opts) => {
       if (url === "/api/session" && opts.method !== "GET") probe.writes.push(opts.method);
       if (opts?.method === "GET") probe.reads.push(url);
-      if (url === "/api/team" && probe.next) {
+      if (url === "/api/team/window?page=1" && probe.next) {
         const mode = probe.next;
         probe.next = null;
-        if (mode === "malformed") return Response.json([{ id: 1 }]);
-        if (mode === "failed") return Response.json([], { status: 503 });
+        if (mode === "malformed") return Response.json({ page: 1, total: 1, rows: [{ id: 1 }] });
+        if (mode === "failed") return Response.json({ page: 1, total: 0, rows: [] }, { status: 503 });
         await new Promise((resolve) => { probe.release = resolve; });
         if (mode === "reject") throw new Error("late read failure");
         // Use the same task boundary as the rejected read. No network or
         // response stream remains between release and the stale continuation.
-        return { status: 200, text: async () => "[]" };
+        return { status: 200, text: async () => JSON.stringify({ page: 1, total: 0, rows: [] }) };
       }
       if (!probe.next && !probe.release) return original(url, opts);
       // Wait until even the slower sibling collection bodies have arrived
@@ -45,7 +45,7 @@ export async function routeIsolation(page, baseURL) {
     window.routeProbe.next = mode;
   }, mode);
   const teamOnly = async () => {
-    expect(await page.evaluate(() => window.routeProbe.reads)).toEqual(["/api/session", "/api/team"]);
+    expect(await page.evaluate(() => window.routeProbe.reads)).toEqual(["/api/session", "/api/team/window?page=1"]);
   };
   try {
     for (const mode of ["success", "reject"]) {
@@ -64,8 +64,14 @@ export async function routeIsolation(page, baseURL) {
         window.routeProbe.release();
         window.routeProbe.release = null;
       });
-      // Redraw from the live collection rather than merely inspecting old DOM.
-      await search.fill(mode === "success" ? "smoke" : "Browser");
+      // Wait for a fresh filtered window before checking the live view.
+      const q = mode === "success" ? "smoke" : "Browser";
+      const refreshed = page.waitForResponse(new URL("api/task/window?page=1&q=" + q + "&filter.status=Doing", baseURL).href);
+      const previous = await task.elementHandle();
+      await search.fill(q);
+      expect((await refreshed).status()).toBe(200);
+      await previous.waitForElementState("hidden");
+      await previous.dispose();
       await expect(task).toBeVisible();
       await expect(filter).toHaveValue("Doing");
     }
@@ -124,7 +130,7 @@ export async function routeIsolation(page, baseURL) {
       '}]},{"entity":"milestone","labels":[]},{"entity":"sprint","labels":[]}]';
     const mock = (route) => route.fulfill({ contentType: "application/json", body });
     await page.route(endpoint, mock, { times: 2 });
-    await routeReads(page, baseURL, "task", ["task", references], async () => {
+    await routeReads(page, baseURL, "task", ["task/window?page=1", references], async () => {
       await expect(task).toBeVisible();
       await expect(task.locator('a[href="#/project/1"], a[href="#/member/1"]')).toHaveCount(0);
       await expect(task.getByText("#1", { exact: true })).toHaveCount(4);
@@ -136,7 +142,7 @@ export async function routeIsolation(page, baseURL) {
       await expect(field).toHaveValue("9007199254740993");
       await expect(page.locator("form img")).toHaveCount(0);
     });
-    await routeReads(page, baseURL, "task", ["task", references], async () => {
+    await routeReads(page, baseURL, "task", ["task/window?page=1", references], async () => {
       await expect(task).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Project" })).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Admin" })).toBeVisible();

@@ -200,7 +200,15 @@ fn edit_scope_reads_the_local_name_of_an_import_as_its_id() {
         let other = after.to_str().unwrap();
         let output = cli(
             &before,
-            &["test", ".", "--against", other, "--only", "calculator.subtract", "--json"],
+            &[
+                "test",
+                ".",
+                "--against",
+                other,
+                "--only",
+                "calculator.subtract",
+                "--json",
+            ],
         );
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         (output.status.code(), report)

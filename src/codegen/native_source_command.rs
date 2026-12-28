@@ -143,7 +143,11 @@ _Static_assert(
 "#,
     );
     emit_file_runtime(output, program);
-    if program.permits.iter().any(|effect| effect == "network.http") {
+    if program
+        .permits
+        .iter()
+        .any(|effect| effect == "network.http")
+    {
         output.push_str(super::native_source_https::RUNTIME);
     }
 }
@@ -428,7 +432,11 @@ pub(super) fn emit_process_adapter(
                 main.span.line, main.span.column
             )
         });
-    let file_root = if program.permits.iter().any(|effect| effect == "network.http") {
+    let file_root = if program
+        .permits
+        .iter()
+        .any(|effect| effect == "network.http")
+    {
         "-1"
     } else {
         "open(\".\", O_RDONLY | O_DIRECTORY | O_CLOEXEC)"

@@ -944,7 +944,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap(),
         include_str!("../../caller.rs")
     );
-    before_ordinals("src/hir/canonical_loan_storage/caller/stream.rs", include_str!("../stream.rs"));
+    let stream = include_str!("../stream.rs");
+    before_ordinals("src/hir/canonical_loan_storage/caller/stream.rs", stream);
     assert_eq!(
         snapshot["immediate_owned_stage"]["commit"],
         "548dee26c5643d49307b0dd1fde60a36a6ac1434"

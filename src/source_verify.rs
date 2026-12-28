@@ -345,9 +345,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
         #[cfg(target_pointer_width = "64")]
-        const { assert!(std::mem::size_of::<VerifierFrame<'static>>() == 320) };
+        const {
+            assert!(std::mem::size_of::<VerifierFrame<'static>>() == 320)
+        };
         #[cfg(target_pointer_width = "64")]
-        const { assert!(std::mem::size_of::<VariantMatchState<'static>>() == 312) };
+        const {
+            assert!(std::mem::size_of::<VariantMatchState<'static>>() == 312)
+        };
         let local_borrow_count = variables
             .values()
             .filter(|binding| binding.borrow_origin.is_some())

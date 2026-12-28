@@ -430,7 +430,9 @@ fn a_list_of_trees_with_a_text_names_what_a_list_stores() {
         "{tree}fn main() -> i64 {{\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf {{ value: 1 }});\n    0\n}}\n"
     ));
     assert!(
-        stored.iter().all(|diagnostic| diagnostic.code != "SPX-T281"),
+        stored
+            .iter()
+            .all(|diagnostic| diagnostic.code != "SPX-T281"),
         "{stored:?}"
     );
     let named = "variant Expr { Name { text: string }, Sum { left: Expr, right: Expr } }\n\n";

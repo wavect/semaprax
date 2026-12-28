@@ -439,9 +439,8 @@ fn literal_format_plan_matches_recursive_bytes_and_refuses_one_short() {
     let (plans, overflow, used) = rebuild(exact);
     assert!(!overflow && used == exact);
     assert_eq!(plans.unwrap(), vec![entry.cleanup_plan.clone()]);
-    let (failure, overflow, _) = crate::bounded_output::with_limit_usage(exact - 1, || {
-        attach_program_plans(&mut program)
-    });
+    let (failure, overflow, _) =
+        crate::bounded_output::with_limit_usage(exact - 1, || attach_program_plans(&mut program));
     assert!(overflow);
     assert_eq!(failure.unwrap_err().code, "SPX-H006");
     assert_eq!(

@@ -74,7 +74,10 @@ impl<'a> Analyzer<'a> {
                 Ok(Value::Bool(false)) => return Err(Case::Filtered),
                 Ok(_) => return Err(Case::Unsupported(REASON_ILL_TYPED_EXPRESSION)),
                 Err(Case::Runtime(RuntimeReason::QuantifiedRequires(owner)))
-                    if owner == f.stable_id => return Err(Case::Filtered),
+                    if owner == f.stable_id =>
+                {
+                    return Err(Case::Filtered)
+                }
                 Err(case) => return Err(case),
             }
         }

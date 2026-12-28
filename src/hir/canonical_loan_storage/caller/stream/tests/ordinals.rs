@@ -76,8 +76,9 @@ fn ordinal_missing_extra_duplicate_and_forged_ids_keep_dense_rows_and_outcomes()
             *row = ids.into_boxed_slice();
             let seed = ConstructorSeed::authenticate(&forged, None).unwrap();
             let run = || {
-                let (result, refused, paid, first) =
-                    with_limit_usage_refusal(usize::MAX, || prepare_with_comparison(&seed, &forged));
+                let (result, refused, paid, first) = with_limit_usage_refusal(usize::MAX, || {
+                    prepare_with_comparison(&seed, &forged)
+                });
                 assert!(!refused && first.is_none() && paid > 0);
                 result.unwrap()
             };

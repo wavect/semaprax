@@ -2394,8 +2394,18 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let char_operand = matches!(left.ty, ResolvedType::Char);
         let int32_operand = matches!(left.ty, ResolvedType::I32);
         let word_operand = matches!(left.ty, ResolvedType::U32);
-        if word_operand && !matches!(op, BinaryOp::Add | BinaryOp::Eq | BinaryOp::Ne
-            | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+        if word_operand
+            && !matches!(
+                op,
+                BinaryOp::Add
+                    | BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+            )
+        {
             return Err(backend_error("unsupported u32 operation"));
         }
         let narrow_operand = matches!(left.ty, ResolvedType::U8);

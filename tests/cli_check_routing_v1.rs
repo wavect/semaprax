@@ -1229,6 +1229,8 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[path = "cli_check_routing_v1/contract_certificates.rs"]
+mod contract_certificates;
 #[path = "cli_check_routing_v1/diagnostic_edits.rs"]
 mod diagnostic_edits;
 #[path = "cli_check_routing_v1/editor_project.rs"]
@@ -1237,12 +1239,8 @@ mod editor_project;
 mod editor_session;
 #[path = "cli_check_routing_v1/inferred_refusals.rs"]
 mod inferred_refusals;
-#[path = "cli_check_routing_v1/contract_certificates.rs"]
-mod contract_certificates;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]
 mod lint_arguments;
-#[path = "cli_check_routing_v1/loop_proofs.rs"]
-mod loop_proofs;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
 mod lint_arms;
 #[path = "cli_check_routing_v1/lint_conditions.rs"]
@@ -1263,12 +1261,12 @@ mod lint_generated;
 mod lint_hostile;
 #[path = "cli_check_routing_v1/lint_input.rs"]
 mod lint_input;
+#[path = "cli_check_routing_v1/lint_names.rs"]
+mod lint_names;
 #[path = "cli_check_routing_v1/lint_project.rs"]
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
-#[path = "cli_check_routing_v1/lint_names.rs"]
-mod lint_names;
 #[path = "cli_check_routing_v1/lint_repeats.rs"]
 mod lint_repeats;
 #[path = "cli_check_routing_v1/lint_review.rs"]
@@ -1279,6 +1277,8 @@ mod lint_unread;
 mod lint_usage;
 #[path = "cli_check_routing_v1/lint_vacuous.rs"]
 mod lint_vacuous;
+#[path = "cli_check_routing_v1/loop_proofs.rs"]
+mod loop_proofs;
 #[path = "cli_check_routing_v1/project_overlay_session.rs"]
 mod project_overlay_session;
 #[path = "cli_check_routing_v1/sarif.rs"]

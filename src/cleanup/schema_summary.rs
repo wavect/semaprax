@@ -232,7 +232,9 @@ impl InventoryBuilder<'_> {
         }
 
         #[cfg(target_pointer_width = "64")]
-        const { assert!(std::mem::size_of::<Frame<'static>>() == 24) };
+        const {
+            assert!(std::mem::size_of::<Frame<'static>>() == 24)
+        };
 
         let mut frames = vec![Frame::Enter(expression)];
         while let Some(frame) = frames.pop() {

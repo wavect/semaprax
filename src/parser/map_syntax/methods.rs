@@ -183,7 +183,11 @@ impl Parser {
             value: call(op, &entry, operands, value.span),
             span: value.span.merge(end),
         };
-        Ok(Ok(self.staged_update(prefix, update, value.span.merge(end))))
+        Ok(Ok(self.staged_update(
+            prefix,
+            update,
+            value.span.merge(end),
+        )))
     }
 
     /// `name[key] += amount;`, with the cursor at the operator and the `[` of

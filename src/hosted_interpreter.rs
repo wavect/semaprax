@@ -461,9 +461,8 @@ pub fn execute_source_https_get(
     steps: CommandSteps,
     output: Option<crate::source_command::ProgramSink<'_>>,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
-    let settled = crate::interpreter::source_command::evaluate_https_get(
-        program, provider, steps, output,
-    )?;
+    let settled =
+        crate::interpreter::source_command::evaluate_https_get(program, provider, steps, output)?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,
         stdout: settled.stdout,

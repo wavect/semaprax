@@ -679,8 +679,10 @@ fn checked_u32_preserves_unsigned_order_carry_and_first_status() {
     assert!(graph.contains(r#""kind":"uint32","value":4294967295"#));
     assert!(graph.contains(r#""kind":"primitive","name":"u32""#));
     let refusal = wasm::emit_resolved_module_with_scalar_exports(
-        &hir::resolve(&program).unwrap(), &["words.add".to_owned()]
-    ).unwrap_err();
+        &hir::resolve(&program).unwrap(),
+        &["words.add".to_owned()],
+    )
+    .unwrap_err();
     assert_eq!(refusal.code, "SPX-W115");
     parity_cases(PROGRAM, &cases, true);
     let aggregate = PROGRAM.replace("module test.words;", "module test.words;\n@id(\"words.force\") record Force { @id(\"words.force.value\") value: i64, }");

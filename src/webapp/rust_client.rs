@@ -140,6 +140,11 @@ fn enum_conversions(out: &mut String, ty: &str, cases: Option<&[String]>) {
         }})
     }}
 }}
+impl super::client::ColumnValue for {ty} {{
+    fn compare_value(&self, other: &Self) -> ::std::cmp::Ordering {{
+        self.__wire().encode_utf16().cmp(other.__wire().encode_utf16())
+    }}
+}}
 impl ::std::convert::TryFrom<::std::string::String> for {ty} {{
     type Error = &'static ::std::primitive::str;
     fn try_from(s: ::std::string::String) -> ::std::result::Result<Self, &'static ::std::primitive::str> {{
@@ -173,6 +178,7 @@ struct Shared {
 
 impl Shared {
     fn emit(self, out: &mut String) {
+        out.push_str(COLUMNS);
         if self.reads {
             out.push_str(
                 "macro_rules! __spx_reads { ($header:literal,$id:literal,$n:literal; $($field:ident => $wire:literal,)*) => {\n",
@@ -194,6 +200,40 @@ impl Shared {
         }
     }
 }
+
+// Use the same identifier for the row access and the variant. Only escaped
+// fields need a separate wire literal. ident() reserves leading underscores,
+// so even a column named wire cannot conflict with the conversion method.
+const COLUMNS: &str = r#"macro_rules! __spx_columns {
+    (@wire $f:ident) => { ::std::stringify!($f) };
+    (@wire $f:ident => $w:literal) => { $w };
+    ($($f:ident $(=> $w:literal)?,)*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum Column { $($f,)* }
+        impl Column {
+            fn __wire(self) -> &'static str {
+                match self { $(Self::$f => client::__spx_columns!(@wire $f $(=> $w)?),)* }
+            }
+        }
+        impl client::WindowRow for Row {
+            fn compare(&self, other: &Self, column: &str) -> Option<::std::cmp::Ordering> {
+                match column {
+                    $(client::__spx_columns!(@wire $f $(=> $w)?) =>
+                        Some(client::ColumnValue::compare_value(&self.$f, &other.$f)),)*
+                    _ => None,
+                }
+            }
+        }
+        pub fn window(page: u32, filters: &Filters, sort: Option<client::Sort<Column>>)
+            -> Result<client::Request<client::Window<Row>>, client::Error>
+        {
+            client::window::<Row>(PATH, page, filters.search.as_deref(), &filters.cases(),
+                sort.map(|s| s.map(Column::__wire)))
+        }
+    };
+}
+pub(super) use __spx_columns;
+"#;
 
 fn row_reads(out: &mut String, header: impl std::fmt::Display, id_label: Option<&str>) {
     writeln!(
@@ -375,6 +415,16 @@ pub struct Row {
 "#,
     );
     page(out, entity, shared.reads.then_some((&header, id_label)));
+    out.push_str("client::__spx_columns!(id,");
+    for field in entity.fields.iter().chain(&entity.computed_fields) {
+        let rust = ident(&field.name);
+        out.push_str(&rust);
+        if rust != field.name {
+            write!(out, " => {:?}", field.name).unwrap();
+        }
+        out.push(',');
+    }
+    out.push_str(");\n");
     if !account {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",

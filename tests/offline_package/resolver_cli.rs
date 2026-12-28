@@ -517,6 +517,9 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         current = current.replacen(line, "", 1);
     }
     // `webapp` (e8fd30e56) was added after this snapshot was frozen.
+    const WEBAPP_CLIENT_LINE: &str = "semaprax webapp <file> (--api --json | --rust-client)\n";
+    assert_eq!(current.matches(WEBAPP_CLIENT_LINE).count(), 1);
+    current = current.replacen(WEBAPP_CLIENT_LINE, "", 1);
     const WEBAPP_LINE: &str = "semaprax webapp <file> [-o|--output dir] [--title text] [--api]\n";
     assert_eq!(current.matches(WEBAPP_LINE).count(), 1);
     current = current.replacen(WEBAPP_LINE, "", 1);

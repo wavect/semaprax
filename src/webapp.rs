@@ -22,8 +22,10 @@ use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::{parse, patch, verify};
 
+mod api_contract;
 mod emit;
 mod model;
+mod rust_client;
 mod translate;
 
 #[cfg(test)]
@@ -184,6 +186,45 @@ pub fn generate_with_options(
     source_path: &Path,
     options: &ProjectionOptions,
 ) -> Result<Projection, Vec<Diagnostic>> {
+    project(source_path, |model, module, digest| {
+        let title = options.title(module);
+        let (body, counts) = emit::schema(model, module, &title);
+        let api = emit::api(model);
+        let file_name = source_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut schema = String::from(SCHEMA_HEADER);
+        schema.push_str("// Source: ");
+        schema.push_str(&file_name);
+        schema.push(' ');
+        schema.push_str(digest);
+        schema.push('\n');
+        schema.push_str(&body);
+        let mut files = vec![("schema.js".to_owned(), schema)];
+        files.extend(
+            RUNTIME_FILES
+                .iter()
+                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
+        );
+        Projection { files, counts, api }
+    })
+}
+
+/// Describe the HTTP API without writing the generated application.
+pub fn api_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, api_contract::render)
+}
+
+/// Render the transport-independent Rust module for a verified application.
+pub fn rust_client(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, rust_client::render)
+}
+
+fn project<T>(
+    source_path: &Path,
+    render: impl FnOnce(&model::Model, &str, &str) -> T,
+) -> Result<T, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
     let source = snapshot.source();
@@ -197,29 +238,11 @@ pub fn generate_with_options(
         return Err(errors);
     }
     let model = model::build(&program, source)?;
-    let title = options.title(&program.module);
-    let (body, counts) = emit::schema(&model, &program.module, &title);
-    let api = emit::api(&model);
-    let digest = Sha256::digest(source.as_bytes());
-    let file_name = source_path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut schema = String::from(SCHEMA_HEADER);
-    schema.push_str("// Source: ");
-    schema.push_str(&file_name);
-    schema.push_str(" sha256:");
-    schema.push_str(&crate::digest_hex::encode_bytes(&digest[..]));
-    schema.push('\n');
-    schema.push_str(&body);
-    let mut files = vec![("schema.js".to_owned(), schema)];
-    files.extend(
-        RUNTIME_FILES
-            .iter()
-            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
-    );
+    let hash = Sha256::digest(source.as_bytes());
+    let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
+    let result = render(&model, &program.module, &digest);
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
-    Ok(Projection { files, counts, api })
+    Ok(result)
 }
 
 /// Write a projection into `output`, which must be absent, empty, or a

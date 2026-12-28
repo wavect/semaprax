@@ -3,10 +3,10 @@
 #[path = "../edge_web.rs"]
 mod web;
 
+use client::actions::spx_756e696f6e as union_action;
 use web::client::Computed;
 use web::enums::Mode;
 use web::spx_636c69656e74 as client;
-use client::actions::spx_756e696f6e as union_action;
 
 fn main() -> Result<(), web::client::Error> {
     // The source field named like the escaped keyword must stay distinct.
@@ -28,9 +28,15 @@ fn main() -> Result<(), web::client::Error> {
     let row = get.decode(200, json.as_bytes())?;
     assert_eq!(row.spx_64796e, fields.spx_64796e);
     assert!(row.spx_7370785f363437393665);
-    assert_eq!((row.label.as_str(), row.marker, row.weight), ("雪", '🙂', 1.25));
+    assert_eq!(
+        (row.label.as_str(), row.marker, row.weight),
+        ("雪", '🙂', 1.25)
+    );
     assert_eq!(row.mode, Mode::Open);
-    assert!(matches!(row.double, Computed::Value(18_014_398_509_481_986)));
+    assert!(matches!(
+        row.double,
+        Computed::Value(18_014_398_509_481_986)
+    ));
     let overflow = json
         .replace("9007199254740993", "9223372036854775807")
         .replace("18014398509481986", r#"{"error":"overflow"}"#);

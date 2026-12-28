@@ -8,13 +8,12 @@ use serde_json::{json, Value};
 use super::model::{Entity, Field, Model};
 use super::Ty;
 
-fn fields<'a>(items: &'a [Field], exposed: &mut BTreeSet<&'a str>) -> Vec<Value> {
+fn fields(items: &[Field]) -> Vec<Value> {
     items
         .iter()
         .map(|field| match (&field.reference, &field.ty) {
             (Some(path), _) => json!({"name": field.name, "type": "ref", "ref": path}),
             (None, Ty::Enum(name)) => {
-                exposed.insert(name);
                 json!({"name": field.name, "type": "enum", "enum": name})
             }
             (None, ty) => json!({"name": field.name, "type": ty.js_name()}),
@@ -22,7 +21,7 @@ fn fields<'a>(items: &'a [Field], exposed: &mut BTreeSet<&'a str>) -> Vec<Value>
         .collect()
 }
 
-fn entity<'a>(e: &'a Entity, exposed: &mut BTreeSet<&'a str>) -> Value {
+fn entity(e: &Entity) -> Value {
     let actions: Vec<_> = e
         .action_inputs
         .iter()
@@ -32,14 +31,14 @@ fn entity<'a>(e: &'a Entity, exposed: &mut BTreeSet<&'a str>) -> Value {
                 "method": "POST",
                 "path": format!("/api/{}/{{id}}/actions/{name}", e.path),
                 "status": 200,
-                "inputs": fields(inputs, exposed),
+                "inputs": fields(inputs),
             })
         })
         .collect();
     json!({
         "name": e.name, "path": e.path,
-        "fields": fields(&e.fields, exposed),
-        "computed": fields(&e.computed_fields, exposed),
+        "fields": fields(&e.fields),
+        "computed": fields(&e.computed_fields),
         "actions": actions,
         "read_policy": e.can_read.is_some(),
         "write_policy": e.can_write.is_some(),
@@ -69,24 +68,37 @@ fn routes(accounts: bool) -> Value {
     routes
 }
 
-pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
+// A helper may mention a private variant which never occurs on the wire.
+pub(super) fn exposed_enums(model: &Model) -> BTreeMap<&str, &[String]> {
     let mut exposed = BTreeSet::new();
-    let entities: Vec<_> = model
-        .entities
-        .iter()
-        .map(|e| entity(e, &mut exposed))
-        .collect();
-    // Model enums are monomorphic, payload-free variants. A helper may use
-    // a private variant which never occurs in an HTTP input or output.
-    let enums: BTreeMap<_, _> = model
+    for entity in &model.entities {
+        let inputs = entity.action_inputs.iter().flat_map(|(_, fields)| fields);
+        for field in entity
+            .fields
+            .iter()
+            .chain(&entity.computed_fields)
+            .chain(inputs)
+        {
+            if let Ty::Enum(name) = &field.ty {
+                exposed.insert(name.as_str());
+            }
+        }
+    }
+    model
         .enums
         .iter()
         .filter(|(name, _)| exposed.contains(name.as_str()))
-        .collect();
+        .map(|(name, cases)| (name.as_str(), cases.as_slice()))
+        .collect()
+}
+
+pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
+    let entities: Vec<_> = model.entities.iter().map(entity).collect();
+    let enums = exposed_enums(model);
     let account = model
         .login
         .as_ref()
-        .map(|(entity, login)| json!({"entity":entity,"login":login}));
+        .map(|(entity, login)| json!({"entity":entity,"login":login,"password":{"write_only":true,"min_bytes":8,"required_on_create_outside_setup":true}}));
     let session = model.login.as_ref().map(|_| {
         json!({
             "header":"X-Semaprax-Session","required":false,"from":"session",

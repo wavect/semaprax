@@ -53,7 +53,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
     writeln!(out, "{MODULE_ATTRS}\npub mod client {{").unwrap();
     out.push_str(include_str!("rust_client_support.rs.in"));
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
-    for (name, cases) in &model.enums {
+    for (name, cases) in super::api_contract::exposed_enums(model) {
         enumeration(&mut out, name, cases);
     }
     out.push_str("}\n");
@@ -141,6 +141,15 @@ fn field(out: &mut String, field: &Field, side: Side) {
     let name = ident(wire);
     if name != *wire {
         writeln!(out, "    #[serde(rename = {wire:?})]").unwrap();
+    }
+    if field.reference.is_some() {
+        match side {
+            Side::Stored => {
+                out.push_str("    #[serde(deserialize_with = \"client::read_reference\")]\n")
+            }
+            Side::Write => out.push_str("    #[serde(serialize_with = \"client::reference\")]\n"),
+            _ => {}
+        }
     }
     if matches!(side, Side::Write | Side::Action) && field.ty == Ty::Float {
         out.push_str("    #[serde(serialize_with = \"client::finite\")]\n");

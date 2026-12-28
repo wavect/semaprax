@@ -45,7 +45,10 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(doc["schema"], "semaprax.webapp-api.v1");
     assert_eq!(doc["source_digest"], digest);
     assert_eq!(doc["module"], module);
-    assert_eq!(doc["account"], json!({"entity":"member","login":"email"}));
+    assert_eq!(
+        doc["account"],
+        json!({"entity":"member","login":"email","password":{"write_only":true,"min_bytes":8,"required_on_create_outside_setup":true}})
+    );
     let routes = &doc["routes"];
     for (name, method, path, status) in [
         ("list", "GET", "/api/{entity}", 200),

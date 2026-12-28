@@ -10,7 +10,91 @@ pub struct Request<T> {
     parse: fn(&Self, &[u8]) -> Result<T, Error>,
 }
 
+pub struct Outgoing<'a> {
+    pub method: &'static str,
+    pub path: &'a str,
+    pub body: Option<&'a [u8]>,
+    pub source: (&'static str, &'static str),
+    pub row: Option<(&'static str, &'a str)>,
+}
+
+impl<'a> Outgoing<'a> {
+    pub fn headers(&self) -> impl Iterator<Item = (&'static str, &'a str)> {
+        std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
+    }
+}
+
+pub const SOURCE_MISMATCH_HEADER: &str = "X-Semaprax-Source-Mismatch";
+
+pub struct Response {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub row: Option<String>,
+    pub source_mismatch: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SendError<E> {
+    Transport(E),
+    Client(Error),
+    SourceChanged,
+}
+
+impl<E> From<Error> for SendError<E> {
+    fn from(error: Error) -> Self {
+        Self::Client(error)
+    }
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for SendError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Transport(e) => write!(f, "{e}"),
+            Self::Client(e) => write!(f, "{e}"),
+            Self::SourceChanged => f.write_str("application source changed"),
+        }
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for SendError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transport(e) => Some(e),
+            Self::Client(e) => Some(e),
+            Self::SourceChanged => None,
+        }
+    }
+}
+
 impl<T> Request<T> {
+    fn exchange<E>(
+        &self,
+        row: Option<(&'static str, &str)>,
+        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<Response, SendError<E>> {
+        let response = send(Outgoing {
+            method: self.method,
+            path: &self.path,
+            body: self.body(),
+            source: self.source_header(),
+            row,
+        })
+        .map_err(SendError::Transport)?;
+        match (response.status, response.source_mismatch.as_deref()) {
+            (_, None) => Ok(response),
+            (412, Some("1")) => Err(SendError::SourceChanged),
+            _ => Err(Error::InvalidResponse.into()),
+        }
+    }
+
+    pub fn send_with<E>(
+        self,
+        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        let r = self.exchange(None, send)?;
+        Ok(self.decode(r.status, &r.body)?)
+    }
+
     pub fn source_header(&self) -> (&'static str, &'static str) {
         ("X-Semaprax-Source", super::SOURCE_DIGEST)
     }
@@ -64,6 +148,14 @@ pub(super) fn snapshot<R: EntityRow>(
     })
 }
 
+pub(super) fn snapshot_with<R: EntityRow, E>(
+    get: Request<R>,
+    send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+) -> Result<Snapshot<R>, SendError<E>> {
+    let r = get.exchange(None, send)?;
+    Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
+}
+
 impl<R> Snapshot<R> {
     pub fn row(&self) -> &R {
         &self.row
@@ -84,6 +176,14 @@ pub struct Guarded<T> {
 }
 
 impl<T> Guarded<T> {
+    pub fn send_with<E>(
+        self,
+        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        let r = self.request.exchange(Some(self.header()), send)?;
+        Ok(self.decode(r.status, &r.body)?)
+    }
+
     pub fn source_header(&self) -> (&'static str, &'static str) {
         self.request.source_header()
     }

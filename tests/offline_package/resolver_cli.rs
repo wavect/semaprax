@@ -281,6 +281,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax test <before.spx|project> --against <after.spx|project> (--only <stable-id>[,<stable-id>...]|--only-file <path>)... [--json]\n",
             "",
         ),
+        (
+            "semaprax webapp <file> (--api [--json] | --rust-client) [--entity <path>]...\n",
+            "semaprax webapp <file> (--api --json | --rust-client)\n",
+        ),
         ("semaprax webapp <file> (--api --json | --rust-client)\n", ""),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);

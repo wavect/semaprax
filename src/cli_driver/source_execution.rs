@@ -1420,15 +1420,17 @@ mod webapp_report;
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     let (mut source, mut output, mut title) = (None, None, None);
     let (mut api, mut json, mut rust) = (false, false, false);
+    let mut entities = Vec::new();
     let mut args = args.iter().map(String::as_str).peekable();
     while let Some(arg) = args.next() {
+        // A missing application option value must not swallow a scoped selector.
+        let has_value = args.peek().is_some_and(|&value| value != "--entity");
         match arg {
-            "-o" | "--output" if output.is_none() && args.peek().is_some() => {
+            "-o" | "--output" if output.is_none() && has_value => {
                 output = args.next().map(PathBuf::from)
             }
-            "--title" if title.is_none() && args.peek().is_some() => {
-                title = args.next().map(str::to_owned)
-            }
+            "--title" if title.is_none() && has_value => title = args.next().map(str::to_owned),
+            "--entity" => entities.push(webapp_report::entity(args.next())?),
             "--api" if !api => api = true,
             "--json" if !json => json = true,
             "--rust-client" if !rust => rust = true,
@@ -1439,13 +1441,10 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
             path => source = Some(PathBuf::from(path)),
         }
     }
-    let Some(source) = source else {
-        eprintln!("usage: semaprax webapp <file> [-o|--output dir] [--title text] [--api [--json] | --rust-client]");
-        return Err(2);
-    };
-    if json || rust {
+    let source = source.ok_or_else(webapp_report::usage)?;
+    if json || rust || !entities.is_empty() {
         let app_options = output.is_some() || title.is_some();
-        return webapp_report::print(&source, (api, json, rust), app_options);
+        return webapp_report::print(&source, (api, json, rust), app_options, &entities);
     }
     let mut options = semaprax::webapp::ProjectionOptions::default();
     if let Some(title) = title {

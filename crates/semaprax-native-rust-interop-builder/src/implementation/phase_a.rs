@@ -35,7 +35,7 @@ pub(super) fn prepare_native_rust_interop_bounded(
     program: &Program,
     spec_bytes: &[u8],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, &[])
+    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, &[], None)
 }
 
 /// The indexed path is separate from the v1 callback path: every selected
@@ -45,14 +45,14 @@ pub(super) fn prepare_indexed_native_rust_interop_bounded(
     spec_bytes: &[u8],
     plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, plans)
+    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, plans, None)
 }
 
 pub(super) fn prepare_project_native_rust_interop_bounded(
     program: &ResolvedProgram,
     subject_bytes: &[u8],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, &[])
+    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, &[], None)
 }
 
 pub(super) fn prepare_indexed_project_native_rust_interop_bounded(
@@ -60,7 +60,38 @@ pub(super) fn prepare_indexed_project_native_rust_interop_bounded(
     subject_bytes: &[u8],
     plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, plans)
+    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, plans, None)
+}
+
+pub(crate) fn prepare_source_call_plan(
+    program: &Program,
+    spec: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    prepare_call_plan(Some(program), None, spec)
+}
+
+pub(crate) fn prepare_project_call_plan(
+    program: &ResolvedProgram,
+    subject: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    prepare_call_plan(None, Some(program), subject)
+}
+
+fn prepare_call_plan(
+    source: Option<&Program>,
+    project: Option<&ResolvedProgram>,
+    input: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    let mut bounds = [0; MAX_EXPORTS];
+    let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
+        prepare_native_rust_interop_from_input(source, project, input, &[], Some(&mut bounds))
+    });
+    if overflowed {
+        return Err(vec![b109("max_builder_bytes", MAX_BUILDER_BYTES)]);
+    }
+    result
+        .map(|prepared| (prepared, bounds))
+        .map_err(|error| vec![error])
 }
 
 fn prepare_native_rust_interop_from_input<'a>(
@@ -68,6 +99,7 @@ fn prepare_native_rust_interop_from_input<'a>(
     project_program: Option<&'a ResolvedProgram>,
     input_bytes: &[u8],
     indexed_plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
+    call_plan: Option<&mut [u16; MAX_EXPORTS]>,
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
     let is_project = project_program.is_some();
     debit(input_bytes.len())?;
@@ -192,6 +224,9 @@ fn prepare_native_rust_interop_from_input<'a>(
     validate_native_rust_expression_budget_for_closure(&closure, true)?;
     validate_selected_scalar_closure(&closure)?;
     validate_native_unit_discard_bindings(&closure)?;
+    if let Some(bounds) = call_plan {
+        crossing_bounds(&closure, &spec.exports, bounds)?;
+    }
     #[cfg(test)]
     inject_prepare_failure(PrepareFailurePoint::Closure)?;
     // Keep the complete reservation through the post-resolution closure and

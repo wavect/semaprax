@@ -78,6 +78,7 @@ use phase_a::{
     prepare_native_rust_interop_with_test_limit, validate_native_unit_discard_bindings,
     validate_selected_scalar_closure,
 };
+pub(crate) use phase_a::{prepare_project_call_plan, prepare_source_call_plan};
 
 use capacity::{
     ast_child, hir_owned_capacity, hir_pre_resolve_capacity, scan_ast_capacity,

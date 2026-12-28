@@ -515,3 +515,107 @@ pub(super) fn direct_calls(
     }
     Ok((functions, imports))
 }
+
+// The value above the bridge limit means inconclusive, never a sufficient
+// number of crossings. Even a shallow, acyclic call DAG can expand enormously.
+const INCONCLUSIVE: u16 = MAX_CALLS_PER_BRIDGE as u16 + 1;
+
+/// Preview only, after selected_closure and scalar validation. Contract calls
+/// cannot reach an import (including transitively). Only the body can cross.
+/// The selected closure is ID-sorted. Each sweep finishes
+/// at least the next dependency depth, without expanding repeated callees.
+pub(in crate::implementation) fn crossing_bounds(
+    closure: &[&ResolvedFunction],
+    exports: &[String],
+    bounds: &mut [u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    if closure.len() > MAX_CLOSURE_FUNCTIONS || exports.len() > bounds.len() {
+        return Err(b108());
+    }
+    let mut memo = [None; MAX_CLOSURE_FUNCTIONS];
+    for _ in 0..MAX_CALL_DEPTH {
+        let mut complete = true;
+        for (index, function) in closure.iter().enumerate() {
+            if memo[index].is_none() {
+                memo[index] = body_crossings(&function.body, closure, &memo)?;
+                complete &= memo[index].is_some();
+            }
+        }
+        if complete {
+            for (bound, id) in bounds.iter_mut().zip(exports) {
+                let index = closure
+                    .binary_search_by(|function| function.id.as_str().cmp(id.as_str()))
+                    .map_err(|_| b108())?;
+                // Only entry through the Rust bridge pays for the export.
+                let imports = memo[index].ok_or_else(b108)?;
+                *bound = imports.saturating_add(1).min(INCONCLUSIVE);
+            }
+            return Ok(());
+        }
+    }
+    Err(b109("max_call_depth", MAX_CALL_DEPTH))
+}
+
+// One fixed positional stack, irrespective of call depth or block width.
+// C lowering stages each import/helper result once. Count both arms of an
+// if and both lazy operands, even if execution would skip a subtree.
+fn body_crossings(
+    root: &ResolvedExpr,
+    closure: &[&ResolvedFunction],
+    memo: &[Option<u16>; MAX_CLOSURE_FUNCTIONS],
+) -> Result<Option<u16>, Diagnostic> {
+    let mut frames = [(root, 0usize); MAX_SEMANTIC_EXPRESSION_DEPTH + 1];
+    let mut depth = 0usize;
+    let mut total = 0u16;
+    loop {
+        let (expr, mut cursor) = frames[depth];
+        if cursor == 0 {
+            let cost = match &expr.kind {
+                ResolvedExprKind::NativeRustImportCall(_) => 1,
+                ResolvedExprKind::Call { callee, .. } => {
+                    let index = closure
+                        .binary_search_by(|function| function.id.cmp(callee))
+                        .map_err(|_| b108())?;
+                    let Some(count) = memo[index] else {
+                        return Ok(None);
+                    };
+                    count
+                }
+                ResolvedExprKind::Int(_)
+                | ResolvedExprKind::Bool(_)
+                | ResolvedExprKind::Place(_)
+                | ResolvedExprKind::Unary { .. }
+                | ResolvedExprKind::Binary { .. }
+                | ResolvedExprKind::If { .. } => 0,
+                ResolvedExprKind::Block { statements, .. }
+                    if statements.iter().all(|statement| {
+                        matches!(
+                            statement,
+                            ResolvedStatement::Let { .. } | ResolvedStatement::Assign { .. }
+                        )
+                    }) =>
+                {
+                    0
+                }
+                // Never assume a newly admitted form executes children once.
+                _ => return Err(b107("unsupported call plan expression")),
+            };
+            total = total.saturating_add(cost).min(INCONCLUSIVE);
+        }
+        if let Some((_, child)) = resolved_expression_child(expr, &mut cursor) {
+            if depth == MAX_SEMANTIC_EXPRESSION_DEPTH {
+                return Err(b109(
+                    "max_semantic_expression_depth",
+                    MAX_SEMANTIC_EXPRESSION_DEPTH,
+                ));
+            }
+            frames[depth].1 = cursor;
+            depth += 1;
+            frames[depth] = (child, 0);
+        } else if depth == 0 {
+            return Ok(Some(total));
+        } else {
+            depth -= 1;
+        }
+    }
+}

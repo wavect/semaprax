@@ -118,6 +118,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
                     "required_on":["POST","PUT","DELETE"],"mismatch":403},
             "session":session,
             "row_match":{"header":"X-Semaprax-If-Row","required":false,
+                         "detail_header":"X-Semaprax-Row",
                          "applies_to":["update","delete"],"mismatch":412}
         },
         "authority":{

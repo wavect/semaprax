@@ -402,11 +402,13 @@ function page(req, res, t, c) {
   return send(res, 200, '{"rows":[' + rows.map((r) => encode(t, r)).join(",") + '],"next_after":' + next + "}");
 }
 
+const rowTag = (t, row) => sha(rt.rowMatchInput(t.ent, row));
+
 // This optional precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
 function rowChanged(req, res, t, cur) {
   const match = req.headers["x-semaprax-if-row"];
-  if (match === undefined || match === sha(rt.rowMatchInput(t.ent, cur))) return false;
+  if (match === undefined || match === rowTag(t, cur)) return false;
   fail(res, 412, "This row changed. Reload to review the latest values before trying again.");
   return true;
 }
@@ -455,7 +457,7 @@ async function api(req, res, parts, c) {
     if (action ? m !== "POST" : m !== "GET" && (hist || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
-    if (m === "GET") return send(res, 200, out(t, cur));
+    if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
     if (m === "DELETE") {
       if (rowChanged(req, res, t, cur)) return;

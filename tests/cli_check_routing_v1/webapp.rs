@@ -87,6 +87,7 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
     assert_eq!(pre["row_match"]["header"], "X-Semaprax-If-Row");
+    assert_eq!(pre["row_match"]["detail_header"], "X-Semaprax-Row");
     unchanged(&root, &source);
     let rust = stable(
         &root,

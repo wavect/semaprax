@@ -495,6 +495,95 @@ match self{Self::Call(error)=>Some(error),_=>None}
     Ok(())
 }
 
+// The escape namespace is disjoint from ordinary fields, including authored
+// names that already look like encoded bytes. Never splice unchecked text.
+fn named_field(name: &str) -> String {
+    if name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !name.starts_with("spx_")
+        && !matches!(
+            name,
+            "union" | "macro_rules" | "raw" | "safe" | "auto" | "default"
+        )
+        && semaprax::native_rust_binding::rust_api_path_tokens(name).as_deref() == Some(name)
+    {
+        return name.to_owned();
+    }
+    let mut field = String::from("spx_");
+    for byte in name.bytes() {
+        write!(field, "{byte:02x}").expect("writing generated Rust cannot fail");
+    }
+    field
+}
+
+// A direct export alias can itself be named i64, bool or core.
+fn named_type(ty: Scalar) -> &'static str {
+    match ty {
+        Scalar::Unit => "()",
+        Scalar::I64 => "::core::primitive::i64",
+        Scalar::Bool => "::core::primitive::bool",
+        Scalar::ResultI64I64 => {
+            "::core::result::Result<::core::primitive::i64,::core::primitive::i64>"
+        }
+    }
+}
+
+pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Result<(), Diagnostic> {
+    // Descriptor replay bounds this to 32 exports with eight parameters each.
+    // Validate before appending. The two injective encodings and direct_name
+    // then leave no order-dependent collision resolution to the Rust compiler.
+    if facts.exports.is_empty() || facts.exports.len() > MAX_EXPORTS {
+        return Err(sdk_error("Native Rust SDK named argument replay failed"));
+    }
+    let mut methods = BTreeSet::new();
+    for export in &facts.exports {
+        if export.public_method != encode_stable_id(&export.id)?
+            || !methods.insert(&export.public_method)
+            || export.parameters.len() > 8
+            || export.parameters.iter().enumerate().any(|(i, p)| {
+                p.name.is_empty()
+                    || p.name.len() > MAX_IDENTIFIER_BYTES
+                    || export.parameters[..i].iter().any(|q| q.name == p.name)
+            })
+        {
+            return Err(sdk_error("Native Rust SDK named argument replay failed"));
+        }
+    }
+
+    let start = output.len();
+    output.push_str(
+        "pub mod named{\n#![forbid(unsafe_code)]\n#![allow(non_camel_case_types,non_snake_case)]\n",
+    );
+    for export in &facts.exports {
+        let method = &export.public_method;
+        write!(output, "pub struct {method}{{").expect("writing generated Rust cannot fail");
+        let mut args = String::new();
+        for parameter in &export.parameters {
+            let field = named_field(&parameter.name);
+            write!(output, "pub {field}: {},", named_type(parameter.ty))
+                .expect("writing generated Rust cannot fail");
+            args.push_str(",self.");
+            args.push_str(&field);
+        }
+        writeln!(
+            output,
+            "}}\nimpl {method}{{pub fn call<H:super::NativeRustSdkImports>(self,sdk:&mut super::NativeRustSdk<H>)->::core::result::Result<{},super::preflight::PreflightError>{{super::preflight::{method}(sdk{args})}}}}",
+            named_type(export.result)
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    if output.len() > MAX_GENERATED_RUST_BYTES {
+        output.truncate(start);
+        return Err(sdk_error("Native Rust SDK facade exceeds its byte limit"));
+    }
+    Ok(())
+}
+
 fn render_lib(
     facts: &DescriptorFacts,
     capabilities: &[String],

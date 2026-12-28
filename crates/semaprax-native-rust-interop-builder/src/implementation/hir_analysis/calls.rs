@@ -520,17 +520,46 @@ pub(super) fn direct_calls(
 // number of crossings. Even a shallow, acyclic call DAG can expand enormously.
 const INCONCLUSIVE: u16 = MAX_CALLS_PER_BRIDGE as u16 + 1;
 
-/// Preview only, after selected_closure and scalar validation. Contract calls
+// Keep failures allocation-free for bundle construction. Only the explicit
+// call-plan preview materializes these diagnostics.
+pub(in crate::implementation) enum CrossingError {
+    Descriptor,
+    Unsupported,
+    Depth,
+    ExpressionDepth,
+}
+
+impl CrossingError {
+    pub(in crate::implementation) fn diagnostic(self) -> Diagnostic {
+        match self {
+            Self::Descriptor => b108(),
+            Self::Unsupported => b107("unsupported call plan expression"),
+            Self::Depth => b109("max_call_depth", MAX_CALL_DEPTH),
+            Self::ExpressionDepth => b109(
+                "max_semantic_expression_depth",
+                MAX_SEMANTIC_EXPRESSION_DEPTH,
+            ),
+        }
+    }
+}
+
+pub(in crate::implementation) fn unknown_crossings(exports: usize) -> [u16; MAX_EXPORTS] {
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..exports.min(MAX_EXPORTS)].fill(INCONCLUSIVE);
+    bounds
+}
+
+/// After selected_closure and scalar validation. Contract calls
 /// cannot reach an import (including transitively). Only the body can cross.
 /// The selected closure is ID-sorted. Each sweep finishes
 /// at least the next dependency depth, without expanding repeated callees.
 pub(in crate::implementation) fn crossing_bounds(
     closure: &[&ResolvedFunction],
     exports: &[String],
-    bounds: &mut [u16; MAX_EXPORTS],
-) -> Result<(), Diagnostic> {
+) -> Result<[u16; MAX_EXPORTS], CrossingError> {
+    let mut bounds = [0; MAX_EXPORTS];
     if closure.len() > MAX_CLOSURE_FUNCTIONS || exports.len() > bounds.len() {
-        return Err(b108());
+        return Err(CrossingError::Descriptor);
     }
     let mut memo = [None; MAX_CLOSURE_FUNCTIONS];
     for _ in 0..MAX_CALL_DEPTH {
@@ -545,15 +574,15 @@ pub(in crate::implementation) fn crossing_bounds(
             for (bound, id) in bounds.iter_mut().zip(exports) {
                 let index = closure
                     .binary_search_by(|function| function.id.as_str().cmp(id.as_str()))
-                    .map_err(|_| b108())?;
+                    .map_err(|_| CrossingError::Descriptor)?;
                 // Only entry through the Rust bridge pays for the export.
-                let imports = memo[index].ok_or_else(b108)?;
+                let imports = memo[index].ok_or(CrossingError::Descriptor)?;
                 *bound = imports.saturating_add(1).min(INCONCLUSIVE);
             }
-            return Ok(());
+            return Ok(bounds);
         }
     }
-    Err(b109("max_call_depth", MAX_CALL_DEPTH))
+    Err(CrossingError::Depth)
 }
 
 // One fixed positional stack, irrespective of call depth or block width.
@@ -563,7 +592,7 @@ fn body_crossings(
     root: &ResolvedExpr,
     closure: &[&ResolvedFunction],
     memo: &[Option<u16>; MAX_CLOSURE_FUNCTIONS],
-) -> Result<Option<u16>, Diagnostic> {
+) -> Result<Option<u16>, CrossingError> {
     let mut frames = [(root, 0usize); MAX_SEMANTIC_EXPRESSION_DEPTH + 1];
     let mut depth = 0usize;
     let mut total = 0u16;
@@ -575,7 +604,7 @@ fn body_crossings(
                 ResolvedExprKind::Call { callee, .. } => {
                     let index = closure
                         .binary_search_by(|function| function.id.cmp(callee))
-                        .map_err(|_| b108())?;
+                        .map_err(|_| CrossingError::Descriptor)?;
                     let Some(count) = memo[index] else {
                         return Ok(None);
                     };
@@ -598,16 +627,13 @@ fn body_crossings(
                     0
                 }
                 // Never assume a newly admitted form executes children once.
-                _ => return Err(b107("unsupported call plan expression")),
+                _ => return Err(CrossingError::Unsupported),
             };
             total = total.saturating_add(cost).min(INCONCLUSIVE);
         }
         if let Some((_, child)) = resolved_expression_child(expr, &mut cursor) {
             if depth == MAX_SEMANTIC_EXPRESSION_DEPTH {
-                return Err(b109(
-                    "max_semantic_expression_depth",
-                    MAX_SEMANTIC_EXPRESSION_DEPTH,
-                ));
+                return Err(CrossingError::ExpressionDepth);
             }
             frames[depth].1 = cursor;
             depth += 1;

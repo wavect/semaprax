@@ -9,7 +9,8 @@ fn phase_b_local_paths_digest_and_stage_names_are_frozen_before_effects() {
     let digest = format!("sha256:{}", "0".repeat(64));
     let mut pending = PendingBundleFacts::new(output, "module.o", &digest).unwrap();
     pending.bind_manifest_digest(b"manifest\n", false).unwrap();
-    let facts = pending.finish();
+    let facts = pending.finish(unknown_crossings(1));
+    assert_eq!(facts.crossing_bounds(), &unknown_crossings(1));
     assert_eq!(facts.output_directory, output);
     assert_eq!(facts.object_path, output.join("module.o"));
     assert_eq!(facts.descriptor_path, output.join("descriptor.json"));

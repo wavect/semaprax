@@ -156,6 +156,8 @@ fn private_b_builds_exact_static_inventory_without_clobber() {
     );
     let output = root.join("bundle");
     let facts = build_native_rust_interop_bundle(&program, spec.as_bytes(), &output).unwrap();
+    assert_eq!(facts.crossing_bounds()[0], 2);
+    assert!(facts.crossing_bounds()[1..].iter().all(|&n| n == 0));
     assert_eq!(facts.output_directory, output);
     assert!(facts.object_path.is_file());
     assert!(facts.descriptor_path.is_file());

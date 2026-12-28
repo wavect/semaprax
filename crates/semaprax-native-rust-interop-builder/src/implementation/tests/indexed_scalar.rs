@@ -108,6 +108,7 @@ fn indexed_scalar_adapter_executes_and_rejects_flipped_rust_result() {
     });
     assert!(!overflowed);
     let prepared = prepared.unwrap();
+    assert_eq!(prepared.crossing_bounds, unknown_crossings(1));
     let mut stale = plan.clone();
     stale.physical_symbol.push('0');
     let (stale_result, stale_overflowed) =

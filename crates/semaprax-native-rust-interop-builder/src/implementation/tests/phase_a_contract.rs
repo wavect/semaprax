@@ -75,6 +75,15 @@ fn main() -> i64
     assert!(!prepared.descriptor().contains("\"source_revision\":"));
     assert_eq!(prepared.closure(), &["project.add"]);
 
+    let (built, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
+        phase_a::prepare_project_for_bundle(&resolved, canonical.as_bytes())
+    });
+    assert!(!overflowed);
+    let built = built.unwrap();
+    assert_eq!(built.descriptor, prepared.descriptor);
+    assert_eq!(built.crossing_bounds[0], 1);
+    assert_eq!(prepared.crossing_bounds, unknown_crossings(1));
+    drop(built);
     drop(prepared);
     let mut lower = 0usize;
     let mut upper = MAX_BUILDER_BYTES;
@@ -410,6 +419,46 @@ fn main() -> i64 { 0 }
     )
     .unwrap();
     assert_ne!(export_for_i64, export_for_bool);
+}
+
+#[test]
+fn bundle_crossing_bounds_match_call_plan_without_artifact_or_ledger_changes() {
+    let (program, spec) = rich_fixture();
+    let (plain, overflowed, usage) =
+        crate::bounded_output::with_limit_usage(MAX_BUILDER_BYTES, || {
+            prepare_native_rust_interop_bounded(&program, spec.as_bytes())
+        });
+    assert!(!overflowed);
+    let plain = plain.unwrap();
+    let (built, overflowed, build_usage) =
+        crate::bounded_output::with_limit_usage(MAX_BUILDER_BYTES, || {
+            phase_a::prepare_source_for_bundle(&program, spec.as_bytes())
+        });
+    assert!(!overflowed);
+    assert_eq!(usage, build_usage);
+    let built = built.unwrap();
+    assert_eq!(plain.crossing_bounds, unknown_crossings(3));
+    assert_eq!(built.descriptor, plain.descriptor);
+    assert_eq!(built.generated_c, plain.generated_c);
+    assert_eq!(built.generated_header, plain.generated_header);
+    assert_eq!(built.generated_rust, plain.generated_rust);
+    assert_eq!(built.private_ffi_source, plain.private_ffi_source);
+    let (plan, counts) = prepare_source_call_plan(&program, spec.as_bytes()).unwrap();
+    assert_eq!(plan.descriptor_digest, built.descriptor_digest);
+    assert_eq!(built.crossing_bounds, counts);
+    assert_eq!(&counts[..3], &[2, 2, 1]);
+    assert!(counts[3..].iter().all(|&n| n == 0));
+    assert_eq!(&plain.crossing_bounds[..3], &[4097; 3]);
+    assert!(plain.crossing_bounds[3..].iter().all(|&n| n == 0));
+
+    // An unknown second export invalidates even the first slot's proof.
+    let resolved = hir::resolve(&program).unwrap();
+    let exports = ["interop.rich.add".to_owned(), "not.selected".to_owned()];
+    let (closure, _) = selected_closure(&resolved, &exports[..1]).unwrap();
+    assert!(matches!(
+        crossing_bounds(&closure, &exports),
+        Err(CrossingError::Descriptor)
+    ));
 }
 
 #[test]

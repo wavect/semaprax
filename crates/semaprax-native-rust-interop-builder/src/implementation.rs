@@ -72,7 +72,9 @@ use artifacts::{
 use canonical_input::*;
 use exact_replay::ExactReplay;
 use hir_analysis::*;
-use phase_a::{prepare_native_rust_interop_bounded, prepare_project_native_rust_interop_bounded};
+#[cfg(test)]
+use phase_a::prepare_native_rust_interop_bounded;
+use phase_a::prepare_project_native_rust_interop_bounded;
 #[cfg(test)]
 use phase_a::{
     prepare_native_rust_interop_with_test_limit, validate_native_unit_discard_bindings,
@@ -350,6 +352,7 @@ pub(crate) struct PreparedNativeRustInterop {
     generated_header: String,
     generated_rust: String,
     private_ffi_source: String,
+    crossing_bounds: [u16; MAX_EXPORTS],
 }
 
 impl PreparedNativeRustInterop {
@@ -419,6 +422,7 @@ pub(crate) struct NativeRustInteropBundleFacts {
     manifest_path: PathBuf,
     manifest_digest: String,
     descriptor_digest: String,
+    crossing_bounds: [u16; MAX_EXPORTS],
 }
 
 /// Pure private phase-A preparation. It performs no filesystem, process, or
@@ -717,7 +721,7 @@ pub(crate) fn build_project_native_rust_interop_bundle(
 ) -> Result<NativeRustInteropBundleFacts, Vec<Diagnostic>> {
     reset_phase_b_error_materialization_observer();
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
-        let prepared = prepare_project_native_rust_interop_bounded(program, project_subject_bytes)?;
+        let prepared = phase_a::prepare_project_for_bundle(program, project_subject_bytes)?;
         let phase = prepare_phase_b_from_prepared(prepared, output, None, None)?;
         let mut hook = |_, _: &Path, _: &Path, _: &Path| {};
         build_prepared_phase_b_bounded(phase, output, &mut hook)

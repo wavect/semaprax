@@ -626,7 +626,7 @@ const TOOLKIT_COLLECTIONS: &str = r#"module test.generated_toolkit_collections;
 @id("app.typed_index") fn typed_index() -> i64 { let values=map_new<i64,i64>(0usize);map_value_at<i64,i64>(values,0usize) }
 @id("app.legacy_index") fn legacy_index() -> i64 { let values=map_new(0usize);string_len(map_key_at(values,0usize)) }
 @id("app.typed_capacity") fn typed_capacity() -> i64 { let values=map_new<i64,i64>(65537usize);0 }
-@id("app.legacy_capacity") fn legacy_capacity() -> i64 { let values=map_new(65537usize);0 }
+@id("app.legacy_capacity") fn legacy_capacity() -> i64 { let values=map_new(1048577usize);0 }
 @id("app.typed_overflow") fn typed_overflow() -> i64 { let values0=map_new<i64,i64>(1usize);let values1=map_add<i64,i64>(values0,1,9223372036854775807);let rejected=map_add<i64,i64>(values1,1,1);0 }
 @id("app.legacy_overflow") fn legacy_overflow() -> i64 { let values0=map_new(1usize);let values1=map_add(values0,"x",9223372036854775807);let rejected=map_add(values1,"x",1);0 }
 @id("app.text_failure") fn text_failure() -> i64 { let values0=set_new<i64>(1usize);let values1=set_insert<i64>(values0,2);string_len(string_slice("é",1,2)) }

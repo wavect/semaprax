@@ -78,7 +78,10 @@ fn bounded_collection_outcomes_and_copy_record_loop_results_execute_and_settle()
 fn bounded_collection_outcome_graph_and_hostile_ownership_are_authenticated() {
     let source = text("consume(make(true))");
     let ast = semaprax::check(&source, "outcome.spx").unwrap();
+    let inferred = source.replace("fn forward(value:own Outcome)", "fn forward(value:Outcome)");
+    let inferred = semaprax::check(&inferred, "inferred-outcome.spx").unwrap();
     let canonical = semaprax::format::canonical(&ast);
+    assert_eq!(semaprax::format::canonical(&inferred), canonical);
     let roundtrip = semaprax::check(&canonical, "outcome.spx").unwrap();
     assert_eq!(semaprax::format::canonical(&roundtrip), canonical);
     let json = graph::to_json(&ast).unwrap();
@@ -101,7 +104,10 @@ fn bounded_collection_outcome_graph_and_hostile_ownership_are_authenticated() {
             "servers:Vec<Span>,",
             "servers:Vec<Span>, @id(\"outcome.third\") third:Vec<Span>,",
         ),
-        source.replace("fn forward(value:own Outcome)", "fn forward(value:Outcome)"),
+        source.replace(
+            "fn forward(value:own Outcome)",
+            "fn forward(value:borrow Outcome)",
+        ),
     ] {
         assert!(semaprax::check(&hostile, "hostile-outcome.spx").is_err());
     }

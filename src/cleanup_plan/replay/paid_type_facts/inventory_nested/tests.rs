@@ -251,7 +251,12 @@ fn held_metadata_root_suffix_zero_one_short_and_sticky_work_keep_original_querie
 fn complete_original_nested_and_index_sources_stay_independent_and_byte_exact() {
     // Restore the complete saved owner across the two borrowed invariant
     // lookups. Each inverse is exact and unique in the authenticated input.
-    let mut nested = ci_str!("../../../../hir/collection_outcome/nested.rs").to_owned();
+    let mut nested = crate::source_reflows::original_fixture_source(
+        "src/hir/collection_outcome/nested.rs",
+        "58c2a35e67c0c2ddf63cee9af8fb9636842762393fa09e1dfafa883bf19e8153",
+        ci_str!("../../../../hir/collection_outcome/nested.rs"),
+    )
+    .to_owned();
     for (current, original) in [
         ("        || index.has_record_invariant(declaration)\n", "        || index\n            .declaration(&DeclarationId::new(format!(\"{declaration}#invariant\")))\n            .is_some()\n"),
         ("                    || index.has_record_invariant(&declaration)\n", "                    || index\n                        .declaration(&DeclarationId::new(format!(\"{declaration}#invariant\")))\n                        .is_some()\n"),

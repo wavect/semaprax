@@ -281,7 +281,11 @@ fn nominal_environment_allocation_reduction_is_actual_and_settles_after_drop() {
 #[test]
 fn nominal_saved_receiver_is_the_complete_eb02_production_source() {
     use sha2::{Digest, Sha256};
-    let source = include_str!("nominal_saved.rs");
+    let source = crate::source_reflows::original_fixture_source(
+        "src/hir/type_reachability/nominal_saved.rs",
+        "cd11170646f9e3782320f97ac89598963ad177ba10604f7519b27a15aab8e5de",
+        include_str!("nominal_saved.rs"),
+    );
     let function = source
         .split_once("fn classify_nested_owned_byte_record(")
         .unwrap()
@@ -339,7 +343,11 @@ fn nominal_environment_refusal_paths_settle_all_owned_worklists_after_drop() {
 #[test]
 fn nominal_saved_admission_and_record_args_receivers_keep_exact_source_provenance() {
     use sha2::{Digest, Sha256};
-    let source = include_str!("nominal_saved.rs");
+    let source = crate::source_reflows::original_fixture_source(
+        "src/hir/type_reachability/nominal_saved.rs",
+        "cd11170646f9e3782320f97ac89598963ad177ba10604f7519b27a15aab8e5de",
+        include_str!("nominal_saved.rs"),
+    );
     for (signature, expected) in [
         (
             "pub(crate) fn is_admitted_nested_owned_byte_record(",

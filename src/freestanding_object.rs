@@ -94,6 +94,7 @@ const NO_RUNTIME_FORBIDDEN: &[&str] = &[
     "stderr",
     "abort(",
     "spx_public_failure",
+    "spx_failure_meaning",
 ];
 const NO_ALLOCATION_FORBIDDEN: &[&str] = &[
     "malloc",
@@ -424,6 +425,14 @@ fn freestanding_translation_unit(
     remove_once(&mut unit, STDIO_INCLUDE, "the stdio include")?;
     remove_once(&mut unit, STDLIB_INCLUDE, "the stdlib include")?;
     elide_hosted_contract_arguments(&mut unit)?;
+    // The full hosted reporter includes a status-to-message table before
+    // the entry point. The plain scalar emitter omits the entire prelude.
+    let (prelude, _) = include_str!("codegen/native_scalar_runtime/public_failure.c")
+        .split_once(PUBLIC_FAILURE_ANCHOR)
+        .expect("public failure entry point");
+    if unit.contains("spx_failure_meaning(") {
+        remove_once(&mut unit, prelude, "the hosted failure meaning table")?;
+    }
     let reporter_start = unit.find(PUBLIC_FAILURE_ANCHOR);
     let reporter_end = reporter_start.and_then(|start| {
         unit[start..]

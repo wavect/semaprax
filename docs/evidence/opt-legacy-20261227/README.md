@@ -1,5 +1,9 @@
 # Evidence for 20 inherited (OPT) issues
 
+Status: Review of PR 3038 and its linked measurements.
+
+Audience: Compiler developers reviewing performance evidence.
+
 These issues use `(OPT)` in their titles. This 2026-12-27 review follows the
 linked records through `9e046c278`. Each row identifies a useful next check.
 Historical measurements apply to the revisions and fixtures in their receipts.

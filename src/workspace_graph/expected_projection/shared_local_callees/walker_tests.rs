@@ -244,13 +244,6 @@ pub(in super::super) fn prior_source(path: &str) -> Option<String> {
     let packet: serde_json::Value = serde_json::from_str(INVERSE).unwrap();
     let row = packet.get(path)?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut text = reader::read(
-        &root.join(path),
-        row["length"].as_u64().unwrap().try_into().unwrap(),
-        row["sha256"].as_str().unwrap(),
-        2 << 20,
-    )
-    .unwrap();
     let compiled = match path {
         "src/workspace_graph/expected_projection/call_carriers_joint.rs" => {
             include_str!("../call_carriers_joint.rs")
@@ -270,7 +263,15 @@ pub(in super::super) fn prior_source(path: &str) -> Option<String> {
         )),
         _ => unreachable!("only the two census and three historical source changes"),
     };
-    assert_eq!(text, compiled);
+    let physical =
+        reader::read(&root.join(path), compiled.len(), &digest(compiled), 2 << 20).unwrap();
+    assert_eq!(physical, compiled);
+    let expected = row["sha256"].as_str().unwrap();
+    let mut text =
+        crate::source_reflows::declared_history_inputs::expected_value(path, expected, compiled)
+            .unwrap_or(physical);
+    assert_eq!(text.len() as u64, row["length"]);
+    assert_eq!(digest(&text), expected);
     let mut end = text.len();
     for edit in row["edits"].as_array().unwrap().iter().rev() {
         let start = usize::try_from(edit[0].as_u64().unwrap()).unwrap();

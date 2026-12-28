@@ -59,8 +59,9 @@ pub(super) fn read_type(mut value: &Expr) -> Option<&Type> {
     }
 }
 
-/// The keys that `map_new()` admits: the most of every map but a
-/// `Map<string, i64>`. A map takes storage as its entries come.
+/// `map_new()` defaults to 65536 keys. Explicit capacities admit
+/// at most 65536 (1048576 in a `Map<string, i64>`).
+/// A map takes storage as its entries come.
 pub(super) const ROOM: u64 = 65_536;
 
 fn call(op: MapOp, entry: &[Type], args: Vec<Expr>, span: Span) -> Expr {

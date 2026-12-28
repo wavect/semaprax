@@ -10,7 +10,6 @@ interface HostMath
     import rust fn twice(value: i64) -> i64
         effects { host.math }
         failure infallible;
-
     @id("host.adjust")
     import rust fn adjust(value: i64) -> i64
         effects { host.math }

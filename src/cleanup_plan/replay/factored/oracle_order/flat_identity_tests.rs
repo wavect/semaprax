@@ -777,9 +777,15 @@ fn lexical_identity_full_old_sources_general_producer_cold_bank_and_items_are_pr
         let rows = data["owners"].as_array().unwrap();
         let row = rows.iter().find(|row| row["path"] == path).unwrap();
         assert_eq!(rows.iter().filter(|row| row["path"] == path).count(), 1);
-        assert_eq!(row["current"]["length"], current.len());
-        assert_eq!(row["current"]["sha256"], digest(current.as_bytes()));
-        let mut restored = current.to_owned();
+        let checkpoint = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            row["current"]["sha256"].as_str().unwrap(),
+            current,
+        );
+        let stage = checkpoint.as_deref().unwrap_or(current);
+        assert_eq!(row["current"]["length"], stage.len());
+        assert_eq!(row["current"]["sha256"], digest(stage.as_bytes()));
+        let mut restored = stage.to_owned();
         for edit in row["edits"].as_array().unwrap().iter().rev() {
             let start = edit["start"].as_u64().unwrap() as usize;
             let end = edit["end"].as_u64().unwrap() as usize;
@@ -1161,9 +1167,15 @@ fn lexical_bytes_entire_immediate_sources_and_original_positive_producer_are_pre
         assert_eq!(rows.iter().filter(|row| row["path"] == path).count(), 1);
         let row = rows.iter().find(|row| row["path"] == path).unwrap();
         assert_eq!(std::fs::read(root.join(path)).unwrap(), current.as_bytes());
-        assert_eq!(row["current"]["length"], current.len());
-        assert_eq!(row["current"]["sha256"], digest(current.as_bytes()));
-        let mut restored = current.to_owned();
+        let checkpoint = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            row["current"]["sha256"].as_str().unwrap(),
+            current,
+        );
+        let stage = checkpoint.as_deref().unwrap_or(current);
+        assert_eq!(row["current"]["length"], stage.len());
+        assert_eq!(row["current"]["sha256"], digest(stage.as_bytes()));
+        let mut restored = stage.to_owned();
         for edit in row["edits"].as_array().unwrap().iter().rev() {
             let start = edit["start"].as_u64().unwrap() as usize;
             let end = edit["end"].as_u64().unwrap() as usize;

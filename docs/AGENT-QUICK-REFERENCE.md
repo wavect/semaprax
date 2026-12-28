@@ -816,39 +816,50 @@ needs no `uses { … }`, and `fmt` leaves out the one it can derive:
 ```semaprax
 module app.lines;
 
-permit { fs.read, process.args.read, process.stdin.read }
+permit { fs.read, process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 
 @id("app.lines.text")
 fn text() -> string
+    uses { fs.read, process.args.read, process.stdin.read }
 {
-    if args_len() == 1 {
-        return file_read_text(arg_utf8(0));
-    }
-    stdin_text()
+    if args_len() == 1usize { { let _if1 = arg_utf8(0usize); file_read_text(_if1) } } else { stdin_text() }
 }
 
 @id("app.lines.main")
 fn main() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 {
-    if args_len() > 1 {
-        eprintln("usage: lines [file]");
-        return 2;
+    if args_len() > 1usize { { let _if2 = "usage: lines [file]\n"; let _if3 = string_as_str(_if2); stderr_append(str_as_bytes(_if3)) }; 2 } else { let lines: Vec<string> = { let _if15 = text(); string_lines(string_as_str(_if15)) }; let mut sum = 0; let mut bad = 0; for line in lines { match string_to_i64(string_trim(string_from_str(line))) { Option::Some { value: n } => { sum = sum + n; 0 }, Option::None {} => { bad = bad + 1; 0 }, }; 0 } { let _if8 = string_concat(string_format("lines: {} sum: {}", vec_len<string>(lines), sum), "\n"); let _if9 = string_as_str(_if8); stdout_append(str_as_bytes(_if9)) }; if bad > 0 { { let _if11 = string_concat(string_format("{} lines are not numbers", bad), "\n"); let _if12 = string_as_str(_if11); stderr_append(str_as_bytes(_if12)) }; 1 } else { 0 } }
+}
+
+@id("app.lines.string_lines")
+fn string_lines(text: borrow str) -> Vec<string>
+{
+    let whole = string_from_str(text);
+    let length = string_len(whole);
+    let mut lines = vec_with_capacity<string>(8usize);
+    let mut room = 8;
+    let mut made = 0;
+    let mut start = 0;
+    while start < length {
+        let found = string_find(whole, "\n", start);
+        let end = if found < 0 { length } else { found };
+        let stop = if end > start && string_byte_at(whole, end - 1) == 13 { end - 1 } else { end };
+        if made == room { lines = vec_reserve_owned<string>(lines, usize_from_i64(room)); room = room + room; }
+        lines = vec_push<string>(lines, string_slice(whole, start, stop));
+        made = made + 1;
+        start = end + 1;
+        0
     }
-    let lines: Vec<string> = string_lines(text());
-    let mut sum = 0;
-    let mut bad = 0;
-    for line in lines {
-        match string_to_i64(string_trim(line)) {
-            Some(n) => { sum += n; }
-            None => bad += 1,
-        }
-    }
-    println(string_format("lines: {} sum: {}", lines.len(), sum));
-    if bad > 0 {
-        eprintln(string_format("{} lines are not numbers", bad));
-        return 1;
-    }
-    0
+    lines
+}
+
+@id("app.lines.stdin_text")
+fn stdin_text() -> string
+    uses { process.stdin.read }
+{
+    let input = stdin_read();
+    string_from_utf8(bytes_as_slice(input))
 }
 ```
 

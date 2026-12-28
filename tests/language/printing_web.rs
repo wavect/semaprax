@@ -251,7 +251,11 @@ fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
         crate::probes::keeps_output(&stdout, &stderr);
         assert!(*printed.get_or_insert(stdout.clone()) == stdout, "{source}");
         let text = texts[usize::from(native)];
-        assert!(stderr.contains(text), "native={native}: {stderr}");
+        // The native Windows CRT writes diagnostic lines with CRLF.
+        assert!(
+            stderr.replace("\r\n", "\n").contains(text),
+            "native={native}: {stderr}"
+        );
     }
     if command_available("node") {
         let toolkit = if text_profile {
@@ -997,7 +1001,8 @@ class Brush : Pen {
         source(&format!("    let pen = Pen {{ width: 0 }};\n    let line = \"{line}\";\n    let mut sum = 0;\n    for i in 0..{count} {{\n        sum += pen.put(string_as_str(line));\n    }}\n    sum"))
     };
     prints(&lines(64), 0, &format!("{line}\n").repeat(64));
-    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    fails_in_the_text_profile_only(&lines(65));
+    fails(&lines(16_385), [OVER_BUDGET; 2], OVER_BUDGET_STATUS);
     // Inherited methods and `super`.
     prints(
         &source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum"),

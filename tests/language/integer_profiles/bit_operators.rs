@@ -138,10 +138,17 @@ fn bit_operators_need_certain_i64_operands() {
             "{body}: {error}"
         );
     }
-    // One certain operand types the other, and the verifier still checks it.
+    // Field types are known at parse time. An explicit intrinsic still checks its arguments.
     let field = "let p = Pair { flags: 6, byte: 1u8, };";
     checked_program(&main_body(&format!("{field} p.flags & 3")));
-    let program = parse(&main_body(&format!("{field} p.byte & 3")), "bits.spx").unwrap();
+    let error = parse(&main_body(&format!("{field} p.byte & 3")), "bits.spx").unwrap_err();
+    assert_eq!(error.code, "SPX-P106");
+    assert!(error.message.contains("`&` is not defined for `u8`"));
+    let program = parse(
+        &main_body(&format!("{field} i64_bit_and(p.byte, 3)")),
+        "bits.spx",
+    )
+    .unwrap();
     assert!(semaprax::verify::verify(&program)
         .iter()
         .any(|error| error.code == "SPX-T205"));

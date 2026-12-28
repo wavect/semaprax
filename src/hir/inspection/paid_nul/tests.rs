@@ -472,6 +472,17 @@ fn reuse_source_before(path: &str, supplied: &str) -> String {
     };
     assert_eq!(supplied, compiled);
     assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
+    let archived;
+    let compiled = if path == "src/hir/inspection/paid_nul.rs" {
+        archived = crate::source_reflows::original_fixture_source(
+            "src/hir/inspection/paid_nul.rs",
+            "03a827735c79934604ac0488cd03446335f987fd7e3dcf6d07d11249b1895fbe",
+            compiled,
+        );
+        archived.as_str()
+    } else {
+        compiled
+    };
     assert_eq!(
         compiled.len(),
         row["current_length"].as_u64().unwrap() as usize

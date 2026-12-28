@@ -91,6 +91,7 @@ pub(super) fn assert_outcomes(source: &str, cases: &[(&str, &str, &str)]) {
             let part = match *expected {
                 "semaprax.contract.v1 1" => "contract: requires ",
                 "semaprax.contract.v1 2" => "contract: ensures ",
+                "semaprax.vec.v1 2" => "vector index out of bounds",
                 value => value,
             };
             assert_eq!(output.status.success(), part == *expected, "{found}");

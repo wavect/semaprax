@@ -23,6 +23,7 @@ pub(super) struct DeclarationAddition {
     pub(super) name: String,
     pub(super) path: String,
     pub(super) module: String,
+    parameter_modes: Vec<ParamMode>,
     pub(super) effects: Vec<String>,
     pub(super) requires_count: usize,
     pub(super) ensures_count: usize,
@@ -287,6 +288,7 @@ pub(super) fn append_function(
         name: function.name.clone(),
         path: program.path.clone(),
         module: program.module.clone(),
+        parameter_modes: function.params.iter().map(|param| param.mode).collect(),
         effects: function.effects.clone(),
         requires_count: function.requires.len(),
         ensures_count: function.ensures.len(),
@@ -391,10 +393,29 @@ pub(super) fn validate_added_signature(
     if authored.name != function.name
         || authored.span != function.span
         || authored.params.len() != function.params.len()
+        || authored.params.len() != addition.parameter_modes.len()
     {
         return Err(grammar("added source and checked signatures disagree"));
     }
-    for (source, parameter) in authored.params.iter().zip(&function.params) {
+    for ((source, parameter), &requested) in authored
+        .params
+        .iter()
+        .zip(&function.params)
+        .zip(&addition.parameter_modes)
+    {
+        // Source shorthand can infer a mode during replay. The constructor
+        // has an explicit mode, which must survive that round trip.
+        if requested != source.mode {
+            if requested == ParamMode::Value && matches!(source.ty, Type::Named { .. }) {
+                return Err(vec![crate::source_verify::missing_ownership_mode(
+                    &program,
+                    &authored.name,
+                    source,
+                    false,
+                )]);
+            }
+            return Err(grammar("added parameter mode changed during source replay"));
+        }
         validate_parameter(&source.ty, source.mode)?;
         let expected = if source.mode == ParamMode::Value && source.ty == Type::String {
             OwnershipMode::Own

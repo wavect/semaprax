@@ -366,7 +366,7 @@ fn a_loop_over_texts_refuses_a_change_of_its_vector() {
         let parsed = parse(source, Path::new("loops.spx")).unwrap();
         assert_eq!(format::canonical(&parsed), canonical);
         let refusal = semaprax::codegen::emit_c(&parsed).unwrap_err();
-        assert_eq!(refusal.code, "SPX-B104");
+        assert_eq!(refusal.code, "SPX-B104", "{refusal}");
         assert!(
             refusal
                 .message

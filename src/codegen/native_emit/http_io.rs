@@ -1257,7 +1257,7 @@ fn run() -> bool uses {{ network.http, process.stdout.write }} {{
 
         let denied = Command::new(&executable).output().unwrap();
         assert!(!denied.status.success());
-        assert_eq!(denied.stderr, b"SEMAPRAX language command failed\n");
+        assert_eq!(denied.stderr, b"SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.http.v1/6\n");
 
         let server_script = fixture.0.join("post_server.py");
         std::fs::write(

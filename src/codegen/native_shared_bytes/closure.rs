@@ -264,6 +264,15 @@ pub(crate) const CARRIER_SITES: &[(&str, &[Consumer])] = &[
         "src/codegen/native_cleanup_emit.rs",
         &[Consumer::CleanupFinalizer],
     ),
+    ("src/codegen/native_source_https.rs", &[Consumer::HostIo]),
+    (
+        "src/codegen/native_vec/owner_rows.c",
+        &[Consumer::OwnedLeafVec],
+    ),
+    (
+        "src/codegen/native_emit/sealed_outcome.rs",
+        &[Consumer::NestedOwnedRecord, Consumer::Drop],
+    ),
     ("src/codegen/native_command_io.rs", &[Consumer::HostIo]),
     ("src/codegen/native_declared_inputs.rs", &[Consumer::HostIo]),
     (

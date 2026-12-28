@@ -290,7 +290,7 @@
       "code": "SPX-S109",
       "rows": [
         {
-          "fix": "Rename binding/uses to outcome; result denotes return only in ensures",
+          "fix": "With `ensures`: rename binding/uses to outcome (fmt does so otherwise)",
           "wrote": "local named result"
         }
       ]
@@ -299,7 +299,7 @@
       "code": "SPX-S113",
       "rows": [
         {
-          "fix": "Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>",
+          "fix": "Rename it, e.g. MyList; a sequence is a Vec<T>, or a variant whose case names it again",
           "wrote": "variant List, record Option or another built-in type name"
         }
       ]
@@ -326,7 +326,7 @@
       "code": "SPX-T201",
       "rows": [
         {
-          "fix": "Rename binding/uses to outcome; result denotes return only in ensures",
+          "fix": "With `ensures`: rename binding/uses to outcome (fmt does so otherwise)",
           "wrote": "local named result"
         }
       ]
@@ -356,11 +356,11 @@
           "wrote": "s.len() on string"
         },
         {
-          "fix": "println(string_from_i64(4)); give other values a type: let text: string = …",
-          "wrote": "println(4)"
+          "fix": "println(\"{} {}\", a, b); one value alone is println(a)",
+          "wrote": "println(a, b)"
         },
         {
-          "fix": "file_read_text(path); env_get_or(\"NAME\", \"fallback\") under semaprax test",
+          "fix": "file_read_text(path); env_get_or(\"NAME\", \"fallback\") with run --allow-env NAME",
           "wrote": "read_file, fs_read_utf8, getenv"
         }
       ]
@@ -417,8 +417,26 @@
       "code": "SPX-T209",
       "rows": [
         {
-          "fix": "Fresh name; `_` is an ordinary binding",
+          "fix": "Fresh name; `_` may repeat",
           "wrote": "shadowed binding"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T215",
+      "rows": [
+        {
+          "fix": "variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: string, Copy scalars or records of them; an arm gets a string field as str. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)",
+          "wrote": "tree, linked list or expression; record that holds itself"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T217",
+      "rows": [
+        {
+          "fix": "variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }; other fields: string, Copy scalars or records of them; an arm gets a string field as str. [Recursive Variants](RECURSIVE-VARIANTS-V1.md)",
+          "wrote": "tree, linked list or expression; record that holds itself"
         }
       ]
     },
@@ -563,8 +581,8 @@
           "wrote": "float Map key/Set element"
         },
         {
-          "fix": "V is a scalar, string, a record of the file or a Vec of those; others: Vec<V> and a Map<K, i64> of places",
-          "wrote": "Map<K, V> with V a variant, an Option or a record of another module"
+          "fix": "For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.",
+          "wrote": "Map<K, V> with V an Option, a variant with owned payloads or a record of another module"
         }
       ]
     },

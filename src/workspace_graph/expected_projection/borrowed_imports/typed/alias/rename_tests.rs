@@ -690,10 +690,11 @@ fn ordinary_project_import_as_vec_alias_preserves_real_provider_declarations_and
         .unwrap_err();
     assert_eq!(
         web_refusal,
-        vec![crate::diagnostic::Diagnostic::io(
-        "SPX-W115",
-        "Public Scalar Export Profile v1 does not admit generic function templates or instances",
-    )]
+        vec![crate::diagnostic::Diagnostic::error(
+            "SPX-W115",
+            "Public Scalar Export Profile v1 does not admit generic function templates or instances",
+            crate::ast::Span { start: 520, end: 605, line: 28, column: 1 },
+        ).with_help("generic function `get`: a web export takes one whose instances have only scalar parameters, bodies and results; write it for one type, or build the whole program from `main` without `--export`")]
     );
     let web_selection = "web_exports = [\"alias.current.main\"]\n";
     assert_eq!(manifest.matches(web_selection).count(), 1);

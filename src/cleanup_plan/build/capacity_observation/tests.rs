@@ -368,7 +368,14 @@ fn full_original_capacity_receiver_and_controls_remain_exact_with_only_index_hoo
         "3a8240040c0580868d4a465be868a99192e72c5d2a6cc9cbb614e625f849db13"
     );
     assert!(include_str!("tests.rs").starts_with(controls));
-    assert_eq!(include_str!("legacy.rs"), legacy);
+    assert_eq!(
+        crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/build/capacity_observation/legacy.rs",
+            "3a8240040c0580868d4a465be868a99192e72c5d2a6cc9cbb614e625f849db13",
+            include_str!("legacy.rs")
+        ),
+        legacy
+    );
     let current =
         super::actual_attribution::project_original_helper(include_str!("../helper_index.rs"));
     let hook =

@@ -440,9 +440,20 @@ module owned_record_collection.foreign;
         crate::hir::owned_leaf_collection::layout(&resolved.declarations, &element).unwrap();
     assert_eq!((layout.scalar_count, layout.owned_count), (1, 3));
     crate::hir::validate(&resolved).unwrap();
-    let source = source.replace("extra: i64", "extra: Vec<string>");
+    let texts = source.replace("extra: i64", "extra: Vec<string>");
+    let checked = crate::check(&texts, "owned-record-collection-texts.spx").unwrap();
+    let resolved = crate::hir::resolve(&checked).unwrap();
+    assert!(!super::is_admitted_owned_record_collection_element(
+        &resolved.declarations,
+        &element
+    ));
+    let layout =
+        crate::hir::owned_leaf_collection::layout(&resolved.declarations, &element).unwrap();
+    assert_eq!((layout.scalar_count, layout.owned_count), (1, 3));
+    crate::hir::validate(&resolved).unwrap();
+    let source = source.replace("extra: i64", "extra: Vec<Bytes>");
     let verified = crate::check(&source, "owned-record-collection-foreign.spx")
-        .expect_err("a vector of texts in a field must be refused by both profiles");
+        .expect_err("a vector of byte owners in a field must be refused by both profiles");
     assert!(verified
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-T281"));

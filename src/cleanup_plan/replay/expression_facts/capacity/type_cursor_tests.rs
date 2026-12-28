@@ -246,7 +246,11 @@ pub(in crate::cleanup_plan::replay::expression_facts) fn immediate_before(curren
 fn type_cursor_source_inverse_rejects_whole_source_drift_and_retains_complete_old_module() {
     let current = include_str!("../capacity.rs");
     let old = immediate_before(current);
-    let retained = include_str!("before_types.rs");
+    let retained = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/expression_facts/capacity/before_types.rs",
+        "09900baa1f4f8720d9101a0e8c16787696192d241df767f42bb38bb047d11477",
+        include_str!("before_types.rs"),
+    );
     let start = retained
         .find("// BEGIN IMMEDIATE TYPE TEST RECEIVER\n")
         .unwrap();

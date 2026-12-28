@@ -488,6 +488,11 @@ fn whole_source_file(
     {
         return Ok(previous);
     }
+    if let Some(previous) =
+        crate::source_reflows::declared_history_inputs::expected_file(path, length, expected)
+    {
+        return Ok(previous);
+    }
     paid_reader::read(path, length, expected, 2_097_152)
 }
 pub(super) fn whole_source_value(

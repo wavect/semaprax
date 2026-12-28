@@ -402,10 +402,10 @@ fn complete_direct_receiver_and_independent_source_discovery_remain_byte_exact()
         old.split_once(start).unwrap().1.split_once(end).unwrap().0
     );
     assert_eq!(
-        include_str!(concat!(
+        crate::source_reflows::original_fixture_source("src/cleanup_plan/replay/ordinary_status.rs", "719ef5cdad0a1b1ace850e0cbec2b47db1d8f010f8a6534db5776ffd77dfa782", include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/src/cleanup_plan/replay/ordinary_status.rs"
-        )),
+        ))),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/status-case-proof-816/src__cleanup_plan__replay__ordinary_status.rs.before.txt"

@@ -1,7 +1,8 @@
 /* Same ordinary context for all cases; no Fixed/4096 counter resets.
  * This phase invokes the actual checked derived quote helper, not a full
  * request/response app. calloc reserves Bytes; malloc materializes String.
- * memcpy is explicit runtime copy traffic, not all machine memory writes. */
+ * The UTF-8 validator also loads words with memcpy from the borrowed input.
+ * Track the final copy by its source, the exact owned Bytes reservation. */
 #define CHECK_CASE(input, input_length, expected, expected_length) do { \
     spx_str_v1 view = {.data=(input), .len=(input_length)}; \
     size_t allocated=fixture_allocations,freed=fixture_frees; \
@@ -12,7 +13,8 @@
     REQUIRE(fixture_allocations-allocated==2); \
     REQUIRE(writer_reservations==1 && writer_reserved_size==(expected_length)); \
     REQUIRE(fixture_frees-freed==1 && fixture_live==1); \
-    REQUIRE(fixture_copy_calls==1 && fixture_copy_bytes==(expected_length)); \
+    REQUIRE(fixture_input_copy_calls==1 && fixture_input_copy_bytes==(expected_length)); \
+    REQUIRE(fixture_copy_calls>=1 && fixture_copy_bytes==(expected_length)+(fixture_copy_calls-1)*sizeof(uint64_t)); \
     size_t buffer_allocations=0,string_allocations=0; \
     for(size_t slot=0;slot<512;++slot) { \
         if(fixture_table[slot].pointer==spx_string_header_v10(result)) { \

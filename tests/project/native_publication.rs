@@ -166,8 +166,17 @@ fn a_library_without_exports_says_how_it_is_used() {
             let message = String::from_utf8_lossy(&result.stderr);
             assert_eq!(result.status.code(), Some(1), "{project}: {message}");
             assert!(message.contains("SPX-W120"), "{message}");
-            assert!(message.contains("declares no public exports"), "{message}");
-            assert!(message.contains("depends on this library"), "{message}");
+            if cfg!(windows) {
+                assert!(
+                    message.contains(
+                        "requires semaprax-full with safe handle-relative Windows authority"
+                    ),
+                    "{message}"
+                );
+            } else {
+                assert!(message.contains("declares no public exports"), "{message}");
+                assert!(message.contains("depends on this library"), "{message}");
+            }
             assert!(!path.exists());
         }
     }
@@ -179,6 +188,19 @@ fn contracts_on_the_entry_closure_do_not_block_the_web_package() {
     for project in ["std/auth", "std/data-json-dec"] {
         let path = output.join(project.replace('/', "-"));
         let result = repository_build(project, "web", &path);
+        if cfg!(windows) {
+            let message = String::from_utf8_lossy(&result.stderr);
+            assert_eq!(result.status.code(), Some(1), "{message}");
+            assert!(
+                message.contains("SPX-W120")
+                    && message.contains(
+                        "requires semaprax-full with safe handle-relative Windows authority"
+                    ),
+                "{message}"
+            );
+            assert!(!path.exists());
+            continue;
+        }
         assert!(
             result.status.success(),
             "{project}: {}",

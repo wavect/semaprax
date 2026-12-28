@@ -621,7 +621,9 @@ if (!ok || value !== 5n) throw new Error("calculator.add");
     )
     .unwrap();
     let run = std::process::Command::new("node")
-        .arg(consumer.join("main.mjs"))
+        // Keep the Windows verbatim prefix of the canonical fixture out of Node's argv.
+        .current_dir(&consumer)
+        .arg("main.mjs")
         .output()
         .unwrap();
     assert!(run.status.success(), "{}", stderr(&run));

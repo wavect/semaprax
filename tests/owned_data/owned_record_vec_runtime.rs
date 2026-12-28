@@ -302,6 +302,10 @@ fn an_element_outside_the_admitted_shape_is_refused_with_a_stable_diagnostic() {
  if vec_capacity<Line>(lines)==1usize {29}else{0}
 }
 "#;
+    let accepted = semaprax::check(near_miss, "three-owners.spx").unwrap();
+    hir::validate(&hir::resolve(&accepted).unwrap()).unwrap();
+    let unsupported = near_miss.replace("note: Bytes", "note: Vec<Bytes>");
+    let near_miss = unsupported.as_str();
     let diagnostics =
         semaprax::check(near_miss, "near-miss.spx").expect_err("the near miss must be refused");
     assert!(

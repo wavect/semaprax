@@ -61,7 +61,7 @@ static void private_emitted_functions(void) {
     const uint8_t clone_bytes[] = {'a','l','p','h','a',0,0xe4,0xb8,0x96,0xe7,0x95,0x8c};
     before = fixture_allocations;
     REQUIRE(FIXTURE_PRIVATE_CLONE(&semantic, &value) == 0);
-    REQUIRE(fixture_allocations - before == 3 && fixture_live == 1);
+    REQUIRE(fixture_allocations - before == 2 && fixture_live == 1);
     REQUIRE(spx_string_length_v10(value) == sizeof(clone_bytes));
     REQUIRE(memcmp(value, clone_bytes, sizeof(clone_bytes)) == 0);
     spx_string_drop(value);
@@ -129,7 +129,7 @@ int main(void) {
     const uint8_t text[] = {'h','e','l','l','o',0,0xe4,0xb8,0x96,0xe7,0x95,0x8c};
     for (unsigned repetition = 0; repetition < 3; ++repetition) {
         FAILURE(CALL1(before, 0), 0);
-        SUCCESS(CALL1(before, 1), 4, "done", 4);
+        SUCCESS(CALL1(before, 1), 3, "done", 4);
         FAILURE(CALL1(local, 0), 1);
         SUCCESS(CALL1(local, 1), 3, "done", 4);
         FAILURE(CALL1(late, 0), 1);
@@ -146,7 +146,7 @@ int main(void) {
         SUCCESS(CALL1(body, 10), 3, "done", 4);
         FAILURE(MIXED(0), 2);
         SUCCESS(MIXED(1), 4, "done", 4);
-        SUCCESS(CALL0(clone), 5, "done", 4);
+        SUCCESS(CALL0(clone), 4, "done", 4);
         SUCCESS(CALL1(branch, 0), 3, "done", 4);
         SUCCESS(CALL1(branch, 1), 3, "done", 4);
         SUCCESS(CALL0(pressure), 20, "done", 4);

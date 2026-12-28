@@ -1,5 +1,9 @@
 # Original 64 MiB limit on arm64 macOS
 
+Status: Historical observations at revision 93618a7c8.
+
+Audience: Compiler developers reviewing performance evidence.
+
 At [93618a7c8](https://github.com/wavect/semaprax/commit/93618a7c88003984beced3c390c5c30df0078767)
 the [two-file patch](cap.patch) restored the historical 67,108,864-byte
 limit in a separate checkout. The shipping limit stays 134,217,728.

@@ -5,7 +5,7 @@ use crate::cleanup_plan::{BlockId, CleanupRegionId};
 use crate::hir::{self, ResolvedExprKind, ResolvedType};
 
 #[test]
-fn owned_match_result_stays_rejected_by_both_cleanup_lowering_paths() {
+fn nested_owned_match_result_stays_rejected_by_both_cleanup_lowering_paths() {
     let source = r#"
 module test.cleanup_owned_match_result;
 @id("choose") fn choose(value: i64) -> i64 {
@@ -28,10 +28,12 @@ module test.cleanup_owned_match_result;
     let ResolvedExprKind::Match { arms, .. } = &mut hostile.kind else {
         panic!("fixture body must be a match");
     };
+    // Bytes alone is an admitted owner leaf. The enclosing outcome is not.
+    let nested = crate::cleanup_plan::sealed_outcome_fixture::option(ResolvedType::Bytes);
     for arm in arms {
-        arm.value.ty = ResolvedType::Bytes;
+        arm.value.ty = nested.clone();
     }
-    hostile.ty = ResolvedType::Bytes;
+    hostile.ty = nested;
 
     for lower in [
         PlanBuilder::lower_expr_iterative,

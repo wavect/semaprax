@@ -629,7 +629,10 @@ fn primitive_string_fixture_named_byte_owner_passes_and_temporary_keeps_t266() {
 #[test]
 fn primitive_string_fixture_reserved_result_keeps_s109_and_t201() {
     let source = "module fixture_reserved; @id(\"main\") fn main()->i64 {let result=724; result}";
-    let diagnostics = semaprax::check(source, "fixture-reserved.spx").unwrap_err();
+    let checked = semaprax::check(source, "fixture-reserved.spx").unwrap();
+    assert!(semaprax::format::canonical(&checked).contains("let outcome = 724;"));
+    let reserved = source.replace("->i64 {", "->i64 ensures true {");
+    let diagnostics = semaprax::check(&reserved, "fixture-reserved.spx").unwrap_err();
     for code in ["SPX-S109", "SPX-T201"] {
         assert!(diagnostics.iter().any(|diagnostic| diagnostic.code == code));
     }

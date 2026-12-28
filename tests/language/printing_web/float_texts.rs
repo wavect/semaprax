@@ -84,7 +84,17 @@ fn a_printed_text_reads_back_as_the_same_value() {
         "    let x = 1.5e-7;\n    let text = string_from_f64(x);\n    \
          println(\"{} {} {}\", f64(text) == x, float(\"1e+16\"), f64(\"2.5E3\"));\n    0",
     );
-    prints(&source, 0, "true 1e+16 2500.0\n");
+    super::default_prints(&source, 0, "true 1e+16 2500.0\n");
+    // Literal parser arguments remain static str values. Bind owned text
+    // for the standalone String profile, whose views use arena handles.
+    let owned = source
+        .replace(
+            "let x = 1.5e-7;",
+            "let x = 1.5e-7; let large = \"1e+16\"; let small = \"2.5E3\";",
+        )
+        .replace("float(\"1e+16\")", "float(large)")
+        .replace("f64(\"2.5E3\")", "f64(small)");
+    prints(&owned, 0, "true 1e+16 2500.0\n");
 }
 
 #[test]

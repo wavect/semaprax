@@ -81,8 +81,8 @@ fn scalar_value_misuse_has_stable_diagnostics() {
     assert!(verify::verify(&program)
         .iter()
         .any(|d| d.code == "SPX-S113"));
-    // `char` converts to `i64` and `usize` only.
-    for cast in ["'a' as u8", "'a' as f64", "true as i64"] {
+    checked_program("module t; @id(\"app.main\") fn main() -> i64 { ('a' as u8) as i64 }");
+    for cast in ["'a' as i32", "'a' as f64", "true as i64"] {
         let source =
             format!("module t; @id(\"app.main\") fn main() -> i64 {{ let value = {cast}; 0 }}");
         let error = parse(&source, Path::new("cast.spx")).unwrap_err();

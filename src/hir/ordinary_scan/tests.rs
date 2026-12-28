@@ -180,14 +180,31 @@ fn complete_old_preflight_bodies_and_real_function_scope_paid_joins_are_locked()
     let saved = include_str!("../../../docs/evidence/ordinary-hir-scans/original-scans.txt");
     let source = [
         include_str!("../iterator_loop.rs"),
-        include_str!("../iterator_loop/renewal.rs"),
-        include_str!("../validation/unsafe_scan.rs"),
-        concat!(
-            include_str!("../byte_capacity.rs"),
-            include_str!("../byte_capacity/fused_selection.rs"),
-            include_str!("../../byte_data_capacity.rs"),
-            include_str!("../../byte_data_capacity/witnesses.rs"),
+        &*crate::source_reflows::original_fixture_source(
+            "src/hir/iterator_loop/renewal.rs",
+            "79105c4c9de64af02fbab2d85394a179d6bff606b231ecd106b7aa2aff72eea0",
+            include_str!("../iterator_loop/renewal.rs"),
         ),
+        &*crate::source_reflows::original_fixture_source(
+            "src/hir/validation/unsafe_scan.rs",
+            "2309786e3789e9a0983d1e846f5c19eb71422bae727b2c73db49c0a814be089d",
+            include_str!("../validation/unsafe_scan.rs"),
+        ),
+        &*[
+            &*crate::source_reflows::original_fixture_source(
+                "src/hir/byte_capacity.rs",
+                "70b972bb217ba17da0735c23889e5a670c1d1daff12f974e278207b87ad3f003",
+                include_str!("../byte_capacity.rs"),
+            ),
+            include_str!("../byte_capacity/fused_selection.rs"),
+            &*crate::source_reflows::original_fixture_source(
+                "src/byte_data_capacity.rs",
+                "dc88325dfee9691741f169ba48c69c16b37ddfb11b066ee19205d355c9b57642",
+                include_str!("../../byte_data_capacity.rs"),
+            ),
+            include_str!("../../byte_data_capacity/witnesses.rs"),
+        ]
+        .concat(),
     ];
     // Each archive delimiter marks a full independently compiled definition.
     for (old, current) in saved

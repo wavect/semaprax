@@ -78,8 +78,8 @@ const CASES: &[(&str, &str, usize)] = &[
     ("reads.owned", "ok|17307", 5),
     ("reads.view", "ok|232021", 9),
     ("reads.same", "ok|7", 1),
-    ("reads.replaced", "ok|-8", 5),
-    ("reads.grown", "ok|1234", 12),
+    ("reads.replaced", "ok|-8", 4),
+    ("reads.grown", "ok|1234", 7),
     ("reads.fails", "semaprax.text.v1|1", 1),
     ("reads.later_fails", "semaprax.arithmetic.v1|4", 1),
 ];

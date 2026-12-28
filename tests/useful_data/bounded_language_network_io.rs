@@ -355,7 +355,7 @@ fn effect_permit_loop_shape_contract_and_identity_diagnostics_are_stable() {
         (
             "recv-i64-max",
             "net_recv(handle, 65536usize)",
-            "net_recv(handle, 65536)",
+            "net_recv(handle, i64_from_usize(65536usize))",
         ),
     ] {
         let source = SOURCE.replace(from, to);

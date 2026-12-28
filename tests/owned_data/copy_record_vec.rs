@@ -149,7 +149,7 @@ fn unsupported_shapes_and_owner_reuse_keep_stable_diagnostics() {
         .any(|error| error.code == "SPX-T281"));
     for (decl, body, code) in [
         (
-            "@id(\"app.r\") record R { @id(\"app.r.x\") x:Bytes, @id(\"app.r.y\") y:Bytes, @id(\"app.r.z\") z:Bytes, }",
+            "@id(\"app.r\") record R { @id(\"app.r.x\") x:Bytes, @id(\"app.r.y\") y:Bytes, @id(\"app.r.z\") z:Vec<Bytes>, }",
             "let v=vec_with_capacity<R>(0usize); 0",
             "SPX-T281",
         ),

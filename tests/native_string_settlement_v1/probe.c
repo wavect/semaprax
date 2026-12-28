@@ -72,7 +72,7 @@ int main(void) {
         FAILURE(FIXTURE_POST(&context, false, &value), 1,
                 "semaprax.contract.v1", 2, value == &poison);
         STRING_SUCCESS(FIXTURE_POST(&context, true, &value), 1, "provisional\0tail");
-        STRING_SUCCESS(FIXTURE_CLONE(&context, &value), 3, "alpha\0\xe4\xb8\x96\xe7\x95\x8c");
+        STRING_SUCCESS(FIXTURE_CLONE(&context, &value), 2, "alpha\0\xe4\xb8\x96\xe7\x95\x8c");
         STRING_SUCCESS(FIXTURE_BRANCH(&context, true, &value), 1, "left\0tail");
         STRING_SUCCESS(FIXTURE_BRANCH(&context, false, &value), 1, "\0right");
         STRING_SUCCESS(FIXTURE_MATCH(&context, 0, true, &value), 2, "yes\0tail");

@@ -504,7 +504,7 @@ fn library_projects_run_their_tests_natively() {
     ] {
         let output = cli(root, &["test", project, "--target", "native", "--json"]);
         assert!(output.status.success(), "{project}: {}", stderr(&output));
-        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        let report: serde_json::Value = serde_json::from_str(stdout(&output)).unwrap();
         assert_eq!(report["schema"], "semaprax.native-test.v1", "{project}");
         assert_eq!(report["passed"], true, "{project}");
         let reported = report["cases"].as_array().unwrap();

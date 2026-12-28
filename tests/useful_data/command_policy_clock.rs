@@ -262,13 +262,17 @@ fn the_clock_needs_its_effect_and_never_reaches_checking() {
         assert!(!output.status.success(), "{source}");
         assert!(stderr.contains(code), "{stderr}");
     };
-    // Neither ambient nor implied: the module and the function both name it.
+    // A module permit is required. An explicit effect list is never widened.
     refuse(
         "module no;\n@id(\"app.main\") fn main() -> i64 { clock_read() }\n",
         "clock.read",
     );
+    let inferred =
+        "module no;\npermit { clock.read }\n@id(\"app.main\") fn main() -> i64 { clock_read() }\n";
+    let checked = semaprax::check(inferred, "inferred.spx").unwrap();
+    assert!(semaprax::format::canonical(&checked).contains("uses { clock.read }"));
     refuse(
-        "module no;\npermit { clock.read }\n@id(\"app.main\") fn main() -> i64 { clock_read() }\n",
+        "module no;\npermit { clock.read, process.args.read }\n@id(\"app.main\") fn main() -> i64 uses { process.args.read } { clock_read() }\n",
         "clock.read",
     );
     // Contracts and constants are evaluated without a host.

@@ -199,7 +199,7 @@ const MATRIX: &str = r#"class Matrix {
 fn main() {
     let mut a = Matrix::new(2, 3);
     let mut b = Matrix::new(3, 2);
-    for r in 0..2 { for c in 0..3 { a.set(r, c, (r * 3 + c) as i64); b.set(c, r, (r + c) as i64); } }
+    for r in 0usize..2usize { for c in 0usize..3usize { a.set(r, c, (r * 3 + c) as i64); b.set(c, r, (r + c) as i64); } }
     let p = a.times(b);
     println("{p.get(0, 0)} {p.get(0, 1)} {p.get(1, 0)} {p.get(1, 1)} {p.trace()}");
 }

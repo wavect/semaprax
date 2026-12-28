@@ -591,14 +591,20 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/project/manifest.rs"),
         include_str!("../../src/project/manifest/format.rs"),
         include_str!("../../src/project/manifest/stream.rs"),
-        include_str!("../../src/project/manifest/tables.rs"),
+        concat!(
+            include_str!("../../src/project/manifest/tables.rs"),
+            include_str!("../../src/project/manifest/tables/interfaces.rs")
+        ),
         include_str!("../../src/project/manifest/tables/policy.rs"),
         include_str!("../../src/project/manifest/tables/profiles.rs"),
         include_str!("../../src/project/manifest/validation.rs")
     );
     let profile = include_str!("../../src/project/profile.rs");
     let npm = concat!(
-        include_str!("../../src/project/npm.rs"),
+        concat!(
+            include_str!("../../src/project/npm.rs"),
+            include_str!("../../src/project/npm/snapshot.rs")
+        ),
         include_str!("../../src/project/npm/carrier.rs"),
         include_str!("../../src/project/npm/command.rs"),
         include_str!("../../src/project/npm/command_recipe.rs"),
@@ -622,7 +628,13 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
     let native_sdk = include_str!("../../src/project/native_sdk.rs");
     let wasm = concat!(
         concat!(
-            include_str!("../../src/wasm.rs"),
+            concat!(
+                include_str!("../../src/wasm.rs"),
+                include_str!("../../src/wasm/input_web.rs"),
+                include_str!("../../src/wasm/print_calls.rs"),
+                include_str!("../../src/wasm/ranges.rs"),
+                include_str!("../../src/wasm/stream_command.rs")
+            ),
             "\n",
             include_str!("../../src/wasm/component_status.rs"),
             "\n",

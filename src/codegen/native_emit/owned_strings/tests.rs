@@ -165,8 +165,29 @@ fn string_free_function_emission_matches_frozen_route_bytes_and_budget() {
             .unwrap()
         })
     };
-    // These profiles shared the exact scalar projection before correction.
-    assert_eq!(emit(Profile::Legacy), emit(Profile::OwnedDataProvider));
+    let (plain, plain_overflow, plain_used) = emit(Profile::Legacy);
+    let (public, public_overflow, public_used) = emit(Profile::OwnedDataProvider);
+    // Only the hosted profile carries public failure explanations and cold recorders.
+    let (table, _) = include_str!("../../native_scalar_runtime/public_failure.c")
+        .split_once("static __attribute__((unused)) int spx_public_failure(")
+        .unwrap();
+    let lookup = r#"    const char *meaning = spx_failure_meaning(status->domain_id, status->code);
+    if (meaning != NULL) {
+        fprintf(stderr, "error: %s\n", meaning);
+    }
+"#;
+    assert_eq!(public.matches(table).count(), 1);
+    assert_eq!(public.matches(lookup).count(), 1);
+    assert_eq!(public.matches("unused, cold, noinline").count(), 2);
+    assert_eq!(
+        plain,
+        public
+            .replace(table, "")
+            .replace(lookup, "")
+            .replace("unused, cold, noinline", "unused")
+    );
+    assert!(!plain_overflow && !public_overflow);
+    assert_eq!(plain_used + 3736, public_used);
 }
 
 #[test]

@@ -549,7 +549,10 @@ fn assert_direct_child_contract() {
     }
     for source in [
         include_str!("../../../src/project_transport/session/public_api.rs"),
-        include_str!("../../../src/project/npm.rs"),
+        concat!(
+            include_str!("../../../src/project/npm.rs"),
+            include_str!("../../../src/project/npm/snapshot.rs")
+        ),
         include_str!("../../../src/project/npm/carrier.rs"),
         include_str!("../../../src/project/npm/command.rs"),
         include_str!("../../../src/project/npm/command_recipe.rs"),

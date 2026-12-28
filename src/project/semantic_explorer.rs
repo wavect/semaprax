@@ -281,10 +281,9 @@ impl<'a> ExplorerInventory<'a> {
                 "explorer cursor is outside its selected inventory",
             ));
         }
-        // A row is accepted while the page without its last three fields still
-        // fits. Compact JSON adds one row as its own bytes and one comma, so the
-        // sum is the length of that page and no page is rendered to measure it.
-        let envelope = json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":null,"items":[],"source_authority":false,"execution":false,"publication_authority":false});
+        // Count the complete page once. Each row adds its compact JSON bytes,
+        // a possible comma and the replacement of null by the outgoing cursor.
+        let mut envelope = json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"truncation":self.artifact["truncation"].clone(),"coverage":self.artifact["coverage"].clone(),"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":null,"items":[],"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS});
         let measure =
             |value: &Value, limit: usize| super::bounded_json::serialized_len(value, limit, false);
         let mut left = measure(&envelope, options.max_bytes).map(|used| options.max_bytes - used);
@@ -294,7 +293,15 @@ impl<'a> ExplorerInventory<'a> {
             left = left
                 .and_then(|left| left.checked_sub(comma))
                 .and_then(|left| Some(left - measure(row, left)?));
-            if left.is_none() {
+            let end = offset + accepted.len() + 1;
+            // The cursor is ASCII digits, a colon and a hex digest with its prefix.
+            // Two quotes replace four bytes of null. The final page keeps null.
+            let extra = if end < rows.len() {
+                make_cursor(end, &actual, options).len() - 2
+            } else {
+                0
+            };
+            if left.is_none_or(|remaining| remaining < extra) {
                 if accepted.is_empty() {
                     return Err(capacity(
                         "the first explorer row cannot fit one complete page",
@@ -305,11 +312,11 @@ impl<'a> ExplorerInventory<'a> {
             accepted.push(row.clone());
         }
         let end = offset + accepted.len();
-        let next = (end < rows.len()).then(|| make_cursor(end, &actual, options));
-        render(
-            json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"truncation":self.artifact["truncation"].clone(),"coverage":self.artifact["coverage"].clone(),"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":next,"items":accepted,"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS}),
-            options.max_bytes,
-        )
+        if end < rows.len() {
+            envelope["next_cursor"] = Value::String(make_cursor(end, &actual, options));
+        }
+        envelope["items"] = Value::Array(accepted);
+        render(envelope, options.max_bytes)
     }
 }
 

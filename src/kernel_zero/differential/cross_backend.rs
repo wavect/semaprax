@@ -476,6 +476,10 @@ fn run_case(case: &Case, failures: &mut Vec<String>, total: &mut usize) {
 
 #[test]
 fn rung_one_capacity_classifier_agrees_across_native_o0_o2_and_core_wasm() {
+    super::on_corpus_stack(check_classifier_backends);
+}
+
+fn check_classifier_backends() {
     let missing: Vec<&str> = ["clang", "node"]
         .into_iter()
         .filter(|tool| !tool_available(tool))
@@ -515,6 +519,10 @@ fn rung_one_capacity_classifier_agrees_across_native_o0_o2_and_core_wasm() {
 
 #[test]
 fn native_c11_and_core_wasm_agree_with_the_kernel_zero_reference_interpreter_over_the_corpus() {
+    super::on_corpus_stack(check_corpus_backends);
+}
+
+fn check_corpus_backends() {
     let missing: Vec<&str> = ["clang", "node"]
         .into_iter()
         .filter(|tool| !tool_available(tool))

@@ -965,6 +965,31 @@ pub(super) fn validation_specialize_signature(
     Some((params, return_type))
 }
 
+pub(crate) fn missing_ownership_mode(
+    program: &dyn ProgramSource,
+    function: &str,
+    param: &crate::ast::Param,
+    private: bool,
+) -> Diagnostic {
+    let diagnostic = error(
+        program,
+        "SPX-O001",
+        format!(
+            "resource parameter `{}.{}` needs `own`, `borrow`, or `shared`",
+            function, param.name
+        ),
+        param.span,
+    );
+    if private {
+        diagnostic
+    } else {
+        diagnostic.with_help(format!(
+            "use `{}: own {}` to transfer ownership",
+            param.name, param.ty
+        ))
+    }
+}
+
 #[cfg(test)]
 pub(super) fn check_ownership_mode(
     program: &dyn ProgramSource,
@@ -1113,23 +1138,7 @@ pub(super) fn check_ownership_mode_ref(
         || matches!(&param.ty, Type::Named { name, arguments } if arguments.len() == 1 && types.declaration(name).is_some_and(|d| matches!(d.stable_id.as_str(), crate::prelude::BOX_PATTERN_ID | crate::prelude::VEC_PATTERN_ID)));
     match (requires_explicit_mode, param.mode) {
         (true, ParamMode::Value) => {
-            let diagnostic = error(
-                program,
-                "SPX-O001",
-                format!(
-                    "resource parameter `{}.{}` needs `own`, `borrow`, or `shared`",
-                    function.name(), param.name
-                ),
-                param.span,
-            );
-            diagnostics.push(if private() {
-                diagnostic
-            } else {
-                diagnostic.with_help(format!(
-                    "use `{}: own {}` to transfer ownership",
-                    param.name, param.ty
-                ))
-            });
+            diagnostics.push(missing_ownership_mode(program, function.name(), param, private()));
         }
         (false, mode) if mode != ParamMode::Value && param.ty == Type::String => diagnostics.push(
             error(

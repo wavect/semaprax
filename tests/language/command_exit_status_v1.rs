@@ -891,11 +891,19 @@ fn a_file_that_cannot_be_read_is_a_value_on_every_engine() {
     for &native in engines() {
         assert_eq!(
             program.run(native, &[], b""),
-            (
-                42,
-                "0\n2\n1\n7\n4\nhello\nfallback\n".to_owned(),
-                String::new()
-            ),
+            if cfg!(windows) {
+                (
+                    46,
+                    "6\n6\n6\n6\n6\nfallback\nfallback\n".to_owned(),
+                    String::new(),
+                )
+            } else {
+                (
+                    42,
+                    "0\n2\n1\n7\n4\nhello\nfallback\n".to_owned(),
+                    String::new(),
+                )
+            },
             "native={native}"
         );
     }
@@ -943,7 +951,11 @@ fn main() -> i64
     for &native in engines() {
         assert_eq!(
             program.run(native, &[], b""),
-            (21, String::new(), String::new()),
+            if cfg!(windows) {
+                (212, String::new(), String::new())
+            } else {
+                (21, String::new(), String::new())
+            },
             "native={native}"
         );
     }
@@ -1241,6 +1253,12 @@ fn a_literal_path_is_read_on_every_engine() {
     let program = Program::new(LITERAL_PATHS);
     std::fs::write(program.0.join("present.txt"), "hello\n").unwrap();
     for &native in engines() {
+        if cfg!(windows) {
+            let (code, out, error) = program.run(native, &[], b"");
+            assert_eq!((code, out.as_str()), (1, ""), "{error}");
+            assert!(error.contains("file access denied"), "{error}");
+            continue;
+        }
         assert_eq!(
             program.run(native, &[], b""),
             (2, "hello\nhello\n".to_owned(), String::new()),

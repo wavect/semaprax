@@ -131,8 +131,14 @@ mod tests {
     #[test]
     fn a_file_gets_each_function_once() {
         for (name, _, _) in functions() {
+            // json_value is normalized to json_of and dispatched by argument type.
+            let argument = if name == "json_value" {
+                "json_null()"
+            } else {
+                ""
+            };
             let source = format!(
-                "module once.file;\n\n@id(\"once.main\")\nfn main() -> i64\n{{\n    let x = {name}();\n    0\n}}\n"
+                "module once.file;\n\n@id(\"once.main\")\nfn main() -> i64\n{{\n    let x = {name}({argument});\n    0\n}}\n"
             );
             let program = crate::parse(&source, "once.spx").unwrap();
             let held = |function: &&crate::ast::Function| function.name == name;

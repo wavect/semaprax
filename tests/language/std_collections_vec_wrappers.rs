@@ -170,7 +170,9 @@ module test.vec_reserve;
         "vec_reserve_exact<T>(values, additional)",
         "vec_reserve_exact(values, additional)",
     );
-    assert!(errors(&intrinsic_inference).contains(&"SPX-T283"));
+    let inferred = parsed(&intrinsic_inference);
+    assert!(errors(&intrinsic_inference).is_empty());
+    hir::validate(&hir::resolve(&inferred).unwrap()).unwrap();
 }
 
 #[test]

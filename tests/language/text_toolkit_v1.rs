@@ -340,9 +340,13 @@ fn text_toolkit_misuse_has_stable_diagnostics() {
         !found.is_empty() && found[0].code.starts_with("SPX-T"),
         "{found:?}"
     );
-    // `file_read_text` borrows a `str` view, so a literal must be bound and
-    // viewed first.
-    let found = diagnostics("    string_len(file_read_text(\"a.txt\"))");
+    // Literal paths are lent automatically. A non-text path still fails.
+    let literal = diagnostics("    string_len(file_read_text(\"a.txt\"))");
+    assert_eq!(
+        literal.iter().map(|d| d.code).collect::<Vec<_>>(),
+        ["SPX-E102"]
+    );
+    let found = diagnostics("    string_len(file_read_text(7))");
     assert!(
         found.iter().any(|diagnostic| diagnostic.code == "SPX-T205"),
         "{found:?}"

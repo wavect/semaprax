@@ -528,8 +528,25 @@ fn rung_one_case() -> Case {
     }
 }
 
+// Both corpora include the 30–35 KiB classifier. Its recursive compiler
+// passes exceed libtest's default stack in unoptimized builds. Keep this
+// stack local to differential comparisons and propagate every test panic.
+fn on_corpus_stack(check: fn()) {
+    let worker = std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(check)
+        .expect("start Kernel-0 differential comparison");
+    if let Err(payload) = worker.join() {
+        std::panic::resume_unwind(payload);
+    }
+}
+
 #[test]
 fn rung_one_capacity_classifier_reifies_and_matches_reference_and_compiler_interpreters() {
+    on_corpus_stack(check_classifier_interpreters);
+}
+
+fn check_classifier_interpreters() {
     let source = rung_one_source();
     assert!(
         (RUNG_ONE_MIN_SOURCE_BYTES..=RUNG_ONE_MAX_SOURCE_BYTES).contains(&source.len()),
@@ -846,6 +863,10 @@ fn generated_cases() -> Vec<Case> {
 
 #[test]
 fn reference_interpreter_agrees_with_the_compiler_over_the_kernel_zero_corpus() {
+    on_corpus_stack(check_corpus_interpreters);
+}
+
+fn check_corpus_interpreters() {
     let mut failures = Vec::new();
     let mut total = 0usize;
 

@@ -235,10 +235,33 @@ fn adjacent_spelling_and_frozen_graph_do_not_coerce_ordinary_text() {
         .code,
         "SPX-G410"
     );
-    // Static descriptor mutation cannot substitute String owning authority.
-    let owned_argument = crate::check(
+    // The source shorthand must introduce a real copy before the owning call.
+    let mut owned_argument = crate::check(
         "module literal.own; @id(\"take\") fn take(value:string)->i64 {string_len(value)} @id(\"main\") fn main()->i64 {let key=str\"x\";take(key)}",
         "literal-own.spx",
-    ).unwrap_err();
-    assert!(owned_argument.iter().any(|d| d.code == "SPX-T205"));
+    ).unwrap();
+    use crate::ast::ExprKind;
+    let main = owned_argument
+        .functions
+        .iter_mut()
+        .find(|f| f.name == "main")
+        .unwrap();
+    let ExprKind::Block { tail, .. } = &mut main.body.kind else {
+        panic!("expected block")
+    };
+    let ExprKind::Call { args, .. } = &mut tail.kind else {
+        panic!("expected take")
+    };
+    let ExprKind::Call {
+        name, args: copy, ..
+    } = &args[0].kind
+    else {
+        panic!("expected owned copy")
+    };
+    assert_eq!(name, "string_from_str");
+    assert_eq!(copy.len(), 1);
+    // Removing the conversion must still fail at the verifier boundary.
+    args[0] = copy[0].clone();
+    let diagnostics = crate::verify::verify(&owned_argument);
+    assert!(diagnostics.iter().any(|d| d.code == "SPX-T205"));
 }

@@ -153,9 +153,9 @@ fn a_vector_may_move_into_a_return_from_the_loop() {
 }
 
 #[test]
-fn a_computed_source_stays_refused_and_a_mutable_text_is_only_read() {
+fn a_computed_vector_is_traversed_and_a_mutable_text_is_only_read() {
     let body = "for p in vec_clear<i64>(found) { seen = seen + p; } seen";
-    assert!(!refusals(&program(body)).is_empty(), "{body}");
+    engines_return(&program(body), body, 0);
     let body = "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen + string_len(text)";
     // `text_for` runs mutable texts on Core Wasm; the host used here has no text.
     let outcome = interpret_main(&program(body), body)["payload"]["outcome"].clone();

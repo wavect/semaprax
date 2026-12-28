@@ -836,7 +836,10 @@ fn negate<T>(value: T) -> T { -value }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    assert!(!error_codes(invalid).is_empty());
+    assert!(error_codes(invalid).is_empty());
+    assert!(error_codes(&invalid.replace("{ 0 }", "{ negate<i64>(1) }")).is_empty());
+    let rejected = invalid.replace("{ 0 }", "{ let x = negate<bool>(true); 0 }");
+    assert!(error_codes(&rejected).contains(&"SPX-T206"));
 
     let resolved = hir::resolve(&parse_source(SOURCE)).unwrap();
     assert!(resolved

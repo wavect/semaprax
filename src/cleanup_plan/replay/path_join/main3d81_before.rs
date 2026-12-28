@@ -962,6 +962,7 @@ fn complete_incoming_main_and_shipping_keep_source_results_work_and_full_drop() 
             path,
             "src/cleanup_plan/replay/path_join/boxed_states.rs"
                 | "src/cleanup_plan/replay/path_join/branch_join.rs"
+                | "src/cleanup_plan/replay/path_join/storage.rs"
         ) {
             crate::source_reflows::original_fixture_source(
                 path,

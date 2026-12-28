@@ -425,6 +425,8 @@ fn deleted_declaration_keeps_base_context_and_impact_but_is_absent_on_candidate_
         }),
     ));
     let candidate_revision = deleted["candidate_revision"].as_str().unwrap();
+    // Follow the same-module edge to add and the callers that import add.
+    // The default one-hop query stops before those callers.
     for mode in ["context", "impact"] {
         let base = payload(call(
             &mut session,
@@ -432,7 +434,7 @@ fn deleted_declaration_keeps_base_context_and_impact_but_is_absent_on_candidate_
             json!({
                 "image_revision":image_revision,
                 "candidate_revision":candidate_revision,
-                "side":"base","mode":mode,"target":"calculator.explorer-unused"
+                "side":"base","mode":mode,"depth":4,"target":"calculator.explorer-unused"
             }),
         ));
         assert_eq!(base["subject"]["side"], "base");
@@ -443,14 +445,14 @@ fn deleted_declaration_keeps_base_context_and_impact_but_is_absent_on_candidate_
             .iter()
             .find(|row| row["view"] == "declarations")
             .unwrap();
-        assert!(declarations["total_items"].as_u64().unwrap() > 0);
+        assert!(declarations["total_items"].as_u64().unwrap() >= 2);
         let candidate = call(
             &mut session,
             "candidate/explorer-summary",
             json!({
                 "image_revision":image_revision,
                 "candidate_revision":candidate_revision,
-                "side":"candidate","mode":mode,"target":"calculator.explorer-unused"
+                "side":"candidate","mode":mode,"depth":4,"target":"calculator.explorer-unused"
             }),
         );
         assert_eq!(

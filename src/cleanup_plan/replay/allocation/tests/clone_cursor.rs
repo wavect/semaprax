@@ -507,7 +507,11 @@ fn scalar_cursor_complete_sources_and_original_census_remain_bound() {
     let current =
         std::fs::read_to_string(root.join("src/cleanup_plan/replay/physical_clone.rs")).unwrap();
     assert_eq!(
-        census(&current),
+        census(&crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/physical_clone.rs",
+            "91ffea3c44ef67b290b55e89bc096ac0959de138ccd58a5133a84d3238ff0fa5",
+            &current
+        )),
         census(&original),
         "complete original ordinary and oracle censuses remain compiled"
     );

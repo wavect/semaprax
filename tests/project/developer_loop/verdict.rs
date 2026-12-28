@@ -133,7 +133,7 @@ fn a_missing_lock_is_incomplete_and_evaluated_clauses_are_never_called_proved() 
             (
                 "aff.add".to_owned(),
                 "ensures".to_owned(),
-                "run_time".to_owned()
+                "proved_statically".to_owned()
             ),
         ]
     );
@@ -145,8 +145,11 @@ fn a_missing_lock_is_incomplete_and_evaluated_clauses_are_never_called_proved() 
         "{text}"
     );
 
-    assert!(text.contains("2 sampled, not proved,"), "{text}");
-    assert_eq!(text.matches("\nsampled, not proved: ").count(), 2, "{text}");
+    assert!(
+        text.contains("1 proved statically, 1 sampled, not proved,"),
+        "{text}"
+    );
+    assert_eq!(text.matches("\nsampled, not proved: ").count(), 1, "{text}");
 
     // A drifted lock fails even though nothing else does.
     fs::write(

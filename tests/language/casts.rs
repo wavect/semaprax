@@ -124,16 +124,18 @@ fn casts_out_of_range_fail_checked() {
 
 #[test]
 fn casts_need_a_declared_type_and_a_known_conversion() {
+    assert!(semaprax::check(
+        &body("let x = match 1 { 1 => 1, _ => 2, }; (x as f64) as i64"),
+        "casts.spx"
+    )
+    .is_ok());
     assert!(semaprax::check(&body("let c = 'a'; c as i64"), "casts.spx").is_ok());
     for (statements, message) in [
         ("let c = 'a';\n    c as f64", "from `char` to `f64`"),
         ("let b = true;\n    b as i64", "from `bool` to `i64`"),
         ("let n = 1;\n    n as i32", "from `i64` to `i32`"),
         ("let n = 1;\n    n as string", "is not a numeric conversion"),
-        (
-            "let x = match 1 { 1 => 1, _ => 2, };\n    x as f64;\n    0",
-            "is not declared here",
-        ),
+        ("missing as f64; 0", "is not declared here"),
     ] {
         let diagnostic = parse(&body(statements), Path::new("casts.spx")).expect_err(statements);
         assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");

@@ -230,7 +230,8 @@ fn statement_headers_require_direct_distinct_authored_locals() {
         check(&p, std::slice::from_ref(&p), 0);
     }
     let p = sample(BODY);
-    check(&p, std::slice::from_ref(&p), 0);
+    let separate_owner = p.clone();
+    check(&p, &[separate_owner], 0);
     for generated in [true, false] {
         let mut p = sample(BODY);
         let ExprKind::Block { statements, .. } = &mut p.functions[0].body.kind else {

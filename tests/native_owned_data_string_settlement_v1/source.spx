@@ -53,7 +53,7 @@ fn cloned(input: borrow Slice<u8>) -> Bytes
 {
     let original = "A\u{0}世界";
     let cloned = original;
-    if cloned == "A\u{0}世界" && string_len(cloned) == 8 {
+    if string_len(original) == 8 && cloned == "A\u{0}世界" && string_len(cloned) == 8 {
         bytes_copy(input)
     } else {
         let rejected = 1 / 0;

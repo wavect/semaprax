@@ -382,6 +382,12 @@ fn collect_variant_domains(
                         scrutinee.id
                     )));
                 };
+                // Record destructuring takes an unconditional edge.
+                if let [arm] = arms.as_slice() {
+                    if sealed_transfer::record_arm(program, declaration, &scrutinee.ty, arm) {
+                        return visit(program, &arm.value, domains);
+                    }
+                }
                 let facts = program
                     .declarations
                     .type_facts(&scrutinee.ty)

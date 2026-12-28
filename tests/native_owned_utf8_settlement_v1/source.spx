@@ -51,7 +51,7 @@ fn callee_failure(zero: i64) -> string
 @id("s.clone")
 fn clone_value() -> string
 {
-    sink({ let a = "alpha\u{0}世界"; let b = a; b })
+    sink({ let a = "alpha\u{0}世界"; let b = a; let length = string_len(a); b })
 }
 
 @id("s.condition")
@@ -109,7 +109,7 @@ fn nested(zero: i64) -> string
 @id("s.pressure")
 fn pressure() -> string
 {
-    sink({ let a0 = "payload"; let a1 = "payload"; let a2 = "payload"; let a3 = "payload"; let a4 = "payload"; let a5 = "payload"; let a6 = "payload"; let a7 = "payload"; let a8 = "payload"; let a9 = "payload"; let a10 = "payload"; let a11 = "payload"; let a12 = "payload"; let a13 = "payload"; let a14 = "payload"; let a15 = "payload"; let a16 = "payload"; a16 })
+    sink({ let a0 = "payload"; let a1 = "payload"; let a2 = "payload"; let a3 = "payload"; let a4 = "payload"; let a5 = "payload"; let a6 = "payload"; let a7 = "payload"; let a8 = "payload"; let a9 = "payload"; let a10 = "payload"; let a11 = "payload"; let a12 = "payload"; let a13 = "payload"; let a14 = "payload"; let a15 = "payload"; let a16 = "payload"; let a17 = "payload"; a17 })
 }
 
 @id("s.text")
@@ -154,6 +154,7 @@ fn cloned() -> string
 {
     let a = "alpha\u{0}世界";
     let b = a;
+    let length = string_len(a);
     b
 }
 

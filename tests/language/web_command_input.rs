@@ -256,7 +256,19 @@ impl Program {
     /// stderr, or a part of the report of a failure, and the text on stdout. What a
     /// failed run printed stays on stdout; the package gives no output of a failed call.
     pub(super) fn gives(&self, arguments: &[&str], stdin: &[u8], expected: (i32, &str, &str)) {
-        let (code, error, stdout) = expected;
+        self.gives_with_windows(arguments, stdin, expected, expected);
+    }
+
+    // The Windows CLI has no scoped filesystem provider. Node receives its
+    // own immutable snapshot on every host.
+    fn gives_with_windows(
+        &self,
+        arguments: &[&str],
+        stdin: &[u8],
+        expected: (i32, &str, &str),
+        windows: (i32, &str, &str),
+    ) {
+        let (code, error, stdout) = if cfg!(windows) { windows } else { expected };
         let fails = error.starts_with("\"domain_id\"");
         for native in [false, true] {
             if native && !command_available("clang") {
@@ -275,7 +287,12 @@ impl Program {
             std::fs::write(self.0.join("stdin"), stdin).unwrap();
             let line = self.node(RUN, arguments);
             let found: (i32, String, String) = serde_json::from_str(&line).unwrap();
-            let stdout = if fails { "" } else { stdout };
+            let (code, error, stdout) = expected;
+            let stdout = if error.starts_with("\"domain_id\"") {
+                ""
+            } else {
+                stdout
+            };
             assert_eq!(
                 (found.0, found.1.as_str(), found.2.as_str()),
                 (code, error, stdout),
@@ -395,11 +412,21 @@ fn files_agree_on_every_engine() {
         ("data/bad", b"a\xff"),
         ("data/long", &long),
     ]);
-    program.gives(&["data/a.txt"], b"", (0, "", "one\ntwo\n"));
-    program.gives(&["data/deep/h\u{e9}.txt"], b"", (0, "", "w\u{f6}rld\n"));
-    program.gives(&["data/empty"], b"", (0, "", "\n"));
+    let denied = (
+        1,
+        "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":6,",
+        "",
+    );
+    program.gives_with_windows(&["data/a.txt"], b"", (0, "", "one\ntwo\n"), denied);
+    program.gives_with_windows(
+        &["data/deep/h\u{e9}.txt"],
+        b"",
+        (0, "", "w\u{f6}rld\n"),
+        denied,
+    );
+    program.gives_with_windows(&["data/empty"], b"", (0, "", "\n"), denied);
     let text = "\"domain_id\":\"semaprax.text.v1\",\"code\":3,";
-    program.gives(&["data/bad"], b"", (1, text, ""));
+    program.gives_with_windows(&["data/bad"], b"", (1, text, ""), denied);
     for (path, code) in [
         ("../data/a.txt", 1),
         ("data//a.txt", 1),
@@ -412,7 +439,7 @@ fn files_agree_on_every_engine() {
         ("data/a.txt/b", 7),
     ] {
         let status = format!("\"domain_id\":\"semaprax.filesystem.v1\",\"code\":{code},");
-        program.gives(&[path], b"", (1, &status, ""));
+        program.gives_with_windows(&[path], b"", (1, &status, ""), denied);
     }
 }
 
@@ -425,7 +452,7 @@ fn file_status_agrees_on_every_engine() {
     ));
     let long = vec![b'x'; MIB + 1];
     program.supply(&[("data/a.txt", b"[a]"), ("data/long", &long)]);
-    program.gives(
+    program.gives_with_windows(
         &[
             "data/a.txt",
             "data/none",
@@ -436,6 +463,7 @@ fn file_status_agrees_on_every_engine() {
         ],
         b"",
         (0, "", "[a]27714!\n"),
+        (0, "", "666666!\n"),
     );
 
     let counted = Program::new(&command(
@@ -443,9 +471,10 @@ fn file_status_agrees_on_every_engine() {
         "    let checks = match arg_i64(0usize) {\n        Some(n) => n,\n        None => 0,\n    };\n    let mut last = 0;\n    for i in 0..checks { last = file_status(str\"a\"); }\n    println(string_from_i64(last));\n    string_len(file_read_text(str\"a\"))",
     ));
     counted.supply(&[("a", b"abc")]);
-    counted.gives(&["63"], b"", (3, "", "0\n"));
+    let denied = "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":6,";
+    counted.gives_with_windows(&["63"], b"", (3, "", "0\n"), (1, denied, "6\n"));
     let spent = "\"domain_id\":\"semaprax.filesystem.v1\",\"code\":4,";
-    counted.gives(&["64"], b"", (1, spent, "4\n"));
+    counted.gives_with_windows(&["64"], b"", (1, spent, "4\n"), (1, denied, "6\n"));
 }
 
 /// Without the option nothing may be read. Its contents are those at the load.

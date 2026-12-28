@@ -11,6 +11,7 @@ const [, , root, binary] = process.argv;
 assert.ok(isAbsolute(root) && isAbsolute(binary));
 const fixture = await start(root);
 const pin = "x-semaprax-session";
+const rowHeader = "X-Semaprax-Row", guardHeader = "X-Semaprax-If-Row";
 const fetchLocal = (path, options) => fetch(new URL(path, fixture.baseURL), {
   ...options, redirect: "error", signal: AbortSignal.timeout(10000),
 });
@@ -22,6 +23,7 @@ async function call(auth, method, path, body, expected) {
   if (method !== "GET") {
     const csrf = await fetchLocal("/api/session/csrf", { headers: { cookie: auth.cookie || "" } });
     assert.equal(csrf.status, 200);
+    assert.equal(csrf.headers.get(rowHeader), null);
     const seed = csrf.headers.get("set-cookie").split(";")[0];
     headers.cookie = [auth.cookie, seed].filter(Boolean).join("; ");
     headers["x-csrf-token"] = (await csrf.json()).token;
@@ -29,6 +31,10 @@ async function call(auth, method, path, body, expected) {
   }
   const response = await fetchLocal(path, { method, headers, body });
   assert.equal(response.status, expected, method + " " + path + " returned " + response.status);
+  const digest = response.headers.get(rowHeader);
+  if (method === "GET" && expected === 200 && /^\/api\/task\/[1-9]\d*$/.test(path)) {
+    assert.match(digest, /^[0-9a-f]{64}$/);
+  } else assert.equal(digest, null);
   return response;
 }
 async function account(admin, email, viewer) {
@@ -50,42 +56,66 @@ try {
   const viewer = await account(owner, "viewer@example.test", true);
   const list = "/api/task", row = list + "/1", add = row + "/actions/add_points", done = row + "/actions/complete";
   const read = async (path) => (await call(owner, "GET", path, null, 200)).text();
-  const snapshot = async () => [await read(row), await read(row + "/history")];
+  const snapshot = async (target) => [await read(target), await read(target + "/history")];
+  const shared = list + "/6";
+  const versions = new Map();
   const page = list + "/page?limit=1";
   const filters = "&q=snow%20%E9%9B%AA%26%2B%3F%23%25&filter.stage=Open&filter.review=Open";
   const sequence = [
     ["POST", list, 201], ["POST", add, 403, viewer], ["POST", add, 200],
-    ["GET", list, 200], ["GET", row, 200], ["POST", done, 200], ["POST", done, 400],
+    ["GET", list, 200], ["GET", row, 200], ["GET", row, 404, viewer], ["POST", done, 200], ["POST", done, 400],
     ["PUT", row, 200], ["DELETE", row, 204], ["GET", row, 404], ["GET", list, 200],
     ...[2, 3, 4, 5].map(() => ["POST", list, 201]),
     ["GET", page + filters, 200, viewer], ["DELETE", list + "/2", 204],
     ["GET", page + "&after=2" + filters, 200, viewer],
     ...[3, 4, 5].map((id) => ["DELETE", list + "/" + id, 204]),
+    ["POST", list, 201], ["GET", shared, 200], ["GET", shared, 200],
+    ["PUT", shared, 403, viewer, 2], ["PUT", shared, 200, owner, 2],
+    ["PUT", shared, 412, owner, 2], ["DELETE", shared, 412, owner, 2],
+    ["GET", shared, 200], ["DELETE", shared, 204, owner, 3], ["GET", shared, 404],
   ];
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const exit = once(child, "close");
   let index = 0;
   for await (const line of createInterface({ input: child.stdout })) {
-    const [method, path, body] = JSON.parse(line);
-    const [verb, endpoint, status, actor = owner] = sequence[index++];
+    const [method, path, body, guard] = JSON.parse(line);
+    const [verb, endpoint, status, actor = owner, version] = sequence[index++];
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === done) assert.equal(body, "{}");
-    const denied = status === 403 || status === 400;
-    const before = denied && await snapshot();
-    const response = await call(actor, verb, endpoint, body, status);
+    const auth = { ...actor };
+    if (version !== undefined) {
+      assert.ok(versions.has(version));
+      assert.deepEqual(guard, [guardHeader, versions.get(version)]);
+      auth[guardHeader] = guard[1];
+    } else assert.equal(guard, null);
+    const denied = [400, 403, 412].includes(status);
+    const target = endpoint === shared ? shared : row;
+    const before = denied && await snapshot(target);
+    const response = await call(auth, verb, endpoint, body, status);
     const text = await response.text();
-    if (denied) assert.deepEqual(await snapshot(), before);
-    if (method === "PUT") {
-      const [stored, history] = await snapshot();
+    const digest = response.headers.get(rowHeader);
+    if (denied) assert.deepEqual(await snapshot(target), before);
+    if (endpoint === shared && digest !== null) {
+      const points = JSON.parse(text).points;
+      if (versions.has(points)) assert.equal(digest, versions.get(points));
+      versions.set(points, digest);
+      if (points === 3) {
+        assert.notEqual(digest, versions.get(2));
+        const history = JSON.parse(await read(shared + "/history"));
+        assert.deepEqual(history.map((e) => [e.action, e.by]), [["create", 1], ["update", 1]]);
+      }
+    }
+    if (method === "PUT" && endpoint === row) {
+      const [stored, history] = await snapshot(row);
       assert.equal(stored, text);
       assert.match(stored, /"points":9007199254740995,/);
       assert.match(history, /"points":\[2,9007199254740995\]/);
       assert.deepEqual(JSON.parse(history).map((e) => [e.action, e.by]),
         [["create", 1], ["update", 1], ["update", 1], ["update", 1]]);
     }
-    child.stdin.write(JSON.stringify([response.status, text]) + "\n");
+    child.stdin.write(JSON.stringify([response.status, text, digest]) + "\n");
   }
   assert.deepEqual(await exit, [0, null]);
   assert.equal(index, sequence.length);

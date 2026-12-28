@@ -4,21 +4,82 @@ mod pages;
 mod web;
 
 use std::io::{self, Write};
-use web::client::{Error, Request};
+use web::client::{Error, Guarded, Request, Snapshot, ROW_HEADER};
 use web::task::actions::{add_points, complete};
 use web::{enums::Stage, task};
 
 // One UTF-8 JSON frame each way. Treat the HTTP payload as text so the
 // transport never rounds an integer through a JavaScript number.
-fn send<T>(request: Request<T>) -> Result<T, Error> {
-    let body = request.body().map(|b| std::str::from_utf8(b).unwrap());
-    let frame = (request.method(), request.path(), body);
+fn exchange(
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+    header: Option<(&str, &str)>,
+) -> (u16, String, Option<String>) {
+    let frame = (
+        method,
+        path,
+        body.map(|b| std::str::from_utf8(b).unwrap()),
+        header,
+    );
     println!("{}", serde_json::to_string(&frame).unwrap());
     io::stdout().flush().unwrap();
     let mut line = String::new();
     io::stdin().read_line(&mut line).unwrap();
-    let (status, text): (u16, String) = serde_json::from_str(&line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+fn send<T>(request: Request<T>) -> Result<T, Error> {
+    let (status, text, _) = exchange(request.method(), request.path(), request.body(), None);
     request.decode(status, text.as_bytes())
+}
+
+fn guarded<T>(request: Guarded<T>) -> Result<T, Error> {
+    let (status, text, _) = exchange(
+        request.method(),
+        request.path(),
+        request.body(),
+        Some(request.header()),
+    );
+    request.decode(status, text.as_bytes())
+}
+
+fn snapshot(id: i64) -> Result<Snapshot<task::Row>, Error> {
+    let get = task::get(id)?;
+    let (status, text, header) = exchange(get.method(), get.path(), get.body(), None);
+    task::snapshot(id, status, text.as_bytes(), header.as_deref())
+}
+
+fn concurrent_edits() -> Result<(), Error> {
+    assert_eq!(ROW_HEADER, "X-Semaprax-Row");
+    let mut fields = task::Fields {
+        title: "Shared".into(),
+        points: 2,
+        stage: Stage::Open,
+        review: Stage::Open,
+    };
+    let id = send(task::create(&fields)?)?.id;
+    let first = snapshot(id)?;
+    let second = snapshot(id)?;
+    assert_eq!(first.row().points, 2);
+    fields.points = 3;
+    // The viewer may read this row but never replace it, even with its digest.
+    assert!(matches!(
+        guarded(first.replace(&fields)?),
+        Err(Error::Status(403))
+    ));
+    assert_eq!(guarded(first.replace(&fields)?)?.points, 3);
+    fields.points = 4;
+    assert!(matches!(
+        guarded(second.replace(&fields)?),
+        Err(Error::Status(412))
+    ));
+    assert!(matches!(guarded(second.delete()?), Err(Error::Status(412))));
+    let latest = snapshot(id)?;
+    assert_eq!(latest.row().points, 3);
+    guarded(latest.delete()?)?;
+    assert!(matches!(snapshot(id), Err(Error::Status(404))));
+    Ok(())
 }
 
 fn main() -> Result<(), Error> {
@@ -32,6 +93,28 @@ fn main() -> Result<(), Error> {
     let wrong = br#"{"id":2,"title":"Estimate","points":2,"stage":"Open","review":"Open"}"#;
     assert!(task::get(2)?.decode(200, wrong).is_ok());
     assert!(get.decode(200, wrong).is_err());
+    let digest = "a".repeat(64);
+    for header in [
+        None,
+        Some(""),
+        Some(&digest[1..]),
+        Some(&"A".repeat(64)),
+        Some(&"g".repeat(64)),
+        Some(&"0".repeat(65)),
+    ] {
+        assert!(matches!(
+            task::snapshot(2, 200, wrong, header),
+            Err(Error::InvalidResponse)
+        ));
+    }
+    assert!(matches!(
+        task::snapshot(1, 200, wrong, Some(&digest)),
+        Err(Error::InvalidResponse)
+    ));
+    assert!(matches!(
+        task::snapshot(2, 403, wrong, None),
+        Err(Error::Status(403))
+    ));
     assert!(get.decode(200, b"{").is_err());
     let text = std::str::from_utf8(wrong).unwrap();
     for invalid in [
@@ -82,6 +165,8 @@ fn main() -> Result<(), Error> {
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].id, list[0].points), (1, total));
     assert_eq!(send(get)?.points, total);
+    // The viewer cannot read the large row. Its digest must also be hidden.
+    assert!(matches!(snapshot(1), Err(Error::Status(404))));
     let complete = || complete::request(1, &complete::Input {});
     let done = send(complete()?)?;
     assert!(matches!(done.stage, Stage::Done) && matches!(done.review, Stage::Done));
@@ -95,5 +180,6 @@ fn main() -> Result<(), Error> {
     assert!(matches!(send(task::get(1)?), Err(Error::Status(404))));
     assert!(send(task::list())?.is_empty());
     pages::exercise()?;
+    concurrent_edits()?;
     Ok(())
 }

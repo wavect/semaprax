@@ -1,5 +1,5 @@
 // Compare generated TeamDesk builds using identical rows and real browser GETs.
-// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk [--forms | --dashboard | --links].
+// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk [--forms | --dashboard | --links | --list].
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -8,7 +8,8 @@ import { start, stop } from "./tests/fixture.mjs";
 const forms = process.argv[3] === "--forms";
 const dashboard = process.argv[3] === "--dashboard";
 const links = process.argv[3] === "--links";
-assert.equal(process.argv.length, forms || dashboard || links ? 4 : 3);
+const list = process.argv[3] === "--list";
+assert.equal(process.argv.length, forms || dashboard || links || list ? 4 : 3);
 
 // Independent expectations from the TeamDesk schema and the seed below.
 // Require the same rendered counts for both routes, including zero cases.
@@ -56,8 +57,8 @@ try {
   const email = "owner@example.test", password = "local-test-password";
   await post("member", { team_id: 1, name: "Route owner", email, role: "Admin", active: true, password });
   await post("session", { login: email, password });
-  // One more task than a list page. Keep exact decimal digit lengths.
-  for (let i = 1; i <= 26; i++) {
+  // The list case spans five pages. Keep the older fixtures unchanged.
+  for (let i = 1; i <= (list ? 101 : 26); i++) {
     await post("task", {
       project_id: 1, milestone_id: links && i > 1 ? 2 : 1, sprint_id: 1, member_id: 1, title: "Route task " + String(i).padStart(2, "0"),
       details: "Review estimate and dependencies.", priority: "Medium", status: "Todo", estimate: 8, spent: 1,
@@ -105,6 +106,17 @@ try {
         path, count, ...Object.entries(enums).flatMap(([field, counts]) =>
           [field, ...Object.entries(counts).map(([name, n]) => name + ": " + n)]),
       ]));
+    });
+  } else if (list) {
+    await measure("task", async (page) => {
+      await page.getByText("Page 1 of 5 · 101 rows", { exact: true }).waitFor();
+      const rows = page.locator("tbody tr");
+      assert.deepEqual(await rows.locator("td:nth-child(6)").allTextContents(),
+        Array.from({ length: 25 }, (_, i) => "Route task " + String(i + 1).padStart(2, "0")));
+      assert.deepEqual(await rows.locator('a[href^="#/task/"]').filter({ hasText: /^view$/ })
+        .evaluateAll(nodes => nodes.map(node => node.hash)),
+        Array.from({ length: 25 }, (_, i) => "#/task/" + (i + 1)));
+      assert.equal(await rows.getByText("Route project", { exact: true }).count(), 25);
     });
   } else if (links) {
     await measure("milestone/1", async (page) => {

@@ -87,6 +87,7 @@ source and compiler when the contract changes.
 | Dashboard totals | `GET /api/~dashboard` | 200, [all entity tiles](WEBAPP-VIEWS-V1.md#dashboard-response) | HTTP only |
 | Display labels | `GET /api/~labels?entity={entity}` | 200, [one label group](WEBAPP-PROJECTION-V3.md#display-labels) | `labels()` |
 | Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |
+| Browser list | `GET /api/{entity}/window?page=N` | 200, [page, total and rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) | HTTP only |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |

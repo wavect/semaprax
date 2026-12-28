@@ -191,10 +191,39 @@ later pages. No snapshot or total row count is promised.
 The server considers at most `limit + 1` matching parent rows at a time
 and computes rollups for the returned page only. It can still scan the
 entire table. Row size, child scans and response bytes have no additional
-bound here. The original JSON list, CSV export and browser boards keep
-their existing ordering, filters and full-collection semantics. The
+bound here. The original JSON list and CSV export keep their existing
+ordering, filters and full-collection semantics. The
 [Rust client](WEBAPP-CLIENT-V1.md#read-a-page-from-rust) exposes this
 route through typed filters.
+
+## Read a browser list page
+
+Use `GET /api/task/window?page=2&filter.stage=Open&sort=points&dir=desc`
+for the second group of up to 25 readable open tasks ranked by points.
+The result has exactly three fields. For example, an empty result is
+`{"page":1,"total":0,"rows":[]}`. The server counts readable matches
+before slicing and clamps the requested page to the last available one.
+Every read sees current data. Edits can move rows between requests.
+
+The general route is `GET /api/{entity}/window`. Supply `page` as a
+decimal integer from 1 through 2147483647 without leading zeroes.
+The optional `q` and `filter.{enum_field}` follow the cursor rules above.
+Use `sort` with `id`, a stored field or a computed field. Only a sorted
+request accepts `dir`, either `asc` (default) or `desc`. Invalid, repeated
+or unknown parameters return HTTP 400.
+
+The default order and all ties follow collection order. Sorts compare
+numeric values including exact integer IDs, booleans with false first,
+and strings, characters and enum names by UTF-16 code unit. Computed
+failures tie after valid results in ascending order and before them
+in descending order.
+
+The server scans the collection for the count. Without sorting it keeps
+up to 25 matching parent rows. Sorting retains every matching parent
+until slicing. A computed sort also calculates rollups for every match.
+Other requests calculate rollups only for the returned rows. The
+existing all-child rollup rule still applies. These limits cover parent
+row counts only. Response bytes and reference labels can still be large.
 
 ## Authority
 

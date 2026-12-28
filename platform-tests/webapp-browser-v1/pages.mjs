@@ -44,6 +44,33 @@ try {
     "limit=1&filter.stage=done", "limit=1&filter.title=Open", "limit=1&format=csv",
     "limit=1&filter.stage=Open&filter.%73tage=Done", "limit=1&q=ok&q=", "limit=1&q=%FF", "limit=1&q=%",
   ]) await page(bad, 400);
+  // Compare raw rows to keep adjacent IDs above 2^53 distinguishable.
+  const window = (query, status, opts) => read("task/window?" + query, status, opts);
+  function block(page, matches) {
+    const rows = matches.slice(25 * (page - 1), 25 * page).map(r => byId.get(r.id));
+    return '{"page":' + page + ',"total":' + matches.length + ',"rows":[' + rows.join(",") + ']}';
+  }
+  for (const n of [1, 2, 4, 5, 6, 2147483647]) {
+    assert.equal(await window("page=" + n), block(Math.min(n, 5), task));
+  }
+  assert.equal(await window("page=2&sort=id"), block(2, [...task].reverse()));
+  assert.equal(await window("page=3&sort=id&dir=desc"), block(3, task));
+  const points = [...task].sort((a, b) => Number(b.points) - Number(a.points));
+  assert.equal(await window("page=2&sort=points&dir=desc"), block(2, points));
+  const done = task.filter(r => r.stage === "Done");
+  assert.equal(await window("page=3&filter.stage=Done"), block(2, done));
+  assert.equal(await window("page=2&q=tea+%2B+%E9%9B%AA&filter.review=Done"), block(1, [task[1]]));
+  assert.equal(await window("page=2&filter.stage=Done&filter.review=Open"), block(1, []));
+  for (const bad of [
+    "", "page", "page=", "page=0", "page=-1", "page=01", "page=1e2", "page=2147483648",
+    "page=1&%70age=2", "page=1&limit=2", "page=1&after=1", "page=1&format=csv", "page=1&",
+    "page=1&sort=", "page=1&sort=__proto__", "page=1&sort=title&sort=id", "page=1&dir=asc",
+    "page=1&sort=id&dir=asc&dir=desc", "page=1&sort=id&dir=up", "page=1&q=%FF", "page=1&q=%",
+    "page=1&stage=Open", "page=1&filter.stage=open", "page=1&filter.title=Open", "page=1&q=x&q=y",
+  ]) assert.equal(await window(bad, 400), '{"error":"invalid window query"}');
+  await window("page=1", 412, { headers: { "x-semaprax-source": "stale" } });
+  await window("page=1", 401, { headers: { "x-semaprax-session": "invalid" } });
+  await window("page=1", 403, { method: "DELETE" });
   const session = await api("session");
   assert.equal(session.status, 200);
   const pin = session.headers.get("x-semaprax-session");
@@ -55,6 +82,7 @@ try {
   const headers = { "x-semaprax-session": pin, "x-csrf-token": (await csrf.json()).token,
     cookie: csrf.headers.get("set-cookie").split(";")[0] };
   await page("limit=1", 405, { method: "DELETE", headers });
+  await window("page=1", 405, { method: "DELETE", headers });
   // The label projection preserves stored order and exact IDs even though
   // pages explicitly sort by ID. Do not parse the wire integers as doubles.
   const groups = "~labels?entity=task&entity=member";

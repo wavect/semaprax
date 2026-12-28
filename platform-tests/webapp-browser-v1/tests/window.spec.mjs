@@ -111,3 +111,25 @@ test("Workboard windows sort and filter globally and isolate late or malformed r
     expect(errors).toEqual([]);
   } finally { await stop(fixture); }
 });
+
+test("list links resolve a parent outside the window without fetching the collection", async ({ page }) => {
+  const root = process.env.SEMAPRAX_LINKS_ROOT;
+  test.skip(!root, "set SEMAPRAX_LINKS_ROOT to the links.spx projection");
+  const parent = "9007199254740993";
+  const node = Array.from({ length: 26 }, (_, i) =>
+    ({ id: i === 25 ? parent : String(i + 1), node_id: parent, weight: "10" }));
+  const fixture = await start(root, { version: 1, rows: { node }, next: { node: "9007199254740994" } });
+  try {
+    const reads = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/")) reads.push(url.pathname + url.search);
+    });
+    await page.goto(new URL("#/node", fixture.baseURL).href);
+    const links = page.locator("tbody tr td:nth-child(2) a");
+    await expect(links).toHaveCount(25);
+    await expect(links.first()).toHaveAttribute("href", "#/node/" + parent);
+    await expect(links.first()).toHaveText("#" + parent);
+    expect(reads.sort()).toEqual(["/api/node/window?page=1", "/api/~labels?entity=node"]);
+  } finally { await stop(fixture); }
+});

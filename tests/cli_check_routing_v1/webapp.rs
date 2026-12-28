@@ -60,6 +60,7 @@ fn inventory(example: &str, module: &str) -> Value {
         ("dashboard", "GET", "/api/~dashboard", 200),
         ("labels", "GET", "/api/~labels", 200),
         ("page", "GET", "/api/{entity}/page", 200),
+        ("window", "GET", "/api/{entity}/window", 200),
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
         ("update", "PUT", "/api/{entity}/{id}", 200),
@@ -107,6 +108,18 @@ fn inventory(example: &str, module: &str) -> Value {
         doc["wire"]["labels"],
         json!({"groups":"request_order","labels":"readable_collection_order",
                "fields":{"id":"positive_i64","label":"first_string_or_hash_id"}})
+    );
+    assert_eq!(routes["window"]["invalid_query"], 400);
+    assert_eq!(
+        routes["window"]["query"],
+        json!({"page":{"required":true,"min":1,"max":2147483647},
+            "q":"string","filter.{enum_field}":"case",
+            "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort"})
+    );
+    assert_eq!(
+        doc["wire"]["window"],
+        json!({"page":"clamped_one_based","total":"readable_matches","rows":"array",
+            "size":25,"order":"collection_or_stable_sort"})
     );
     assert_eq!(routes["page"]["invalid_query"], 400);
     assert_eq!(
@@ -306,6 +319,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     let plain = run(&["app.spx", "--api"]);
     assert!(plain.contains("<member.email>"));
     assert!(plain.contains("GET /api/~labels?entity=<entity>"));
+    assert!(plain.contains("GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; "));
     assert!(plain.contains("GET /api/<entity>/<id>/links"));
     assert!(plain.contains("task project_id->project"));
 

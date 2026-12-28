@@ -1,3 +1,9 @@
+## Web list pages
+
+- Tables, cards and boards now load [up to 25 rows](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)
+  with the exact count of readable matches. Search and sort apply to all
+  matches. CSV still exports every match (#3470).
+
 ## Web enum decoding in Rust
 
 - Match borrowed case strings and [share conversion code](docs/WEBAPP-CLIENT-V1.md#sharing-enum-conversions)

@@ -32,6 +32,13 @@ async function check(amount) {
   assert.deepEqual(JSON.parse(await request("project/page?after=1&limit=1")), { rows: [JSON.parse(second)], next_after: null });
   assert.deepEqual(JSON.parse(await request("project/page?q=Alpha&filter.status=Planned&limit=1")),
     { rows: [JSON.parse(first)], next_after: null });
+  for (const [sort, rows] of [
+    ["expenses", [second, first]], ["expenses&dir=desc", [first, second]],
+    ["over_budget", amount > 10 ? [second, first] : [first, second]],
+  ]) {
+    assert.deepEqual(JSON.parse(await request("project/window?page=1&sort=" + sort)),
+      { page: 1, total: 2, rows: rows.map(row => JSON.parse(row)) });
+  }
   assert.equal(JSON.parse(first).expenses, amount);
   assert.equal(JSON.parse(first).over_budget, amount > 10);
   assert.equal(JSON.parse(second).expenses, 0);
@@ -65,8 +72,19 @@ try {
   assert.equal(await request("expense"), "[]");
   await request("expense/1", "GET", undefined, 404);
   assert.deepEqual(JSON.parse(await request("expense/page?limit=1")), { rows: [], next_after: null });
+  assert.deepEqual(JSON.parse(await request("expense/window?page=1&sort=amount")), { page: 1, total: 0, rows: [] });
   // v2 explicitly aggregates all children of readable parents.
   await check(12.5);
+  // Finite expenses can produce a non-finite sum. Sort errors as one
+  // group, keeping the complete row and its normal wire diagnostic.
+  await request("session", "POST", { login: admin.email, password });
+  for (let i = 0; i < 2; i++) await create("expense", { ...expense, amount: 1e308 });
+  const failed = JSON.parse(await request("project/1")), valid = JSON.parse(await request("project/2"));
+  assert.deepEqual(failed.expenses, { error: "non_finite" });
+  for (const [dir, rows] of [["asc", [valid, failed]], ["desc", [failed, valid]]]) {
+    assert.deepEqual(JSON.parse(await request("project/window?page=1&sort=expenses&dir=" + dir)),
+      { page: 1, total: 2, rows });
+  }
   console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");
 } finally {
   await stop(fixture);

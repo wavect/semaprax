@@ -104,7 +104,7 @@ reads from the route and schema, without reusing rows from a previous view.
 | Destination | Data requested |
 | --- | --- |
 | Dashboard | One [summary request](WEBAPP-VIEWS-V1.md#dashboard-response) for readable totals and summary inputs |
-| List | The entity collection and display labels for reference targets |
+| List | One [25-row window](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) and display labels for reference targets, including self-references |
 | New | Reference labels for options, plus the entity collection when checking uniqueness |
 | Edit | The requested row and reference labels for options. Use the entity collection for lookup if a key check or self-reference already requires it |
 | Detail | The requested row, reference and actor labels, [incoming links](#incoming-links) when another row can refer to this entity and the row's history |
@@ -121,8 +121,17 @@ Detail and edit requests use a canonical positive signed 64-bit ID. When a self-
 or actor lookup already requires the entire collection, the client finds the
 row there. Otherwise it fetches the row first. A 404 ends the lookup without
 loading related rows, whether the row is absent or hidden. An unexpected ID or
-malformed row is a load error. Each required collection still returns all
-readable rows, including those outside the visible page.
+malformed row is a load error. A form that needs the complete
+collection still receives all readable rows.
+
+Search, filter, sort and page changes each request a fresh window.
+The search text travels in the request URL and may appear in server
+or proxy logs. While waiting, the browser keeps the search and filter
+controls available and removes old rows and actions. Only the latest
+response for the current route can update the list. The browser checks
+the page, total, row count, fields, distinct IDs and requested ordering
+before rendering. Cards, tables and boards share the same page. CSV
+exports include every readable match in collection order.
 
 Only the current navigation can publish the staged data or show a
 load error. This also applies to browser back and forward navigation. A failed

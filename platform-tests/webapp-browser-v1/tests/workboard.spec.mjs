@@ -419,8 +419,20 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     await expect(csv).toHaveAttribute("href", "/api/task?format=csv");
     const downloads = [];
     csvTab.on("download", (download) => downloads.push(download.suggestedFilename()));
+    const listTab = await page.context().newPage();
+    await listTab.goto(url("#/task"));
+    await listTab.getByLabel("search", { exact: true }).fill("private phrase");
+    await expect(listTab.locator(".pager")).toContainText("0 rows");
     const first = await current(owner);
     const next = await replace(second);
+    // Session discovery on the next visit must precede reuse of the query.
+    await listTab.goto(url("#/task/1"));
+    await expect(listTab.locator("#who")).toContainText(second);
+    await routeReads(listTab, fixture.baseURL, "task", ["task/window?page=1"], async () => {
+      await expect(listTab.getByLabel("search", { exact: true })).toHaveValue("");
+      await expect(listTab.locator(".view-title")).toHaveText("Shared");
+    });
+    await listTab.close();
     const staleDashboard = await page.request.get(url("api/~dashboard"), { headers: { [pin]: first } });
     expect(staleDashboard.status()).toBe(401);
     expect(await staleDashboard.text()).not.toContain("count_rows");

@@ -141,7 +141,14 @@ function readBody(req, res) {
     const tooBig = () => { if (done) return; done = true; send(res, 413, JSON.stringify({ error: "request body exceeds 1 MiB" }), undefined, { connection: "close" }); res.once("finish", () => req.destroy()); resolve(null); };
     if (Number(req.headers["content-length"]) > LIMIT) return tooBig();
     req.on("data", (c) => { size += c.length; if (size > LIMIT) return tooBig(); chunks.push(c); });
-    req.on("end", () => { if (!done) { done = true; resolve(Buffer.concat(chunks).toString("utf8")); } });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      // Decode only the complete bounded body. Preserve an initial BOM so
+      // the JSON parser still rejects it, and never repair an invalid byte.
+      try { resolve(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))); }
+      catch { fail(res, 400, "request body must be valid UTF-8"); resolve(null); }
+    });
     req.on("error", () => { if (!done) { done = true; resolve(null); } });
   });
 }

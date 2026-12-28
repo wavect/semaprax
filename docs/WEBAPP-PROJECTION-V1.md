@@ -91,7 +91,10 @@ nothing.
 `node server.mjs [--port N] [--host H] [--data DIR]` serves:
 
 - `GET/POST /api/<entity>` and `GET/PUT/DELETE /api/<entity>/<id>`. Bodies
-  are JSON, at most 1 MiB. JSON `i64`, `f64`, and reference fields require
+  are UTF-8 JSON, at most 1 MiB. The server rejects malformed UTF-8
+  with HTTP 400 before decoding sign-in, row or action data. A genuine
+  U+FFFD remains valid text. A leading BOM remains invalid JSON.
+  JSON `i64`, `f64`, and reference fields require
   number tokens; quoted numeric strings are rejected. Browser form controls
   still accept decimal text and encode it as a number token. `i64` values
   round-trip exactly. With JSON source-token support, integer and reference

@@ -60,7 +60,7 @@ async function call(status, path, body, method = body === undefined ? "GET" : "P
   const res = await fetch(base + path, { method, headers, body, redirect: "error", signal: AbortSignal.timeout(10000) });
   const text = await res.text();
   assert.equal(res.status, status, `${method} ${path}: ${res.status} ${text}`);
-  if (path === "/api/session" && method === "POST") sid = res.headers.get("set-cookie").split(";")[0];
+  if (path === "/api/session" && method === "POST" && res.status === 200) sid = res.headers.get("set-cookie").split(";")[0];
   return text;
 }
 
@@ -98,9 +98,25 @@ try {
   assert.equal(snapshot(), initial);
   await call(201, "/api/task", row(1));
   await call(201, "/api/task", row("9223372036854775807"));
-  const exact = await call(201, "/api/task", row("9007199254740993.0"));
+  // Valid U+FFFD is data. Invalid bytes must never be repaired into it.
+  const exact = await call(201, "/api/task", row("9007199254740993.0", "雪�"));
+  assert.equal(JSON.parse(exact).title, "雪�");
   assert.match(exact, /"points":9007199254740993,/);
   const before = snapshot();
+  const invalid = (prefix, suffix) => Buffer.concat([Buffer.from(prefix), Buffer.from([0xff]), Buffer.from(suffix)]);
+  const badText = invalid('{"title":"', '","points":7,"stage":"Open","review":"Open"}');
+  for (const [path, body, method] of [
+    [task, badText, "PUT"],
+    ["/api/task", badText, "POST"],
+    ["/api/session", invalid('{"login":"worker@example.test","password":"', '"}'), "POST"],
+    [task + "/actions/add_points", invalid('{"input_amount":"', '"}'), "POST"],
+  ]) {
+    const error = JSON.parse(await call(400, path, body, method));
+    assert.deepEqual(error, { error: "request body must be valid UTF-8" });
+    assert.equal(snapshot(), before);
+  }
+  await call(400, task, "\ufeff" + row(42), "PUT");
+  assert.equal(snapshot(), before);
   for (const bad of ["1.00000000000000001", "9007199254740991.1", "1e-9999", '"42"', "9223372036854775808.0"])
     await call(400, task, row(bad), "PUT");
   assert.equal(snapshot(), before);

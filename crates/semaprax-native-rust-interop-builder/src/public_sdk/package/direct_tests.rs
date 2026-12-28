@@ -401,3 +401,84 @@ fn preflight_sdk_requires_exact_bounds_and_omits_ambiguous_aliases() {
         assert_eq!(output, "unchanged");
     }
 }
+
+#[test]
+fn direct_sdk_qualified_hosts_use_every_encoded_field_only_when_needed() {
+    for mut selection in [
+        facts(&["app.apply"], &["a.call", "b.call", "c.notify"]),
+        facts(&["app.call"], &["a.call", "c.notify"]),
+        facts(&["app.apply"], &["a.type", "c.notify"]),
+    ] {
+        // Even the unrelated, unambiguous import must use its encoded name.
+        selection.imports.last_mut().unwrap().failure_domain = Some("host.test.v1".into());
+        assert_eq!(direct_name(&selection, "c.notify"), Some("notify"));
+        assert!(host_names(&selection).is_none());
+        let lib = render_lib(&selection, &[], &[], None);
+        assert_no_borrowed_host(&lib);
+        assert!(lib.len() <= MAX_GENERATED_RUST_BYTES);
+        for name in ["notify", "call", "type"] {
+            assert!(!lib.contains(&format!("pub {name}:F")));
+            assert!(!lib.contains(&format!("pub fn {name}(")));
+            assert!(!lib.contains(&format!("pub fn {name}_callback(")));
+        }
+        let types = if selection.imports.len() == 3 {
+            "F0,F1,F2"
+        } else {
+            "F0,F1"
+        };
+        let mut fields = String::new();
+        for (i, import) in selection.imports.iter().enumerate() {
+            let name = &import.public_method;
+            fields.push_str(&format!("pub {name}:F{i},"));
+            let method =
+                format!("fn {name}(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64>{{");
+            for call in [
+                format!("(self.{name})(arg_0)"),
+                format!("(self.1.{name})(&mut *self.0,arg_0)"),
+            ] {
+                assert!(lib.contains(&format!("{method}{call}}}")));
+                if import.failure_domain.is_some() {
+                    assert!(lib.contains(&format!("{method}match {call}{{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{{code,retryable}})=>NativeRustSdkImportResult::Status{{code,class:NativeRustSdkStatusClass::Import,retryable}}}}}}")));
+                } else {
+                    assert!(lib.contains(&format!(
+                        "{method}NativeRustSdkImportResult::Success({call})}}"
+                    )));
+                }
+            }
+        }
+        for kind in ["Functions", "Callbacks"] {
+            assert!(!lib.contains(&format!("pub struct {kind}")));
+            assert!(!lib.contains(&format!("pub struct Stateful{kind}")));
+            let host = format!("Qualified{kind}");
+            assert!(lib.contains(&format!("pub struct {host}<{types}>{{{fields}}}")));
+            assert!(lib.contains(&format!(
+                "pub struct Stateful{host}<'a,S,{types}>(&'a mut S,{host}<{types}>);"
+            )));
+            assert!(lib.contains(&format!("impl<{types}> {host}<{types}>{{pub fn with_state<S>(self,state:&mut S)->Stateful{host}<'_,S,{types}>{{Stateful{host}(state,self)}}")));
+            assert!(lib.contains(&format!(
+                "impl<S,{types}> NativeRustSdkImports for Stateful{host}<'_,S,{types}> where "
+            )));
+        }
+        let indexed = render_lib(
+            &selection,
+            &[],
+            &[],
+            Some(IndexedSources::Multiple(&[], &[], None)),
+        );
+        assert!(indexed.contains("pub struct IndexedScalarHost"));
+        assert!(!indexed.contains("QualifiedFunctions"));
+        assert!(!indexed.contains("QualifiedCallbacks"));
+    }
+
+    // Export-only ambiguity does not remove a unique import's direct host.
+    for exports in [&["app.apply"][..], &["a.apply", "b.apply"][..]] {
+        let selection = facts(exports, &["c.notify"]);
+        assert_eq!(host_names(&selection), Some(vec!["notify"]));
+        let lib = render_lib(&selection, &[], &[], None);
+        assert!(lib.contains("pub trait RustHost{fn notify(&mut self,arg_0: i64)->i64;}"));
+        for kind in ["Functions", "Callbacks"] {
+            assert!(lib.contains(&format!("pub struct {kind}<F0>{{pub notify:F0,}}")));
+            assert!(!lib.contains(&format!("Qualified{kind}")));
+        }
+    }
+}

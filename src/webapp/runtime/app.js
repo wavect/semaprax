@@ -151,13 +151,27 @@ async function loadRoute(target, me, setup, pin, current) {
     index[e.path] = new Map([[key, row]]);
   }
   const reads = needed.map((entity) => api("GET", "/api/" + entity.path, pin));
-  if (lookup.length) {
-    const query = new URLSearchParams(lookup.map(({ path }) => ["entity", path]));
+  // Keep large audit views below the server's request-header limit.
+  // Never split an encoded path, and validate every batch before publishing.
+  const batches = [];
+  let query = "", batch = [];
+  for (const entity of lookup) {
+    const pair = "entity=" + encodeURIComponent(entity.path);
+    if (query && query.length + 1 + pair.length > 4096) {
+      batches.push(batch);
+      reads.push(api("GET", "/api/~labels?" + query, pin));
+      query = ""; batch = [];
+    }
+    query += (query ? "&" : "") + pair;
+    batch.push(entity);
+  }
+  if (query) {
+    batches.push(batch);
     reads.push(api("GET", "/api/~labels?" + query, pin));
   }
   const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
-  if (lookup.length) decodeLabels(lookup, res[needed.length], index);
+  batches.forEach((group, i) => decodeLabels(group, res[needed.length + i], index));
   needed.forEach((entity, i) => {
     const { status, data } = res[i];
     const path = entity.path;

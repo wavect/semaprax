@@ -21,6 +21,11 @@ fn main() -> Result<(), web::client::Error> {
     let fallback = br##"[{"entity":"probe","labels":[{"id":7,"label":"#7"}]}]"##;
     let labels = web::probe::labels().decode(200, fallback)?;
     assert_eq!((labels[0].id, labels[0].label.as_str()), (7, "#7"));
+    let wrong = br##"[{"entity":"probe","labels":[{"id":7,"label":"#8"}]}]"##;
+    assert_eq!(
+        web::probe::labels().decode(200, wrong),
+        Err(web::client::Error::InvalidResponse)
+    );
     let page = web::probe::page(10, None, &filters)?;
     assert_eq!(
         page.path(),

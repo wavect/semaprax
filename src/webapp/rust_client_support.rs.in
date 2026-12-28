@@ -196,6 +196,7 @@ impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for Computed<T
 
 pub(super) trait EntityRow: ::serde::de::DeserializeOwned {
     const CSV_HEADER: &'static str;
+    const ID_LABEL: bool = false;
     fn id(&self) -> i64;
 }
 
@@ -244,7 +245,7 @@ pub struct Label {
     pub label: String,
 }
 
-pub(super) fn labels(path: &str) -> Request<Vec<Label>> {
+pub(super) fn labels<R: EntityRow>(path: &str) -> Request<Vec<Label>> {
     #[derive(::serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Group {
@@ -265,7 +266,11 @@ pub(super) fn labels(path: &str) -> Request<Vec<Label>> {
             if request.path.strip_prefix(PREFIX) != Some(group.entity.as_str()) {
                 return Err(Error::InvalidResponse);
             }
-            unique(group.labels, |item| item.id)
+            let labels = unique(group.labels, |item| item.id)?;
+            if R::ID_LABEL && labels.iter().any(|item| item.label != format!("#{}", item.id)) {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(labels)
         },
     }
 }

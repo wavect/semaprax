@@ -164,7 +164,7 @@ const READ_END: &str = r#"        ]
     }
 }
 pub fn labels() -> client::Request<::std::vec::Vec<client::Label>> {
-    client::labels(PATH)
+    client::labels::<Row>(PATH)
 }
 pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
     -> Result<client::Request<client::Page<Row>>, client::Error>
@@ -305,6 +305,9 @@ pub struct Row {
         "}}\nimpl client::EntityRow for Row {{\n    const CSV_HEADER: &'static str = {header:?};"
     )
     .unwrap();
+    if !entity.fields.iter().any(|field| field.ty == Ty::Str) {
+        out.push_str("    const ID_LABEL: bool = true;\n");
+    }
     out.push_str(
         r#"    fn id(&self) -> i64 { self.id }
 }

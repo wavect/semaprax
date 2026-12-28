@@ -1,5 +1,5 @@
 // Compare generated TeamDesk builds using identical rows and real browser GETs.
-// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk [--forms | --dashboard].
+// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk [--forms | --dashboard | --links].
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -7,7 +7,8 @@ import { start, stop } from "./tests/fixture.mjs";
 
 const forms = process.argv[3] === "--forms";
 const dashboard = process.argv[3] === "--dashboard";
-assert.equal(process.argv.length, forms || dashboard ? 4 : 3);
+const links = process.argv[3] === "--links";
+assert.equal(process.argv.length, forms || dashboard || links ? 4 : 3);
 
 // Independent expectations from the TeamDesk schema and the seed below.
 // Require the same rendered counts for both routes, including zero cases.
@@ -50,6 +51,7 @@ try {
   await post("customer", { company: "Route customer", contact: "Owner", email: "customer@example.test", phone: "555-0100", tier: "Free", seats: 3 });
   await post("project", { team_id: 1, customer_id: 1, name: "Route project", code: "ROUTE", status: "Planned", budget: 1000, start_day: 1, due_day: 10 });
   await post("milestone", { project_id: 1, title: "Route milestone", due_day: 5, done: false });
+  if (links) await post("milestone", { project_id: 1, title: "Other milestone", due_day: 6, done: false });
   await post("sprint", { project_id: 1, name: "Route sprint", start_day: 1, end_day: 10 });
   const email = "owner@example.test", password = "local-test-password";
   await post("member", { team_id: 1, name: "Route owner", email, role: "Admin", active: true, password });
@@ -57,7 +59,7 @@ try {
   // One more task than a list page. Keep exact decimal digit lengths.
   for (let i = 1; i <= 26; i++) {
     await post("task", {
-      project_id: 1, milestone_id: 1, sprint_id: 1, member_id: 1, title: "Route task " + String(i).padStart(2, "0"),
+      project_id: 1, milestone_id: links && i > 1 ? 2 : 1, sprint_id: 1, member_id: 1, title: "Route task " + String(i).padStart(2, "0"),
       details: "Review estimate and dependencies.", priority: "Medium", status: "Todo", estimate: 8, spent: 1,
     });
   }
@@ -103,6 +105,16 @@ try {
         path, count, ...Object.entries(enums).flatMap(([field, counts]) =>
           [field, ...Object.entries(counts).map(([name, n]) => name + ": " + n)]),
       ]));
+    });
+  } else if (links) {
+    await measure("milestone/1", async (page) => {
+      await page.getByRole("heading", { name: "Milestone Route milestone", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Task (via milestone_id) · 1", exact: true }).waitFor();
+      await page.locator(".hist").waitFor();
+      const incoming = page.locator('#main a[href^="#/task/"]');
+      assert.deepEqual(await incoming.allTextContents(), ["Route task 01"]);
+      assert.equal(await incoming.getAttribute("href"), "#/task/1");
+      assert.equal(await page.locator('dd a[href="#/project/1"]').textContent(), "Route project");
     });
   } else if (forms) {
     for (const [path, title] of [["task/new", ""], ["task/1/edit", "Route task 01"]]) {

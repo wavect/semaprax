@@ -92,6 +92,7 @@ source and compiler when the contract changes.
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
 | Delete | `DELETE /api/{entity}/{id}` | 204, empty | `delete(id)` |
 | Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
+| Incoming links | `GET /api/{entity}/{id}/links` | 200, [readable links by field](WEBAPP-PROJECTION-V3.md#incoming-links) | HTTP only |
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |

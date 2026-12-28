@@ -1,3 +1,9 @@
+## Web detail pages
+
+- [Incoming links](docs/WEBAPP-PROJECTION-V3.md#incoming-links)
+  display only matching readable IDs and labels. Opening one milestone
+  no longer downloads all task descriptions (#3467).
+
 ## Native Rust SDK call budgets
 
 - Use [preflight](examples/calculator-rust/README.md#check-capacity-before-dispatch)

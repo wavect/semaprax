@@ -107,7 +107,7 @@ reads from the route and schema, without reusing rows from a previous view.
 | List | The entity collection and display labels for reference targets |
 | New | Reference labels for options, plus the entity collection when checking uniqueness |
 | Edit | The requested row and reference labels for options. Use the entity collection for lookup if a key check or self-reference already requires it |
-| Detail | The requested row, reference and actor labels, collections that link back to the row and the row's history |
+| Detail | The requested row, reference and actor labels, [incoming links](#incoming-links) when another row can refer to this entity and the row's history |
 | Permitted audit | The audit log, actor labels and reference labels for changes |
 | Unknown route, invalid ID or denied audit | No collections or history |
 
@@ -166,6 +166,36 @@ purpose supplies its own labels. The browser checks the group order,
 shape, types, positive IDs and uniqueness before displaying the view.
 A failed batch discards the whole view. Separate HTTP requests can
 observe different server states.
+
+### Incoming links
+
+A milestone detail page can show its tasks without downloading every
+task description. `GET /api/milestone/1/links` returns the links for
+that milestone. The general route is `GET /api/{entity}/{id}/links`.
+
+```json
+[{"entity":"task","field":"milestone_id","labels":[{"id":7,"label":"Write tests"}]}]
+```
+
+The server requires the same readable parent as the detail route. A
+missing or hidden parent gives 404. Use a canonical positive signed
+64-bit ID. The endpoint accepts no query parameters. An added query
+gives 400. Session and application source preconditions still apply.
+
+Each reference field pointing to the parent entity gets a group in
+entity and field declaration order. The server includes only readable
+rows whose reference equals the requested ID, in collection order.
+A group with no matches has `labels: []`. An entity with no incoming
+fields returns `[]`. Each ID and label follows the
+[display label rules](#display-labels). The server still scans each
+referencing collection once, including self-references.
+
+The browser requests this projection only when there are incoming
+fields. It checks the expected group names, order and label shape
+before displaying the result. A 404 discards the staged row. Actor
+and outgoing labels load independently because those rows may have
+no link to the current parent. The row, links and history can reflect
+different moments in time.
 
 ### Pending operations
 

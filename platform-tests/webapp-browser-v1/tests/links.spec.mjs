@@ -38,6 +38,22 @@ test("detail links isolate readable children, reject malformed groups and discar
     await post("session", { login: email, password }, 200);
     const pin = (await page.request.get(api("session"))).headers()["x-semaprax-session"];
     expect(pin).toMatch(/^[a-f0-9]{64}$/);
+    for (const [route, status] of [
+      ["customer/1/links?extra", 400], ["customer/01/links", 404], ["customer/9/links", 404],
+      ["customer/9223372036854775808/links", 404], ["customer/1/%6cinks", 404],
+      ["invoice/1/links", 404], // the viewer cannot read the invoice itself
+    ]) expect((await page.request.get(api(route))).status(), route).toBe(status);
+    const get = headers => page.request.get(endpoint, { headers });
+    expect((await get({ "x-semaprax-session": "stale" })).status()).toBe(401);
+    const mismatch = await get({ "x-semaprax-source": "stale" });
+    expect(mismatch.status()).toBe(412);
+    expect(mismatch.headers()["x-semaprax-source-mismatch"]).toBe("1");
+    const csrf = await page.request.get(api("session/csrf"));
+    const refused = await page.request.delete(endpoint, {
+      headers: { "x-csrf-token": (await csrf.json()).token, "x-semaprax-session": pin },
+    });
+    expect(refused.status()).toBe(405);
+    expect(await (await get({ "x-semaprax-session": pin })).json()).toEqual(groups);
     const incoming = page.waitForResponse(endpoint);
     const north = page.locator('#main a[href="#/contact/1"]');
     const history = page.locator(".hist");

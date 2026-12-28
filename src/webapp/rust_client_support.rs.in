@@ -313,12 +313,43 @@ fn detail(path: &str, id: i64) -> Result<String, Error> {
     Ok(format!("/api/{path}/{id}"))
 }
 
+#[derive(Default)]
+struct BodyBuffer {
+    bytes: Vec<u8>,
+    oversized: bool,
+}
+
+impl std::io::Write for BodyBuffer {
+    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        const LIMIT: usize = 1 << 20;
+        let len = self.bytes.len();
+        if self.oversized || chunk.len() > LIMIT - len {
+            // Discard the rest but let serde validate later fields.
+            self.oversized = true;
+        } else {
+            let needed = len + chunk.len();
+            let capacity = self.bytes.capacity();
+            if needed > capacity {
+                let target = (capacity * 2).clamp(128, LIMIT).max(needed);
+                self.bytes.reserve_exact(target - len);
+            }
+            self.bytes.extend_from_slice(chunk);
+        }
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn encode(fields: &impl ::serde::Serialize) -> Result<Vec<u8>, Error> {
-    let bytes = ::serde_json::to_vec(fields).map_err(|_| Error::InvalidBody)?;
-    if bytes.len() > (1 << 20) {
+    let mut body = BodyBuffer::default();
+    ::serde_json::to_writer(&mut body, fields).map_err(|_| Error::InvalidBody)?;
+    if body.oversized {
         return Err(Error::BodyTooLarge);
     }
-    Ok(bytes)
+    Ok(body.bytes)
 }
 
 fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R, Error> {

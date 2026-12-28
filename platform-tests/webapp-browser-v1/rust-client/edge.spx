@@ -3,6 +3,8 @@ module edge;
 variant Mode {
     Open,
     Closed,
+    dyn,
+    spx_64796e,
 }
 
 record Client {

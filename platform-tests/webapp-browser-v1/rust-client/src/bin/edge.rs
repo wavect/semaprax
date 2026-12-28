@@ -8,7 +8,40 @@ use web::client::Computed;
 use web::enums::Mode;
 use web::spx_636c69656e74 as client;
 
+// The Rust spelling for dyn is itself a different, valid wire case.
+fn escaped_cases() {
+    for (mode, wire) in [
+        (Mode::Open, "Open"),
+        (Mode::Closed, "Closed"),
+        (Mode::spx_64796e, "dyn"),
+        (Mode::spx_7370785f363437393665, "spx_64796e"),
+    ] {
+        let json = format!(r#""{wire}""#);
+        assert_eq!(serde_json::to_string(&mode).unwrap(), json);
+        assert_eq!(serde_json::from_str::<Mode>(&json).unwrap(), mode);
+        assert_eq!(Mode::try_from(wire.to_owned()), Ok(mode));
+        assert!(serde_json::from_str::<Mode>(&format!(r#"{{{json}:null}}"#)).is_err());
+
+        let filters = client::Filters {
+            mode: Some(mode),
+            ..Default::default()
+        };
+        assert_eq!(
+            client::filtered(&filters).path(),
+            format!("/api/client?filter.mode={wire}")
+        );
+    }
+    for unknown in ["Dyn", "dyn ", "spx_7370785f363437393665"] {
+        assert!(Mode::try_from(unknown.to_owned()).is_err());
+        assert!(serde_json::from_str::<Mode>(&format!(r#""{unknown}""#)).is_err());
+    }
+    for invalid in ["null", "0", r#"["dyn"]"#] {
+        assert!(serde_json::from_str::<Mode>(invalid).is_err());
+    }
+}
+
 fn main() -> Result<(), web::client::Error> {
+    escaped_cases();
     // The source field named like the escaped keyword must stay distinct.
     let filters = web::probe::Filters {
         search: Some("two words & q=".into()),

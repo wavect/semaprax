@@ -6,6 +6,23 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const rt = await import(pathToFileURL(resolve(process.argv[2], "runtime.js")));
+for (const type of ["int", "ref"]) {
+  const decode = (text) => rt.decodeValue({ type }, {}, rt.parseJSON(text))[0];
+  assert.equal(decode("-92233720368547758080e-1"), -9223372036854775808n);
+  assert.equal(decode("9.223372036854775807e18"), 9223372036854775807n);
+  assert.equal(decode("9007199254740993.0"), 9007199254740993n);
+  assert.equal(decode("12300e-2"), 123n);
+  assert.equal(decode("-0.000e9999999999999999999"), 0n);
+  assert.equal(decode("0." + "0".repeat(10000) + "1e10001"), 1n);
+  for (const bad of ["1.00000000000000001", "9007199254740991.1", "1e-9999", "-1e-9999",
+    "9223372036854775808.0", "-9223372036854775809.0", "1e9999999999999999999", "9".repeat(10000)])
+    assert.equal(decode(bad), undefined);
+  assert.equal(rt.decodeValue({ type }, {}, "00042")[0], 42n);
+  assert.equal(rt.decodeValue({ type }, {}, "42.0")[0], undefined);
+}
 
 const script = resolve(process.argv[2], "server.mjs");
 const dir = mkdtempSync(join(tmpdir(), "workboard-actions-"));
@@ -81,7 +98,12 @@ try {
   assert.equal(snapshot(), initial);
   await call(201, "/api/task", row(1));
   await call(201, "/api/task", row("9223372036854775807"));
+  const exact = await call(201, "/api/task", row("9007199254740993.0"));
+  assert.match(exact, /"points":9007199254740993,/);
   const before = snapshot();
+  for (const bad of ["1.00000000000000001", "9007199254740991.1", "1e-9999", '"42"', "9223372036854775808.0"])
+    await call(400, task, row(bad), "PUT");
+  assert.equal(snapshot(), before);
   await call(403, complete, "{}", "POST", false);
   await call(404, "/api/member/1/actions/complete", "{}");
   for (const path of [task + "/actions/constructor", complete + "/extra", complete + "?points=2", "/api/task/01/actions/complete"])

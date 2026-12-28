@@ -49,17 +49,26 @@ export const parseJSON = (text) =>
 const BAD_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const INT_ERR = "must be an integer within the signed 64-bit range";
 function toInt(v) {
-  let s;
-  if (v instanceof Raw) s = v.source;
-  else if (typeof v === "string") s = v;
-  else if (typeof v === "number") { if (!Number.isSafeInteger(v)) return null; return BigInt(v); }
-  else return null;
-  if (!/^-?\d+$/.test(s)) {
-    const n = v instanceof Raw ? Number(s) : NaN;
-    if (!Number.isSafeInteger(n)) return null;
-    s = String(n);
-  }
-  const n = BigInt(s);
+  if (typeof v === "number") return Number.isSafeInteger(v) ? BigInt(v) : null;
+  const wire = v instanceof Raw;
+  const s = wire ? v.source : v;
+  if (typeof s !== "string" || (!wire && !/^-?\d+$/.test(s))) return null;
+  // JSON.parse already checked the token grammar. Move the decimal point
+  // exactly, never rounding a fractional proposal through binary64.
+  const negative = s.startsWith("-");
+  const exp = s.search(/[eE]/);
+  const mantissa = s.slice(negative ? 1 : 0, exp < 0 ? s.length : exp);
+  const dot = mantissa.indexOf(".");
+  const digits = mantissa.replace(".", "").replace(/^0+/, "");
+  if (!digits) return 0n;
+  const exponent = exp < 0 ? 0 : Number(s.slice(exp + 1));
+  if (!Number.isSafeInteger(exponent)) return null;
+  const length = digits.length + exponent - (dot < 0 ? 0 : mantissa.length - dot - 1);
+  // Only zeroes may be discarded, and no exponent can force allocation
+  // of more than 19 digits for conversion, even for an oversized token.
+  if (length < 1 || length > 19 || /[1-9]/.test(digits.slice(length))) return null;
+  const magnitude = BigInt(digits.slice(0, length).padEnd(length, "0"));
+  const n = negative ? -magnitude : magnitude;
   return n >= MIN && n <= MAX ? n : null;
 }
 function toFloat(v) {

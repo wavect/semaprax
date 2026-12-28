@@ -94,7 +94,11 @@ nothing.
   are JSON, at most 1 MiB. JSON `i64`, `f64`, and reference fields require
   number tokens; quoted numeric strings are rejected. Browser form controls
   still accept decimal text and encode it as a number token. `i64` values
-  round-trip exactly.
+  round-trip exactly. With JSON source-token support, integer and reference
+  fields accept a decimal or exponent token only when its exact value is a
+  signed 64-bit integer. For example, `9007199254740993.0` is accepted,
+  while `1.00000000000000001` and `1e-9999` are rejected. The decoder
+  expands at most 19 digits for integer conversion.
 - 400 with `{"errors":[{field, message}]}` for type errors, failed rules, and
   missing reference targets. 404 for unknown rows. 409 when deleting a row
   that another row references.

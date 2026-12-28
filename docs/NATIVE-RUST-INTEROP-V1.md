@@ -728,7 +728,7 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
 nor a manifest. It calls `preview_native_rust_sdk` once without starting
@@ -746,6 +746,17 @@ contain `callback`, `direct`, `encoded` and `id`. Import rows contain
 Unavailable optional signatures, domains and host objects are JSON
 `null`. Lists follow canonical selection order. A successful preview
 cannot be used to authorize a later build.
+
+Supply `--rust-host` once to print an editable Rust module plus LF. The
+module defines `pub struct Host;` and implements `NativeRustSdkImports` from
+`semaprax_generated_native_rust_sdk`. It uses the checked encoded method
+signatures in canonical order, including when short names collide. Each stub
+ignores its arguments and returns `NativeRustSdkImportResult::HostFailure`.
+An empty import selection generates an empty trait implementation. No
+source body, capability grant or host execution is included. The caller
+must separately build the SDK for the same selection and explicitly admit
+capabilities. Repeating either preview flag, combining both, or passing
+`--rust-host` to a build is a usage error (`SPX-B112`, exit 2).
 
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection

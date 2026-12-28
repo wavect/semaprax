@@ -103,6 +103,54 @@ fn preview_cli_mixed_and_collision_without_tools() {
         assert!(plain.contains(api["exports"][0][key].as_str().unwrap()));
     }
 
+    let mut host_args = [ARGS, &["--rust-host"]].concat();
+    let host = success(&host_args, MIXED);
+    assert_eq!(
+        host,
+        r#"use semaprax_generated_native_rust_sdk::{NativeRustSdkImportResult, NativeRustSdkImports};
+
+pub struct Host;
+
+impl NativeRustSdkImports for Host {
+    fn spx_host_dot_adjust(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64> {
+        let _ = arg_0;
+        NativeRustSdkImportResult::HostFailure
+    }
+    fn spx_host_dot_double(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64> {
+        let _ = arg_0;
+        NativeRustSdkImportResult::HostFailure
+    }
+}
+"#
+    );
+    host_args.swap(4, 6);
+    assert_eq!(host, success(&host_args, MIXED));
+
+    let varied = MIXED
+        .replace("twice(value: i64)", "twice()")
+        .replace("adjust(value: i64)", "adjust(value: i64, positive: bool)")
+        .replace("adjust(twice(value))", "adjust(twice(), value > 0)");
+    let varied_host = success(&host_args, &varied);
+    assert!(varied_host.contains("fn spx_host_dot_double(&mut self)->NativeRustSdkImportResult<i64> {\n        NativeRustSdkImportResult::HostFailure"));
+    assert!(varied_host.contains("fn spx_host_dot_adjust(&mut self,arg_0: i64, arg_1: bool)->NativeRustSdkImportResult<i64> {\n        let _ = arg_0;\n        let _ = arg_1;"));
+
+    // Neither import can use its short name. The encoded trait is complete
+    // and canonically ordered even when both stable IDs end in "adjust".
+    host_args[6] = "other.adjust";
+    let ambiguous = MIXED.replace("host.double", "other.adjust");
+    assert_eq!(
+        success(&host_args, &ambiguous),
+        host.replace("spx_host_dot_double", "spx_other_dot_adjust")
+    );
+    let empty = r#"module words;
+@id("words.answer") fn answer() -> i64 { 42 }
+@id("words.main") fn main() -> i64 { 0 }
+"#;
+    assert_eq!(
+        success(&["--rust-host", "--stdin", "--export", "words.answer"], empty),
+        "use semaprax_generated_native_rust_sdk::NativeRustSdkImports;\n\npub struct Host;\n\nimpl NativeRustSdkImports for Host {\n}\n"
+    );
+
     args[6] = "host.apply";
     let collision = success(&args, &MIXED.replace("host.double", "host.apply"));
     let api: Value = serde_json::from_str(&collision).unwrap();
@@ -126,6 +174,10 @@ fn preview_cli_refuses_authority_bytes_and_extra_flags() {
         &["--output", secret][..],
         &["--manifest-path", secret],
         &["--json", "--json"],
+        &["--rust-host", "--rust-host"],
+        &["--rust-host", "--json"],
+        &["--json", "--rust-host"],
+        &["--rust-host", "--output", secret],
         &["--capability", "host.math"],
         &["--import", "calculator.apply"],
         &["--stdin"],
@@ -140,6 +192,19 @@ fn preview_cli_refuses_authority_bytes_and_extra_flags() {
             "SPX-B112: invalid Native Rust SDK preview options\n"
         );
     }
+    let output = binary()
+        .arg("source")
+        .args(ARGS)
+        .args(["--output", secret, "--rust-host"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        stderr(&output),
+        "SPX-B112: invalid Native Rust SDK source options\n"
+    );
     assert!(!path.exists());
     for bytes in [&b""[..], &b"secret\xff"[..]] {
         let output = preview(ARGS, bytes);
@@ -152,6 +217,7 @@ fn preview_cli_refuses_authority_bytes_and_extra_flags() {
     }
     for args in [
         ARGS[..7].to_vec(),
+        [&ARGS[..7], &["--rust-host"]].concat(),
         [ARGS, &["--json", "--capability", "secret.extra"]].concat(),
     ] {
         let output = preview(&args, MIXED.as_bytes());

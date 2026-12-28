@@ -292,7 +292,43 @@ cargo generate-lockfile --offline --manifest-path "$manifest"
 cargo run --offline --locked --manifest-path "$manifest"
 ```
 
-Expect `42` and LF. To check the required Rust return type with the same
+Expect `42` and LF.
+
+### Start with an editable Rust host
+
+Use the same selection to print a host module, even when two stable IDs
+end in the same name. The shell saves stdout in a fresh file alongside
+the consumer above.
+
+```sh
+semaprax-native-rust-sdk preview --rust-host --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < "$src/math.spx" > "$WORK/callback-consumer/src/host.rs"
+```
+
+Try this as the temporary consumer's `src/main.rs` with the unedited host.
+
+```rust
+mod host;
+use semaprax_generated_native_rust_sdk as sdk;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut sdk = sdk::NativeRustSdk::new(host::Host, &["host.math"])?;
+    assert_eq!(sdk.apply(20), Err(sdk::NativeRustSdkCallError::HostFailed));
+    Ok(())
+}
+```
+
+To return 42, replace the stub bodies for `spx_host_dot_double` and
+`spx_host_dot_adjust` with `arg_0.checked_mul(2)` and
+`arg_0.checked_add(2)` respectively, each followed by
+`.map_or(NativeRustSdkImportResult::HostFailure, NativeRustSdkImportResult::Success)`.
+Change the assertion to `assert_eq!(sdk.apply(20)?, 42);` and rerun the
+locked consumer.
+
+### Check the Rust method signatures
+
+To check the required Rust return type with the same
 built SDK on Linux, use Bash and the same absolute `RUSTC`. The negative
 control [wrong.rs](functions/wrong.rs) returns an integer from `adjust`
 and must fail with E0271. The other controls try a conflicting mutable

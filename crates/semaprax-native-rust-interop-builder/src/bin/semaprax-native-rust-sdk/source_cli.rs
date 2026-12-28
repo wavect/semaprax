@@ -25,9 +25,15 @@ fn select(list: &mut Vec<String>, limit: usize, value: OsString) -> Option<()> {
     Some(())
 }
 
+enum Preview {
+    Text,
+    Json,
+    RustHost,
+}
+
 enum Destination {
     Build(PathBuf),
-    Preview { json: bool },
+    Preview(Preview),
 }
 
 fn parse(
@@ -41,14 +47,15 @@ fn parse(
     };
     let mut stdin = false;
     let mut output = None;
-    let mut json = false;
+    let mut format = None;
     while let Some(flag) = args.next() {
         match flag.to_str()? {
             "--stdin" if !stdin => stdin = true,
             "--export" => select(&mut options.exports, 32, option_value(&mut args).ok()?)?,
             "--import" => select(&mut options.imports, 32, option_value(&mut args).ok()?)?,
             "--capability" => select(&mut options.capabilities, 64, option_value(&mut args).ok()?)?,
-            "--json" if preview && !json => json = true,
+            "--json" if preview && format.is_none() => format = Some(Preview::Json),
+            "--rust-host" if preview && format.is_none() => format = Some(Preview::RustHost),
             "--output" if !preview && output.is_none() => {
                 output = Some(PathBuf::from(option_value(&mut args).ok()?));
             }
@@ -65,7 +72,7 @@ fn parse(
         return None;
     }
     let destination = if preview {
-        Destination::Preview { json }
+        Destination::Preview(format.unwrap_or(Preview::Text))
     } else {
         Destination::Build(output.filter(|path| path.is_absolute())?)
     };
@@ -150,6 +157,34 @@ fn preview_text(api: &NativeRustSdkPreview) -> String {
     lines.join("\n")
 }
 
+// Only the checked package renderer's trait declarations enter this module.
+// Never splice in a display name, failure domain, source fragment or comment.
+fn rust_host(api: &NativeRustSdkPreview) -> Option<String> {
+    use std::fmt::Write as _;
+
+    let mut output = String::from("use semaprax_generated_native_rust_sdk::");
+    if api.imports.is_empty() {
+        output.push_str("NativeRustSdkImports;");
+    } else {
+        output.push_str("{NativeRustSdkImportResult, NativeRustSdkImports};");
+    }
+    output.push_str("\n\npub struct Host;\n\nimpl NativeRustSdkImports for Host {\n");
+    for import in &api.imports {
+        let signature = import.encoded.strip_suffix(';')?;
+        writeln!(output, "    {signature} {{").ok()?;
+        // Parameters are positional arg_N. Count only those in the parameter
+        // list, keeping the complete declaration verbatim for later edits.
+        let (_, tail) = signature.split_once("(&mut self")?;
+        let (parameters, _) = tail.split_once(")->")?;
+        for (index, _) in parameters.matches("arg_").enumerate() {
+            writeln!(output, "        let _ = arg_{index};").ok()?;
+        }
+        output.push_str("        NativeRustSdkImportResult::HostFailure\n    }\n");
+    }
+    output.push('}');
+    Some(output)
+}
+
 pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result<String, ExitCode> {
     let (options, destination) = parse(args, preview).ok_or_else(|| {
         let mode = if preview { "preview" } else { "source" };
@@ -161,7 +196,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
         ExitCode::FAILURE
     })?;
     let output = match destination {
-        Destination::Preview { json } => {
+        Destination::Preview(format) => {
             let api = preview_native_rust_sdk(&text, Path::new("stdin.spx"), options).map_err(
                 |diagnostics| {
                     let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
@@ -169,11 +204,11 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                     ExitCode::FAILURE
                 },
             )?;
-            return Ok(if json {
-                preview_json(&api)
-            } else {
-                preview_text(&api)
-            });
+            return match format {
+                Preview::Text => Ok(preview_text(&api)),
+                Preview::Json => Ok(preview_json(&api)),
+                Preview::RustHost => rust_host(&api).ok_or_else(|| CliError::ResultOutput.report()),
+            };
         }
         Destination::Build(output) => output,
     };

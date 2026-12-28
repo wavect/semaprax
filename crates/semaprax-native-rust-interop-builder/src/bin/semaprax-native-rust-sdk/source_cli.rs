@@ -1,7 +1,8 @@
-//! Single-source transport only. The public builder owns all tool and output authority.
+//! Single-source transport and read-only previews. The public builder owns all tool and output authority.
 use super::{option_value, BTreeMap, CliError, ExitCode, OsString, PathBuf};
 use semaprax_native_rust_interop::{
-    build_native_rust_sdk, preview_native_rust_sdk, NativeRustSdkOptions, NativeRustSdkPreview,
+    build_native_rust_sdk, preview_native_rust_sdk, preview_project_native_rust_sdk,
+    NativeRustSdkExport, NativeRustSdkImport, NativeRustSdkOptions, NativeRustSdkPreview,
 };
 use serde_json::json;
 use std::io::Read;
@@ -91,9 +92,11 @@ fn source(input: impl Read) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-fn preview_json(api: &NativeRustSdkPreview) -> String {
-    let exports = api
-        .exports
+fn signature_json(
+    exports: &[NativeRustSdkExport],
+    imports: &[NativeRustSdkImport],
+) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
+    let exports = exports
         .iter()
         .map(|export| {
             json!({
@@ -104,8 +107,7 @@ fn preview_json(api: &NativeRustSdkPreview) -> String {
             })
         })
         .collect::<Vec<_>>();
-    let imports = api
-        .imports
+    let imports = imports
         .iter()
         .map(|import| {
             json!({
@@ -120,6 +122,11 @@ fn preview_json(api: &NativeRustSdkPreview) -> String {
             })
         })
         .collect::<Vec<_>>();
+    (exports, imports)
+}
+
+fn preview_json(api: &NativeRustSdkPreview) -> String {
+    let (exports, imports) = signature_json(&api.exports, &api.imports);
     json!({
         "capabilities": api.capabilities,
         "descriptor_digest": api.descriptor_digest,
@@ -133,18 +140,24 @@ fn preview_json(api: &NativeRustSdkPreview) -> String {
     .to_string()
 }
 
-fn preview_text(api: &NativeRustSdkPreview) -> String {
+fn preview_text(
+    module: &str,
+    target: &str,
+    capabilities: &[String],
+    exports: &[NativeRustSdkExport],
+    imports: &[NativeRustSdkImport],
+) -> String {
     let mut lines = vec![
-        format!("{} ({})", api.module, api.target_triple),
-        format!("capabilities [{}]", api.capabilities.join(", ")),
+        format!("{module} ({target})"),
+        format!("capabilities [{}]", capabilities.join(", ")),
     ];
-    for export in &api.exports {
+    for export in exports {
         lines.push(format!("export {}  {}", export.id, export.encoded));
         for signature in [&export.direct, &export.callback].into_iter().flatten() {
             lines.push(format!("  {signature}"));
         }
     }
-    for import in &api.imports {
+    for import in imports {
         lines.push(format!("import {}  {}", import.id, import.encoded));
         if let Some(domain) = &import.failure_domain {
             lines.push(format!("  failure status {domain:?}"));
@@ -159,17 +172,17 @@ fn preview_text(api: &NativeRustSdkPreview) -> String {
 
 // Only the checked package renderer's trait declarations enter this module.
 // Never splice in a display name, failure domain, source fragment or comment.
-fn rust_host(api: &NativeRustSdkPreview) -> Option<String> {
+fn rust_host(imports: &[NativeRustSdkImport]) -> Option<String> {
     use std::fmt::Write as _;
 
     let mut output = String::from("use semaprax_generated_native_rust_sdk::");
-    if api.imports.is_empty() {
+    if imports.is_empty() {
         output.push_str("NativeRustSdkImports;");
     } else {
         output.push_str("{NativeRustSdkImportResult, NativeRustSdkImports};");
     }
     output.push_str("\n\npub struct Host;\n\nimpl NativeRustSdkImports for Host {\n");
-    for import in &api.imports {
+    for import in imports {
         let signature = import.encoded.strip_suffix(';')?;
         writeln!(output, "    {signature} {{").ok()?;
         // Parameters are positional arg_N. Count only those in the parameter
@@ -183,6 +196,65 @@ fn rust_host(api: &NativeRustSdkPreview) -> Option<String> {
     }
     output.push('}');
     Some(output)
+}
+
+fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, Preview)> {
+    let mut manifest = None;
+    let mut format = None;
+    while let Some(flag) = args.next() {
+        match flag.to_str()? {
+            "--manifest-path" if manifest.is_none() => {
+                manifest = Some(PathBuf::from(option_value(&mut args).ok()?));
+            }
+            "--json" if format.is_none() => format = Some(Preview::Json),
+            "--rust-host" if format.is_none() => format = Some(Preview::RustHost),
+            _ => return None,
+        }
+    }
+    Some((manifest?, format.unwrap_or(Preview::Text)))
+}
+
+pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<String, ExitCode> {
+    let (manifest, format) = project_options(args).ok_or_else(|| {
+        eprintln!("SPX-B112: invalid Native Rust SDK preview-project options");
+        ExitCode::from(2)
+    })?;
+    let api = preview_project_native_rust_sdk(&manifest).map_err(|diagnostics| {
+        for diagnostic in diagnostics {
+            if diagnostic.code == "SPX-J114" {
+                eprintln!("{}: {}", diagnostic.code, diagnostic.message);
+            } else {
+                eprintln!(
+                    "{}: Project Native Rust SDK preview failed",
+                    diagnostic.code
+                );
+            }
+        }
+        ExitCode::FAILURE
+    })?;
+    match format {
+        Preview::Text => Ok(format!(
+            "{}\nproject_revision {}\nworkspace_revision {}\nsubject_digest {}\ndescriptor_digest {}",
+            preview_text(&api.module, &api.target_triple, &api.capabilities, &api.exports, &api.imports),
+            api.project_revision, api.workspace_revision, api.subject_digest, api.descriptor_digest,
+        )),
+        Preview::Json => {
+            let (exports, imports) = signature_json(&api.exports, &api.imports);
+            Ok(json!({
+                "capabilities": api.capabilities,
+                "descriptor_digest": api.descriptor_digest,
+                "exports": exports,
+                "imports": imports,
+                "module": api.module,
+                "project_revision": api.project_revision,
+                "schema": "semaprax.project-native-rust-sdk-preview.v1",
+                "subject_digest": api.subject_digest,
+                "target_triple": api.target_triple,
+                "workspace_revision": api.workspace_revision,
+            }).to_string())
+        }
+        Preview::RustHost => rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report()),
+    }
 }
 
 pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result<String, ExitCode> {
@@ -205,9 +277,17 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                 },
             )?;
             return match format {
-                Preview::Text => Ok(preview_text(&api)),
+                Preview::Text => Ok(preview_text(
+                    &api.module,
+                    &api.target_triple,
+                    &api.capabilities,
+                    &api.exports,
+                    &api.imports,
+                )),
                 Preview::Json => Ok(preview_json(&api)),
-                Preview::RustHost => rust_host(&api).ok_or_else(|| CliError::ResultOutput.report()),
+                Preview::RustHost => {
+                    rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report())
+                }
             };
         }
         Destination::Build(output) => output,

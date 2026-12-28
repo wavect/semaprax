@@ -54,17 +54,84 @@ pub fn build_project_native_rust_sdk(
     output: &Path,
 ) -> Result<ProjectNativeRustSdkBundle, Vec<Diagnostic>> {
     semaprax::project::with_authenticated_project(manifest_path, |snapshot| {
-        let manifest = snapshot.manifest();
-        if manifest.schema() != semaprax::project::PROJECT_SCHEMA {
-            return Err(vec![Diagnostic::io(
-                "SPX-J114",
-                format!(
-                    "a Project with profile `{}` has no standalone Native Rust SDK; use `semaprax build --target rust`",
-                    manifest.profile().unwrap_or(manifest.schema())
-                ),
-            )]);
-        }
+        require_standalone(snapshot)?;
         build_authenticated_project_native_rust_sdk(snapshot, output)
+    })
+}
+
+fn require_standalone(
+    snapshot: &semaprax::project::ProjectSnapshot,
+) -> Result<(), Vec<Diagnostic>> {
+    let manifest = snapshot.manifest();
+    if manifest.schema() != semaprax::project::PROJECT_SCHEMA {
+        return Err(vec![Diagnostic::io(
+            "SPX-J114",
+            format!(
+                "a Project with profile `{}` has no standalone Native Rust SDK; use `semaprax build --target rust`",
+                manifest.profile().unwrap_or(manifest.schema())
+            ),
+        )]);
+    }
+    Ok(())
+}
+
+/// Read-only signatures for one authenticated Project and the current target.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectNativeRustSdkPreview {
+    pub module: String,
+    pub project_revision: String,
+    pub workspace_revision: String,
+    pub subject_digest: String,
+    pub descriptor_digest: String,
+    pub target_triple: String,
+    pub capabilities: Vec<String>,
+    pub exports: Vec<NativeRustSdkExport>,
+    pub imports: Vec<NativeRustSdkImport>,
+}
+
+/// Authenticate the ordinary Project SDK inputs and replay Phase A without
+/// invoking tools or publishing a package. A build reopens its own inputs.
+pub fn preview_project_native_rust_sdk(
+    manifest_path: &Path,
+) -> Result<ProjectNativeRustSdkPreview, Vec<Diagnostic>> {
+    semaprax::project::with_authenticated_project(manifest_path, |snapshot| {
+        require_standalone(snapshot)?;
+        snapshot.with_authenticated_native_rust_sdk_subject(|input| {
+            let subject = ProjectSdkSubject::from_authenticated(&input)?;
+            verify_project_subject(subject.canonical.as_bytes(), &subject)
+                .map_err(|error| vec![error])?;
+            let (options, target) = build::selection(subject.options()).map_err(|e| vec![e])?;
+            let program = input.program();
+            if program.module != subject.entry_module {
+                return Err(vec![sdk_error(
+                    "Native Rust Project SDK subject replay failed",
+                )]);
+            }
+            let prepared = crate::implementation::prepare_project_native_rust_interop(
+                program,
+                subject.canonical.as_bytes(),
+            )?;
+            let facts = descriptor::parse_project_descriptor(
+                prepared.descriptor().as_bytes(),
+                &program.module,
+                &subject.digest,
+                target,
+                &options,
+            )
+            .map_err(|e| vec![e])?;
+            let (exports, imports) = package::preview::signatures(&facts);
+            Ok(ProjectNativeRustSdkPreview {
+                module: facts.module,
+                project_revision: subject.project_revision,
+                workspace_revision: subject.workspace_revision,
+                subject_digest: subject.digest,
+                descriptor_digest: prepared.descriptor_digest().to_owned(),
+                target_triple: facts.target,
+                capabilities: options.capabilities,
+                exports,
+                imports,
+            })
+        })
     })
 }
 
@@ -91,6 +158,14 @@ pub fn build_authenticated_project_native_rust_sdk(
 }
 
 impl ProjectSdkSubject {
+    pub(super) fn options(&self) -> NativeRustSdkOptions {
+        NativeRustSdkOptions {
+            exports: self.exports.iter().map(|fact| fact.id.clone()).collect(),
+            imports: self.imports.clone(),
+            capabilities: self.capabilities.clone(),
+        }
+    }
+
     pub(super) fn from_authenticated(
         input: &semaprax::project::ProjectNativeSdkSubject<'_>,
     ) -> Result<Self, Vec<Diagnostic>> {

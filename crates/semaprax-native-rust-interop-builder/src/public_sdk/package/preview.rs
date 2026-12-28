@@ -1,4 +1,4 @@
-//! Single-source, current-host projection. No prepared artifact leaves Phase A.
+//! Current-host signature projection. No prepared artifact leaves Phase A.
 use super::*;
 
 /// Descriptive signatures only. A build checks its original inputs again.
@@ -58,20 +58,35 @@ pub fn preview_native_rust_sdk(
         &options,
     )
     .map_err(|e| vec![e])?;
+    let (exports, imports) = signatures(&facts);
+    Ok(NativeRustSdkPreview {
+        module: facts.module,
+        source_revision: facts.source_revision,
+        descriptor_digest: prepared.descriptor_digest().to_owned(),
+        target_triple: facts.target,
+        capabilities: options.capabilities,
+        exports,
+        imports,
+    })
+}
+
+pub(in crate::public_sdk) fn signatures(
+    facts: &DescriptorFacts,
+) -> (Vec<NativeRustSdkExport>, Vec<NativeRustSdkImport>) {
     let exports = facts
         .exports
         .iter()
         .map(|export| {
-            let direct = direct_name(&facts, &export.id);
+            let direct = direct_name(facts, &export.id);
             NativeRustSdkExport {
                 id: export.id.clone(),
                 encoded: export_signature(export, None),
                 direct: direct.map(|name| export_signature(export, Some(name))),
-                callback: direct.and_then(|name| callback_signature(&facts, name, export)),
+                callback: direct.and_then(|name| callback_signature(facts, name, export)),
             }
         })
         .collect();
-    let names = host_names(&facts);
+    let names = host_names(facts);
     let imports = facts
         .imports
         .iter()
@@ -87,15 +102,7 @@ pub fn preview_native_rust_sdk(
             }),
         })
         .collect();
-    Ok(NativeRustSdkPreview {
-        module: facts.module,
-        source_revision: facts.source_revision,
-        descriptor_digest: prepared.descriptor_digest().to_owned(),
-        target_triple: facts.target,
-        capabilities: options.capabilities,
-        exports,
-        imports,
-    })
+    (exports, imports)
 }
 
 #[cfg(test)]

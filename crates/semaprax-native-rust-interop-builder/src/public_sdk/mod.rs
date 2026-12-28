@@ -687,7 +687,10 @@ pub use package::preview::{
     preview_native_rust_sdk, NativeRustSdkExport, NativeRustSdkHostField, NativeRustSdkImport,
     NativeRustSdkPreview,
 };
-pub use project::{build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk};
+pub use project::{
+    build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk,
+    preview_project_native_rust_sdk, ProjectNativeRustSdkPreview,
+};
 pub use serde_projection::{prepare_serde_record_projection, SerdeRecordProjection};
 
 #[cfg(test)]

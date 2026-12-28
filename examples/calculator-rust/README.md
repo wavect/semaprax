@@ -29,6 +29,23 @@ daemon shut down before the second build. The two packages intentionally bind
 different Project and source revisions; the evidence compares their public
 stable-ID behavior, not whole-package bytes.
 
+## Inspect the Project before building
+
+From the repository root, an installed builder can show the six signatures
+without configuring the native toolchain. The JSON includes the Project and
+workspace revisions and the subject and descriptor digests.
+
+```sh
+semaprax-native-rust-sdk preview-project --manifest-path examples/calculator-project/semaprax.toml
+semaprax-native-rust-sdk preview-project --manifest-path examples/calculator-project/semaprax.toml --json
+```
+
+Rust callers can use `preview_project_native_rust_sdk(&manifest_path)`.
+For a Project with callbacks, substitute `--rust-host` for `--json` to print
+a starting host whose methods all return `HostFailure`. This calculator has
+no imports, so its implementation is empty. Building still checks the
+current Project independently.
+
 ## Configure macOS builds
 
 Run the following from the repository root in the shell you will use for

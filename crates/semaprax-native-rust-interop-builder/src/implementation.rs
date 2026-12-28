@@ -696,6 +696,19 @@ pub(crate) fn indexed_scalar_rust_method(
     result.map_err(|error| vec![error])
 }
 
+pub(crate) fn prepare_project_native_rust_interop(
+    program: &ResolvedProgram,
+    project_subject_bytes: &[u8],
+) -> Result<PreparedNativeRustInterop, Vec<Diagnostic>> {
+    let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
+        prepare_project_native_rust_interop_bounded(program, project_subject_bytes)
+    });
+    if overflowed {
+        return Err(vec![b109("max_builder_bytes", MAX_BUILDER_BYTES)]);
+    }
+    result.map_err(|error| vec![error])
+}
+
 pub(crate) fn build_project_native_rust_interop_bundle(
     program: &ResolvedProgram,
     project_subject_bytes: &[u8],

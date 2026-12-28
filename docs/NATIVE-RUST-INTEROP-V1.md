@@ -469,6 +469,36 @@ data grants no permission to build or call a host. Publication takes the
 original inputs again and performs its own checks. Projects, indexed
 bindings and owned-data packages are outside this preview.
 
+## Preview a Project Rust SDK
+
+`preview_project_native_rust_sdk(manifest_path: &Path)` returns
+`Result<ProjectNativeRustSdkPreview, Vec<Diagnostic>>` for the same
+non-indexed Project v1 inputs as `build_project_native_rust_sdk`.
+It reads the authenticated Project snapshot, derives and verifies the
+canonical subject and uses the linked program for bounded Phase A.
+Descriptor replay checks the module, subject digest, current target and
+canonical selection before rendering the same signatures described above.
+The snapshot is rechecked before a successful return. A Project profile
+retains the standalone builder's `SPX-J114` refusal.
+
+Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host]`.
+The manifest and linked program determine the selections. The default text
+appends the Project and workspace revisions, subject digest and descriptor
+digest to the signature listing. JSON uses
+`semaprax.project-native-rust-sdk-preview.v1` with `capabilities`,
+`descriptor_digest`, `exports`, `imports`, `module`, `project_revision`,
+`schema`, `subject_digest`, `target_triple` and `workspace_revision`.
+The two revisions identify the Project and its workspace separately.
+The subject is target-neutral and the descriptor binds the current target.
+There is no single `source_revision`. The Rust host mode emits the same
+fail-closed stubs as the single-source command. Repeated or conflicting
+options, source selections, index inputs and output paths are usage errors
+(`SPX-B112`, exit 2). Admission failures return exit 1 with empty stdout.
+
+Preview neither discovers tools nor runs linked code. It publishes no
+package and grants no import capabilities. A later build reauthenticates
+its inputs and must still satisfy tool, linking and publication checks.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API

@@ -626,11 +626,7 @@ pub(super) fn build_project_native_rust_sdk_inner(
     subject: &ProjectSdkSubject,
     output: &Path,
 ) -> Result<NativeRustSdkBundle, PublicBuildError> {
-    let options = NativeRustSdkOptions {
-        exports: subject.exports.iter().map(|fact| fact.id.clone()).collect(),
-        imports: subject.imports.clone(),
-        capabilities: subject.capabilities.clone(),
-    };
+    let options = subject.options();
     build_sdk_inner(
         SdkInput::Project {
             program,

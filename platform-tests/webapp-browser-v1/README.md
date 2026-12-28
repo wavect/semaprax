@@ -49,6 +49,15 @@ Workboard uses a separate database. It checks coordinated workflow changes,
 presentation traps, exact numeric values and exclusion of view fields from
 the snapshot and CSV. Its two very large row IDs come from an intercepted
 read. All writes and the permissions governing them use the generated server.
+The edit tests preserve stored CR, CRLF and LF through a points change,
+then deliberately edit the title. Two tabs exercise conflicting updates
+across adjacent integers above the safe JavaScript range, stale deletes,
+malformed preconditions, unchanged history and retries after a reload.
+With only the Workboard projection, run the focused cases from this directory.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" ./node_modules/.bin/playwright test workboard.spec.mjs --workers=1
+```
 
 The standalone action check runs directly against the generated server.
 The browser also activates the generated actions and checks a dashboard

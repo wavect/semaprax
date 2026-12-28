@@ -18,13 +18,21 @@ for this first member, then sign in. Keep
 setup private. Access is unrestricted until the first password is set.
 
 Choose **+ New Task**. Enter a **Task title**, then change **Story points**
-from 7 to 8. The draft card highlights as you type. Choose **Create**.
+from 3 to 8. The draft card highlights as you type. Choose **Create**.
 On either workflow board, edit **Delivery stage** and **Review status** to
 `Done` together. The highlighted card changes from **Ready** to **Complete**.
 
 [Typed webapp views v1](../../docs/WEBAPP-VIEWS-V1.md) explains the view
 fields, failure behavior, local-only access model and how to restart with
-the same data. Compiler and browser verification is pending.
+the same data.
+
+To try concurrent edits, open the same task in two tabs and choose **Edit**
+in both. Save a new estimate in one tab. Change the title in the other and
+choose **Save**. The second tab keeps your draft and asks you to reload.
+Copy your changes before reloading, review the new estimate, then reapply
+the title. A delete from a stale detail page also leaves the newer task
+intact. The [row precondition](../../docs/WEBAPP-PROJECTION-V1.md) covers
+stored fields. Named actions below operate on the latest row.
 
 For a one-click update, open an unfinished task and choose **Add point**
 or **Complete**. These buttons come from `task_action_add_point` and

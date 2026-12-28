@@ -6,7 +6,8 @@ rule, workflow, write policy and presentation. The compiler generates the
 browser and server. Change the module and generate again to change the view.
 There is no HTML or JavaScript to maintain.
 
-This is a local example. Focused compiler and browser verification is pending.
+This example runs on loopback. The [Workboard browser tests](../platform-tests/webapp-browser-v1/tests/workboard.spec.mjs)
+exercise the generated UI and server together, including edits from two tabs.
 
 ## Try Workboard
 

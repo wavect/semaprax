@@ -17,6 +17,10 @@ fn main() -> Result<(), web::client::Error> {
         q: Some(Mode::Closed),
         format: Some(Mode::Open),
     };
+    // Probe has no stored text field. Preserve its fallback label as text.
+    let fallback = br##"[{"entity":"probe","labels":[{"id":7,"label":"#7"}]}]"##;
+    let labels = web::probe::labels().decode(200, fallback)?;
+    assert_eq!((labels[0].id, labels[0].label.as_str()), (7, "#7"));
     let page = web::probe::page(10, None, &filters)?;
     assert_eq!(
         page.path(),

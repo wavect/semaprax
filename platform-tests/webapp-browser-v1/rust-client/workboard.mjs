@@ -71,6 +71,7 @@ try {
     ["GET", list, 200], ["GET", row, 200], ["GET", row, 404, viewer], ["POST", done, 200], ["POST", done, 400],
     ["PUT", row, 200], ["DELETE", row, 204], ["GET", row, 404], ["GET", list, 200],
     ...[2, 3, 4, 5].map(() => ["POST", list, 201]),
+    ["GET", "/api/~labels?entity=task", 200, viewer],
     ...reads(filters), ...reads(narrow), ...reads("&filter.review=Done"),
     ["GET", page + filters, 200, viewer], ["DELETE", list + "/2", 204],
     ["GET", page + "&after=2" + filters, 200, viewer],

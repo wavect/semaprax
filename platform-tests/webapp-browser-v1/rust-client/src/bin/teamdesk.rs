@@ -55,7 +55,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     let source = include_str!("../task_web.rs");
     let complete = include_str!("../teamdesk_web.rs");
     assert!(source.len() < complete.len());
-    for name in ["page", "filtered", "csv", "snapshot"] {
+    for name in ["labels", "page", "filtered", "csv", "snapshot"] {
         let declaration = format!("pub fn {name}(");
         assert_eq!(complete.matches(&declaration).count(), 1, "{declaration}");
         assert_eq!(source.matches(&declaration).count(), 1, "{declaration}");
@@ -83,6 +83,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     enums.sort_unstable();
     assert_eq!(enums, ["pub enum Priority {", "pub enum TaskStatus {"]);
 
+    compare_labels()?;
     let filters = task::Filters {
         search: Some("Verify references".into()),
         priority: Some(Priority::High),
@@ -140,6 +141,86 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
         assert_eq!(
             request.decode(200, malformed.as_bytes()),
             Err(Error::InvalidResponse)
+        );
+    }
+    Ok(())
+}
+
+fn compare_labels() -> Result<(), selected::client::Error> {
+    use selected::client::{Error, Label};
+
+    let all = web::task::labels();
+    let task = selected::task::labels();
+    assert_eq!(task.path(), "/api/~labels?entity=task");
+    assert_eq!(task.path(), all.path());
+    assert_eq!(task.method(), "GET");
+    assert!(task.body().is_none());
+    assert_eq!(task.expected_status(), 200);
+    let account = web::member::labels();
+    assert_eq!(account.path(), "/api/~labels?entity=member");
+    let empty = br#"[{"entity":"member","labels":[]}]"#;
+    assert!(account.decode(200, empty).unwrap().is_empty());
+    assert_eq!(task.decode(200, empty), Err(Error::InvalidResponse));
+    assert_eq!(task.decode(403, b"denied"), Err(Error::Status(403)));
+
+    // Keep collection order, even when IDs descend and cannot round-trip via f64.
+    let wire = r#"[{"entity":"task","labels":[{"id":9007199254740993,"label":"雪"},{"id":2,"label":""}]}]"#;
+    let labels = task.decode(200, wire.as_bytes())?;
+    assert_eq!(
+        labels,
+        [
+            Label {
+                id: 9_007_199_254_740_993,
+                label: "雪".into()
+            },
+            Label {
+                id: 2,
+                label: String::new()
+            },
+        ]
+    );
+    let full = all.decode(200, wire.as_bytes()).unwrap();
+    assert_eq!(labels.len(), full.len());
+    for (single, all) in labels.iter().zip(full) {
+        assert_eq!(single.id, all.id);
+        assert_eq!(single.label, all.label);
+    }
+
+    for bad in [
+        "[]",
+        r#"[{"entity":"task","labels":[]},{"entity":"task","labels":[]}]"#,
+        r#"[["task",[]]]"#,
+        r#"[{"entity":"task","labels":[],"more":false}]"#,
+        r#"[{"entity":"task","entity":"task","labels":[]}]"#,
+        r#"[{"entity":"task","labels":[],"labels":[]}]"#,
+        r#"[{"entity":"task"}]"#,
+        r#"[{"entity":"task","labels":{}}]"#,
+    ] {
+        assert_eq!(
+            task.decode(200, bad.as_bytes()),
+            Err(Error::InvalidResponse),
+            "{bad}"
+        );
+    }
+    for bad in [
+        r#"[1,"positional"]"#,
+        r#"{"id":1,"label":"a","x":1}"#,
+        r#"{"id":1,"id":2,"label":"b"}"#,
+        r#"{"id":1,"label":"a","label":"b"}"#,
+        r#"{"id":1,"label":false}"#,
+        r#"{"id":1}"#,
+        r#"{"id":-1,"label":"a"}"#,
+        r#"{"id":0,"label":"a"}"#,
+        r#"{"id":1.0,"label":"a"}"#,
+        r#"{"id":"1","label":"a"}"#,
+        r#"{"id":9223372036854775808,"label":"a"}"#,
+        r#"{"id":1,"label":"a"},{"id":1,"label":"b"}"#,
+    ] {
+        let group = format!(r#"[{{"entity":"task","labels":[{bad}]}}]"#);
+        assert_eq!(
+            task.decode(200, group.as_bytes()),
+            Err(Error::InvalidResponse),
+            "{bad}"
         );
     }
     Ok(())

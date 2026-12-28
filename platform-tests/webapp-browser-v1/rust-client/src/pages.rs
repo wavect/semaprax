@@ -88,6 +88,14 @@ pub(super) fn exercise() -> Result<(), Error> {
         };
         assert_eq!(send(task::create(&fields)?)?.id, id);
     }
+    let labels = send(task::labels())?;
+    assert_eq!(
+        labels
+            .iter()
+            .map(|l| (l.id, l.label.as_str()))
+            .collect::<Vec<_>>(),
+        [(2, "Snow 雪&+?#% 2"), (4, "=Snow 雪&+?#% 4, \"four\""),]
+    );
     // The viewer cannot read 3 or 5. Both full-list formats must enforce
     // this before matching the search and both namespaced enum filters.
     let rows = send(task::filtered(&filters))?;

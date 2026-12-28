@@ -163,6 +163,9 @@ fn cases_begin(out: &mut String, count: impl std::fmt::Display) {
 const READ_END: &str = r#"        ]
     }
 }
+pub fn labels() -> client::Request<::std::vec::Vec<client::Label>> {
+    client::labels(PATH)
+}
 pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
     -> Result<client::Request<client::Page<Row>>, client::Error>
 {

@@ -223,6 +223,53 @@ fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R, Error> {
     Ok(value)
 }
 
+fn unique<T>(items: Vec<Object<T>>, id: impl Fn(&T) -> i64) -> Result<Vec<T>, Error> {
+    let mut ids = std::collections::BTreeSet::new();
+    items
+        .into_iter()
+        .map(|Object(item)| {
+            let key = id(&item);
+            if key <= 0 || !ids.insert(key) {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(item)
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Label {
+    pub id: i64,
+    pub label: String,
+}
+
+pub(super) fn labels(path: &str) -> Request<Vec<Label>> {
+    #[derive(::serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        entity: String,
+        labels: Vec<Object<Label>>,
+    }
+    const PREFIX: &str = "/api/~labels?entity=";
+    Request {
+        method: "GET",
+        path: format!("{PREFIX}{path}"),
+        body: None,
+        status: 200,
+        id: None,
+        page_limit: 0,
+        parse: |request, bytes| {
+            let [Object(group)]: [Object<Group>; 1] =
+                ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
+            if request.path.strip_prefix(PREFIX) != Some(group.entity.as_str()) {
+                return Err(Error::InvalidResponse);
+            }
+            unique(group.labels, |item| item.id)
+        },
+    }
+}
+
 pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
     Request {
         method: "GET",
@@ -234,16 +281,7 @@ pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
         parse: |_, bytes| {
             let entries: Vec<Object<R>> =
                 ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
-            let mut ids = std::collections::BTreeSet::new();
-            entries
-                .into_iter()
-                .map(|Object(r)| {
-                    if r.id() <= 0 || !ids.insert(r.id()) {
-                        return Err(Error::InvalidResponse);
-                    }
-                    Ok(r)
-                })
-                .collect()
+            unique(entries, R::id)
         },
     }
 }

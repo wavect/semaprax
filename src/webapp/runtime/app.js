@@ -84,7 +84,6 @@ function destination(hash) {
 }
 
 function collections({ kind, e }, me, setup) {
-  if (kind === "dashboard") return entities;
   const paths = new Set();
   const labels = (entity) => {
     for (const f of entity.fields) if (f.type === "ref") paths.add(f.ref);
@@ -107,8 +106,14 @@ function collections({ kind, e }, me, setup) {
 
 async function loadRoute(target, me, setup, pin, current) {
   const { kind, e, key } = target;
-  const needed = collections(target, me, setup);
   const rows = Object.create(null), index = Object.create(null);
+  if (kind === "dashboard") {
+    const { status, data } = await api("GET", "/api/~dashboard", pin);
+    if (!current() || (ACC && status === 401)) return null;
+    if (status !== 200) throw new Error("invalid dashboard (" + status + ")");
+    return { rows, index, tiles: dashboardData(data) };
+  }
+  const needed = collections(target, me, setup);
   // Skip the single read when keys, self-references or actors already need all rows.
   if ((kind === "detail" || kind === "edit") && !needed.includes(e)) {
     const { status, data } = await api("GET", "/api/" + e.path + "/" + key, pin);
@@ -159,33 +164,63 @@ const cmp = (a, b) => (isErr(a) || isErr(b) ? isErr(a) - isErr(b) : a < b ? -1 :
 const flash = (msg) => { const old = document.getElementById("flash"); if (old) old.remove(); if (msg) $main.prepend(h("div", { class: "flash", id: "flash", role: "alert" }, msg)); };
 
 // ---- views ----
-// The authenticated collection is also the entire aggregate input. Never
-// substitute server counts, a reference index, or the current filtered page.
-function dashboardTile(e) {
-  const rows = D[e.path], open = link("#/" + e.path, e.name);
+// Validate the full envelope before publishing the route. An arithmetic
+// failure is local to a summary, but a malformed response cannot be trusted.
+function dashboardData(data) {
+  const require = (ok) => { if (!ok) throw new Error("invalid dashboard"); };
+  const keys = (o, names) => require(o && typeof o === "object" && !Array.isArray(o) &&
+    !rt.isJSONNumber(o) && Object.keys(o).length === names.length && names.every((k) => Object.hasOwn(o, k)));
+  const integer = (text, signed = false) => {
+    require(typeof text === "string" && /^(?:0|-?[1-9][0-9]{0,18})$/.test(text));
+    const n = BigInt(text);
+    require(n >= (signed ? -9223372036854775808n : 0n) && n <= 9223372036854775807n);
+    return n;
+  };
+  keys(data, entities.map((e) => e.path));
+  return entities.map((e) => {
+    const tile = data[e.path];
+    if (!e.dashboard) {
+      keys(tile, ["count", "enums"]);
+      const total = integer(tile.count), fields = e.fields.filter((f) => f.type === "enum");
+      keys(tile.enums, fields.map((f) => f.name));
+      for (const f of fields) {
+        const values = enums[f.enum], counts = tile.enums[f.name];
+        keys(counts, values);
+        require(values.reduce((sum, key) => sum + integer(counts[key]), 0n) === total);
+      }
+      return tile;
+    }
+    if (tile?.error === "overflow") {
+      keys(tile, ["error"]);
+      return null;
+    }
+    keys(tile, ["inputs"]);
+    keys(tile.inputs, e.dashboard.inputs.map((i) => i.name));
+    const inputs = Object.create(null);
+    for (const { name, kind } of e.dashboard.inputs) inputs[name] = integer(tile.inputs[name], kind === "sum");
+    if (inputs.count_rows !== undefined) {
+      const subtotals = new Map();
+      for (const { name, kind, field } of e.dashboard.inputs) {
+        if (kind !== "bool" && kind !== "case") continue;
+        const n = (subtotals.get(field) ?? 0n) + inputs[name];
+        require(n <= inputs.count_rows);
+        subtotals.set(field, n);
+      }
+    }
+    return inputs;
+  });
+}
+
+function dashboardTile(e, inputs) {
+  const open = link("#/" + e.path, e.name);
   if (!e.dashboard) {
-    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, rows.length),
+    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, inputs.count),
       e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
         h("p", {}, h("strong", {}, f.name)),
-        enums[f.enum].map((c) => h("p", {}, `${c}: ${rows.filter((r) => r[f.name] === c).length}`)))));
+        enums[f.enum].map((c) => h("p", {}, `${c}: ${inputs.enums[f.name][c]}`)))));
   }
   try {
-    const inputs = Object.create(null);
-    for (const { name, kind, field, value } of e.dashboard.inputs) {
-      let n = 0n;
-      switch (kind) {
-        case "count": n = BigInt(rows.length); break;
-        case "bool":
-        case "case":
-          for (const row of rows) if (row[field] === (kind === "bool" ? true : value)) n = rt.add(n, 1n);
-          break;
-        case "sum":
-          for (const row of rows) n = rt.add(n, row[field]);
-          break;
-        default: throw new Error("invalid dashboard input");
-      }
-      inputs[name] = n;
-    }
+    if (!inputs) throw new rt.Trap("overflow");
     const summary = e.dashboard.render(inputs);
     return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
       h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
@@ -195,8 +230,8 @@ function dashboardTile(e) {
   }
 }
 
-function dashboard() {
-  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map(dashboardTile)));
+function dashboard(tiles) {
+  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(e, tiles[i]))));
 }
 
 // A view has only the current readable row. Its results can fill text slots
@@ -699,6 +734,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
+  let tiles;
   try {
     let setup = false, me = null, pin = null;
     if (ACC) {
@@ -716,7 +752,7 @@ async function route() {
     if (!data) return signIn();
     if (PIN !== pin || ME?.id !== me?.id || SETUP !== setup) clearSession();
     PIN = pin; ME = me; SETUP = setup;
-    D = data.rows; I = data.index;
+    D = data.rows; I = data.index; tiles = data.tiles;
   } catch (err) {
     if (current()) unavailable(err);
     return;
@@ -724,7 +760,7 @@ async function route() {
   const { kind, path, id, key, e } = target;
   drawNav(path || "");
   let view;
-  if (kind === "dashboard") view = dashboard();
+  if (kind === "dashboard") view = dashboard(tiles);
   else if (kind === "audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
   else if (kind === "list") view = listView(e);

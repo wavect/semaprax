@@ -532,6 +532,46 @@ async function api(req, res, parts, c) {
   if (!commit(res, () => { t.rows.delete(row.id); t.next = row.id; undoPw(); }, audit(c, t, row.id, "create", null, row, pw !== null))) return;
   send(res, 201, out(t, row), undefined, { location: `/api/${t.ent.path}/${row.id}` });
 }
+// One read-policy pass per entity, in stored order. In particular a later
+// negative value must not cancel an earlier checked sum overflow.
+function dashboardTile(t, c) {
+  const { dashboard, fields } = t.ent;
+  if (!dashboard) {
+    const names = fields.filter((f) => f.type === "enum");
+    const counts = Object.fromEntries(names.map((f) =>
+      [f.name, Object.fromEntries(enums[f.enum].map((value) => [value, 0n]))]));
+    let count = 0n;
+    for (const row of t.rows.values()) {
+      if (!canR(c, t, row)) continue;
+      count = rt.add(count, 1n);
+      for (const { name } of names) {
+        const key = row[name];
+        counts[name][key] = rt.add(counts[name][key], 1n);
+      }
+    }
+    return { count, enums: counts };
+  }
+  const inputs = Object.fromEntries(dashboard.inputs.map(({ name }) => [name, 0n]));
+  try {
+    for (const row of t.rows.values()) {
+      if (!canR(c, t, row)) continue;
+      for (const { name, kind, field, value } of dashboard.inputs) {
+        switch (kind) {
+          case "bool": if (row[field] === true) inputs[name] = rt.add(inputs[name], 1n); break;
+          case "case": if (row[field] === value) inputs[name] = rt.add(inputs[name], 1n); break;
+          case "count": inputs[name] = rt.add(inputs[name], 1n); break;
+          case "sum": inputs[name] = rt.add(inputs[name], row[field]); break;
+          default: throw new Error("invalid dashboard input");
+        }
+      }
+    }
+    return { inputs };
+  } catch (e) {
+    if (e instanceof rt.Trap && e.code === "overflow") return { error: "overflow" };
+    throw e;
+  }
+}
+
 async function route(req, res, p) {
   if (p.length === 2 && p[0] === "session" && p[1] === "csrf" && req.method === "GET") {
     const csrf = protection.issue(req);
@@ -542,6 +582,12 @@ async function route(req, res, p) {
   if (!c) return fail(res, 401, "sign in required");
   if (!["GET", "HEAD"].includes(req.method) && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  if (p.length === 1 && p[0] === "~dashboard") {
+    if (req.method !== "GET") return fail(res, 405, "method not allowed");
+    const tiles = Object.create(null);
+    for (const [path, t] of tables) tiles[path] = dashboardTile(t, c);
+    return send(res, 200, JSON.stringify(tiles, (_, v) => typeof v === "bigint" ? String(v) : v));
+  }
   if (p.length === 1 && p[0] === "audit" && !tables.has("audit")) {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     if (!canAudit(c)) return fail(res, 403, "not allowed to read the audit log");

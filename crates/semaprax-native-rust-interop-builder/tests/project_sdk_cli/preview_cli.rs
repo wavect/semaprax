@@ -315,6 +315,7 @@ fn preview_cli_rust_callbacks_refuse_other_modes_and_builds() {
 
 fn refuse_callback_modes_and_builds(flag: &str) {
     for mode in [
+        "--rust-named",
         "--rust-state",
         "--rust-callbacks",
         "--rust-host",
@@ -563,4 +564,72 @@ fn call_plan_refuses_conflicts_and_unadmitted_selection_before_publication() {
         stderr(&missing_grant),
         "SPX-B107: Native Rust SDK preview failed\n"
     );
+}
+
+#[test]
+fn named_template_source_binds_fields_in_checked_order_without_tools() {
+    let mut args = [ARGS, &["--rust-named"]].concat();
+    let text = success(&args, MIXED);
+    args.swap(4, 6);
+    assert_eq!(success(&args, MIXED), text);
+    let body = text
+        .split_once("pub fn callbacks() -> impl NativeRustSdkImports {\n    Callbacks {\n")
+        .unwrap()
+        .1;
+    let (adjust, double) = body
+        .split_once("double: callback_args::double::bind(")
+        .unwrap();
+    assert!(adjust.contains("adjust: callback_args::adjust::bind("));
+    for field in [adjust, double] {
+        assert!(field.contains(concat!(
+            "|args| -> NativeRustSdkImportResult<i64> {\n",
+            "            let _: i64 = args.value;\n",
+            "            NativeRustSdkImportResult::HostFailure\n",
+            "        }),"
+        )));
+    }
+
+    // Colliding tails require qualified names on both sides of each binding.
+    let varied = MIXED
+        .replace("host.adjust", "left.read")
+        .replace("host.double", "right.read")
+        .replace("twice(value: i64)", "twice()")
+        .replace("adjust(value: i64)", "adjust(value: i64, positive: bool)")
+        .replace("adjust(twice(value))", "adjust(twice(), value > 0)");
+    args[4] = "left.read";
+    args[6] = "right.read";
+    let qualified = success(&args, &varied);
+    args.swap(4, 6);
+    assert_eq!(success(&args, &varied), qualified);
+    assert!(qualified.contains(concat!(
+        "    QualifiedCallbacks {\n",
+        "        spx_left_dot_read: callback_args::spx_left_dot_read::bind(|args| -> NativeRustSdkImportResult<i64> {\n",
+        "            let _: i64 = args.value;\n",
+        "            let _: bool = args.positive;\n",
+        "            NativeRustSdkImportResult::HostFailure\n",
+        "        }),\n",
+        "        spx_right_dot_read: callback_args::spx_right_dot_read::bind(|args| -> NativeRustSdkImportResult<i64> {\n",
+        "            let _ = args;\n",
+        "            NativeRustSdkImportResult::HostFailure\n",
+        "        }),"
+    )));
+}
+
+#[test]
+fn named_template_source_refuses_empty_hosts_conflicts_and_builds() {
+    let empty = br#"module words;
+@id("words.answer") fn answer() -> i64 { 42 }
+@id("words.main") fn main() -> i64 { 0 }
+"#;
+    let refused = preview(
+        &["--rust-named", "--stdin", "--export", "words.answer"],
+        empty,
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        stderr(&refused),
+        "SPX-B112: Native Rust SDK preview failed\n"
+    );
+    refuse_callback_modes_and_builds("--rust-named");
 }

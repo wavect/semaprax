@@ -463,14 +463,19 @@ fn project_preview_rust_state_rejects_empty_conflicting_and_build_modes() {
         stderr(&empty),
         "SPX-B112: --rust-state requires at least one import\n"
     );
+    refuse_project_callback_modes_and_builds(&pure, &manifest, "--rust-state");
+}
+
+fn refuse_project_callback_modes_and_builds(pure: &TestRoot, manifest: &Path, flag: &str) {
     for mode in [
+        "--rust-named",
         "--rust-state",
         "--rust-callbacks",
         "--rust-host",
         "--json",
         "--call-plan",
     ] {
-        let output = preview(&manifest, &["--rust-state", mode]);
+        let output = preview(manifest, &[flag, mode]);
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert_eq!(
@@ -485,14 +490,48 @@ fn project_preview_rust_state_rejects_empty_conflicting_and_build_modes() {
         .env_remove("RUSTC")
         .env_remove("SEMAPRAX_ARCHIVER")
         .args(["project", "--manifest-path"])
-        .arg(&manifest)
+        .arg(manifest)
         .arg("--output")
         .arg(&output)
-        .arg("--rust-state")
+        .arg(flag)
         .output()
         .unwrap();
     assert_eq!(build.status.code(), Some(2));
     assert!(build.stdout.is_empty());
     assert!(stderr(&build).starts_with("SPX-B112:"));
     assert!(!output.exists());
+}
+
+#[test]
+fn named_template_project_binds_checked_imports_without_tools() {
+    let callback = TestRoot::new();
+    let manifest = callback_project(&callback);
+    let text = success(&manifest, &["--rust-named"]);
+    assert_eq!(success(&manifest, &["--rust-named"]), text);
+    assert!(text.contains(concat!(
+        "pub fn callbacks() -> impl NativeRustSdkImports {\n",
+        "    Callbacks {\n",
+        "        adjust: callback_args::adjust::bind(|args| -> NativeRustSdkImportResult<i64> {\n",
+        "            let _: i64 = args.value;\n",
+        "            NativeRustSdkImportResult::HostFailure\n",
+        "        }),\n",
+        "    }\n",
+        "}\n"
+    )));
+    assert_eq!(fs::read_dir(&callback.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(callback.0.join("src")).unwrap().count(), 2);
+}
+
+#[test]
+fn named_template_project_refuses_empty_hosts_conflicts_and_builds() {
+    let pure = TestRoot::new();
+    let manifest = calculator(&pure);
+    let empty = preview(&manifest, &["--rust-named"]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(empty.stdout.is_empty());
+    assert_eq!(
+        stderr(&empty),
+        "SPX-B112: Project Native Rust SDK preview failed\n"
+    );
+    refuse_project_callback_modes_and_builds(&pure, &manifest, "--rust-named");
 }

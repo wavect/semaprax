@@ -82,7 +82,9 @@ source and compiler when the contract changes.
 
 | Operation | Method and path | Success | Rust builder |
 | --- | --- | --- | --- |
-| List readable rows | `GET /api/{entity}` | 200, array | `list()` |
+| List readable rows | `GET /api/{entity}` | 200, array | `list()` or `filtered(&filters)` |
+| Export filtered rows | `GET /api/{entity}?format=csv` | 200, CSV text | `csv(&filters)` |
+| Dashboard totals | `GET /api/~dashboard` | 200, [all entity tiles](WEBAPP-VIEWS-V1.md#dashboard-response) | HTTP only |
 | Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
@@ -94,9 +96,9 @@ source and compiler when the contract changes.
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
 
-In Rust, `list()` returns all readable rows and `page` supports search
-and enum filters. CSV remains a separate HTTP option. Account entities
-expose `list`, `page` and `get` in Rust. Account creation over HTTP requires a password
+The dashboard always covers the application, even when a client
+inventory selects a subset. Account entities expose only read operations
+in Rust. Account creation over HTTP requires a password
 outside setup. Account updates can omit it to retain the existing password.
 A supplied password must be a string of at least eight UTF-8 bytes.
 
@@ -158,6 +160,34 @@ A computed output is `client::Computed<T>`, either `Value(T)` or
 `Error { error: String }`. A computed error can accompany a successful
 row read. Computed fields are absent from `Fields`.
 
+## Filter and export from Rust
+
+Pass the same typed filters to a complete list, CSV export or page.
+The generated builders percent-encode the text and use the exact enum
+case spelling. The server checks permissions on every read.
+
+```rust
+use web::{enums::Stage, task};
+
+let filters = task::Filters {
+    search: Some("review + docs".into()),
+    stage: Some(Stage::Open),
+    ..Default::default()
+};
+let records = task::filtered(&filters);
+let export = task::csv(&filters);
+assert_eq!(records.path(), "/api/task?q=review%20%2B%20docs&filter.stage=Open");
+assert_eq!(export.path(), "/api/task?format=csv&q=review%20%2B%20docs&filter.stage=Open");
+```
+
+Send each request through your own transport and cap the response
+before decoding. `records.decode(status, bytes)` checks the same typed
+rows as `list()`. `export.decode(status, bytes)` returns the original
+UTF-8 text including quoting and CRLF. It checks status, UTF-8, the
+exact ordered header and final CRLF. It does not parse individual CSV
+records. Use JSON for typed values and [pages](#read-a-page-from-rust)
+to limit how many records a request returns.
+
 ## Read a page from Rust
 
 Build a [page request](WEBAPP-PROJECTION-V2.md#read-a-page-of-records)
@@ -216,7 +246,8 @@ and `default`. Other spellings, including leading underscores and reserved
 names, become `spx_` plus the lowercase hexadecimal UTF-8 bytes. For
 example, `type` becomes `spx_74797065`. Wire names remain unchanged.
 
-`list()` returns a `Request<Vec<Row>>` directly. Other builders return
+`list()` and `filtered` return a `Request<Vec<Row>>` directly and
+`csv` returns a `Request<String>`. Other builders return
 `Result<Request<T>, client::Error>`, with `T` equal to `Row` or `()` for
 delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
 as nonfinite floats and nonpositive references give `InvalidBody`. An encoded request body over
@@ -352,6 +383,19 @@ writable entity gained typed draft and conditional write methods.
 | Workboard Rust | 17,463 / 4,687 / 4,693 | 16,543 / 4,425 / 4,430 |
 | TeamDesk JSON | 9,552 / 2,496 / 2,432 | 2,929 / 813 / 785 |
 | TeamDesk Rust | 77,086 / 20,836 / 20,906 | 18,375 / 4,869 / 4,877 |
+
+At `df960f82c`, dashboards and collection filters added 281 bytes
+to the JSON inventory and 28 to the plain summary. Rust clients include
+the new filtered list and CSV builders and per-entity CSV headers.
+
+| Application and output | All entities | Task only |
+| --- | ---: | ---: |
+| Workboard summary | 730 / 197 / 197 | 648 / 176 / 176 |
+| Workboard JSON | 3,270 / 898 / 861 | 3,082 / 851 / 814 |
+| Workboard Rust | 19,743 / 5,287 / 5,295 | 18,329 / 4,888 / 4,894 |
+| TeamDesk summary | 3,231 / 779 / 777 | 633 / 166 / 165 |
+| TeamDesk JSON | 9,833 / 2,566 / 2,497 | 3,210 / 883 / 850 |
+| TeamDesk Rust | 88,790 / 24,059 / 24,143 | 20,254 / 5,357 / 5,365 |
 
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.

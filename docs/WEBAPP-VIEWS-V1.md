@@ -256,11 +256,36 @@ first, third and fourth forms in this table.
 
 Use the exact field spelling and the snake-case variant name. The compiler
 rejects ambiguous inputs, names that shadow stored or computed fields,
-references and computed values. The client computes each input over the
-server-authorized collection before local filtering and pagination.
-An empty sum is zero. An overflowing intermediate sum or a failed
-expression shows **Summary unavailable** on that tile. Other tiles and
-navigation remain usable.
+references and computed values. The generated server computes each input
+over the rows the current reader can see, in stored order before filtering
+or pagination. An empty sum is zero. An overflowing intermediate sum
+or a failed presentation expression shows **Summary unavailable** on
+that tile. Other tiles and navigation remain usable.
+
+### Dashboard response
+
+The browser reads `GET /api/~dashboard` once after session discovery.
+The server applies the same session precondition and read policies as
+a collection request. The response has one key for each entity path.
+Every count and sum is a canonical decimal string in the signed 64-bit
+range. Counts are nonnegative. For example, a Workboard reader with
+one visible open task can receive the following response.
+
+```json
+{
+  "member": {"count": "1", "enums": {}},
+  "task": {"inputs": {"count_rows": "1", "count_stage_open": "1", "sum_points": "9007199254740993"}}
+}
+```
+
+A default tile includes the total and an `enums` map from each stored
+enum field to counts for every case, including zeros. A custom tile
+supplies only its declared `inputs`, or `{"error":"overflow"}` if
+aggregation failed. The browser validates the response before replacing
+the page and runs the generated summary function on those inputs.
+Malformed counts or missing tiles leave a retry prompt. The route
+transmits no rows or computed columns. Its work still scales with
+the number of stored rows and aggregate inputs.
 
 ## Order and label the form
 

@@ -262,6 +262,20 @@ test("read only the signed-in route data and reject invalid detail responses", a
       member: { count: "1", enums: {} },
       task: { inputs: { count_rows: "1", count_stage_open: "1", sum_points: "3" } },
     });
+    // A malformed tile must not publish the other tile or previous totals.
+    const expected = { count_rows: "1", count_stage_open: "1", sum_points: "3" };
+    for (const bad of [
+      { count_rows: "01" }, { count_stage_open: "2" }, { sum_points: "9223372036854775808" },
+      { sum_points: 3 }, { raw_title: "Focused" },
+    ]) {
+      const json = { member: { count: "1", enums: {} }, task: { inputs: { ...expected, ...bad } } };
+      await page.route(url("api/~dashboard"), route => route.fulfill({ json }), { times: 1 });
+      await page.reload();
+      await expect(page.getByRole("alert")).toContainText("invalid dashboard");
+      await expect(page.locator(".grid")).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.locator(".summary")).toContainText("1 task · 3 points");
     await visit("task/1", ["task/1", "member", "task/1/history"], async () => {
       await expect(page.locator(".view-title")).toHaveText("Focused");
       await actor();

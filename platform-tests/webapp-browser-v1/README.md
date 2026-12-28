@@ -99,6 +99,27 @@ The task list still loads all 26 tasks for client-side filtering and paging.
 The measurement covers transfer volume for this fixture only. It does not
 measure elapsed time or server work.
 
+## Dashboard reads
+
+Run `node measure-route-reads.mjs "$OUT_DIR" --dashboard` in this
+directory with generated TeamDesk output. This uses the same signed-in
+fixture with 26 tasks. It checks all 20 rendered totals and every enum
+count, including zeros. The two local Chromium runs used identical
+`schema.js` files. The compiler built at `6a21f60c9` emitted the earlier
+runtime, verified byte for byte against `f99955076`.
+
+| TeamDesk runtime | Successful API GETs | Decoded response bytes |
+| --- | ---: | ---: |
+| [f99955076](evidence/f99955076-dashboard.jsonl) | 21 | 7,456 |
+| [df960f82c](evidence/df960f82c-dashboard.jsonl) | 2 | 1,485 |
+
+Both counts include session discovery. The new response carries totals
+without row bodies. The old task collection alone was 6,570 bytes.
+The server still scans stored rows and checks visibility. With a mostly
+empty database, including every zero enum count can cost more bytes than
+sending empty lists. These figures exclude HTTP headers and static assets
+and make no latency claim.
+
 ## Form reads
 
 Run `node measure-route-reads.mjs "$OUT_DIR" --forms` on TeamDesk. It
@@ -165,6 +186,26 @@ result against the original JSON bytes.
 See the [recorded samples](evidence/f9e03519a-rollups.json). The timing
 excludes HTTP, permission checks, parent filtering, storage and browser
 work. Other data distributions and machines can give different timings.
+
+## Filtered CSV exports
+
+Generate the [edge fixture](rust-client/edge.spx) from the repository root.
+Use the same TeamDesk output and Chromium installation as above.
+
+```sh
+EDGE="$(mktemp -d)/edge"
+"$SEMAPRAX_BIN" webapp platform-tests/webapp-browser-v1/rust-client/edge.spx -o "$EDGE"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_EDGE_ROOT="$EDGE" \
+  ./node_modules/.bin/playwright test export.spec.mjs --workers=1
+```
+
+The test seeds three rows, filters fields named `q` and `format` and
+compares a browser download with the exact CSV for the one matching row.
+It also checks the unfiltered CSV, JSON IDs and refusals for ambiguous
+or malformed filters. The Rust client fixture checks both formats through
+a restricted viewer's session, including UTF-8 search, quoted text and a
+leading spreadsheet formula character.
 
 ## Rust client
 

@@ -1,3 +1,13 @@
+## Web dashboard and collection exports
+
+- A [dashboard](docs/WEBAPP-VIEWS-V1.md#dashboard-response) fetches
+  counts and checked summary inputs in one read after session discovery.
+  The server applies read policies before computing totals (#3458).
+- Fields named `q` and `format` now have [unambiguous filters](docs/WEBAPP-PROJECTION-V2.md#filter-a-collection-or-csv)
+  in full JSON lists and CSV downloads. Generated Rust clients reuse
+  typed filters for [both formats](docs/WEBAPP-CLIENT-V1.md#filter-and-export-from-rust)
+  and paged reads (#3459, #3460).
+
 ## Native Rust SDK call planning
 
 - `preview --call-plan` and `preview-project --call-plan` [map Rust argument positions](docs/NATIVE-RUST-INTEROP-V1.md#preview-argument-names-and-crossing-bounds)

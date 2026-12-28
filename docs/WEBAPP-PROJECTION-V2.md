@@ -146,6 +146,24 @@ every name and type that is valid in that position: the entity's fields,
 `me` and `my_<field>` in policies, and every rollup over the actual child
 entities.
 
+## Filter a collection or CSV
+
+`GET /api/task?q=review&filter.stage=Open` returns the full list of
+readable matches. Add `&format=csv` to export the same selection.
+The search covers stored strings. Use `filter.<field>` for any stored
+enum, even one named `q` or `format`. For example,
+`?format=csv&filter.q=Open&filter.format=Closed` exports rows matching
+both enum fields. A bare `q` always selects text search and
+`format=csv` always selects the CSV representation.
+
+On full lists, the original bare field spelling still works for
+ordinary enums such as `stage=Open`. If an enum is named `format`,
+bare values other than `csv` retain the legacy filter behavior.
+Malformed query pairs, bad UTF-8 or escapes, duplicate keys, two
+spellings of the same filter and invalid namespaced fields or cases
+return HTTP 400. The full collection still ignores unknown bare field
+names. Use the namespaced spelling to catch mistakes.
+
 ## Read a page of records
 
 Use `GET /api/task/page?limit=25&filter.stage=Open&q=review` to fetch up to

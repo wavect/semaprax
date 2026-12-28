@@ -56,17 +56,24 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
     .unwrap();
     writeln!(out, "{MODULE_ATTRS}\npub mod client {{").unwrap();
     out.push_str(include_str!("rust_client_support.rs.in"));
+    let account = |entity: &Entity| {
+        model
+            .login
+            .as_ref()
+            .is_some_and(|(path, _)| path == &entity.path)
+    };
+    let shared = Shared {
+        reads: model.entities.len() > 1,
+        writes: model.entities.iter().filter(|e| !account(e)).count() > 1,
+    };
+    shared.emit(&mut out);
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
     for (name, cases) in super::api_contract::exposed_enums(model) {
         enumeration(&mut out, name, cases);
     }
     out.push_str("}\n");
     for entity in &model.entities {
-        let account = model
-            .login
-            .as_ref()
-            .is_some_and(|(path, _)| path == &entity.path);
-        entity_module(&mut out, entity, account);
+        entity_module(&mut out, entity, account(entity), shared);
     }
     out
 }
@@ -118,7 +125,58 @@ fn enumeration(out: &mut String, name: &str, cases: &[String]) {
     out.push_str("        }\n    }\n}\n");
 }
 
-fn page(out: &mut String, entity: &Entity) {
+// Define macros only inside client, and only when reused. Siblings invoke
+// them by path. Nothing enters the including module's textual macro scope.
+#[derive(Clone, Copy)]
+struct Shared {
+    reads: bool,
+    writes: bool,
+}
+
+impl Shared {
+    fn emit(self, out: &mut String) {
+        if self.reads {
+            out.push_str(
+                "macro_rules! __spx_reads { ($n:literal; $($field:ident => $wire:literal,)*) => {\n",
+            );
+            cases_begin(out, "$n");
+            out.push_str("            $(($wire, self.$field.map(|case| case.__wire())),)*\n");
+            out.push_str(READ_END);
+            out.push_str("} }\npub(super) use __spx_reads;\n");
+        }
+        if self.writes {
+            out.push_str(
+                "macro_rules! __spx_writes { ($($field:ident $(.$copy:ident())?,)*) => {\n",
+            );
+            out.push_str(WRITE_BEGIN);
+            out.push_str("            $($field: self.row().$field $(.$copy())?,)*\n");
+            out.push_str(WRITE_END);
+            out.push_str("} }\npub(super) use __spx_writes;\n");
+        }
+    }
+}
+
+fn cases_begin(out: &mut String, count: impl std::fmt::Display) {
+    writeln!(out, "impl Filters {{\n    fn cases(&self) -> [(&'static str, Option<&'static str>); {count}] {{\n        [").unwrap();
+}
+
+const READ_END: &str = r#"        ]
+    }
+}
+pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
+    -> Result<client::Request<client::Page<Row>>, client::Error>
+{
+    client::page::<Row>(PATH, limit, after, filters.search.as_deref(), &filters.cases())
+}
+pub fn filtered(filters: &Filters) -> client::Request<::std::vec::Vec<Row>> {
+    client::filtered::<Row>(PATH, filters.search.as_deref(), &filters.cases())
+}
+pub fn csv(filters: &Filters) -> client::Request<::std::string::String> {
+    client::csv::<Row>(PATH, filters.search.as_deref(), &filters.cases())
+}
+"#;
+
+fn page(out: &mut String, entity: &Entity, shared: Shared) {
     let filters = entity
         .fields
         .iter()
@@ -142,12 +200,16 @@ pub struct Filters {
     for (_, name, ty) in &filters {
         writeln!(out, "    pub {name}: Option<super::enums::{ty}>,").unwrap();
     }
-    writeln!(
-        out,
-        "}}\nimpl Filters {{\n    fn cases(&self) -> [(&'static str, Option<&'static str>); {}] {{\n        [",
-        filters.len()
-    )
-    .unwrap();
+    out.push_str("}\n");
+    if shared.reads {
+        write!(out, "client::__spx_reads!({};", filters.len()).unwrap();
+        for (wire, name, _) in &filters {
+            write!(out, " {name} => {wire:?},").unwrap();
+        }
+        out.push_str(");\n");
+        return;
+    }
+    cases_begin(out, filters.len());
     for (wire, name, _) in &filters {
         writeln!(
             out,
@@ -155,23 +217,7 @@ pub struct Filters {
         )
         .unwrap();
     }
-    out.push_str(
-        r#"        ]
-    }
-}
-pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
-    -> Result<client::Request<client::Page<Row>>, client::Error>
-{
-    client::page::<Row>(PATH, limit, after, filters.search.as_deref(), &filters.cases())
-}
-pub fn filtered(filters: &Filters) -> client::Request<::std::vec::Vec<Row>> {
-    client::filtered::<Row>(PATH, filters.search.as_deref(), &filters.cases())
-}
-pub fn csv(filters: &Filters) -> client::Request<::std::string::String> {
-    client::csv::<Row>(PATH, filters.search.as_deref(), &filters.cases())
-}
-"#,
-    );
+    out.push_str(READ_END);
 }
 
 #[derive(Clone, Copy)]
@@ -223,7 +269,7 @@ fn field(out: &mut String, field: &Field, side: Side) {
     writeln!(out, "    pub {name}: {ty},").unwrap();
 }
 
-fn entity_module(out: &mut String, entity: &Entity, account: bool) {
+fn entity_module(out: &mut String, entity: &Entity, account: bool, shared: Shared) {
     writeln!(out, "{MODULE_ATTRS}\npub mod {} {{", ident(&entity.path)).unwrap();
     writeln!(
         out,
@@ -267,7 +313,7 @@ pub fn get(id: i64) -> Result<client::Request<Row>, client::Error> {
 }
 "#,
     );
-    page(out, entity);
+    page(out, entity, shared);
     if !account {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",
@@ -275,9 +321,36 @@ pub fn get(id: i64) -> Result<client::Request<Row>, client::Error> {
         for stored in &entity.fields {
             field(out, stored, Side::Write);
         }
-        out.push_str(
-            r#"}
-pub fn create(fields: &Fields) -> Result<client::Request<Row>, client::Error> {
+        out.push_str("}\n");
+        out.push_str(if shared.writes {
+            "client::__spx_writes!("
+        } else {
+            WRITE_BEGIN
+        });
+        // Start a draft from the exact stored values. Synthetic id, computed
+        // fields and rollups must never enter a replacement request.
+        for stored in &entity.fields {
+            let name = ident(&stored.name);
+            let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
+            if shared.writes {
+                write!(out, "{name}{copy},").unwrap();
+            } else {
+                writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+            }
+        }
+        out.push_str(if shared.writes { ");\n" } else { WRITE_END });
+        if !entity.action_inputs.is_empty() {
+            out.push_str("pub mod actions {\n");
+            for (verb, inputs) in &entity.action_inputs {
+                action(out, verb, inputs);
+            }
+            out.push_str("}\n");
+        }
+    }
+    out.push_str("}\n");
+}
+
+const WRITE_BEGIN: &str = r#"pub fn create(fields: &Fields) -> Result<client::Request<Row>, client::Error> {
     client::create::<Row>(PATH, fields)
 }
 pub fn replace(id: i64, fields: &Fields) -> Result<client::Request<Row>, client::Error> {
@@ -294,17 +367,9 @@ pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
 impl client::Snapshot<Row> {
     pub fn fields(&self) -> Fields {
         Fields {
-"#,
-        );
-        // Start a draft from the exact stored values. Synthetic id, computed
-        // fields and rollups must never enter a replacement request.
-        for stored in &entity.fields {
-            let name = ident(&stored.name);
-            let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
-            writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
-        }
-        out.push_str(
-            r#"        }
+"#;
+
+const WRITE_END: &str = r#"        }
     }
     pub fn replace(&self, fields: &Fields) -> Result<client::Guarded<Row>, client::Error> {
         Ok(self.guard(replace(self.row().id, fields)?))
@@ -313,18 +378,7 @@ impl client::Snapshot<Row> {
         Ok(self.guard(delete(self.row().id)?))
     }
 }
-"#,
-        );
-        if !entity.action_inputs.is_empty() {
-            out.push_str("pub mod actions {\n");
-            for (verb, inputs) in &entity.action_inputs {
-                action(out, verb, inputs);
-            }
-            out.push_str("}\n");
-        }
-    }
-    out.push_str("}\n");
-}
+"#;
 
 fn action(out: &mut String, verb: &str, inputs: &[Field]) {
     writeln!(out, "pub mod {} {{", ident(verb)).unwrap();

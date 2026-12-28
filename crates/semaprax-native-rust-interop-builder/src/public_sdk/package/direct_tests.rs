@@ -482,3 +482,113 @@ fn direct_sdk_qualified_hosts_use_every_encoded_field_only_when_needed() {
         }
     }
 }
+
+#[test]
+fn named_sdk_forwards_declared_fields_in_order_only_through_preflight() {
+    let mut descriptor = facts(&["app.divide", "app.flush"], &["host.adjust"]);
+    descriptor.exports[0].parameters = [
+        ("left", Scalar::I64),
+        ("right", Scalar::I64),
+        ("enabled", Scalar::Bool),
+    ]
+    .map(|(name, ty)| Parameter {
+        name: name.into(),
+        ty,
+    })
+    .to_vec();
+    descriptor.exports[1].parameters.clear();
+    descriptor.exports[1].result = Scalar::Unit;
+    let mut output = String::new();
+    render_named(&mut output, &descriptor).unwrap();
+    let mut replay = String::new();
+    render_named(&mut replay, &descriptor).unwrap();
+    assert_eq!(output, replay);
+    assert_eq!(output.matches("pub mod named").count(), 1);
+    assert!(output.contains(concat!(
+        "pub struct spx_app_dot_divide{pub left: ::core::primitive::i64,",
+        "pub right: ::core::primitive::i64,pub enabled: ::core::primitive::bool,}"
+    )));
+    assert!(output.contains(concat!(
+        "impl spx_app_dot_divide{pub fn call<H:super::NativeRustSdkImports>",
+        "(self,sdk:&mut super::NativeRustSdk<H>)->::core::result::Result<",
+        "::core::primitive::i64,super::preflight::PreflightError>{",
+        "super::preflight::spx_app_dot_divide(sdk,self.left,self.right,self.enabled)}}"
+    )));
+    assert!(output.contains("pub struct spx_app_dot_flush{}"));
+    assert!(output.contains(
+        "Result<(),super::preflight::PreflightError>{super::preflight::spx_app_dot_flush(sdk)}}"
+    ));
+    assert!(output.contains("pub use self::spx_app_dot_divide as divide;"));
+    assert!(output.contains("pub use self::spx_app_dot_flush as flush;"));
+    assert!(!output.contains("sdk."));
+    assert!(!output.contains("spx_host_dot_adjust"));
+}
+
+#[test]
+fn named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases() {
+    let mut descriptor = facts(
+        &["a.apply", "b.apply", "c.new", "d.tell", "e.spx_a_dot_apply"],
+        &["host.tell"],
+    );
+    descriptor.exports[0].parameters = ["dyn", "spx_64796e", "_x", "雪", "plain_2"]
+        .map(|name| Parameter {
+            name: name.into(),
+            ty: Scalar::I64,
+        })
+        .to_vec();
+    let mut output = String::new();
+    render_named(&mut output, &descriptor).unwrap();
+    assert!(!output.contains("pub use "));
+    for export in &descriptor.exports {
+        let method = &export.public_method;
+        assert_eq!(output.matches(&format!("pub struct {method}{{")).count(), 1);
+        assert_eq!(
+            output
+                .matches(&format!("super::preflight::{method}(sdk,"))
+                .count(),
+            1
+        );
+    }
+    let names = [
+        "spx_64796e",
+        "spx_7370785f363437393665",
+        "spx_5f78",
+        "spx_e99baa",
+        "plain_2",
+    ];
+    for field in names {
+        assert!(output.contains(&format!("pub {field}: ::core::primitive::i64,")));
+    }
+    assert!(output.contains(&format!(
+        "spx_a_dot_apply(sdk,self.{})",
+        names.join(",self.")
+    )));
+    assert!(!output.contains("pub dyn:"));
+    assert!(!output.contains("pub _x:"));
+}
+
+#[test]
+fn named_sdk_refuses_repeated_fields_and_rolls_back_one_byte_over_limit() {
+    let mut descriptor = facts(&["app.first", "app.second"], &[]);
+    let mut body = String::new();
+    render_named(&mut body, &descriptor).unwrap();
+    let prefix = MAX_GENERATED_RUST_BYTES - body.len();
+    let mut output = "x".repeat(prefix);
+    render_named(&mut output, &descriptor).unwrap();
+    assert_eq!(output.len(), MAX_GENERATED_RUST_BYTES);
+    assert!(output.ends_with(&body));
+    output.truncate(prefix);
+    output.push('y');
+    let err = render_named(&mut output, &descriptor).unwrap_err();
+    assert_eq!(err.code, "SPX-B112");
+    assert_eq!(err.message, "Native Rust SDK facade exceeds its byte limit");
+    assert_eq!(output.len(), prefix + 1);
+    assert_eq!(output.pop(), Some('y'));
+    assert!(output.bytes().all(|b| b == b'x'));
+
+    let params = &mut descriptor.exports[1].parameters;
+    params.push(params[0].clone());
+    let mut output = String::from("unchanged");
+    assert!(render_named(&mut output, &descriptor).is_err());
+    assert_eq!(output, "unchanged");
+}

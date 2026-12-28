@@ -33,6 +33,7 @@ enum Preview {
     Json,
     RustHost,
     RustCallbacks,
+    RustState,
 }
 
 enum Report {
@@ -45,6 +46,7 @@ fn report_format(flag: &str) -> Option<Report> {
         "--json" => Some(Report::Signatures(Preview::Json)),
         "--rust-host" => Some(Report::Signatures(Preview::RustHost)),
         "--rust-callbacks" => Some(Report::Signatures(Preview::RustCallbacks)),
+        "--rust-state" => Some(Report::Signatures(Preview::RustState)),
         "--call-plan" => Some(Report::CallPlan),
         _ => None,
     }
@@ -259,6 +261,54 @@ fn rust_callbacks(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
     Ok(output)
 }
 
+fn rust_state(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
+    use std::fmt::Write as _;
+
+    let Some(first) = imports.first() else {
+        eprintln!("SPX-B112: --rust-state requires at least one import");
+        return Err(ExitCode::FAILURE);
+    };
+    let qualified = first.host.is_none();
+    let fields = if qualified {
+        "QualifiedCallbacks"
+    } else {
+        "Callbacks"
+    };
+    let mut output = format!(
+        "use semaprax_generated_native_rust_sdk::{{{fields}, NativeRustSdkImportResult, NativeRustSdkImports}};\n\n#[derive(Default)]\npub struct State {{}}\n\npub fn callbacks(state: &mut State) -> impl NativeRustSdkImports + '_ {{\n    {fields} {{\n"
+    );
+    // Only the package renderer's checked method, positional parameters and
+    // result enter the template. The host naming decision covers all imports.
+    let invalid = || CliError::ResultOutput.report();
+    for import in imports {
+        let (method, tail) = import
+            .encoded
+            .strip_prefix("fn ")
+            .and_then(|s| s.strip_suffix(';'))
+            .and_then(|s| s.split_once("(&mut self"))
+            .ok_or_else(invalid)?;
+        let (parameters, result) = tail.split_once(")->").ok_or_else(invalid)?;
+        let name = match (qualified, &import.host) {
+            (true, None) => method,
+            (false, Some(host)) => host.name.as_str(),
+            _ => return Err(invalid()),
+        };
+        write!(output, "        {name}: |state: &mut State").map_err(|_| invalid())?;
+        if !parameters.is_empty() {
+            output.push_str(", ");
+            output.push_str(parameters.strip_prefix(',').ok_or_else(invalid)?);
+        }
+        writeln!(output, "| -> {result} {{").map_err(|_| invalid())?;
+        output.push_str("            let _ = state;\n");
+        for (index, _) in parameters.matches("arg_").enumerate() {
+            writeln!(output, "            let _ = arg_{index};").map_err(|_| invalid())?;
+        }
+        output.push_str("            NativeRustSdkImportResult::HostFailure\n        },\n");
+    }
+    output.push_str("    }.with_state(state)\n}");
+    Ok(output)
+}
+
 fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, Report)> {
     let mut manifest = None;
     let mut format = None;
@@ -321,6 +371,7 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
             }).to_string())
         }
         Preview::RustCallbacks => rust_callbacks(&api.imports),
+        Preview::RustState => rust_state(&api.imports),
         Preview::RustHost => rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report()),
     }
 }
@@ -358,6 +409,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                 )),
                 Preview::Json => Ok(preview_json(&api)),
                 Preview::RustCallbacks => rust_callbacks(&api.imports),
+                Preview::RustState => rust_state(&api.imports),
                 Preview::RustHost => {
                     rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report())
                 }

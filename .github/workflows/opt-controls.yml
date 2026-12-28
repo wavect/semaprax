@@ -680,12 +680,62 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/sdk.log"
-          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
-          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 1
-          grep -F 'test result: ok. 4 passed; 0 failed;' "$log"
-          grep -F 'direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures ... ok' "$log"
-          grep -F 'test result: ok. 7 passed; 0 failed;' "$log"
-          grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
+          cases=(
+            direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ preview_cli:: project_preview::
+            preflight_sdk_ named_sdk_ callback_args_sdk_
+            closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly
+            command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults
+          )
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          required=(
+            closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly
+            command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults
+            preview_cli::call_plan_binds_source_names_and_counts_each_reachable_occurrence
+            preview_cli::call_plan_keeps_exact_limit_and_marks_one_more_inconclusive
+            preview_cli::call_plan_refuses_conflicts_and_unadmitted_selection_before_publication
+            preview_cli::named_template_source_binds_fields_in_checked_order_without_tools
+            preview_cli::named_template_source_refuses_empty_hosts_conflicts_and_builds
+            preview_cli::preview_cli_mixed_and_collision_without_tools
+            preview_cli::preview_cli_refuses_authority_bytes_and_extra_flags
+            preview_cli::preview_cli_rust_callbacks_refuse_other_modes_and_builds
+            preview_cli::preview_cli_rust_callbacks_use_only_complete_checked_fields_without_tools
+            preview_cli::preview_cli_rust_state_binds_every_field_to_the_checked_host
+            preview_cli::preview_cli_rust_state_refuses_empty_hosts_other_modes_and_builds
+            project_preview::named_template_project_binds_checked_imports_without_tools
+            project_preview::named_template_project_refuses_empty_hosts_conflicts_and_builds
+            project_preview::project_call_plan_binds_linked_names_positions_and_crossings_without_tools
+            project_preview::project_call_plan_rejects_conflicting_modes_builds_and_unsupported_profiles
+            project_preview::project_preview_authenticates_the_linked_calculator_without_tools
+            project_preview::project_preview_rejects_bad_manifests_profiles_and_modes_before_output
+            project_preview::project_preview_rust_callbacks_require_friendly_imports_without_tools
+            project_preview::project_preview_rust_state_borrows_short_and_qualified_callbacks_without_tools
+            project_preview::project_preview_rust_state_rejects_empty_conflicting_and_build_modes
+            public_sdk::package::direct_tests::callback_args_sdk_binds_each_import_in_descriptor_order_with_and_without_state
+            public_sdk::package::direct_tests::callback_args_sdk_escapes_fields_and_never_grants_partial_aliases
+            public_sdk::package::direct_tests::callback_args_sdk_rolls_back_invalid_imports_and_byte_overflow
+            public_sdk::package::direct_tests::direct_sdk_budget_does_not_shadow_an_export
+            public_sdk::package::direct_tests::direct_sdk_qualified_hosts_use_every_encoded_field_only_when_needed
+            public_sdk::package::direct_tests::direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only
+            public_sdk::package::direct_tests::direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures
+            public_sdk::package::direct_tests::named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases
+            public_sdk::package::direct_tests::named_sdk_forwards_declared_fields_in_order_only_through_preflight
+            public_sdk::package::direct_tests::named_sdk_refuses_repeated_fields_and_rolls_back_one_byte_over_limit
+            public_sdk::package::direct_tests::preflight_sdk_requires_exact_bounds_and_omits_ambiguous_aliases
+            public_sdk::package::direct_tests::preflight_sdk_wraps_each_encoded_export_and_preserves_direct_names
+            public_sdk::package::preview::tests::preview_native_rust_sdk_matches_mixed_package_and_omissions
+            public_sdk::package::preview::tests::preview_native_rust_sdk_refuses_invalid_intent_without_build
+            source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse
+            source_cli::source_refuses_invalid_input_and_unknown_selections_without_disclosure
+            source_cli::source_requires_explicit_disjoint_bounded_selections
+            source_cli::tests::source_reads_at_most_one_byte_past_limit
+            source_cli::tests::source_selection_counts_are_bounded_per_kind
+          )
+          for name in "${required[@]}"; do
+            if [[ $(grep -Fxc "test $name ... ok" "$log") != 1 ]]; then
+              echo "Expected exactly one passing result for $name" >&2
+              exit 1
+            fi
+          done
       - name: Run a locked standalone Rust consumer through the generated native callback
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
@@ -733,6 +783,7 @@ jobs:
             grep -F "error[${check#*:}]" "$WORK/$check.log"
           done
           bash scripts/opt3435.sh "$PWD/target/debug/semaprax-native-rust-sdk" "$deps" "$WORK/host"
+          bash scripts/opt3483.sh "$PWD/target/debug/semaprax-native-rust-sdk" "$WORK/named-callbacks"
 
       - name: Check row transformations, presentation and the unmodified Project inputs
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}

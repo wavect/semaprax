@@ -866,4 +866,5 @@ mod dashboard;
 mod defaults;
 mod forms;
 mod sg_regressions;
+mod tables;
 mod views;

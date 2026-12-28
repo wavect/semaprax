@@ -339,11 +339,26 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     await page.goto(url("#/task/1"));
     await expect(add).toBeEnabled();
     await expect(page.locator(".hist > li")).toHaveCount(1);
+    const csvTab = await page.context().newPage();
+    await csvTab.goto(url("#/task"));
+    const csv = csvTab.getByRole("link", { name: "Export CSV" });
+    await expect(csv).toHaveAttribute("href", "/api/task?format=csv");
+    const downloads = [];
+    csvTab.on("download", (download) => downloads.push(download.suggestedFilename()));
     const first = await current(owner);
     const next = await replace(second);
     const action = task + "/actions/add_point";
     const [write] = await Promise.all([observe("POST", action), add.click()]);
     await refused(write, first, second, next);
+
+    const [download] = await Promise.all([
+      csvTab.waitForResponse(url("api/task?format=csv")), csv.click(),
+    ]);
+    expect(download.status()).toBe(401);
+    expect(download.request().headers()[pin]).toBe(first);
+    await expect(csvTab.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+    expect(downloads).toEqual([]);
+    await csvTab.close();
 
     await page.reload();
     await expect(page.locator("#who")).toContainText(second);

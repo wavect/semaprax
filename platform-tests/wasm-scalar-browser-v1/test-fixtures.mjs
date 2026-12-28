@@ -52,14 +52,14 @@ const fixtureSpecs = [
     schema: "semaprax.web-project.v1",
     project_revision: "sha256:8576caa566cb7f0d265354927c5bc7b481146f05e616f76917f340b4af26f053",
     workspace_revision: "sha256:f0454397a2b339677bc49c9ccd8e8491917426202c6aba2475221879e02ae3f6",
-    project_graph_digest: "sha256:d16e18b7234b7f2e08e3092c1e924c5c29f6d909128ea8024a9b64c1702aa9bb",
+    project_graph_digest: "sha256:b3fb21da188f6d7943ea656535e565739e8e1e493a3d014b31f86af26bbc5f7c",
   },
   {
     name: "project-renamed",
     schema: "semaprax.web-project.v1",
     project_revision: "sha256:afa7b35b6b057eaa1cbf89c68ccd1e19a8d988f4168049f70717f80c28218fb7",
     workspace_revision: "sha256:8fcf973950f10bf9393ff5597484333b178e5f93c5d2a1847f6ccc18d6185f71",
-    project_graph_digest: "sha256:281b0fed456b01fcda05a7721ef5ff248febc99f83b3f1bb78546c7177f648dc",
+    project_graph_digest: "sha256:a7f102f62d0a0da0bdb83d49ae8e56c757a6e4b510e3b6030e1975a7d2ae6f45",
   },
 ];
 // Explicit exact profile for local Rust 1.97 builds. The hosted CI default

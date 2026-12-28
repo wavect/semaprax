@@ -94,7 +94,9 @@ impl Kind {
             (ResolvedType::U8, Value) => Ok(Self::Byte),
             (ResolvedType::Usize, Value) => Ok(Self::Unsigned),
             (ResolvedType::Bool, Value) => Ok(Self::Boolean),
-            _ => Err(error("literal format argument type changed after validation")),
+            _ => Err(error(
+                "literal format argument type changed after validation",
+            )),
         }
     }
 }
@@ -313,11 +315,7 @@ impl Emitter<'_> {
                                 self.output.push(0x41); // i32.const operation
                                 write_i64(
                                     self.output,
-                                    if field.kind == Kind::Unsigned {
-                                        3
-                                    } else {
-                                        2
-                                    },
+                                    if field.kind == Kind::Unsigned { 3 } else { 2 },
                                 );
                             }
                             self.output.push(0x20);
@@ -519,14 +517,21 @@ mod tests {
                 plan.literal_format_args.insert(call.clone(), wrong);
                 assert!(plan.format_fields(call, args).is_err());
             }
-            plan.literal_format_args.insert(call.clone(), fields.clone());
+            plan.literal_format_args
+                .insert(call.clone(), fields.clone());
             let mut borrowed = args.to_vec();
             borrowed[0].ownership = crate::hir::OwnershipMode::Borrow;
             assert!(plan.format_fields(call, &borrowed).is_err());
-            assert!(plan.check_format_owner(call, 0, &args[0], &fields[5]).is_err());
-            assert!(plan.check_format_owner(call, 0, &args[5], &fields[0]).is_err());
+            assert!(plan
+                .check_format_owner(call, 0, &args[0], &fields[5])
+                .is_err());
+            assert!(plan
+                .check_format_owner(call, 0, &args[5], &fields[0])
+                .is_err());
             plan.cleanup_call_argument_carriers.clear();
-            assert!(plan.check_format_owner(call, 0, &args[0], &fields[0]).is_err());
+            assert!(plan
+                .check_format_owner(call, 0, &args[0], &fields[0])
+                .is_err());
         });
     }
 

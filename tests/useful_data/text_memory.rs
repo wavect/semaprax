@@ -301,8 +301,14 @@ fn a_stream_command_without_memory_names_the_status_and_frees_every_owner() {
         &str,
     ) -> Result<String, semaprax::diagnostic::Diagnostic>;
     let profiles: [(&str, Emit); 2] = [
-        ("stream_text_memory", codegen::emit_hir_c_with_stdin_stream_text),
-        ("stream_data_memory", codegen::emit_hir_c_with_stdin_stream_data),
+        (
+            "stream_text_memory",
+            codegen::emit_hir_c_with_stdin_stream_text,
+        ),
+        (
+            "stream_data_memory",
+            codegen::emit_hir_c_with_stdin_stream_data,
+        ),
     ];
     for (label, emit) in profiles {
         let c = emit(&resolve(STREAM), "mem.run").unwrap();

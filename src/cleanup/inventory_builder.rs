@@ -427,7 +427,9 @@ pub(super) trait OrdinaryShape<'program> {
         }
 
         #[cfg(target_pointer_width = "64")]
-        const { assert!(std::mem::size_of::<Frame<'static>>() == 40) };
+        const {
+            assert!(std::mem::size_of::<Frame<'static>>() == 40)
+        };
 
         let mut frames = vec![Frame::Enter(ty)];
         let mut projections = Vec::<DeclarationId>::new();
@@ -736,7 +738,9 @@ impl InventoryBuilder<'_> {
         }
 
         #[cfg(target_pointer_width = "64")]
-        const { assert!(std::mem::size_of::<Frame<'static>>() == 24) };
+        const {
+            assert!(std::mem::size_of::<Frame<'static>>() == 24)
+        };
 
         let mut frames = if self.physical.is_some() {
             self.singleton(Frame::Enter(expression))?

@@ -226,9 +226,15 @@ pub(crate) fn validate_resource_output_authority(
 
 /// Single-file HTTPS has no filesystem, stdin, process, clock or POST authority.
 pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    if !program.permits.iter().any(|effect| effect == "network.http")
+    if !program
+        .permits
+        .iter()
+        .any(|effect| effect == "network.http")
         || program.permits.iter().any(|effect| {
-            !matches!(effect.as_str(), "network.http" | "process.stdout.write" | "process.stderr.write")
+            !matches!(
+                effect.as_str(),
+                "network.http" | "process.stdout.write" | "process.stderr.write"
+            )
         })
     {
         return Err(authority_error(
@@ -251,7 +257,10 @@ fn validate_authority_inner(
         ));
     }
     // Only validate_https_get selects a program with this permit.
-    let https = program.permits.iter().any(|permit| permit == "network.http");
+    let https = program
+        .permits
+        .iter()
+        .any(|permit| permit == "network.http");
     if !program.interfaces.is_empty() {
         return Err(authority_error("interfaces and imports are not admitted"));
     }

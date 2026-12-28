@@ -110,10 +110,7 @@ pub(in crate::project) fn add_declaration_eligibility(
     Ok(AddDeclarationEligibility {
         expected_old_module,
         comment_free_canonical_workspace:
-            crate::project::canonical_sources::canonical_rewrite_domain(
-                revision,
-                owner.as_deref(),
-            ),
+            crate::project::canonical_sources::canonical_rewrite_domain(revision, owner.as_deref()),
         explicit_identity,
         monomorphic,
         unique_function: matches == 1,

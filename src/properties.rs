@@ -1063,7 +1063,8 @@ impl<'a> Analyzer<'a> {
             .map(|(position, _)| parameter_stream_seed(options.seed, index, position))
             .collect();
         let program = self.program;
-        let expanded = |text| crate::ast::quantifiers::expanded(program, text, |e| format::expr(e, 0));
+        let expanded =
+            |text| crate::ast::quantifiers::expanded(program, text, |e| format::expr(e, 0));
         let requires_json: Vec<String> = function
             .requires
             .iter()

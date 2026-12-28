@@ -88,9 +88,9 @@ pub(in crate::source_verify) fn method(
             Some(_) => return None,
         }
     }
-    let candidates = declared.iter().map(|(&name, method)| {
-        (name, method.params.len().checked_sub(1) == Some(arguments))
-    });
+    let candidates = declared
+        .iter()
+        .map(|(&name, method)| (name, method.params.len().checked_sub(1) == Some(arguments)));
     let candidate = nearest(name, candidates)?;
     let method = declared.get(candidate)?;
     let line = format!("method {}", crate::typed_holes::signature(method));

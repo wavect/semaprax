@@ -802,11 +802,11 @@ pub(in crate::cleanup_plan::replay) fn validate_structure_with_status_backing<'h
                                                     leaves,
                                                     session.budget,
                                                 )? {
-                        return Err(replay_error(
+                                                    return Err(replay_error(
                             function,
                             "variant transfer has incompatible conditional inventories",
                         ));
-                    }
+                                                }
                                             }
                                             CleanupTransition::InitializeVariant {
                                                 at,

@@ -717,9 +717,7 @@ impl WorkspaceGraphProjectionModule {
     }
     /// The identity of each record with invariants and the function that holds
     /// its checked clauses.
-    pub(crate) fn record_invariants(
-        &self,
-    ) -> impl Iterator<Item = (&str, &hir::ResolvedFunction)> {
+    pub(crate) fn record_invariants(&self) -> impl Iterator<Item = (&str, &hir::ResolvedFunction)> {
         self.invariants.iter().filter_map(|function| {
             let record = function.id.as_str().strip_suffix("#invariant")?;
             Some((record, function))

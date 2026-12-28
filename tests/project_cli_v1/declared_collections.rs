@@ -226,11 +226,18 @@ fn test_index() -> i64
     vec_get<i64>(items, 3usize)
 }
 
+@id("app.test_above_old_capacity")
+fn test_above_old_capacity() -> i64
+{
+    let items = vec_with_capacity<i64>(8193usize);
+    if vec_capacity<i64>(items) == 8193usize { 0 } else { 1 }
+}
+
 @id("app.test_capacity")
 fn test_capacity() -> i64
 {
-    let half = vec_with_capacity<i64>(4096usize);
-    let items = vec_with_capacity<i64>(vec_capacity<i64>(half) * 2usize + 1usize);
+    let base = vec_with_capacity<i64>(4096usize);
+    let items = vec_with_capacity<i64>(vec_capacity<i64>(base) * 4096usize + 1usize);
     if vec_len<i64>(items) == 0usize { 0 } else { 1 }
 }
 "#;
@@ -522,7 +529,7 @@ fn declared_vectors_give_equal_results_on_every_engine() {
     let report = on_all(&fixture, NUMBERS);
     let status = |code| format!("failed with `semaprax.vec.v1` status {code}");
     let mut expected = vec![String::new(); 6];
-    expected.extend([status(1), status(2), status(3)]);
+    expected.extend([status(1), status(2), String::new(), status(3)]);
     assert_eq!(failures(&report), expected, "{report}");
     let report = on_all(&fixture, MIXED);
     assert_eq!(failures(&report), [""], "{report}");

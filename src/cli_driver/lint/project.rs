@@ -114,9 +114,7 @@ pub(in super::super) fn proved_clauses(
 /// function with one `ensures` clause, as a law is: the clause holds on every
 /// path through the function and those that it calls. Nothing is refuted
 /// here: only an input that the interpreter evaluated refutes a law.
-fn law_proofs(
-    modules: Vec<CheckedModule<'_>>,
-) -> std::collections::BTreeMap<String, &'static str> {
+fn law_proofs(modules: Vec<CheckedModule<'_>>) -> std::collections::BTreeMap<String, &'static str> {
     let mut places = Vec::new();
     for module in &modules {
         for function in &module.functions {

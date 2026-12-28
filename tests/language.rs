@@ -87,10 +87,10 @@ mod byte_widening;
 mod character_scalars;
 #[path = "language/checked_literal_format.rs"]
 mod checked_literal_format;
-#[path = "language/class_functions.rs"]
-mod class_functions;
 #[path = "language/class_declarations.rs"]
 mod class_declarations;
+#[path = "language/class_functions.rs"]
+mod class_functions;
 #[path = "language/class_inheritance.rs"]
 mod class_inheritance;
 #[path = "language/collection_law_pack.rs"]
@@ -111,6 +111,8 @@ mod copy_try_owned;
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
 mod field_mutation;
+#[path = "language/first_tries.rs"]
+mod first_tries;
 #[path = "language/flat_chains.rs"]
 mod flat_chains;
 #[path = "language/floating_point_scalars.rs"]
@@ -173,10 +175,6 @@ mod match_modes_syntax;
 mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
-#[path = "language/first_tries.rs"]
-mod first_tries;
-#[path = "language/owner_arms.rs"]
-mod owner_arms;
 #[path = "language/nested_patterns.rs"]
 mod nested_patterns;
 #[path = "language/option_ok_or.rs"]
@@ -199,8 +197,6 @@ mod owned_prelude_loops;
 mod owned_prelude_strings;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
-#[path = "language/owning_record_outcomes.rs"]
-mod owning_record_outcomes;
 #[path = "language/owned_record_updates.rs"]
 mod owned_record_updates;
 #[path = "language/owned_result_variants.rs"]
@@ -209,12 +205,16 @@ mod owned_result_variants;
 mod owned_string_loops_v1;
 #[path = "language/owned_string_loops_v2.rs"]
 mod owned_string_loops_v2;
+#[path = "language/owner_arms.rs"]
+mod owner_arms;
 #[path = "language/ownership.rs"]
 mod ownership;
 #[path = "language/ownership_control_flow.rs"]
 mod ownership_control_flow;
 #[path = "language/ownership_help.rs"]
 mod ownership_help;
+#[path = "language/owning_record_outcomes.rs"]
+mod owning_record_outcomes;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
 #[path = "language/print_calls.rs"]
@@ -271,6 +271,8 @@ mod statement_if;
 mod statement_match;
 #[path = "language/std_collections_vec_wrappers.rs"]
 mod std_collections_vec_wrappers;
+#[path = "language/streamed_output.rs"]
+mod streamed_output;
 #[path = "language/string_branch_results.rs"]
 mod string_branch_results;
 #[path = "language/string_collections_v1.rs"]
@@ -287,8 +289,6 @@ mod string_plus;
 mod string_replacement;
 #[path = "language/string_scalars.rs"]
 mod string_scalars;
-#[path = "language/streamed_output.rs"]
-mod streamed_output;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
 #[path = "language/text_contracts.rs"]
@@ -377,10 +377,10 @@ mod owned_text_loop_exits;
 
 #[path = "language/generic_bodies.rs"]
 mod generic_bodies;
-#[path = "language/generic_relay_collections.rs"]
-mod generic_relay_collections;
 #[path = "language/generic_borrowed_vectors.rs"]
 mod generic_borrowed_vectors;
+#[path = "language/generic_relay_collections.rs"]
+mod generic_relay_collections;
 #[path = "language/generic_type_arguments.rs"]
 mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]

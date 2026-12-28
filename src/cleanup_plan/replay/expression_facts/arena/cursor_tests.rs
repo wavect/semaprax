@@ -589,9 +589,8 @@ mod range_layout {
             }
         });
         let range = range.unwrap();
-        let (arena, refused, _) = crate::bounded_output::with_limit_usage(usize::MAX, || {
-            build(function, false).unwrap()
-        });
+        let (arena, refused, _) =
+            crate::bounded_output::with_limit_usage(usize::MAX, || build(function, false).unwrap());
         assert!(!refused && arena.balanced());
         let rows = &arena.nodes;
         let old = observe(
@@ -606,12 +605,14 @@ mod range_layout {
             }),
             |held| assert_eq!(held.len(), rows.len()),
         );
-        let new = observe(
-            rows.iter().map(|node| candidate(node, range)),
-            |held| compare(rows, held, range),
-        );
+        let new = observe(rows.iter().map(|node| candidate(node, range)), |held| {
+            compare(rows, held, range)
+        });
         assert_eq!(old.allocations, new.allocations);
-        eprintln!("mixed rows={} current={old:?} alternate={new:?}", rows.len());
+        eprintln!(
+            "mixed rows={} current={old:?} alternate={new:?}",
+            rows.len()
+        );
     }
 }
 

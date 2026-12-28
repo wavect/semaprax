@@ -4680,7 +4680,9 @@ fn combine_operands(
             _ => ordered(a < b, a == b),
         },
         (&Value::Uint32(a), &Value::Uint32(b)) => match op {
-            BinaryOp::Add => arithmetic(a.checked_add(b).map(Value::Uint32), StatusCase::AddOverflow),
+            BinaryOp::Add => {
+                arithmetic(a.checked_add(b).map(Value::Uint32), StatusCase::AddOverflow)
+            }
             _ => ordered(a < b, a == b),
         },
         (&Value::Int32(a), &Value::Int32(b)) => match op {

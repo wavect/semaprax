@@ -843,7 +843,10 @@ fn validator_copies_agree_on_a_host_command_that_takes_its_owner() {
     let ResolvedExprKind::HostCommandCall(call) = &value.kind else {
         unreachable!()
     };
-    assert_eq!(call.operation, ResolvedHostCommandOperation::StdinStreamNext);
+    assert_eq!(
+        call.operation,
+        ResolvedHostCommandOperation::StdinStreamNext
+    );
     assert_eq!(call.args[0].ownership, OwnershipMode::Own);
     // reopen_reader requires the argument to have been moved exactly once.
     validate_body_agreeing(&program, "pin.host_command");

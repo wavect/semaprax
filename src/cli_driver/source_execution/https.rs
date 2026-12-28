@@ -14,10 +14,18 @@ pub(super) fn admit(program: &semaprax::ast::Program, granted: bool, json: bool)
     let http = permits.iter().any(|effect| effect == "network.http");
     let refusal = if granted && !http {
         Diagnostic::io("SPX-F102", "--allow-https requires the network.http permit")
-    } else if http && permits.iter().any(|effect| {
-        !matches!(effect.as_str(), "network.http" | "process.stdout.write" | "process.stderr.write")
-    }) {
-        Diagnostic::io("SPX-F102", "single-file HTTPS allows network.http with stdout and stderr only")
+    } else if http
+        && permits.iter().any(|effect| {
+            !matches!(
+                effect.as_str(),
+                "network.http" | "process.stdout.write" | "process.stderr.write"
+            )
+        })
+    {
+        Diagnostic::io(
+            "SPX-F102",
+            "single-file HTTPS allows network.http with stdout and stderr only",
+        )
     } else if http && !granted {
         // Never suggest a GET grant for a program that needs POST.
         let resolved = hir::resolve(program).map_err(|errors| report(&errors, json))?;
@@ -65,30 +73,54 @@ fn origin(input: &str) -> Option<reqwest::Url> {
 
 impl Provider {
     pub(super) fn new(options: &HttpsOptions, json: bool) -> Result<Self, u8> {
-        let origins = options.hosts.iter().map(|item| origin(item)).collect::<Option<Vec<_>>>()
+        let origins = options
+            .hosts
+            .iter()
+            .map(|item| origin(item))
+            .collect::<Option<Vec<_>>>()
             .filter(|items| (1..=8).contains(&items.len()))
-            .ok_or_else(|| refuse_grant("use --allow-https HOST[:PORT] for one to eight exact HTTPS destinations", json))?;
+            .ok_or_else(|| {
+                refuse_grant(
+                    "use --allow-https HOST[:PORT] for one to eight exact HTTPS destinations",
+                    json,
+                )
+            })?;
         let transport = match &options.fixture {
             Some(path) => {
                 let bytes = read_bounded_file(path, MAX_NETWORK_FIXTURE_BYTES, "HTTPS fixture")?;
                 let text = std::str::from_utf8(&bytes).map_err(|_| {
-                    report(&[Diagnostic::io("SPX-F110", "HTTPS fixture is not UTF-8")], json)
+                    report(
+                        &[Diagnostic::io("SPX-F110", "HTTPS fixture is not UTF-8")],
+                        json,
+                    )
                 })?;
                 let fixture = FixtureNetworkProvider::from_json(text)
                     .map_err(|error| report(&[error], json))?;
                 Transport::Fixture(Box::new(fixture))
             }
             None => Transport::Live(HttpsClient::new().map_err(|_| {
-                report(&[Diagnostic::io("SPX-F102", "cannot initialize HTTPS transport")], json)
+                report(
+                    &[Diagnostic::io(
+                        "SPX-F102",
+                        "cannot initialize HTTPS transport",
+                    )],
+                    json,
+                )
             })?),
         };
-        Ok(Self { origins, transport, remaining: 1_048_576 })
+        Ok(Self {
+            origins,
+            transport,
+            remaining: 1_048_576,
+        })
     }
 }
 
 fn failure(error: HttpsError) -> HttpFailure {
     match error {
-        HttpsError::InvalidConfiguration | HttpsError::ResponseTooLarge => HttpFailure::ResponseTooLarge,
+        HttpsError::InvalidConfiguration | HttpsError::ResponseTooLarge => {
+            HttpFailure::ResponseTooLarge
+        }
         HttpsError::InsecureScheme => HttpFailure::InsecureScheme,
         HttpsError::InvalidUrl => HttpFailure::InvalidUrl,
         HttpsError::UnsupportedVersion => HttpFailure::UnsupportedVersion,
@@ -125,15 +157,24 @@ impl NetworkProvider for Provider {
         if parsed.scheme() != "https" {
             return Err(HttpFailure::InsecureScheme);
         }
-        if !url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
-            || url[8..].split(['/', '?', '#']).next().is_none_or(|a| a.is_empty() || a.contains('@'))
+        if !url
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+            || url[8..]
+                .split(['/', '?', '#'])
+                .next()
+                .is_none_or(|a| a.is_empty() || a.contains('@'))
             || parsed.fragment().is_some()
             || !parsed.username().is_empty()
             || parsed.password().is_some()
         {
             return Err(HttpFailure::InvalidUrl);
         }
-        if !self.origins.iter().any(|allowed| allowed.origin() == parsed.origin()) {
+        if !self
+            .origins
+            .iter()
+            .any(|allowed| allowed.origin() == parsed.origin())
+        {
             return Err(HttpFailure::AuthorityDenied);
         }
         if !(1..=65_536).contains(&max) || self.remaining == 0 {
@@ -155,7 +196,10 @@ impl NetworkProvider for Provider {
         if redirect(&response) {
             return Err(HttpFailure::AuthorityDenied);
         }
-        self.remaining = self.remaining.checked_sub(response.len()).ok_or(HttpFailure::ResponseTooLarge)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(response.len())
+            .ok_or(HttpFailure::ResponseTooLarge)?;
         Ok(response)
     }
 
@@ -182,7 +226,10 @@ impl NetworkProvider for Provider {
 }
 
 #[cfg(unix)]
-fn serve(mut channel: std::os::unix::net::UnixStream, provider: &mut Provider) -> std::io::Result<()> {
+fn serve(
+    mut channel: std::os::unix::net::UnixStream,
+    provider: &mut Provider,
+) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind, Read, Write};
     loop {
         let mut frame = [0u8; 8];
@@ -197,7 +244,8 @@ fn serve(mut channel: std::os::unix::net::UnixStream, provider: &mut Provider) -
         }
         let mut url = vec![0; length];
         channel.read_exact(&mut url)?;
-        let result = std::str::from_utf8(&url).map_err(|_| HttpFailure::InvalidUrl)
+        let result = std::str::from_utf8(&url)
+            .map_err(|_| HttpFailure::InvalidUrl)
             .and_then(|url| provider.https_get(url, max));
         let (status, bytes) = match result {
             Ok(bytes) => (0, bytes),
@@ -236,17 +284,30 @@ pub(super) fn native(path: &Path, options: &HttpsOptions) -> Result<(), u8> {
         Ok(status)
     };
     let status = execute().map_err(|error| {
-        report(&[Diagnostic::io("SPX-I101", format!("native HTTPS execution failed: {error}"))], false)
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("native HTTPS execution failed: {error}"),
+            )],
+            false,
+        )
     });
     let _ = scratch.cleanup();
     let code = child_result_code(&status?);
     cli::help::mark_program_exit_status();
-    if code == 0 { Ok(()) } else { Err(code) }
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(code)
+    }
 }
 
 #[cfg(not(unix))]
 pub(super) fn native(_: &Path, _: &HttpsOptions) -> Result<(), u8> {
-    Err(refuse_grant("native single-file HTTPS requires a Unix host", false))
+    Err(refuse_grant(
+        "native single-file HTTPS requires a Unix host",
+        false,
+    ))
 }
 
 #[cfg(test)]
@@ -278,7 +339,10 @@ mod tests {
             host.https_get("https://other.test/data", 1024),
             Err(HttpFailure::AuthorityDenied)
         );
-        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::ResponseTooLarge));
+        assert_eq!(
+            host.https_get(URL, 1024),
+            Err(HttpFailure::ResponseTooLarge)
+        );
         let Transport::Fixture(queue) = &mut host.transport else {
             unreachable!()
         };
@@ -288,7 +352,10 @@ mod tests {
     #[test]
     fn an_over_budget_response_stays_queued_until_an_exact_fit() {
         let mut host = provider(OK, OK.len() - 1);
-        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::ResponseTooLarge));
+        assert_eq!(
+            host.https_get(URL, 1024),
+            Err(HttpFailure::ResponseTooLarge)
+        );
         assert_eq!(host.remaining, OK.len() - 1);
         // Restore one byte in this fixture to inspect the pending response.
         host.remaining += 1;
@@ -304,12 +371,20 @@ mod tests {
 
     #[test]
     fn only_a_redirect_status_on_the_first_line_is_denied() {
-        for status in ["HTTP/1.0 300", "HTTP/1.1 302 Found", "HTTP/1.1 399 Other", "HTTP/1.1 3"] {
+        for status in [
+            "HTTP/1.0 300",
+            "HTTP/1.1 302 Found",
+            "HTTP/1.1 399 Other",
+            "HTTP/1.1 3",
+        ] {
             let mut host = provider(&format!("{status}\r\n\r\n"), 1024);
             assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::AuthorityDenied));
         }
         let body = "HTTP/1.0 302 Found\r\n\r\n";
-        let reply = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
         let mut host = provider(&reply, 1024);
         assert_eq!(host.https_get(URL, 1024).unwrap(), reply.as_bytes());
     }

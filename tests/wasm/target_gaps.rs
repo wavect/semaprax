@@ -575,7 +575,9 @@ fn main() -> i64 { pick(0) * 10000 + pick(1) * 100 + pick(2) }
     let document: serde_json::Value = serde_json::from_str(&graph).unwrap();
     let updates = document["vec_loop_renewal"]["updates"].as_array().unwrap();
     assert_eq!(updates.len(), 4);
-    assert!(updates.iter().all(|update| update["function"] == "app.pick"));
+    assert!(updates
+        .iter()
+        .all(|update| update["function"] == "app.pick"));
     same_everywhere(source, "143444");
 
     let invalid = source.replace("v[0] = 3;", "v = v;");

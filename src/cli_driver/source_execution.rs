@@ -946,7 +946,10 @@ fn run_source_command(
                    output: Option<semaprax::source_command::ProgramSink<'_>>| {
         if let Some(provider) = &https {
             return hosted_interpreter::execute_source_https_get(
-                program, &mut *provider.borrow_mut(), steps, output,
+                program,
+                &mut *provider.borrow_mut(),
+                steps,
+                output,
             );
         }
         #[cfg(unix)]

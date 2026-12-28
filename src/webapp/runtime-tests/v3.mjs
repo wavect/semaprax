@@ -1,3 +1,4 @@
+import { div, evalComputed, withCollectionRollups, withRollups } from "./runtime.js";
 import assert from "node:assert/strict";
 import { security } from "./security.mjs";
 import { loadState, stateSchema, constraintErrors } from "./state.mjs";
@@ -52,4 +53,62 @@ const protoBytes = JSON.stringify({ version: 2, schema: stateSchema([protoBefore
 const protoTarget = new Map([["proto", { ent: protoAfter, rows: new Map(), next: 1n }]]);
 assert.equal(loadState(protoBytes, protoTarget, {}, null, true), true);
 assert.deepEqual(protoTarget.get("proto").rows.get(1n), Object.assign(Object.create(null), JSON.parse('{"__proto__":"text!","marker":"new"}'), { id: 1n }));
+// A request sees all children, even when only some parents are selected.
+{
+  const a = 2n ** 53n, b = a + 1n, max = 2n ** 63n - 1n;
+  const parents = [b, 1n, a].map((id) => Object.freeze({ id }));
+  const detail = {
+    fields: [field("owner"), field("backup"), field("value"), field("den"),
+      { name: "weight", type: "float" }, { name: "done", type: "bool" }],
+    computed: [{ ...field("ratio"), value: (row) => div(8n, row.den) }],
+    canRead: { test: () => false },
+  };
+  const measure = (name, kind, field, type = "int", via = "owner") =>
+    ({ name, child: "detail", via, kind, field, type });
+  const rollups = [
+    measure("all", "count"), measure("complete", "count", "done"),
+    measure("total", "sum", "value"), measure("weight", "sum", "weight", "float"),
+    measure("ratio", "sum", "ratio"), measure("alternate", "count", null, "int", "backup"),
+  ];
+  const parent = { rollups, computed: rollups.map(({ name, type }) => ({ name, type, value: (r) => r[name] })) };
+  const items = [
+    { owner: a, backup: b, value: max, weight: 1e16, done: true, den: 2n },
+    { owner: b, backup: a, value: 3n, weight: 0.5, done: false, den: 1n },
+    { owner: a, backup: b, value: 1n, weight: 1, done: false, den: 0n },
+    { owner: a, backup: b, value: -1n, weight: -1e16, done: true, den: 4n },
+  ];
+  let visits = 0;
+  const kids = (path) => {
+    assert.equal(path, "detail");
+    return { ent: detail, rows: (function* () {
+      for (const item of items) { visits++; yield item; }
+    })() };
+  };
+  const values = (rows) => rows.map((r) => [r.id, ...Object.values(evalComputed(parent, r))]);
+  const check = (selected, expected, oldVisits) => {
+    visits = 0;
+    const original = values(selected.map((r) => withRollups(parent, r, kids)));
+    assert.deepEqual(original, expected);
+    assert.equal(visits, oldVisits);
+    visits = 0;
+    assert.deepEqual(values(withCollectionRollups(parent, selected, kids)), original);
+    assert.equal(visits, 2 * items.length); // one pass per reference, independent of parent count
+  };
+  // Both failing aggregates stop at child three on the single-row path.
+  check(parents, [
+    [b, 1n, 0n, 3n, 0.5, 8n, 3n],
+    [1n, 0n, 0n, 0n, 0, 0n, 0n],
+    [a, 3n, 2n, { error: "overflow" }, 0, { error: "division_by_zero" }, 1n],
+  ], 3 * 6 * 4 - 2);
+
+  // MAX - 1 + 1 succeeds and (1e16 - 1e16) + 1 retains the unit.
+  items[2].den = 1n;
+  [items[2], items[3]] = [items[3], items[2]];
+  check([parents[2]], [[a, 3n, 2n, max, 1, 14n, 1n]], 6 * 4);
+  items.length = 0;
+  check([parents[0]], [[b, 0n, 0n, 0n, 0, 0n, 0n]], 0);
+  const unused = () => assert.fail("unexpected child read");
+  assert.deepEqual(withCollectionRollups(parent, [], unused), []);
+  assert.equal(withCollectionRollups({}, parents, unused), parents);
+}
 console.log("v3 runtime contracts passed");

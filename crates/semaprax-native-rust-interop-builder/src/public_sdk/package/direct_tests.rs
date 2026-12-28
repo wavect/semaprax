@@ -35,11 +35,22 @@ fn facts(exports: &[&str], imports: &[&str]) -> DescriptorFacts {
     }
 }
 
+fn assert_no_borrowed_host(lib: &str) {
+    for item in [
+        "pub trait RustHost",
+        "pub struct BoundHost",
+        "pub fn bind_host<",
+    ] {
+        assert!(!lib.contains(item), "unexpected {item}");
+    }
+}
+
 #[test]
 fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     let mut empty = facts(&["app.answer"], &[]);
     empty.exports[0].parameters.clear();
     let lib = render_lib(&empty, &[], &[], None);
+    assert_no_borrowed_host(&lib);
     assert!(lib.contains("impl std::error::Error for NativeRustSdkAdmissionError{}"));
     assert!(lib.contains("impl std::error::Error for NativeRustSdkCallError{}"));
     assert!(!lib.contains("for ImportError"));
@@ -87,6 +98,21 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     assert_eq!(lib, render_lib(&single, &[], &[], None));
     assert!(!lib.contains("pub mod exports"));
     assert!(lib.contains("pub fn apply(&mut self,arg_0: i64)->Result<i64,NativeRustSdkCallError>{self.spx_app_dot_apply(arg_0)}"));
+    assert!(lib.contains("pub trait RustHost{fn adjust(&mut self,arg_0: i64)->i64;}"));
+    assert!(lib.contains("pub struct BoundHost<'a,H:?Sized>(&'a mut H);"));
+    assert!(lib.contains(
+        "pub fn bind_host<H:RustHost+?Sized>(host:&mut H)->BoundHost<'_,H>{BoundHost(host)}"
+    ));
+    assert!(lib.contains("impl<H:RustHost+?Sized> NativeRustSdkImports for BoundHost<'_,H>{"));
+    assert!(lib.contains("fn spx_host_dot_adjust(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64>{NativeRustSdkImportResult::Success(RustHost::adjust(&mut *self.0,arg_0))}"));
+    // Isolate indexed rendering from the full plan-admission path.
+    let indexed = render_lib(
+        &single,
+        &[],
+        &[],
+        Some(IndexedSources::Multiple(&[], &[], None)),
+    );
+    assert_no_borrowed_host(&indexed);
     assert!(lib.contains("pub struct Functions<F0>{pub adjust:F0,}"));
     assert!(lib.contains("F0:FnMut(i64,)->i64,"));
     assert!(lib.contains("pub fn with_state<S>(self,state:&mut S)->StatefulFunctions<'_,S,F0>"));
@@ -98,6 +124,10 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
         &[],
         None,
     );
+    assert!(fields.contains("RustHost::with_state(&mut *self.0,arg_0)"));
+    let same_name = render_lib(&facts(&["app.apply"], &["host.bind_host"]), &[], &[], None);
+    assert!(same_name.contains("fn bind_host(&mut self,arg_0: i64)->i64;"));
+    assert!(same_name.contains("RustHost::bind_host(&mut *self.0,arg_0)"));
     assert!(fields.contains("pub struct Functions<F0,F1>{pub state:F0,pub with_state:F1,}"));
     assert!(fields.contains("(self.1.with_state)(&mut *self.0,arg_0)"));
     assert!(fields.contains("pub struct Callbacks<F0,F1>{pub state:F0,pub with_state:F1,}"));
@@ -131,6 +161,11 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
             .count(),
         1
     );
+    assert!(lib.contains("pub trait RustHost{fn notify(&mut self)->();fn test_2(&mut self,arg_0: i64, arg_1: bool)->Result<bool,ImportError>;}"));
+    assert!(lib.contains("NativeRustSdkImportResult::Success(RustHost::notify(&mut *self.0,))"));
+    assert!(lib.contains("match RustHost::test_2(&mut *self.0,arg_0, arg_1){Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}"));
+    assert_eq!(lib.matches("RustHost::test_2(").count(), 1);
+    assert_eq!(lib.matches("RustHost::notify(").count(), 1);
     assert!(lib.len() <= MAX_GENERATED_RUST_BYTES);
     assert!(
         lib.contains("F0:FnMut(&mut S,)->(),F1:FnMut(&mut S,i64,bool,)->Result<bool,ImportError>")
@@ -221,6 +256,7 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
         assert_eq!(lib.matches("pub fn spx_app_dot_apply(").count(), 1);
         let selection = facts(&["app.apply"], &["host.adjust", id]);
         let lib = render_lib(&selection, &[], &[], None);
+        assert_no_borrowed_host(&lib);
         assert!(!lib.contains("pub struct Callbacks"), "{id}");
         assert!(!lib.contains("pub struct Functions"), "{id}");
         assert!(!lib.contains("StatefulFunctions"), "{id}");
@@ -249,6 +285,11 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
             lib.contains("pub struct Callbacks"),
             selection.imports[0].id == "x.adjust"
         );
+        if selection.imports[0].id == "x.adjust" {
+            assert!(lib.contains("pub trait RustHost{fn adjust(&mut self,arg_0: i64)->i64;}"));
+        } else {
+            assert_no_borrowed_host(&lib);
+        }
         for export in &selection.exports {
             assert!(lib.contains(&format!("pub fn {}(", export.public_method)));
         }

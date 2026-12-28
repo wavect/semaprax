@@ -146,6 +146,15 @@ fn host_names(facts: &DescriptorFacts) -> Option<Vec<&str>> {
         .collect()
 }
 
+fn function_result(import: &Import) -> String {
+    let result = import.result.rust();
+    if import.failure_domain.is_some() {
+        format!("Result<{result},ImportError>")
+    } else {
+        result.to_owned()
+    }
+}
+
 fn host_bound(import: &Import, style: HostStyle) -> String {
     let result = import.result.rust();
     let mut args = closure_parameters(&import.parameters);
@@ -155,15 +164,12 @@ fn host_bound(import: &Import, style: HostStyle) -> String {
     ) {
         args.insert_str(0, "&mut S,");
     }
-    match (style, &import.failure_domain) {
-        (HostStyle::Callbacks | HostStyle::StatefulCallbacks, _) => {
+    match style {
+        HostStyle::Callbacks | HostStyle::StatefulCallbacks => {
             format!("FnMut({args})->NativeRustSdkImportResult<{result}>")
         }
-        (HostStyle::Functions | HostStyle::StatefulFunctions, None) => {
-            format!("FnMut({args})->{result}")
-        }
-        (HostStyle::Functions | HostStyle::StatefulFunctions, Some(_)) => {
-            format!("FnMut({args})->Result<{result},ImportError>")
+        HostStyle::Functions | HostStyle::StatefulFunctions => {
+            format!("FnMut({args})->{}", function_result(import))
         }
     }
 }
@@ -185,6 +191,9 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
         HostStyle::StatefulCallbacks,
     ] {
         render_host(output, &facts.imports, &names, &types, style);
+    }
+    if !names.is_empty() {
+        render_borrowed_host(output, &facts.imports, &names);
     }
 }
 
@@ -278,27 +287,65 @@ fn render_host_methods(output: &mut String, imports: &[Import], names: &[&str], 
             }
             _ => format!("(self.{name})({args})"),
         };
+        render_host_method(output, import, &call, style);
+    }
+    output.push_str("}\n");
+}
+
+fn render_host_method(output: &mut String, import: &Import, call: &str, style: HostStyle) {
+    write!(
+        output,
+        "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
+        import.public_method,
+        parameters(&import.parameters),
+        import.result.rust()
+    )
+    .expect("writing generated Rust cannot fail");
+    match (style, &import.failure_domain) {
+        (HostStyle::Callbacks | HostStyle::StatefulCallbacks, _) => output.push_str(call),
+        (HostStyle::Functions | HostStyle::StatefulFunctions, None) => {
+            write!(output, "NativeRustSdkImportResult::Success({call})")
+                .expect("writing generated Rust cannot fail");
+        }
+        (HostStyle::Functions | HostStyle::StatefulFunctions, Some(_)) => {
+            output.push_str("match ");
+            output.push_str(call);
+            output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");
+        }
+    }
+    output.push('}');
+}
+
+// The trait and Functions share both the Rust result and its conversion to
+// the encoded protocol. Use trait dispatch even if H has an inherent method
+// of the same name. The adapter only reborrows the supplied host.
+fn render_borrowed_host(output: &mut String, imports: &[Import], names: &[&str]) {
+    output.push_str("pub trait RustHost{");
+    for (import, name) in imports.iter().zip(names) {
+        let comma = if import.parameters.is_empty() {
+            ""
+        } else {
+            ","
+        };
         write!(
             output,
-            "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
-            import.public_method,
+            "fn {name}(&mut self{comma}{})->{};",
             parameters(&import.parameters),
-            import.result.rust()
+            function_result(import)
         )
         .expect("writing generated Rust cannot fail");
-        match (style, &import.failure_domain) {
-            (HostStyle::Callbacks | HostStyle::StatefulCallbacks, _) => output.push_str(&call),
-            (HostStyle::Functions | HostStyle::StatefulFunctions, None) => {
-                write!(output, "NativeRustSdkImportResult::Success({call})")
-                    .expect("writing generated Rust cannot fail");
-            }
-            (HostStyle::Functions | HostStyle::StatefulFunctions, Some(_)) => {
-                output.push_str("match ");
-                output.push_str(&call);
-                output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");
-            }
-        }
-        output.push('}');
+    }
+    output.push_str(
+        r#"}
+pub struct BoundHost<'a,H:?Sized>(&'a mut H);
+pub fn bind_host<H:RustHost+?Sized>(host:&mut H)->BoundHost<'_,H>{BoundHost(host)}
+impl<H:RustHost+?Sized> NativeRustSdkImports for BoundHost<'_,H>{
+"#,
+    );
+    for (import, name) in imports.iter().zip(names) {
+        let args = arguments(&import.parameters);
+        let call = format!("RustHost::{name}(&mut *self.0,{args})");
+        render_host_method(output, import, &call, HostStyle::Functions);
     }
     output.push_str("}\n");
 }

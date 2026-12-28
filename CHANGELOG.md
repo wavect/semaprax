@@ -1,3 +1,9 @@
+## Web enum decoding in Rust
+
+- Match borrowed case strings and [share conversion code](docs/WEBAPP-CLIENT-V1.md#sharing-enum-conversions)
+  across enums. The full TeamDesk client saves 2,486 o200k_base tokens.
+  The single-enum Workboard client grows by 189 (#3469).
+
 ## Rust transport for Web clients
 
 - Use [one callback](docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)

@@ -53,6 +53,7 @@ source and compiler when the contract changes.
 | Operation | Method and path | Success | Rust builder |
 | --- | --- | --- | --- |
 | List readable rows | `GET /api/{entity}` | 200, array | `list()` |
+| Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
@@ -63,9 +64,9 @@ source and compiler when the contract changes.
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
 
-The Rust module supplies unfiltered JSON lists. Search with `q`, enum
-filters and `format=csv` are HTTP options. Account entities expose only
-`list` and `get` in Rust. Account creation over HTTP requires a password
+In Rust, `list()` returns all readable rows and `page` supports search
+and enum filters. CSV remains a separate HTTP option. Account entities
+expose `list`, `page` and `get` in Rust. Account creation over HTTP requires a password
 outside setup. Account updates can omit it to retain the existing password.
 A supplied password must be a string of at least eight UTF-8 bytes.
 
@@ -126,6 +127,52 @@ conversion. A float input must be finite. Booleans map to `bool`, text to
 A computed output is `client::Computed<T>`, either `Value(T)` or
 `Error { error: String }`. A computed error can accompany a successful
 row read. Computed fields are absent from `Fields`.
+
+## Read a page from Rust
+
+Build a [page request](WEBAPP-PROJECTION-V2.md#read-a-page-of-records)
+with the generated field and case names. Here the host supplies a
+`send` function, including the session pin and a response byte limit.
+
+```rust
+use web::{client, enums::Stage, task};
+
+fn open_tasks(
+    mut send: impl FnMut(client::Request<client::Page<task::Row>>)
+        -> Result<client::Page<task::Row>, client::Error>,
+) -> Result<(), client::Error> {
+    let filters = task::Filters {
+        search: Some("review".into()),
+        stage: Some(Stage::Open),
+        ..Default::default()
+    };
+    let mut after = None;
+    loop {
+        let page = send(task::page(25, after, &filters)?)?;
+        for task in page.rows {
+            println!("{}", task.id);
+        }
+        let Some(next) = page.next_after else { break };
+        after = Some(next);
+    }
+    Ok(())
+}
+```
+
+The generated module percent-encodes each query component. It returns
+`InvalidLimit` for a size outside 1–100 and `InvalidId` for a nonpositive
+cursor. The decoder requires both keys in the envelope, one object per
+row, increasing positive IDs after the requested cursor and at most
+the requested row count. A non-null cursor must equal the final ID on
+a full page and permit a larger signed 64-bit ID. Only the server can
+decide if another readable match exists. The caller chooses how many
+pages to request. An application handling untrusted responses should
+also bound its total calls and bytes.
+
+`Filters::default()` selects no filters. The `search` member holds text
+for `q`. A stored enum field literally named `search` gets the Rust filter
+name `spx_736561726368` and the wire key `filter.search`. The corresponding
+row field keeps its original name.
 
 ## Names and compatibility
 
@@ -202,6 +249,12 @@ newline. Each cell gives bytes, then tokens using `o200k_base` and
 | --- | ---: | ---: | ---: |
 | Workboard | 702 / 190 / 190 | 2,654 / 735 / 706 | 5,190 / 1,656 / 1,648 |
 | TeamDesk | 3,203 / 772 / 770 | 9,217 / 2,403 / 2,342 | 34,182 / 11,759 / 11,736 |
+
+At `b803f4701`, the page route and wire description added 302 bytes
+and 83 / 80 tokens to each JSON inventory. Workboard used 2,956 bytes
+and 818 / 786 tokens. TeamDesk used 9,519 bytes and 2,486 / 2,422
+tokens. Both plain listings and both JavaScript schemas stayed
+byte-identical to the measurements above.
 
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.

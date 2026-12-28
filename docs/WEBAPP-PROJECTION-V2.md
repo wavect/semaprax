@@ -146,6 +146,38 @@ every name and type that is valid in that position: the entity's fields,
 `me` and `my_<field>` in policies, and every rollup over the actual child
 entities.
 
+## Read a page of records
+
+Use `GET /api/task/page?limit=25&filter.stage=Open&q=review` to fetch up to
+25 readable open tasks containing “review”. The general path is
+`/api/{entity}/page`. It accepts a required `limit` from 1 through 100,
+an optional exclusive `after` row ID, an optional `q` for case-insensitive
+substring search over stored strings and optional `filter.<field>` keys
+for stored enum fields. All filters must match. Case names are exact.
+Both numbers use positive decimal digits without leading zeros. The ID
+must fit a signed 64-bit integer. Encode query components as UTF-8. A
+literal plus is `%2B` and an unescaped plus means a space. Unknown or
+repeated keys, missing equals signs, bad escapes, invalid UTF-8 and
+out-of-range values produce HTTP 400. This route serves JSON only.
+
+A successful page has exactly two fields, `rows` and `next_after`. Rows
+are ordered by increasing ID. The server filters by permission, cursor
+and query before deciding whether there is another match. When there is,
+`next_after` is the last returned ID as an exact integer. Otherwise it is
+`null`, including for an empty page or a full final page. Repeat the query
+with that ID as `after`. The ID need not still exist. Avoid converting it
+through a floating-point number. Each read checks the current session
+and state independently. Concurrent changes to eligibility can affect
+later pages. No snapshot or total row count is promised.
+
+The server considers at most `limit + 1` matching parent rows at a time
+and computes rollups for the returned page only. It can still scan the
+entire table. Row size, child scans and response bytes have no additional
+bound here. The original JSON list, CSV export and browser boards keep
+their existing ordering, filters and full-collection semantics. The
+[Rust client](WEBAPP-CLIENT-V1.md#read-a-page-from-rust) exposes this
+route through typed filters.
+
 ## Authority
 
 As in v1, the projection only reads its source and writes the output

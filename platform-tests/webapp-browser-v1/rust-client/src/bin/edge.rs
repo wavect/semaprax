@@ -10,6 +10,21 @@ use web::spx_636c69656e74 as client;
 
 fn main() -> Result<(), web::client::Error> {
     // The source field named like the escaped keyword must stay distinct.
+    let filters = web::probe::Filters {
+        search: Some("two words & q=".into()),
+        spx_736561726368: Some(Mode::Open),
+        spx_7370785f373336353631373236333638: Some(Mode::Closed),
+        q: Some(Mode::Closed),
+        format: Some(Mode::Open),
+    };
+    let page = web::probe::page(10, None, &filters)?;
+    assert_eq!(
+        page.path(),
+        concat!(
+            "/api/probe/page?limit=10&q=two%20words%20%26%20q%3D&filter.search=Open",
+            "&filter.spx_736561726368=Closed&filter.q=Closed&filter.format=Open"
+        )
+    );
     let mut fields = client::Fields {
         spx_64796e: 9_007_199_254_740_993,
         spx_7370785f363437393665: true,

@@ -31,3 +31,10 @@ fn client_action_union(input_weight: f64, input_mode: Mode) -> ClientChanges
         mode: input_mode,
     }
 }
+
+record Probe {
+    search: Mode,
+    spx_736561726368: Mode,
+    q: Mode,
+    format: Mode,
+}

@@ -74,12 +74,20 @@ reads from the route and schema, without reusing rows from a previous view.
 | Destination | Data requested |
 | --- | --- |
 | Dashboard | All collections for counts and summaries |
-| List, new or edit | The entity collection for rows, key checks or edit lookup, plus reference targets for labels and options |
+| List | The entity collection and reference targets for labels |
+| New | Reference targets for options, plus the entity collection when checking uniqueness |
+| Edit | The requested row and reference targets for options. Use the entity collection for lookup if a key check or self-reference already requires it |
 | Detail | The requested row, reference targets, collections that link back to the row, the account collection for actor names and the row's history |
 | Permitted audit | The audit log, account collection and reference targets for change labels |
 | Unknown route, invalid ID or denied audit | No collections or history |
 
-Detail requests use a canonical positive signed 64-bit ID. When a self-reference
+The account login field counts as a unique key even without a declared
+key function. A self-reference needs the entity collection to populate
+the selector. A new task with neither keys nor references needs no row
+data. The server still validates all keys, references and policies on
+submission, including against rows the caller cannot see.
+
+Detail and edit requests use a canonical positive signed 64-bit ID. When a self-reference
 or actor lookup already requires the entire collection, the client finds the
 row there. Otherwise it fetches the row first. A 404 ends the lookup without
 loading related rows, whether the row is absent or hidden. An unexpected ID or

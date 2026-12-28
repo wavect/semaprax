@@ -99,6 +99,39 @@ The task list still loads all 26 tasks for client-side filtering and paging.
 The measurement covers transfer volume for this fixture only. It does not
 measure elapsed time or server work.
 
+## Form reads
+
+Run `node measure-route-reads.mjs "$OUT_DIR" --forms` on TeamDesk. It
+creates the same 26 tasks and verifies four reference selectors and
+the title before recording the requests. Both local Chromium runs used
+the same measurement script and byte-identical schemas. The earlier
+binary was built at `a17828d1d`. Its generated runtime matched
+`3036a4a27` byte for byte. Cells show API GETs and decoded response bytes.
+
+| Destination | [3036a4a27 runtime](evidence/3036a4a27-forms.jsonl) | [b803f4701 runtime](evidence/b803f4701-forms.jsonl) |
+| --- | ---: | ---: |
+| New task | 6 / 7,183 | 5 / 613 |
+| Edit task 1 | 6 / 7,183 | 6 / 864 |
+
+The new form skips the 6,570-byte task collection. Editing uses a
+251-byte task instead. The project form still needs its key check and
+the member form still needs its implicit login check. The browser cases
+also cover hidden rows, retry after a failed read, a stale save and an
+account switch while a request is pending.
+
+## Incremental collection reads
+
+Run `node pages.mjs "$WORKBOARD"` on a generated Workboard. The fixture
+loads 101 rows in descending ID order above JavaScript's safe integer
+range. It checks every returned ID using the exact server spelling,
+including a continuation cursor. It also checks malformed parameters,
+Unicode search, enum filters, session refusal and rejected writes.
+At `b803f4701`, the complete JSON response was 8,488 bytes. Its first
+25 records in ascending ID order plus the page envelope took 2,133
+bytes. These are different response sizes for different row counts.
+A consumer that needs every row should account for all pages and
+HTTP overhead. The browser still sorts its full readable list locally.
+
 ## Project rollups
 
 From this directory, supply a generated TeamDesk directory. The server check
@@ -150,5 +183,7 @@ provides the loopback transport. Only the driver handles passwords, session
 cookies and CSRF tokens. The Rust client sends method, relative path and
 JSON bytes to the driver over pipes. Each request must match a predetermined
 route. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
-history after denied requests. TeamDesk and the scalar fixture exercise
+history after denied requests. It also follows a viewer's page cursor
+after deleting the previous row. Higher hidden IDs cannot induce a
+continuation. TeamDesk and the scalar fixture exercise
 local decoding and request construction. No browser installation is needed.

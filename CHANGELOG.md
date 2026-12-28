@@ -1,3 +1,11 @@
+## Web collection reads
+
+- The [page endpoint](docs/WEBAPP-PROJECTION-V2.md#read-a-page-of-records)
+  returns up to 100 readable records in ID order. The [Rust client](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)
+  supports typed filters and validates each continuation (#3451, #3452).
+- Generated forms skip the full entity list when a create needs no local
+  key check or self-reference. Edits can fetch a single row (#3453).
+
 ## Native Rust SDK reuse
 
 - Scalar Rust callers can inspect `remaining_crossings(&sdk)` before a

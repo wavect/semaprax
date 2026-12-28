@@ -229,3 +229,153 @@ fn preview_cli_refuses_authority_bytes_and_extra_flags() {
         );
     }
 }
+
+#[test]
+fn call_plan_binds_source_names_and_counts_each_reachable_occurrence() {
+    let source = r#"module plan;
+permit { host.math }
+@id("host.math")
+interface HostMath permits { host.math } {
+    @id("host.double")
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure infallible;
+    @id("host.adjust")
+    import rust fn adjust(right: i64, left: i64) -> i64
+        effects { host.math }
+        failure status "host.math.v1";
+}
+@id("private.helper")
+fn helper(n: i64) -> i64 uses { host.math } { twice(n) }
+@id("calculator.pure")
+fn pure_value() -> bool { true }
+@id("calculator.apply")
+fn apply(left: i64, right: i64, enabled: bool) -> i64 uses { host.math } {
+    if enabled && helper(left) > 0 {
+        adjust(helper(right), helper(left))
+    } else {
+        helper(left)
+    }
+}
+@id("calculator.main")
+fn main() -> i64 { 0 }
+"#;
+    let mut args = ARGS.to_vec();
+    args.extend(["--export", "calculator.pure", "--call-plan"]);
+    let bytes = success(&args, source);
+    args.swap(2, 10);
+    args.swap(4, 6);
+    assert_eq!(bytes, success(&args, source));
+    *args.last_mut().unwrap() = "--json";
+    let api: Value = serde_json::from_str(&success(&args, source)).unwrap();
+    let plan: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(bytes, format!("{plan}\n"));
+    let arg = |index: u8, name: &str, ty: &str| json!({"rust": format!("arg_{index}"), "source": name, "type": ty});
+    // Entry + lazy RHS + both nested arguments + adjust + else.
+    assert_eq!(
+        plan,
+        json!({
+            "schema": "semaprax.native-rust-sdk-call-plan.v1",
+            "module": "plan",
+            "source_revision": api["source_revision"],
+            "descriptor_digest": api["descriptor_digest"],
+            "target_triple": api["target_triple"],
+            "capabilities": ["host.math"],
+            "crossing_limit": 4096,
+            "exports": [
+                {"id":"calculator.apply","parameters":[arg(0,"left","i64"),arg(1,"right","i64"),arg(2,"enabled","bool")],"result":"i64","crossings_upper":6},
+                {"id":"calculator.pure","parameters":[],"result":"bool","crossings_upper":1}
+            ],
+            "imports": [
+                {"id":"host.adjust","parameters":[arg(0,"right","i64"),arg(1,"left","i64")],"result":"i64","failure_domain":"host.math.v1"},
+                {"id":"host.double","parameters":[arg(0,"value","i64")],"result":"i64","failure_domain":null}
+            ]
+        })
+    );
+}
+
+#[test]
+fn call_plan_keeps_exact_limit_and_marks_one_more_inconclusive() {
+    use std::fmt::Write as _;
+    let mut source = String::from(
+        r#"module expansion;
+permit { host.math }
+@id("host.math")
+interface HostMath permits { host.math } {
+    @id("host.double")
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure infallible;
+}
+@id("layer.step1")
+fn layer_1(n: i64) -> i64 uses { host.math } { twice(n) }
+"#,
+    );
+    // Each level calls the previous one twice and the host once. Level
+    // twelve needs 4095 imports, leaving exactly one slot for entry.
+    for i in 2..=12 {
+        let prev = i - 1;
+        writeln!(
+            source,
+            r#"@id("layer.step{i}")
+fn layer_{i}(n: i64) -> i64 uses {{ host.math }} {{ twice(layer_{prev}(layer_{prev}(n))) }}"#
+        )
+        .unwrap();
+    }
+    source.push_str(
+        r#"@id("over.limit")
+fn over_limit(n: i64) -> i64 uses { host.math } { twice(layer_12(n)) }
+@id("expansion.main")
+fn main() -> i64 { 0 }
+"#,
+    );
+    let args = [
+        "--call-plan",
+        "--stdin",
+        "--export",
+        "over.limit",
+        "--export",
+        "layer.step12",
+        "--import",
+        "host.double",
+        "--capability",
+        "host.math",
+    ];
+    let plan: Value = serde_json::from_str(&success(&args, &source)).unwrap();
+    let exports = plan["exports"].as_array().unwrap();
+    assert_eq!(exports.len(), 2);
+    assert_eq!(exports[0]["id"], "layer.step12");
+    assert_eq!(exports[0]["crossings_upper"], 4096);
+    assert_eq!(exports[1]["id"], "over.limit");
+    assert_eq!(exports[1].get("crossings_upper"), Some(&Value::Null));
+}
+
+#[test]
+fn call_plan_refuses_conflicts_and_unadmitted_selection_before_publication() {
+    let root = TestRoot::new();
+    let output = root.0.join("forbidden");
+    for tail in [
+        &["--call-plan", "--call-plan"][..],
+        &["--call-plan", "--json"],
+        &["--json", "--call-plan"],
+        &["--call-plan", "--rust-host"],
+        &["--rust-host", "--call-plan"],
+        &["--call-plan", "--output", output.to_str().unwrap()],
+    ] {
+        let refused = preview(&[ARGS, tail].concat(), b"");
+        assert_eq!(refused.status.code(), Some(2));
+        assert!(refused.stdout.is_empty());
+        assert_eq!(
+            stderr(&refused),
+            "SPX-B112: invalid Native Rust SDK preview options\n"
+        );
+        assert!(!output.exists());
+    }
+    let missing_grant = preview(&[&ARGS[..7], &["--call-plan"]].concat(), MIXED.as_bytes());
+    assert_eq!(missing_grant.status.code(), Some(1));
+    assert!(missing_grant.stdout.is_empty());
+    assert_eq!(
+        stderr(&missing_grant),
+        "SPX-B107: Native Rust SDK preview failed\n"
+    );
+}

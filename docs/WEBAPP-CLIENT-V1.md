@@ -162,6 +162,58 @@ A computed output is `client::Computed<T>`, either `Value(T)` or
 `Error { error: String }`. A computed error can accompany a successful
 row read. Computed fields are absent from `Fields`.
 
+## Use one Rust transport
+
+A host can implement one function for reads, actions and guarded writes.
+For example, this Workboard caller uses the same transport for both
+requests. The GET supplies the stored row and its digest. The replacement
+sends the digest back so a concurrent edit causes a refusal.
+
+```rust
+use web::{client, task};
+
+fn rename<E>(
+    id: i64,
+    title: String,
+    mut send: impl FnMut(client::Outgoing<'_>) -> Result<client::Response, E>,
+) -> Result<task::Row, client::SendError<E>> {
+    let saved = task::snapshot_with(id, &mut send)?;
+    let mut fields = saved.fields();
+    fields.title = title;
+    saved.replace(&fields)?.send_with(send)
+}
+```
+
+For a single read use `task::get(id)?.send_with(send)`. The callback
+gets a borrowed `Outgoing`. Send its `method`, relative `path`, optional
+`body` bytes and every pair in `headers()` to your chosen origin. The
+first pair pins the SEMAPRAX source. A guarded write adds the row
+precondition. The callback supplies the [session and CSRF information](#keep-transport-and-authority-separate)
+and limits response bytes before buffering them.
+
+Return a `client::Response` from that exchange. Set `status` to the HTTP
+status, `body` to the original bytes, `row` to the value of
+`client::ROW_HEADER` and `source_mismatch` to the value of
+`client::SOURCE_MISMATCH_HEADER`. Use `None` for absent headers.
+Reject repeated values in the transport. Never silently keep only the
+first occurrence.
+
+| Outcome | Result |
+| --- | --- |
+| Local validation fails before dispatch | `SendError::Client(error)` with no transport call |
+| Transport returns an error | `SendError::Transport(error)` preserves the host error |
+| HTTP 412 with source mismatch marker `1` | `SendError::SourceChanged` |
+| Any other response carrying that marker header | `SendError::Client(Error::InvalidResponse)` |
+| HTTP 412 without a marker | `SendError::Client(Error::Status(412))` |
+| Successful HTTP status | Existing body, ID and snapshot checks apply |
+
+Each `send_with` consumes the request and invokes the callback once.
+The client never retries. A connection error can follow a committed
+write. Check the server state before deciding what to do next. For
+asynchronous transports the existing request accessors and `decode`
+remain available. See the [complete Rust adapter](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
+and its [authenticated transport](../platform-tests/webapp-browser-v1/rust-client/workboard.mjs).
+
 ## Read display labels from Rust
 
 Use `web::task::labels()` to populate a selector. The request works in
@@ -339,7 +391,8 @@ pairs alongside its session and CSRF headers.
 
 A server enforcing the [source precondition](WEBAPP-PROJECTION-V3.md#application-source-changes)
 returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` on a mismatch.
-Check the response headers in the transport. The body decoder reports
+The [callback API](#use-one-rust-transport) returns `SourceChanged` for this pair.
+When using the low-level API, check headers yourself. The body decoder reports
 `Error::Status(412)` for a source mismatch and for a stale row. On a
 source mismatch, review the new application and regenerate the Rust
 client before submitting another write. Never copy a different digest
@@ -479,3 +532,28 @@ outputs, status codes, wire constraints and authentication requirements.
 The JavaScript includes executable application logic omitted from both
 reports. These measurements compare different projections of the same
 source. They do not measure other languages or network traffic.
+
+
+### Transport adapter size
+
+At `493ce7518` the generated support for [one Rust transport](#use-one-rust-transport)
+adds 3,137 bytes once to each measured module. The Workboard caller's
+adapter now covers both checked source versions through a single macro.
+The full caller also tests the new error cases. The figures include these
+assertions. Each cell gives bytes, then `o200k_base` and `cl100k_base`
+tokens from `tiktoken` 0.12.0 `encode_ordinary`.
+
+| Rust source | Before | With callback support |
+| --- | ---: | ---: |
+| Workboard generated client | 20,874 / 5,592 / 5,593 | 24,011 / 6,433 / 6,439 |
+| TeamDesk generated client | 59,433 / 16,129 / 16,076 | 62,570 / 16,970 / 16,922 |
+| TeamDesk task only | 21,880 / 5,784 / 5,789 | 25,017 / 6,625 / 6,635 |
+| Workboard adapter | 1,540 / 382 / 381 | 1,186 / 261 / 260 |
+| Workboard caller including assertions | 7,370 / 1,946 / 1,942 | 7,991 / 2,015 / 2,013 |
+
+The baseline caller is `a7ad73826`. For both callers, count
+`platform-tests/webapp-browser-v1/rust-client/src/main.rs` and the
+portion from `// One UTF-8` up to `fn concurrent_edits` separately.
+A local harness used the `53471376b` compiler library for verification
+and compared its original Rust output with the changed renderer on
+the same checked inputs. These are source costs, excluding HTTP payloads.

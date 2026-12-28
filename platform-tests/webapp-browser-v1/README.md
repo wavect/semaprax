@@ -311,8 +311,11 @@ application schema, then builds all three consumers offline in one
 private target directory. The [Workboard driver](rust-client/workboard.mjs)
 provides the loopback transport. Only the driver handles passwords, session
 cookies and CSRF tokens. The Rust client sends method, relative path,
-JSON bytes and an optional row precondition to the driver over pipes. Each request must match a predetermined
-route. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
+JSON bytes, a source precondition and an optional row precondition over
+pipes. The driver validates the complete header list and route before
+forwarding the values. The same [Rust callback](../../docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)
+handles reads, actions and guarded edits. A marked 412 reports a source
+change. An unmarked 412 preserves the ordinary HTTP error. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
 history after denied requests. It also follows a viewer's page cursor
 after deleting the previous row. Higher hidden IDs cannot induce a
 continuation.

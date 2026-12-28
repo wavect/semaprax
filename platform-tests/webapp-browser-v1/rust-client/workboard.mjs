@@ -98,13 +98,13 @@ try {
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === done) assert.equal(body, "{}");
     const required = [[sourceHeader, expected]];
-    const auth = { ...actor, [sourceHeader]: expected };
     if (version !== undefined) {
       assert.ok(versions.has(version));
       required.push([guardHeader, versions.get(version)]);
-      auth[guardHeader] = versions.get(version);
     }
+    // Validate the complete header list before forwarding the Rust values.
     assert.deepEqual(headers, required);
+    const auth = { ...actor, ...Object.fromEntries(headers) };
     const denied = [400, 403, 412].includes(status);
     const target = endpoint === shared ? shared : row;
     const before = denied && await snapshot(target);

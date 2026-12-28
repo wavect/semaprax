@@ -1,3 +1,10 @@
+## Rust transport for Web clients
+
+- Use [one callback](docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)
+  for reads, actions and guarded writes. `send_with` and `snapshot_with`
+  distinguish a changed deployment from a stale row and preserve
+  the transport error without retrying (#3468).
+
 ## Web detail pages
 
 - [Incoming links](docs/WEBAPP-PROJECTION-V3.md#incoming-links)

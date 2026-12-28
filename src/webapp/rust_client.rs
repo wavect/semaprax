@@ -175,8 +175,9 @@ impl Shared {
     fn emit(self, out: &mut String) {
         if self.reads {
             out.push_str(
-                "macro_rules! __spx_reads { ($n:literal; $($field:ident => $wire:literal,)*) => {\n",
+                "macro_rules! __spx_reads { ($header:literal,$id:literal,$n:literal; $($field:ident => $wire:literal,)*) => {\n",
             );
+            row_reads(out, "$header", Some("$id"));
             cases_begin(out, "$n");
             out.push_str("            $(($wire, self.$field.map(|case| case.__wire())),)*\n");
             out.push_str(READ_END);
@@ -192,6 +193,25 @@ impl Shared {
             out.push_str("} }\npub(super) use __spx_writes;\n");
         }
     }
+}
+
+fn row_reads(out: &mut String, header: impl std::fmt::Display, id_label: Option<&str>) {
+    writeln!(
+        out,
+        "impl client::EntityRow for Row {{\n    const CSV_HEADER: &'static str = {header};"
+    )
+    .unwrap();
+    if let Some(value) = id_label {
+        writeln!(out, "    const ID_LABEL: bool = {value};").unwrap();
+    }
+    out.push_str(
+        r#"    fn id(&self) -> i64 { self.id }
+}
+pub fn list() -> client::Request<::std::vec::Vec<Row>> {
+    client::list::<Row>(PATH)
+}
+"#,
+    );
 }
 
 fn cases_begin(out: &mut String, count: impl std::fmt::Display) {
@@ -217,7 +237,7 @@ pub fn csv(filters: &Filters) -> client::Request<::std::string::String> {
 }
 "#;
 
-fn page(out: &mut String, entity: &Entity, shared: Shared) {
+fn page(out: &mut String, entity: &Entity, shared_row: Option<(&str, bool)>) {
     let filters = entity
         .fields
         .iter()
@@ -242,8 +262,13 @@ pub struct Filters {
         writeln!(out, "    pub {name}: Option<super::enums::{ty}>,").unwrap();
     }
     out.push_str("}\n");
-    if shared.reads {
-        write!(out, "client::__spx_reads!({};", filters.len()).unwrap();
+    if let Some((header, id_label)) = shared_row {
+        write!(
+            out,
+            "client::__spx_reads!({header:?},{id_label},{};",
+            filters.len()
+        )
+        .unwrap();
         for (wire, name, _) in &filters {
             write!(out, " {name} => {wire:?},").unwrap();
         }
@@ -338,26 +363,18 @@ pub struct Row {
         header.push_str(&field.name);
     }
     header.push_str("\r\n");
-    writeln!(
-        out,
-        "}}\nimpl client::EntityRow for Row {{\n    const CSV_HEADER: &'static str = {header:?};"
-    )
-    .unwrap();
-    if !entity.fields.iter().any(|field| field.ty == Ty::Str) {
-        out.push_str("    const ID_LABEL: bool = true;\n");
+    let id_label = !entity.fields.iter().any(|field| field.ty == Ty::Str);
+    out.push_str("}\n");
+    if !shared.reads {
+        row_reads(out, format_args!("{header:?}"), id_label.then_some("true"));
     }
     out.push_str(
-        r#"    fn id(&self) -> i64 { self.id }
-}
-pub fn list() -> client::Request<::std::vec::Vec<Row>> {
-    client::list::<Row>(PATH)
-}
-pub fn get(id: i64) -> Result<client::Request<Row>, client::Error> {
+        r#"pub fn get(id: i64) -> Result<client::Request<Row>, client::Error> {
     client::get::<Row>(PATH, id)
 }
 "#,
     );
-    page(out, entity, shared);
+    page(out, entity, shared.reads.then_some((&header, id_label)));
     if !account {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",

@@ -528,6 +528,16 @@ fn named_type(ty: Scalar) -> &'static str {
     }
 }
 
+fn valid_argument_fields(params: &[Parameter]) -> bool {
+    params.len() <= 8
+        && params.iter().enumerate().all(|(i, p)| {
+            !p.name.is_empty()
+                && p.name.len() <= MAX_IDENTIFIER_BYTES
+                && matches!(p.ty, Scalar::I64 | Scalar::Bool)
+                && !params[..i].iter().any(|q| q.name == p.name)
+        })
+}
+
 pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Result<(), Diagnostic> {
     // Descriptor replay bounds this to 32 exports with eight parameters each.
     // Validate before appending. The two injective encodings and direct_name
@@ -539,12 +549,7 @@ pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Resu
     for export in &facts.exports {
         if export.public_method != encode_stable_id(&export.id)?
             || !methods.insert(&export.public_method)
-            || export.parameters.len() > 8
-            || export.parameters.iter().enumerate().any(|(i, p)| {
-                p.name.is_empty()
-                    || p.name.len() > MAX_IDENTIFIER_BYTES
-                    || export.parameters[..i].iter().any(|q| q.name == p.name)
-            })
+            || !valid_argument_fields(&export.parameters)
         {
             return Err(sdk_error("Native Rust SDK named argument replay failed"));
         }
@@ -577,6 +582,67 @@ pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Resu
         }
     }
     output.push_str("}\n");
+    finish_argument_module(output, start)
+}
+
+// The ordinary host still checks the closure result and borrows any shared
+// state. Only the positional inputs become a named record, once per call.
+pub(super) fn render_callback_args(
+    output: &mut String,
+    facts: &DescriptorFacts,
+) -> Result<(), Diagnostic> {
+    if facts.imports.is_empty() {
+        return Ok(());
+    }
+    let invalid = || sdk_error("Native Rust SDK callback argument replay failed");
+    if facts.imports.len() > MAX_IMPORTS {
+        return Err(invalid());
+    }
+    let mut methods = BTreeSet::new();
+    for import in &facts.imports {
+        if import.public_method != encode_stable_id(&import.id)?
+            || !methods.insert(&import.public_method)
+            || !valid_argument_fields(&import.parameters)
+        {
+            return Err(invalid());
+        }
+    }
+
+    let start = output.len();
+    let aliases = host_names(facts);
+    output.push_str(
+        "pub mod callback_args{\n#![forbid(unsafe_code)]\n#![allow(non_camel_case_types,non_snake_case)]\n",
+    );
+    for (i, import) in facts.imports.iter().enumerate() {
+        let method = &import.public_method;
+        write!(output, "pub struct {method}{{").expect("writing generated Rust cannot fail");
+        let mut types = String::new();
+        let mut fields = String::new();
+        for (index, parameter) in import.parameters.iter().enumerate() {
+            let field = named_field(&parameter.name);
+            let ty = named_type(parameter.ty);
+            write!(output, "pub {field}: {ty},").expect("writing generated Rust cannot fail");
+            write!(types, "{ty},").expect("writing generated Rust cannot fail");
+            write!(fields, "{field}:arg_{index},").expect("writing generated Rust cannot fail");
+        }
+        let args = arguments(&import.parameters);
+        writeln!(
+            output,
+            "}}\nimpl {method}{{\n\
+             pub fn bind<R>(mut f:impl ::core::ops::FnMut(Self)->R)->impl ::core::ops::FnMut({types})->R{{move |{args}|f(Self{{{fields}}})}}\n\
+             pub fn bind_with_state<S,R>(mut f:impl ::core::ops::FnMut(&mut S,Self)->R)->impl ::core::ops::FnMut(&mut S,{types})->R{{move |state:&mut S,{args}|f(state,Self{{{fields}}})}}\n}}"
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(names) = &aliases {
+            writeln!(output, "pub use self::{method} as {};", names[i])
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    finish_argument_module(output, start)
+}
+
+fn finish_argument_module(output: &mut String, start: usize) -> Result<(), Diagnostic> {
     if output.len() > MAX_GENERATED_RUST_BYTES {
         output.truncate(start);
         return Err(sdk_error("Native Rust SDK facade exceeds its byte limit"));

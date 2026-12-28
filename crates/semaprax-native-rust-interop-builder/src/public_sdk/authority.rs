@@ -1026,6 +1026,7 @@ fn build_sdk_inner(
             )?;
             // Source names and argument order come from this same held descriptor.
             package::render_named(&mut sources.lib_rs, &descriptor_facts)?;
+            package::render_callback_args(&mut sources.lib_rs, &descriptor_facts)?;
         }
         Ok((
             descriptor,

@@ -1,3 +1,9 @@
+## Native Rust imports with matching names
+
+- [Bind each library by its full import ID](examples/calculator-rust/README.md#bind-two-imports-with-the-same-name)
+  using `QualifiedFunctions` or `QualifiedCallbacks`. Both support
+  closures that borrow one mutable Rust value (#3472).
+
 ## Rust Web request memory
 
 - [Limit the JSON buffer](platform-tests/webapp-browser-v1/README.md#rust-request-buffer)

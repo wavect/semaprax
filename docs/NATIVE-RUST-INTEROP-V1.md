@@ -676,7 +676,8 @@ with one public field per import. Each field takes a function or borrowing
 `FnMut` with that import's parameter types and closed
 `NativeRustSdkImportResult<T>` result. An import-free host is `Callbacks {}`.
 The adapter adds no boxing, allocation or blanket implementation.
-If any import is ambiguous or ineligible, implement the existing trait.
+If any import is ambiguous or ineligible, use the
+[qualified fields](#imports-that-share-a-name) or implement the existing trait.
 Encoded methods remain available in all cases. Short methods and callback
 fields add no descriptor rows or ABI symbols. The authenticated package
 includes the changed facade bytes. Indexed packages keep their existing
@@ -735,6 +736,32 @@ for an infallible import. A status requires a declared failure domain and
 the `Import` class. The bridge supplies the domain and rejects other
 classes. A panic or failure skips later calls in the expression. Earlier
 host mutations remain visible when the SDK releases the borrow.
+
+### Imports that share a name
+
+A non-indexed source or Project SDK with at least one import and no
+complete set of short field names provides `QualifiedFunctions` and
+`QualifiedCallbacks`. For **every** import, the field name is the exact
+encoded method from `NativeRustSdkImports`. Use the manifest's import
+`method` or the method in the checked preview declaration. For example,
+`left.read` and `right.read` give `spx_left_dot_read` and
+`spx_right_dot_read`. No winner is selected. Even an unrelated field
+uses its full encoding. This also applies to an export/import collision
+or an import whose tail is a Rust keyword.
+
+The two types have the same closure bounds, status mapping and capability
+checks as `Functions` and `Callbacks`, respectively. Calling `with_state`
+produces `StatefulQualifiedFunctions` or `StatefulQualifiedCallbacks`
+with the same exclusive borrow. The short adapters and `RustHost` remain
+absent in this case. If all imports have usable short names, the SDK
+keeps the existing short types and omits the qualified ones.
+
+Preview v1's `host` field still describes only short names. It is
+`null` for these imports. The [calculator example](../examples/calculator-rust/README.md#bind-two-imports-with-the-same-name)
+uses both qualified adapters. The generated facade and its authenticated
+digest change for these selections. The descriptor and FFI stay the same.
+
+### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,
 implement `Display` and `std::error::Error`. A Rust caller can use `?`

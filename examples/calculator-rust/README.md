@@ -319,7 +319,8 @@ assert_eq!(sdk.apply(20)?, 42);
 The example exercises a missing grant, an extra grant, the exact typed status
 from `adjust`, a panic in `double`, recovery and a second borrow through
 `&mut dyn RustHost`. The host records the same ordered calls with either
-adapter. If any import lacks a unique eligible name, implement
+adapter. If any import lacks a unique eligible name, use
+[qualified fields](#bind-two-imports-with-the-same-name) or implement
 `NativeRustSdkImports` using the encoded signatures from `preview --rust-host`.
 
 For the two methods here, the following **binding expressions only** cost
@@ -508,6 +509,66 @@ state, use [one borrowed host](#implement-the-imports-on-one-rust-type).
 For a linked Project, use `preview-project --rust-callbacks --manifest-path
 <path>`. If no callbacks are selected or a Rust field name is unavailable,
 the command reports `SPX-B112`. Use the encoded method template below.
+
+### Bind two imports with the same name
+
+Suppose two different Rust libraries both provide a function named
+`read`. Their SEMAPRAX import IDs are `left.read` and `right.read`.
+Use the method names from `preview --rust-host` as fields and borrow
+one host for both callbacks.
+
+```rust
+let callbacks = QualifiedCallbacks {
+    spx_left_dot_read: Host::double,
+    spx_right_dot_read: Host::adjust,
+};
+let mut sdk = NativeRustSdk::new(callbacks.with_state(&mut host), &["host.math"])?;
+assert_eq!(sdk.apply(20)?, 42);
+```
+
+[Run the example](functions/qualified.rs) with the tool setup above
+and a fresh absolute `WORK` directory. Only the two import IDs change.
+SEMAPRAX still calls the first library and passes its result to the second.
+
+```sh
+src=examples/calculator-rust/functions
+cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+cp "$src/qualified.rs" "$WORK/callback-consumer/src/main.rs"
+sed -e 's/host[.]double/left.read/g' -e 's/host[.]adjust/right.read/g' "$src/math.spx" > "$WORK/math.spx"
+semaprax-native-rust-sdk source --stdin --export calculator.apply \
+  --import right.read --import left.read --capability host.math \
+  --output "$WORK/callback-sdk" < "$WORK/math.spx"
+manifest="$WORK/callback-consumer/Cargo.toml"
+export CARGO_TARGET_DIR="$WORK/callback-consumer/target"
+cargo generate-lockfile --offline --manifest-path "$manifest"
+cargo run --offline --locked --manifest-path "$manifest"
+```
+
+Expect `42` and LF. The consumer checks denied admission, each possible
+failure in the chain, call order, recovery and the same events through
+a handwritten trait implementation. It also uses `QualifiedFunctions`
+to return a typed import error. When a short name is unavailable,
+**all** fields use the checked method spelling. See the [selection
+rules](../../docs/NATIVE-RUST-INTEROP-V1.md#imports-that-share-a-name).
+
+The table counts UTF-8 bytes and `tiktoken` 0.12.0 `encode_ordinary`
+tokens. In the example, count from `struct Encoded` to just before
+`fn qualified(`, then from there to just before `fn exercise(`. End
+each slice with one LF. Both delegate to the same host methods.
+Imports, host logic, tests and invocation are outside those slices.
+
+| Rust source | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Handwritten adapter | 321 | 102 | 104 |
+| Qualified adapter | 204 | 52 | 53 |
+| Generated SDK src/lib.rs at `700a9b03a` | 6,574 | 1,784 | 1,866 |
+| Generated SDK src/lib.rs at `0eeb9fa49` | 9,591 | 2,731 | 2,836 |
+
+The caller saves 50 o200k_base tokens. Including the generated facade
+in context costs more overall. The baseline uses the identical builder
+from `9a7d36838`. Both builders used the same local `53471376b` compiler
+library and input. The descriptor, inner Rust and FFI files matched
+byte for byte.
 
 ### Start with an editable Rust host
 

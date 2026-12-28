@@ -263,6 +263,53 @@ The error text omits call arguments and panic payloads. Rust's panic hook
 still runs before the bridge catches a panic. The example silences it
 temporarily during the deliberate overflow and restores it before reuse.
 
+### Implement the imports on one Rust type
+
+For a host you own, implement the generated `RustHost` trait once. In the
+[mixed calculator](functions/main.rs) the ordinary Rust functions above
+provide the arithmetic. Both methods update one log.
+
+```rust
+use semaprax_generated_native_rust_sdk::{bind_host, RustHost};
+
+impl RustHost for Host {
+    fn double(&mut self, value: i64) -> i64 {
+        self.record("double", value);
+        double(value)
+    }
+
+    fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
+        self.record("adjust", value);
+        adjust(value)
+    }
+}
+```
+
+With the host in scope the caller can now write
+
+```rust
+let mut sdk = NativeRustSdk::new(bind_host(&mut host), &["host.math"])?;
+assert_eq!(sdk.apply(20)?, 42);
+```
+
+The example exercises a missing grant, an extra grant, the exact typed status
+from `adjust`, a panic in `double`, recovery and a second borrow through
+`&mut dyn RustHost`. The host records the same ordered calls with either
+adapter. If any import lacks a unique eligible name, implement
+`NativeRustSdkImports` using the encoded signatures from `preview --rust-host`.
+
+For the two methods here, the following **binding expressions only** cost
+20 and 6 tokens respectively in both `o200k_base` and `cl100k_base` with
+tiktoken 0.12.0. Count each line separately with `encode_ordinary`, excluding
+the newline. This comparison excludes imports, method bodies, the trait
+declaration and SDK construction. It measures the repeated wiring at each
+call site where the application creates an SDK.
+
+```rust
+Functions { double: Host::double, adjust: Host::adjust }.with_state(&mut host)
+bind_host(&mut host)
+```
+
 ### Share mutable state across imports
 
 When two Rust methods update the same value, pass the methods themselves
@@ -389,6 +436,21 @@ for row in wrong:E0271 conflict:E0499 lifetime:E0597 receiver:E0631; do
     code=${row#*:}
     status=0
     "${probe[@]}" "$src/$name.rs" 2>"$WORK/$name.log" || status=$?
+    [[ $status == 1 ]] && grep -F "error[$code]" "$WORK/$name.log" || exit 1
+done
+```
+
+Check the [named host](functions/named.rs) with the same probe. Its ordinary
+configuration must compile. Each variant then isolates a missing method,
+an incorrect status return or a second simultaneous mutable borrow.
+
+```bash
+"${probe[@]}" "$src/named.rs" || exit 1
+for row in missing_method:E0046 wrong_result:E0053 overlap:E0499; do
+    name=${row%:*}
+    code=${row#*:}
+    status=0
+    "${probe[@]}" --cfg "$name" "$src/named.rs" 2>"$WORK/$name.log" || status=$?
     [[ $status == 1 ]] && grep -F "error[$code]" "$WORK/$name.log" || exit 1
 done
 ```

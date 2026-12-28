@@ -576,6 +576,21 @@ separately. The [mixed source example](../examples/calculator-rust/functions/mat
 and [Rust implementation](../examples/calculator-rust/functions/main.rs)
 exercise both signatures.
 
+When there is at least one import and all import names qualify, a non-indexed
+SDK also generates `RustHost`. Each method takes `&mut self` and the selected
+scalar arguments in order. The return type and status mapping are identical
+to those of `Functions`. An implementation supplies every method. There are
+no default callbacks. The renderer uses explicit trait dispatch even if the
+host has an inherent method with the same name.
+
+`bind_host(&mut host)` returns a `BoundHost<'_, H>` implementing
+`NativeRustSdkImports` for `H: RustHost + ?Sized`. This includes a borrowed
+`dyn RustHost`. The adapter holds an exclusive borrow without allocating or
+copying the host. Pass it to `NativeRustSdk::new` with the exact capability
+list. The adapter grants no capabilities and uses the existing checked call
+and panic boundary. A failed call does not roll back host side effects.
+Neither the descriptor nor the preview formats change.
+
 For one or more eligible imports, `Functions::with_state` consumes the
 function fields and borrows one caller-owned Rust value exclusively. The
 resulting `StatefulFunctions` implements `NativeRustSdkImports` when every

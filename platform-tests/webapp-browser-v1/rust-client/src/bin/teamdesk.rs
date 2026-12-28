@@ -117,7 +117,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     let source = include_str!("../task_web.rs");
     let complete = include_str!("../teamdesk_web.rs");
     assert!(source.len() < complete.len());
-    for name in ["labels", "page", "filtered", "csv", "snapshot"] {
+    for name in ["list", "labels", "page", "filtered", "csv", "snapshot"] {
         let declaration = format!("pub fn {name}(");
         assert_eq!(complete.matches(&declaration).count(), 1, "{declaration}");
         assert_eq!(source.matches(&declaration).count(), 1, "{declaration}");
@@ -130,6 +130,10 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     assert!(!member.contains("snapshot_with"));
     for generated in [source, complete] {
         assert_eq!(generated.matches("pub fn snapshot_with<").count(), 1);
+        assert_eq!(
+            generated.matches("impl client::EntityRow for Row").count(),
+            1
+        );
     }
     let modules: Vec<_> = source
         .lines()
@@ -170,6 +174,38 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     let tag = "b".repeat(64);
     let single = task::snapshot(5, 200, row.as_bytes(), Some(&tag))?;
     let full = web::task::snapshot(5, 200, row.as_bytes(), Some(&tag)).unwrap();
+    let one = format!("[{row}]");
+    let duplicate = format!("[{row},{row}]");
+    let header = "id,project_id,milestone_id,sprint_id,member_id,title,details,priority,status,estimate,spent,remaining,overrun,weight,open\r\n";
+    let payment = "id,invoice_id,amount,day\r\n";
+    macro_rules! reads {
+        ($api:ident, $snapshot:ident) => {{
+            let list = $api::task::list();
+            assert_eq!(list.path(), "/api/task");
+            assert_eq!(
+                list.decode(200, one.as_bytes()).unwrap().as_slice(),
+                std::slice::from_ref($snapshot.row())
+            );
+            assert_eq!(
+                list.decode(200, duplicate.as_bytes()),
+                Err($api::client::Error::InvalidResponse)
+            );
+            let csv = $api::task::csv(&Default::default());
+            assert_eq!(csv.decode(200, header.as_bytes()).unwrap(), header);
+            assert_eq!(
+                csv.decode(200, payment.as_bytes()),
+                Err($api::client::Error::InvalidResponse)
+            );
+        }};
+    }
+    reads!(selected, single);
+    reads!(web, full);
+    let csv = web::payment::csv(&Default::default());
+    assert_eq!(csv.decode(200, payment.as_bytes()).unwrap(), payment);
+    assert_eq!(
+        csv.decode(200, header.as_bytes()),
+        Err(web::client::Error::InvalidResponse)
+    );
     let single_write = single.replace(&single.fields())?;
     let full_write = full.replace(&full.fields()).unwrap();
     let pin = ("X-Semaprax-Source", web::SOURCE_DIGEST);
@@ -233,6 +269,18 @@ fn compare_labels() -> Result<(), selected::client::Error> {
     assert!(account.decode(200, empty).unwrap().is_empty());
     assert_eq!(task.decode(200, empty), Err(Error::InvalidResponse));
     assert_eq!(task.decode(403, b"denied"), Err(Error::Status(403)));
+
+    // Payment has no stored text and must use its own exact ID label.
+    let payment = web::payment::labels();
+    let fallback = br##"[{"entity":"payment","labels":[{"id":7,"label":"#7"}]}]"##;
+    assert_eq!(payment.decode(200, fallback).unwrap()[0].label, "#7");
+    for label in ["#8", "雪"] {
+        let wire = format!(r#"[{{"entity":"payment","labels":[{{"id":7,"label":"{label}"}}]}}]"#);
+        assert_eq!(
+            payment.decode(200, wire.as_bytes()),
+            Err(web::client::Error::InvalidResponse)
+        );
+    }
 
     // Keep collection order, even when IDs descend and cannot round-trip via f64.
     let wire = r#"[{"entity":"task","labels":[{"id":9007199254740993,"label":"雪"},{"id":2,"label":""}]}]"#;

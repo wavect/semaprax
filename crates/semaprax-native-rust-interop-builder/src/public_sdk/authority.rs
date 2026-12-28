@@ -1009,12 +1009,22 @@ fn build_sdk_inner(
             )),
             _ => None,
         };
-        let sources = render_package_sources(
+        let include_preflight = indexed.is_none();
+        let mut sources = render_package_sources(
             &descriptor_facts,
             &options.capabilities,
             rust_dependencies,
             indexed,
         );
+        if include_preflight {
+            // Both the held descriptor and the phase A bounds use the authenticated
+            // selection's stable ID order. Bind the wrappers into the package digest.
+            package::render_preflight(
+                &mut sources.lib_rs,
+                &descriptor_facts,
+                inner_facts.crossing_bounds(),
+            )?;
+        }
         Ok((
             descriptor,
             inner_manifest,

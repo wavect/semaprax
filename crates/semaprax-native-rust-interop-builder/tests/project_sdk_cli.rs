@@ -905,4 +905,8 @@ fn configured_effectful_project_build_publishes_both_call_directions() {
         facade.contains("pub fn spx_callback_dot_apply"),
         "the generated facade lost the SEMAPRAX export"
     );
+    let (_, preflight) = facade.split_once("pub mod preflight{").unwrap();
+    assert!(preflight.contains("pub use self::spx_callback_dot_apply as apply;"));
+    assert!(preflight.contains("PreflightError::Insufficient{required:2,remaining}"));
+    assert!(preflight.contains("sdk.spx_callback_dot_apply(arg_0, arg_1)"));
 }

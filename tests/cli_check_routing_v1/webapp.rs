@@ -26,15 +26,20 @@ fn unchanged(root: &Path, source: &[u8]) {
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
 }
 
+fn source_digest(source: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut digest = String::from("sha256:");
+    for byte in Sha256::digest(source) {
+        write!(digest, "{byte:02x}").unwrap();
+    }
+    digest
+}
+
 fn inventory(example: &str, module: &str) -> Value {
     let root = fixture();
     let source = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(example)).unwrap();
     fs::write(root.join("app.spx"), &source).unwrap();
-    let hex: String = Sha256::digest(&source)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let digest = format!("sha256:{hex}");
+    let digest = source_digest(&source);
     let text = stable(
         &root,
         &["app.spx", "--api", "--json"],
@@ -199,7 +204,7 @@ fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_withou
 fn webapp_source_header_is_one_line_for_unusual_basenames() {
     let root = fixture();
     let source = b"module desk; record Job { points: i64, }\nfn one() -> i64 { 1 }\n";
-    let digest = format!("sha256:{:x}", Sha256::digest(source));
+    let digest = source_digest(source);
     let mut baseline = None;
     for (name, escaped) in [
         ("desk.spx", "desk.spx"),

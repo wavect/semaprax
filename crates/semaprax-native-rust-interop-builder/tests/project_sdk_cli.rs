@@ -847,23 +847,11 @@ fn main() -> i64 uses { host.adjust } { apply(19, 23) }
 const CALLBACK_TESTS: &str =
     "module callback.tests;\n\n@id(\"callback.tests.main\")\nfn main() -> i64 { 0 }\n";
 
-/// The Project route is bidirectional: a Project declaring an `import rust fn`
-/// publishes a package whose generated surface carries both the selected
-/// SEMAPRAX export a Rust caller invokes and the Rust callback the export
-/// calls back into.
-#[test]
-fn configured_effectful_project_build_publishes_both_call_directions() {
-    if !effectful_tools_available() {
-        return;
-    }
-    let root = TestRoot::new();
+fn publish_callback(root: &TestRoot, app: &str) -> PathBuf {
     let project = root.0.join("project");
     fs::create_dir_all(project.join("src")).unwrap();
     fs::write(project.join("semaprax.toml"), CALLBACK_MANIFEST).unwrap();
-    for (relative, source) in [
-        ("src/app.spx", CALLBACK_APP),
-        ("src/tests.spx", CALLBACK_TESTS),
-    ] {
+    for (relative, source) in [("src/app.spx", app), ("src/tests.spx", CALLBACK_TESTS)] {
         let program = semaprax::parse(source, Path::new(relative)).unwrap();
         fs::write(
             project.join(relative),
@@ -883,6 +871,20 @@ fn configured_effectful_project_build_publishes_both_call_directions() {
     assert!(result.status.success(), "{}", stderr(&result));
 
     project_preview::assert_published(&project.join("semaprax.toml"), &output, &result);
+    output
+}
+
+/// The Project route is bidirectional: a Project declaring an `import rust fn`
+/// publishes a package whose generated surface carries both the selected
+/// SEMAPRAX export a Rust caller invokes and the Rust callback the export
+/// calls back into.
+#[test]
+fn configured_effectful_project_build_publishes_both_call_directions() {
+    if !effectful_tools_available() {
+        return;
+    }
+    let root = TestRoot::new();
+    let output = publish_callback(&root, CALLBACK_APP);
 
     // Both directions reach the published package.
     let manifest: serde_json::Value =
@@ -909,4 +911,51 @@ fn configured_effectful_project_build_publishes_both_call_directions() {
     assert!(preflight.contains("pub use self::spx_callback_dot_apply as apply;"));
     assert!(preflight.contains("PreflightError::Insufficient{required:2,remaining}"));
     assert!(preflight.contains("sdk.spx_callback_dot_apply(arg_0, arg_1)"));
+}
+
+#[test]
+fn configured_effectful_project_build_publishes_qualified_hosts() {
+    if !effectful_tools_available() {
+        return;
+    }
+    // Even the unrelated scale field must use its full encoded name.
+    let app = CALLBACK_APP
+        .replace(
+            r#"@id("callback.host.adjust")"#,
+            r#"@id("callback.other.adjust")
+    import rust fn twice(value: i64) -> i64 effects { host.adjust } failure infallible;
+    @id("callback.other.scale")
+    import rust fn scale(value: i64) -> i64 effects { host.adjust } failure infallible;
+    @id("callback.host.adjust")"#,
+        )
+        .replace("adjust(left + right)", "adjust(twice(scale(left + right)))");
+    let root = TestRoot::new();
+    let output = publish_callback(&root, &app);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(output.join("semaprax.native-rust-sdk.json")).unwrap())
+            .unwrap();
+    let imports = manifest["imports"].as_array().unwrap();
+    assert_eq!(imports.len(), 3);
+    let mut fields = String::new();
+    let ids = [
+        "callback.host.adjust",
+        "callback.other.adjust",
+        "callback.other.scale",
+    ];
+    for (i, id) in ids.into_iter().enumerate() {
+        assert_eq!(imports[i]["id"], id);
+        let method = format!("spx_{}", id.replace('.', "_dot_"));
+        assert_eq!(imports[i]["method"], method);
+        fields.push_str(&format!("pub {method}:F{i},"));
+    }
+    let facade = fs::read_to_string(output.join("src/lib.rs")).unwrap();
+    for host in ["Functions", "Callbacks"] {
+        assert!(facade.contains(&format!("pub struct Qualified{host}<F0,F1,F2>{{{fields}}}")));
+        assert!(facade.contains(&format!(
+            "impl<F0,F1,F2> Qualified{host}<F0,F1,F2>{{pub fn with_state<S>"
+        )));
+        assert!(!facade.contains(&format!("pub struct {host}")));
+    }
+    assert!(!facade.contains("pub trait RustHost"));
+    assert!(!facade.contains("pub fn bind_host"));
 }

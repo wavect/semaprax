@@ -342,6 +342,17 @@ client code. The larger savings apply to the 20-entity TeamDesk example.
 | TeamDesk JSON | 9,519 / 2,486 / 2,422 | 2,896 / 803 / 775 |
 | TeamDesk Rust | 60,642 / 16,544 / 16,555 | 15,680 / 4,160 / 4,163 |
 
+At `6a21f60c9`, guarded writes added 33 bytes to each JSON report and
+left both plain listings unchanged. Rust output grew because each
+writable entity gained typed draft and conditional write methods.
+
+| Application and output | All entities | Task only |
+| --- | ---: | ---: |
+| Workboard JSON | 2,989 / 828 / 796 | 2,801 / 781 / 749 |
+| Workboard Rust | 17,463 / 4,687 / 4,693 | 16,543 / 4,425 / 4,430 |
+| TeamDesk JSON | 9,552 / 2,496 / 2,432 | 2,929 / 813 / 785 |
+| TeamDesk Rust | 77,086 / 20,836 / 20,906 | 18,375 / 4,869 / 4,877 |
+
 Use the plain listing to find a route. The JSON adds typed inputs and
 outputs, status codes, wire constraints and authentication requirements.
 The JavaScript includes executable application logic omitted from both

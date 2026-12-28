@@ -229,9 +229,99 @@ pub fn callbacks() -> impl NativeRustSdkImports {
 }
 
 #[test]
+fn preview_cli_rust_state_binds_every_field_to_the_checked_host() {
+    let mut args = [ARGS, &["--rust-state"]].concat();
+    let expected = r#"use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdkImportResult, NativeRustSdkImports};
+
+#[derive(Default)]
+pub struct State {}
+
+pub fn callbacks(state: &mut State) -> impl NativeRustSdkImports + '_ {
+    Callbacks {
+        adjust: |state: &mut State, arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = state;
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+        double: |state: &mut State, arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = state;
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+    }.with_state(state)
+}
+"#;
+    assert_eq!(success(&args, MIXED), expected);
+    args.swap(4, 6);
+    assert_eq!(success(&args, MIXED), expected);
+
+    let varied = MIXED
+        .replace("twice(value: i64)", "twice()")
+        .replace("adjust(value: i64)", "adjust(value: i64, positive: bool)")
+        .replace("adjust(twice(value))", "adjust(twice(), value > 0)");
+    let fields = success(&args, &varied);
+    assert!(fields.contains("double: |state: &mut State| -> NativeRustSdkImportResult<i64> {\n            let _ = state;\n            NativeRustSdkImportResult::HostFailure"));
+    assert!(fields.contains("adjust: |state: &mut State, arg_0: i64, arg_1: bool| -> NativeRustSdkImportResult<i64> {\n            let _ = state;\n            let _ = arg_0;\n            let _ = arg_1;"));
+
+    // One unusable tail qualifies the whole host, including the other field.
+    for (id, method) in [
+        ("other.adjust", "spx_other_dot_adjust"),
+        ("host.apply", "spx_host_dot_apply"),
+        ("host.type", "spx_host_dot_type"),
+    ] {
+        args[6] = id;
+        let qualified = expected
+            .replace("Callbacks", "QualifiedCallbacks")
+            .replace("adjust:", "spx_host_dot_adjust:")
+            .replace("double:", &format!("{method}:"));
+        let source = MIXED.replace("host.double", id);
+        assert_eq!(success(&args, &source), qualified);
+        args.swap(4, 6);
+        assert_eq!(success(&args, &source), qualified);
+        args.swap(4, 6);
+    }
+}
+
+#[test]
+fn preview_cli_rust_state_refuses_empty_hosts_other_modes_and_builds() {
+    let empty = br#"module words;
+@id("words.answer") fn answer() -> i64 { 42 }
+@id("words.main") fn main() -> i64 { 0 }
+"#;
+    let refused = preview(
+        &["--rust-state", "--stdin", "--export", "words.answer"],
+        empty,
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        stderr(&refused),
+        "SPX-B112: --rust-state requires at least one import\n"
+    );
+    let missing = preview(&[&ARGS[..7], &["--rust-state"]].concat(), MIXED.as_bytes());
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(
+        stderr(&missing),
+        "SPX-B107: Native Rust SDK preview failed\n"
+    );
+    refuse_callback_modes_and_builds("--rust-state");
+}
+
+#[test]
 fn preview_cli_rust_callbacks_refuse_other_modes_and_builds() {
-    for mode in ["--rust-callbacks", "--rust-host", "--json", "--call-plan"] {
-        for flags in [[mode, "--rust-callbacks"], ["--rust-callbacks", mode]] {
+    refuse_callback_modes_and_builds("--rust-callbacks");
+}
+
+fn refuse_callback_modes_and_builds(flag: &str) {
+    for mode in [
+        "--rust-state",
+        "--rust-callbacks",
+        "--rust-host",
+        "--json",
+        "--call-plan",
+    ] {
+        for flags in [[mode, flag], [flag, mode]] {
             let result = preview(&[ARGS, &flags].concat(), b"");
             assert_eq!(result.status.code(), Some(2));
             assert!(result.stdout.is_empty());
@@ -247,7 +337,7 @@ fn preview_cli_rust_callbacks_refuse_other_modes_and_builds() {
         .args(ARGS)
         .arg("--output")
         .arg(root.0.join("out"))
-        .arg("--rust-callbacks")
+        .arg(flag)
         .stdin(Stdio::null())
         .output()
         .unwrap();

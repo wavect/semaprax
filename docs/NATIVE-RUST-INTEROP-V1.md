@@ -36,11 +36,48 @@ non-entry, monomorphic scalar functions whose result is `i64` or `bool`; the
 selected indexed profile also admits direct `Result<i64, i64>` pass-through.
 `unit` is admitted only as a Rust-import result. Their acyclic transitive closure is at
 most 256 functions and may reach only selected Rust imports. Calls from a
-contract, including through a helper, are rejected. The agent context, review,
+contract, including through a helper, are rejected. The generic agent context, review,
 impact, and target-evidence projections still reject `SPX-G218` because each
 omits import nodes by construction; the module Graph and the workspace/Project
 graph represent these declarations under `semaprax.graph.v25`. Wasm rejects
 `SPX-W114`; ordinary callable routes remain closed by `SPX-B104`.
+
+## Inspect a manual Rust callback
+
+Before implementing a host method, inspect its exact `@id` in the saved
+SEMAPRAX source. For example, the Rust method `double` implements a
+SEMAPRAX function named `twice`. Its sibling `adjust` can report a status.
+
+```sh
+semaprax context examples/calculator-rust/functions/math.spx host.adjust --max-bytes 2048
+```
+
+For a manual `import rust fn` without `from`, this query selects
+`semaprax.native-rust-callback-context.v1`. The library entry point is
+`rust_api_context::native_rust_callback_context_json`. A display name does
+not select a callback. Project manifests and selected Rust API imports keep
+their separate context routes. The CLI accepts only `--max-bytes` for this
+view. The input must pass ordinary whole-module verification and resolution.
+No Cargo invocation, host call, API index or SDK build is needed.
+
+The JSON object binds `module` and the canonical graph `revision` to an
+`interface_id`, `import_id` and source `name`. Each ordered parameter carries
+its name, type identity, ownership mode and consumption on failure. The
+result gives the graph type and ownership mode. The report includes
+`effects`, `required_authority` and the full `failure` model. For example,
+`host.adjust` requires `host.math` and has status domain `host.math.v1`.
+These facts grant no authority.
+
+`callers` lists distinct direct function and template IDs in ascending order,
+including calls nested inside arguments. It reports source declarations,
+without multiplying entries for generic instantiations or repeated calls.
+`caller_count` counts all direct callers. Only a suffix of the list may be
+omitted, indicated by `truncated`. The effective `budget.max_bytes` is the
+smaller of the requested limit and 4,096. The CLI accepts the ordinary
+context range of 2,048 through 16,777,216 bytes. `budget.used_bytes` counts
+UTF-8 bytes including the envelope and excluding the final CLI newline.
+If the mandatory facts cannot fit, the request fails with `SPX-G004`.
+The bound applies to the reply. Verification still reads the complete input.
 
 ## Canonical documents and digests
 

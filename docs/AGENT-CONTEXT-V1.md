@@ -20,6 +20,11 @@ Add `--direction forward|reverse|both` to select the additive
 [`semaprax.agent-context.v2`](AGENT-CONTEXT-V2.md) contract; omitting it retains
 the v1 API, CLI behavior, and bytes.
 
+A saved source file queried by the exact persistent ID of a manual Rust
+callback uses the separate [callback context](NATIVE-RUST-INTEROP-V1.md#inspect-a-manual-rust-callback)
+schema. That read-only view accepts a byte limit. Ordinary function context
+on modules containing native Rust imports still refuses incomplete graphs.
+
 Options are closed, single-use, and require canonical decimal integers.
 Unknown options and filters, duplicates, missing values, leading-zero numbers,
 empty filters, `max_nodes = 0`, and values outside the published bounds fail

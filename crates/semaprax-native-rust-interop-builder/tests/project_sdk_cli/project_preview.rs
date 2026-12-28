@@ -400,3 +400,99 @@ pub fn callbacks() -> impl NativeRustSdkImports {
     assert!(unavailable.stdout.is_empty());
     assert_eq!(stderr(&unavailable), "SPX-B112: --rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host\n");
 }
+
+#[test]
+fn project_preview_rust_state_borrows_short_and_qualified_callbacks_without_tools() {
+    let callback = TestRoot::new();
+    let manifest = callback_project(&callback);
+    let expected = r#"use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdkImportResult, NativeRustSdkImports};
+
+#[derive(Default)]
+pub struct State {}
+
+pub fn callbacks(state: &mut State) -> impl NativeRustSdkImports + '_ {
+    Callbacks {
+        adjust: |state: &mut State, arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = state;
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+    }.with_state(state)
+}
+"#;
+    assert_eq!(success(&manifest, &["--rust-state"]), expected);
+
+    // Declare the zero-argument callback first. Both fields switch to their
+    // encoded IDs in canonical order, independent of the source names.
+    let offset = r#"@id("callback.other.adjust")
+    import rust fn offset() -> i64 effects { host.adjust } failure infallible;"#;
+    let app = super::CALLBACK_APP.replace("left + right", "left + right + offset()");
+    let write = |source: String| {
+        let path = Path::new("src/app.spx");
+        let program = semaprax::parse(&source, path).unwrap();
+        fs::write(callback.0.join(path), semaprax::format::canonical(&program)).unwrap();
+    };
+    let adjust = r#"@id("callback.host.adjust")"#;
+    write(app.replace(adjust, &format!("{offset}\n    {adjust}")));
+    let qualified = expected
+        .replace("Callbacks", "QualifiedCallbacks")
+        .replace("adjust:", "spx_callback_dot_host_dot_adjust:")
+        .replace(
+            "    }.with_state(state)",
+            r#"        spx_callback_dot_other_dot_adjust: |state: &mut State| -> NativeRustSdkImportResult<i64> {
+            let _ = state;
+            NativeRustSdkImportResult::HostFailure
+        },
+    }.with_state(state)"#,
+        );
+    assert_eq!(success(&manifest, &["--rust-state"]), qualified);
+    write(app.replacen(";\n}", &format!(";\n    {offset}\n}}"), 1));
+    assert_eq!(success(&manifest, &["--rust-state"]), qualified);
+    assert_eq!(fs::read_dir(&callback.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(callback.0.join("src")).unwrap().count(), 2);
+}
+
+#[test]
+fn project_preview_rust_state_rejects_empty_conflicting_and_build_modes() {
+    let pure = TestRoot::new();
+    let manifest = calculator(&pure);
+    let empty = preview(&manifest, &["--rust-state"]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(empty.stdout.is_empty());
+    assert_eq!(
+        stderr(&empty),
+        "SPX-B112: --rust-state requires at least one import\n"
+    );
+    for mode in [
+        "--rust-state",
+        "--rust-callbacks",
+        "--rust-host",
+        "--json",
+        "--call-plan",
+    ] {
+        let output = preview(&manifest, &["--rust-state", mode]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            stderr(&output),
+            "SPX-B112: invalid Native Rust SDK preview-project options\n"
+        );
+    }
+    let output = pure.0.join("out");
+    let build = binary()
+        .env("PATH", "")
+        .env_remove("CLANG")
+        .env_remove("RUSTC")
+        .env_remove("SEMAPRAX_ARCHIVER")
+        .args(["project", "--manifest-path"])
+        .arg(&manifest)
+        .arg("--output")
+        .arg(&output)
+        .arg("--rust-state")
+        .output()
+        .unwrap();
+    assert_eq!(build.status.code(), Some(2));
+    assert!(build.stdout.is_empty());
+    assert!(stderr(&build).starts_with("SPX-B112:"));
+    assert!(!output.exists());
+}

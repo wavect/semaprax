@@ -66,33 +66,43 @@ impl<E: std::error::Error + 'static> std::error::Error for SendError<E> {
     }
 }
 
+fn received<E>(result: Result<Response, E>) -> Result<Response, SendError<E>> {
+    let response = result.map_err(SendError::Transport)?;
+    match (response.status, response.source_mismatch.as_deref()) {
+        (_, None) => Ok(response),
+        (412, Some("1")) => Err(SendError::SourceChanged),
+        _ => Err(Error::InvalidResponse.into()),
+    }
+}
+
 impl<T> Request<T> {
-    fn exchange<E>(
-        &self,
-        row: Option<(&'static str, &str)>,
-        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
-    ) -> Result<Response, SendError<E>> {
-        let response = send(Outgoing {
+    fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
+        Outgoing {
             method: self.method,
             path: &self.path,
             body: self.body(),
             source: self.source_header(),
             row,
-        })
-        .map_err(SendError::Transport)?;
-        match (response.status, response.source_mismatch.as_deref()) {
-            (_, None) => Ok(response),
-            (412, Some("1")) => Err(SendError::SourceChanged),
-            _ => Err(Error::InvalidResponse.into()),
         }
+    }
+
+    fn finish<E>(&self, result: Result<Response, E>) -> Result<T, SendError<E>> {
+        let r = received(result)?;
+        Ok(self.decode(r.status, &r.body)?)
     }
 
     pub fn send_with<E>(
         self,
         send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
-        let r = self.exchange(None, send)?;
-        Ok(self.decode(r.status, &r.body)?)
+        self.finish(send(self.outgoing(None)))
+    }
+
+    pub async fn send_with_async<E>(
+        self,
+        send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.finish(send(self.outgoing(None)).await)
     }
 
     pub fn source_header(&self) -> (&'static str, &'static str) {
@@ -152,7 +162,15 @@ pub(super) fn snapshot_with<R: EntityRow, E>(
     get: Request<R>,
     send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
 ) -> Result<Snapshot<R>, SendError<E>> {
-    let r = get.exchange(None, send)?;
+    let r = received(send(get.outgoing(None)))?;
+    Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
+}
+
+pub(super) async fn snapshot_with_async<R: EntityRow, E>(
+    get: Request<R>,
+    send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+) -> Result<Snapshot<R>, SendError<E>> {
+    let r = received(send(get.outgoing(None)).await)?;
     Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
 }
 
@@ -180,8 +198,14 @@ impl<T> Guarded<T> {
         self,
         send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
-        let r = self.request.exchange(Some(self.header()), send)?;
-        Ok(self.decode(r.status, &r.body)?)
+        self.request.finish(send(self.request.outgoing(Some(self.header()))))
+    }
+
+    pub async fn send_with_async<E>(
+        self,
+        send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.request.finish(send(self.request.outgoing(Some(self.header()))).await)
     }
 
     pub fn source_header(&self) -> (&'static str, &'static str) {

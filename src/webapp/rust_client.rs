@@ -413,6 +413,12 @@ pub fn snapshot_with<E>(id: i64, send: impl FnOnce(client::Outgoing<'_>) -> Resu
 {
     client::snapshot_with(get(id)?, send)
 }
+pub async fn snapshot_with_async<E>(
+    id: i64,
+    send: impl ::std::ops::AsyncFnOnce(client::Outgoing<'_>) -> Result<client::Response, E>,
+) -> Result<client::Snapshot<Row>, client::SendError<E>> {
+    client::snapshot_with_async(get(id)?, send).await
+}
 impl client::Snapshot<Row> {
     pub fn fields(&self) -> Fields {
         Fields {

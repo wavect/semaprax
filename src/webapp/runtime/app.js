@@ -55,16 +55,68 @@ function decode(e, o) {
   }
   return row;
 }
-async function loadAll() {
-  const res = await Promise.all(entities.map((e) => api("GET", "/api/" + e.path)));
-  if (ACC && res.some((r) => r.status === 401)) return null;
+// The same destination controls both reads and rendering. Only a schema
+// path and a canonical positive signed i64 can enter a row request.
+function destination(hash) {
+  const [path, id, action, extra] = hash.replace(/^#\/?/, "").split("/", 4);
+  if (extra !== undefined || (action !== undefined && action !== "edit")) return {};
+  if (!path && id === undefined) return { kind: "dashboard" };
+  if (path === "~audit" && id === undefined) return { kind: "audit", path };
+  if (!Object.hasOwn(ents, path)) return {};
+  const e = ents[path];
+  if (!id && !action) return { kind: "list", path, e };
+  if (id === "new" && !action) return { kind: "new", path, e };
+  if (!/^[1-9]\d{0,18}$/.test(id) || (id.length === 19 && id > "9223372036854775807"))
+    return { kind: "missing", path, e, id };
+  return { kind: action || "detail", path, e, id, key: BigInt(id) };
+}
+
+function collections({ kind, e }, me, setup) {
+  if (kind === "dashboard") return entities;
+  const paths = new Set();
+  const labels = (entity) => {
+    for (const f of entity.fields) if (f.type === "ref") paths.add(f.ref);
+  };
+  if (kind === "audit") {
+    if (!canAudit(me, setup)) return [];
+    for (const entity of entities) labels(entity); // changes can span all entities
+  } else if (kind === "detail") {
+    labels(e);
+    for (const other of entities)
+      if (other.fields.some((f) => f.type === "ref" && f.ref === e.path)) paths.add(other.path);
+  } else if (kind === "list" || kind === "new" || kind === "edit") {
+    paths.add(e.path); // list, key checks and edit lookup
+    labels(e);
+  }
+  // History names only actors in the readable collection, even for self.
+  if (ACC && (kind === "audit" || kind === "detail")) paths.add(ACC.entity);
+  return entities.filter((entity) => paths.has(entity.path));
+}
+
+async function loadRoute(target, me, setup, current) {
+  const { kind, e, key } = target;
+  const needed = collections(target, me, setup);
   const rows = Object.create(null), index = Object.create(null);
-  entities.forEach((e, i) => {
+  // A self-reference or actor lookup already needs the entire collection.
+  if (kind === "detail" && !needed.includes(e)) {
+    const { status, data } = await api("GET", "/api/" + e.path + "/" + key);
+    if (!current() || (ACC && status === 401)) return null;
+    if (status === 404) return { rows, index };
+    if (status !== 200 || !data || Array.isArray(data)) throw new Error("invalid row for " + e.path + " (" + status + ")");
+    const row = decode(e, data);
+    if (row.id !== key) throw new Error("wrong row id for " + e.path);
+    rows[e.path] = [row];
+    index[e.path] = new Map([[key, row]]);
+  }
+  const res = await Promise.all(needed.map((entity) => api("GET", "/api/" + entity.path)));
+  if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
+  needed.forEach((entity, i) => {
     const { status, data } = res[i];
-    if (status !== 200 || !Array.isArray(data)) throw new Error("invalid collection for " + e.path + " (" + status + ")");
-    rows[e.path] = data.map((o) => decode(e, o));
-    index[e.path] = new Map(rows[e.path].map((r) => [r.id, r]));
-    if (index[e.path].size !== data.length) throw new Error("duplicate id for " + e.path);
+    const path = entity.path;
+    if (status !== 200 || !Array.isArray(data)) throw new Error("invalid collection for " + path + " (" + status + ")");
+    rows[path] = data.map((o) => decode(entity, o));
+    index[path] = new Map(rows[path].map((r) => [r.id, r]));
+    if (index[path].size !== data.length) throw new Error("duplicate id for " + path);
   });
   return { rows, index };
 }
@@ -73,7 +125,7 @@ const free = () => !ACC || SETUP;
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
 const canW = (e, r) => free() || !e.canWrite || pass(e.canWrite, r, ME);
 const canNew = (e) => rt.canNew({ free: free(), u: ME }, e);
-const canAudit = () => free() || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, ME, ME);
+const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, me, me);
 
 const colsOf = (e) => [{ name: "id", type: "int", id: true }, ...e.fields, ...(e.computed || []).map((c) => ({ ...c, computed: true }))];
 const valOf = (row, c) => (c.computed ? row.$c[c.name] : row[c.name]);
@@ -257,13 +309,18 @@ function entryView(en, withRow) {
 }
 function historyBox(url, withRow) {
   const box = h("div", {}, h("p", { class: "mut" }, "Loading…"));
-  const my = seq;
+  const my = seq, hash = location.hash;
+  const current = () => my === seq && hash === location.hash;
   api("GET", url).then((res) => {
-    if (my !== seq) return;
+    if (!current()) return;
+    if (ACC && res.status === 401) {
+      ++seq; // invalidate pending mutations on the now signed-out view
+      return signIn();
+    }
     box.replaceChildren(Array.isArray(res.data) && res.data.length
       ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
       : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable"));
-  }).catch(() => { if (my === seq) box.textContent = "history unavailable"; });
+  }).catch(() => { if (current()) box.textContent = "history unavailable"; });
   return box;
 }
 
@@ -598,7 +655,7 @@ async function route() {
   if (changingSession) return;
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
-  const [p, id, act] = hash.replace(/^#\/?/, "").split("/");
+  const target = destination(hash);
   try {
     let setup = false, me = null;
     if (ACC) {
@@ -609,7 +666,7 @@ async function route() {
       setup = s.data?.setup === true && Object.keys(s.data).length === 1;
       if (!setup) me = decode(ents[ACC.entity], s.data);
     }
-    const data = await loadAll();
+    const data = await loadRoute(target, me, setup, current);
     if (!current()) return;
     if (!data) return signIn();
     if (ME?.id !== me?.id || SETUP !== setup) clearSession();
@@ -619,18 +676,18 @@ async function route() {
     if (current()) unavailable(err);
     return;
   }
-  drawNav(p || "");
-  const e = ents[p];
+  const { kind, path, id, key, e } = target;
+  drawNav(path || "");
   let view;
-  if (!p) view = dashboard();
-  else if (p === "~audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
+  if (kind === "dashboard") view = dashboard();
+  else if (kind === "audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
-  else if (!id) view = listView(e);
-  else if (id === "new") view = canNew(e) ? formView(e, undefined, current) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
-  else if (!/^[1-9]\d*$/.test(id) || !I[e.path].has(BigInt(id))) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
+  else if (kind === "list") view = listView(e);
+  else if (kind === "new") view = canNew(e) ? formView(e, undefined, current) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
+  else if (!I[e.path]?.has(key)) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {
-    const row = I[e.path].get(BigInt(id));
-    view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
+    const row = I[e.path].get(key);
+    view = kind === "detail" ? detailView(e, row) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);

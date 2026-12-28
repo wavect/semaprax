@@ -108,8 +108,6 @@ function collections({ kind, e }, me, setup) {
     for (const entity of entities) references(entity); // changes can span all entities
   } else if (kind === "detail") {
     references(e);
-    for (const other of entities)
-      if (other.fields.some((f) => f.type === "ref" && f.ref === e.path)) full.add(other.path);
   } else if (kind === "list" || kind === "new" || kind === "edit") {
     if (kind === "list" || rt.keysOf(e, ACC).length) full.add(e.path);
     references(e);
@@ -124,23 +122,43 @@ function collections({ kind, e }, me, setup) {
   };
 }
 
+const exactKeys = (o, ...names) => o && typeof o === "object" && !Array.isArray(o) &&
+  Object.keys(o).length === names.length && names.every((name) => Object.hasOwn(o, name));
+
+function labelMap(entity, items, require) {
+  require(Array.isArray(items));
+  const labels = new Map();
+  for (const item of items) {
+    require(exactKeys(item, "id", "label") && rt.isJSONNumber(item.id));
+    const [id] = rt.decodeValue({ type: "int" }, enums, item.id);
+    const [label] = rt.decodeValue({ type: "string" }, enums, item.label);
+    require(id > 0n && !labels.has(id) && label !== undefined);
+    if (entity.label === "id") require(label === `#${id}`);
+    labels.set(id, label);
+  }
+  return labels;
+}
+
 function decodeLabels(lookup, { status, data }, index) {
   const require = (ok) => { if (!ok) throw new Error("invalid labels (" + status + ")"); };
-  const pair = (o, a, b) => o && typeof o === "object" && !Array.isArray(o) &&
-    Object.keys(o).length === 2 && Object.hasOwn(o, a) && Object.hasOwn(o, b);
   require(status === 200 && Array.isArray(data) && data.length === lookup.length);
   lookup.forEach((entity, i) => {
-    const group = data[i], labels = new Map();
-    require(pair(group, "entity", "labels") && group.entity === entity.path && Array.isArray(group.labels));
-    for (const item of group.labels) {
-      require(pair(item, "id", "label") && rt.isJSONNumber(item.id));
-      const [id] = rt.decodeValue({ type: "int" }, enums, item.id);
-      const [label] = rt.decodeValue({ type: "string" }, enums, item.label);
-      require(id > 0n && !labels.has(id) && label !== undefined);
-      if (entity.label === "id") require(label === `#${id}`);
-      labels.set(id, label);
-    }
-    index[entity.path] = labels;
+    const group = data[i];
+    require(exactKeys(group, "entity", "labels") && group.entity === entity.path);
+    index[entity.path] = labelMap(entity, group.labels, require);
+  });
+}
+
+// Backlinks are per field. A subset of rows cannot stand in for all actor
+// or outgoing reference labels, even if they refer to the same entity.
+function decodeLinks(incoming, { status, data }) {
+  const require = (ok) => { if (!ok) throw new Error("invalid links (" + status + ")"); };
+  require(status === 200 && Array.isArray(data) && data.length === incoming.length);
+  return incoming.map(({ entity, field }, i) => {
+    const group = data[i];
+    require(exactKeys(group, "entity", "field", "labels") &&
+      group.entity === entity.path && group.field === field.name);
+    return { entity, field, labels: labelMap(entity, group.labels, require) };
   });
 }
 
@@ -184,8 +202,18 @@ async function loadRoute(target, me, setup, pin, current) {
     batches.push(batch);
     reads.push(api("GET", "/api/~labels?" + query, pin));
   }
+  const incoming = [];
+  if (kind === "detail") {
+    for (const entity of entities) for (const field of entity.fields)
+      if (field.type === "ref" && field.ref === e.path) incoming.push({ entity, field });
+    if (incoming.length) reads.push(api("GET", `/api/${e.path}/${key}/links`, pin));
+  }
   const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
+  const linked = incoming.length ? res.pop() : null;
+  // The parent may have disappeared or become unreadable since its first read.
+  if (linked?.status === 404) return { rows: Object.create(null), index: Object.create(null) };
+  const links = linked ? decodeLinks(incoming, linked) : [];
   batches.forEach((group, i) => decodeLabels(group, res[needed.length + i], index));
   needed.forEach((entity, i) => {
     const { status, data } = res[i];
@@ -195,7 +223,7 @@ async function loadRoute(target, me, setup, pin, current) {
     index[path] = new Map(rows[path].map((r) => [r.id, r]));
     if (index[path].size !== data.length) throw new Error("duplicate id for " + path);
   });
-  return { rows, index };
+  return { rows, index, links };
 }
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
@@ -554,13 +582,11 @@ function actionForm(action, label, check, send) {
   return form;
 }
 
-function detailView(e, row) {
-  const back = [];
-  for (const o of entities) for (const f of o.fields) if (f.type === "ref" && f.ref === e.path) {
-    const rows = D[o.path].filter((r) => r[f.name] === row.id);
-    back.push(h("div", {}, h("h2", {}, `${o.name} (via ${f.name}) · ${rows.length}`),
-      rows.length ? h("ul", {}, rows.map((r) => h("li", {}, link(`#/${o.path}/${r.id}`, labelOf(o.path, r.id))))) : h("p", { class: "mut" }, "None.")));
-  }
+function detailView(e, row, links) {
+  const back = links.map(({ entity, field, labels }) => h("div", {},
+    h("h2", {}, `${entity.name} (via ${field.name}) · ${labels.size}`),
+    labels.size ? h("ul", {}, Array.from(labels, ([id, label]) => h("li", {}, link(`#/${entity.path}/${id}`, label))))
+      : h("p", { class: "mut" }, "None.")));
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
     h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
     e.view && customView(e, row),
@@ -812,7 +838,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
-  let tiles;
+  let tiles, links;
   try {
     let setup = false, me = null, pin = null;
     if (ACC) {
@@ -830,7 +856,7 @@ async function route() {
     if (!data) return signIn();
     if (PIN !== pin || ME?.id !== me?.id || SETUP !== setup) clearSession();
     PIN = pin; ME = me; SETUP = setup;
-    D = data.rows; I = data.index; tiles = data.tiles;
+    D = data.rows; I = data.index; tiles = data.tiles; links = data.links;
   } catch (err) {
     if (current()) unavailable(err);
     return;
@@ -846,7 +872,7 @@ async function route() {
   else if (!I[e.path]?.has(key)) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {
     const row = I[e.path].get(key);
-    view = kind === "detail" ? detailView(e, row) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
+    view = kind === "detail" ? detailView(e, row, links) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);

@@ -198,13 +198,19 @@ pub fn callbacks() -> impl NativeRustSdkImports {
     assert!(fields.contains("double: || -> NativeRustSdkImportResult<i64> {\n            NativeRustSdkImportResult::HostFailure"));
     assert!(fields.contains("adjust: |arg_0: i64, arg_1: bool| -> NativeRustSdkImportResult<i64> {\n            let _ = arg_0;\n            let _ = arg_1;"));
 
-    for id in ["other.adjust", "host.apply", "host.new"] {
+    for id in [
+        "other.adjust",
+        "host.apply",
+        "host.new",
+        "host.type",
+        "host.bad-name",
+    ] {
         args[6] = id;
         let input = MIXED.replace("host.double", id);
         let refused = preview(&args, input.as_bytes());
         assert_eq!(refused.status.code(), Some(1));
         assert!(refused.stdout.is_empty());
-        assert_eq!(stderr(&refused), "SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host\n");
+        assert_eq!(stderr(&refused), "SPX-B112: --rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host\n");
         assert!(
             success(&[&args[..ARGS.len()], &["--rust-host"]].concat(), &input)
                 .contains("impl NativeRustSdkImports for Host")

@@ -398,5 +398,5 @@ pub fn callbacks() -> impl NativeRustSdkImports {
     let unavailable = preview(&calculator(&pure), &["--rust-callbacks"]);
     assert_eq!(unavailable.status.code(), Some(1));
     assert!(unavailable.stdout.is_empty());
-    assert_eq!(stderr(&unavailable), "SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host\n");
+    assert_eq!(stderr(&unavailable), "SPX-B112: --rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host\n");
 }

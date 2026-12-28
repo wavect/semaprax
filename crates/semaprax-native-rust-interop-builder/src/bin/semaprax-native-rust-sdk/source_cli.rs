@@ -221,7 +221,7 @@ fn rust_callbacks(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
     use std::fmt::Write as _;
 
     let unavailable = || {
-        eprintln!("SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host");
+        eprintln!("SPX-B112: --rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host");
         ExitCode::FAILURE
     };
     if imports.is_empty() {

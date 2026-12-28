@@ -461,6 +461,50 @@ cargo run --offline --locked --manifest-path "$manifest"
 
 Expect `42` and LF.
 
+### Start with named Rust callbacks
+
+The calculator above imports `host.double` and `host.adjust`. To implement
+them with closures, ask the SDK to write the Rust types and argument list
+for you. Save the preview in a fresh file in the temporary consumer.
+
+```sh
+semaprax-native-rust-sdk preview --rust-callbacks --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < "$src/math.spx" > "$WORK/callback-consumer/src/handlers.rs"
+```
+
+Try this `src/main.rs` with the same SDK package.
+
+```rust
+mod handlers;
+use semaprax_generated_native_rust_sdk::{NativeRustSdk, NativeRustSdkCallError};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut sdk = NativeRustSdk::new(handlers::callbacks(), &["host.math"])?;
+    assert_eq!(sdk.apply(20), Err(NativeRustSdkCallError::HostFailed));
+    Ok(())
+}
+```
+
+In `handlers.rs`, replace the final expression of `double` with
+
+```rust
+arg_0.checked_mul(2).map_or(
+    NativeRustSdkImportResult::HostFailure,
+    NativeRustSdkImportResult::Success,
+)
+```
+
+Make the same edit to `adjust` with `checked_add(2)`. Then change the
+assertion to `assert_eq!(sdk.apply(20)?, 42);`. The
+[executable example](../../scripts/opt3462.sh) also checks that the
+same SDK can recover from overflow in either closure. For shared mutable
+state, use [one borrowed host](#implement-the-imports-on-one-rust-type).
+
+For a linked Project, use `preview-project --rust-callbacks --manifest-path
+<path>`. If no callbacks are selected or a Rust field name is unavailable,
+the command reports `SPX-B112`. Use the encoded method template below.
+
 ### Start with an editable Rust host
 
 Use the same selection to print a host module, even when two stable IDs

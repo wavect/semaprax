@@ -267,33 +267,96 @@ function historyBox(url, withRow) {
   return box;
 }
 
-// A preview only determines button availability. Send the operation name,
-// never the previewed row. The server applies it to its own current data.
+function actionControl(field) {
+  if (field.type === "enum") return h("select", {}, enums[field.enum].map((c) => h("option", { value: c }, c)));
+  if (field.type === "bool") return h("input", { type: "checkbox" });
+  if (field.type === "string" || field.type === "char") return h("textarea", { rows: 2 });
+  // Keep the decimal spelling intact until decodeRow checks the exact range.
+  return h("input", { type: "text", inputmode: field.type === "int" ? "numeric" : "decimal" });
+}
+
+// Check a local proposal for availability only. Send the declared arguments,
+// never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
   if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
   const buttons = e.actions.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
-    let allowed = false;
-    try {
-      const proposed = action.apply(row);
-      proposed.id = row.id;
-      allowed = canW(e, proposed) && !rt.stepErrors(e, enums, proposed, row).length &&
-        !rt.evalRules(e, proposed).length;
-    } catch { /* A checked precondition or arithmetic failure disables this operation. */ }
+    const check = (args) => {
+      try {
+        const proposed = action.apply(row, args);
+        proposed.id = row.id;
+        if (!canW(e, proposed)) return "This action is not permitted.";
+        if (rt.stepErrors(e, enums, proposed, row).length || rt.evalRules(e, proposed).length)
+          return "This change would violate a workflow or validation rule.";
+        return "";
+      } catch (error) {
+        if (error instanceof rt.Trap && error.code === "overflow") return "This change would overflow.";
+        return "Action requirements are not met.";
+      }
+    };
+    const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
+    const send = (body) => mutate("POST", endpoint, body, (res) => {
+      if (res.status === 200) return route();
+      flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
+    });
+    if (action.inputs?.length) return actionForm(action, label, check, send);
+    const allowed = !check();
     const button = h("button", { type: "button", disabled: !allowed }, label);
     button.addEventListener("click", async () => {
       if (!button.isConnected || !allowed || visible.busy || !visible.current()) return;
       button.disabled = true;
-      const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
-      await mutate("POST", endpoint, "{}", (res) => {
-        if (res.status === 200) return route();
-        flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
-      });
+      await send("{}");
       if (button.isConnected && visible.current()) button.disabled = false;
     });
     return button;
   });
   return h("div", { class: "bar row-actions", role: "group", "aria-label": e.name + " actions" }, buttons);
+}
+
+function actionForm(action, label, check, send) {
+  const shape = { fields: action.inputs }, controls = Object.create(null);
+  const feedback = h("div", { id: "action-error-" + action.name, class: "err", role: "status" });
+  const caption = (name) => {
+    const suffix = name.slice("input_".length).replaceAll("_", " ");
+    return suffix[0].toUpperCase() + suffix.slice(1);
+  };
+  const labels = action.inputs.map((f) => {
+    const control = controls[f.name] = actionControl(f);
+    control.setAttribute("aria-describedby", feedback.id);
+    return h("label", {}, caption(f.name), control);
+  });
+  const submit = h("button", { type: "submit" }, label);
+  const form = h("form", { "aria-label": label, novalidate: true }, labels, feedback, submit);
+  const refresh = () => {
+    const raw = Object.create(null);
+    for (const f of action.inputs) {
+      const control = controls[f.name];
+      raw[f.name] = f.type === "bool" ? control.checked : control.value;
+    }
+    const { row, errors } = rt.decodeRow(shape, enums, raw);
+    const error = errors[0];
+    const message = error ? caption(error.field) + " " + error.message : check(row);
+    feedback.textContent = message;
+    submit.disabled = !!message;
+    return message ? null : row;
+  };
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!form.isConnected || visible.busy || !visible.current()) return;
+    const inputs = refresh();
+    if (!inputs) return;
+    submit.disabled = true;
+    for (const control of Object.values(controls)) control.disabled = true;
+    await send(rt.toJSON(shape, inputs));
+    if (form.isConnected && visible.current()) {
+      for (const control of Object.values(controls)) control.disabled = false;
+      refresh();
+    }
+  });
+  refresh();
+  return form;
 }
 
 function detailView(e, row) {

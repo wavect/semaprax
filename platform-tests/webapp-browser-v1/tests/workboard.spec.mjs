@@ -188,3 +188,50 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
     expect((await page.request.get(task)).status()).toBe(404);
   } finally { await stop(fixture); }
 });
+
+test("apply checked action inputs to the latest row across authenticated tabs", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  try {
+    await createTask(page, url, "Estimate", 3);
+    await page.goto(url("#/task/1"));
+    const form = page.getByRole("form", { name: "Add points" });
+    const amount = form.getByLabel("Amount", { exact: true });
+    const add = form.getByRole("button", { name: "Add points" });
+    const writes = [];
+    page.on("request", (req) => {
+      if (req.method() !== "GET") writes.push([req.method(), req.url(), req.postData(), req.headers()["x-semaprax-if-row"]]);
+    });
+    for (const [value, reason] of [
+      ["", /signed 64-bit/], ["1.5", /signed 64-bit/], ["9223372036854775808", /signed 64-bit/],
+      ["0", /requirements/], ["-1", /requirements/], ["9223372036854775807", /overflow/],
+    ]) {
+      await amount.fill(value);
+      await expect(amount).toHaveAccessibleDescription(reason);
+      await expect(add).toBeDisabled();
+      // Even a submit event bypassing the disabled button must recheck the inputs.
+      await form.evaluate((node) => node.requestSubmit());
+    }
+    expect(writes).toEqual([]);
+    const task = url("api/task/1");
+    const history = async () => (await page.request.get(task + "/history")).text();
+    expect(JSON.parse(await history()).map((entry) => entry.action)).toEqual(["create"]);
+
+    await amount.fill("9007199254740993");
+    await expect(add).toBeEnabled();
+    const other = await page.context().newPage();
+    await other.goto(url("#/task/1"));
+    await other.getByRole("button", { name: "Add point", exact: true }).click();
+    await expect(other.locator(".view-subtitle")).toHaveText("Points 4");
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 3");
+    await amount.press("Enter");
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 9007199254740997");
+    expect(writes).toEqual([["POST", task + "/actions/add_points", '{"input_amount":9007199254740993}', undefined]]);
+    expect(await (await page.request.get(task)).text()).toBe(
+      '{"id":1,"title":"Estimate","points":9007199254740997,"stage":"Open","review":"Open"}');
+    const audit = await history();
+    expect(JSON.parse(audit).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
+    expect(audit).toContain('"points":[4,9007199254740997]');
+  } finally { await stop(fixture); }
+});

@@ -100,17 +100,19 @@ function destination(hash) {
 
 function collections({ kind, e }, me, setup) {
   const full = new Set(), labels = new Set();
-  const references = (entity) => {
-    for (const f of entity.fields) if (f.type === "ref") labels.add(f.ref);
+  const references = (fields) => {
+    for (const f of fields) if (f.type === "ref") labels.add(f.ref);
   };
   if (kind === "audit") {
     if (!canAudit(me, setup)) return { needed: [], lookup: [] };
-    for (const entity of entities) references(entity); // changes can span all entities
-  } else if (kind === "detail") {
-    references(e);
-  } else if (kind === "list" || kind === "new" || kind === "edit") {
-    if (kind !== "list" && rt.keysOf(e, ACC).length) full.add(e.path);
-    references(e);
+    for (const entity of entities) references(entity.fields); // changes can span all entities
+  } else if (kind === "list" && e.table) {
+    // Switching boards is local. Load the union of all displayed references.
+    references(tableColumns(e));
+    for (const field of workflowFields(e)) references(boardTags(e, field));
+  } else if (kind === "list" || kind === "detail" || kind === "new" || kind === "edit") {
+    if ((kind === "new" || kind === "edit") && rt.keysOf(e, ACC).length) full.add(e.path);
+    references(e.fields);
   }
   // Lists keep displayed rows separate from labels, even for self-links.
   // Detail and form views still index their destination by row.
@@ -241,6 +243,14 @@ const canNew = (e) => rt.canNew({ free: free(), u: ME }, e);
 const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, me, me);
 
 const colsOf = (e) => [{ name: "id", type: "int", id: true }, ...e.fields, ...(e.computed || []).map((c) => ({ ...c, computed: true }))];
+// Table metadata changes only presentation. Keep the original column name,
+// type and computed marker for window sorting and cell lookup.
+function tableColumns(e) {
+  const cols = colsOf(e);
+  if (!e.table) return cols;
+  const byName = new Map(cols.map((c) => [c.name, c]));
+  return [cols[0], ...e.table.map(({ name, label }) => ({ ...byName.get(name), heading: label }))];
+}
 const valOf = (row, c) => (c.computed ? row.$c[c.name] : row[c.name]);
 const isErr = (v) => v !== null && typeof v === "object";
 const rowLabel = (e, r) => e.label === "id" ? "#" + r.id : String(r[e.label]);
@@ -350,20 +360,23 @@ function customView(e, row, href) {
   }
 }
 
+const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
+const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
+  (f.type === "enum" || f.type === "ref")).slice(0, 3);
+
 // The board is a second projection of the same visible page. Never synthesize
 // a transition here. The edit form intersects workflow edges and row policy.
 function workflowBoard(e, field, rows) {
   const lanes = new Map(enums[field.enum].map((name) => [name, []]));
   for (const row of rows) lanes.get(row[field.name]).push(row);
-  const tags = e.fields.filter((f) => f !== field && f.name !== e.label &&
-    (f.type === "enum" || f.type === "ref")).slice(0, 3);
+  const tags = boardTags(e, field);
   const card = (r) => {
     const href = `#/${e.path}/${r.id}`;
     return h("li", { class: "ticket" },
       h("div", { class: "ticket-top" }, h("span", {}, `#${r.id}`),
         canW(e, r) && link(href + "/edit", "Edit")),
       e.view ? customView(e, r, href) : link(href, rowLabel(e, r) || `#${r.id}`, "ticket-title"),
-      !e.view && tags.map((f) => h("div", { class: "ticket-meta" },
+      tags.map((f) => h("div", { class: "ticket-meta" },
         h("span", {}, f.name), h("span", {}, cell(f, r[f.name])))));
   };
   return h("div", { class: "board", role: "region", "aria-label": "Workflow by " + field.name, tabindex: "0" },
@@ -442,8 +455,8 @@ function listView(e, listing, current) {
   const S = listing.state, pin = PIN;
   LS[e.path] = S;
   let result = listing.result, serial = 0;
-  const cols = colsOf(e), strs = e.fields.filter((f) => f.type === "string");
-  const workflows = e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
+  const cols = tableColumns(e), strs = e.fields.filter((f) => f.type === "string");
+  const workflows = workflowFields(e);
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
   const buttons = [];
   const active = () => current() && box.isConnected;
@@ -481,7 +494,7 @@ function listView(e, listing, current) {
       h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col",
         "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
         h("button", { class: "sort", onclick: (ev) => active() && ev.currentTarget.isConnected && sort(c) },
-          c.name, S.sort === c.name && h("span", { "aria-hidden": "true" }, S.dir > 0 ? " ▲" : " ▼")))),
+          c.heading ?? c.name, S.sort === c.name && h("span", { "aria-hidden": "true" }, S.dir > 0 ? " ▲" : " ▼")))),
         h("th", { scope: "col" }, "Actions"))),
       h("tbody", {}, page.map((r) => h("tr", {},
         cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),

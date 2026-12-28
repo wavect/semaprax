@@ -729,6 +729,7 @@ Audience: all documentation readers.
 
 - [Semantic workspace overview](SEMANTIC-WORKSPACE-V1.md)
 - [Workspace semantic graph](WORKSPACE-SEMANTIC-GRAPH-V1.md)
+- [Descriptor buffer bounds for workspace forecasts](DESCRIPTOR-FORECAST-V1.md)
 - [Workspace analysis](WORKSPACE-ANALYSIS-V1.md)
 - [Semantic workspace change](SEMANTIC-WORKSPACE-CHANGE-V1.md)
 - [Semantic workspace operations](SEMANTIC-WORKSPACE-OPERATIONS-V1.md)
@@ -791,6 +792,7 @@ Audience: all documentation readers.
 - [Web application projection](WEBAPP-PROJECTION-V1.md)
 - [Web application projection v2](WEBAPP-PROJECTION-V2.md)
 - [Web application projection v3](WEBAPP-PROJECTION-V3.md)
+- [Typed webapp views](WEBAPP-VIEWS-V1.md)
 - [Conformance trace](CONFORMANCE-TRACE-V1.md)
 
 # Internal development documentation
@@ -2133,6 +2135,8 @@ Audience: all documentation readers.
 
 - [Exact hosted calculator graph invoice update](evidence/browser-capture-a281-20261025/README.md)
 - [Calculator Project graph and Web build subjects](evidence/browser-capture-6b66-20261113/README.md)
+- [Review of 20 inherited OPT issues](evidence/opt-legacy-20261227/README.md)
+- [Original 64 MiB limit on arm64 macOS](evidence/opt-legacy-20261227/forwarding-93618a7c8/README.md)
 - [OPT #785 Project preparation observations](evidence/opt785-application-preparation-20261113/README.md)
 - [OPT #873 release publication audit](evidence/opt873-release-publication-20261113/README.md)
 - [Evidence archive range 72](evidence/opt873-release-publication-20261113/review-72.md)

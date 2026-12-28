@@ -103,7 +103,7 @@ pub(crate) use declared_type::copy_record_collection::{
     resolved_source_element as copy_record_resolved_source_element,
     source_admitted as copy_record_source_admitted, source_element as copy_record_source_element,
 };
-pub(crate) use declared_type::substitute_function_type;
+pub(crate) use declared_type::{missing_ownership_mode, substitute_function_type};
 pub(crate) use diagnostics::is_scalar_source_type;
 
 /// A bounded template is replaced by private instances before the ordinary

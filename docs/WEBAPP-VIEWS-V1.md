@@ -1,12 +1,14 @@
 # Typed webapp views v1
 
+Status: Local example pending focused compiler and browser verification.
+
+Audience: Developers generating the Workboard application.
+
 [Workboard](../examples/webapp/workboard.spx) defines a task tracker in one
 SEMAPRAX module. Its records and functions describe the stored data, sign-in
 rule, workflow, write policy and presentation. The compiler generates the
 browser and server. Change the module and generate again to change the view.
 There is no HTML or JavaScript to maintain.
-
-This is a local example. Focused compiler and browser verification is pending.
 
 ## Try Workboard
 

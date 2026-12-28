@@ -1,5 +1,7 @@
 # Compact source packets
 
+Status: Reference for the installed source packet commands.
+
 The installed commands support scalar libraries (`i64v1`) and
 [exact text](#exact-text-with-contracts-and-effects-3202) (`text1`).
 

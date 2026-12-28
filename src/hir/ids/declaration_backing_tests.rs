@@ -672,6 +672,7 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "hir/identity_resolution/nominal.rs",
             "hir/ordinary_identity.rs",
             "hir/prelude_bundle/paid.rs",
+            "hir/private_capacity_contract_tests/format_worker.rs",
             // Detached descriptor owners pay for backing on the active builder.
             "workspace_graph/expected_projection/sort_keys.rs",
         ]

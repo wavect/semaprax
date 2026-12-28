@@ -142,7 +142,7 @@ Names that start with `_` are generated.
 | `let (a, b) = pair;` | `let _if6 = pair; let a = _if6.first; let b = _if6.second;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `(x, x) = (n, x);` | `let _if6 = n; let _if7 = x; x = _if6; x = _if7;` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `let r: Vec<i64> = [1, 2];` | `let r: Vec<i64> = vec_of<i64>(1, 2);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
-| `let r = string_to_i64(t).unwrap_or(0);` | `let r = match string_to_i64(t) { Option::Some { value: _if6 } => _if6, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `let r = string_to_i64(t).unwrap_or(0);` | `let r = match string_to_i64(string_from_str(t)) { Option::Some { value: _if6 } => _if6, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = v[0];` | `let r = vec_get<i64>(v, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `v[0] = n;` | `v = vec_set<i64>(v, 0usize, n);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
@@ -168,7 +168,7 @@ Names that start with `_` are generated.
 | `let r = t.to_string();` | `let r = string_from_str(t);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.len();` | `let r = vec_len<i64>(v);` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = v.is_empty();` | `let r = vec_len<i64>(v) == 0usize;` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
-| `v.push(n);` | `let _if8 = { let _if7 = if vec_len<i64>(v) == vec_capacity<i64>(v) { let _if6 = vec_len<i64>(v); v = vec_reserve_exact<i64>(v, if _if6 < 4096usize { _if6 + 1usize } else { 8192usize - _if6 }); 0 } else { 0 }; v = vec_push<i64>(v, n); 0 };` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
+| `v.push(n);` | `let _if8 = { let _if7 = if vec_len<i64>(v) == vec_capacity<i64>(v) { let _if6 = vec_len<i64>(v); v = vec_reserve_exact<i64>(v, if _if6 < 8388608usize { _if6 + 1usize } else { 16777216usize - _if6 }); 0 } else { 0 }; v = vec_push<i64>(v, n); 0 };` | 0.13.0 | [method](METHOD-CALLS-V1.md) |
 | `let r = m["k"];` | `let r = if map_has<string, i64>(m, "k") { map_get_or<string, i64>(m, "k", 0) } else { map_value_at<string, i64>(m, map_len<string, i64>(m)) };` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `m["k"] = n;` | `m = map_set<string, i64>(m, "k", n);` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |
 | `for (key, value) in m { x += value; }` | `let mut _if6 = 0usize; let _if7 = map_len<string, i64>(m); while _if6 < _if7 { let key = map_key_at<string, i64>(m, _if6); let value = map_value_at<string, i64>(m, _if6); _if6 = _if6 + 1usize; x = x + value; 0 }` | 0.13.0 | [map](MAP-SYNTAX-V1.md) |

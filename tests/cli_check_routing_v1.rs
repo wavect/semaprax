@@ -413,12 +413,15 @@ fn main() -> i64 {
 }
 "#,
     );
-    // The dropped call belongs to another rule.
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    assert_eq!(rows[0]["code"], "SPX-LINT014");
-    assert_eq!(rows[0]["location"]["line"], 10);
-    assert_eq!(rows[1]["code"], "SPX-LINT001");
-    assert_eq!(rows[1]["location"]["line"], 14);
+    // The verifier reports overflow separately from the two lint rows.
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(rows[0]["code"], "SPX-S114");
+    assert_eq!(rows[0]["location"]["line"], 11);
+    assert_eq!(rows[1]["code"], "SPX-LINT014");
+    assert_eq!(rows[1]["location"]["line"], 10);
+    assert_eq!(rows[2]["code"], "SPX-LINT001");
+    assert_eq!(rows[2]["location"]["line"], 14);
+    assert_eq!(rows[3]["lint"]["total"], 2);
     fs::remove_dir_all(root).unwrap();
 }
 

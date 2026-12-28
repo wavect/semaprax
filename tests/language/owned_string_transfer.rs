@@ -22,7 +22,18 @@ const SOURCE: &str = r#"module transfer.runtime;
 
 #[test]
 fn explicit_transfer_preserves_native_carriers_clone_baseline_and_failure_settlement() {
-    let ast = semaprax::check(SOURCE, "string-transfer-runtime.spx").unwrap();
+    // A final owning read can hand over the original. Keep an independent
+    // two-allocation control whose first owner is read again after the copy.
+    let native_source = format!(
+        r#"{SOURCE}
+@id("keep") fn keep() -> i64 {{
+    let a = "é\u{{0}}";
+    let b = a;
+    string_len(a) + string_len(b)
+}}
+"#
+    );
+    let ast = semaprax::check(&native_source, "string-transfer-runtime.spx").unwrap();
     let program = hir::resolve(&ast).unwrap();
     hir::validate(&program).unwrap();
     let generated = codegen::emit_c(&ast).unwrap();
@@ -33,7 +44,12 @@ fn explicit_transfer_preserves_native_carriers_clone_baseline_and_failure_settle
     let tracked = generated.replace("realloc(", "transfer_realloc(");
     let mut probe=format!("{}\n{}\nstatic unsigned transfer_realloc_requests;\nstatic __attribute__((unused)) void *transfer_realloc(void *p,size_t n){{++transfer_realloc_requests;return realloc(p,n);}}\n{tracked}\n#undef malloc\n#undef free\nint main(void){{REQUIRE(fixture_binary_stdout());struct spx_status_entry entries[32];struct spx_context context={{0}};REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\n",
  include_str!("../support/native_fixture_stdio.c"),include_str!("../native_owned_utf8_settlement_v1/allocations.c"));
-    for (id, value, allocations) in [("unicode", 3, 1), ("empty", 0, 1), ("clone", 3, 2)] {
+    for (id, value, allocations) in [
+        ("unicode", 3, 1),
+        ("empty", 0, 1),
+        ("clone", 3, 1),
+        ("keep", 6, 2),
+    ] {
         probe.push_str(&format!("for(unsigned i=0;i<3;++i){{uint64_t before=fixture_allocations;unsigned requests=transfer_realloc_requests;int64_t result=INT64_MIN;REQUIRE({}(&context,&result)==0);REQUIRE(result=={value});REQUIRE(fixture_allocations-before=={allocations});REQUIRE(transfer_realloc_requests==requests);REQUIRE(fixture_live==0&&fixture_allocations==fixture_frees);}}\n",symbol(id)));
     }
     for (id, domain, code) in [
@@ -44,7 +60,7 @@ fn explicit_transfer_preserves_native_carriers_clone_baseline_and_failure_settle
         probe.push_str(&format!("for(unsigned i=0;i<3;++i){{int64_t result=INT64_MIN;spx_status_token token={}(&context,&result);REQUIRE(token!=0);const struct spx_normalized_status *status=spx_status_resolve(&context,token);REQUIRE(status!=NULL);REQUIRE(strcmp(status->domain_id,\"{domain}\")==0&&status->code=={code});REQUIRE(result==INT64_MIN);REQUIRE(fixture_live==0&&fixture_allocations==fixture_frees);}}\n",symbol(id)));
     }
     probe.push_str("return 0;}\n");
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(&native_source);
     for level in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, level), "");
     }

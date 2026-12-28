@@ -246,7 +246,6 @@ fn other_aggregate_results_stay_refused() {
         (owned, "R", "R { b: bytes_zeroed(1usize) }"),
         (nine.as_str(), "R", nine_value.as_str()),
         (generic, "R<i64>", "R<i64> { x: 1 }"),
-        ("", "Bytes", "bytes_zeroed(1usize)"),
     ] {
         let codes = codes(declarations, result, value, value);
         assert_eq!(
@@ -255,6 +254,8 @@ fn other_aggregate_results_stay_refused() {
             "{value}: {codes:?}"
         );
     }
+    // A by-value arm may now return a single owner, including Bytes.
+    assert!(codes("", "Bytes", "bytes_zeroed(1usize)", "bytes_zeroed(2usize)").is_empty());
     // Two admitted records still have to be the same record.
     let two = "@id(\"no.a\") record A { @id(\"no.a.x\") x: i64, }
         @id(\"no.b\") record B { @id(\"no.b.x\") x: i64, }";

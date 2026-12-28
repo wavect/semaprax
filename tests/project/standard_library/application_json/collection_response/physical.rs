@@ -358,7 +358,7 @@ fn probe(label: &str, root: &std::path::Path) -> Vec<Vec<Value>> {
     // Only the expected chunk is an external Slice root; the encoded owner is
     // never relabelled as one.
     let source = format!(
-        "#define FIXTURE_TRACK_CALLOC\n{observer}\n{copies}\n{hooks}\n#define main fixture_generated_main\n{generated}\n#undef main\n#undef malloc\n#undef calloc\n#undef realloc\n#undef free\n#undef memcpy\n#define IMPLEMENTATION \"{label}\"\n#define PREPARE spx_decl_{}\n#define REQUIRED(context,input,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(result))\n#define RUN(context,input,limit,length,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(limit),(length),(result))\n#define RENDER(context,input,limit,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(limit),(result))\n#define COMPARE(context,held,offset,total,chunk,result) spx_decl_{}((context),(held),&((held)->spx_payload.spx_case_{}.spx_field_{}),(offset),(total),(chunk),(result))\n#define RELEASE spx_decl_{}\n#define CONSUME spx_decl_{}\n#define REPORT spx_record_{}\n#define ENCODED spx_variant_{}\n{probe}\nint main(void){{struct spx_status_entry entries[16];struct spx_context context={{0}};REQUIRE(spx_context_init(&context,737,entries,16,NULL,NULL,NULL));{cases}(void)puts(\"724\");return 0;}}",
+        "#define FIXTURE_TRACK_CALLOC\n{observer}\n{copies}\n{hooks}\n#define main fixture_generated_main\n{generated}\n#undef main\n#undef malloc\n#undef calloc\n#undef realloc\n#undef free\n#undef memcpy\n#define IMPLEMENTATION \"{label}\"\n#define PREPARE spx_decl_{}\n#define REQUIRED(context,input,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(result))\n#define RUN(context,input,limit,length,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(limit),(length),(result))\n#define RENDER(context,input,limit,result) spx_decl_{}((context),(input),&((input)->spx_field_{}),(limit),(result))\n#define HELD_TEXT(held) ((held)->spx_payload.spx_case_{}.spx_field_{})\n#define COMPARE(context,held,offset,total,chunk,result) spx_decl_{}((context),(held),&HELD_TEXT(held),(offset),(total),(chunk),(result))\n#define RELEASE spx_decl_{}\n#define CONSUME spx_decl_{}\n#define REPORT spx_record_{}\n#define ENCODED spx_variant_{}\n{probe}\nint main(void){{struct spx_status_entry entries[16];struct spx_context context={{0}};REQUIRE(spx_context_init(&context,737,entries,16,NULL,NULL,NULL));{cases}(void)puts(\"724\");return 0;}}",
         hex("consumer.prepare"),
         hex("consumer.required"),
         hex("response.report.items"),
@@ -366,9 +366,9 @@ fn probe(label: &str, root: &std::path::Path) -> Vec<Vec<Value>> {
         hex("response.report.items"),
         hex("consumer.render"),
         hex("response.report.items"),
-        hex("consumer.compare"),
         hex("response.report.json.collection-response.encoded"),
         hex("response.report.json.collection-response.text"),
+        hex("consumer.compare"),
         hex("consumer.release"),
         hex("consumer.consume"),
         hex("response.report"),

@@ -597,7 +597,7 @@ fn fmt_keeps_the_forms_of_a_first_try() {
         "    for (i, (x, y)) in a.zip(b).enumerate() {",
         "    for (x, y) in a.zip(b) {",
         "    for (i, x) in a.enumerate() {",
-        "    s += max(3, 9) + min(s, 2) + abs(0 - 4) + i64(\"5\");",
+        "    s += (max(3, 9) + min(s, 2) + abs(0 - 4) + i64(\"5\"));",
     ];
     let body = format!(
         "    let data = \"tea,3\\nmilk,2\";\n{}\n{}\n{}\n    }}\n{}\n{}\n{}\n{}\n    \

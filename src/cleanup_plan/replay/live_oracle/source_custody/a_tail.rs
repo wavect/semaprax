@@ -199,7 +199,12 @@ mod oracle;
         );
     }
     {
-        let mut current = include_str!("../../ordinary_inventory/substitute.rs").to_owned();
+        let mut current = crate::source_reflows::original_fixture_source(
+            "src/cleanup_plan/replay/ordinary_inventory/substitute.rs",
+            "305e4ff2b542fd8ec936fcb97ad74242cd9ede0c2f95cbbb8fa55e5b84d8a845",
+            include_str!("../../ordinary_inventory/substitute.rs"),
+        )
+        .to_owned();
         undo(
             &mut current,
             r#"                    index,

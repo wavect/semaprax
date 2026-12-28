@@ -119,7 +119,7 @@ fn legacy_v10_literal_pool_preserves_its_existing_diagnostic() {
             assert_eq!(error.code, "SPX-W110");
             assert_eq!(
                 error.message,
-                "owned UTF-8 literal table exceeds 65536 bytes"
+                "a Web build cannot compile a `string` value in function `value` yet: owned UTF-8 literal table exceeds 65536 bytes"
             );
         }
     }

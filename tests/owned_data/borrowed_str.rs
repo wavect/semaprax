@@ -65,7 +65,7 @@ fn main() -> i64 { owned_view("aé") }
 }
 
 #[test]
-fn owned_string_view_rejects_temporary_literal_and_projected_roots() {
+fn owned_string_view_rejects_temporaries_and_accepts_stable_field_roots() {
     for body in [
         "string_as_str(\"temporary\")",
         "string_as_str(string_concat(\"left\", \"right\"))",
@@ -79,6 +79,12 @@ fn owned_string_view_rejects_temporary_literal_and_projected_roots() {
         let source = format!(
             "module test.invalid_owned_view;\n{declaration} {{ let view = {body}; str_len_bytes(view) }}\n"
         );
+        if body.contains("packet") {
+            let source = format!("{source}@id(\"main\") fn main() -> i64 {{ 0 }}");
+            let checked = semaprax::check(&source, "field-view.spx").unwrap();
+            hir::validate(&hir::resolve(&checked).unwrap()).unwrap();
+            continue;
+        }
         let found = diagnostics(&source);
         assert!(
             found.iter().any(|item| item.code == "SPX-T266"),

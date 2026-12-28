@@ -186,6 +186,7 @@ fn withheld(resolved: &std::path::Path) -> bool {
     resolved.parent().is_none() || resolved.starts_with("/dev") || resolved.starts_with("/proc")
 }
 
+#[cfg(unix)]
 fn unopened(flag: &str, written: &str) -> String {
     refused(format!("cannot open the directory of `{flag} {written}`"))
 }

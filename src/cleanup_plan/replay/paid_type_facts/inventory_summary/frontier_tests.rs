@@ -143,7 +143,11 @@ fn whole_original_shape_source_remains_byte_exact_with_one_named_receiver_hook()
 #[test]
 fn complete_current_shape_and_collector_are_exact_original_with_named_frontier_hooks() {
     let original = include_str!("../../../../../docs/evidence/schema-summary-frontier-reuse/src__cleanup_plan__replay__paid_type_facts__inventory_summary__shape.rs.before.txt");
-    let current = include_str!("shape.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/paid_type_facts/inventory_summary/shape.rs",
+        "e2e6ec264fdfd70daa20e63a288f7fb40b33fd9274571cc4e18d50b608c652e0",
+        include_str!("shape.rs"),
+    );
     let start = current.find("    pub(super) fn shape(").unwrap();
     let body = current
         .find("        let mut profile = profile::Tracker::default();")
@@ -166,7 +170,7 @@ fn complete_current_shape_and_collector_are_exact_original_with_named_frontier_h
         .replace("                        frames,", "                        &mut frames,")
         .replace("                                    frames,", "                                    &mut frames,");
     assert_eq!(projected, original);
-    assert_eq!(include_str!("collector.rs")
+    assert_eq!(crate::source_reflows::original_fixture_source("src/cleanup_plan/replay/paid_type_facts/inventory_summary/collector.rs", "d85a552ea9a5fc7aca1b37d2bbd442525e95a2bd5c71b81c416e441b89e15d6b", include_str!("collector.rs"))
         .replace("impl<'s> Builder<'s, '_> {", "impl Builder<'_, '_> {")
         .replace("&'s ResolvedExpr", "&ResolvedExpr")
         .replace("&'s crate::hir::ResolvedMatchPattern", "&crate::hir::ResolvedMatchPattern"),

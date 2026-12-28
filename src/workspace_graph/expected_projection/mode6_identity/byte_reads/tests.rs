@@ -205,7 +205,7 @@ fn byte_callees_authenticate_binding_owner_shape_and_refusal_frontier() {
     let probe = |p: &Program, slots, attempts| compare(p, std::slice::from_ref(p), slots, attempts);
     let p = parse(READ);
     probe(&p, 1, 1);
-    compare(&p, std::slice::from_ref(&p), 0, 0);
+    compare(&p, &[p.clone()], 0, 0);
     for (body, attempts) in [
         ("let byte_len=1; byte_len(input)", 0),
         ("let input=0; byte_len(input)", 1),

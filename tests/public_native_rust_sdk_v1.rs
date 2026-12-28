@@ -497,6 +497,7 @@ fn public_builder_contract_names_the_fixed_package_and_inventory() {
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/mod.rs",
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/descriptor.rs",
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/package.rs",
+        "crates/semaprax-native-rust-interop-builder/src/public_sdk/package/preview.rs",
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/authentication.rs",
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/authority.rs",
         "crates/semaprax-native-rust-interop-builder/src/public_sdk/build.rs",

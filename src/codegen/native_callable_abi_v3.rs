@@ -1258,7 +1258,7 @@ mod tests {
         assert_eq!(descriptor.bytes.len(), 1_722);
         assert_eq!(
             hex(&Sha256::digest(&descriptor.bytes)),
-            "621e420a4a4d63c1254e25a78d579834f60e1642aa0ba211d356f1ab5a3f847e"
+            "690dcf607101672b9078feee0a450bb980633b6c0b82ff57c8da85601d2745ad"
         );
         assert_eq!(
             hex(&descriptor.call_contract),
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(read_u32(graph, 0), GRAPH_VERSION);
         assert_eq!(
             hex(&Sha256::digest(graph)),
-            "b4815913b2c9e916e69d415866add1958c530987cc57a10493709c680514e5b7"
+            "30d686a511412addadd19bd015c38d0eed5539d4178754589a51f89f8cca5475"
         );
         assert!(!graph
             .windows(descriptor.call_contract.len())

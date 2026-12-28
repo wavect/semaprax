@@ -579,13 +579,18 @@ fn complete_old_callers_storage_and_tests_remain_exact_and_all_current_hooks_are
     let read_current_tests = || {
         super::source_reader::read(
             &tests_path,
-            19417,
-            "6bb2b4d3acac0201f61ff5af053b8c184526b61c505d72324ae90592fdd8a798",
+            22279,
+            "58ca374d392e16c5b9f06c26bca7d2390fdc7ca4e56bdc5e877ee32a6a527d70",
             2 * 1024 * 1024,
         )
         .unwrap()
     };
     assert_eq!(read_current_tests(), tests);
+    let tests = crate::source_reflows::original_fixture_source(
+        "src/hir/canonical_loan_storage/tests.rs",
+        "6bb2b4d3acac0201f61ff5af053b8c184526b61c505d72324ae90592fdd8a798",
+        tests,
+    );
     // Separate the appended receiver inverse and tariff probe. The exact
     // predecessor still feeds the original reuse-registration inverse.
     let marker = "\n#[path = \"../../workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs\"]\nmod source_reader;\n";

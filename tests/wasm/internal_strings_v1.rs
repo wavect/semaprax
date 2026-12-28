@@ -37,7 +37,10 @@ const CASES: &[(&str, &str)] = &[
 ];
 
 fn source() -> String {
-    format!("{BASE}\n{EXTRA}")
+    let extra = EXTRA
+        .strip_prefix("module tests_wasm_internal_strings_v1_source;\n")
+        .unwrap();
+    format!("{BASE}\n{extra}")
 }
 
 fn write_artifact(fixture: &mut Fixture, name: &str, artifact: &InternalStringModule) {

@@ -5,6 +5,9 @@ use semaprax::workflow_profile::plan_comparison::{Binding, Build, Capture, Site}
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+#[path = "../support/rust_sources.rs"]
+mod rust_sources;
+
 // Frame the manifest and its ordered path/content pairs, including on refusal.
 // The workflow pins bundled dependencies and the compiler by checkout revision.
 fn fixture_digest(root: &Path) -> [u8; 32] {
@@ -163,9 +166,16 @@ fn observe(fixture: &str, revision: &str) -> bool {
 fn authenticated_checks_at_64_mib() {
     // The production Project loader uses this private constant. Its Project
     // graph omits the limits exposed by the separate Workspace graph.
-    assert!(include_str!("../../src/workspace_graph.rs")
-        .lines()
-        .any(|line| line == "pub(crate) const MAX_BUILDER_BYTES: usize = 64 * 1024 * 1024;"));
+    let graph = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workspace_graph.rs");
+    let source = rust_sources::module_source(&graph);
+    assert!(source.starts_with(include_str!("../../src/workspace_graph.rs")));
+    assert_eq!(
+        source
+            .lines()
+            .filter(|line| *line == "pub(crate) const MAX_BUILDER_BYTES: usize = 64 * 1024 * 1024;")
+            .count(),
+        1
+    );
     let revision = std::env::var("GITHUB_SHA").unwrap();
     assert_eq!(revision.len(), 40);
     assert!(revision.bytes().all(|b| b.is_ascii_hexdigit()));

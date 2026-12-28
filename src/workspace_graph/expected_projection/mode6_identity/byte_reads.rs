@@ -110,4 +110,8 @@ pub(super) fn previous() -> Restore {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::cloned_ref_to_slice_refs,
+    reason = "The sealed byte-read test needs an equal program with a distinct owner address"
+)]
 pub(super) mod tests;

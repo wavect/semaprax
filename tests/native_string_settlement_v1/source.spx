@@ -123,6 +123,7 @@ fn cloned() -> string
 {
     let a = "alpha\u{0}世界";
     let b = a;
+    let length = string_len(a);
     b
 }
 
@@ -161,7 +162,8 @@ fn pressure() -> string
     let a14 = "payload";
     let a15 = "payload";
     let a16 = "payload";
-    a16
+    let a17 = "payload";
+    a17
 }
 
 @id("s.empty")

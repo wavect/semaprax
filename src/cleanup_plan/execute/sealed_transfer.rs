@@ -89,5 +89,16 @@ impl Executor<'_> {
     }
 }
 
+pub(super) fn record_arm(
+    program: &ResolvedProgram,
+    declaration: &DeclarationId,
+    ty: &ResolvedType,
+    arm: &hir::ResolvedMatchArm,
+) -> bool {
+    matches!(&arm.pattern, hir::ResolvedMatchPattern::Record { record, instance, .. }
+        if record == declaration && instance == ty && program.types.iter().any(|item|
+            item.id == *record && matches!(item.kind, ResolvedTypeDeclarationKind::Record { .. })))
+}
+
 #[cfg(test)]
 mod tests;

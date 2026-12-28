@@ -463,7 +463,10 @@ fn fmt_keeps_matches_and_breaks_lists() {
     }
     let short = semaprax::formatted(&source, path).unwrap();
     assert!(short.contains(parse_text), "{short}");
-    assert!(short.ends_with(body), "{short}");
+    let inferred = body
+        .replace("for borrow item", "for item")
+        .replace("match own parse", "match parse");
+    assert!(short.ends_with(&inferred), "{short}");
     assert!(!short.contains("_if"), "{short}");
     assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
     assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
@@ -561,17 +564,31 @@ fn fmt_settles_a_text_match_that_is_an_arm() {
     assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
 }
 
-/// `fmt` writes no text that is not read back: a `let` with `else` on a
-/// `pop` in a branch has none, and the file keeps its bytes.
+/// A pop with an early return in a branch can be written back as an
+/// `if let`. A malformed branch must still leave the file untouched.
 #[test]
-fn fmt_leaves_a_file_whose_text_is_not_read_back() {
+fn fmt_round_trips_a_branch_pop_and_preserves_a_rejected_file() {
     let source = "fn evaluate(n: i64) -> Result<i64, string>\n{\n    \
         let mut stack: Vec<i64> = [4];\n    for token in 0..n {\n        \
         if token == 1 { let Some(b) = stack.pop() else { return Err(\"m\"); }; stack.push(b); }\n    \
         }\n    Ok(stack.len())\n}\n\nfn main()\n{\n    \
         match evaluate(3) { Ok(v) => println(\"{v}\"), Err(e) => println(\"{e}\"), }\n}\n";
-    let refused = semaprax::formatted(source, Path::new("left.spx")).unwrap_err();
-    assert_eq!(refused.code, "SPX-T312", "{refused}");
+    let path = Path::new("left.spx");
+    let printed = semaprax::formatted(source, path).unwrap();
+    assert!(
+        printed.contains("if let Some(b) = stack.pop()"),
+        "{printed}"
+    );
+    assert_eq!(semaprax::formatted(&printed, path).unwrap(), printed);
+    assert_eq!(
+        format::canonical(&parse(&printed, path).unwrap()),
+        format::canonical(&parse(source, path).unwrap())
+    );
+
+    let malformed = source.replace("stack.push(b);", "stack.push(b;");
+    let source = malformed.as_str();
+    let refused = semaprax::formatted(source, path).unwrap_err();
+    assert!(refused.code.starts_with("SPX-P"), "{refused}");
     let directory = crate::temp_dir::TempDir::new("fmt-not-read-back");
     let file = directory.join("left.spx");
     std::fs::write(&file, source).unwrap();
@@ -583,7 +600,7 @@ fn fmt_leaves_a_file_whose_text_is_not_read_back() {
             .unwrap();
         let error = String::from_utf8(output.stderr).unwrap();
         assert!(!output.status.success(), "{arguments:?}");
-        assert!(error.contains("SPX-T312"), "{arguments:?}: {error}");
+        assert!(error.contains(refused.code), "{arguments:?}: {error}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
     }
 }
@@ -600,7 +617,7 @@ fn fmt_keeps_a_loop_over_a_value() {
     assert!(explicit.contains("    for word in _if"), "{explicit}");
     let short = semaprax::formatted(&source, path).unwrap();
     assert!(
-        short.contains("    for word in text.words() {\n"),
+        short.contains("    for word in string_words(text) {\n"),
         "{short}"
     );
     assert!(short.contains("    for n in [4, 49, 1994] {\n"), "{short}");

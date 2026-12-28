@@ -762,8 +762,13 @@ fn editor_buffer_suggest_numeric_record_fields() {
     let report = assert_checked_suggestion(source, &expected);
     assert_eq!(report["edits"][0][3], "SPX-T215");
     let multiple = "module demo;\n@id(\"demo.numbers\") record Numbers { @id(\"demo.a\") a: i32, @id(\"demo.b\") b: usize, }\n@id(\"app.main\") fn main() -> i64 { let p = Numbers { a: 12, b: 3 }; 0 }\n";
-    let fixed = multiple.replace("a: 12, b: 3", "a: 12i32, b: 3usize");
+    // The declared usize field types its unsuffixed literal.
+    let fixed = multiple.replace("a: 12,", "a: 12i32,");
     let report = assert_checked_suggestion(multiple, &fixed);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 1);
+    let multiple = multiple.replace("b: usize", "b: i32");
+    let fixed = multiple.replace("a: 12, b: 3", "a: 12i32, b: 3i32");
+    let report = assert_checked_suggestion(&multiple, &fixed);
     assert_eq!(report["edits"].as_array().unwrap().len(), 2);
     let variant = "module demo;\n@id(\"demo.pick\") variant Pick { @id(\"demo.pick.some\") Some { @id(\"demo.pick.some.x\") x: i32, }, }\n@id(\"app.main\") fn main() -> i64 { let p = Pick::Some { x: 1 }; 0 }\n";
     let fixed = variant.replace("x: 1 }", "x: 1i32 }");

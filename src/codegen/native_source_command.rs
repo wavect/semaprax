@@ -194,6 +194,7 @@ static spx_status_token spx_source_file_status_v1(struct spx_context *spx_ctx, u
     return token;
 }
 
+#if !defined(_WIN32)
 static bool spx_source_path_valid_v1(spx_str_v1 path) {
     if (path.len == UINT64_C(0) || path.len > SPX_SOURCE_FILE_PATH_MAX_V1) return false;
     uint64_t component = UINT64_C(0);
@@ -214,7 +215,6 @@ static bool spx_source_path_valid_v1(spx_str_v1 path) {
     return true;
 }
 
-#if !defined(_WIN32)
 static uint32_t spx_source_errno_status_v1(int error) {
     if (error == ENOENT) return UINT32_C(2);
     if (error == EACCES || error == EPERM) return UINT32_C(6);
@@ -230,6 +230,10 @@ pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host
 ) {
     if (spx_ctx == NULL || spx_ctx->target_state == NULL || result_out == NULL)
         spx_runtime_invariant_failure("file_read_text state is unavailable");
+#if defined(_WIN32)
+    (void)path;
+    return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
+#else
     struct spx_source_command_state_v1 *state =
         (struct spx_source_command_state_v1 *)spx_ctx->target_state;
     /* An attempt counts before validation. */
@@ -239,9 +243,6 @@ pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"static spx_status_token spx_host
     }
     state->file_operations += UINT64_C(1);
     if (!spx_source_path_valid_v1(path)) return spx_source_file_status_v1(spx_ctx, UINT32_C(1));
-#if defined(_WIN32)
-    return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
-#else
     if (state->file_root < 0) return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
     char component[SPX_SOURCE_FILE_PATH_MAX_V1 + 1u];
     int parent = dup(state->file_root);
@@ -320,14 +321,15 @@ pub(super) const FILE_STATUS_RUNTIME_C: &str = r#"static int64_t spx_host_file_s
         spx_runtime_invariant_failure("file_status state is unavailable");
     /* Only the read records a status; name its helper so it is never unused. */
     (void)&spx_source_file_status_v1;
+#if defined(_WIN32)
+    (void)path;
+    return INT64_C(6);
+#else
     struct spx_source_command_state_v1 *state =
         (struct spx_source_command_state_v1 *)spx_ctx->target_state;
     if (state->file_operations < UINT64_MAX) state->file_operations += UINT64_C(1);
     if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1) return INT64_C(4);
     if (!spx_source_path_valid_v1(path)) return INT64_C(1);
-#if defined(_WIN32)
-    return INT64_C(6);
-#else
     if (state->file_root < 0) return INT64_C(6);
     char component[SPX_SOURCE_FILE_PATH_MAX_V1 + 1u];
     int parent = dup(state->file_root);
@@ -452,6 +454,7 @@ pub(super) fn emit_process_adapter(
         r#"#if defined(_WIN32)
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <signal.h>
@@ -471,7 +474,12 @@ static bool spx_source_command_flush_v1(FILE *stream, const uint8_t *bytes, uint
 }}
 
 #ifndef SPX_NO_ENTRY_WRAPPER
+#if defined(_WIN32)
+int wmain(int argc, wchar_t **argv) {{
+    static char utf8[SPX_COMMAND_INPUT_CAPACITY_V1];
+#else
 int main(int argc, char **argv) {{
+#endif
     static struct spx_source_command_state_v1 state;
     struct spx_language_command_input_v1 input = {{0}};
 #if defined(_WIN32)
@@ -484,9 +492,29 @@ int main(int argc, char **argv) {{
         return spx_source_command_usage_v1("SEMAPRAX single-file command accepts at most 16 arguments\n");
     uint64_t total = UINT64_C(0);
     for (int index = 1; index < argc; ++index) {{
+#if defined(_WIN32)
+        const wchar_t *wide = argv[index];
+        const char *argument = NULL;
+        uint64_t length = UINT64_C(0);
+        if (wide != NULL) {{
+            size_t units = 0;
+            while (units <= SPX_COMMAND_INPUT_CAPACITY_V1 && wide[units] != L'\0') ++units;
+            if (units == 0) {{
+                argument = "";
+            }} else if (units <= SPX_COMMAND_INPUT_CAPACITY_V1 && total < SPX_COMMAND_INPUT_CAPACITY_V1) {{
+                int written = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, (int)units,
+                    utf8 + (size_t)total, (int)(SPX_COMMAND_INPUT_CAPACITY_V1 - total), NULL, NULL);
+                if (written > 0) {{
+                    argument = utf8 + (size_t)total;
+                    length = (uint64_t)written;
+                }}
+            }}
+        }}
+#else
         const char *argument = argv[index];
         uint64_t length = UINT64_C(0);
         while (argument != NULL && length <= SPX_COMMAND_INPUT_CAPACITY_V1 && argument[length] != '\0') ++length;
+#endif
         if (argument == NULL || length > SPX_COMMAND_INPUT_CAPACITY_V1 - total ||
             !spx_command_utf8_v1(length == UINT64_C(0) ? NULL : (const uint8_t *)argument, length))
             return spx_source_command_usage_v1("SEMAPRAX single-file command arguments must be UTF-8 and at most 65536 bytes\n");

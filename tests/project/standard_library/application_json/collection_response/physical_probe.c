@@ -105,6 +105,16 @@ static void case_run(struct spx_context *context, size_t rows, const uint8_t *he
     REQUIRE(PREPARE(context, rows, &input) == SPX_STATUS_SUCCESS);
     size_t baseline = fixture_live;
     size_t final_request = offsetof(struct spx_string_v10, data) + length + 1;
+    /* The legacy concat chain grows to the smallest power of two that
+     * fits header, payload and NUL. The writer reserves the exact size. */
+    if (strcmp(IMPLEMENTATION, "legacy") == 0) {
+        size_t room = 1;
+        while (room < final_request) {
+            REQUIRE(room <= SIZE_MAX / 2);
+            room *= 2;
+        }
+        final_request = room;
+    }
     size_t allocated = fixture_allocations, freed = fixture_frees;
     uint64_t required = 0;
     phase_begin(final_request);
@@ -125,6 +135,15 @@ static void case_run(struct spx_context *context, size_t rows, const uint8_t *he
         phase_begin(final_request);
         REQUIRE(RENDER(context, &input, required, &held) == SPX_STATUS_SUCCESS);
         REQUIRE(held_matches(context, &held, expected, length));
+        const void *header = spx_string_header_v10(HELD_TEXT(&held));
+        size_t owners = 0;
+        for (size_t slot = 0; slot < 512; ++slot) {
+            if (fixture_table[slot].pointer == header) {
+                REQUIRE(fixture_table[slot].size == final_request);
+                ++owners;
+            }
+        }
+        REQUIRE(owners == 1);
         REQUIRE(RELEASE(context, &held, &result) == SPX_STATUS_SUCCESS && result == 0);
         REQUIRE(context->call_depth == 0 && context->borrowed_str_depth == 0);
         phase_emit(rows, pass ? "reentry" : "exact", allocated, freed, baseline);

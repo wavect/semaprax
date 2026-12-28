@@ -262,7 +262,20 @@ module test.shared_loan_projected_assignment;
 
     let sibling_assignment =
         assignment.replace("packet.left = bytes_copy(input);", "packet.marker = 1;");
-    assert!(diagnostics(&sibling_assignment).is_empty());
+    // The sibling does not overlap the loan. The separate field-mutation
+    // rule forbids any direct store into an owning record (SPX-U109).
+    let sibling_diagnostics = diagnostics(&sibling_assignment);
+    assert_eq!(
+        sibling_diagnostics
+            .iter()
+            .map(|d| d.code)
+            .collect::<Vec<_>>(),
+        ["SPX-U109"],
+        "{sibling_diagnostics:?}"
+    );
+    let sibling_read =
+        sibling_assignment.replace("packet.marker = 1;", "let marker = packet.marker;");
+    assert!(diagnostics(&sibling_read).is_empty());
 
     let update = r#"
 module test.shared_loan_projected_update;

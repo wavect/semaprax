@@ -326,9 +326,18 @@ fn changed_removed_and_added_clauses_fail_with_both_texts() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(rows.len(), 6);
-    assert_eq!(rows[0]["severity"], "warning");
-    assert_eq!(rows[5]["status"], "verified");
+    // Removing count > 1 also exposes a counterexample to the postcondition.
+    assert_eq!(rows.len(), 7, "{rows:?}");
+    assert!(rows[..6].iter().all(|row| row["severity"] == "warning"));
+    assert_eq!(
+        rows.iter().filter(|row| row["code"] == "SPX-J132").count(),
+        5
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row["code"] == "SPX-S114").count(),
+        1
+    );
+    assert_eq!(rows[6]["status"], "verified");
 
     // The ordinary lock command never updates the contract lock.
     let before = fs::read(fixture.root.join(LOCK)).unwrap();
@@ -341,7 +350,14 @@ fn changed_removed_and_added_clauses_fail_with_both_texts() {
     let updated = contracts(&fixture, "--write");
     assert!(updated.status.success(), "{}", stderr(&updated));
     assert_eq!(stdout(&updated).matches("replaced: ").count(), 5);
-    silent(&fixture);
+    let verified = contracts(&fixture, "--verify");
+    assert!(verified.status.success(), "{}", stderr(&verified));
+    let checked = cli(&fixture.root, &["check"]);
+    assert!(checked.status.success());
+    let warning = stderr(&checked);
+    assert_eq!(warning.matches("warning[").count(), 1, "{warning}");
+    assert!(warning.contains("warning[SPX-S114]"), "{warning}");
+    assert!(!warning.contains("SPX-J132"), "{warning}");
 }
 
 #[test]

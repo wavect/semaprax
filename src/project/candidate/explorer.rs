@@ -223,8 +223,7 @@ mod tests {
             "a new immutable candidate must not inherit a predecessor image cache"
         );
     }
-    /// A page ends at its row limit or where its probe, the page without the
-    /// three fields added last and without a cursor, has no room for one more.
+    /// A full page must fit with all metadata and have no room for one more row.
     #[test]
     fn a_page_holds_every_row_that_its_byte_limit_admits() {
         let candidate = open_candidate();
@@ -258,6 +257,7 @@ mod tests {
                     )
                     .unwrap();
                 assert_eq!(text, direct);
+                assert!(text.len() <= max_bytes);
                 let page: Value = serde_json::from_str(&text).unwrap();
                 cursor = page["next_cursor"].as_str().map(str::to_owned);
                 pages.push(page);
@@ -272,11 +272,20 @@ mod tests {
             assert_eq!(json!(rows), row["total_items"]);
             for pair in pages.windows(2) {
                 let mut probe = pair[0].clone();
-                for field in ["truncation", "coverage", "nonclaims"] {
-                    probe.as_object_mut().unwrap().remove(field);
-                }
-                probe["next_cursor"] = Value::Null;
                 assert!(probe.to_string().len() <= max_bytes);
+                let offset = pair[1]["offset"].as_u64().unwrap() + 1;
+                // The digest has fixed width. Advance just the decimal offset
+                // for this size probe, or remove the cursor for the last row.
+                probe["next_cursor"] = if offset == rows as u64 {
+                    Value::Null
+                } else {
+                    let (_, digest) = pair[0]["next_cursor"]
+                        .as_str()
+                        .unwrap()
+                        .split_once(':')
+                        .unwrap();
+                    json!(format!("{offset}:{digest}"))
+                };
                 let next = pair[1]["items"][0].clone();
                 probe["items"].as_array_mut().unwrap().push(next);
                 assert!(probe.to_string().len() > max_bytes);

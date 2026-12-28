@@ -291,7 +291,11 @@ fn inline_stack_keeps_new_children_ahead_of_older_spill_and_refills() {
 fn complete_saved_receivers_are_bound_to_the_frozen_archive() {
     let frozen = include_str!("inline_worklists/frozen_walkers.txt");
     let expected = frozen.replace("super::ControlTarget", "crate::hir::ControlTarget");
-    let saved = include_str!("inline_worklists/old.rs");
+    let saved = crate::source_reflows::original_fixture_source(
+        "src/hir/inspection/tests/inline_worklists/old.rs",
+        "78b0a91fa0a25dadb4a654f413a6b2a53ee4ceb0235427dab6c37ca1c5078ff3",
+        include_str!("inline_worklists/old.rs"),
+    );
     let start = saved
         .find("pub(super) fn validate_nul_free_identities(")
         .unwrap();
@@ -301,7 +305,11 @@ fn complete_saved_receivers_are_bound_to_the_frozen_archive() {
 
 #[test]
 fn complete_walk_bodies_keep_frozen_child_checks_and_push_order() {
-    let current = include_str!("../../inspection.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/hir/inspection.rs",
+        "3dd19f8f739563bc8c9e62562fe814858bbd6fd71db78c450d86fd48efa86b06",
+        include_str!("../../inspection.rs"),
+    );
     let frozen = include_str!("inline_worklists/frozen_walkers.txt");
     for (start, end) in [
         (

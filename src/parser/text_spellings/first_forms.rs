@@ -786,12 +786,30 @@ pub(super) fn element_fields(text: &str) -> Vec<Edit> {
 /// place that is no name alone.
 pub(super) fn place_sums(text: &str) -> Vec<Edit> {
     let mut found = Vec::new();
+    let mut previous = None;
     for (start, code) in statements(text) {
+        let prior = previous.replace((start, code));
         let written = (|| {
             let (target, value) = code.split_once(" = ")?;
             if !target.contains('[') || target.starts_with("let ") {
                 return None;
             }
+            // A field update stages the sum before it writes the element.
+            // Recover only adjacent statements with the exact same temporary
+            // and target. The usual canonical read-back checks the combined edit.
+            let (from, value) = if let Some((name, ";")) = generated(value) {
+                let (from, binding) = prior?;
+                if !text.get(from + binding.len()..start)?.trim().is_empty() {
+                    return None;
+                }
+                let (bound, sum) = binding.strip_prefix("let ")?.split_once(" = ")?;
+                if bound != name {
+                    return None;
+                }
+                (from, sum)
+            } else {
+                (start, value)
+            };
             let rest = value.strip_prefix(target)?.strip_suffix(';')?;
             let operator = rest
                 .get(..3)
@@ -803,10 +821,14 @@ pub(super) fn place_sums(text: &str) -> Vec<Edit> {
                     value = *whole;
                 }
             }
-            Some(format!("{target} {}= {value};", operator.trim()))
+            Some(edit(
+                from,
+                start + code.len(),
+                format!("{target} {}= {value};", operator.trim()),
+            ))
         })();
         if let Some(written) = written {
-            found.push(edit(start, start + code.len(), written));
+            found.push(written);
         }
     }
     apart(found)

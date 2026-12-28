@@ -46,7 +46,7 @@ fn paid_borrowed_search_matches_all_old_tables_and_exact_storage_drop() {
     // Each map's independent source cardinality requires capacities 1,2,4,...;
     // two borrowed words per entry, and an overlapping Vec header per growth.
     let mut requested = 0usize;
-    let mut expected = 9 * std::mem::size_of::<usize>(); // Probes' three retained Vecs
+    let mut expected = 10 * std::mem::size_of::<usize>(); // Three retained Vecs and the cases reference
     for count in [
         index.declarations.len(),
         index.type_parameters.len(),

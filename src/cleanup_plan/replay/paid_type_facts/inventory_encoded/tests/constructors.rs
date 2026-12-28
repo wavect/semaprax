@@ -391,7 +391,11 @@ mod nominal_constructor;
         .strip_suffix("\nmod inventory_constructor;\npub(crate) use inventory_constructor::{\n    identity as inventory_identity, substitute as inventory_substitute, InventoryPayer,\n};\n").unwrap(),
         ci_str!("../../../../../../docs/evidence/schema-summary/flags-paid.rs.before"));
     assert_eq!(
-        ci_str!("../../../../../hir/declaration_index/flags/paid/key.rs"),
+        crate::source_reflows::original_fixture_source(
+            "src/hir/declaration_index/flags/paid/key.rs",
+            "db8d77be0fa2d0dcd9607ef616328e580919c89221b861944b145ad5c7269038",
+            ci_str!("../../../../../hir/declaration_index/flags/paid/key.rs")
+        ),
         ci_str!("../../../../../../docs/evidence/schema-summary/flags-paid-key.rs.before")
     );
     assert_eq!(

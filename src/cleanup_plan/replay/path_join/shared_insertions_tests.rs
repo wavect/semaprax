@@ -562,6 +562,7 @@ fn complete_immediate_driver_and_receivers_keep_exact_whole_preimages_and_shared
             path,
             "src/cleanup_plan/replay/path_join/boxed_states.rs"
                 | "src/cleanup_plan/replay/path_join/branch_join.rs"
+                | "src/cleanup_plan/replay/path_join/storage.rs"
         ) {
             crate::source_reflows::original_fixture_source(
                 path,

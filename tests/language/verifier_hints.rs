@@ -89,7 +89,8 @@ fn misspelled_declared_function_suggests_the_declaration() {
 
 #[test]
 fn print_family_points_at_stdout_write() {
-    for name in ["print", "printf", "puts", "console_log", "echo"] {
+    assert!(diagnostics(r#"module habit.print; permit { process.stdout.write } @id("app.main") fn main() -> i64 uses { process.stdout.write } { print("hi"); 0 }"#).iter().all(|d| !d.severity.is_error()));
+    for name in ["printf", "puts", "console_log", "echo"] {
         let diagnostic = only(
             &format!(
                 "module habit.print;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let n = {name}(\"hi\");\n    0\n}}\n"
@@ -344,18 +345,17 @@ fn option() -> Option<i64>
 }
 
 #[test]
-fn owned_string_into_a_borrow_str_field_names_the_conversion() {
-    let diagnostic = only(
-        "module habit.param;\n@id(\"habit.r\")\nrecord R { @id(\"habit.r.text\") text: string, }\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let r = R { text: \"abc\" };\n    f(r.text)\n}\n",
-        "SPX-T205",
-    );
+fn a_named_field_is_lent_to_a_borrow_str_parameter() {
+    let source = "module habit.param;\n@id(\"habit.r\")\nrecord R { @id(\"habit.r.text\") text: string, }\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let r = R { text: \"abc\" };\n    f(r.text)\n}\n";
+    let program = semaprax::check(source, "habit.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(canonical.contains("string_as_str(r.text)"), "{canonical}");
+    let again = semaprax::check(&canonical, "habit.spx").unwrap();
+    assert_eq!(canonical, semaprax::format::canonical(&again));
+    let diagnostic = only(&source.replace("f(r.text)", "f(7)"), "SPX-T205");
     assert_eq!(
         diagnostic.message,
-        "argument `s` to `f` expects str, received string"
-    );
-    assert!(
-        help(&diagnostic).contains("f(string_as_str(binding))"),
-        "{diagnostic}"
+        "argument `s` to `f` expects str, received i64"
     );
 }
 
@@ -818,12 +818,12 @@ fn standard_library_repair_includes_the_catalog_profile_prerequisite() {
         .unwrap();
     let profile = module["required_profile"].as_str().unwrap();
     let diagnostic = only(
-        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64 { abs(-3) }\n",
+        "module habit.std;\n@id(\"app.main\")\nfn main() -> i64 { sign(-3) }\n",
         "SPX-T203",
     );
     assert!(help(&diagnostic).contains(&format!("[package] profile = \"{profile}\"")));
-    assert!(help(&diagnostic).contains("from std.num as abs;"));
-    assert_eq!(diagnostic.message, "unknown function `abs`");
+    assert!(help(&diagnostic).contains("from std.num as sign;"));
+    assert_eq!(diagnostic.message, "unknown function `sign`");
 }
 
 #[test]
@@ -995,7 +995,6 @@ fn unknown_type_help_avoids_conflicting_declarations() {
     for (ty, name, hint) in [
         ("String", "String", "owned text is `string`"),
         ("Int", "Int", "`i64` (the literal default)"),
-        ("Json", "Json", "std.data.json.scan"),
         ("JSON", "JSON", "semaprax json-codec"),
         ("json.Json", "json.Json", "use type @id"),
         ("data.Widget<i64>", "data.Widget", "use type @id"),
@@ -1014,6 +1013,7 @@ fn unknown_type_help_avoids_conflicting_declarations() {
     // Local spellings remain available. No hint overrides successful lookup.
     for (declarations, ty) in [
         ("", "i64"),
+        ("", "Json"),
         (
             r#"@id("shape.json") record Json { @id("shape.json.x") x: i64, }"#,
             "Json",
@@ -1039,7 +1039,7 @@ fn unknown_type_in_generic_scope_retains_parameter_diagnostic() {
     let source = r#"module habit.parameters;
 @id("shape.pair") record Pair<T> {
     @id("shape.pair.key") key: T,
-    @id("shape.pair.value") value: Json,
+    @id("shape.pair.value") value: Unknown,
 }
 @id("app.main") fn main() -> i64 { 0 }
 "#;
@@ -1047,7 +1047,7 @@ fn unknown_type_in_generic_scope_retains_parameter_diagnostic() {
     assert!(!found.iter().any(|d| d.code == "SPX-T001"));
     assert!(
         found.iter().any(|d| d.code == "SPX-T220"
-            && d.message == "`Json` is not an in-scope type parameter"
+            && d.message == "`Unknown` is not an in-scope type parameter"
             && d.help.is_none()),
         "{found:?}"
     );

@@ -160,6 +160,11 @@ const ACKNOWLEDGED: &[(&str, &str, &str)] = &[
         "binds the root's own macro/`mod` ordering, not resolver bodies",
     ),
     (
+        "tests/project/plan_census.rs",
+        "src/workspace_graph.rs",
+        "the census checks the budget across all descendants via rust_sources::module_source",
+    ),
+    (
         "tests/quality_routing.rs",
         "src/graph.rs",
         "the synthetic repository joins the entire graph tree at runtime via rust_sources::module_source",

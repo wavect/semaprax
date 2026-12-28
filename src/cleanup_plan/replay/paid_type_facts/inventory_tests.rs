@@ -125,7 +125,11 @@ fn full_current_classifier_source_equals_complete_saved_receiver_plus_raw_adapte
 
 #[test]
 fn full_droppability_source_keeps_complete_original_plus_raw_text_adapter() {
-    let current = include_str!("droppability.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/paid_type_facts/droppability.rs",
+        "50553857f7a33d60b245f66bdc3c380f65b8ba5ae5fa53e776fd2b419da80e76",
+        include_str!("droppability.rs"),
+    );
     let (original, adapter) = current
         .split_once("\n// Raw ordinary inventory text")
         .expect("documented additive raw text adapter");

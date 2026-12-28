@@ -56,6 +56,10 @@ fn checked_literal_format_refuses_nonliteral_grammar_count_and_type() {
         "module test.format_float; @id(\"main\") fn main()->i64 { string_len(string_format(\"{}\", 1.0)) }",
         "literal-format-float.spx",
     ).is_ok());
+    assert!(semaprax::check(
+        r#"module test.format_list; @id("main") fn main()->i64 { string_len(string_format("{}", [1, 2])) }"#,
+        "literal-format-list.spx",
+    ).is_ok());
     for (body, code, phrase) in [
         (
             "let template = \"{}\"; string_len(string_format(template, 1))",
@@ -73,7 +77,7 @@ fn checked_literal_format_refuses_nonliteral_grammar_count_and_type() {
             "fields",
         ),
         (
-            "string_len(string_format(\"{}\", [1, 2]))",
+            "string_len(string_format(\"{}\", bytes_zeroed(2usize)))",
             "SPX-T205",
             "must be i64",
         ),

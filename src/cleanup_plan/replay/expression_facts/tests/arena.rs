@@ -274,10 +274,15 @@ fn complete_original_producers_receivers_and_full_arena_dispatch_are_source_lock
         item(OLD, "pub(super) fn with_budget<'hir>"),
         item(SAVED, "pub(super) fn with_budget<'hir>")
     );
+    let replay = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay.rs",
+        "94f57de7682935ab95c8dfd9f9930924c89015029756ba2af0d44ecea89f4671",
+        REPLAY,
+    );
     for receiver in RECEIVERS.split("\n\nfn ") {
         let receiver = receiver.strip_prefix("fn ").unwrap_or(receiver);
         assert!(
-            REPLAY.contains(receiver),
+            replay.contains(receiver),
             "complete original receiving clause changed"
         );
     }

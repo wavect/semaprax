@@ -296,12 +296,8 @@ fn main() -> i64
 
 /// Every match arm returns, so nothing commits the tail value of `take`.
 #[test]
-fn an_unreachable_tail_after_an_owned_match_runs() {
-    if !command_available("node") {
-        return;
-    }
-    let program = semaprax::check(
-        r#"module test.unreachable_tail;
+fn an_owned_match_runs_only_without_an_unreachable_tail() {
+    let source = r#"module test.unreachable_tail;
 @id("test.leaf") record Leaf {@id("test.leaf.payload") payload:Bytes,}
 @id("test.outer") record Outer {@id("test.outer.leaf") leaf:Leaf,}
 @id("test.take") fn take(value:own Outer)->i64 {
@@ -309,10 +305,14 @@ fn an_unreachable_tail_after_an_owned_match_runs() {
  0
 }
 @id("test.main") fn main()->i64 {take(Outer{leaf:Leaf{payload:bytes_zeroed(5usize)}})}
-"#,
-        "unreachable_tail.spx",
-    )
-    .unwrap();
+"#;
+    let errors = semaprax::check(source, "unreachable_tail.spx").unwrap_err();
+    assert!(errors.iter().any(|d| d.code == "SPX-P209"));
+    let reachable = source.replace("},};\n 0", "},}");
+    let program = semaprax::check(&reachable, "owned_return.spx").unwrap();
+    if !command_available("node") {
+        return;
+    }
     verify_status(
         &program,
         1,

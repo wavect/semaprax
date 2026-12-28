@@ -58,7 +58,9 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     let short = formatted(&source, path).unwrap();
     assert!(!short.contains("fn string_"), "{short}");
     assert!(
-        short.contains("string_split(") && short.contains("string_lines("),
+        short.contains("line.split(\",\")")
+            && short.contains("text.lines()")
+            && short.contains("string_split(\"one two\", \" \")"),
         "{short}"
     );
     // The file's own lines keep their small forms (`small_forms`).

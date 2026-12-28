@@ -75,7 +75,7 @@ fn prepare(root: &Path, byte_len: usize, retained: &mut Vec<(PathBuf, Vec<u8>)>)
         assert_eq!(errors[0].code, "SPX-W110");
         assert_eq!(
             errors[0].message,
-            "owned UTF-8 literal table exceeds 65536 bytes"
+            "a Web build cannot compile a `string` value in function `maximum` yet: owned UTF-8 literal table exceeds 65536 bytes"
         );
         assert!(!output.exists());
         owned_npm_publication::inventory(root, &["semaprax.toml", "src"]);

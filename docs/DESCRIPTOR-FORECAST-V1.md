@@ -1,5 +1,9 @@
 # Descriptor buffer bounds for workspace forecasts
 
+Status: Implementation notes for the workspace forecast.
+
+Audience: Compiler developers reviewing descriptor allocation bounds.
+
 [Issue #3255](https://github.com/wavect/semaprax/issues/3255) concerns one
 term in the [workspace HIR estimate](WORKSPACE-SEMANTIC-GRAPH-V1.md).
 The [bound](../src/workspace_graph/expected_projection/descriptor_bound.rs)

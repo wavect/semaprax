@@ -453,10 +453,8 @@ fn commented_target_source_is_preserved_outside_the_edited_span() {
         );
     }
 
-    // Independent reparse and byte comparison, beyond the transaction's own
-    // internal check: stripping comments from the preserved text and
-    // canonicalizing it reproduces the already fully validated candidate
-    // text exactly, and no comment was lost or duplicated.
+    // The validated candidate retains the exact edited bytes, including
+    // comments. Check the comment count and the canonical projection too.
     let preserved = artifacts.preserved_target_source().unwrap();
     let (reparsed, reparsed_comments) =
         semaprax::parse_with_comments(preserved, "src/core.spx").unwrap();
@@ -468,7 +466,10 @@ fn commented_target_source_is_preserved_outside_the_edited_span() {
         .find(|source| source.path() == "src/core.spx")
         .unwrap()
         .source();
-    assert_eq!(semaprax::format::canonical(&reparsed), candidate_target);
+    assert_eq!(candidate_target, preserved);
+    let canonical = semaprax::format::canonical(&reparsed);
+    let round_trip = semaprax::check(&canonical, "src/core.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&round_trip), canonical);
     assert_eq!(reparsed_comments.items.len(), 6);
 
     // Every source other than the edited one, and the edited source's own
@@ -897,10 +898,8 @@ fn unicode_lone_cr_and_string_literal_slashes_are_preserved_outside_the_edited_s
         "subtotal + 2".len() as isize - "subtotal + bonus".len() as isize
     );
 
-    // Independent reparse and byte comparison, beyond the transaction's own
-    // internal check: stripping comments from the preserved text and
-    // canonicalizing it reproduces the already fully validated candidate
-    // text exactly, and no comment was lost or duplicated.
+    // The validated candidate retains the exact edited bytes, including
+    // comments. Check the comment count and the canonical projection too.
     let (reparsed, reparsed_comments) =
         semaprax::parse_with_comments(preserved, "src/core.spx").unwrap();
     let candidate_target = artifacts
@@ -911,7 +910,10 @@ fn unicode_lone_cr_and_string_literal_slashes_are_preserved_outside_the_edited_s
         .find(|source| source.path() == "src/core.spx")
         .unwrap()
         .source();
-    assert_eq!(semaprax::format::canonical(&reparsed), candidate_target);
+    assert_eq!(candidate_target, preserved);
+    let canonical = semaprax::format::canonical(&reparsed);
+    let round_trip = semaprax::check(&canonical, "src/core.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&round_trip), canonical);
     assert_eq!(reparsed_comments.items.len(), 5);
 
     // Every source other than the edited one, and the edited source's own

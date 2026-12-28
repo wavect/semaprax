@@ -125,7 +125,7 @@ fn core_wasm_refuses_loop_file_helpers_with_its_stable_profile_diagnostic() {
     assert_eq!(error.code, "SPX-W111");
     assert_eq!(
         error.message,
-        "function `read_all` uses `fs.read`, which this String profile does not take"
+        "function `read_text` uses `fs.read`, which this String profile does not take"
     );
 }
 

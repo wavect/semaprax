@@ -28,7 +28,7 @@ fn standalone_runner_is_pinned_private_and_outside_the_root_workspace() {
         "[workspace]",
         "resolver = \"2\"",
         "semaprax = { version = \"=0.14.0\", path = \"../..\", default-features = false, features = [\"unstable-wit-component-harness\"] }",
-        "sha2 = { version = \"=0.11.1\", default-features = false }",
+        "sha2 = { version = \"=0.11.3\", default-features = false }",
         "wasmtime = { version = \"=48.0.12\", default-features = false, features = [\"component-model\", \"cranelift\", \"runtime\", \"std\"] }",
         "unsafe_code = \"forbid\"",
     ] {
@@ -539,8 +539,8 @@ fn capability_and_dependency_policy_are_fail_closed() {
         "EXPECTED_GENERATED_CORE_V10_SHA256",
         "EXPECTED_SOURCE_REVISION_V10",
         "sha256:86411224efe3adace5ffdd410c243306859edc280dbe3342adcf830588b62259",
-        "0xcf, 0x0c, 0xa8, 0xc7, 0x73, 0x0c, 0x59, 0x99",
-        "0x8d, 0x4a, 0x21, 0x9e, 0x37, 0x7e, 0x97, 0x58",
+        "0x5e, 0xa7, 0x62, 0x34, 0xb6, 0xa5, 0x86, 0x0d",
+        "0xd7, 0xf3, 0x47, 0xb6, 0x78, 0xd7, 0xef, 0xb4",
         "sha256:4391bc27b5db547f2b162c2b5467c2b75797e8a5ef64e4ffe4abef15678c6254",
         "validate_private_source_result_component_v4",
         "validate_private_scalar_algebra_component_v5",
@@ -647,8 +647,8 @@ fn capability_and_dependency_policy_are_fail_closed() {
         "name: \"false-postcondition-after-err\"",
         "0x7d, 0x86, 0x44, 0x38, 0x49, 0x48, 0xf5, 0x91",
         "0xd5, 0x5f, 0x76, 0xa0, 0xe6, 0x97, 0x47, 0x77",
-        "0xad, 0xf8, 0x57, 0x01, 0xcc, 0xd4, 0xd4, 0xf0",
-        "0x25, 0x16, 0x1b, 0xf5, 0xc5, 0xee, 0xc3, 0x7c",
+        "0x26, 0xce, 0xef, 0x3a, 0x59, 0x0c, 0x5a, 0x4d",
+        "0x8f, 0x2e, 0x3e, 0x95, 0x42, 0x89, 0xc3, 0xd1",
     ] {
         assert!(
             runner.contains(required),

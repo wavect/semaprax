@@ -201,7 +201,11 @@ fn compound_optimization_decline_remains_distinct_from_work_refusal_and_keeps_sa
         ci_str!("../../../../../docs/evidence/schema-summary/nominal-key.rs.before")
     );
     assert_eq!(
-        ci_str!("../../flags/nominal_key/compound.rs"),
+        crate::source_reflows::original_fixture_source(
+            "src/hir/declaration_index/flags/nominal_key/compound.rs",
+            "178ad1e3b82208b06dc3af9edd663e022d3de6e5aee11dd56c9ec7e9a16d8acf",
+            ci_str!("../../flags/nominal_key/compound.rs")
+        ),
         ci_str!("../../../../../docs/evidence/schema-summary/nominal-compound.rs.before")
     );
 }

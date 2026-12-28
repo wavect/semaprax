@@ -302,7 +302,7 @@ fn empty_function_body_names_the_rule() {
 #[test]
 fn an_inner_block_never_takes_the_enclosing_body_help() {
     let diagnostic = rejection(
-        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = { }; }\n    i\n}\n",
+        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = { let next = i + 1; }; }\n    i\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P203");
     assert!(

@@ -325,10 +325,13 @@ fn text_for_protects_the_text_and_keeps_other_loops() {
         ))
     };
     assert!(codes(&looped("", "n += 1;")).is_empty());
+    let copy = looped("", "let moved = text; n += string_len(moved);");
+    assert!(codes(&copy).is_empty());
+    hir::validate(&hir::resolve(&program(&copy)).unwrap()).unwrap();
     for (mutable, body) in [
         ("mut ", "text = \"c\";"),
         ("mut ", "text = string_concat(text, \"c\");"),
-        ("", "let moved = text; n += string_len(moved);"),
+        ("", "let moved = string_take(text); n += string_len(moved);"),
     ] {
         let source = looped(mutable, body);
         let refused = !codes(&source).is_empty()

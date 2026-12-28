@@ -263,6 +263,17 @@ impl Emitter<'_> {
         {
             return Ok(None);
         }
+        // A standalone fixed-array read writes an ordinary Option into the
+        // frame. Only arena reads use the scalar matched-byte convention.
+        if self.standalone_strings
+            && read(scrutinee)
+                .and_then(|root| self.program.declarations.byte_slice_provenance(root))
+                .is_some_and(|view| {
+                    matches!(view.root_kind, crate::hir::ByteSliceRootKind::FixedArray)
+                })
+        {
+            return Ok(None);
+        }
         let (binding, byte, none) = match arms {
             // HIR validates this single Some arm only inside a frozen traversal.
             // Restrict it to a loop with an open span and the usual checked fallback.

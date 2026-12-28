@@ -152,6 +152,13 @@ fn fmt_of_a_project_prints_the_text_the_project_admits() {
         assert_eq!(status, 0, "{command:?}: {stderr}");
     }
     let alone = root.join("alone.spx");
+    assert_eq!(std::fs::read_to_string(&alone).unwrap(), SHORT);
+    let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap()]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&alone).unwrap(),
+        semaprax::formatted(SHORT, &alone).unwrap()
+    );
     let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap(), "--check"]);
     assert_eq!(status, 0, "{stderr}");
     root.close().unwrap();
@@ -186,6 +193,13 @@ fn fmt_of_one_file_of_a_project_prints_the_text_the_project_admits() {
         assert_eq!(status, 0, "{command:?}: {stderr}");
     }
     let alone = root.join("src/alone.spx");
+    assert_eq!(std::fs::read_to_string(&alone).unwrap(), SHORT);
+    let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap()]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&alone).unwrap(),
+        semaprax::formatted(SHORT, &alone).unwrap()
+    );
     let (status, _, stderr) = cli(&["fmt", alone.to_str().unwrap(), "--check"]);
     assert_eq!(status, 0, "{stderr}");
     root.close().unwrap();

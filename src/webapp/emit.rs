@@ -26,6 +26,23 @@ fn optional(out: &mut String, name: &str, value: &Option<String>) {
     out.push_str(value.as_deref().unwrap_or("null"));
 }
 
+pub(super) fn descriptor(name: &str, ty: &Ty, reference: Option<&str>) -> String {
+    let kind = match (reference, ty) {
+        (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
+        (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
+        (None, ty) => format!("type: \"{}\"", ty.js_name()),
+    };
+    format!("{{ name: {}, {kind} }}", js_string(name))
+}
+
+pub(super) fn api_field(name: &str, ty: &Ty, reference: Option<&str>) -> String {
+    match (reference, ty) {
+        (Some(target), _) => format!("{name}->{target}"),
+        (None, Ty::Enum(variant)) => format!("{name}:{variant}"),
+        (None, ty) => format!("{name}:{}", ty.js_name()),
+    }
+}
+
 /// The `schema.js` body after its header, and the counts it contains.
 pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Counts) {
     let mut out = String::from("import * as rt from \"./runtime.js\";\n");
@@ -74,14 +91,7 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         let fields: Vec<String> = entity
             .fields
             .iter()
-            .map(|field| {
-                let kind = match (&field.reference, &field.ty) {
-                    (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
-                    (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
-                    (None, ty) => format!("type: \"{}\"", ty.js_name()),
-                };
-                format!("{{ name: {}, {kind} }}", js_string(&field.name))
-            })
+            .map(|field| descriptor(&field.name, &field.ty, field.reference.as_deref()))
             .collect();
         list(&mut out, "fields", &fields);
         list(&mut out, "rules", &entity.rules);
@@ -143,11 +153,7 @@ pub(super) fn api(model: &Model) -> String {
         let fields: Vec<String> = entity
             .fields
             .iter()
-            .map(|field| match (&field.reference, &field.ty) {
-                (Some(target), _) => format!("{}->{target}", field.name),
-                (None, Ty::Enum(name)) => format!("{}:{name}", field.name),
-                (None, ty) => format!("{}:{}", field.name, ty.js_name()),
-            })
+            .map(|field| api_field(&field.name, &field.ty, field.reference.as_deref()))
             .collect();
         let policy = |rule: &Option<String>| match rule {
             None => "any",

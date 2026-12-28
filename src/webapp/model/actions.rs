@@ -16,6 +16,42 @@ fn verb_name(name: &str) -> bool {
         })
 }
 
+/// Only non-field action parameters can introduce request data. Reserve
+/// reference and authority spellings even when no such entity exists.
+pub(super) fn input_name(name: &str) -> bool {
+    name.strip_prefix("input_").is_some_and(|suffix| {
+        verb_name(suffix)
+            && !matches!(suffix, "id" | "me" | "actor" | "password")
+            && !suffix.ends_with("_id")
+            && !suffix.starts_with("my_")
+    })
+}
+
+pub(super) fn emit(entity: &mut Entity, verb: &str, params: &[super::Bound], body: &str) {
+    use super::super::{emit, translate::js_string};
+    let mut inputs = Vec::new();
+    let mut keys = Vec::new();
+    // Action binding admits only exact row fields and explicit inputs.
+    for input in params.iter().filter(|binding| !binding.field) {
+        inputs.push(emit::descriptor(&input.name, &input.ty, None));
+        keys.push(emit::api_field(&input.name, &input.ty, None));
+    }
+    let metadata = if inputs.is_empty() {
+        String::new()
+    } else {
+        format!("inputs: [{}], ", inputs.join(", "))
+    };
+    entity.actions.push(format!(
+        "{{ name: {}, {metadata}apply: {body} }}",
+        js_string(verb)
+    ));
+    entity.summary.push(format!(
+        "action POST /api/{}/<id>/actions/{verb} {{{}}}",
+        entity.path,
+        keys.join(", ")
+    ));
+}
+
 pub(super) fn classify(
     function: &Function,
     entities: &[Entity],
@@ -43,7 +79,7 @@ pub(super) fn classify(
         // A route itself may contain "_action_", e.g. LogActionItem.
         return Ok(ordinary);
     };
-    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields and a direct literal of the same record or <Entity>Changes; only requires clauses are supported";
+    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields or explicit input_<name> values and a direct literal of the same record or <Entity>Changes; only requires clauses are supported";
     let error = |reason: &str| {
         shape_error(
             format!("invalid action `{}`: {reason}", function.name),

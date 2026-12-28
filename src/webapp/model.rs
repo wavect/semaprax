@@ -522,16 +522,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
             Kind::Action { verb, partial } => translator
                 .action(function, &bound, &entity.fields, *partial)
-                .map(|body| {
-                    entity.actions.push(format!(
-                        "{{ name: {}, apply: {body} }}",
-                        translate::js_string(verb)
-                    ));
-                    entity.summary.push(format!(
-                        "action POST /api/{}/<id>/actions/{verb} {{}}",
-                        entity.path
-                    ));
-                }),
+                .map(|body| actions::emit(entity, verb, &bound, &body)),
             Kind::Presentation(Presentation::Form | Presentation::Defaults) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
@@ -880,18 +871,21 @@ fn bind(
                     )
                 });
             }
-            if entity
-                .fields
-                .iter()
-                .any(|f| f.name == param.name && f.ty == ty)
-            {
-                let js = format!("r.{}", param.name);
+            let stored = entity.fields.iter().find(|f| f.name == param.name);
+            let field = stored.is_some_and(|f| f.ty == ty);
+            // A stored action parameter can never become a caller input,
+            // even when its declared type mismatches the field.
+            let input = matches!(kind, Kind::Action { .. })
+                && stored.is_none()
+                && actions::input_name(&param.name);
+            if field || input {
+                let base = if field { "r" } else { "inputs" };
                 return Some((
                     Bound {
                         name: param.name.clone(),
-                        js,
+                        js: format!("{base}.{}", param.name),
                         ty,
-                        field: true,
+                        field,
                     },
                     None,
                 ));
@@ -1003,6 +997,9 @@ fn param_help(
         );
     }
     let mut options = typed(&entity.fields);
+    if matches!(kind, Kind::Action { .. }) {
+        options.push("input_<snake_case_name> by value (webapp scalar or enum, no stored name, id, *_id, actor, me, my_* or password)".to_owned());
+    }
     if matches!(kind, Kind::CanRead | Kind::CanWrite) {
         match account {
             Some(account) => {

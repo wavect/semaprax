@@ -218,7 +218,11 @@ impl<'a> Translator<'a> {
         let fields = Self::constructor(function, "row action")?;
         self.enter(params);
         self.used.clear();
-        let mut out = String::from("(r) => { ");
+        let mut out = String::from(if params.iter().all(|binding| binding.field) {
+            "(r) => { "
+        } else {
+            "(r, inputs) => { "
+        });
         for clause in &function.requires {
             let (condition, ty) = self.expr(clause).map_err(|error| vec![error])?;
             if ty != Ty::Bool {

@@ -121,3 +121,76 @@ fn work_item_action_close(value: i64) -> WorkItem { WorkItem { value: value } }
     let errors = generate(&write_temp("action-shadow-alias", source)).unwrap_err();
     assert_eq!(errors[0].code, "SPX-WA102", "{errors:?}");
 }
+
+#[test]
+fn action_inputs_follow_parameter_order_and_never_replace_stored_bindings() {
+    let source = r#"module desk;
+variant Stage { Open, Done, }
+record Job { input_amount: i64, stage: Stage, title: string, rate: f64, mark: char, active: bool, }
+fn job_action_edit(input_stage: Stage, input_amount: i64, input_delta: i64,
+                   input_title: string, input_rate: f64, input_mark: char, input_active: bool) -> Job
+    requires input_delta > 0
+{
+    Job { input_amount: input_amount + input_delta, stage: input_stage, title: input_title,
+          rate: input_rate, mark: input_mark, active: input_active, }
+}
+record JobChanges { input_amount: i64, }
+fn job_action_repeat(input_amount: i64) -> JobChanges {
+    JobChanges { input_amount: input_amount }
+}
+"#;
+    let path = write_temp("action-inputs", source);
+    let projected = generate(&path).unwrap();
+    let js = schema(&projected);
+    assert_eq!(js, schema(&generate(&path).unwrap()));
+    assert!(
+        js.contains(concat!(
+        "{ name: \"edit\", inputs: [{ name: \"input_stage\", type: \"enum\", enum: \"Stage\" }, ",
+        "{ name: \"input_delta\", type: \"int\" }, { name: \"input_title\", type: \"string\" }, ",
+        "{ name: \"input_rate\", type: \"float\" }, { name: \"input_mark\", type: \"char\" }, ",
+        "{ name: \"input_active\", type: \"bool\" }], apply: (r, inputs) => { ",
+        "rt.precondition((inputs.input_delta > 0n)); ",
+        "const action_0 = rt.add(r.input_amount, inputs.input_delta); ",
+        "const action_1 = inputs.input_stage; const action_2 = inputs.input_title; ",
+        "const action_3 = inputs.input_rate; const action_4 = inputs.input_mark; ",
+        "const action_5 = inputs.input_active;"
+    )),
+        "{js}"
+    );
+    assert!(projected.api.contains(concat!(
+        "action POST /api/job/<id>/actions/edit {input_stage:Stage, input_delta:int, ",
+        "input_title:string, input_rate:float, input_mark:char, input_active:bool}"
+    )));
+    assert!(js.contains("{ name: \"repeat\", apply: (r) => { const action_0 = r.input_amount;"));
+    assert!(!js.contains("inputs.input_amount"));
+    assert!(projected
+        .api
+        .contains("action POST /api/job/<id>/actions/repeat {}"));
+}
+
+#[test]
+fn action_inputs_refuse_mistyped_fields_noncanonical_names_and_authority() {
+    for parameter in [
+        "input_amount: bool",
+        "input_: i64",
+        "input_bad__key: i64",
+        "input_Amount: i64",
+        "input_2nd: i64",
+        "input_id: i64",
+        "input_team_id: i64",
+        "input_actor: i64",
+        "input_password: string",
+        "input_me: i64",
+        "input_my_role: bool",
+        "input_text: borrow str",
+        "input_size: usize",
+    ] {
+        let source = format!(
+            "module desk; record Job {{ input_amount: i64, }}\n\
+             fn job_action_reset({parameter}) -> Job {{ Job {{ input_amount: 0 }} }}"
+        );
+        let errors = generate(&write_temp("action-input-invalid", &source)).unwrap_err();
+        assert_eq!(errors[0].code, "SPX-WA102", "{parameter}: {errors:?}");
+        assert!(errors[0].help.as_deref().unwrap().contains("input_"));
+    }
+}

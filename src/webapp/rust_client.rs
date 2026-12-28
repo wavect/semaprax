@@ -31,6 +31,10 @@ fn ident(name: &str) -> String {
     {
         return name.to_owned();
     }
+    escaped(name)
+}
+
+fn escaped(name: &str) -> String {
     let mut escaped = String::from("spx_");
     for byte in name.bytes() {
         write!(escaped, "{byte:02x}").unwrap();
@@ -106,6 +110,54 @@ fn enumeration(out: &mut String, name: &str, cases: &[String]) {
 }
 "#,
     );
+    writeln!(out, "impl {ty} {{").unwrap();
+    out.push_str("    pub(super) fn __wire(self) -> &'static ::std::primitive::str {\n        match self {\n");
+    for case in cases {
+        writeln!(out, "            Self::{} => {case:?},", ident(case)).unwrap();
+    }
+    out.push_str("        }\n    }\n}\n");
+}
+
+fn page(out: &mut String, entity: &Entity) {
+    let filters = entity
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let Ty::Enum(ty) = &field.ty else { return None };
+            let wire = field.name.as_str();
+            let name = if wire == "search" {
+                escaped(wire)
+            } else {
+                ident(wire)
+            };
+            Some((wire, name, ident(ty)))
+        })
+        .collect::<Vec<_>>();
+    out.push_str(
+        r#"#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filters {
+    pub search: Option<::std::string::String>,
+"#,
+    );
+    for (_, name, ty) in &filters {
+        writeln!(out, "    pub {name}: Option<super::enums::{ty}>,").unwrap();
+    }
+    out.push_str(
+        r#"}
+pub fn page(limit: u8, after: Option<i64>, filters: &Filters)
+    -> Result<client::Request<client::Page<Row>>, client::Error>
+{
+    client::page::<Row>(PATH, limit, after, filters.search.as_deref(), &[
+"#,
+    );
+    for (wire, name, _) in &filters {
+        writeln!(
+            out,
+            "        ({wire:?}, filters.{name}.map(|case| case.__wire())),"
+        )
+        .unwrap();
+    }
+    out.push_str("    ])\n}\n");
 }
 
 #[derive(Clone, Copy)]
@@ -191,6 +243,7 @@ pub fn get(id: i64) -> Result<client::Request<Row>, client::Error> {
 }
 "#,
     );
+    page(out, entity);
     if !account {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",

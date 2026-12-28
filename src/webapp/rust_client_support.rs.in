@@ -6,7 +6,8 @@ pub struct Request<T> {
     body: Option<Vec<u8>>,
     status: u16,
     id: Option<i64>,
-    parse: fn(Option<i64>, &[u8]) -> Result<T, Error>,
+    page_limit: u8,
+    parse: fn(&Self, &[u8]) -> Result<T, Error>,
 }
 
 impl<T> Request<T> {
@@ -26,7 +27,7 @@ impl<T> Request<T> {
         if status != self.status {
             return Err(Error::Status(status));
         }
-        (self.parse)(self.id, body)
+        (self.parse)(self, body)
     }
 }
 
@@ -34,6 +35,7 @@ impl<T> Request<T> {
 pub enum Error {
     Status(u16),
     InvalidId,
+    InvalidLimit,
     InvalidBody,
     BodyTooLarge,
     InvalidResponse,
@@ -44,6 +46,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
             Self::InvalidId => f.write_str("expected a positive row ID"),
+            Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100"),
             Self::InvalidBody => f.write_str("invalid request body"),
             Self::BodyTooLarge => f.write_str("request exceeds 1 MiB"),
             Self::InvalidResponse => f.write_str("invalid response for this request"),
@@ -140,10 +143,10 @@ fn encode(fields: &impl ::serde::Serialize) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-fn row<R: EntityRow>(id: Option<i64>, bytes: &[u8]) -> Result<R, Error> {
+fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R, Error> {
     let Object(value) =
         ::serde_json::from_slice::<Object<R>>(bytes).map_err(|_| Error::InvalidResponse)?;
-    if value.id() <= 0 || id.is_some_and(|expected| expected != value.id()) {
+    if value.id() <= 0 || request.id.is_some_and(|expected| expected != value.id()) {
         return Err(Error::InvalidResponse);
     }
     Ok(value)
@@ -156,6 +159,7 @@ pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
         body: None,
         status: 200,
         id: None,
+        page_limit: 0,
         parse: |_, bytes| {
             let entries: Vec<Object<R>> =
                 ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
@@ -173,6 +177,100 @@ pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<R> {
+    pub rows: Vec<R>,
+    pub next_after: Option<i64>,
+}
+
+fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>, Error> {
+    #[derive(::serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct WirePage<T> {
+        rows: Vec<Object<T>>,
+        // Require an explicit cursor key, even when its value is null.
+        #[serde(deserialize_with = "::serde::Deserialize::deserialize")]
+        next_after: Option<i64>,
+    }
+    let Object(wire) = ::serde_json::from_slice::<Object<WirePage<R>>>(bytes)
+        .map_err(|_| Error::InvalidResponse)?;
+    let limit = usize::from(request.page_limit);
+    if wire.rows.len() > limit {
+        return Err(Error::InvalidResponse);
+    }
+    let mut previous = request.id.unwrap_or(0);
+    for Object(row) in &wire.rows {
+        if row.id() <= previous {
+            return Err(Error::InvalidResponse);
+        }
+        previous = row.id();
+    }
+    if wire
+        .next_after
+        .is_some_and(|cursor| wire.rows.len() != limit || cursor != previous)
+    {
+        return Err(Error::InvalidResponse);
+    }
+    Ok(Page {
+        rows: wire.rows.into_iter().map(|Object(row)| row).collect(),
+        next_after: wire.next_after,
+    })
+}
+
+fn component(path: &mut String, text: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            path.push(char::from(byte));
+        } else {
+            path.push('%');
+            path.push(char::from(HEX[usize::from(byte >> 4)]));
+            path.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+}
+
+pub(super) fn page<R: EntityRow>(
+    path: &str,
+    limit: u8,
+    after: Option<i64>,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Result<Request<Page<R>>, Error> {
+    if !(1..=100).contains(&limit) {
+        return Err(Error::InvalidLimit);
+    }
+    if after.is_some_and(|id| id <= 0) {
+        return Err(Error::InvalidId);
+    }
+    let mut path = format!("/api/{path}/page?limit={limit}");
+    if let Some(id) = after {
+        path.push_str("&after=");
+        path.push_str(&id.to_string());
+    }
+    if let Some(q) = search {
+        path.push_str("&q=");
+        component(&mut path, q);
+    }
+    for &(field, case) in filters {
+        if let Some(case) = case {
+            path.push_str("&filter.");
+            component(&mut path, field);
+            path.push('=');
+            component(&mut path, case);
+        }
+    }
+    Ok(Request {
+        method: "GET",
+        path,
+        body: None,
+        status: 200,
+        id: after,
+        page_limit: limit,
+        parse: decode_page,
+    })
+}
+
 pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>, Error> {
     Ok(Request {
         method: "GET",
@@ -180,6 +278,7 @@ pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>, Error
         body: None,
         status: 200,
         id: Some(id),
+        page_limit: 0,
         parse: row,
     })
 }
@@ -193,6 +292,7 @@ pub(super) fn create<R: EntityRow>(
         body: Some(encode(fields)?),
         status: 201,
         id: None,
+        page_limit: 0,
         parse: row,
     })
 }
@@ -207,6 +307,7 @@ pub(super) fn replace<R: EntityRow>(
         body: Some(encode(fields)?),
         status: 200,
         id: Some(id),
+        page_limit: 0,
         parse: row,
     })
 }
@@ -217,6 +318,7 @@ pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>, Error> {
         body: None,
         status: 204,
         id: Some(id),
+        page_limit: 0,
         parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(Error::InvalidResponse),
     })
 }

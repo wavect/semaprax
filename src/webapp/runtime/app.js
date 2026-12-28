@@ -109,13 +109,13 @@ function collections({ kind, e }, me, setup) {
   } else if (kind === "detail") {
     references(e);
   } else if (kind === "list" || kind === "new" || kind === "edit") {
-    if (kind === "list" || rt.keysOf(e, ACC).length) full.add(e.path);
+    if (kind !== "list" && rt.keysOf(e, ACC).length) full.add(e.path);
     references(e);
   }
-  // History names only readable actors. Never replace the destination's
-  // own rows with strings, including for self-references and account detail.
+  // Lists keep displayed rows separate from labels, even for self-links.
+  // Detail and form views still index their destination by row.
   if (ACC && (kind === "audit" || kind === "detail")) labels.add(ACC.entity);
-  if (e && labels.has(e.path)) full.add(e.path);
+  if (e && kind !== "list" && labels.has(e.path)) full.add(e.path);
   return {
     needed: entities.filter(({ path }) => full.has(path)),
     lookup: entities.filter(({ path }) => labels.has(path) && !full.has(path)),
@@ -162,6 +162,8 @@ function decodeLinks(incoming, { status, data }) {
   });
 }
 
+const sameSession = (me, setup, pin) => PIN === pin && ME?.id === me?.id && SETUP === setup;
+
 async function loadRoute(target, me, setup, pin, current) {
   const { kind, e, key } = target;
   const rows = Object.create(null), index = Object.create(null);
@@ -183,7 +185,12 @@ async function loadRoute(target, me, setup, pin, current) {
     rows[e.path] = [row];
     index[e.path] = new Map([[key, row]]);
   }
-  const reads = needed.map((entity) => api("GET", "/api/" + entity.path, pin));
+  // Only reuse search terms once the newly discovered session matches.
+  const state = kind === "list" && ((sameSession(me, setup, pin) && LS[e.path]) || {
+    q: "", sort: null, dir: 1, filters: Object.create(null), page: 1, board: e.view ? ":cards" : "",
+  });
+  const reads = state ? [readWindow(e, state, pin)] :
+    needed.map((entity) => api("GET", "/api/" + entity.path, pin));
   // Keep large audit views below the server's request-header limit.
   // Never split an encoded path, and validate every batch before publishing.
   const batches = [];
@@ -210,6 +217,7 @@ async function loadRoute(target, me, setup, pin, current) {
   }
   const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
+  const listing = state && { state, result: decodeWindow(e, state, res.shift()) };
   const linked = incoming.length ? res.pop() : null;
   // The parent may have disappeared or become unreadable since its first read.
   if (linked?.status === 404) return { rows: Object.create(null), index: Object.create(null) };
@@ -223,7 +231,7 @@ async function loadRoute(target, me, setup, pin, current) {
     index[path] = new Map(rows[path].map((r) => [r.id, r]));
     if (index[path].size !== data.length) throw new Error("duplicate id for " + path);
   });
-  return { rows, index, links };
+  return { rows, index, links, listing };
 }
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
@@ -235,11 +243,12 @@ const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].
 const colsOf = (e) => [{ name: "id", type: "int", id: true }, ...e.fields, ...(e.computed || []).map((c) => ({ ...c, computed: true }))];
 const valOf = (row, c) => (c.computed ? row.$c[c.name] : row[c.name]);
 const isErr = (v) => v !== null && typeof v === "object";
+const rowLabel = (e, r) => e.label === "id" ? "#" + r.id : String(r[e.label]);
 function labelOf(path, id) {
   const e = ents[path], r = I[path] && I[path].get(id);
   if (typeof r === "string") return r;
   if (!r) return `#${id}` + (ACC ? "" : " (missing)");
-  return e.label === "id" ? `#${id}` : String(r[e.label]);
+  return rowLabel(e, r);
 }
 function cell(c, v) {
   if (isErr(v)) return h("span", { class: "warn" }, "⚠ " + v.error);
@@ -353,7 +362,7 @@ function workflowBoard(e, field, rows) {
     return h("li", { class: "ticket" },
       h("div", { class: "ticket-top" }, h("span", {}, `#${r.id}`),
         canW(e, r) && link(href + "/edit", "Edit")),
-      e.view ? customView(e, r, href) : link(href, labelOf(e.path, r.id) || `#${r.id}`, "ticket-title"),
+      e.view ? customView(e, r, href) : link(href, rowLabel(e, r) || `#${r.id}`, "ticket-title"),
       !e.view && tags.map((f) => h("div", { class: "ticket-meta" },
         h("span", {}, f.name), h("span", {}, cell(f, r[f.name])))));
   };
@@ -365,59 +374,132 @@ function workflowBoard(e, field, rows) {
 
 // A plain navigation cannot send source or session preconditions. Fetch the exact
 // CSV bytes for this view and keep the download URL local and short lived.
-async function exportCsv(url, filename) {
-  const view = visible, pin = PIN;
-  if (!view.current()) return;
+async function exportCsv(url, filename, current) {
+  const pin = PIN;
+  if (!current()) return;
   try {
     const res = await sourceFetch(url, { headers: boundHeaders(pin) });
-    if (!view.current()) return;
+    if (!current()) return;
     if (ACC && res.status === 401) return signIn();
     if (res.status !== 200) throw new Error("CSV unavailable");
     const file = await res.blob();
-    if (!view.current()) return;
+    if (!current()) return;
     const href = URL.createObjectURL(file);
     try { h("a", { href, download: filename }).click(); }
     finally { setTimeout(() => URL.revokeObjectURL(href), 0); }
   } catch (err) {
-    if (!view.current()) return;
+    if (!current()) return;
     if (err instanceof SourceMismatch) return requireReload();
     flash("CSV download failed.");
   }
 }
 
 const LS = Object.create(null); // per-entity list state
-function listView(e) {
-  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: e.view ? ":cards" : "" });
+function readWindow(e, state, pin) {
+  const params = new URLSearchParams({ page: String(state.page) });
+  if (state.q) params.set("q", state.q);
+  for (const f of e.fields) {
+    if (f.type === "enum" && state.filters[f.name]) params.set("filter." + f.name, state.filters[f.name]);
+  }
+  if (state.sort) {
+    params.set("sort", state.sort);
+    params.set("dir", state.dir > 0 ? "asc" : "desc");
+  }
+  return api("GET", "/api/" + e.path + "/window?" + params, pin);
+}
+
+function decodeWindow(e, state, { status, data }) {
+  const invalid = () => new Error("invalid window (" + status + ")");
+  const require = (ok) => { if (!ok) throw invalid(); };
+  require(status === 200 && exactKeys(data, "page", "total", "rows") && Array.isArray(data.rows));
+  const count = (value) => {
+    require(rt.isJSONNumber(value));
+    const n = Number(rt.decodeValue({ type: "int" }, enums, value)[0]);
+    require(Number.isSafeInteger(n) && n >= 0);
+    return n;
+  };
+  const page = count(data.page), total = count(data.total), pages = Math.max(1, Math.ceil(total / PAGE));
+  require(pages <= 2147483647 && page === Math.min(state.page, pages));
+  require(data.rows.length === Math.min(PAGE, total - (page - 1) * PAGE));
+  const cols = colsOf(e), sort = cols.find((c) => c.name === state.sort);
+  const keys = cols.map((c) => c.name), ids = new Set(), rows = [];
+  for (const item of data.rows) {
+    require(exactKeys(item, ...keys));
+    let row;
+    try { row = decode(e, item); } catch { throw invalid(); }
+    require(!ids.has(row.id));
+    ids.add(row.id);
+    for (const c of e.computed || []) {
+      if (isErr(row.$c[c.name])) require(exactKeys(item[c.name], "error"));
+    }
+    if (sort && rows.length) require(state.dir * cmp(valOf(rows.at(-1), sort), valOf(row, sort)) <= 0);
+    rows.push(row);
+  }
+  return { page, pages, total, rows };
+}
+
+function listView(e, listing, current) {
+  const S = listing.state, pin = PIN;
+  LS[e.path] = S;
+  let result = listing.result, serial = 0;
   const cols = colsOf(e), strs = e.fields.filter((f) => f.type === "string");
   const workflows = e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
   const buttons = [];
+  const active = () => current() && box.isConnected;
+  // Preserve the filter controls and caret, but remove every action on the
+  // old page immediately. Only the newest request on this route may settle.
+  async function refresh(focusSelector) {
+    const mine = ++serial;
+    const live = () => mine === serial && active();
+    const restore = focusSelector && box.contains(document.activeElement);
+    result = null;
+    box.replaceChildren(h("p", { role: "status" }, "Loading…"));
+    csv.removeAttribute("href");
+    csv.onclick = null;
+    try {
+      const response = await readWindow(e, S, pin);
+      if (!live()) return;
+      if (ACC && response.status === 401) return signIn();
+      result = decodeWindow(e, S, response);
+      draw();
+      if (restore && document.activeElement === document.body) {
+        const target = box.querySelector(focusSelector);
+        (target?.disabled ? box.querySelector(".pager button:enabled") : target)?.focus();
+      }
+    } catch (err) {
+      if (live()) unavailable(err);
+    }
+  }
   const table = (page) => {
     function sort(c) {
       S.dir = S.sort === c.name ? -S.dir : 1;
       S.sort = c.name;
-      draw();
-      box.querySelectorAll("th button")[cols.indexOf(c)].focus();
+      void refresh("th:nth-child(" + (cols.indexOf(c) + 1) + ") button");
     }
     return h("table", {},
       h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col",
         "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
-        h("button", { class: "sort", onclick: () => sort(c) },
+        h("button", { class: "sort", onclick: (ev) => active() && ev.currentTarget.isConnected && sort(c) },
           c.name, S.sort === c.name && h("span", { "aria-hidden": "true" }, S.dir > 0 ? " ▲" : " ▼")))),
         h("th", { scope: "col" }, "Actions"))),
       h("tbody", {}, page.map((r) => h("tr", {},
         cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
         h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
-          h("button", { class: "del", onclick: () => del(e, r) }, "delete")])))));
+          h("button", { class: "del", onclick: (ev) => active() && ev.currentTarget.isConnected && del(e, r) }, "delete")])))));
   };
   const draw = () => {
-    const q = S.q.toLowerCase();
-    let rows = D[e.path].filter((r) => (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) &&
-      Object.entries(S.filters).every(([k, v]) => !v || r[k] === v));
-    if (S.sort) { const c = cols.find((x) => x.name === S.sort); rows = rows.map((r, i) => [r, i]).sort((a, b) => S.dir * cmp(valOf(a[0], c), valOf(b[0], c)) || a[1] - b[1]).map((x) => x[0]); }
-    const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-    S.page = Math.min(S.page, pages - 1);
-    const go = (d) => () => { S.page += d; draw(); };
+    for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
+    if (!result) return;
+    const { rows: page, pages, total } = result;
+    S.page = result.page;
+    const go = (d) => (ev) => {
+      if (!active() || !ev.currentTarget.isConnected) return;
+      S.page += d;
+      void refresh(d < 0 ? ".pager button:first-child" : ".pager button:last-child");
+    };
+    const shown = serial;
+    const fresh = () => active() && shown === serial;
     const qs = new URLSearchParams({ format: "csv" });
     if (S.q) qs.set("q", S.q);
     for (const [k, v] of Object.entries(S.filters)) {
@@ -427,32 +509,30 @@ function listView(e) {
     csv.href = url;
     csv.onclick = (event) => {
       event.preventDefault();
-      if (csv.isConnected) void exportCsv(url, csv.download);
+      if (fresh()) void exportCsv(url, csv.download, fresh);
     };
     const field = workflows.find((f) => f.name === S.board);
-    const page = rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
-    for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
     box.replaceChildren(
       field ? workflowBoard(e, field, page) :
         S.board === ":cards" ? h("ul", { class: "view-grid" }, page.map((r) =>
           h("li", {}, customView(e, r, `#/${e.path}/${r.id}`)))) :
         h("div", { class: "table-scroll" }, table(page)),
-      ...(rows.length ? [] : [h("p", { class: "mut" }, "No rows.")]),
-      h("div", { class: "bar pager" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
-        h("span", { role: "status" }, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
-        h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›")));
+      ...(total ? [] : [h("p", { class: "mut" }, "No rows.")]),
+      h("div", { class: "bar pager" }, h("button", { disabled: S.page === 1, onclick: go(-1) }, "‹ Prev"),
+        h("span", { role: "status" }, `Page ${S.page} of ${pages} · ${total} rows`),
+        h("button", { disabled: S.page >= pages, onclick: go(1) }, "Next ›")));
   };
-  const reset = () => { S.page = 0; draw(); };
+  const reset = () => { S.page = 1; void refresh(); };
   const view = (name, title) => {
-    const button = h("button", { onclick: () => { S.board = name; draw(); } }, title);
+    const button = h("button", { onclick: () => { if (active()) { S.board = name; draw(); } } }, title);
     buttons.push([name, button]);
     return button;
   };
   const switcher = (e.view || workflows.length > 0) && h("div", { role: "group", "aria-label": "View", class: "views" },
     e.view && view(":cards", "Cards"), view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
   const bar = h("div", { class: "bar filters" }, switcher,
-    strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
-    e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { S.filters[f.name] = ev.target.value; reset(); } },
+    strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { if (active()) { S.q = ev.target.value; reset(); } } }),
+    e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { if (active()) { S.filters[f.name] = ev.target.value; reset(); } } },
       h("option", { value: "" }, `${f.name}: all`), enums[f.enum].map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();
@@ -749,7 +829,7 @@ function formView(e, row, current) {
 }
 
 function del(e, row) {
-  if (!visible.current() || visible.busy || !confirm(`Delete ${e.name} ${labelOf(e.path, row.id)}?`)) return;
+  if (!visible.current() || visible.busy || !confirm(`Delete ${e.name} ${rowLabel(e, row)}?`)) return;
   mutate("DELETE", `/api/${e.path}/${row.id}`, undefined, (res) => {
     if (res.status !== 204) return flash(res.data?.error || "delete failed (" + res.status + ")");
     if (location.hash === "#/" + e.path) void route();
@@ -829,6 +909,7 @@ function requireReload() {
 }
 function unavailable(err) {
   if (err instanceof SourceMismatch) return requireReload();
+  ++seq; // Invalidate any other work on the discarded view.
   clearSession();
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
     " ", h("button", { onclick: route }, "Retry")));
@@ -838,7 +919,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
-  let tiles, links;
+  let tiles, links, listing;
   try {
     let setup = false, me = null, pin = null;
     if (ACC) {
@@ -854,9 +935,9 @@ async function route() {
     const data = await loadRoute(target, me, setup, pin, current);
     if (!current()) return;
     if (!data) return signIn();
-    if (PIN !== pin || ME?.id !== me?.id || SETUP !== setup) clearSession();
+    if (!sameSession(me, setup, pin)) clearSession();
     PIN = pin; ME = me; SETUP = setup;
-    D = data.rows; I = data.index; tiles = data.tiles; links = data.links;
+    D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing;
   } catch (err) {
     if (current()) unavailable(err);
     return;
@@ -867,7 +948,7 @@ async function route() {
   if (kind === "dashboard") view = dashboard(tiles);
   else if (kind === "audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
-  else if (kind === "list") view = listView(e);
+  else if (kind === "list") view = listView(e, listing, current);
   else if (kind === "new") view = canNew(e) ? formView(e, undefined, current) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
   else if (!I[e.path]?.has(key)) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {

@@ -1,3 +1,4 @@
+import { routeReads } from "./route-reads.mjs";
 import { routeIsolation } from "./route-isolation.mjs";
 import { start, stop } from "./fixture.mjs";
 import { readFileSync } from "node:fs";
@@ -52,7 +53,14 @@ test.afterAll(async () => stop(fixture));
 test("sign in, create and advance a task, filter its list, and export CSV", async ({ page }) => {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.goto(baseURL);
+  await routeReads(page, baseURL, "", ["~dashboard"], async () => {
+    await expect(page.locator(".banner")).toContainText("Setup mode");
+    const project = page.locator(".grid > div").filter({ has: page.locator('a[href="#/project"]') });
+    await expect(project.locator(".big")).toHaveText("1");
+    await expect(project).toContainText("Planned: 1");
+    await expect(project).toContainText("Active: 0");
+    await expect(page.locator(".grid")).not.toContainText("Browser Smoke Project");
+  });
   await page.goto(new URL("#/member/new", baseURL).href);
   await page.getByLabel("team_id").selectOption("1");
   await page.getByLabel("name").fill("Browser Smoke Admin");

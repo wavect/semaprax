@@ -40,7 +40,11 @@ test("summary counts true flags and renders hostile markup as text", async ({ pa
       await expect(page).toHaveURL(url("#/flag/" + id));
       expect(writes).toEqual([["POST", url("api/flag"), JSON.stringify({ active, note: "Flag " + id })]]);
       writes.length = 0;
+      const totals = page.waitForResponse(url("api/~dashboard"));
       await page.goto(url("#/"));
+      const response = await totals;
+      expect(response.request().headers()["x-semaprax-session"]).toBeUndefined();
+      expect(await response.json()).toEqual({ flag: { inputs: { count_active: String(count) } } });
       const card = page.locator(".summary");
       await expect(card.getByRole("heading")).toHaveText("<img src=x onerror=alert(1)> & active flags");
       await expect(card.locator("img")).toHaveCount(0);

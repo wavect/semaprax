@@ -29,7 +29,12 @@ test("render typed views, write both workflow fields, and keep presentation out 
     await summary(page, baseURL, 0, "0 tasks · 0 points");
     await page.goto(url("#/task"));
     await workflowPair(page, baseURL);
+    const totals = page.waitForResponse(url("api/~dashboard"));
     await summary(page, baseURL, 0, "1 task · 9007199254740993 points");
+    expect(await (await totals).json()).toEqual({
+      member: { count: "1", enums: {} },
+      task: { inputs: { count_rows: "1", count_stage_open: "0", sum_points: "9007199254740993" } },
+    });
     const db = JSON.parse(JSON.parse(readFileSync(join(dataDir, "state.json"), "utf8")).db);
     expect(Object.keys(db.rows)).toEqual(["member", "task"]);
     expect(db.rows.task).toEqual([{ id: "1", title: expect.any(String), points: "9007199254740993", stage: "Done", review: "Done" }]);
@@ -247,7 +252,16 @@ test("read only the signed-in route data and reject invalid detail responses", a
   const actor = () => expect(page.locator(".hist > li > .mut").filter({ hasText: "owner@example.test" })).toHaveCount(1);
   try {
     await createTask(page, url, "Focused", 3);
-    await visit("", ["member", "task"], () => expect(page.locator(".summary")).toContainText("1 task · 3 points"));
+    const session = page.waitForResponse(url("api/session"));
+    const dashboard = page.waitForResponse(url("api/~dashboard"));
+    await visit("", ["~dashboard"], () => expect(page.locator(".summary")).toContainText("1 task · 3 points"));
+    const pin = (await session).headers()["x-semaprax-session"];
+    expect(pin).toMatch(/^[a-f0-9]{64}$/);
+    expect((await dashboard).request().headers()["x-semaprax-session"]).toBe(pin);
+    expect(await (await dashboard).json()).toEqual({
+      member: { count: "1", enums: {} },
+      task: { inputs: { count_rows: "1", count_stage_open: "1", sum_points: "3" } },
+    });
     await visit("task/1", ["task/1", "member", "task/1/history"], async () => {
       await expect(page.locator(".view-title")).toHaveText("Focused");
       await actor();
@@ -362,6 +376,9 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     csvTab.on("download", (download) => downloads.push(download.suggestedFilename()));
     const first = await current(owner);
     const next = await replace(second);
+    const staleDashboard = await page.request.get(url("api/~dashboard"), { headers: { [pin]: first } });
+    expect(staleDashboard.status()).toBe(401);
+    expect(await staleDashboard.text()).not.toContain("count_rows");
     const action = task + "/actions/add_point";
     const [write] = await Promise.all([observe("POST", action), add.click()]);
     await refused(write, first, second, next);

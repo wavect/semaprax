@@ -12,7 +12,11 @@ export async function summary(page, baseURL, open, detail) {
 
 export async function viewerDashboard(page, baseURL) {
   const url = (path) => new URL(path, baseURL).href;
+  const overflow = page.waitForResponse(url("api/~dashboard"));
   await page.goto(url("#/"));
+  expect(await (await overflow).json()).toEqual({
+    member: { count: "1", enums: {} }, task: { error: "overflow" },
+  });
   await expect(page.locator(".summary")).toContainText("Summary unavailable");
   await expect(page.locator(".grid .big")).toHaveText("1");
   await page.goto(url("#/member/new"));
@@ -26,9 +30,14 @@ export async function viewerDashboard(page, baseURL) {
   await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
   await page.getByLabel("email").fill("viewer@example.test");
   await page.getByLabel("password").fill("workboard-viewer");
+  const readable = page.waitForResponse(url("api/~dashboard"));
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await summary(page, baseURL, 0, "1 task · 8 points");
+  expect(await (await readable).json()).toEqual({
+    member: { count: "2", enums: {} },
+    task: { inputs: { count_rows: "1", count_stage_open: "0", sum_points: "8" } },
+  });
   await expect(page.locator("#nav")).not.toContainText("null");
   const visible = await page.request.get(url("api/task"));
   expect((await visible.json()).map((r) => r.id)).toEqual([3]);

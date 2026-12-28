@@ -1,12 +1,37 @@
 // Compare generated TeamDesk builds using identical rows and real browser GETs.
-// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk.
+// Run with node measure-route-reads.mjs /absolute/path/to/generated/teamdesk [--forms | --dashboard].
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { start, stop } from "./tests/fixture.mjs";
 
 const forms = process.argv[3] === "--forms";
-assert.equal(process.argv.length, forms ? 4 : 3);
+const dashboard = process.argv[3] === "--dashboard";
+assert.equal(process.argv.length, forms || dashboard ? 4 : 3);
+
+// Independent expectations from the TeamDesk schema and the seed below.
+// Require the same rendered counts for both routes, including zero cases.
+function tiles() {
+  const tile = (count = 0, enums = {}) => ({ count: String(count), enums });
+  const cases = (names, active, count = 1) => Object.fromEntries(
+    names.split(" ").map((name) => [name, name === active ? String(count) : "0"]),
+  );
+  return {
+    team: tile(1), member: tile(1, { role: cases("Admin Manager Agent Viewer", "Admin") }),
+    customer: tile(1, { tier: cases("Free Pro Enterprise", "Free") }), contact: tile(),
+    project: tile(1, { status: cases("Planned Active OnHold Done", "Planned") }),
+    milestone: tile(1), sprint: tile(1),
+    task: tile(26, { priority: cases("Low Medium High Urgent", "Medium", 26),
+      status: cases("Todo Doing Review Done", "Todo", 26) }),
+    comment: tile(), time_entry: tile(),
+    ticket: tile(0, { severity: cases("Minor Major Critical"), state: cases("Open Pending Resolved Closed") }),
+    ticket_reply: tile(), invoice: tile(), payment: tile(), vendor: tile(),
+    expense: tile(0, { state: cases("Draft Submitted Approved Rejected Paid") }),
+    asset: tile(0, { kind: cases("Laptop Phone Monitor Other") }),
+    leave: tile(0, { kind: cases("Vacation Sick Other"), state: cases("Requested Approved Rejected") }),
+    document: tile(), release: tile(0, { state: cases("Planned Released") }),
+  };
+}
 const fixture = await start(resolve(process.argv[2]));
 const url = (path) => new URL(path, fixture.baseURL).href;
 let browser;
@@ -45,6 +70,18 @@ try {
     });
     await page.goto(url("#/" + path));
     await ready(page);
+    if (dashboard) {
+      const expected = tiles();
+      const session = url("api/session"), totals = url("api/~dashboard");
+      assert.equal(responses[0].url(), session);
+      const data = responses.slice(1);
+      if (data.length === 1) {
+        assert.equal(data[0].url(), totals);
+        assert.deepEqual(await data[0].json(), expected);
+      } else {
+        assert.deepEqual(data.map((r) => r.url()).sort(), Object.keys(expected).map((key) => url("api/" + key)).sort());
+      }
+    }
     const reads = [];
     for (const response of responses) {
       assert.equal(response.request().method(), "GET");
@@ -56,7 +93,18 @@ try {
     assert.ok(reads.some((read) => read.path === "/api/session"));
     console.log(JSON.stringify({ path, requests: reads.length, bodyBytes: reads.reduce((n, r) => n + r.bytes, 0), reads }));
   }
-  if (forms) {
+  if (dashboard) {
+    await measure("", async (page) => {
+      await page.locator('.grid a[href="#/task"]').waitFor();
+      const cards = await page.locator(".grid > div").evaluateAll((nodes) =>
+        nodes.map((node) => [node.querySelector("a").hash.slice(2),
+          ...Array.from(node.querySelectorAll("p"), (p) => p.textContent)]));
+      assert.deepEqual(cards, Object.entries(tiles()).map(([path, { count, enums }]) => [
+        path, count, ...Object.entries(enums).flatMap(([field, counts]) =>
+          [field, ...Object.entries(counts).map(([name, n]) => name + ": " + n)]),
+      ]));
+    });
+  } else if (forms) {
     for (const [path, title] of [["task/new", ""], ["task/1/edit", "Route task 01"]]) {
       await measure(path, async (page) => {
         assert.equal(await page.getByLabel("title").inputValue(), title);

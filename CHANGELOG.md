@@ -1,3 +1,9 @@
+## Compact Rust Web API reference
+
+- [Look up Rust names](docs/WEBAPP-CLIENT-V1.md#look-up-rust-names)
+  with `semaprax webapp app.spx --rust-api`. Add `--entity task` to see
+  the selected types, filters, computed fields and action inputs (#3480).
+
 ## Native Rust calls with named arguments
 
 - [Name the operands of an export](examples/calculator-rust/README.md#pass-arguments-by-name)

@@ -24,6 +24,46 @@ Library users can call `semaprax::webapp::api_json(&path)` or
 before returning. Plain `--api` still prints a human summary. The [native Rust SDK](NATIVE-RUST-INTEROP-V1.md)
 continues to provide in-process calls for a different use case.
 
+## Look up Rust names
+
+For a compact reference, use `--rust-api`. To find the inputs for a
+Workboard task action, run this command from the repository root.
+
+```sh
+semaprax webapp examples/webapp/workboard.spx --rust-api --entity task
+```
+
+The report begins with the module and SHA-256 digest of the complete
+source file. It lists the common request builders once, then the Rust
+enum spellings and entity modules. For example, these two lines show
+how to construct the input to `task::actions::add_points::request`.
+
+```text
+mod task [read-write]
+  actions::add_points::Input {input_amount:i64}
+```
+
+Read this as a reference. Use `--rust-client` to generate compilable
+code. The `?` after a builder marks a fallible call. The arrow shows the
+type obtained after sending and decoding the request. The transport
+and server still control authorization and access.
+
+- A `Row` contains `id: i64`, the fields listed under `Fields` or
+  `Stored`, and the computed results. A `Computed` entry such as
+  `remaining:i64` means the row has `remaining: client::Computed<i64>`.
+  Each row field has a corresponding `Column` variant.
+- A read-only account module lists `Stored` and has no `Fields` type
+  or write methods. A read-write module exposes write builders to
+  the caller. It cannot grant permission to execute a write.
+- `Filters` and action `Input` lines use the exact Rust field names,
+  including [escaped names](#names-and-compatibility). An escaped
+  entity module also shows the original path to use with `--entity`.
+
+Library callers can use `semaprax::webapp::rust_api(&path, &["task"])`.
+An empty slice selects all entities. The reference uses the checked
+model and Rust name mapping directly. Source drift before the final
+snapshot check refuses the report.
+
 ## Select entities
 
 Use the exact route segment shown by `--api`. For example, a TeamDesk
@@ -34,10 +74,11 @@ without including billing, assets or other unrelated types.
 app=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
 semaprax webapp "$app" --api --entity task
 semaprax webapp "$app" --api --json --entity task --entity comment
+semaprax webapp "$app" --rust-api --entity task --entity comment
 semaprax webapp "$app" --rust-client --entity task --entity comment
 ```
 
-All three commands validate the **entire application** first. Selection
+All four commands validate the **entire application** first. Selection
 preserves declaration order, even when flags appear in reverse order.
 Scoped JSON includes a top-level `selection` array of entity paths.
 The account metadata and shared routes still apply. A reference such as
@@ -47,6 +88,9 @@ the enums used by the selected fields, computed values and action inputs.
 The digest always covers the original source file. Selection changes
 client output only. The server still enforces access to every route.
 
+Choose one output mode from `--api`, `--api --json`, `--rust-api` and
+`--rust-client`. Both Rust modes reject `--json`, `--title` and output
+directories. Mixed or repeated output modes are usage errors.
 Unknown and repeated paths give `SPX-WA107`. An absent value, a missing
 output mode, or combining a selection with `--title` or `-o` is a usage
 error. Library callers can use
@@ -734,3 +778,24 @@ use the same compiler library, inputs and tokenizers as above.
 
 The full TeamDesk client adds 2,283 o200k_base tokens. This cost is in
 the generated Rust module. The HTTP route and browser bundle are unchanged.
+
+### Rust API reference size
+
+At `f309b9a3c`, a focused macOS harness ran the Web command and
+projection with the `53471376b` compiler library. The columns count
+stdout bytes / o200k_base / cl100k_base tokens including the final LF.
+Use `tiktoken` 0.12.0 with `encode_ordinary` and the same input and
+`--entity` options on both sides.
+
+| Input | `--rust-client` | `--rust-api` |
+| --- | ---: | ---: |
+| Workboard | 33,798 / 8,979 / 8,981 | 1,554 / 430 / 433 |
+| TeamDesk | 59,729 / 16,198 / 16,111 | 5,350 / 1,488 / 1,471 |
+| TeamDesk task only | 33,804 / 8,937 / 8,939 | 1,519 / 428 / 430 |
+| TeamDesk member only | 30,497 / 8,040 / 8,041 | 986 / 288 / 292 |
+| [Identifier fixture](../platform-tests/webapp-browser-v1/rust-client/edge.spx) | 34,974 / 9,489 / 9,473 | 1,825 / 566 / 562 |
+
+The full TeamDesk reference costs 90.8% fewer o200k_base tokens to
+read. This comparison measures API lookup. Generated Rust code, runtime
+behavior and network payload size are unchanged. The five Rust modules
+and Workboard application matched the previous local outputs byte for byte.

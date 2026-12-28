@@ -98,6 +98,22 @@ nothing.
 - 400 with `{"errors":[{field, message}]}` for type errors, failed rules, and
   missing reference targets. 404 for unknown rows. 409 when deleting a row
   that another row references.
+- Generated edit and delete controls send `X-Semaprax-If-Row`. Its value
+  is the lowercase hexadecimal SHA-256 of UTF-8 bytes for the entity path,
+  one LF and the original row encoded by [`toJSON`](../src/webapp/runtime/runtime.js)
+  with its ID, stored fields in declaration order and exact integer tokens.
+  It excludes computed fields, rollups, password material and session data.
+  The browser requires Web Crypto on a trusted local origin for these writes.
+- After checking current access and reading the PUT body, the server compares
+  the supplied value to the live row before mutation. DELETE does the same
+  after checking access. A mismatch or malformed value returns 412 with no
+  row or audit change. The edit form keeps the draft. Copy any text you want
+  to keep before reloading the current row. The client never retries a write.
+- This optional check detects differences in stored row values. Reverting to
+  the same values matches again. Password-only changes and changes to other
+  rows are outside this comparison. The header grants no permissions.
+  Clients that omit it retain the existing API. Named actions still operate
+  on the latest row under the current session and workflow rules.
 - Persistence publishes one fsynced atomic `DIR/state.json` snapshot containing
   rows, auth, and audit, then refreshes the `db.json`, `auth.json`, and
   `audit.jsonl` mirrors. Startup repairs mirrors from the snapshot. IDs are

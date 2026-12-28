@@ -307,6 +307,15 @@ function list(req, res, t, c) {
   send(res, 200, "[" + rows.map((r) => out(t, r)).join(",") + "]");
 }
 
+// This optional precondition grants no access. Check it only against a
+// readable, writable row, after the last await preceding the mutation.
+function rowChanged(req, res, t, cur) {
+  const match = req.headers["x-semaprax-if-row"];
+  if (match === undefined || match === sha(rt.rowMatchInput(t.ent, cur))) return false;
+  fail(res, 412, "This row changed. Reload to review the latest values before trying again.");
+  return true;
+}
+
 async function api(req, res, parts, c) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
@@ -330,6 +339,7 @@ async function api(req, res, parts, c) {
     if (m === "GET") return send(res, 200, out(t, cur));
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
     if (m === "DELETE") {
+      if (rowChanged(req, res, t, cur)) return;
       const constraints = constraintErrors(tables, { path: t.ent.path, id, row: null });
       if (constraints.length) return verrs(res, constraints);
       const why = referrer(t, id);
@@ -354,6 +364,7 @@ async function api(req, res, parts, c) {
   cur = hasId ? t.rows.get(id) : null;
   if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
   if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
+  if (m === "PUT" && rowChanged(req, res, t, cur)) return;
   if (action) {
     if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
     // Run once on the current row. Re-enter the ordinary PUT decoder with

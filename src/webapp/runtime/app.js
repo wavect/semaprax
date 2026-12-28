@@ -24,7 +24,7 @@ function h(tag, attrs, ...kids) {
 const link = (href, text, cls) => h("a", { href, class: cls }, text);
 
 // ---- data ----
-async function api(method, url, body, current) {
+async function api(method, url, body, current, match) {
   const headers = body ? { "content-type": "application/json" } : {};
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await fetch("/api/session/csrf");
@@ -32,6 +32,7 @@ async function api(method, url, body, current) {
     headers["x-csrf-token"] = (await csrf.json()).token;
     if (current && !current()) return null;
   }
+  if (match) headers["x-semaprax-if-row"] = match;
   const r = await fetch(url, { method, headers, body });
   const text = await r.text();
   let data = null;
@@ -313,13 +314,26 @@ function detailView(e, row) {
 // A pending mutation belongs to the view that started it, even while the next
 // route is loading. Do not retry if the server may already have committed.
 let visible;
-async function mutate(method, url, body, finish) {
+async function mutate(method, url, body, finish, original) {
   const view = visible;
   if (!view.current() || view.busy) return;
   view.busy = true;
   flash(null);
   try {
-    const res = await api(method, url, body, view.current);
+    let match;
+    if (method === "PUT" || method === "DELETE") {
+      // Only a form replacement or deletion depends on the displayed row.
+      // Never downgrade to an unconditional write if hashing fails.
+      if (!globalThis.crypto?.subtle) {
+        flash("Cannot check for newer edits. Open the app on localhost or HTTPS.");
+        return;
+      }
+      const bytes = new TextEncoder().encode(rt.rowMatchInput(original.entity, original.row));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      if (!view.current()) return;
+      match = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    const res = await api(method, url, body, view.current, match);
     if (!res || !view.current()) return;
     if (res.status === 401) return void route();
     await finish(res);
@@ -381,7 +395,7 @@ function formView(e, row, current) {
     : e.fields.map(({ name }) => h("label", {}, name, ctl[name], errBox[name]));
   const pw = isAcc && h("input", { type: "password", autocomplete: "new-password", placeholder: row ? "leave empty to keep" : "" });
   if (pw) { errBox.password = h("div", { class: "err" }); fields.push(h("label", {}, "password", pw, errBox.password)); }
-  const general = h("div", { class: "err" });
+  const general = h("div", { class: "err", "aria-live": "polite" });
   const show = (errors) => {
     general.replaceChildren(); Object.values(errBox).forEach((b) => b.replaceChildren());
     for (const er of errors) {
@@ -435,7 +449,7 @@ function formView(e, row, current) {
         location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
-    });
+    }, row && { entity: e, row });
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
@@ -453,7 +467,7 @@ function del(e, row) {
     if (res.status !== 204) return flash(res.data?.error || "delete failed (" + res.status + ")");
     if (location.hash === "#/" + e.path) void route();
     else location.hash = "#/" + e.path;
-  });
+  }, { entity: e, row });
 }
 
 // ---- accounts ----

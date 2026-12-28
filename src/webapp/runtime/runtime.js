@@ -126,6 +126,10 @@ export function toJSON(ent, row, opts = {}) {
   }
   return "{" + parts.join(",") + "}";
 }
+// Bind the stored row, including its exact integer id, to this entity.
+// Computed values (including rollups), passwords and UI state stay out.
+export const rowMatchInput = (ent, row) => ent.path + "\n" + toJSON(ent, row);
+
 // Failed rules as [{field, message: rule text}]; a rule fails when its test returns false or throws.
 // Rules touching a field in `bad` (undecodable) are skipped.
 export function evalRules(ent, row, bad = new Set()) {

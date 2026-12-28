@@ -1,3 +1,4 @@
+import { routeReads } from "./route-reads.mjs";
 import { mutationIsolation } from "./mutation-isolation.mjs";
 import { expect } from "@playwright/test";
 
@@ -14,10 +15,11 @@ export async function routeIsolation(page, baseURL) {
   const heading = page.getByRole("heading", { name: "Task list", exact: true });
   await page.evaluate(() => {
     const original = window.fetch;
-    const probe = window.routeProbe = { original, writes: [], pending: 0 };
+    const probe = window.routeProbe = { original, reads: [], writes: [], pending: 0 };
     window.fetch = async (url, opts) => {
       if (url === "/api/session" && opts.method !== "GET") probe.writes.push(opts.method);
-      if (url === "/api/task" && probe.next) {
+      if (opts?.method === "GET") probe.reads.push(url);
+      if (url === "/api/team" && probe.next) {
         const mode = probe.next;
         probe.next = null;
         if (mode === "malformed") return Response.json([{ id: 1 }]);
@@ -38,13 +40,20 @@ export async function routeIsolation(page, baseURL) {
       return { status: response.status, text: async () => text };
     };
   });
-  const arm = (mode) => page.evaluate((mode) => { window.routeProbe.next = mode; }, mode);
+  const arm = (mode) => page.evaluate((mode) => {
+    window.routeProbe.reads = [];
+    window.routeProbe.next = mode;
+  }, mode);
+  const teamOnly = async () => {
+    expect(await page.evaluate(() => window.routeProbe.reads)).toEqual(["/api/session", "/api/team"]);
+  };
   try {
     for (const mode of ["success", "reject"]) {
       const old = await heading.elementHandle();
       await arm(mode);
       await go("team");
       await page.waitForFunction(() => window.routeProbe.release && !window.routeProbe.pending);
+      await teamOnly();
       // The old list is still displayed during loading. Wait for its actual
       // replacement before releasing the stale response.
       await go("task");
@@ -66,12 +75,32 @@ export async function routeIsolation(page, baseURL) {
       await page.goBack();
       const retry = page.getByRole("button", { name: "Retry" });
       await expect(retry).toBeVisible();
+      await teamOnly();
       await expect(page.getByText("No rows.", { exact: true })).toHaveCount(0);
       await retry.click();
       await expect(page.getByRole("heading", { name: "Team list", exact: true })).toBeVisible();
       await page.goForward();
       await expect(task).toBeVisible();
     }
+
+    await routeReads(page, baseURL, "team/1", ["team/1", "member", "project", "asset", "team/1/history"], async () => {
+      await expect(page.locator(".hist")).toBeVisible();
+      await expect(page.locator('#main a[href="#/member/1"]')).toHaveText("Browser Smoke Admin");
+      await expect(page.locator('#main a[href="#/project/1"]')).toHaveText("Browser Smoke Project");
+      await expect(page.getByRole("heading", { name: "Asset (via team_id) · 0" })).toBeVisible();
+    });
+    await routeReads(page, baseURL, "~audit", [
+      "audit", "team", "member", "customer", "project", "milestone", "sprint", "task", "ticket", "invoice", "vendor",
+    ], async () => {
+      await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+      await expect(page.locator(".hist > li > .mut").filter({ hasText: "Browser Smoke Admin" }).first()).toBeVisible();
+      await expect(page.locator('.hist a[href="#/project/1"]').filter({ hasText: "Browser Smoke Project" }).first()).toBeVisible();
+    });
+    await routeReads(page, baseURL, "task", ["task", "project", "milestone", "sprint", "member"], async () => {
+      await expect(task).toBeVisible();
+      await expect(task.getByRole("link", { name: "Browser Smoke Project" })).toBeVisible();
+      await expect(task.getByRole("link", { name: "Browser Smoke Admin" })).toBeVisible();
+    });
 
     await search.fill("Browser smoke");
     await filter.selectOption("Doing");

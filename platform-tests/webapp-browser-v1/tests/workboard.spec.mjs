@@ -1,3 +1,4 @@
+import { routeReads } from "./route-reads.mjs";
 import { summary, viewerDashboard } from "./dashboard.mjs";
 import { actionButtons } from "./action-buttons.mjs";
 import { readFileSync } from "node:fs";
@@ -233,5 +234,48 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
     const audit = await history();
     expect(JSON.parse(audit).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
     expect(audit).toContain('"points":[4,9007199254740997]');
+  } finally { await stop(fixture); }
+});
+
+test("read only the signed-in route data and reject invalid detail responses", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const { baseURL } = fixture;
+  const url = (path) => new URL(path, baseURL).href;
+  const visit = (path, reads, ready) => routeReads(page, baseURL, path, reads, ready);
+  const heading = (name) => expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  const actor = () => expect(page.locator(".hist > li > .mut").filter({ hasText: "owner@example.test" })).toHaveCount(1);
+  try {
+    await createTask(page, url, "Focused", 3);
+    await visit("", ["member", "task"], () => expect(page.locator(".summary")).toContainText("1 task · 3 points"));
+    await visit("task/1", ["task/1", "member", "task/1/history"], async () => {
+      await expect(page.locator(".view-title")).toHaveText("Focused");
+      await actor();
+    });
+    await visit("task", ["task"], () => heading("Task list"));
+    await visit("task/1/edit", ["task"], () => expect(page.getByLabel("Task title")).toHaveValue("Focused"));
+    await visit("task/new", ["task"], () => heading("New Task"));
+    await visit("~audit", ["member", "audit"], async () => {
+      await heading("Audit log");
+      await actor();
+    });
+    await visit("task/01", [], () => expect(page.locator("#main")).toContainText("Task 01 not found."));
+    await visit("unknown", [], () => expect(page.locator("#main")).toContainText("Page not found."));
+
+    const detail = url("api/task/1");
+    const real = await (await page.request.get(detail)).json();
+    for (const json of [{ id: 1 }, { ...real, id: 2 }]) {
+      await page.route(detail, (route) => route.fulfill({ json }), { times: 1 });
+      await visit("task/1", ["task/1"], async () => {
+        await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
+        await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+        await expect(page.locator(".view-title")).toHaveCount(0);
+      });
+      await visit("task", ["task"], () => heading("Task list"));
+    }
+    await page.route(detail, (route) => route.fulfill({ status: 401, json: {} }), { times: 1 });
+    await visit("task/1", ["task/1"], () => expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible());
+    await expect(page.locator("#who")).toBeEmpty();
+    await expect(page.locator("#nav")).toBeEmpty();
   } finally { await stop(fixture); }
 });

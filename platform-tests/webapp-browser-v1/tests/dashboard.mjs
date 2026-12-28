@@ -1,3 +1,4 @@
+import { routeReads } from "./route-reads.mjs";
 import { expect } from "@playwright/test";
 
 export async function summary(page, baseURL, open, detail) {
@@ -31,6 +32,10 @@ export async function viewerDashboard(page, baseURL) {
   await expect(page.locator("#nav")).not.toContainText("null");
   const visible = await page.request.get(url("api/task"));
   expect((await visible.json()).map((r) => r.id)).toEqual([3]);
+  await routeReads(page, baseURL, "task/1", ["task/1"], async () => {
+    await expect(page.locator("#main")).toContainText("Task 1 not found.");
+    await expect(page.locator(".hist")).toHaveCount(0);
+  });
   await page.goto(url("#/task/3"));
   await expect(page.locator(".view-title")).toHaveText("Ship the release");
   await expect(page.getByRole("group", { name: "Task actions" })).toHaveCount(0);

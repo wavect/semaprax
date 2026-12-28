@@ -4,8 +4,9 @@
 use super::{render, MAX_BYTES};
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
+use crate::graph::{import_result_text, ownership_text};
 use crate::hir::{
-    self, lexical_exit::ChildCursor, DeclarationId, OwnershipMode, ResolvedExpr, ResolvedExprKind,
+    self, lexical_exit::ChildCursor, DeclarationId, ResolvedExpr, ResolvedExprKind,
     ResolvedImportFailure, ResolvedImportResultKind, ResolvedProgram,
 };
 use serde_json::{json, Value};
@@ -19,11 +20,11 @@ pub fn native_rust_callback_context_json(
     symbol: &str,
     requested_max_bytes: usize,
 ) -> Result<Option<String>, Vec<Diagnostic>> {
-    let Some(source) = program
+    if !program
         .interfaces
         .iter()
         .flat_map(|i| &i.imports)
-        .find(|import| {
+        .any(|import| {
             import.native_rust
                 && import.explicit_id
                 && import.stable_id == symbol
@@ -33,9 +34,9 @@ pub fn native_rust_callback_context_json(
                 && import.selected_index_digest.is_none()
                 && import.selected_receiver.is_none()
         })
-    else {
+    {
         return Ok(None);
-    };
+    }
 
     let resolved = hir::resolve(program)?;
     let import = resolved
@@ -51,7 +52,7 @@ pub fn native_rust_callback_context_json(
             json!({
                 "name": p.name,
                 "type_id": p.ty.identity_key(),
-                "ownership_mode": ownership(p.ownership),
+                "ownership_mode": ownership_text(p.ownership),
                 "consumes_on_failure": p.consumes_on_failure,
             })
         })
@@ -66,16 +67,14 @@ pub fn native_rust_callback_context_json(
         }),
     };
     let mut result = json!({
-        "type": source.result.to_string(),
-        "ownership_mode": ownership(import.result.ownership),
+        "type": import_result_text(&import.result.kind),
+        "ownership_mode": ownership_text(import.result.ownership),
     });
-    // Match graph result spelling where a nominal source name is resolved.
     match &import.result.kind {
-        ResolvedImportResultKind::OwnedResource { resource } => {
-            result["type"] = json!(resource.as_str())
+        ResolvedImportResultKind::BorrowedStr { resource } => {
+            result["borrowed_from"] = json!({"parameter": 0, "resource": resource.as_str()});
         }
         ResolvedImportResultKind::OwnedResultResourceI64 { resource } => {
-            result["type"] = json!("Result<resource, i64>");
             result["resource"] = json!(resource.as_str());
         }
         _ => {}
@@ -100,15 +99,6 @@ pub fn native_rust_callback_context_json(
         "budget":{"max_bytes":limit,"used_bytes":0},
     });
     bounded(envelope, callers, limit).map(Some)
-}
-
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
 }
 
 // As in the persistent call index, report the declaring function or template

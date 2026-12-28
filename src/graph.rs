@@ -95,6 +95,7 @@ pub(crate) use vec_field_origin::{graph_schema, legacy_graph_schema};
 use view_render::view_json;
 #[path = "graph/native_import.rs"]
 mod native_import;
+pub(crate) use native_import::result_text as import_result_text;
 #[path = "graph/nested_owned.rs"]
 mod nested_owned;
 #[path = "graph/prelude_binding.rs"]
@@ -5373,7 +5374,7 @@ fn facts_json(program: &ResolvedProgram, ty: &ResolvedType) -> Result<String, Di
         })
 }
 
-fn ownership_text(ownership: OwnershipMode) -> &'static str {
+pub(crate) fn ownership_text(ownership: OwnershipMode) -> &'static str {
     match ownership {
         OwnershipMode::Value => "value",
         OwnershipMode::Own => "own",

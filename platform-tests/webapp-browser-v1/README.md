@@ -64,3 +64,29 @@ The browser also activates the generated actions and checks a dashboard
 before and after a workflow transition, an overflowing sum and a switch
 to a reader with limited visibility. Flags isolates Boolean counts and
 checks that HTML-like strings stay plain text.
+
+## API reads by destination
+
+With the generated TeamDesk directory and Chromium from the first example, run
+`node measure-route-reads.mjs "$OUT_DIR"` from this directory. The script starts
+a disposable loopback server and signs in an administrator. The fixture has
+one team, customer, project, milestone and sprint, plus 26 tasks. Each
+destination opens in a fresh page in the same authenticated context. The
+detail check waits for the history actor and verifies the project link.
+
+The following local Chromium runs used byte-identical generated schemas.
+Each cell reports successful API GETs and decoded response-body bytes.
+The linked JSONL records give the breakdown by endpoint. Counts include the
+session and any history request. They exclude setup, static assets and HTTP
+headers.
+
+| Destination | [0eeaba49a](evidence/0eeaba49a-route-reads.jsonl) | [907bcb270](evidence/907bcb270-route-reads.jsonl) |
+| --- | ---: | ---: |
+| Team list | 21 / 7,456 | 2 / 184 |
+| Task list | 21 / 7,456 | 6 / 7,183 |
+| Task 1 | 22 / 7,818 | 9 / 1,230 |
+| Total | 64 / 22,730 | 17 / 8,597 |
+
+The task list still loads all 26 tasks for client-side filtering and paging.
+The measurement covers transfer volume for this fixture only. It does not
+measure elapsed time or server work.

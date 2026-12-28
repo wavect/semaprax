@@ -34,8 +34,26 @@ Existing HTTP clients must adopt this explicit mutation protocol.
 
 ## Browser route and session state
 
-Each hash navigation stages its account, setup flag, readable collections and
-row indexes together. Only the current navigation can publish them or show a
+Each hash navigation stages its account, setup flag, readable rows and indexes
+together. Apps with accounts check the session first. The client then selects
+reads from the route and schema, without reusing rows from a previous view.
+
+| Destination | Data requested |
+| --- | --- |
+| Dashboard | All collections for counts and summaries |
+| List, new or edit | The entity collection for rows, key checks or edit lookup, plus reference targets for labels and options |
+| Detail | The requested row, reference targets, collections that link back to the row, the account collection for actor names and the row's history |
+| Permitted audit | The audit log, account collection and reference targets for change labels |
+| Unknown route, invalid ID or denied audit | No collections or history |
+
+Detail requests use a canonical positive signed 64-bit ID. When a self-reference
+or actor lookup already requires the entire collection, the client finds the
+row there. Otherwise it fetches the row first. A 404 ends the lookup without
+loading related rows, whether the row is absent or hidden. An unexpected ID or
+malformed row is a load error. Each required collection still returns all
+readable rows, including those outside the visible page.
+
+Only the current navigation can publish the staged data or show a
 load error. This also applies to browser back and forward navigation. A failed
 collection request, invalid array or invalid row gives a retryable error.
 A genuine empty array still displays an empty list. A session-required 401

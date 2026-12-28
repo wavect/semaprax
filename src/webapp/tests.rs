@@ -53,6 +53,44 @@ fn schema(projection: &Projection) -> &str {
     &projection.files[0].1
 }
 
+// Authenticate both ends against the exact fixture bytes. Digest-like text
+// inside the emitted program remains part of every comparison.
+fn checked_schema_body<'a>(js: &'a str, source: &str) -> Option<&'a str> {
+    use sha2::Digest as _;
+    use std::fmt::Write as _;
+
+    let mut digest = String::from("sha256:");
+    for byte in sha2::Sha256::digest(source.as_bytes()).iter() {
+        write!(digest, "{byte:02x}").unwrap();
+    }
+    js.strip_prefix(SCHEMA_HEADER)?
+        .strip_prefix(&format!("// Source: app.spx {digest}\n"))?
+        .strip_suffix(&format!("export const sourceDigest = \"{digest}\";\n"))
+}
+
+fn schema_body<'a>(projection: &'a Projection, source: &str) -> &'a str {
+    checked_schema_body(schema(projection), source).expect("schema must bind the exact app.spx")
+}
+
+#[test]
+fn schema_body_requires_both_exact_source_digests() {
+    let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let header = format!("{SCHEMA_HEADER}// Source: app.spx {digest}\n");
+    let body = format!("const label = \"{digest}\";\n");
+    let suffix = format!("export const sourceDigest = \"{digest}\";\n");
+    let js = format!("{header}{body}{suffix}");
+    assert_eq!(checked_schema_body(&js, "abc"), Some(body.as_str()));
+    assert_eq!(checked_schema_body(&js, "abc\n"), None);
+    let wrong = digest.replace("ba78", "ba79");
+    for altered in [
+        format!("{}{body}{suffix}", header.replace(digest, &wrong)),
+        format!("{header}{body}{}", suffix.replace(digest, &wrong)),
+        format!("{js}\n"),
+    ] {
+        assert_eq!(checked_schema_body(&altered, "abc"), None);
+    }
+}
+
 #[test]
 fn projects_entities_rules_computed_and_helpers() {
     let path = write_temp("desk", DESK);

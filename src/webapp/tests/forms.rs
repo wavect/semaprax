@@ -13,7 +13,8 @@ fn task_form() -> TaskForm {
 
 #[test]
 fn labels_follow_the_record_while_storage_keeps_its_order() {
-    let path = write_temp("form-order", &format!("{ENTITY}{FORM}"));
+    let source = format!("{ENTITY}{FORM}");
+    let path = write_temp("form-order", &source);
     let projected = generate(&path).unwrap();
     let plain = generate(&write_temp("form-plain", ENTITY)).unwrap();
     let js = schema(&projected);
@@ -29,10 +30,9 @@ fn labels_follow_the_record_while_storage_keeps_its_order() {
         "\n    ]"
     );
     assert_eq!(js.matches(form).count(), 1);
-    // Compare the entire schema after the source digest header.
     assert_eq!(
-        js.replace(form, "").lines().skip(2).collect::<Vec<_>>(),
-        schema(&plain).lines().skip(2).collect::<Vec<_>>()
+        schema_body(&projected, &source).replacen(form, "", 1),
+        schema_body(&plain, ENTITY)
     );
 }
 

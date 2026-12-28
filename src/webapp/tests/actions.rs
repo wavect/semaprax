@@ -43,7 +43,8 @@ fn task_action_complete(title: string, points: i64, stage: Stage, review: Stage)
     assert!(projected
         .api
         .contains("action POST /api/task/<id>/actions/complete {}"));
-    assert!(js.contains("function f_next_points(p_points) { return rt.add(p_points, 1n); }"));
+    let helper = "function f_next_points(p_points) { return rt.add(p_points, 1n); }\n";
+    assert_eq!(js.matches(helper).count(), 1);
     assert_eq!(js.matches("f_next_points(r.points)").count(), 1);
     let actions = concat!(
         ",\n    actions: [\n      { name: \"complete\", apply: (r) => { ",
@@ -55,11 +56,10 @@ fn task_action_complete(title: string, points: i64, stage: Stage, review: Stage)
     );
     assert!(js.contains(actions), "{js}");
     assert_eq!(
-        js.split_once("export const app")
-            .unwrap()
-            .1
-            .replace(actions, ""),
-        schema(&plain).split_once("export const app").unwrap().1
+        schema_body(&projected, &source)
+            .replacen(helper, "", 1)
+            .replacen(actions, "", 1),
+        schema_body(&plain, TASKS)
     );
 }
 

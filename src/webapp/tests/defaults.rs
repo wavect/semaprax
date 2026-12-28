@@ -11,7 +11,8 @@ fn task_defaults() -> TaskDefaults { TaskDefaults { points: 3 } }
 
 #[test]
 fn editable_defaults_are_only_create_form_metadata() {
-    let path = write_temp("defaults", &format!("{ENTITY}{DEFAULTS}"));
+    let source = format!("{ENTITY}{DEFAULTS}");
+    let path = write_temp("defaults", &source);
     let p = generate(&path).unwrap();
     let plain = generate(&write_temp("defaults-free", ENTITY)).unwrap();
     let js = schema(&p);
@@ -23,8 +24,8 @@ fn editable_defaults_are_only_create_form_metadata() {
     let defaults = ",\n    defaults: [\n      { name: \"points\", value: 3n },\n    ]";
     assert_eq!(js.matches(defaults).count(), 1);
     assert_eq!(
-        js.replace(defaults, "").lines().skip(2).collect::<Vec<_>>(),
-        schema(&plain).lines().skip(2).collect::<Vec<_>>()
+        schema_body(&p, &source).replacen(defaults, "", 1),
+        schema_body(&plain, ENTITY)
     );
     let scalar = generate(&write_temp(
         "scalar-defaults",

@@ -263,6 +263,28 @@ The error text omits call arguments and panic payloads. Rust's panic hook
 still runs before the bridge catches a panic. The example silences it
 temporarily during the deliberate overflow and restores it before reuse.
 
+### Inspect one callback before writing the host
+
+```sh
+source_file=examples/calculator-rust/functions/math.spx
+semaprax context "$source_file" host.adjust --max-bytes 2048
+```
+
+The [callback report](../../docs/NATIVE-RUST-INTEROP-V1.md#inspect-a-manual-rust-callback)
+shows that `calculator.apply` calls `host.adjust`, requires the `host.math`
+grant and can receive status domain `host.math.v1`. For `host.double`
+the source name is `twice` and the failure model is infallible. Use
+`semaprax graph "$source_file"` for all declarations and expression trees.
+
+At `f9e03519a` the local CLI emitted the following for this file, including
+the final newline. The token counts use tiktoken 0.12.0 `encode_ordinary`
+on each command's full stdout. They exclude the input and conversation.
+
+| Request | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Full module graph | 7,109 | 1,863 | 1,803 |
+| Context for `host.adjust` | 652 | 181 | 175 |
+
 ### Implement the imports on one Rust type
 
 For a host you own, implement the generated `RustHost` trait once. In the

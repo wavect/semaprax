@@ -1,8 +1,8 @@
 use core::num::NonZeroU32;
 use semaprax_generated_native_rust_sdk::{
-    bind_host, Callbacks, Functions, ImportError, NativeRustSdk, NativeRustSdkAdmissionError,
-    NativeRustSdkCallError, NativeRustSdkImportResult, NativeRustSdkImports,
-    NativeRustSdkStatusClass, RustHost,
+    bind_host, preflight, Callbacks, Functions, ImportError, NativeRustSdk,
+    NativeRustSdkAdmissionError, NativeRustSdkCallError, NativeRustSdkImportResult,
+    NativeRustSdkImports, NativeRustSdkStatusClass, RustHost,
 };
 use std::io::Write as _;
 
@@ -207,26 +207,36 @@ fn named_host() -> Result<(), Error> {
 fn crossing_budget() -> Result<(), Error> {
     use semaprax_generated_native_rust_sdk::remaining_crossings;
 
-    #[derive(Default)]
-    struct Counts {
+    use std::cell::Cell;
+
+    struct Counts<'a> {
         doubles: usize,
         adjustments: usize,
         last: i64,
+        effects: &'a Cell<usize>,
     }
-    impl RustHost for Counts {
+    impl RustHost for Counts<'_> {
         fn double(&mut self, value: i64) -> i64 {
+            self.effects.set(self.effects.get() + 1);
             self.doubles += 1;
             self.last = value;
             double(value)
         }
 
         fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
+            self.effects.set(self.effects.get() + 1);
             self.adjustments += 1;
             adjust(value)
         }
     }
 
-    let mut host = Counts::default();
+    let effects = Cell::new(0);
+    let mut host = Counts {
+        doubles: 0,
+        adjustments: 0,
+        last: 0,
+        effects: &effects,
+    };
     let mut other = Host::default();
     let mut independent = NativeRustSdk::new(bind_host(&mut other), &["host.math"])?;
     {
@@ -253,7 +263,18 @@ fn crossing_budget() -> Result<(), Error> {
         }
         // Only entry and double fit. A rejection can follow a host effect.
         assert_eq!(remaining_crossings(&sdk), 2);
+        let before = effects.get();
+        assert!(matches!(
+            preflight::apply(&mut sdk, 7),
+            Err(preflight::PreflightError::Insufficient {
+                required: 3,
+                remaining: 2,
+            })
+        ));
+        assert_eq!(remaining_crossings(&sdk), 2);
+        assert_eq!(effects.get(), before);
         assert_eq!(sdk.apply(7), Err(NativeRustSdkCallError::AdapterRejected));
+        assert_eq!(effects.get(), before + 1);
         assert_eq!(remaining_crossings(&sdk), 0);
         assert_eq!(sdk.apply(9), Err(NativeRustSdkCallError::AdapterRejected));
         assert_eq!(remaining_crossings(&sdk), 0);
@@ -262,6 +283,43 @@ fn crossing_budget() -> Result<(), Error> {
     assert_eq!(remaining_crossings(&independent), 4096);
     assert_eq!(independent.apply(20)?, 42);
     assert_eq!(remaining_crossings(&independent), 4093);
+    Ok(())
+}
+
+fn preflight_exact_fit() -> Result<(), Error> {
+    use semaprax_generated_native_rust_sdk::remaining_crossings;
+
+    let callbacks = Callbacks {
+        double: |value: i64| {
+            if value == 0 {
+                NativeRustSdkImportResult::HostFailure
+            } else {
+                NativeRustSdkImportResult::Success(double(value))
+            }
+        },
+        adjust: |value: i64| match value.checked_add(2) {
+            Some(result) => NativeRustSdkImportResult::Success(result),
+            None => NativeRustSdkImportResult::HostFailure,
+        },
+    };
+    let mut sdk = NativeRustSdk::new(callbacks, &["host.math"])?;
+    // Two early failures consume entry and double each. The remaining
+    // budget is divisible by three, the successful two-callback path.
+    for _ in 0..2 {
+        assert!(matches!(
+            preflight::apply(&mut sdk, 0),
+            Err(preflight::PreflightError::Call(
+                NativeRustSdkCallError::HostFailed
+            ))
+        ));
+    }
+    assert_eq!(remaining_crossings(&sdk), 4092);
+    for _ in 0..1363 {
+        assert_eq!(sdk.apply(20)?, 42);
+    }
+    assert_eq!(remaining_crossings(&sdk), 3);
+    assert!(matches!(preflight::apply(&mut sdk, 20), Ok(42)));
+    assert_eq!(remaining_crossings(&sdk), 0);
     Ok(())
 }
 
@@ -369,6 +427,7 @@ fn main() -> Result<(), Error> {
     shared_methods()?;
     named_host()?;
     crossing_budget()?;
+    preflight_exact_fit()?;
     shared_callbacks()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())

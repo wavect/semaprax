@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    exports, remaining_crossings, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports,
-    NativeRustSdkStatusClass,
+    exports, preflight, remaining_crossings, NativeRustSdk, NativeRustSdkCallError,
+    NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -59,6 +59,12 @@ fn main() -> Result<(), exports::Error> {
         Ok(true)
     );
     assert_eq!(calculator.spx_calculator_dot_not(true), Ok(false));
+    assert!(matches!(preflight::add(&mut calculator, 19, 23), Ok(42)));
+    assert!(matches!(
+        preflight::spx_calculator_dot_divide(&mut calculator, 84, 2),
+        Ok(42)
+    ));
+    assert_eq!(remaining_crossings(&calculator), 4087);
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(OUTPUT).unwrap();
     stdout.flush().unwrap();

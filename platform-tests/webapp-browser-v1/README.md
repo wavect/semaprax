@@ -120,7 +120,7 @@ headers.
 | Task 1 | 22 / 7,818 | 9 / 1,230 |
 | Total | 64 / 22,730 | 17 / 8,597 |
 
-The task list still loads all 26 tasks for client-side filtering and paging.
+Both revisions loaded all 26 tasks for client-side filtering and paging.
 The measurement covers transfer volume for this fixture only. It does not
 measure elapsed time or server work.
 
@@ -164,6 +164,31 @@ The new form skips the 6,570-byte task collection. Editing uses a
 the member form still needs its implicit login check. The browser cases
 also cover hidden rows, retry after a failed read, a stale save and an
 account switch while a request is pending.
+
+## List pages
+
+Run `node measure-route-reads.mjs "$OUT_DIR" --list` on TeamDesk.
+This fixture creates 101 tasks. Chromium checks the first 25 task
+titles, detail links, project labels and the five-page count.
+
+| Runtime | API GETs | Task data | Total body bytes |
+| --- | ---: | ---: | ---: |
+| [633fd1c53](evidence/633fd1c53-list.jsonl) | 3 | 25,549 | 25,918 |
+| [8760f40b1](evidence/8760f40b1-list.jsonl) | 3 | 6,347 | 6,716 |
+
+Both used the same TeamDesk schema generated locally at `53471376b`.
+First-page decoded API bodies shrank by 74.1% including session and
+reference labels. Headers, setup and static files are excluded. This
+comparison measures neither latency nor the cost of paging through
+every result. Each page, sort and search now needs another request.
+The server scans all parents for the total. Sorting retains all matches
+and a computed sort can require rollups on each one.
+
+[Window tests](tests/window.spec.mjs) cover global filters and ordering,
+late replies, invalid data and links to parents outside the page. Supply
+`SEMAPRAX_WORKBOARD_ROOT` and `SEMAPRAX_LINKS_ROOT` for both cases.
+The HTTP cases in `pages.mjs` check clamping and exact integers, and
+`rollup-server.mjs` checks hidden expenses and non-finite computed values.
 
 ## Incoming links
 
@@ -240,7 +265,7 @@ At `b803f4701`, the complete JSON response was 8,488 bytes. Its first
 25 records in ascending ID order plus the page envelope took 2,133
 bytes. These are different response sizes for different row counts.
 A consumer that needs every row should account for all pages and
-HTTP overhead. The browser still sorts its full readable list locally.
+HTTP overhead. For browser ordering and totals, see [list pages](#list-pages).
 
 ## Project rollups
 

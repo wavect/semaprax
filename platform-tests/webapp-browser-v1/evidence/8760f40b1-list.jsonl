@@ -1,0 +1,1 @@
+{"path":"task","requests":3,"bodyBytes":6716,"reads":[{"path":"/api/session","bytes":109},{"path":"/api/task/window","bytes":6347},{"path":"/api/~labels","bytes":260}]}

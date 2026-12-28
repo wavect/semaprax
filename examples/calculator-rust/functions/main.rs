@@ -1,7 +1,8 @@
 use core::num::NonZeroU32;
 use semaprax_generated_native_rust_sdk::{
-    Callbacks, Functions, ImportError, NativeRustSdk, NativeRustSdkAdmissionError,
-    NativeRustSdkCallError, NativeRustSdkImportResult, NativeRustSdkStatusClass,
+    bind_host, Callbacks, Functions, ImportError, NativeRustSdk, NativeRustSdkAdmissionError,
+    NativeRustSdkCallError, NativeRustSdkImportResult, NativeRustSdkImports,
+    NativeRustSdkStatusClass, RustHost,
 };
 use std::io::Write as _;
 
@@ -48,16 +49,6 @@ impl Host {
         self.count += 1;
     }
 
-    fn double(&mut self, value: i64) -> i64 {
-        self.record("double", value);
-        double(value)
-    }
-
-    fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
-        self.record("adjust", value);
-        adjust(value)
-    }
-
     fn callback_double(&mut self, value: i64) -> NativeRustSdkImportResult<i64> {
         self.record("double", value);
         if value == 0 {
@@ -84,6 +75,18 @@ impl Host {
             Some(result) => NativeRustSdkImportResult::Success(result),
             None => NativeRustSdkImportResult::HostFailure,
         }
+    }
+}
+
+impl RustHost for Host {
+    fn double(&mut self, value: i64) -> i64 {
+        self.record("double", value);
+        double(value)
+    }
+
+    fn adjust(&mut self, value: i64) -> Result<i64, ImportError> {
+        self.record("adjust", value);
+        adjust(value)
     }
 }
 
@@ -139,6 +142,68 @@ fn shared_callbacks() -> Result<(), Error> {
     Ok(())
 }
 
+fn exercise_methods(mut sdk: NativeRustSdk<impl NativeRustSdkImports>) -> Result<(), Error> {
+    assert_eq!(sdk.apply(20)?, 42);
+    assert_eq!(
+        sdk.apply(-1),
+        Err(NativeRustSdkCallError::Semantic {
+            domain_id: "host.math.v1",
+            code: NonZeroU32::new(17).unwrap(),
+            class: NativeRustSdkStatusClass::Import,
+            retryable: true,
+        })
+    );
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = sdk.apply(i64::MAX);
+    std::panic::set_hook(hook);
+    assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
+    assert_eq!(sdk.apply(20)?, 42);
+    Ok(())
+}
+
+fn check_order(host: &Host) {
+    assert_eq!(
+        &host.events[..host.count],
+        &[
+            ("double", 20),
+            ("adjust", 40),
+            ("double", -1),
+            ("adjust", -2),
+            ("double", i64::MAX),
+            ("double", 20),
+            ("adjust", 40),
+        ]
+    );
+}
+
+fn check_reuse(host: &Host) {
+    assert_eq!(
+        &host.events[7..host.count],
+        &[("double", 5), ("adjust", 10)]
+    );
+}
+
+fn named_host() -> Result<(), Error> {
+    let mut host = Host::default();
+    for grants in [&[][..], &["host.math", "host.other"][..]] {
+        assert!(matches!(
+            NativeRustSdk::new(bind_host(&mut host), grants),
+            Err(NativeRustSdkAdmissionError)
+        ));
+    }
+    assert_eq!(host.count, 0);
+    exercise_methods(NativeRustSdk::new(bind_host(&mut host), &["host.math"])?)?;
+    check_order(&host);
+    {
+        let receiver: &mut dyn RustHost = &mut host;
+        let mut sdk = NativeRustSdk::new(bind_host(receiver), &["host.math"])?;
+        assert_eq!(sdk.apply(5)?, 12);
+    }
+    check_reuse(&host);
+    Ok(())
+}
+
 fn shared_methods() -> Result<(), Error> {
     let mut host = Host::default();
     let methods = Functions {
@@ -155,36 +220,12 @@ fn shared_methods() -> Result<(), Error> {
             double: Host::double,
             adjust: Host::adjust,
         };
-        let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
-        assert_eq!(sdk.apply(20)?, 42);
-        assert_eq!(
-            sdk.apply(-1),
-            Err(NativeRustSdkCallError::Semantic {
-                domain_id: "host.math.v1",
-                code: NonZeroU32::new(17).unwrap(),
-                class: NativeRustSdkStatusClass::Import,
-                retryable: true,
-            })
-        );
-        let hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let result = sdk.apply(i64::MAX);
-        std::panic::set_hook(hook);
-        assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
-        assert_eq!(sdk.apply(20)?, 42);
+        exercise_methods(NativeRustSdk::new(
+            methods.with_state(&mut host),
+            &["host.math"],
+        )?)?;
     }
-    assert_eq!(
-        &host.events[..host.count],
-        &[
-            ("double", 20),
-            ("adjust", 40),
-            ("double", -1),
-            ("adjust", -2),
-            ("double", i64::MAX),
-            ("double", 20),
-            ("adjust", 40),
-        ]
-    );
+    check_order(&host);
     {
         let methods = Functions {
             double: Host::double,
@@ -193,10 +234,7 @@ fn shared_methods() -> Result<(), Error> {
         let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
         assert_eq!(sdk.apply(5)?, 12);
     }
-    assert_eq!(
-        &host.events[7..host.count],
-        &[("double", 5), ("adjust", 10)]
-    );
+    check_reuse(&host);
     Ok(())
 }
 
@@ -268,6 +306,7 @@ fn main() -> Result<(), Error> {
     }
     assert_eq!(calls, 5);
     shared_methods()?;
+    named_host()?;
     shared_callbacks()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())

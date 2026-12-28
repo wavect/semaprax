@@ -1,0 +1,63 @@
+// Run with the absolute path of a generated Workboard. Use descending
+// database order so that taking the first N entries cannot pass.
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { start, stop } from "./tests/fixture.mjs";
+
+assert.equal(process.argv.length, 3);
+const base = 9007199254740991n;
+const id = (n) => String(base + BigInt(n));
+const task = Array.from({ length: 101 }, (_, i) => ({
+  id: id(i + 1), title: i === 99 ? "Tea + 雪" : "Team " + (i + 1),
+  points: String(i % 11), stage: i % 2 ? "Done" : "Open", review: i % 2 ? "Done" : "Open",
+})).reverse();
+const fixture = await start(resolve(process.argv[2]), { version: 1, rows: { task }, next: { task: id(102) } });
+const api = (path, opts) => fetch(new URL("api/" + path, fixture.baseURL), { redirect: "error", ...opts });
+async function read(path, status = 200, opts) {
+  const res = await api(path, opts);
+  assert.equal(res.status, status, path);
+  return res.text();
+}
+const page = (query, status, opts) => read("task/page?" + query, status, opts);
+try {
+  const full = await read("task");
+  assert.equal(JSON.parse(full).length, task.length);
+  const byId = new Map([...full.matchAll(/\{"id":(\d+),[^{}]*\}/g)].map(([row, key]) => [key, row]));
+  assert.equal(byId.size, 101);
+  const expected = (ids, next) => '{"rows":[' + ids.map(n => byId.get(id(n))).join(",") + '],"next_after":' + (next ? id(next) : "null") + "}";
+  const first = await page("limit=25");
+  assert.equal(first, expected(Array.from({ length: 25 }, (_, i) => i + 1), 25));
+  assert.equal(await page("limit=2"), expected([1, 2], 2));
+  assert.equal(await page("after=" + id(2) + "&limit=2"), expected([3, 4], 4));
+  assert.equal(await page("after=" + id(1) + "&limit=100"), expected(Array.from({ length: 100 }, (_, i) => i + 2)));
+  assert.equal(await page("after=9223372036854775807&limit=1"), expected([]));
+  assert.equal(await page("limit=1&q=tea+%2B+%E9%9B%AA&filter.stage=Done"), expected([100]));
+  assert.equal(await page("limit=2&filter.stage=Open&filter.review=Done"), expected([]));
+  assert.equal(await page("limit=1&after=" + id(98) + "&filter.stage=Done"), expected([100]));
+  assert.equal(await page("limit=1&q=&filter.review=Open"), expected([1], 1));
+  assert.equal(await page("limit=1&filter.stage=Done&after=" + id(1)), expected([2], 2));
+
+  for (const bad of [
+    "", "limit", "limit=", "limit=0", "limit=01", "limit=101", "limit=1e1", "limit=-1",
+    "limit=2&%6Cimit=3", "limit=1&after=0", "limit=1&after=01", "limit=1&after=-1",
+    "limit=1&after=9223372036854775808", "limit=1&after=1&after=2", "limit=1&",
+    "limit=1&filter.stage=done", "limit=1&filter.title=Open", "limit=1&format=csv",
+    "limit=1&filter.stage=Open&filter.%73tage=Done", "limit=1&q=ok&q=", "limit=1&q=%FF", "limit=1&q=%",
+  ]) await page(bad, 400);
+  const session = await api("session");
+  assert.equal(session.status, 200);
+  const pin = session.headers.get("x-semaprax-session");
+  await session.text();
+  assert.match(pin, /^[a-f0-9]{64}$/);
+  await page("limit=1", 401, { headers: { "x-semaprax-session": "invalid" } });
+  await page("limit=1", 403, { method: "DELETE" });
+  const csrf = await api("session/csrf");
+  const headers = { "x-semaprax-session": pin, "x-csrf-token": (await csrf.json()).token,
+    cookie: csrf.headers.get("set-cookie").split(";")[0] };
+  await page("limit=1", 405, { method: "DELETE", headers });
+  assert.equal(await read("task"), full);
+  assert.equal(await read("audit"), "[]");
+  console.log("Workboard 101 rows and first 25 response bytes", Buffer.byteLength(full), Buffer.byteLength(first));
+} finally {
+  await stop(fixture);
+}

@@ -28,6 +28,10 @@ async function check(amount) {
   assert.equal(await request("project"), "[" + first + "," + second + "]");
   assert.equal(await request("project?q=alpha"), "[" + first + "]");
   assert.equal(await request("project?status=Done"), "[]");
+  assert.deepEqual(JSON.parse(await request("project/page?limit=1")), { rows: [JSON.parse(first)], next_after: 1 });
+  assert.deepEqual(JSON.parse(await request("project/page?after=1&limit=1")), { rows: [JSON.parse(second)], next_after: null });
+  assert.deepEqual(JSON.parse(await request("project/page?q=Alpha&filter.status=Planned&limit=1")),
+    { rows: [JSON.parse(first)], next_after: null });
   assert.equal(JSON.parse(first).expenses, amount);
   assert.equal(JSON.parse(first).over_budget, amount > 10);
   assert.equal(JSON.parse(second).expenses, 0);
@@ -60,6 +64,7 @@ try {
   await request("session", "POST", { login: viewer.email, password });
   assert.equal(await request("expense"), "[]");
   await request("expense/1", "GET", undefined, 404);
+  assert.deepEqual(JSON.parse(await request("expense/page?limit=1")), { rows: [], next_after: null });
   // v2 explicitly aggregates all children of readable parents.
   await check(12.5);
   console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");

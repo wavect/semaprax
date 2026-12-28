@@ -382,15 +382,15 @@ function page(req, res, t, c) {
   const strings = t.ent.fields.filter((f) => f.type === "string");
   const selected = [];
   for (const r of t.rows.values()) {
-    if (r.id <= after || !canR(c, t, r)) continue;
+    // A row after our authorized lookahead cannot enter this page, even
+    // if later iterations insert lower IDs from an unordered snapshot.
+    if (r.id <= after || (selected.length > limit && r.id >= selected[limit].id)) continue;
+    if (!canR(c, t, r)) continue;
     if (q && !strings.some((f) => r[f.name].toLowerCase().includes(q))) continue;
     if (!filters.every(([name, value]) => r[name] === value)) continue;
     // Map order can change on restore or rollback. Keep the smallest
     // limit + 1 matching IDs, evicting before inserting even in reverse order.
-    if (selected.length > limit) {
-      if (r.id >= selected[limit].id) continue;
-      selected.pop();
-    }
+    if (selected.length > limit) selected.pop();
     let at = selected.length;
     while (at && selected[at - 1].id > r.id) at--;
     selected.splice(at, 0, r);

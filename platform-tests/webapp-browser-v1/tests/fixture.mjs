@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function start(root) {
+export async function start(root, database) {
   const dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
+  if (database) writeFileSync(join(dataDir, "db.json"), JSON.stringify(database));
   const server = spawn(process.execPath, [join(root, "server.mjs"), "--port", "0", "--host", "127.0.0.1", "--data", dataDir, "--setup"], {
     stdio: ["ignore", "pipe", "pipe"],
   });

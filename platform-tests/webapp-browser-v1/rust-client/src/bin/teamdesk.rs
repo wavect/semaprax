@@ -53,7 +53,18 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     assert_eq!(selected::MODULE, web::MODULE);
     assert_eq!(selected::SOURCE_DIGEST, web::SOURCE_DIGEST);
     let source = include_str!("../task_web.rs");
-    assert!(source.len() < include_bytes!("../teamdesk_web.rs").len());
+    let complete = include_str!("../teamdesk_web.rs");
+    assert!(source.len() < complete.len());
+    for name in ["page", "filtered", "csv", "snapshot"] {
+        let declaration = format!("pub fn {name}(");
+        assert_eq!(complete.matches(&declaration).count(), 1, "{declaration}");
+        assert_eq!(source.matches(&declaration).count(), 1, "{declaration}");
+    }
+    assert!(!complete.contains("#[macro_export]"));
+    let member = complete.split_once("pub mod member {").unwrap().1;
+    let member = member.split("pub mod ").next().unwrap();
+    assert!(!member.contains("__spx_writes!"));
+    assert!(!member.contains("pub struct Fields"));
     let modules: Vec<_> = source
         .lines()
         .filter(|s| s.trim_start().starts_with("pub mod "))

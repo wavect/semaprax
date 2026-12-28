@@ -11,7 +11,67 @@ use web::{
     task,
 };
 
+// Only deserialize_str may borrow the case. In particular deserialize_string
+// and deserialize_any must fail even for a known case.
+struct BorrowedOnly<'a>(&'a str);
+
+impl<'de> serde::Deserializer<'de> for BorrowedOnly<'de> {
+    type Error = serde::de::value::Error;
+
+    fn deserialize_str<V: serde::de::Visitor<'de>>(
+        self,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        visitor.visit_borrowed_str(self.0)
+    }
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+        Err(serde::de::Error::custom("expected deserialize_str"))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char string bytes byte_buf
+        option unit unit_struct newtype_struct seq tuple tuple_struct map struct enum
+        identifier ignored_any
+    }
+}
+
+fn enum_case<E>(expected: E, name: &str, escaped: &str)
+where
+    E: serde::de::DeserializeOwned
+        + serde::Serialize
+        + TryFrom<String, Error = &'static str>
+        + Eq
+        + std::fmt::Debug,
+{
+    assert_eq!(E::deserialize(BorrowedOnly(name)).unwrap(), expected);
+    assert_eq!(E::try_from(name.to_owned()).unwrap(), expected);
+    let json = format!(r#""{name}""#);
+    assert_eq!(serde_json::to_string(&expected).unwrap(), json);
+    assert_eq!(serde_json::from_str::<E>(&json).unwrap(), expected);
+    // Escaped JSON requires visiting transient decoded text.
+    assert_eq!(serde_json::from_str::<E>(escaped).unwrap(), expected);
+    for bad in [
+        name.to_lowercase(),
+        format!("{name} "),
+        "Unknown".to_owned(),
+    ] {
+        assert!(E::deserialize(BorrowedOnly(&bad)).is_err());
+        assert!(serde_json::from_str::<E>(&format!(r#""{bad}""#)).is_err());
+        assert!(E::try_from(bad).is_err());
+    }
+    let tagged = format!(r#"{{"{name}":null}}"#);
+    for bad in [tagged.as_str(), "0", "false", "null", "[]"] {
+        assert!(serde_json::from_str::<E>(bad).is_err(), "{bad}");
+    }
+}
+
 fn main() -> Result<(), web::client::Error> {
+    enum_case(Priority::High, "High", r#""H\u0069gh""#);
+    enum_case(selected::enums::Priority::High, "High", r#""H\u0069gh""#);
+    enum_case(TaskStatus::Todo, "Todo", r#""\u0054odo""#);
+    enum_case(selected::enums::TaskStatus::Todo, "Todo", r#""\u0054odo""#);
+
     let mut fields = task::Fields {
         project_id: 1,
         milestone_id: 2,

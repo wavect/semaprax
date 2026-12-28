@@ -412,7 +412,7 @@ fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() 
         unchanged(&root, source);
     };
     fs::write(root.join("app.spx"), bad).unwrap();
-    for mode in ["--api", "--rust-client"] {
+    for mode in ["--api", "--rust-client", "--rust-api"] {
         refused(bad, &["app.spx", mode, "--entity", "job"], 1, "SPX-WA102");
     }
     fs::write(root.join("app.spx"), good).unwrap();
@@ -422,7 +422,7 @@ fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() 
         1,
         "SPX-WA107",
     );
-    for mode in ["--api", "--rust-client"] {
+    for mode in ["--api", "--rust-client", "--rust-api"] {
         for path in ["job", "Job", "/api/job", "missing"] {
             refused(
                 good,
@@ -444,10 +444,112 @@ fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() 
     }
     for args in [
         &["app.spx", "--entity", "job"][..],
+        &["app.spx", "--rust-api", "--rust-api"],
+        &["app.spx", "--api", "--rust-api"],
+        &["app.spx", "--rust-api", "--rust-client"],
+        &["app.spx", "--json", "--rust-api"],
+        &["app.spx", "--rust-api", "-o", "out"],
+        &["app.spx", "--rust-api", "--title", "Desk"],
         &["app.spx", "--entity", "job", "--api", "--rust-client"],
         &["app.spx", "--entity", "job", "--json", "--rust-client"],
     ] {
         refused(good, args, 2, "");
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
+    let root = fixture();
+    let board = include_bytes!("../../examples/webapp/workboard.spx");
+    fs::write(root.join("app.spx"), board).unwrap();
+    let text = stable(
+        &root,
+        &["app.spx", "--rust-api"],
+        &["--rust-api", "app.spx"],
+    );
+    unchanged(&root, board);
+    assert!(text.starts_with(&format!("Rust API workboard {}\n", source_digest(board))));
+    let (legend, entities) = text.split_once("mod member [read-only]\n").unwrap();
+    for op in ["list", "get", "window", "replace"] {
+        assert!(legend.contains(op), "{legend}");
+    }
+    assert!(text
+        .lines()
+        .any(|line| line == "enum enums::Stage {Open, Done}"));
+    let (member, task) = entities.split_once("mod task [read-write]\n").unwrap();
+    assert!(!member.contains("Fields {") && !member.contains("actions::"));
+    assert!(!member.contains("password:"));
+    assert!(
+        task.contains("Fields {title:String, points:i64, stage:enums::Stage, review:enums::Stage}")
+    );
+    assert!(task.contains("actions::add_points::Input {input_amount:i64}"));
+    assert!(task.contains("actions::complete::Input {}"));
+    assert!(!text.contains("mod task_changes"));
+
+    let desk = include_bytes!("../../benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx");
+    fs::write(root.join("app.spx"), desk).unwrap();
+    let selected = stable(
+        &root,
+        &[
+            "app.spx",
+            "--rust-api",
+            "--entity",
+            "payment",
+            "--entity",
+            "task",
+        ],
+        &[
+            "--entity",
+            "task",
+            "--rust-api",
+            "--entity",
+            "payment",
+            "app.spx",
+        ],
+    );
+    unchanged(&root, desk);
+    assert!(selected.starts_with(&format!("Rust API teamdesk {}\n", source_digest(desk))));
+    assert_eq!(
+        selected
+            .lines()
+            .filter(|line| line.starts_with("mod "))
+            .collect::<Vec<_>>(),
+        ["mod task [read-write]", "mod payment [read-write]"]
+    );
+    assert!(selected
+        .contains("Fields {project_id:i64, milestone_id:i64, sprint_id:i64, member_id:i64,"));
+    assert!(selected.contains("Computed {remaining:i64, overrun:bool, weight:i64, open:bool}"));
+    assert!(selected.contains("enum enums::Priority {"));
+    assert!(!selected.contains("enum enums::Role {"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rust_api_names_match_client_escapes_in_fields_actions_and_filters() {
+    let root = fixture();
+    let edge = include_bytes!("../../platform-tests/webapp-browser-v1/rust-client/edge.spx");
+    fs::write(root.join("app.spx"), edge).unwrap();
+    let text = stable(
+        &root,
+        &["app.spx", "--rust-api"],
+        &["--rust-api", "app.spx"],
+    );
+    unchanged(&root, edge);
+    assert!(text.starts_with(&format!("Rust API edge {}\n", source_digest(edge))));
+    assert!(text.contains("mod spx_636c69656e74 "));
+    assert!(text.contains("enum enums::Mode {Open, Closed, spx_64796e, spx_7370785f363437393665}"));
+    assert!(text.contains("Fields {spx_64796e:i64, spx_7370785f363437393665:bool, label:String, marker:char, weight:f64, mode:enums::Mode}"));
+    assert!(
+        text.contains("actions::spx_756e696f6e::Input {input_weight:f64, input_mode:enums::Mode}")
+    );
+    let (_, probe) = text.split_once("mod probe [read-write]").unwrap();
+    assert!(probe
+        .contains("Fields {search:enums::Mode, spx_7370785f373336353631373236333638:enums::Mode,"));
+    assert!(probe.contains(concat!(
+        "Filters {search:Option<String>, spx_736561726368:Option<enums::Mode>, ",
+        "spx_7370785f373336353631373236333638:Option<enums::Mode>, ",
+        "q:Option<enums::Mode>, format:Option<enums::Mode>}"
+    )));
     fs::remove_dir_all(root).unwrap();
 }

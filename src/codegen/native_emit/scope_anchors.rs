@@ -139,7 +139,7 @@ fn nested_temporaries(
             // An owning update settles its base and replacements at the end of
             // a region of its own.
             ResolvedExprKind::UpdateRecord { .. } if plan.has_projected_leaves(&storage) => {}
-            _ => pending.extend(crate::interpreter::trace_child_expressions(expression)),
+            _ => crate::interpreter::push_trace_child_expressions(expression, &mut pending),
         }
     }
 }

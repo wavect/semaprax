@@ -146,38 +146,83 @@ fn site(row: &Site<'_>) -> Value {
     json!({"caller":row.caller,"target":row.target,"start":row.span.start,"end":row.span.end})
 }
 
-/// Return all admitted sites, or the declaration and use count at a byte offset.
-/// An in-bounds position outside a resolved name has a null match.
-pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
-    if source.len() > MAX_INPUT || at.is_some_and(|offset| !source.is_char_boundary(offset)) {
+/// Maximum number of byte offsets in one checked navigation request.
+pub const MAX_AT_OFFSETS: usize = 64;
+
+struct Position<'a> {
+    target: &'a crate::ast::Function,
+    call: Option<&'a Site<'a>>,
+}
+
+fn with_positions<T>(
+    source: &str,
+    offsets: &[usize],
+    project: impl FnOnce(&Index<'_>, Vec<Option<Position<'_>>>) -> Option<T>,
+) -> Option<T> {
+    if source.len() > MAX_INPUT
+        || !(1..=MAX_AT_OFFSETS).contains(&offsets.len())
+        || offsets.iter().any(|&at| !source.is_char_boundary(at))
+    {
         return None;
     }
     let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
     let index = index(&program, &tokens)?;
-    if let Some(offset) = at {
-        let contains = |s: Span| (s.start..s.end).contains(&offset);
-        let hit = index.calls.iter().find(|row| contains(row.span));
-        let target = match hit {
-            Some(row) => *index.functions.get(row.target)?,
-            None => match index
-                .functions
-                .values()
-                .copied()
-                .find(|f| contains(f.name_span))
-            {
-                Some(f) => f,
-                None => return Some(json!({"match":null})),
-            },
-        };
-        let uses = index
-            .calls
-            .iter()
-            .filter(|row| row.target == target.stable_id)
-            .count();
-        return Some(
-            json!({"match":{"function":declaration(&index, target),"call":hit.map(site),"uses":uses}}),
-        );
+    // The index orders calls by non-overlapping span, but declarations
+    // by ID. Visit the latter once and retain only the positions requested.
+    let mut declarations: BTreeMap<_, _> = offsets.iter().map(|&at| (at, None)).collect();
+    for &function in index.functions.values() {
+        let span = function.name_span;
+        for (_, target) in declarations.range_mut(span.start..span.end) {
+            target.get_or_insert(function);
+        }
     }
+    let mut positions = Vec::with_capacity(offsets.len());
+    for &at in offsets {
+        let i = index.calls.partition_point(|row| row.span.end <= at);
+        let call = index.calls.get(i).filter(|row| row.span.start <= at);
+        let target = match call {
+            Some(row) => Some(*index.functions.get(row.target)?),
+            None => declarations[&at],
+        };
+        positions.push(target.map(|target| Position { target, call }));
+    }
+    project(&index, positions)
+}
+
+/// Resolve positions against one checked snapshot. Validate every position
+/// before indexing and keep nulls and duplicates in the original order.
+pub fn at_batch(source: &str, offsets: &[usize]) -> Option<Vec<Value>> {
+    with_positions(source, offsets, |index, positions| {
+        let mut uses = BTreeMap::new();
+        for row in &index.calls {
+            *uses.entry(row.target).or_insert(0usize) += 1;
+        }
+        let matches = positions
+            .into_iter()
+            .map(|position| {
+                let Some(Position { target, call }) = position else {
+                    return Value::Null;
+                };
+                let count = uses.get(target.stable_id.as_str()).copied().unwrap_or(0);
+                json!({"function":declaration(index, target),"call":call.map(site),"uses":count})
+            })
+            .collect();
+        Some(matches)
+    })
+}
+
+/// Return all admitted sites, or the declaration and use count at a byte offset.
+/// An in-bounds position outside a resolved name has a null match.
+pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
+    if let Some(offset) = at {
+        let hit = at_batch(source, &[offset])?.pop()?;
+        return Some(json!({"match":hit}));
+    }
+    if source.len() > MAX_INPUT {
+        return None;
+    }
+    let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
+    let index = index(&program, &tokens)?;
     let mut ordered = index.functions.values().copied().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|f| f.name_span.start);
     let functions = ordered
@@ -220,9 +265,30 @@ pub fn grouped_calls(
     let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
     let index = index(&program, &tokens)?;
     index.functions.get(id)?;
+    Some(group_sites(&index, id, direction))
+}
+
+/// Resolve the same declaration as `at` and group calls on that exact index.
+/// An offset outside a checked name has no identity to page over.
+pub fn grouped_calls_at(
+    source: &str,
+    offset: usize,
+    direction: CallDirection,
+) -> Option<(String, Vec<NeighborCalls>)> {
+    with_positions(source, &[offset], |index, mut positions| {
+        let target = positions.pop().flatten()?.target;
+        let id = &target.stable_id;
+        if id.is_empty() || id.len() > MAX_ID {
+            return None;
+        }
+        Some((id.clone(), group_sites(index, id, direction)))
+    })
+}
+
+fn group_sites(index: &Index<'_>, id: &str, direction: CallDirection) -> Vec<NeighborCalls> {
     let mut groups = Vec::<NeighborCalls>::new();
     let mut positions = BTreeMap::new();
-    for call in index.calls {
+    for call in &index.calls {
         let (root, neighbor) = match direction {
             CallDirection::Incoming => (call.target, call.caller),
             CallDirection::Outgoing => (call.caller, call.target),
@@ -240,7 +306,7 @@ pub fn grouped_calls(
                 .push([call.span.start, call.span.end]);
         }
     }
-    Some(groups)
+    groups
 }
 
 /// A preview has no path or commit authority. Keep comments, spacing and CRLF

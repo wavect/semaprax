@@ -1,0 +1,293 @@
+# Typed webapp views v1
+
+[Workboard](../examples/webapp/workboard.spx) defines a task tracker in one
+SEMAPRAX module. Its records and functions describe the stored data, sign-in
+rule, workflow, write policy and presentation. The compiler generates the
+browser and server. Change the module and generate again to change the view.
+There is no HTML or JavaScript to maintain.
+
+This is a local example. Focused compiler and browser verification is pending.
+
+## Try Workboard
+
+From the repository root, use a SEMAPRAX compiler with typed webapp views,
+Node.js 22 or later, and a current Chromium browser. Use a fresh directory
+for this example and keep the server on loopback.
+
+```sh
+WORKBOARD="$(mktemp -d)"
+semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
+node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
+```
+
+Open the loopback URL printed by the server.
+
+1. Choose **Member**, then **+ New Member**. Enter an email such as
+   `alex@example.test`, check **active**, leave **viewer** off and set a password of at least
+   eight UTF-8 bytes. Choose **Create**. During setup anyone who can reach the
+   server has unrestricted access until the first password is set.
+2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
+   Enter `Review release notes` for **Task title**. Change **Story points**
+   from its initial `3` to `8`.
+   Both **Delivery stage** and **Review status** start at `Open`. Choose **Create**.
+3. Look for the title, **Points 8** and **Ready** on the detail page. The
+   example estimates two hours per point and highlights tasks at 16 hours
+   or more. Choose **Back to list**. Switch between **Cards**, **List**,
+   **Board by stage** and **Board by review** on the same filtered page.
+4. Choose **Edit** on the card in either board. Set **Delivery stage** to `Done`
+   and choose **Save**. The mixed proposal is refused. Leave **Delivery stage** at
+   `Done`, set **Review status** to `Done` and save both together. The badge
+   becomes **Complete**. Neither workflow permits a return to `Open`.
+
+To revisit the same data, stop the server with Ctrl+C and run the following
+in the same shell. Sign in again if prompted.
+
+```sh
+node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data"
+```
+
+Use disposable credentials and data. Active members with **viewer** off
+can administer members and edit tasks. To try the read-only role, create
+another active member with **viewer** on, then sign in as that member.
+They can read tasks worth up to eight points and see the member directory.
+They cannot edit tasks or members. This example has no tenant isolation.
+
+## Declare a view
+
+For an entity named `Task`, pair a presentation record named `TaskView` with
+one pure function named `task_view`. Use the entity's canonical snake-case
+path as the function prefix. In [the example](../examples/webapp/workboard.spx)
+the function takes `title: string`, `points: i64` and `stage: Stage`.
+Parameters select fields of the current row by exact name and type. Omit
+fields you do not need. The body returns a direct literal of the matching
+view record. The compiler evaluates its field expressions once each in
+the order written, using the supported webapp expression subset.
+
+| Field | Type | Browser behavior |
+| --- | --- | --- |
+| `title` | `string`, required | Card and board link text or detail heading. An empty title falls back to the row number. |
+| `subtitle` | `string`, optional | Supporting text, omitted when empty. |
+| `badge` | `string`, optional | Short label, omitted when empty. |
+| `highlight` | `bool`, optional | Selects predefined emphasis when true. |
+
+All text becomes text nodes. Try a task titled `<b>Review</b>` to see the
+literal brackets. The generated client owns the layout, styles, links and
+actions. View values cannot supply markup, URLs, CSS or event handlers.
+
+Use ordinary row invariants for stored values. Workboard requires a nonempty
+title and nonnegative points. A view record cannot carry invariants, and a
+view function cannot carry effects, contracts or protocols. A conflicting
+`view` field, ambiguous owner, reference to the presentation record or
+second convention on it can produce `SPX-WA102`. For `SPX-WA103`, check
+that the result is a direct record literal and each field expression is
+supported. A record name ending in `View` alone does not opt in. A scalar
+`task_view` retains the ordinary computed-field convention.
+
+## Live draft preview
+
+On **+ New Task**, enter a title and change **Story points** from 3 to 8.
+The draft card highlights immediately. Clear the number to remove the card.
+Enter `9007199254740993` to see the exact integer, or `9223372036854775807`
+to trigger **View unavailable**. Editing the number restores the card.
+The preview uses the same text-only renderer as the detail page. For an
+unsaved task, **Draft** takes the place of a row number.
+
+Create and edit forms preview typed views only on non-account entities.
+Each input or selection change reads the form again and runs the same
+local checks as submission, using the loaded collections and permissions.
+An incomplete, invalid or locally denied proposal clears the preview.
+For example, when editing an open task, set **Delivery stage** to `Done` and the
+preview disappears until **Review status** agrees. The preview also requires
+read permission for the proposed values.
+
+Previewing sends no request, adds no history entry and offers no actions.
+A view arithmetic failure affects only the preview. Saving still runs the
+usual checks independently. The server decides whether to accept the
+change against current data, including constraints the form cannot check.
+
+## Data, permissions and failure
+
+The browser evaluates views on readable rows. The presentation record has
+no collection, storage schema, migration, form field or CSV columns.
+Changing only presentation does not migrate stored rows. Use
+`semaprax webapp examples/webapp/workboard.spx --api` to inspect the data
+surface. Omitting a field from a view does not hide it from the API.
+
+Workboard's `task_can_write` requires a non-viewer and `stage == review`.
+Each selector
+offers legal individual steps, and the browser evaluates the combined row
+when saving. The server independently checks the current row, the proposed
+row, transitions and invariants. A view cannot grant read or write access.
+See [coordinated workflow changes](WEBAPP-PROJECTION-V3.md#coordinated-workflow-changes)
+and [sign-in and CSRF](WEBAPP-PROJECTION-V3.md#sign-in-and-csrf).
+
+For a checked arithmetic example, create a second task with
+`9223372036854775807` points. The value fits an `i64` and satisfies the
+record invariant. Doubling it in `highlight` overflows. That task's view
+falls back to its row number and **View unavailable**. The other cards
+remain visible. Use **List** or the row number to inspect the stored data
+and edit the points down to a representable estimate.
+
+## Named row actions
+
+**Add point** and **Complete** on a task's detail page come from SEMAPRAX
+functions. For example, Workboard completes both workflow fields in a
+single operation.
+
+```spx
+record TaskChanges {
+    points: i64,
+    stage: Stage,
+    review: Stage,
+}
+
+fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
+    requires stage == Stage::Open {}
+{
+    TaskChanges {
+        points: points,
+        stage: Stage::Done {},
+        review: Stage::Done {},
+    }
+}
+```
+
+Define a pure `<entity>_action_<verb>` function on a stored entity other
+than the account. Use snake case for the entity path and verb. Bind
+parameters to stored fields by name and type. Return a direct record
+literal of the entity itself or a paired `<Entity>Changes` record.
+
+Declare each field that an action will replace with its exact stored name
+and type. A changes record must have at least one field. Multiple actions
+can share it. The compiler evaluates the initializers once in source order
+and fills the remaining fields from the current row. For example, neither
+action needs to receive or copy the title. The changes record has no
+collection, route or independent constraints. Keep invariants on the
+stored entity. The server validates the entire resulting row.
+
+Preconditions and field expressions use the
+same checked expression subset as other webapp functions. The compiler
+emits the available routes in `webapp --api`. An existing scalar
+`task_action_cost` still defines a computed field.
+
+The button previews the operation on the readable row. A failed
+precondition, overflow, invalid step or denied proposal disables it.
+When activated, the button posts just `{}` to the named route, for
+example `POST /api/task/1/actions/complete`. The client uses the same
+session and CSRF exchange as the edit form. It cannot supply replacement
+fields or choose the actor. A lost response requires checking current
+state before another attempt. The client never automatically retries.
+
+The server checks access again after reading the body and applies the
+operation to the latest stored row. A concurrent change can therefore
+affect the result. For example, **Add point** adds one to the latest
+value. It does not send an old title or reset an intervening edit.
+The normal update checks still apply, including row invariants, references,
+keys, workflow edges, cross-row constraints and write permission for the
+result. A checked failure returns HTTP 400 without committing a row.
+A successful update publishes one row and its normal update history
+entry. These operations cover one existing row per request. There is
+no cross-table transaction, background job or arbitrary code endpoint.
+
+## Dashboard totals
+
+Choose the dashboard after creating a task. Workboard's **Open tasks**
+tile displays the number still open, the number of tasks and their total
+points. Complete a task to change only the open count. Create a nine-point
+task, then sign in as a viewer. The task disappears from both the list and
+the totals.
+
+Pair a pure `task_summary` function with a `TaskSummary` record. Return a
+direct literal with `title: string` and `value: i64`. Optional fields are
+`detail: string` and `highlight: bool`. The title and detail are plain text.
+The account entity cannot define a summary. Like a view, this presentation
+record adds no stored fields or routes.
+
+Each input is an `i64` passed by value. For example, Workboard uses the
+first, third and fourth forms in this table.
+
+| Parameter | Input |
+| --- | --- |
+| `count_rows` | All rows this reader can see in the collection |
+| `count_active` | Rows with a stored boolean `active` set to true |
+| `count_stage_open` | Rows with stored variant field `stage` equal to `Open` |
+| `sum_points` | Checked sum of the stored integer field `points` |
+
+Use the exact field spelling and the snake-case variant name. The compiler
+rejects ambiguous inputs, names that shadow stored or computed fields,
+references and computed values. The client computes each input over the
+server-authorized collection before local filtering and pagination.
+An empty sum is zero. An overflowing intermediate sum or a failed
+expression shows **Summary unavailable** on that tile. Other tiles and
+navigation remain usable.
+
+## Order and label the form
+
+Workboard puts both workflow selectors next to each other above the
+estimate. Declare the order on `TaskForm`. In `task_form()`, supply a
+label for each stored field.
+
+```spx
+record TaskForm {
+    title: string,
+    stage: string,
+    review: string,
+    points: string,
+}
+
+fn task_form() -> TaskForm
+{
+    TaskForm {
+        title: "Task title",
+        stage: "Delivery stage",
+        review: "Review status",
+        points: "Story points",
+    }
+}
+```
+
+All fields in the presentation record have type `string`, including
+labels for numbers, booleans and references. Use literal text. Each label
+must be nonblank and unique after collapsing whitespace. Each stored
+field must appear exactly once. The declaration determines the order
+even if the constructor lists labels in a different order.
+
+The generated create and edit forms keep the original input types and
+associate field errors with each control. Labels never become HTML,
+field names, validation rules or request keys. For example, the last input
+above is still stored as `points: i64` in the second position. Passwords
+and account forms stay under the built-in sign-in convention. A scalar
+`task_form` still defines a computed field.
+
+## Set editable starting values
+
+Workboard starts each new task at three points. Enter a title to see
+**Points 3** in the preview. Change the estimate to zero to see **Points 0**.
+Clear the field and choose **Create**. The field stays empty and the form
+asks for an integer.
+
+```spx
+record TaskDefaults {
+    points: i64,
+}
+
+fn task_defaults() -> TaskDefaults
+{
+    TaskDefaults {
+        points: 3,
+    }
+}
+```
+
+Pair a pure, parameterless `<entity>_defaults` function with a matching
+`<Entity>Defaults` record. Return a direct record literal. Include at least
+one stored field, matching its name and type exactly. Use literal booleans,
+signed `i64` integers or single-line strings. Integers keep their full
+precision. Text goes into the control as data. Leave out references, variant
+and workflow fields, account entities and computed values. Keep the defaults
+record free of invariants, references to it and other conventions.
+
+These values initialize the create form once, before preview. Editing a
+saved row starts from its stored values. Validation and permissions apply
+as usual. The API still requires every stored field, even when the browser
+supplies a starting value. Defaults add no collection, CSV column or migration.

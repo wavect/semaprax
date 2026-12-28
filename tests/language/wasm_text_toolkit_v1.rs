@@ -302,6 +302,74 @@ fn owned_string_byte_views_use_the_toolkit_runtime_and_settle_on_reentry() {
     );
 }
 
+#[test]
+fn text_toolkit_v1_search_keeps_offsets_quota_and_import_scope() {
+    // build --target web --profile text-toolkit-v1 --export app.main
+    let source = r#"module test.toolkit_search;
+@id("app.main") fn main() -> i64 {
+    let text = "éabababa\u{0}ab";
+    if string_contains(text, "aba\u{0}") && !string_contains(text, "abababb") {
+        string_find(text, "ababa", 3)
+    } else { -1 }
+}
+@id("app.empty") fn empty() -> i64 {
+    if string_contains("é", "") { string_find("é", "", 1) } else { -1 }
+}
+@id("app.offset") fn offset() -> i64 { string_find("éé", "é", 1) }
+@id("app.range") fn bad_range() -> i64 { string_find("é", "", 3) }
+@id("app.contains") fn has() -> bool { string_contains("ababab", "abab") }
+@id("app.over") fn over() -> i64 { string_find("abababa", "abab", 0) }
+"#;
+    standalone_case(
+        source,
+        &[
+            "app.main",
+            "app.empty",
+            "app.offset",
+            "app.range",
+            "app.contains",
+        ],
+        r#"
+import assert from 'node:assert/strict';
+const host=await readFile('./runtime.mjs','utf8');
+assert.equal(host.split('const findBytes =').length,2);
+assert.ok(host.includes('findBytes(a,b,0)') && host.includes('findBytes(value,needle,Number(from))'));
+assert.ok(!WebAssembly.Module.imports(new WebAssembly.Module(bytes)).some(i=>i.name.includes('file')));
+for(let i=0;i<4;i++){
+  const failure=runtime.call('app.range');
+  assert.equal(failure.kind,'failure');
+  assert.equal(failure.domain,'semaprax.text.v1');
+  assert.equal(failure.code,1);
+  for(const [id,value] of [['app.main',4n],['app.empty',1n],['app.offset',2n],['app.contains',true]]){
+    const result=runtime.call(id);
+    assert.equal(result.kind,'success');
+    assert.equal(result.value,value);
+  }
+}
+"#,
+    );
+    // Reuse the same selected function with only the exact ten bytes needed
+    // for the two literals. Search borrows both and must never mint an owner.
+    standalone_profile_case(
+        source,
+        &["app.contains", "app.over"],
+        r#"
+import assert from 'node:assert/strict';
+for(let i=0;i<4;i++){
+  const failure=runtime.call('app.over');
+  assert.equal(failure.kind,'capacity');
+  assert.equal(failure.cause,'cumulative_bytes');
+  assert.equal(runtime.call('app.contains').value,true);
+}
+"#,
+        |program, ids, mut options| {
+            options.max_cumulative_bytes = Some(10);
+            wasm::internal_strings::emit_text_toolkit_module(program, ids, options)
+        },
+        "semaprax.wasm-text-toolkit.v1",
+    );
+}
+
 const STANDALONE: &str = r#"
 module test.standalone_toolkit;
 @id("choice") variant Choice {

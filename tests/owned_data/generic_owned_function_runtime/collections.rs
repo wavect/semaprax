@@ -158,13 +158,13 @@ spx_box_new:(tag,bits)=>{if(entries.size>=4096)return 0n;const token=next++;entr
 spx_box_get:(v,t)=>read(v,t).bits,
 spx_box_into_inner:(v,t)=>{const e=read(v,t);entries.delete(key(v));return e.bits},
 spx_box_drop:v=>{if(!entries.delete(key(v)))throw Error('double-drop')},
-  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=8192?alloc(tag,n):0n},
+  spx_vec_with_capacity:(tag,capacity)=>{const n=Number(capacity);return Number.isSafeInteger(n)&&n>=0&&n<=16777216?alloc(tag,n):0n},
   spx_vec_push:(source,tag,bits)=>{const old=read(source,tag);if(old.values.length>=old.capacity)return 0n;const values=old.values.concat([bits]);entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_len:(source,tag)=>BigInt(read(source,tag).values.length),
   spx_vec_capacity:(source,tag)=>BigInt(read(source,tag).capacity),
   spx_vec_get:(source,tag,index)=>{const entry=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=entry.values.length)throw Error('oob');return entry.values[n]},
   spx_vec_drop:source=>{if(!entries.delete(key(source)))throw Error('double-drop')},
-  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
+  spx_vec_reserve_exact:(source,tag,additional)=>{const old=read(source,tag),n=Number(additional),capacity=Math.max(old.capacity,old.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(source));return alloc(tag,capacity,old.values.slice())},
   spx_vec_set:(source,tag,index,bits)=>{const old=read(source,tag),n=Number(index);if(!Number.isSafeInteger(n)||n<0||n>=old.values.length)return 0n;const values=old.values.slice();values[n]=bits;entries.delete(key(source));return alloc(tag,old.capacity,values)},
   spx_vec_clear:(source,tag)=>{const old=read(source,tag);entries.delete(key(source));return alloc(tag,old.capacity,[])}
 };

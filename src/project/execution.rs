@@ -11,9 +11,10 @@ mod coverage;
 pub use affected::AffectedTests;
 mod verdict;
 pub use verdict::{
-    ProjectContractVerdict, ProjectLockStatus, ProjectProvedClauses,
-    PROJECT_CONTRACT_VERDICT_SCHEMA,
+    sampled_counterexamples, source_contract_verdict, ProjectContractVerdict, ProjectDecidedClause,
+    ProjectDecidedClauses, ProjectLockStatus, PROJECT_CONTRACT_VERDICT_SCHEMA,
 };
+mod program_selection;
 mod report;
 mod selection;
 
@@ -100,6 +101,7 @@ pub struct ProjectExecution {
     max_steps: usize,
     failure: Option<ProjectContractFailure>,
     fault: Option<ProjectRuntimeFault>,
+    depth_site: Option<String>,
     decision: Option<ProjectTestDecision>,
     cases: Vec<ProjectTestCase>,
     skipped_cases: Vec<SkippedTestCase>,
@@ -154,6 +156,11 @@ impl ProjectExecution {
     /// Human reports show it; the envelope does not carry it.
     pub const fn fault(&self) -> Option<&ProjectRuntimeFault> {
         self.fault.as_ref()
+    }
+
+    /// The denied declaration in the test closure's `main`, for human output.
+    pub fn depth_site(&self) -> Option<&str> {
+        self.depth_site.as_deref()
     }
 
     /// The condition that ended a failing test closure's `main`.
@@ -220,6 +227,7 @@ pub(super) fn execute(
         options.max_steps,
         interpreter::ResolvedFunctionProfile::for_project(snapshot.manifest.project_profile()),
     )?;
+    let depth_site = test_depth_site(snapshot, role, &evaluated.outcome);
     let cases = match role {
         ProjectExecutionRole::Entry => Vec::new(),
         ProjectExecutionRole::Test => {
@@ -235,6 +243,7 @@ pub(super) fn execute(
         }
     };
     let cases = TestCases {
+        depth_site,
         cases,
         skipped: skipped(snapshot, program, module, role),
     };
@@ -244,8 +253,24 @@ pub(super) fn execute(
 /// The executed named cases of one test run and the `test_` functions that
 /// were not admitted as cases.
 struct TestCases {
+    depth_site: Option<String>,
     cases: Vec<ProjectTestCase>,
     skipped: Vec<SkippedTestCase>,
+}
+
+// An entry run leaves its refusal for the ordinary run diagnostic. A test
+// must capture its own main's site before the first named case starts.
+fn test_depth_site(
+    snapshot: &ProjectRevision,
+    role: ProjectExecutionRole,
+    outcome: &ResolvedEvaluationOutcome,
+) -> Option<String> {
+    match (role, outcome) {
+        (ProjectExecutionRole::Test, ResolvedEvaluationOutcome::CallDepthExceeded) => {
+            cases::depth_site(snapshot)
+        }
+        _ => None,
+    }
 }
 
 fn skipped(
@@ -343,6 +368,7 @@ pub(super) fn execute_cancellable(
             ResolvedEvaluationOutcome::GuardError(detail)
         }
     };
+    let depth_site = test_depth_site(snapshot, role, &outcome);
     let cases = match role {
         ProjectExecutionRole::Entry => Vec::new(),
         ProjectExecutionRole::Test => {
@@ -365,6 +391,7 @@ pub(super) fn execute_cancellable(
         }
     };
     let cases = TestCases {
+        depth_site,
         cases,
         skipped: skipped(snapshot, program, module, role),
     };
@@ -396,6 +423,7 @@ fn finish(
     options: &ProjectExecutionOptions,
 ) -> Result<ProjectExecution, Vec<Diagnostic>> {
     let TestCases {
+        depth_site,
         cases,
         skipped: skipped_cases,
     } = cases;
@@ -453,6 +481,7 @@ fn finish(
         max_steps: evaluated.max_steps,
         failure,
         fault,
+        depth_site,
         decision,
         cases,
         skipped_cases,

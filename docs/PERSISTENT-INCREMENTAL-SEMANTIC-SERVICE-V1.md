@@ -165,7 +165,7 @@ Validation does not adopt the candidate revision, refresh the semantic
 generation, mutate the compiler cache, write source, commit a managed
 generation, run a target, or publish anything. Universal Semantic Transaction
 v1 supplies its closed display-rename, whole-block replacement, and contract-
-addition algebra over comment-free canonical source; this service delegates
+addition algebra over canonical source; this service delegates
 that algebra without broadening it.
 
 Successful validation appends one authority-free operational history entry

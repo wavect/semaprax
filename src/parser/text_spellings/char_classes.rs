@@ -7,6 +7,8 @@
 //!
 //! The classes are ASCII: `'é'` is in none of them. Whitespace is the space
 //! and the five characters from tab to carriage return, as C's `isspace`.
+//! `char_to_upper(c)` and `char_to_lower(c)`, also `c.to_uppercase()`, change
+//! the ASCII letters and leave every other character.
 //! No function calls another, so each is brought in alone.
 
 use super::split::Function;
@@ -41,9 +43,19 @@ const LOWER: &str = r#"
 fn char_is_lower(c: char) -> bool { c >= 'a' && c <= 'z' }
 "#;
 
+const TO_UPPER: &str = r#"
+@id("MODULE.char_to_upper")
+fn char_to_upper(c: char) -> char { if c >= 'a' && c <= 'z' { char_from_i64(i64_from_char(c) - 32) } else { c } }
+"#;
+
+const TO_LOWER: &str = r#"
+@id("MODULE.char_to_lower")
+fn char_to_lower(c: char) -> char { if c >= 'A' && c <= 'Z' { char_from_i64(i64_from_char(c) + 32) } else { c } }
+"#;
+
 /// One row for each method spelling. The hook skips a row whose function
 /// the file holds already, so each source is brought in once.
-pub(super) const FUNCTIONS: [Function; 30] = [
+pub(super) const FUNCTIONS: [Function; 40] = [
     ("char_is_digit", "is_digit", DIGIT),
     ("char_is_digit", "is_ascii_digit", DIGIT),
     ("char_is_digit", "isdigit", DIGIT),
@@ -74,6 +86,16 @@ pub(super) const FUNCTIONS: [Function; 30] = [
     ("char_is_lower", "is_ascii_lowercase", LOWER),
     ("char_is_lower", "islower", LOWER),
     ("char_is_lower", "isLowerCase", LOWER),
+    ("char_to_upper", "to_upper", TO_UPPER),
+    ("char_to_upper", "to_uppercase", TO_UPPER),
+    ("char_to_upper", "to_ascii_uppercase", TO_UPPER),
+    ("char_to_upper", "upper", TO_UPPER),
+    ("char_to_upper", "toUpperCase", TO_UPPER),
+    ("char_to_lower", "to_lower", TO_LOWER),
+    ("char_to_lower", "to_lowercase", TO_LOWER),
+    ("char_to_lower", "to_ascii_lowercase", TO_LOWER),
+    ("char_to_lower", "lower", TO_LOWER),
+    ("char_to_lower", "toLowerCase", TO_LOWER),
 ];
 
 /// The function that the method spelling `method` means on a `char`.

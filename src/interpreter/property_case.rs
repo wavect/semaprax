@@ -12,6 +12,71 @@ const CASE_STEPS: usize = 20_000;
 /// Bytes of owned text one case may build.
 const CASE_TEXT_BYTES: u64 = 1024 * 1024;
 
+/// Generated inputs only. Text lists have no public argument or checkpoint spelling.
+pub(crate) enum CaseArgument {
+    Ordinary(ArgumentValue),
+    TextList(Arc<[String]>),
+}
+
+impl Evaluator<'_> {
+    fn evaluate_case(
+        &mut self,
+        entry: &ResolvedFunction,
+        arguments: &[(String, CaseArgument)],
+    ) -> Result<Value, Flow> {
+        if entry.params.len() != arguments.len() {
+            return Err(Flow::Guard("incomplete parameter frame"));
+        }
+        // Pay one step for each list and each element (including empty
+        // strings). Check all roots and materializations before copying.
+        let mut bytes = 0u64;
+        for (param, (_, argument)) in entry.params.iter().zip(arguments) {
+            let CaseArgument::TextList(items) = argument else {
+                continue;
+            };
+            if param.ownership != hir::OwnershipMode::Borrow
+                || !crate::vec_ops::resolved_vec_matches(&param.ty, &ResolvedType::String)
+            {
+                return Err(Flow::Guard("argument/parameter binding mismatch"));
+            }
+            if items.len() > 16 {
+                return Err(Flow::Guard("property text list exceeds element limit"));
+            }
+            self.charge()?;
+            for item in items.iter() {
+                if item.len() > 64 {
+                    return Err(Flow::Guard("property text list item exceeds byte limit"));
+                }
+                self.charge()?;
+                self.charge_utf8_materialization(item.len())?;
+                bytes += item.len() as u64;
+            }
+        }
+        let ordinary = arguments.iter().filter_map(|(_, argument)| match argument {
+            CaseArgument::Ordinary(value) => Some(value),
+            CaseArgument::TextList(_) => None,
+        });
+        Self::check_entry_roots(ordinary, bytes)?;
+        let mut values = Vec::with_capacity(arguments.len());
+        for (param, (_, argument)) in entry.params.iter().zip(arguments) {
+            let value = match argument {
+                CaseArgument::Ordinary(value) => Self::entry_value(param, value)?,
+                CaseArgument::TextList(items) => Value::Vec(Arc::new(owned_vec::OwnedVecValue {
+                    element: ResolvedType::String,
+                    values: items
+                        .iter()
+                        .map(|text| string_operations::joined_text(&[text]).map(Value::String))
+                        .collect::<Result<_, _>>()?,
+                    capacity: items.len(),
+                    generation: items.len() as u64,
+                })),
+            };
+            values.push((param.id.clone(), value));
+        }
+        self.call_frame(entry, values, 0)
+    }
+}
+
 /// How one call ended, seen from the selected function.
 pub(crate) enum CaseOutcome {
     Returned,
@@ -22,7 +87,8 @@ pub(crate) enum CaseOutcome {
         clause: usize,
         result: String,
     },
-    CalleeRequires,
+    /// The `requires` of this callee was false.
+    CalleeRequires(String),
     CalleeEnsures {
         function: String,
         clause: usize,
@@ -55,12 +121,12 @@ impl Cases {
             })
     }
 
-    /// The functions of a Project program, where imports are resolved. Its
-    /// places belong to several files, so no `decreases` measure is compared.
-    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+    /// The functions of a Project program, where imports are resolved. The
+    /// `decreases` measures are those that `sources` declare.
+    pub(crate) fn linked(program: &hir::ResolvedProgram, sources: &[Program]) -> Self {
         Self {
             program: program.clone(),
-            measures: Sites::new(),
+            measures: measures::linked_sites(sources, program),
         }
     }
 
@@ -86,7 +152,7 @@ impl Cases {
     pub(crate) fn run(
         &self,
         function: &str,
-        arguments: &[(String, ArgumentValue)],
+        arguments: &[(String, CaseArgument)],
         fuel: usize,
     ) -> (usize, CaseOutcome) {
         let admitted = self.admitted();
@@ -99,14 +165,13 @@ impl Cases {
                 .stack_size(evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
                     let (evaluated, measure) = measures::watch(&self.measures, || {
-                        function_values::evaluate_with_detail(
-                            entry,
-                            arguments,
+                        function_values::evaluate_using(
                             &admitted,
                             &self.program,
                             fuel.min(CASE_STEPS),
                             false,
                             Utf8MaterializationBudget::Bytes(CASE_TEXT_BYTES),
+                            |evaluator| evaluator.evaluate_case(entry, arguments),
                         )
                     });
                     let outcome = match (measure, evaluated.outcome) {
@@ -141,7 +206,7 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
     };
     match (detail.phase, detail.entry) {
         (ContractPhase::Requires, true) => CaseOutcome::Filtered,
-        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires,
+        (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires(detail.function_id.clone()),
         (ContractPhase::Ensures, true) => CaseOutcome::Failed {
             clause: detail.clause_index,
             result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
@@ -151,5 +216,50 @@ fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
             clause: detail.clause_index,
             result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_list_roots_charge_empty_elements_and_reject_oversized_inputs() {
+        let program = crate::check(
+            r#"module test.paths;
+@id("t.size")
+fn size(paths: borrow Vec<string>) -> usize { vec_len<string>(paths) }
+@id("app.main")
+fn main() -> i64 { 0 }
+"#,
+            "paths.spx",
+        )
+        .unwrap();
+        let cases = Cases::new(&program).unwrap();
+        let run = |items: Vec<String>, fuel| {
+            let args = [("paths".to_owned(), CaseArgument::TextList(items.into()))];
+            cases.run("t.size", &args, fuel)
+        };
+        let (base, outcome) = run(vec![], CASE_STEPS);
+        assert!(matches!(outcome, CaseOutcome::Returned));
+        let full = vec![String::new(); 16];
+        let (exact, outcome) = run(full.clone(), CASE_STEPS);
+        assert!(matches!(outcome, CaseOutcome::Returned));
+        assert_eq!(exact, base + 16);
+        assert!(matches!(run(full.clone(), exact).1, CaseOutcome::Returned));
+        assert!(matches!(run(full, exact - 1).1, CaseOutcome::Limit));
+        assert!(matches!(run(vec![], 0).1, CaseOutcome::Limit));
+        assert!(matches!(
+            run(vec![String::new(); 17], CASE_STEPS).1,
+            CaseOutcome::Refused
+        ));
+        assert!(matches!(
+            run(vec!["é".repeat(32)], CASE_STEPS).1,
+            CaseOutcome::Returned
+        ));
+        assert!(matches!(
+            run(vec!["é".repeat(33)], CASE_STEPS).1,
+            CaseOutcome::Refused
+        ));
     }
 }

@@ -109,7 +109,7 @@ pub fn verify_project_source_trace_against_revision(
                         "retained trace closure contains duplicate expression identity",
                     ));
                 }
-                expressions.extend(crate::interpreter::trace_child_expressions(expression));
+                crate::interpreter::push_trace_child_expressions(expression, &mut expressions);
             }
         }
     }

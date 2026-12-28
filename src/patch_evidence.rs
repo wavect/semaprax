@@ -292,9 +292,7 @@ fn generate_v2_with_hook(
     })?;
     patch::validate_source_unchanged_bounded(
         &canonical_source_path,
-        source_path,
         &snapshot,
-        build.base_revision(),
         review::MAX_SOURCE_BYTES,
     )?;
     Ok(capsule)
@@ -360,9 +358,7 @@ fn verify_v2_with_hook(
     })?;
     patch::validate_source_unchanged_bounded(
         &canonical_source_path,
-        source_path,
         &snapshot,
-        build.base_revision(),
         review::MAX_SOURCE_BYTES,
     )?;
     Ok(receipt)
@@ -550,9 +546,7 @@ fn generate_with_hook(
     })?;
     patch::validate_source_unchanged_bounded(
         &canonical_source_path,
-        source_path,
         &snapshot,
-        build.base_revision(),
         review::MAX_SOURCE_BYTES,
     )?;
     Ok(capsule)
@@ -609,9 +603,7 @@ fn verify_with_hook(
     })?;
     patch::validate_source_unchanged_bounded(
         &canonical_source_path,
-        source_path,
         &snapshot,
-        build.base_revision(),
         review::MAX_SOURCE_BYTES,
     )?;
     Ok(receipt)

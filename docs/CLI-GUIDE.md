@@ -106,18 +106,26 @@ reference interpreter, not a generated executable. Set `--max-steps` and
 `--step-profile N` prints the `N` functions with the most interpreter steps to
 stderr ([step profile](INTERPRETER-V1.md#step-profile)).
 When the step budget runs out, the message names the `--max-steps` value the
-program needs, if a few seconds suffice to measure it.
+program needs, if a few seconds suffice to measure it. The largest value is
+160,000,000; a program that needs more runs with `--native`, which has no step
+budget. The message names that largest value as a way out only while a larger
+budget is possible and not known to be too small.
+Without `--max-steps` the budget of `run` is that largest value, and a case of
+`test` has 10,000,000 steps, and
+[more when it reads input](TEXT-TOOLKIT-V1.md#steps-and-input).
 Choose `--native` to run the generated C11 executable. The exact
-`permit { process.stdout.write }` profile uses bounded stdout publication.
+`permit { process.stdout.write }` profile has a bound on its output, which
+appears while the program runs.
 A file that permits `fs.read`, `process.args.read`, or `process.stderr.write`
 is a command-line program: `semaprax run tool.spx -- input.txt` passes the
-arguments after `--`, publishes stdout and stderr after `main` returns, and
+arguments after `--`, [publishes each write at once](PRINTLN-V1.md#when-output-appears), and
 exits with `main`'s result ([Text Toolkit v1](TEXT-TOOLKIT-V1.md)).
 
 For development builds, choose the smallest response that answers your question.
 
 | Question | Read-only command | Important limit |
 | --- | --- | --- |
+| How do I expand a compact scalar answer? | `semaprax source-packet unpack < answer.json` | [Check the chosen file in its project](SOURCE-PACKET-V1.md). |
 | What would the formatter change? | `semaprax fmt examples/meaning.spx --check --edits` | [Verify the source before applying edits](RATTLE-FOURTH-REVIEW.md). |
 | Can I preview the project together? | `semaprax fmt examples/source-command-project --check --batch` | [Keep the whole input set](RATTLE-FIFTH-REVIEW.md). |
 | How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |
@@ -141,7 +149,9 @@ semaprax context examples/calculator-project calculator.add --direction both --d
 
 Choose `graph` for the whole checked graph or `context` for a bounded answer
 about one identity. Both return deterministic JSON without changing source.
-Project inputs authenticate cross-file context. Project `context` does not
+Project inputs authenticate cross-file context. Project `context` and `impact`
+also follow calls inside one file, with one edge for each caller and callee;
+such an edge has the same `caller_path` and `target_path`. Project `context` does not
 accept single-file `--filters`; its compact schema still records revision,
 traversal, and truncation.
 
@@ -156,8 +166,8 @@ semaprax query examples/calculator-project --calls calculator.add
 
 Each match includes a checked declaration's identity and canonical header.
 `--calls <id>` finds callers; `--called-by <id>` finds callees. Project queries
-search every authenticated source, including cross-module calls, without
-transferring the whole graph.
+search every authenticated source, for calls inside a module and across
+modules, without transferring the whole graph.
 
 Render the module's documentation from the same checked facts:
 
@@ -211,7 +221,7 @@ and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to
 compile and run the authenticated test module's `main` and selected named
-cases:
+cases. Library Projects accept the same target:
 
 ```sh
 semaprax test semaprax.toml --target native

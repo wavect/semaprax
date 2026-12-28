@@ -11,6 +11,7 @@ fn hir_type_owned_capacity(ty: &ResolvedType) -> Option<usize> {
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8
+        | ResolvedType::U32
         | ResolvedType::Usize
         | ResolvedType::F32
         | ResolvedType::F64
@@ -588,6 +589,7 @@ pub(in crate::implementation) fn hir_expr_owned_capacity(
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Usize(_)
             | ResolvedExprKind::Float32(_)
             | ResolvedExprKind::Float64(_)

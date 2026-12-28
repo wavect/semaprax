@@ -1,0 +1,82 @@
+{
+  "alternating": true,
+  "cases": {
+    "after": {
+      "calls": 128,
+      "counted_sha256": "52d89ec41bcb1cccf4bc1e9cccfef01846c3841023bab13522f7a856800f4a59",
+      "counter_driver_sha256": "6d727d5a4ebaf3ec6c9b1af2e8bf4ae9c0f71bcf28831b8f4c24e2326127ca9b",
+      "emitted_sha256": "6efd7df038a3a5565051f0e1738da9dcd065b81ff0d284621c0e0c2a98e1a3e3",
+      "median_ns": 183000,
+      "pass_results": [
+        309233760,
+        503716471
+      ],
+      "result": 913915825,
+      "scan_ns": [
+        335000,
+        296000,
+        210000,
+        131000,
+        183000,
+        141000,
+        150000
+      ],
+      "searches": 8192,
+      "timed_sha256": "95f29175c3afc1545d4ff3c4895f7b9ea0fd92647b848c256e60b3ffa6539220",
+      "visits": 8192
+    },
+    "before": {
+      "calls": 128,
+      "counted_sha256": "ddf96bc0fc0972fc93efe146992762c560f8a3063d3c1846517a5e3a7b0d8aa6",
+      "counter_driver_sha256": "6d727d5a4ebaf3ec6c9b1af2e8bf4ae9c0f71bcf28831b8f4c24e2326127ca9b",
+      "emitted_sha256": "a2dc6ae5525f1edea6750291503b68a20f44cebc17f4940b262f79f89edde36e",
+      "median_ns": 287000,
+      "pass_results": [
+        309233760,
+        503716471
+      ],
+      "result": 913915825,
+      "scan_ns": [
+        637000,
+        206000,
+        404000,
+        220000,
+        316000,
+        287000,
+        274000
+      ],
+      "searches": 16384,
+      "timed_sha256": "cf70452940749270687f2348b70b99b10e0fe56509bf83fe97064f429cbe86ef",
+      "visits": 8192
+    }
+  },
+  "cold_bytes": 16,
+  "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "files_sha256": {
+    "after": "f6a7636a743b57aecf33d95720c0df92abac67ef407424cdfb891ae63bf8a8df",
+    "allocations.c": "e7cdac0bf5691e511979a848af8ec1e14c78197a635473b040a35aabcf550ebe",
+    "before": "f3319077b04ebdabe0c59f8588f33ac3c4ecef14a411f6b138cdb72664e0c01d",
+    "scan_capture.rs": "df72e8c07a9fdaf0a99162054d41422662252f322ac97229a878b1df93d2bf2b",
+    "scan_cost.py": "19a20507ae24b540f80d1cfa839cc53db3b78a1bbff1a8fe316747661c7cd9ee",
+    "scan_driver.c": "b504de8f3d9cd58cf93dcf3ceb5786b9a3c222eb0fce6a0167812b00dbb77add",
+    "scan_searches.py": "5ab4f2c3244bc111d4ef6d70a7475509d5e7272bb1f2307f021787e9de84791c",
+    "scan_source.py": "63b5bf3bc128db2acd2b3cb8bb8fe85b6e6a5604b786002f2e813f38e6ad61ec"
+  },
+  "first": "before",
+  "flags": [
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-DREPEATS=64"
+  ],
+  "mode": "keys",
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "python": "3.15.2",
+  "repeats_per_phase": 64,
+  "rows": 64,
+  "schema": "semaprax.scan-searches.v1",
+  "source_sha256": "dc16ac2bf82092e45ef1741c708de43a53446e4fc209d4944acad909f511bb84",
+  "warmups_each": 1
+}

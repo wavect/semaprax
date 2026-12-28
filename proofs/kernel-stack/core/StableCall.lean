@@ -25,20 +25,6 @@ private theorem passFlow {d : BitVec 32} {x : Option Flow} {next : Flow → Opti
       rw [stop]
       exact h
 
-private theorem localDepth (m : Image) (run : CoreBytes.Runner) (i : Nat)
-    {d x} (ok : StableEnd d x) :
-    StableEnd d (CoreBytes.advance m run x (.setLocal i)) := by
-  cases x with
-  | none => exact True.intro
-  | some f =>
-    cases f with
-    | stop _ => exact ok
-    | next t =>
-      simp only [CoreBytes.advance, CoreBytes.step]
-      split
-      · exact passOption (fun _ => passOption (fun _ => ok))
-      · exact True.intro
-
 private theorem decrementDepth (m : Image) (n : Nat) {d x} (ok : StableEnd (d+1) x) :
     StableEnd d (leave.foldl (CoreBytes.advance m (CoreBytes.execute m n)) x) := by
   cases x with
@@ -66,7 +52,7 @@ private theorem readDepth (m : Image) (run : CoreBytes.Runner) (i : Nat)
       exact passOption (fun _ => ok)
 
 private theorem stableFrame {m : Image} {body : List Op} {room : Nat} (i : Nat)
-    (ih : Stable m body room) : Stable m (framedCode i body) (room+1) := by
+    (ih : Stable m body room) : Stable m (enclosed i body) (room+1) := by
   obtain ⟨k, hk⟩ := ih
   refine ⟨k+2, fun n hn s hs => ?_⟩
   obtain ⟨a, rfl⟩ : ∃ a, n = a+2 := ⟨n-2, by omega⟩
@@ -79,14 +65,14 @@ private theorem stableFrame {m : Image} {body : List Op} {room : Nat} (i : Nat)
   have h := hk (a+2) (by omega) {s with depth := s.depth+1} (by
     change (s.depth+1).toNat + room ≤ 256
     omega)
-  simp only [framedCode, CoreBytes.execute, List.foldl_append] at pre ⊢
+  simp only [enclosed, CoreBytes.execute, List.foldl_append] at pre ⊢
   rw [pre]
-  exact readDepth m _ i (decrementDepth m (a+1) (localDepth m _ i h))
+  exact readDepth m _ i (decrementDepth m (a+1) h)
 
 theorem stableCall {m : Image} {f : Nat} {params : List Ty} {ret : Ty}
     {locals : List Ty} {body : List Op} {room : Nat}
     (code : m.funcs[f]? = some ⟨params.map tag, tag ret, (ret :: locals).map tag,
-      framedCode params.length body⟩) (ih : Stable m body room) :
+      enclosed params.length body⟩) (ih : Stable m body room) :
     Stable m [.call (7+f)] (room+1) := by
   obtain ⟨k, hk⟩ := stableFrame params.length ih
   refine ⟨k+1, ?_⟩

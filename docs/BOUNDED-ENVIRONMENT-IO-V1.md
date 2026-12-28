@@ -49,7 +49,8 @@ fn main() -> i64
 ```
 
 `semaprax test` runs it on all three engines with
-[`@given_env`](PROJECT-TEST-CASES-V1.md#declared-inputs). Two places do not
+[`@given_env`](PROJECT-TEST-CASES-V1.md#declared-inputs), and the default Web package
+of a single file reads the [option `env`](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package). Two places do not
 take it: `semaprax run <file>` admits no environment, and a Project of the
 `environment-io.v1` profile has no `string` construction in its Wasm module, so
 the call is refused there with `SPX-W110`: that module imports no text

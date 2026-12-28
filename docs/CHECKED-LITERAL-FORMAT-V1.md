@@ -2,8 +2,9 @@
 
 Audience: coding agents, compiler contributors and reviewers.
 
-Status: partial. Focused local checks passed. OPT-719 still requires the
-ordinary-HIR helper and a passing full quality profile.
+Status: partial. Focused local checks passed. The [decision on #719](evidence/opt-legacy-20261227/README.md#final-opt-decisions-for-pr-3038)
+retains the dedicated operation. The ordinary-HIR helper remains private.
+Full qualification is outstanding.
 
 `string_format(template, values...) -> string` is a compiler-owned operation.
 `template` must be an actual source string literal. Its decoded UTF-8 is at most
@@ -13,6 +14,8 @@ number of dynamic arguments. The permitted argument types are `i64`, `u8`,
 `usize`, `bool`, and owned `string`; the result is owned `string`. The name and
 stable identity `core.string.format.literal.v1` are reserved.
 
+A `str` value is a source spelling of its copy, `string_from_str(value)`
+([a view where a `string` is declared](STRING-PLUS-V1.md#a-view-where-a-string-is-declared)).
 A precision or a width, as in `{:.2}` and `{:>8}`, is a source spelling that the
 parser replaces with `{}`
 ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
@@ -25,6 +28,35 @@ keeps dynamic child identities at their original source argument indexes
 parsed recipe; validation reparses the template, checks the children
 and fixed result, and cached-module restoration independently resolves the
 synthetic source before Project replay binds it to canonical authored source.
+
+The scanner reserves twice the template byte length plus 65 piece slots
+before scanning. Counting makes one pass without allocating. Both Wasm
+workers validate the template and field count before staging arguments.
+After the grouped commit they scan those same bytes again, consuming one
+piece at a time without building a vector. The first emission error stops
+the walk. The scanner reservation and guard count stay unchanged.
+Callers that need the complete sequence use the count to allocate exactly one vector slot per piece, then walks
+the same bytes again under the same reservation. This extra linear pass
+avoids growing a 65-piece vector to 128 slots. Plain fragments borrow their
+source bytes. Only fragments with doubled braces need decoded storage,
+allocated at their exact decoded byte length. This reservation covers the
+scanner alone. A future ordinary typed helper still needs its own expansion
+accounting.
+
+The iterative cleanup builder borrows the checked argument types. Each
+`String` parameter takes ownership and the scalar parameters pass by value.
+The builder retains the per-write reservation order of the synthetic
+parameter identities without constructing their text. The recursive plan
+oracle still constructs the complete parameter vector for comparison.
+
+Each construction of the moving-operand set now reserves one conservative
+tree node on the active compiler ledger before inserting a new direct owned
+String place, as for `string_take`. A repeated expression identity adds no
+charge. On a 64-bit target with an eight-byte shared expression ID this is
+208 bytes per new key, or 6,656 bytes for 32 such fields. This is a budget
+allowance. A leaf can hold several keys. A tight budget can now refuse the
+inventory before insertion. Legacy traversal scratch and the initial concat
+inventory remain outside this charge.
 
 Dynamic arguments evaluate once from left to right. Every scalar is captured
 before the next argument runs. Each owned String enters its canonical
@@ -41,6 +73,25 @@ If a helper fails, it drops the accumulator, current piece and every remaining
 owned argument before the ordinary failure cleanup. The selected failure is
 sticky and no partial result is published. The worker creates no source
 function, capability, provider, or public String ABI.
+
+Native programs that report a failed allocation do not need the worker. They
+write digits, literals and owned texts into the result with one allocation, and
+read a view, a slice or a literal argument where it is, unless a later argument
+could end its owner. In this profile a direct `string_from_char(c)` field
+also snapshots its one to four UTF-8 bytes when the argument runs, including
+a one-byte NUL. The field needs no allocation or separate owner. A failed
+allocation for the joined output still reports `semaprax.string-format.v1`
+code 1. A separately bound character conversion still makes a String and
+can report `semaprax.allocation.v1` before the call. Profiles that account
+for individual allocations keep their original constructors and worker.
+
+Both Wasm profiles reuse one typed field plan for snapshots and failure
+cleanup. The field order and scalar locals are checked against the arguments
+and scratch layout. Owned strings are checked against their canonical call
+argument carriers. Native staging looks up each owned string by call,
+ordinal and exact value expression. It requires a single unprojected String
+leaf and retains that slot's value and flag. Both backends still check the
+whole grouped commit before rendering.
 
 The aggregate Wasm host adds one format-only private import,
 `spx_format_step_v1`. It returns zero for checked String allocation refusal;
@@ -94,10 +145,31 @@ The eight language tests also passed in a later local rerun on macOS arm64.
 The retained language test executable had SHA-256
 `4ffaa4cf9604ba758510f5bba1bcb5d7c91a4e23982e42b581ab5950c90dc165`.
 
-OPT-719 calls for an independently authenticated private monomorphic helper
-expressed using ordinary typed HIR. The dedicated HIR node and backend worker
-described above still need that replacement and the corresponding
-source-reconstruction and precharged-expansion checks.
+OPT-719 proposed replacing the dedicated HIR node and backend worker with
+an independently authenticated private monomorphic helper expressed using
+ordinary typed HIR. The following trials evaluate that proposal.
+
+The private `continuous_format_expansion_` library tests take one fresh
+source module through the first planning pass. They admit a single direct
+format tail in the bounded pure profile with direct parameter reads and at
+least one owning String. The original source image moves into the ordinary
+helper program before any loan or cleanup attachments exist. A single
+enclosing budget covers the census, index insertion, signature, generated
+body, caller, origin map, replacement function directory and the ordinary
+planning and validation debits. Independent cleanup replay settles back to
+that budget. The selected inventory builder also pays its physical requests
+and one unit per reported work step. Only the expansion interval is compared
+against its own cumulative heap requests. The whole invocation also records
+allocations through destruction, without claiming physical coverage of every
+frontend or validation allocation.
+
+The tests compare each private image with a separately resolved source
+expansion and require the grouped transfer before execution. The worker
+still uses an explicit identity in a disposable index. Publication requires
+a distinct generated identity and authentication for arbitrary admitted
+sites, including nested and effectful arguments. Ordinary concat allocation
+failures still have a different status domain from the dedicated operation.
+No public graph, cache or backend selects this trial.
 
 ### Application comparison
 

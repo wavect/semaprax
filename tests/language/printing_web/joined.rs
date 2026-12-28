@@ -27,6 +27,20 @@ fn joined_text_prints_the_same_bytes_on_every_engine() {
     );
 }
 
+/// A suffix may be as long as a part of the last character of the text.
+#[test]
+fn a_suffix_is_compared_beside_characters_of_several_bytes() {
+    let mut body = String::new();
+    let mut stdout = String::new();
+    for (text, suffix) in [("é", "a"), ("😀", "xy"), ("aé", "é"), ("é", "é"), ("", "")] {
+        body += &format!(
+            "    println(string_format(\"{{}}\", string_ends_with(\"{text}\", \"{suffix}\")));\n"
+        );
+        stdout += &format!("{}\n", text.ends_with(suffix));
+    }
+    prints(&printing(&format!("{body}    0")), 0, &stdout);
+}
+
 #[test]
 fn join_and_ends_with_are_methods_where_the_source_spells_the_type() {
     let source = printing(

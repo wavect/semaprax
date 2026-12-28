@@ -41,6 +41,9 @@ conversion, collection, and filesystem outcomes. The browser UI authenticates th
 before constructing controls, and the runtime authenticates the exact module
 bytes and closed import/export inventory before instantiation.
 
+The default Web package also takes the
+[files themselves](TEXT-TOOLKIT-V1.md#input-files-and-environment-of-a-web-package).
+
 `instantiate(bytes, {fileReadText: {read(pathBytes, maximum)}})` supplies optional
 read-only authority. The callback receives a copied relative path and the
 maximum of 1048576 bytes; it returns `{ok:true, bytes:Uint8Array}` or
@@ -89,6 +92,15 @@ the causes `collection_owners`, `collection_bytes`, or `collection_tokens`.
 
 Slice checks signed byte ranges before UTF-8 boundaries. Find permits byte
 starts inside a code point and an empty needle matches exactly at `from`.
+For `build --target web --profile text-toolkit-v1`, Find and Contains share
+the ordinary Web two-way byte search. It returns the first matching offset
+in linear worst-case time with constant auxiliary space. Both operations
+borrow authenticated buffers. An invalid Find offset returns status 23 and
+leaves the result slot untouched. The frozen internal String v1 and Copy
+Variant hosts retain their previous Contains loop, which can rescan a long
+matching prefix at every position. The separate literal-format-v1 host
+also keeps its existing search code.
+
 ByteAt returns the unsigned byte as `i64`. Trim removes only the six specified
 ASCII whitespace bytes. Decimal parsing accepts an optional minus followed by
 one or more ASCII digits, rejects overflow and all trailing text, and permits

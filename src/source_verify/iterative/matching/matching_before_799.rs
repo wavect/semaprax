@@ -431,6 +431,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
             Type::I64
             | Type::I32
+            | Type::U32
             | Type::Char
             | Type::U8
             | Type::Usize

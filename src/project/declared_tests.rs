@@ -56,7 +56,7 @@ impl ProjectRevision {
             )
             .with_help("use the source-command.v1 profile, or test the functions in a single file with `semaprax test <file.spx>`")]);
         }
-        declared_inputs::tests(program, true)
+        declared_inputs::select(program, true, declared_inputs::TestClock::Project)
     }
 
     /// Sample the laws of every source outside `dependencies/`, in source order
@@ -78,9 +78,16 @@ impl ProjectRevision {
         selected: &dyn Fn(&str) -> bool,
     ) -> Vec<LawSample> {
         let linked = [&self.test_program, &self.entry_program];
+        // The check of the Project parsed each of them already.
+        let measured: Vec<_> = self
+            .sources
+            .iter()
+            .filter(|source| source.source().contains("decreases"))
+            .filter_map(|source| crate::parse(source.source(), source.path()).ok())
+            .collect();
         sources
             .iter()
-            .flat_map(|program| sample_selected_laws(program, &linked, selected))
+            .flat_map(|program| sample_selected_laws(program, &linked, &measured, selected))
             .collect()
     }
 

@@ -47,6 +47,7 @@ from agent.contracts import (  # noqa: E402
     PricingRates,
     SamplingParams,
     load_redaction_literals,
+    require_cost,
 )
 from agent.live_transport import LiveTransport  # noqa: E402
 from agent.orchestrator import build_request, evaluate_agent_pair  # noqa: E402
@@ -93,7 +94,13 @@ def parse_args():
     parser.add_argument("--max-cost-usd", type=float, required=True)
     parser.add_argument("--input-usd-per-1k", type=float, default=0.0)
     parser.add_argument("--output-usd-per-1k", type=float, default=0.0)
-    return parser.parse_args()
+    args = parser.parse_args()
+    for name in ("max_cost_usd", "input_usd_per_1k", "output_usd_per_1k"):
+        try:
+            require_cost(getattr(args, name), name)
+        except ValueError as error:
+            parser.error(str(error))
+    return args
 
 
 def fail(message: str) -> int:
@@ -163,7 +170,10 @@ def main() -> int:
     if args.transport == "replay":
         if not args.fixture:
             return fail("--transport replay requires --fixture")
-        transport = ReplayTransport(args.fixture)
+        try:
+            transport = ReplayTransport(args.fixture)
+        except ValueError as error:
+            return fail(str(error))
     else:
         if not args.live_provider or not args.live_api_key:
             return fail("--transport live requires --live-provider and --live-api-key")

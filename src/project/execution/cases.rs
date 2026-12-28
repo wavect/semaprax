@@ -100,6 +100,7 @@ pub struct ProjectTestCase {
     pub(super) max_steps: usize,
     pub(super) failure: Option<ProjectContractFailure>,
     pub(super) fault: Option<ProjectRuntimeFault>,
+    pub(super) depth_site: Option<String>,
     pub(super) decision: Option<ProjectTestDecision>,
 }
 
@@ -133,6 +134,11 @@ impl ProjectTestCase {
         self.fault.as_ref()
     }
 
+    /// Human-only detail captured before the next test. Absent on wire replay.
+    pub fn depth_site(&self) -> Option<&str> {
+        self.depth_site.as_deref()
+    }
+
     pub const fn decision(&self) -> Option<&ProjectTestDecision> {
         self.decision.as_ref()
     }
@@ -146,6 +152,20 @@ impl ProjectTestCase {
 pub(super) enum CaseRun {
     Completed(Vec<ProjectTestCase>),
     Cancelled { before_step: usize },
+}
+
+/// The interpreter records the denied declaration, which may be in a
+/// different module from the test. Do not infer a location from the caller.
+pub(super) fn depth_site(snapshot: &ProjectRevision) -> Option<String> {
+    interpreter::take_depth_site(|id, span| {
+        let function = snapshot.semantic.rename_function(id)?;
+        let source = snapshot
+            .sources
+            .iter()
+            .find(|source| source.path() == function.path)?;
+        let declaration = source.source().get(span.start..span.end)?;
+        (!declaration.is_empty()).then_some(source.path())
+    })
 }
 
 /// Project the interpreter's frame detail onto the retained sources.
@@ -259,21 +279,14 @@ pub(super) fn test_decision(
 }
 
 /// The `test_` cases of `module` in the linked program, in the program's
-/// stable-identity order: zero-parameter `i64` functions with explicit
-/// identities. A `test_` function
-/// of another shape is not a case.
+/// stable-identity order: zero-parameter `i64` functions, also those
+/// with an automatic identity. A `test_` function of another shape is no case.
 pub(in crate::project) fn case_selection<'a>(
     snapshot: &'a ProjectRevision,
     program: &'a hir::ResolvedProgram,
     module: &'a str,
 ) -> impl Iterator<Item = &'a hir::ResolvedFunction> + 'a {
     program.functions.iter().filter(move |function| {
-        let explicit = program
-            .declarations
-            .declaration(&function.id)
-            .is_some_and(|declaration| {
-                declaration.identity_origin == hir::IdentityOrigin::Explicit
-            });
         let declared_here = snapshot
             .semantic
             .rename_function(function.id.as_str())
@@ -281,7 +294,6 @@ pub(in crate::project) fn case_selection<'a>(
         function.name.starts_with(TEST_CASE_PREFIX)
             && function.params.is_empty()
             && function.return_type == hir::ResolvedType::I64
-            && explicit
             && declared_here
     })
 }
@@ -304,19 +316,10 @@ pub(super) fn skipped_selection(
                 .is_some_and(|declared| declared.module == module)
         })
         .filter_map(|function| {
-            let explicit =
-                program
-                    .declarations
-                    .declaration(&function.id)
-                    .is_some_and(|declaration| {
-                        declaration.identity_origin == hir::IdentityOrigin::Explicit
-                    });
             let reason = if !function.params.is_empty() {
                 "it takes parameters"
             } else if function.return_type != hir::ResolvedType::I64 {
                 "it does not return `i64`"
-            } else if !explicit {
-                "it has no explicit `@id`"
             } else {
                 return None;
             };
@@ -391,6 +394,10 @@ pub(super) fn run_selected<'a>(
                 ))]);
             }
         };
+        let depth_site = match outcome {
+            ProjectExecutionOutcome::CallDepthExceeded => depth_site(snapshot),
+            _ => None,
+        };
         let detail = evaluated
             .failure
             .as_ref()
@@ -413,6 +420,7 @@ pub(super) fn run_selected<'a>(
             max_steps: evaluated.max_steps,
             failure,
             fault,
+            depth_site,
             decision,
         });
     }

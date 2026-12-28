@@ -70,6 +70,15 @@ impl<'s> Builder<'s, '_> {
                         self.leaf(crate::cleanup::BOX_DROP_LIFECYCLE_ID, depth, &mut profile)?;
                         continue;
                     }
+                    // Depth zero is the root of a slot, which keeps its cases.
+                    if depth > 0 && outcome::sealed(ty, self.payer)? {
+                        self.leaf(
+                            crate::cleanup::VARIANT_DROP_LIFECYCLE_ID,
+                            depth,
+                            &mut profile,
+                        )?;
+                        continue;
+                    }
                     let ResolvedType::Nominal {
                         declaration,
                         arguments,

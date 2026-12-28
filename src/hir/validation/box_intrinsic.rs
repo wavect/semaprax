@@ -161,10 +161,16 @@ pub(super) fn signature(
         return Ok(Some(signature));
     }
     if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-        if instance.is_some() || !type_arguments.is_empty() || args.len() != op.argument_count() {
-            return Err(hir_error("invalid immutable list operation call shape"));
-        }
-        return Ok(Some((op.resolved_params(), op.resolved_return_type())));
+        let signature = op.resolved_signature(type_arguments).filter(|_| {
+            instance.is_none()
+                && args.len() == op.argument_count()
+                && type_arguments
+                    .iter()
+                    .all(|ty| crate::recursive_variants::is_node(declarations, ty))
+        });
+        return signature
+            .map(Some)
+            .ok_or_else(|| hir_error("invalid immutable list operation call shape"));
     }
     if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
         if instance.is_some()

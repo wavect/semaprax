@@ -442,6 +442,33 @@ The six manifest file rows are `descriptor.json`, `module.c`,
 directory additionally contains `semaprax.native-rust-interop.json`. The
 manifest never hashes itself.
 
+## Preview a single-source Rust SDK
+
+The unpublished builder crate exposes
+`preview_native_rust_sdk(source, source_path, NativeRustSdkOptions)`.
+This Rust API labels diagnostics with the logical path and accepts the same
+source, explicit selections and current-host profile as the ordinary
+single-source builder. It checks the source, canonicalizes selections,
+prepares Phase A and replays its descriptor in memory. It needs no output
+path, filesystem access, external tools or host execution.
+
+On success `NativeRustSdkPreview` contains the module, canonical source
+revision, descriptor digest, target triple, validated capabilities and
+stable-ID-ordered exports and imports. Each export includes the encoded
+method signature and optional direct and borrowing callback signatures.
+Each import includes the encoded trait declaration, optional failure domain
+and optional field with both `Functions` and `Callbacks` bounds. The same
+renderers and omission rules apply during package generation. For example,
+an ambiguous import tail suppresses ordinary host fields for every import.
+The [calculator example](../examples/calculator-rust/README.md#preview-the-selected-api-from-rust)
+shows the mixed case.
+
+The preview returns no bodies or executable handles. It does not check
+tool availability, linking, publication paths or consumer code. Its owned
+data grants no permission to build or call a host. Publication takes the
+original inputs again and performs its own checks. Projects, indexed
+bindings and owned-data packages are outside this preview.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API
@@ -483,6 +510,74 @@ types. The public module forbids unsafe Rust; only the unchanged private sibling
 FFI module contains reviewed unsafe code. The bridge remains opaque,
 same-thread, non-reentrant, and `!Send`/`!Sync`, with the private depth, call,
 panic, capability, and success-only result-publication rules unchanged.
+
+Standalone and non-indexed scalar Project SDKs also offer short export
+methods that forward to the encoded methods. For example, stable ID
+`calculator.callback.apply` admits `sdk.apply(19, 22)`. Only the final
+dot-separated component of the stable ID supplies a name. It must be
+unique across all selected exports and imports and be an ordinary ASCII
+Rust identifier without raw escaping. Empty ID components, Rust keywords,
+`_`, `union`, `macro_rules`, `raw`, `safe`, `auto`, `default`, `new`,
+`bridge`, `drop` and the entire `spx_` prefix are excluded. There is no
+suffixing or selection-order tie-break. Display renames have no effect.
+
+If every import qualifies, `Callbacks` implements `NativeRustSdkImports`
+with one public field per import. Each field takes a function or borrowing
+`FnMut` with that import's parameter types and closed
+`NativeRustSdkImportResult<T>` result. An import-free host is `Callbacks {}`.
+The adapter adds no boxing, allocation or blanket implementation.
+If any import is ambiguous or ineligible, implement the existing trait.
+Encoded methods remain available in all cases. Short methods and callback
+fields add no descriptor rows or ABI symbols. The authenticated package
+includes the changed facade bytes. Indexed packages keep their existing
+generated hosts. See the [borrowing example](../examples/calculator-rust/README.md).
+
+The same all-or-none naming rule admits a second host, `Functions`.
+For `failure infallible`, its field accepts `FnMut(Args) -> T`. For
+`failure status "domain"`, the field accepts
+`FnMut(Args) -> Result<T, ImportError>`. Here `Args` denotes the declared
+positional parameters. A status-bearing host also exposes `ImportError`
+with just `code: NonZeroU32` and `retryable: bool`. The generated adapter
+selects the Import class and the existing descriptor-bound bridge supplies
+the domain. It forwards each call once. A caught panic still produces
+`HostPanicked`, including for an infallible function. Neither host infers
+capabilities. Use `Callbacks` or the full trait to report `HostFailure`
+separately. The [mixed source example](../examples/calculator-rust/functions/math.spx)
+and [Rust implementation](../examples/calculator-rust/functions/main.rs)
+exercise both signatures.
+
+For one or more eligible imports, `Functions::with_state` consumes the
+function fields and borrows one caller-owned Rust value exclusively. The
+resulting `StatefulFunctions` implements `NativeRustSdkImports` when every
+field accepts an additional first argument `&mut S` for the same `S`. Each
+call reborrows the receiver for that invocation. Rust checks the lifetime
+and exclusivity statically. The wrapper stores its fields privately and
+uses no heap allocation or dynamic borrow checks. A field named
+`with_state` remains a field and the adapter remains an inherent method.
+
+The remaining arguments, result channels, first-failure behavior, explicit
+capability admission and ABI are unchanged. The SDK can be dropped to
+return access to the caller's state, including effects that preceded a
+failure. Preview v1 continues to show the ordinary `Functions` bounds.
+Prepend the mutable receiver to each of those bounds for this adapter.
+
+The generated admission and call errors, and `ImportError` when present,
+implement `Display` and `std::error::Error`. A Rust caller can use `?`
+with a boxed standard error and downcast it to recover the exact failure.
+Match on the typed value to make retry decisions. Display text omits
+arguments and panic payloads. A caught panic does not roll back effects
+already performed by a host function.
+
+Each eligible direct export also offers a synchronous `<name>_callback()`
+method unless the resulting name matches any selected ID tail or starts
+with `spx_`. The direct method takes precedence. For example,
+`sdk.apply_callback()` returns
+`impl FnMut(i64, i64) -> Result<i64, NativeRustSdkCallError> + '_`.
+Zero-argument exports produce `FnMut()`. The closure borrows the SDK
+exclusively and forwards arguments to the direct method on every call.
+It keeps the same explicit error and panic handling. The SDK cannot be
+used separately during that borrow or sent through it to another thread.
+This adapter neither registers a callback nor stores a SEMAPRAX environment.
 
 `SEMAPRAX_ARCHIVER` must select one explicit absolute held image. Linux uses
 the frozen deterministic `rcsD` invocation; macOS admits only
@@ -565,6 +660,21 @@ the distinct `semaprax.project-native-rust-interop-descriptor.v1` descriptor,
 `semaprax.project-native-rust-sdk.v1` outer manifest. Their domain-separated
 digests and exact replay prevent a direct-source subject, Project subject,
 descriptor, bundle, or outer manifest from being substituted for another.
+
+That subject records exactly one pair: Project schema `semaprax.project.v1` and
+graph schema `semaprax.project-semantic-graph.v1`. A Project with any other
+pair, which includes every indexed Rust build (graph v5 or v7), gets
+`semaprax.project-native-rust-subject.v2`: the same members with the real two
+schemas, under the digest domain
+`semaprax.project-native-rust-interop.subject.v2`. A reader of v1 accepts only
+the v1 pair. A reader of v2 accepts Project schemas v1 to v34 and Project
+graphs v1 to v8, refuses the v1 pair, and names a schema it does not know.
+Both readers check the Project schema against the embedded manifest. For a
+table manifest the profile determines the Project schema. The
+descriptor and bundle versions stay as they are, since both bind the subject by
+its digest. Until 2026-12-25 every subject named the v1 pair; such a bundle of
+another Project is not rewritten, and building it again gives new digests.
+
 The returned `ProjectNativeRustSdkBundle` exposes the authenticated Project
 revision, workspace revision, and Project-subject digest in addition to the
 ordinary SDK bundle.
@@ -578,9 +688,54 @@ one compact JSON object plus LF with schema
 `semaprax.project-native-rust-sdk-result.v1` and exact ordered keys
 `crate_name`, `manifest_digest`, `project_revision`, `schema`,
 `subject_digest`, `target_triple`, and `workspace_revision`. Failure output is
-path-, source-, and tool-output-free. The builder remains the sole owner of
-fresh-child admission, held-path authentication, tool execution, and
-publication.
+path-, source-, and tool-output-free. A Project with a profile is refused with
+`SPX-J114`, which names the profile and points to `semaprax build --target
+rust`. The builder remains the sole owner of fresh-child admission, held-path
+authentication, tool execution, and publication.
+
+For one standalone source, use
+`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] --output <fresh-absolute-path>`.
+The options may appear in any order. Supply `--stdin` and `--output` once
+each. Repeat the selection options once per ID, with 1–32 exports, 0–32
+imports and 0–64 capabilities. Each value is one argument of 1–128 ASCII
+bytes drawn from lowercase letters, digits, underscore, dot and hyphen.
+A leading hyphen is reserved for options. IDs must be unique within each
+list, and exports and imports must be disjoint. The builder checks the
+selected closure and exact capability set derived from the selected imports.
+
+The command reads up to 16,777,216 bytes of nonempty UTF-8 from stdin,
+probing at most one more byte for overflow. It passes the input to
+`build_native_rust_sdk` with the fixed diagnostic name `stdin.spx`.
+There is no source file lookup, Project discovery or implicit capability.
+The same held-tool checks, target limits, digest rules, fresh publication
+and callback ABI apply. This route does not authorize Wasm imports.
+A successful command emits one compact JSON object followed by LF with
+ordered keys `crate_name`, `manifest_digest`, `schema`, `target_triple`
+and schema `semaprax.native-rust-sdk-result.v1`. Invalid arguments exit 2
+with `SPX-B112`. Input or builder refusal exits 1 with a code and fixed
+message on stderr, without source, paths or tool output. An output-stream
+failure after publication reports `SPX-I233` and cannot undo the build.
+See the [callback consumer](../examples/calculator-rust/README.md).
+
+To inspect that same single-source selection, use
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json]`.
+This command shares the source selection, UTF-8 input bounds, diagnostic
+label and redacted error rules above. It accepts neither an output path
+nor a manifest. It calls `preview_native_rust_sdk` once without starting
+native tools or staging files. The default report shows the current host
+target, module, required capabilities and Rust signatures by stable ID.
+
+Supply `--json` once for one compact UTF-8 object plus LF. The schema is
+`semaprax.native-rust-sdk-preview.v1`. Its keys in order are
+`capabilities`, `descriptor_digest`, `exports`, `imports`, `module`, `schema`,
+`source_revision` and `target_triple`. Both digests use the SDK's
+`sha256:` spelling. The source revision binds canonical source. Export rows
+contain `callback`, `direct`, `encoded` and `id`. Import rows contain
+`encoded`, `failure_domain`, `host` and `id`. The host object contains the
+`callbacks` and `functions` closure bounds and the field `name`.
+Unavailable optional signatures, domains and host objects are JSON
+`null`. Lists follow canonical selection order. A successful preview
+cannot be used to authorize a later build.
 
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection

@@ -2,7 +2,6 @@
 mod sort_keys;
 use super::super::OwnedRecordValue;
 use super::*;
-use std::collections::BTreeMap;
 
 impl Evaluator<'_> {
     pub(super) fn clone_owned_vec_element(
@@ -20,7 +19,7 @@ impl Evaluator<'_> {
             .ok()
             .and_then(|index| vector.values.get(index))
             .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
-        if !element_value_matches_type(self.declarations, value, element) {
+        if !self.element_is_authentic(element, value) {
             return Err(Flow::Guard("forged owned Vec clone element"));
         }
         let layout = crate::hir::owned_leaf_collection::layout(self.declarations, element)
@@ -29,7 +28,7 @@ impl Evaluator<'_> {
             let Value::Record(record) = value else {
                 return Err(Flow::Guard("missing owned record"));
             };
-            let mut copied = BTreeMap::new();
+            let mut copied = crate::interpreter::FieldMap::with_capacity(fields.len());
             // Declaration order is evaluation order. On a later failure the local
             // map drops every completed clone, leaving the borrowed vector intact.
             for field in fields {
@@ -86,13 +85,36 @@ impl Evaluator<'_> {
             }));
         }
         if let Value::Vec(row) = value {
-            // A row copy keeps its length and capacity; its scalars are Copy.
+            // A row copy keeps its length and capacity. Its elements are scalars,
+            // texts, or records of those; an error drops the ones copied before.
             let mut values = Vec::new();
             values.try_reserve_exact(row.capacity).map_err(|_| {
                 Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE))
             })?;
             for value in &row.values {
-                values.push(super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?);
+                values.push(match value {
+                    Value::Record(record)
+                        if record
+                            .fields
+                            .values()
+                            .any(|f| matches!(f, Value::String(_))) =>
+                    {
+                        let mut fields =
+                            crate::interpreter::FieldMap::with_capacity(record.fields.len());
+                        for (id, value) in record.fields.iter() {
+                            fields.insert(id.clone(), self.clone_owned_vec_leaf(value)?);
+                        }
+                        Value::Record(Arc::new(OwnedRecordValue {
+                            record: record.record.clone(),
+                            fields,
+                        }))
+                    }
+                    Value::Record(_) => self.clone_value(value)?,
+                    Value::String(_) => self.clone_owned_vec_leaf(value)?,
+                    value => {
+                        super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?
+                    }
+                });
             }
             return Ok(Value::Vec(Arc::new(OwnedVecValue {
                 element: row.element.clone(),
@@ -126,10 +148,7 @@ impl Evaluator<'_> {
         let layout = crate::hir::owned_leaf_collection::layout(self.declarations, element)
             .ok_or(Flow::Guard("invalid owned Vec sort layout"))?;
         if vector.element != *element
-            || vector
-                .values
-                .iter()
-                .any(|value| !element_value_matches_type(self.declarations, value, element))
+            || !elements_match_type(self.declarations, &vector.values, element)
         {
             return Err(Flow::Guard("forged owned Vec sort element"));
         }
@@ -138,26 +157,11 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        // Stable binary insertion has no payload clone or temporary allocation:
-        // n rows take at most n * ceil(log2(n)) comparisons, 106,496 for 8,192.
-        for index in 1..vector.values.len() {
-            let (mut low, mut high) = (0, index);
-            while low < high {
-                let middle = low + (high - low) / 2;
-                let order = compare(
-                    &vector.values[index],
-                    &vector.values[middle],
-                    layout.fields,
-                    &mut self.fused,
-                )?;
-                if order.is_lt() {
-                    high = middle;
-                } else {
-                    low = middle + 1;
-                }
-            }
-            vector.values[low..=index].rotate_right(1);
-        }
+        let order = stable_order(vector.values.len(), |a, b| {
+            let (a, b) = (&vector.values[a], &vector.values[b]);
+            compare(a, b, layout.fields, &mut self.fused)
+        })?;
+        rearrange(&mut vector.values, order);
         vector.generation = vector
             .generation
             .checked_add(1)
@@ -165,6 +169,61 @@ impl Evaluator<'_> {
         Ok(Value::Vec(Arc::new(vector)))
     }
 }
+/// The positions `0..count` in the order of `compare`, equal ones as they
+/// stand: a merge sort of positions, so n rows take about n * log2(n)
+/// comparisons and no payload is cloned. The first failure ends it.
+fn stable_order(
+    count: usize,
+    mut compare: impl FnMut(usize, usize) -> Result<std::cmp::Ordering, Flow>,
+) -> Result<Vec<usize>, Flow> {
+    let mut order: Vec<usize> = Vec::new();
+    let mut merged: Vec<usize> = Vec::new();
+    for positions in [&mut order, &mut merged] {
+        positions
+            .try_reserve_exact(count)
+            .map_err(|_| Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE)))?;
+    }
+    order.extend(0..count);
+    let mut width = 1;
+    while width < count {
+        merged.clear();
+        for pair in order.chunks(2 * width) {
+            let (mut left, mut right) = pair.split_at(width.min(pair.len()));
+            while let (Some((a, after_a)), Some((b, after_b))) =
+                (left.split_first(), right.split_first())
+            {
+                if compare(*b, *a)?.is_lt() {
+                    merged.push(*b);
+                    right = after_b;
+                } else {
+                    merged.push(*a);
+                    left = after_a;
+                }
+            }
+            merged.extend_from_slice(left);
+            merged.extend_from_slice(right);
+        }
+        std::mem::swap(&mut order, &mut merged);
+        width *= 2;
+    }
+    Ok(order)
+}
+
+/// Put `values[order[i]]` at `i`, one exchange for each value that moves.
+fn rearrange(values: &mut [Value], mut order: Vec<usize>) {
+    for start in 0..order.len() {
+        let mut at = start;
+        loop {
+            let from = std::mem::replace(&mut order[at], at);
+            if from == start || from == at {
+                break;
+            }
+            values.swap(at, from);
+            at = from;
+        }
+    }
+}
+
 fn leaf_compare(
     a: &Value,
     b: &Value,

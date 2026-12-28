@@ -93,6 +93,11 @@ impl Resolver<'_, '_> {
                 ResolvedType::I64,
                 OwnershipMode::Value,
             ),
+            ExprKind::Uint32(value) => (
+                ResolvedExprKind::Uint32(*value),
+                ResolvedType::U32,
+                OwnershipMode::Value,
+            ),
             ExprKind::Int32(value) => (
                 ResolvedExprKind::Int32(*value),
                 ResolvedType::I32,
@@ -898,6 +903,7 @@ impl Resolver<'_, '_> {
                     nearest,
                 )?;
                 let ty = match op {
+                    BinaryOp::Add if left.ty == ResolvedType::U32 => ResolvedType::U32,
                     BinaryOp::Add
                     | BinaryOp::Sub
                     | BinaryOp::Mul
@@ -1066,13 +1072,21 @@ impl Resolver<'_, '_> {
                                 initializer.name_span,
                             )
                         })?;
-                    let value = self.resolve_expr_recursive_reference_inner(
+                    let known = |name: &str| bindings.get(name).map(|binding| &binding.ty);
+                    let copied = self.stores_a_copy(&case, &field, &initializer.value, known);
+                    let trail = if copied { ".arg.0" } else { "" };
+                    let mut value = self.resolve_expr_recursive_reference_inner(
                         function,
                         &initializer.value,
                         bindings,
-                        &format!("{path}.field.{index}.value"),
+                        &format!("{path}.field.{index}.value{trail}"),
                         nearest,
                     )?;
+                    if let Some(ty) = self.referring_field(&case, &field) {
+                        let id =
+                            ExpressionId::new(function, &format!("{path}.field.{index}.value"));
+                        value = crate::recursive_variants::field_call(id, ty, value);
+                    }
                     resolved_fields.push(ResolvedFieldInitializer { field, value });
                 }
                 let ty = ResolvedType::Nominal {
@@ -1425,16 +1439,20 @@ impl Resolver<'_, '_> {
                                     &matched_type,
                                     &instance_arguments,
                                 )?;
-                                let ownership = self.function_expression_ownership(
-                                    function,
-                                    &field_ty,
-                                    match mode {
-                                        ResolvedMatchMode::Own => OwnershipMode::Own,
-                                        ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
-                                        ResolvedMatchMode::Value => OwnershipMode::Value,
-                                    },
-                                    field.span,
-                                )?;
+                                let ownership = if field_ty == ResolvedType::Str {
+                                    OwnershipMode::Borrow
+                                } else {
+                                    self.function_expression_ownership(
+                                        function,
+                                        &field_ty,
+                                        match mode {
+                                            ResolvedMatchMode::Own => OwnershipMode::Own,
+                                            ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
+                                            ResolvedMatchMode::Value => OwnershipMode::Value,
+                                        },
+                                        field.span,
+                                    )?
+                                };
                                 let binding = ResolvedBinding {
                                     id: ValueId::local(
                                         function,

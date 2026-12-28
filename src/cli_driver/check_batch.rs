@@ -181,25 +181,31 @@ fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
     Ok((out, failed))
 }
 
+// A summary can represent many programs. It has no revision or edit authority.
+fn diagnostic_summary(source: &str) -> (serde_json::Value, bool) {
+    let (_, diagnostics) = analyze(source);
+    let errors = diagnostics.iter().filter(|d| d.severity.is_error()).count();
+    let first = diagnostics
+        .iter()
+        .find(|d| d.severity.is_error())
+        .or_else(|| diagnostics.first());
+    let summary = if let Some(first) = first {
+        let span = first.span.map(|s| [s.start, s.end]);
+        serde_json::json!([errors, diagnostics.len() - errors, first.code, span])
+    } else {
+        serde_json::json!([])
+    };
+    (summary, errors != 0)
+}
+
 // Group only the projection. Every input still gets an independent analysis,
 // including distinct programs with identical first diagnostics.
 fn render_triage(sources: &[String], request: &[u8]) -> Result<(Response, bool), fmt::Error> {
     let mut runs: Vec<(usize, serde_json::Value)> = Vec::new();
     let mut failed = false;
     for source in sources {
-        let (_, diagnostics) = analyze(source);
-        let errors = diagnostics.iter().filter(|d| d.severity.is_error()).count();
-        failed |= errors != 0;
-        let first = diagnostics
-            .iter()
-            .find(|d| d.severity.is_error())
-            .or_else(|| diagnostics.first());
-        let summary = if let Some(first) = first {
-            let span = first.span.map(|s| [s.start, s.end]);
-            serde_json::json!([errors, diagnostics.len() - errors, first.code, span])
-        } else {
-            serde_json::json!([])
-        };
+        let (summary, rejected) = diagnostic_summary(source);
+        failed |= rejected;
         if let Some((count, prior)) = runs.last_mut() {
             if *prior == summary {
                 *count += 1;
@@ -391,8 +397,14 @@ fn apply_edits(previous: &str, line: &[u8], multi: bool, source_left: usize) -> 
     Ok(next)
 }
 
+enum EditReply {
+    Brief,
+    Full,
+    Summary,
+}
+
 // Each accepted frame advances only this private in-memory source.
-fn edits(multi: bool, full: bool) -> Result<(), u8> {
+fn edits(multi: bool, reply: EditReply) -> Result<(), u8> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut source: Option<String> = None;
@@ -426,10 +438,14 @@ fn edits(multi: bool, full: bool) -> Result<(), u8> {
             }
             initial
         };
-        let (response, rejected) = if full {
-            render(std::slice::from_ref(&next), None)
-        } else {
-            render_brief(&next)
+        let (response, rejected) = match reply {
+            EditReply::Brief => render_brief(&next),
+            EditReply::Full => render(std::slice::from_ref(&next), None),
+            EditReply::Summary => {
+                let (summary, rejected) = diagnostic_summary(&next);
+                let mut out = Response::default();
+                writeln!(out, "{summary}").map(|()| (out, rejected))
+            }
         }
         .map_err(|_| reject("response exceeds 4194304 bytes"))?;
         if response.0.len() > output_left {
@@ -494,13 +510,17 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         [flag] if flag == "--brief-json" => return brief(),
         [flag] if flag == "--fs-readonly-json" => return fs_readonly(),
         [flag, options @ ..] if flag == "--edits-json" => {
-            return match options {
-                [] => edits(false, false),
-                [a] if a == "--multi" => edits(true, false),
-                [a] if a == "--full" => edits(false, true),
-                [a, b] if a == "--multi" && b == "--full" => edits(true, true),
-                _ => Err(reject("invalid edit options")),
-            }
+            let (multi, format) = match options {
+                [first, rest @ ..] if first == "--multi" => (true, rest),
+                _ => (false, options),
+            };
+            let reply = match format {
+                [] => EditReply::Brief,
+                [flag] if flag == "--full" => EditReply::Full,
+                [flag] if flag == "--summary" => EditReply::Summary,
+                _ => return Err(reject("invalid edit options")),
+            };
+            return edits(multi, reply);
         }
         [flag] if flag == "--batch-json" => (false, false),
         [flag] if flag == "--verdict-json" => (false, true),

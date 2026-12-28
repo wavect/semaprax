@@ -70,7 +70,7 @@ fn string_conditions_roundtrip_and_reject_missing_scope_finalizers() {
 }
 #[test]
 fn string_condition_cannot_consume_an_enclosing_owner() {
-    let source="module negative; fn consume(value:string)->bool {string_len(value)>0} fn main()->i64 {let value=\"x\";while consume(value){0} 0}";
+    let source="module negative; fn consume(value:string)->bool {string_len(value)>0} fn main()->i64 {let value=string_from_i64(1);while consume(value){0} 0}";
     let ast = parse(source, Path::new("condition-negative.spx")).unwrap();
     let errors = verify::verify(&ast);
     assert!(

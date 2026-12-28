@@ -1,25 +1,29 @@
-# The surface syntax of one `.spx` file, over the lexer's tokens. It admits
-# every program the parser admits, and more: names, types and ownership are the
-# checker's work. `check.py` recognizes with it and writes `semaprax.gbnf`.
+# The surface syntax of one `.spx` file, over the lexer's tokens. Both
+# readers must accept the parser's positive fixtures. The checker still
+# decides names, types and ownership. `check.py` writes `semaprax.gbnf`.
 
-program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl*
+program: ('module' path ';'?)? use* ('permit' effects ';'?)? decl* | 'module' path ';' nativelaw nativelaw*
+nativelaw: id 'law' ('contract' STRING ('requires' | 'ensures') | 'relational') '(' lawbinder (',' lawbinder)* ')' expr 'evidence' @EVIDENCE ';'
+lawbinder: IDENT ':' @LAW_TYPES
 path: IDENT ('.' IDENT)*
 use: 'use' ('function' | 'type' | 'protocol') '@' IDENT '(' STRING ')' 'from' path 'as' IDENT ';'
 effects: '{' (path (',' path)* ','?)? '}'
 id: '@' 'id' '(' STRING ')'
 audit: '@' 'audit' '(' STRING ')'
-testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
+testattr: '@' @TEST_INPUTS '(' (STRING (',' STRING)* ','?)? ')'
 
 decl: id? testattr* 'pub'? item
 item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
-function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* ('decreases' expr clause*)? body
+function: 'fn' IDENT typaramsfn? '(' params? ')' (clause* decreases? body | '->' type clause* decreases? valbody)
+decreases: 'decreases' expr clause*
 law: 'law' IDENT '(' mparams? ')' ('requires' expr)* block
 params: param (',' param)* ','?
-param: IDENT (':' mode? type)?
+param: IDENT (':' mode? type)? | 'mut' IDENT ':' type | IDENT ':' '&'? 'mut' type
 mode: 'own' | 'borrow' | 'shared'
 clause: 'uses' effects | 'yields' type '->' type | 'follows' 'session' 'protocol' STRING | 'requires' expr | 'ensures' expr
 body: block | '=' expr ';'
+valbody: valblock | '=' expr ';'
 typarams: '<' IDENT (',' IDENT)* '>'
 
 record: ('record' | 'struct') IDENT typarams? '{' fields '}' ('requires' expr)* ';'?
@@ -31,7 +35,10 @@ case: id? IDENT ('{' fields '}' | '(' types? ')')?
 class: 'class' IDENT typarams? (':' type)? '{' member* '}'
 member: id? 'pub'? (function | IDENT ':' type ',')
 const: 'const' IDENT ':' type '=' expr ';'
-alias: ('type' | 'typedef') IDENT '=' type ';'
+alias: ('type' | 'typedef') IDENT '=' type ';' | refinement
+
+# A refinement also ends at EOF or the start of the next declaration.
+refinement: 'type' IDENT '=' @REFINEMENT_BASES 'where' expr ';'?
 
 resource: 'resource' IDENT typarams? (';' | '{' (id? 'drop' ('trivial' | 'import' STRING) ';')* '}')
 protocol: 'protocol' IDENT '{' (id? 'fn' IDENT '(' mparams? ')' '->' type ';')* '}'
@@ -56,26 +63,35 @@ types: type (',' type)* ','?
 typeargs: '<' types '>'
 
 block: '{' stmt* tail? '}'
+# A block that stands for a value ends in one, or leaves.
+valblock: '{' stmt* (tail | leave) '}'
+leave: ('return' expr? | 'break' | 'continue') ';'
 stmt: audit? 'let' 'mut'? binder (':' type)? '=' expr ';'
   | audit? 'let' 'mut'? binder ':' path '<' types '>=' expr ';'
+  | 'let' ('Some' | 'Ok') '(' IDENT ')' '=' expr 'else' block ';'
   | audit (expr ';' | 'unsafe' block)
   | expr (assign expr)? ';'
   | 'return' expr? ';'
-  | 'while' cond ('decreases' expr)? block
-  | 'for' ('own' | 'borrow')? binder ('at' IDENT)? 'in' ('own' | 'borrow')? cond ('.' '.' '='? cond)? block
-  | 'loop' block
+  | 'while' cond loopclauses block
+  | 'for' ('own' | 'borrow')? forbinder ('at' IDENT)? 'in' ('own' | 'borrow')? forsource block
+  | 'loop' loopclauses block
   | blocklike ';'?
   | ';'
+loopclauses: ('invariant' expr)* ('decreases' expr ('invariant' expr)*)?
 tail: expr | 'return' expr?
 binder: IDENT | '(' IDENT (',' IDENT)* ','? ')'
+forbinder: binder | IDENT ',' IDENT | '(' IDENT ',' '(' IDENT ',' IDENT ')' ')'
+forsource: cond ('.' '.' '='? cond)? | '(' expr '.' '.' '='? expr ')' ('.' IDENT '(' expr? ')')*
 assign: '=' | '+' '=' | '-' '=' | '*' '=' | '/' '=' | '%' '=' | '&' '=' | '|' '=' | '^' '=' | '<' '<=' | '>' '>='
 blocklike: block | if | match
 if: 'if' cond block (elif)* ('else' block)?
+valif: 'if' cond valblock (velif)* 'else' valblock
+velif: 'else' 'if' cond valblock | ('elif' | 'elseif') cond valblock
 elif: 'else' 'if' cond block | ('elif' | 'elseif') cond block
 cond: expr | 'let' pattern '=' expr
 
 match: 'match' ('own' | 'borrow' | 'shared')? expr '{' (arm (','? arm)* ','?)? '}'
-arm: pattern ('if' expr)? '=>' (expr | 'return' expr? | stmtarm)
+arm: pattern ('if' expr)? '=>' (expr | block | 'return' expr? | stmtarm)
 stmtarm: expr assign expr
 pattern: onepat ('|' onepat)*
 onepat: '-'? literal ('.' '.' '='? '-'? literal)? | path typeargs? ('::' IDENT)? (('{' (fpat (',' fpat)* ','?)? '}') | '(' (pattern (',' pattern)* ','?)? ')')? | '(' (pattern (',' pattern)* ','?)? ')'
@@ -83,12 +99,21 @@ fpat: IDENT (':' pattern)? | '.' '.'
 
 expr: operand (binop operand)*
 binop: @BINOP
-operand: ('-' | '!' | '~')* primary postfix* ('as' type postfix*)*
-primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | blocklike | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
+# A cast follows the postfix chain. Group a cast to start another chain.
+operand: ('-' | '!' | '~')* primary postfix* ('as' @CAST_TARGETS)*
+quantified: @QUANTIFIERS IDENT (':' IDENT)? 'in' (IDENT | expr '.' '.' '='? expr) (':' | '=>') expr
+primary: quantified | mapliteral | literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | valblock | valif | match | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING
-closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? expr
+closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? (expr | block)
   | ('own' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
 cparam: IDENT (':' mode? type)?
-postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
+argument: expr | '&' 'mut' IDENT
+postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (argument (',' argument)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
 inits: (init (',' init)* ','?)?
 init: IDENT (':' expr)?
+typaramsfn: typarams | '<' IDENT ':' IDENT '>'
+
+# A typed empty map and a keyed literal are expressions, distinct from a block.
+# Only the first key must match the lookahead in at_map_literal.
+mapliteral: '{' (mapentry (',' expr ':' expr)* ','?)? '}'
+mapentry: ('-'? (INT | IDENT) | STRING | CHAR) ':' expr

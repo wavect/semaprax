@@ -4,8 +4,8 @@ Status: the Project v26 native-test gate passed on hosted macOS. The Project v28
 effectful result-range gate passed locally on macOS. The completion matrix
 owns product status.
 
-Audience: users of native-only source-command Projects, CLI authors, and
-compiler contributors.
+Audience: users who test Projects as compiled code, CLI authors, and compiler
+contributors.
 
 This specification adds an opt-in native target to the Project test command.
 The existing interpreter `semaprax test` route, its `semaprax.project-execution.v1`
@@ -22,8 +22,13 @@ semaprax test --manifest-path semaprax.toml --target native \
   --native-timeout-ms 10000 --native-max-output-bytes 65536
 ```
 
-The target is admitted only for Project v26 `source-command.v1` and Project
-v28 `source-command.resource-output.v1`. It uses the authenticated,
+The target is admitted for the source-command profiles and for the library
+profiles: Projects without a profile, `useful-text-consumer.v1`,
+`useful-data.v1`, `useful-data.v2`, `owned-data-api.v1`,
+`flat-owned-record-api.v1`, `owned-utf8-api.v1` and
+`nested-owned-record-api.v1`. A library has no capability grant, so its test
+closure must be pure. Every other profile refuses with `SPX-B104`. The target
+uses the authenticated,
 manifest-declared test module and its `test_program`; it does not compile the
 manifest command entry as a test. The test module's explicit-ID `main` is the
 first root. Each selected named case follows in stable-identity order. A named

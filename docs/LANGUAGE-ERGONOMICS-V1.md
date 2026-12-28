@@ -191,8 +191,8 @@ The reference interpreter and native C11 implement the family; native C
 inlines each numeric conversion and its range checks without a runtime
 helper. Core Wasm lowers them in the aggregate lane with the same checks. Public
 Wasm exports refuse a program that uses a float conversion with `SPX-W116`:
-"Conversions v1 operation `f64_from_i64` is not lowered to Core Wasm; run it on
-the reference interpreter or native C11".
+"`f64_from_i64` is not part of this WebAssembly build". The default web package
+has it, and so have `semaprax run` and `--target native`.
 
 ## Evidence
 

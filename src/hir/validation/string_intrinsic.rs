@@ -3,9 +3,11 @@ use super::*;
 
 pub(super) fn reject_reserved_identities(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     for declaration in program.declarations.declarations() {
-        if crate::string_ops::by_id(declaration.id.as_str()).is_some()
+        if declaration.id.as_str() == crate::literal_format::ID
+            || crate::string_ops::by_id(declaration.id.as_str()).is_some()
             || (declaration.kind == DeclarationKind::Function
-                && crate::string_ops::by_call(&declaration.name, 0).is_some())
+                && (declaration.name == crate::literal_format::NAME
+                    || crate::string_ops::by_call(&declaration.name, 0).is_some()))
         {
             return Err(hir_error(format!(
                 "resolved {:?} declaration `{}` aliases a compiler-owned string operation",
@@ -28,7 +30,9 @@ pub(super) fn reject_reserved_identities(program: &ResolvedProgram) -> Result<()
 }
 
 fn reject_function(id: &DeclarationId, name: &str, arity: usize) -> Result<(), Diagnostic> {
-    if crate::string_ops::by_id(id.as_str()).is_some()
+    if id.as_str() == crate::literal_format::ID
+        || name == crate::literal_format::NAME
+        || crate::string_ops::by_id(id.as_str()).is_some()
         || crate::string_ops::by_call(name, arity).is_some()
     {
         return Err(hir_error(format!(

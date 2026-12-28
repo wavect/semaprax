@@ -33,11 +33,10 @@ impl Emitter<'_> {
             self.output.push(0x42);
             write_i64(self.output, constant);
         }
+        let import = super::sort_keys::import_index(self.program) + 1;
+        let function = self.module_function("unique_by", import);
         self.output.push(0x10);
-        write_u32(
-            self.output,
-            super::sort_keys::import_index(self.program) + 1,
-        );
+        write_u32(self.output, function);
         self.output.push(0x22); // local.tee result
         write_u32(self.output, local);
         self.output.extend([0x41, SCRATCH_REFUSED, 0x46]);

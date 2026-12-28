@@ -65,7 +65,9 @@ fn owned_aggregate_function_and_borrowed_results_require_explicit_binding() {
 #[test]
 fn final_tail_underscore_and_initializer_exit_priorities_stay_closed() {
     assert_eq!(parse(&source("1;"), PATH).unwrap_err().code, "SPX-P106");
-    assert!(errors("let _=1; let _=2; 0")
+    // The second `_` takes a name of its own.
+    assert!(check(&source("let _=1; let _=2; 0"), PATH).is_ok());
+    assert!(errors("let a=1; let a=2; 0")
         .iter()
         .any(|d| d.code == "SPX-T209"));
     let diagnostics = errors("let mut i=0; while i<1 { {continue;}; i=i+1; 0 } i");

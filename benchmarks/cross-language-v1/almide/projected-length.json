@@ -1,0 +1,68 @@
+{
+  "compiler_sha256": "d8d144c2a7cf85db80c7745c684a70cede451b003a5a4dfc007294de0944110d",
+  "driver_sha256": "d056ae05dec7dbb8bf045a4eaf2edfb5565a8c4129c1f1e45bc089134d488473",
+  "reads": 100,
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "flags": [
+    "-std=c11",
+    "-O0",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-tautological-compare"
+  ],
+  "cases": [
+    {
+      "mode": "direct",
+      "utf8_bytes": 32,
+      "source_sha256": "40f64d32fbb7e2ea403a5f143742d684ba4b130e877d1a79eb871121af4872f9",
+      "emitted_sha256": "30fa1c2c3464e54bafd29dbc7e10e124e247de1916f2e3a0c24608cae15f6c49",
+      "measured_sha256": "4e14f13851eff8a1f46dd2e87d349fe6c17bc687f2ba25ff032dc7e7553f625f",
+      "status": "ok",
+      "total": 3200,
+      "clone_calls": 100,
+      "string_requests": 100,
+      "requested_bytes": 4100,
+      "copied_payload_bytes": 3200
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 32,
+      "source_sha256": "bbfb04824659b7a44ed76496b0e818cb06e0b071d7261a031d50eb0927b8dc30",
+      "emitted_sha256": "02cfa4fd864cfbddfb35d2a2a5237d4acf9dc49cec390a9cb6f5c53412b16030",
+      "measured_sha256": "d5cb480c0b4ad15cf4ac2a5c60753f411de115ff5e0657ddca066ebe63d36966",
+      "status": "ok",
+      "total": 3200,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    },
+    {
+      "mode": "direct",
+      "utf8_bytes": 16384,
+      "source_sha256": "5129c4959727ead79e7af720c3b691022cf9cb2c6733532f16b76128320993d3",
+      "emitted_sha256": "2e7a1cc6456b204722c238a652eb6bbd0c6d5e9ae10157bd2e9b36ae406f614b",
+      "measured_sha256": "e237911d732d7b2690f2e53a9404d90419238ddadbe567c5965c573a778f90de",
+      "status": "ok",
+      "total": 1638400,
+      "clone_calls": 100,
+      "string_requests": 100,
+      "requested_bytes": 1639300,
+      "copied_payload_bytes": 1638400
+    },
+    {
+      "mode": "view",
+      "utf8_bytes": 16384,
+      "source_sha256": "cb263fa44393ca73c85f9023f7b0f5c19ad60401136adf576af4f6f653b0c239",
+      "emitted_sha256": "a85c58200a670f410354324beebb5a3fa5ef73ac2de3210eb761a8c8d304b790",
+      "measured_sha256": "375b81f66a1469cc0c17b33164ccc2b6976454fef1604df04c918671ea5a877a",
+      "status": "ok",
+      "total": 1638400,
+      "clone_calls": 0,
+      "string_requests": 0,
+      "requested_bytes": 0,
+      "copied_payload_bytes": 0
+    }
+  ]
+}

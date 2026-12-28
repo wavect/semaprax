@@ -277,7 +277,9 @@ permit { process.args.read }
     assert!(document.contains("core.box"));
     assert!(!document.contains("stdin_stream"));
     let missing_effect = crate::parse(
-        &source.replace("uses { process.args.read }", ""),
+        &source
+            .replace("uses { process.args.read }", "")
+            .replace("permit { process.args.read }\n", ""),
         "guard-metadata.spx",
     )
     .unwrap();

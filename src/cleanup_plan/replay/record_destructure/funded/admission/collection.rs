@@ -25,11 +25,10 @@ pub(super) fn collection(
     while let Some(frame) = pending.pop() {
         budget.charge(function, 1, "collection admission frame")?;
         match frame {
-            Frame::Enter(ty, _) if vector(index, ty) => {
-                has_vector = true;
+            Frame::Enter(ty, _) if crate::hir::owned_collection_record::owned_field(index, ty) => {
+                has_vector |= vector(index, ty);
                 leaves += 1;
             }
-            Frame::Enter(ResolvedType::String | ResolvedType::Bytes, _) => leaves += 1,
             Frame::Enter(ty, _) if crate::vec_ops::resolved_element_is_admitted(ty) => {}
             Frame::Enter(ty, _) if copy_field(index, ty, function, budget)? => {}
             Frame::Enter(

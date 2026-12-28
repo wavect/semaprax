@@ -11,6 +11,8 @@ pub(super) fn owned_move(ty: &ResolvedType, value: &str) -> String {
         format!("spx_bytes_move(&{value})")
     } else if matches!(ty, ResolvedType::String) || crate::map_ops::is_collection(ty) {
         value.to_owned()
+    } else if crate::stdin_stream_ops::is_reader(ty) {
+        format!("spx_stdin_stream_move_v1(spx_ctx, &{value})")
     } else if crate::iterator_ops::is_iter(ty) {
         format!("spx_iter_move(spx_ctx, &{value})")
     } else if crate::cleanup::is_owned_bounded_box_type(ty) {

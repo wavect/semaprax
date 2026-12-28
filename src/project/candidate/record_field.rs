@@ -12,7 +12,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{
     DeclarationIndex, ResolvedType, ResolvedTypeDeclaration, ResolvedTypeDeclarationKind, TypeFacts,
 };
-use crate::project::{ProjectRevision, MAX_TOTAL_SOURCE_BYTES};
+use crate::project::ProjectRevision;
 
 use super::{intent, parse_revision};
 
@@ -53,6 +53,7 @@ impl FieldDefault {
             Self::Scalar { ty, .. } => match ty {
                 Type::I64 => ResolvedType::I64,
                 Type::Bool => ResolvedType::Bool,
+                Type::U32 => ResolvedType::U32,
                 Type::I32 => ResolvedType::I32,
                 Type::U8 => ResolvedType::U8,
                 Type::Usize => ResolvedType::Usize,
@@ -388,19 +389,10 @@ pub(super) fn validate(
             "record field migration changed the source inventory",
         ));
     }
-    for (program, source) in expected.iter().zip(after.sources()) {
-        let (canonical, overflow) =
-            crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
-                crate::format::canonical(program)
-            });
-        if overflow {
-            return Err(capacity("record migration replay exceeds source bounds"));
-        }
-        if program.path != source.path() || canonical != source.source() {
-            return Err(invalid(
-                "record migration differs from exact independent reconstruction",
-            ));
-        }
+    if !super::source_comments::reconstructs(before, &expected, after)? {
+        return Err(invalid(
+            "record migration differs from exact independent reconstruction",
+        ));
     }
     validate_checked_fields(before, after, &addition)
 }

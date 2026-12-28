@@ -194,3 +194,74 @@ fn lexical_continue_retains_exact_owned_payload_renewal_authority() {
         2
     );
 }
+/// A branch update is renewed where the two paths would disagree, and only
+/// there: a plan that was complete without it keeps its bytes. Every program
+/// also has to resolve, which builds and replays its plan (#3069).
+#[test]
+fn a_branch_update_is_renewed_only_where_its_paths_disagree() {
+    const PUSH: &str = "y = vec_push<i64>(y, 1);";
+    const READ: &str = "let r = map_has<string, i64>(a, \"q\");";
+    let replaced = "let z = \"a\"; y = vec_with_capacity<i64>(9usize);";
+    let cases = [
+        // The key that the map read stays live behind the vector.
+        (format!("{READ} let u = if r {{ {PUSH} 0 }} else {{ 0 }};"), 1),
+        (
+            format!("let u = if map_has<string, i64>(a, \"q\") {{ {PUSH} 0 }} else {{ 0 }};"),
+            1,
+        ),
+        (
+            format!("{READ} let u = if r {{ {PUSH} let v = if r {{ {PUSH} 0 }} else {{ 0 }}; v }} else {{ 0 }};"),
+            2,
+        ),
+        // Both paths put the vector last, or one gives it away.
+        (
+            format!("{READ} let u = if r {{ {PUSH} 0 }} else {{ {PUSH} 0 }};"),
+            0,
+        ),
+        (
+            format!("{READ} let u = if r {{ {PUSH} 0 }} else {{ {PUSH} 0 }}; let v = if r {{ {PUSH} 0 }} else {{ 0 }};"),
+            0,
+        ),
+        (
+            format!("{READ} let u = if r {{ {PUSH} 0 }} else {{ eat(y) }};"),
+            0,
+        ),
+        (
+            format!("{READ} {PUSH} let u = if r {{ {PUSH} 0 }} else {{ 0 }};"),
+            0,
+        ),
+        // The first update is renewed, so it does not put the vector last.
+        (
+            format!("let z = \"a\"; let r = true; let u = if r {{ {PUSH} let v = if r {{ {PUSH} 0 }} else {{ 0 }}; v }} else {{ 0 }};"),
+            2,
+        ),
+        (
+            format!("let z = vec_with_capacity<i64>(1usize); let r = eat(z) == 1; let u = if r {{ {PUSH} let v = if r {{ {PUSH} 0 }} else {{ 0 }}; v }} else {{ 0 }};"),
+            1,
+        ),
+        // A whole replacement keeps the place of the vector.
+        (
+            format!("{replaced} let u = if true {{ {PUSH} 0 }} else {{ 0 }};"),
+            1,
+        ),
+    ];
+    for (statements, renewed) in cases {
+        let source = format!(
+            "module branch.places;\n@id(\"eat\") fn eat(v: own Vec<i64>) -> i64 {{ 1 }}\n@id(\"app.main\") fn main() -> i64 {{\n let a = map_set<string, i64>(map_new<string, i64>(8usize), \"q\", 4);\n let mut y = vec_with_capacity<i64>(8usize);\n {statements}\n 0\n}}\n"
+        );
+        let parsed = crate::check(&source, "branch-places.spx").unwrap();
+        let program =
+            crate::hir::resolve(&parsed).unwrap_or_else(|error| panic!("{statements}: {error:?}"));
+        crate::hir::validate(&program).unwrap();
+        let function = program
+            .functions
+            .iter()
+            .find(|function| function.id.as_str() == "app.main")
+            .unwrap();
+        assert_eq!(
+            bindings_in(&program, function).len(),
+            renewed,
+            "{statements}"
+        );
+    }
+}

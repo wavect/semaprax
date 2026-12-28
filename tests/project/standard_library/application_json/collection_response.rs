@@ -49,6 +49,16 @@ fn install(label: &str, app: &str, bound: usize) -> std::path::PathBuf {
 }
 
 fn install_schema(label: &str, schema: &str, app: &str, bound: usize) -> std::path::PathBuf {
+    install_report(label, schema, app, bound, "response.report")
+}
+
+fn install_report(
+    label: &str,
+    schema: &str,
+    app: &str,
+    bound: usize,
+    report: &str,
+) -> std::path::PathBuf {
     let root = fixture(label, schema);
     let source = project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
         let revision = snapshot.retain_revision();
@@ -58,13 +68,13 @@ fn install_schema(label: &str, schema: &str, app: &str, bound: usize) -> std::pa
         let source = project::derive_json_codec_source_with_profile(
             &revision,
             "src/schema.spx",
-            "response.report",
+            report,
             policy,
         )?;
         project::verify_json_codec_source_with_profile(
             &revision,
             "src/schema.spx",
-            "response.report",
+            report,
             &source,
             policy,
         )?;
@@ -72,7 +82,7 @@ fn install_schema(label: &str, schema: &str, app: &str, bound: usize) -> std::pa
             project::verify_json_codec_source_with_profile(
                 &revision,
                 "src/schema.spx",
-                "response.report",
+                report,
                 &source,
                 project::JsonCodecProfile::CollectionResponse {
                     max_string_bytes: if bound == 64 { 63 } else { bound + 1 }
@@ -88,7 +98,7 @@ fn install_schema(label: &str, schema: &str, app: &str, bound: usize) -> std::pa
             project::verify_json_codec_source_with_profile(
                 &revision,
                 "src/schema.spx",
-                "response.report",
+                report,
                 &forged,
                 policy
             )
@@ -204,6 +214,7 @@ pub(super) fn assert_scoped_row_reads(program: &semaprax::hir::ResolvedProgram, 
                 }
                 E::Int(_)
                 | E::Int32(_)
+                | E::Uint32(_)
                 | E::Char(_)
                 | E::Uint8(_)
                 | E::Usize(_)
@@ -224,13 +235,17 @@ pub(super) fn assert_scoped_row_reads(program: &semaprax::hir::ResolvedProgram, 
 }
 
 fn qualify(root: &std::path::Path) {
+    qualify_report(root, "response.report", "response.item");
+}
+
+pub(super) fn qualify_report(root: &std::path::Path, report: &str, row: &str) {
     project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
         semaprax::hir::validate(snapshot.entry_program()).map_err(|e| vec![e])?;
         let graph = snapshot.retain_revision();
         assert!(graph
             .semantic_graph()
-            .contains("response.report.json.collection-response.encode"));
-        assert_scoped_row_reads(snapshot.entry_program(), "response.item");
+            .contains(&format!("{report}.json.collection-response.encode")));
+        assert_scoped_row_reads(snapshot.entry_program(), row);
         let options = project::ProjectExecutionOptions::new(16 * 1024 * 1024, 160_000_000)
             .map_err(|e| vec![e])?;
         assert_eq!(

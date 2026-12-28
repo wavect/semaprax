@@ -68,22 +68,59 @@ pub(crate) struct PersistentCallIndex {
 /// Complete ordinary HIR validation of this exact immutable program borrow.
 /// This is a live compiler receipt, with no serialized or unchecked constructor.
 /// It carries no allocation or publication authority.
+#[repr(transparent)]
+pub(crate) struct ValidatedBorrow<'a>(&'a ResolvedProgram);
+
+impl<'a> ValidatedBorrow<'a> {
+    pub(crate) fn validate(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
+        hir::validate(program)?;
+        Ok(Self(program))
+    }
+
+    pub(crate) fn program(&self) -> &'a ResolvedProgram {
+        self.0
+    }
+
+    // Descriptor replay can borrow the same validation, but cannot recover
+    // or invent a staged selection once that decision has been discarded.
+    pub(crate) fn receipt(&self) -> OrdinaryValidatedProgram<'a> {
+        OrdinaryValidatedProgram {
+            validation: Self(self.0),
+            static_text: None,
+        }
+    }
+}
+
+/// A cross-target receipt can also retain the validator's Wasm decision.
 pub(crate) struct OrdinaryValidatedProgram<'a> {
-    program: &'a ResolvedProgram,
+    validation: ValidatedBorrow<'a>,
+    static_text: Option<bool>,
 }
 impl<'a> OrdinaryValidatedProgram<'a> {
     pub(crate) fn validate(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
-        hir::validate(program)?;
-        Ok(Self { program })
+        Ok(ValidatedBorrow::validate(program)?.receipt())
     }
+
+    pub(crate) fn into_borrow(self) -> ValidatedBorrow<'a> {
+        self.validation
+    }
+
     /// Complete validation for an explicit compiler stage. Replay scratch has
     /// its existing bounded owner; the returned borrow grants no output bytes.
     pub(crate) fn validate_staged(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
-        hir::validate_with_static_text(program)?;
-        Ok(Self { program })
+        let static_text = hir::validate_with_static_text(program)?;
+        Ok(Self {
+            validation: ValidatedBorrow(program),
+            static_text: Some(static_text),
+        })
+    }
+    /// Whether the staged validation of this program selected borrowed text
+    /// from literals. A receipt of `validate` does not hold the answer.
+    pub(crate) fn static_text(&self) -> Option<bool> {
+        self.static_text
     }
     pub(crate) fn program(&self) -> &'a ResolvedProgram {
-        self.program
+        self.validation.program()
     }
 }
 
@@ -274,6 +311,7 @@ impl PersistentCallIndex {
             Enter(&'a ResolvedExpr),
             Children(&'a ResolvedExpr, usize),
         }
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 16) };
         fn child(expression: &ResolvedExpr, index: usize) -> Option<&ResolvedExpr> {
             match &expression.kind {
@@ -368,6 +406,7 @@ impl PersistentCallIndex {
                     }
                 }
                 ResolvedExprKind::Int(_)
+                | ResolvedExprKind::Uint32(_)
                 | ResolvedExprKind::Int32(_)
                 | ResolvedExprKind::Char(_)
                 | ResolvedExprKind::Uint8(_)

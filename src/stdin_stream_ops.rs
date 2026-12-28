@@ -273,6 +273,15 @@ pub(crate) fn reader_reopens(
 }
 
 pub(crate) fn resolved_type_uses(ty: &ResolvedType) -> bool {
+    // Nearly every type holds no other type and needs no worklist.
+    match ty {
+        ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } if arguments.is_empty() => return declaration.as_str() == READER_ID,
+        ResolvedType::Nominal { .. } | ResolvedType::Function { .. } => {}
+        _ => return false,
+    }
     let mut pending = vec![ty];
     while let Some(ty) = pending.pop() {
         match ty {

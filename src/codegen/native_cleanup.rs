@@ -611,6 +611,7 @@ fn validate_supported_type(
             format!("does not support a unit {context} value"),
         )),
         ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8
@@ -795,6 +796,7 @@ fn validate_expression(
             ))
         }
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

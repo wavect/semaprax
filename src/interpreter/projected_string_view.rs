@@ -1,11 +1,12 @@
 //! Read-only field access never enters the ordinary String-copy evaluator.
 use super::*;
 
-pub(super) fn read(
-    environment: &Environment,
+/// Resolve the current leaf by its authenticated field IDs. Length
+/// inspections use this reference immediately without constructing a view.
+pub(super) fn storage<'a>(
+    environment: &'a Environment,
     place: &hir::Place,
-    bytes: bool,
-) -> Result<Value, Flow> {
+) -> Result<&'a Value, Flow> {
     let mut value = environment
         .get(&place.root)
         .ok_or(Flow::Guard("unresolved String view root"))?;
@@ -21,13 +22,22 @@ pub(super) fn read(
             .get(field)
             .ok_or(Flow::Guard("unresolved String view field"))?;
     }
+    Ok(value)
+}
+
+pub(super) fn read(
+    environment: &Environment,
+    place: &hir::Place,
+    bytes: bool,
+) -> Result<Value, Flow> {
+    let value = storage(environment, place)?;
     if let Value::CheckedString(text) = value {
         let backing = Utf8Backing::Checked(text.borrow());
         return Ok(if bytes {
-            Value::BorrowedSlice(BorrowedSliceValue::from_view(
+            Value::BorrowedSlice(Arc::new(BorrowedSliceValue::from_view(
                 place.root.clone().into(),
                 backing,
-            ))
+            )))
         } else {
             Value::BorrowedStr(BorrowedStrValue {
                 invocation_root: place.root.clone().into(),
@@ -42,7 +52,10 @@ pub(super) fn read(
     // String allocation: no fresh owner, UTF-8 materialization charge or drop.
     let contents = Arc::from(text.as_bytes());
     Ok(if bytes {
-        Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), contents))
+        Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+            place.root.clone(),
+            contents,
+        )))
     } else {
         Value::BorrowedStr(BorrowedStrValue {
             invocation_root: place.root.clone().into(),

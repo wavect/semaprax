@@ -546,3 +546,234 @@ fn final_census_reuses_candidate_storage_for_independent_full_capacity_backing()
     assert!(overflow);
     assert_eq!(scratch.keys.capacity(), 0);
 }
+
+// #3269 measures fresh endpoint vectors from identical held rows. This is
+// neither an in-place conversion of a retained plan nor a new loan tariff.
+mod compact_endpoints {
+    use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
+    use crate::loan_plan::{LoanEndpoint, LoanId, LoanProgramPoint};
+    use crate::test_allocation_observer::{current_metrics, measure, Metrics};
+    use std::mem::{size_of, size_of_val};
+
+    struct Packed {
+        point: LoanProgramPoint,
+        lengths: [u16; 4],
+        ids: Box<[LoanId]>,
+    }
+
+    fn parts(row: &LoanEndpoint) -> [&[LoanId]; 4] {
+        [&row.live_before, &row.starts, &row.kills, &row.live_after]
+    }
+
+    fn pay<T>(count: usize) -> Option<()> {
+        reserve_active_required(count.checked_mul(size_of::<T>())?).then_some(())
+    }
+
+    fn current(row: &LoanEndpoint) -> Option<LoanEndpoint> {
+        for part in parts(row) {
+            pay::<LoanId>(part.len())?;
+        }
+        Some(row.clone())
+    }
+
+    fn pack(row: &LoanEndpoint) -> Option<Packed> {
+        let segments = parts(row);
+        let mut lengths = [0; 4];
+        let mut total = 0usize;
+        for (length, segment) in lengths.iter_mut().zip(segments) {
+            *length = u16::try_from(segment.len()).ok()?;
+            total = total.checked_add(segment.len())?;
+        }
+        pay::<LoanId>(total)?;
+        let mut ids = Vec::new();
+        ids.try_reserve_exact(total).ok()?;
+        if ids.capacity() != total {
+            return None;
+        }
+        for segment in segments {
+            ids.extend_from_slice(segment);
+        }
+        Some(Packed {
+            point: row.point.clone(),
+            lengths,
+            ids: ids.into_boxed_slice(),
+        })
+    }
+
+    impl Packed {
+        fn segments(&self) -> Option<[&[LoanId]; 4]> {
+            let mut rest = self.ids.as_ref();
+            let mut result = [&rest[..0]; 4];
+            for (slot, length) in result.iter_mut().zip(self.lengths) {
+                (*slot, rest) = rest.split_at_checked(usize::from(length))?;
+            }
+            rest.is_empty().then_some(result)
+        }
+    }
+
+    // Only the fresh vector allocation and its row payloads are charged
+    // here. Each source and its point identity backing stay live throughout.
+    fn observe<T>(
+        input: &[LoanEndpoint],
+        limit: usize,
+        make: fn(&LoanEndpoint) -> Option<T>,
+        compare: fn(&T, &LoanEndpoint),
+    ) -> Metrics {
+        let ((complete, metrics), refused, paid, first) = with_limit_usage_refusal(limit, || {
+            measure(|| {
+                let build = || {
+                    pay::<T>(input.len())?;
+                    let mut output = Vec::with_capacity(input.len());
+                    assert_eq!(output.capacity(), input.len());
+                    for row in input {
+                        output.push(make(row)?);
+                    }
+                    Some(output)
+                };
+                let Some(output) = build() else {
+                    assert!(!reserve_active_required(0));
+                    return false;
+                };
+                for (held, source) in output.iter().zip(input) {
+                    compare(held, source);
+                }
+                assert_eq!(current_metrics().live, limit);
+                drop(output);
+                true
+            })
+        });
+        assert!(!metrics.invalid);
+        assert_eq!(metrics.reallocations, 0);
+        assert_eq!(metrics.live, 0);
+        assert_eq!(metrics.freed, metrics.allocated);
+        assert_eq!(metrics.highwater, metrics.allocated);
+        assert_eq!(complete, !refused);
+        if let Some(first) = first {
+            assert!(refused);
+            assert_eq!(first.remaining, limit - paid);
+            if limit == 0 {
+                assert_eq!(first.requested, input.len() * size_of::<T>());
+                assert_eq!(metrics.allocations, 0);
+            } else {
+                assert_eq!(first.requested, first.remaining + 1);
+            }
+            // The current arm precharges all four boxes before cloning.
+            assert!(metrics.allocated <= paid);
+        } else {
+            assert!(complete);
+            assert_eq!(paid, limit);
+            assert_eq!(metrics.allocated, paid);
+        }
+        metrics
+    }
+
+    fn compare(label: &str, rows: &[LoanEndpoint]) {
+        let payload = rows.iter().flat_map(parts).map(size_of_val).sum::<usize>();
+        let current_bytes = size_of_val(rows) + payload;
+        let packed_bytes = rows.len() * size_of::<Packed>() + payload;
+        let check = |held: &Packed, source: &LoanEndpoint| {
+            assert_eq!(held.point, source.point);
+            assert_eq!(
+                held.point.expression.shared_allocation_key(),
+                source.point.expression.shared_allocation_key()
+            );
+            assert_eq!(held.segments().unwrap(), parts(source));
+        };
+        let same = |held: &LoanEndpoint, source: &LoanEndpoint| assert_eq!(held, source);
+        let old = observe(rows, current_bytes, current, same);
+        let new = observe(rows, packed_bytes, pack, check);
+        let boxes = rows
+            .iter()
+            .flat_map(parts)
+            .filter(|s| !s.is_empty())
+            .count();
+        let nonempty = rows
+            .iter()
+            .filter(|row| parts(row).iter().any(|s| !s.is_empty()))
+            .count();
+        assert_eq!(old.allocations, 1 + boxes);
+        assert_eq!(new.allocations, 1 + nonempty);
+        for (current_cap, packed_cap) in [(0, 0), (current_bytes - 1, packed_bytes - 1)] {
+            observe(rows, current_cap, current, same);
+            observe(rows, packed_cap, pack, check);
+        }
+        let old_header = size_of::<LoanEndpoint>();
+        let new_header = size_of::<Packed>();
+        // An optimistic necessary row count with zero conversion cost.
+        // One function is limited to 4096 endpoints. The module census,
+        // other live storage and any migration cost are unmeasured.
+        let gap = 501_590usize - 312_721;
+        assert!(old_header > new_header);
+        let saving = old_header - new_header;
+        assert_eq!(old.allocated - new.allocated, rows.len() * saving);
+        eprintln!(
+            "ENDPOINT_BACKING {label} rows={} headers={old_header}/{new_header} payload={payload} current={old:?} packed={new:?} rows_for_catalog_gap_without_overhead={}",
+            rows.len(),
+            gap.div_ceil(saving),
+        );
+    }
+
+    #[test]
+    fn exact_ordered_endpoint_backing_and_refusal_through_drop() {
+        let source = r#"module endpoint.rows;
+@id("rows.count") fn count(input: borrow Slice<u8>) -> usize {
+    let owned = bytes_copy(input);
+    let a = bytes_as_slice(owned);
+    let b = bytes_as_slice(owned);
+    byte_len(a) + byte_len(b)
+}
+@id("rows.main") fn main() -> i64 { 0 }
+"#;
+        let ast = crate::check(source, "endpoint-rows.spx").unwrap();
+        let program = crate::hir::resolve(&ast).unwrap();
+        crate::hir::validate(&program).unwrap();
+        let plan = &program
+            .functions
+            .iter()
+            .find(|f| f.id.as_str() == "rows.count")
+            .unwrap()
+            .loan_plan;
+        let wire = crate::cache_codec::encode(plan).unwrap();
+        assert!(plan.endpoints.iter().any(|row| row.live_after.len() >= 2));
+        compare("resolved", &plan.endpoints);
+        assert_eq!(crate::cache_codec::encode(plan).unwrap(), wire);
+
+        // These are hostile storage inputs only. No planner accepts them
+        // merely because the four sequences round-trip.
+        let empty = LoanEndpoint {
+            point: plan.endpoints[0].point.clone(),
+            live_before: Box::new([]),
+            starts: Box::new([]),
+            kills: Box::new([]),
+            live_after: Box::new([]),
+        };
+        let mixed = LoanEndpoint {
+            live_before: Box::new([LoanId(7), LoanId(2), LoanId(2)]),
+            starts: Box::new([LoanId(2), LoanId(7)]),
+            kills: Box::new([]),
+            live_after: Box::new([LoanId(7), LoanId(7)]),
+            ..empty.clone()
+        };
+        compare("empty", std::slice::from_ref(&empty));
+        compare("duplicates", &[empty, mixed.clone()]);
+
+        let mut corrupt = pack(&mixed).unwrap();
+        corrupt.lengths[2] = 1;
+        assert!(corrupt.segments().is_none());
+        corrupt.lengths[2] = 0;
+        corrupt.lengths[3] = 1;
+        assert!(corrupt.segments().is_none());
+
+        // The segment width is checked before paying or allocating any IDs.
+        // The total across segments must not wrap at the segment limit.
+        let mut wide = mixed;
+        wide.kills = vec![LoanId(3); usize::from(u16::MAX)].into_boxed_slice();
+        compare("width", std::slice::from_ref(&wide));
+        wide.kills = vec![LoanId(3); usize::from(u16::MAX) + 1].into_boxed_slice();
+        let (((), metrics), refused, paid, first) =
+            with_limit_usage_refusal(0, || measure(|| assert!(pack(&wide).is_none())));
+        assert!(!refused && first.is_none());
+        assert_eq!(paid, 0);
+        assert_eq!(metrics, Metrics::default());
+    }
+}

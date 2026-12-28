@@ -810,6 +810,7 @@ fn library_find_compounds_ranking_and_exact_lookups() {
     let guide = library_find_page("find");
     assert!(guide.contains("semaprax help library find:<words>:<offset>"));
     assert!(guide.contains("docs/CLI-HELP-V7.md"));
+    assert!(guide.contains("pick:<words>"));
     for (query, id) in [
         ("strings+has", "std.text.contains"),
         ("StRiNgS+has+has", "std.text.contains"),
@@ -825,6 +826,8 @@ fn library_find_compounds_ranking_and_exact_lookups() {
         let card = String::from_utf8(card.stdout).unwrap();
         assert!(card.starts_with(&format!("{id}\ndependency ")));
         assert!(card.contains("\nprofile "));
+        assert_eq!(library_find_page(&format!("pick:{query}")), card);
+        assert_eq!(library_find_page(&format!("pick:{id}")), card);
     }
     assert_eq!(
         library_find_page("find:get:0"),
@@ -841,6 +844,56 @@ fn library_find_compounds_ranking_and_exact_lookups() {
         assert_eq!(
             library_find_page(&format!("find:{query}:0")),
             "matches 0 start 0\ncomplete\n"
+        );
+    }
+}
+
+#[test]
+fn library_find_pick_preserves_first_page_when_no_single_card_fits() {
+    for query in [
+        "get",
+        "file",
+        "json+decoded_token_eq",
+        "std",
+        "Map.has",
+        "std.fs.rea",
+        "STD.text.contains",
+    ] {
+        assert_eq!(
+            library_find_page(&format!("pick:{query}")),
+            library_find_page(&format!("find:{query}:0")),
+            "{query}"
+        );
+    }
+
+    let id = "std.data.ndjson.frame-at";
+    let card = help_output(&["help", "library", id]);
+    assert!(card.status.success() && card.stderr.is_empty());
+    assert!(card.stdout.len() > 1024);
+    let first = library_find_page(&format!("find:{id}:0"));
+    assert_eq!(first, format!("matches 1 start 0\n{id}\ncomplete\n"));
+    assert_eq!(library_find_page(&format!("pick:{id}")), first);
+}
+
+#[test]
+fn library_find_pick_rejects_bad_words_and_offsets() {
+    for selector in [
+        "pick:",
+        "pick::",
+        "pick:get:0",
+        "pick:vec++push",
+        "pick:has!",
+        "pick:é",
+        "pick:.abc",
+        "pick:abc-",
+        &format!("pick:{}", "a".repeat(65)),
+    ] {
+        let result = help_output(&["help", "library", selector]);
+        assert_eq!(result.status.code(), Some(2), "{selector}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(result.stderr).unwrap(),
+            "expected pick:<words> (see semaprax help library find)\n"
         );
     }
 }

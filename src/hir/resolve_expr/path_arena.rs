@@ -71,11 +71,12 @@ pub(crate) enum Seg {
     ForOwnItem,
     ForOwnBody,
     ForOwnCondition,
+    ValueArgZero,
 }
 
 impl Seg {
     #[cfg(test)]
-    pub(crate) const ALL: [Seg; 36] = [
+    pub(crate) const ALL: [Seg; 37] = [
         Seg::None,
         Seg::Value,
         Seg::Left,
@@ -112,6 +113,7 @@ impl Seg {
         Seg::ForOwnItem,
         Seg::ForOwnBody,
         Seg::ForOwnCondition,
+        Seg::ValueArgZero,
     ];
 
     /// This segment followed by one checked decimal index.
@@ -162,6 +164,7 @@ impl Seg {
             Seg::ForOwnItem => ".value.s1.body.s0.value.arm.1.binding.0",
             Seg::ForOwnBody => ".value.s1.body.s0.value.arm.1.value.s0.value",
             Seg::ForOwnCondition => ".value.s1.condition",
+            Seg::ValueArgZero => ".value.arg.0",
         }
     }
 }

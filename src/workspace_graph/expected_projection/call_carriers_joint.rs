@@ -46,7 +46,7 @@ impl<'p> Lookup<'p> for Linear<'p> {
         proof.bytes = proof
             .bytes
             .saturating_add(2 * size_of::<Loan<'_>>() + 2 * size_of::<&mut Self>());
-        if compiler_dispatch(name, proof) {
+        if compiler_dispatch(name, arity, proof) {
             return Loan::NONE;
         }
         for interface in &program.interfaces {
@@ -230,8 +230,7 @@ pub(in crate::workspace_graph::expected_projection) fn count(
     context: Context<'_, '_>,
     imports: bool,
 ) -> Result<(Proof, Costs), Vec<crate::diagnostic::Diagnostic>> {
-    // The directory owns its original selector and selected capacity. Its
-    // coupled entry will invoke the same visitor below on that already-built DATA.
+    // The directory still owns selection and capacity for the coupled entry.
     super::directory::count_joint(context, imports).map_err(|_| {
         vec![super::super::super::limit_error(
             "builder_bytes",
@@ -588,9 +587,7 @@ macro_rules! before_joint_closed_roots_body {
     }};
 }
 
-// The eager receiver remains the executable control for the saved census
-// bodies. The live joint census uses the original name slots and a lazy
-// negative filter. The name spelling always owns the final comparison.
+// Keep the eager control. The live lazy filter still compares spellings.
 trait NameLookup {
     fn has_name(&self, name: &str, proof: &mut Proof) -> bool;
 }
@@ -668,6 +665,7 @@ impl<'a> LazyNames<'a> {
 impl NameLookup for LazyNames<'_> {
     fn has_name(&self, name: &str, proof: &mut Proof) -> bool {
         proof.charge(&(self, name));
+        empty_name_guard!(self, proof);
         // The stamp is the exact prefix already indexed. Insertion appends
         // immutable names, and a new function resets both words.
         proof.bytes = proof.bytes.saturating_add(size_of::<(
@@ -786,14 +784,16 @@ pub(super) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
     if super::tests::before_names_selected() || EAGER_NAMES.with(std::cell::Cell::get) {
         return count_with_eager_names(context, imports, proof, lookup);
     }
+    #[cfg(test)]
+    if walker_tests::previous() {
+        return count_before_stack(context, imports, proof, lookup);
+    }
     let program = context.program;
     proof.charge(&(program, context.authored, imports));
     proof.bytes = proof.bytes.saturating_add(size_of::<Proof>());
     proof.charge(&(context, &mut *lookup, Option::<Session<'_, '_>>::None));
     let mut session = None;
-    // The complete array/aggregate is constructed once in this invocation.
-    // Its immutable Program loans can outlive a function iteration; only the
-    // packed active prefix is read, so stale tail slots grant no name authority.
+    // Each walk replaces its active prefix. Names still resets per function.
     proof.bytes = proof.bytes.saturating_add(
         std::mem::size_of::<LazyNames<'_>>()
             + std::mem::size_of::<&mut Proof>()
@@ -805,14 +805,16 @@ pub(super) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
         len: 0,
         filter: std::cell::Cell::new(0),
     };
+    proof.bytes = proof
+        .bytes
+        .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());
+    let mut stack = [None; 129];
     for function in &program.functions {
         proof.charge(&function);
         if !function.type_parameters.is_empty() {
             continue;
         }
-        // Reset scalar/actual-formal mutable and shared scope loans are paid
-        // before the first write. All existing per-node visit/insert/contains
-        // invoices remain complete; no old aggregate credit survives here.
+        // Pay the reset and its loans before writing. Retain all per-node fees.
         proof.bytes = proof.bytes.saturating_add(std::mem::size_of::<(
             [usize; 4],
             [&mut LazyNames<'_>; 2],
@@ -870,10 +872,7 @@ pub(super) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
             ) {
                 continue;
             }
-            proof.bytes = proof
-                .bytes
-                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());
-            complete &= call_identity::walk(root, &mut |expression| {
+            let mut record = |expression: &'p Expr| {
                 proof.charge(&expression);
                 match &expression.kind {
                     ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {
@@ -900,7 +899,8 @@ pub(super) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
                         .all(|a| names.pattern(&a.pattern, 0, &mut proof)),
                     _ => true,
                 }
-            });
+            };
+            complete &= call_identity::walk_nodes!(root, stack, record);
         }
         proof.charge(&complete);
         if !complete {
@@ -1151,6 +1151,37 @@ fn count_with_eager_names<'p, 'a, L: Lookup<'p>>(
     Ok((proof, costs))
 }
 
+// Neither proof can reopen within a function. Once both are lost,
+// supported() could only invalidate them again and charge classifier work.
+// Keep visiting every child, including free calls before final rollback.
+// Expand in place so the old visit loans suffice in both visitors.
+macro_rules! classifier_needed {
+    ($proof:ident, $body:ident, $complete:ident) => {
+        'needed: {
+            #[cfg(test)]
+            use $crate::workspace_graph::expected_projection::call_carriers::joint::classifier_tests;
+            #[cfg(test)]
+            if classifier_tests::before() {
+                break 'needed $body || $proof.retention_closed;
+            }
+            if $proof.retention_closed {
+                break 'needed true;
+            }
+            $body && {
+                // With retention lost and body true the former test stopped
+                // at body. Pay the additional retention and completion reads
+                // and conjunction result, including when completion is false.
+                $proof.bytes = $proof.bytes.saturating_add(size_of::<[bool; 3]>());
+                *$complete
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+#[path = "shared_local_callees/classifier_tests.rs"]
+mod classifier_tests;
+
 #[allow(clippy::too_many_arguments)]
 fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
     expression: &Expr,
@@ -1183,7 +1214,7 @@ fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
     if depth == 128 {
         return Ok(false);
     }
-    if body || proof.retention_closed {
+    if classifier_needed!(proof, body, body_complete) {
         let supported = supported::<false>(expression, proof);
         if body && !supported {
             *body_complete = false;
@@ -1414,6 +1445,7 @@ fn deferred_filter_preserves_joint_census_on_linear_and_indexed_paths() {
 
 #[test]
 fn deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls() {
+    let _prior_stack = walker_tests::Before::hold();
     let mut program =
         crate::parse("module lazy; @id(\"main\") fn main()->i64{1}", "lazy.spx").unwrap();
     for functions in [1, 0] {
@@ -1455,3 +1487,12 @@ mod tests;
 
 #[path = "shared_local_callees/modular_census.rs"]
 pub(in crate::workspace_graph::expected_projection) mod modular_census;
+
+#[cfg(test)]
+#[path = "call_carriers/empty_tests.rs"]
+pub(super) mod empty_tests;
+#[cfg(test)]
+include!("shared_local_callees/joint_stack_before.rs");
+#[cfg(test)]
+#[path = "shared_local_callees/walker_tests.rs"]
+pub(super) mod walker_tests;

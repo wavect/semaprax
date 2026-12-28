@@ -81,7 +81,8 @@ existing cross-file families, explicitly identified by
 It does not promise a complete typed signature, contract body, expression tree,
 or a new source-edit operation.
 `context` and `impact` require the same expected image digest and delegate to
-the existing bounded Project typed analysis queries. Their ordinary target
+the existing bounded Project typed analysis queries, which do include the calls
+inside one file. Their ordinary target
 kinds, options, diagnostics, and byte schemas remain intact; their responses
 are not image-bound proof capsules. Symbol JSON uses
 `semaprax.semantic-workspace-image-symbol.v1`; query strings omit the terminal

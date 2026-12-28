@@ -211,7 +211,24 @@ impl Emitter<'_> {
                 self.output.push(0x71);
             }
         }
+        let copies = self.checks_host_memory()
+            && !matches!(
+                operation,
+                StringOp::Find | StringOp::ByteAt | StringOp::ToI64
+            );
+        if copies {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(host_memory::STATUS));
+            self.output.extend([0x47, 0x71]); // i32.ne, i32.and
+        }
         self.trap_if();
+        if copies && statuses.len() == 1 {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.fail_without_memory_if(&expression.id)?;
+        }
         if statuses.len() > 1 {
             self.output.push(0x20);
             write_u32(self.output, self.plan.status);

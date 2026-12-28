@@ -1,0 +1,15 @@
+module streams;
+
+permit { process.stderr.write, process.stdout.write }
+
+@id("streams.main")
+fn main() -> i64
+    uses { process.stdout.write, process.stderr.write }
+{
+    println("out");
+    eprintln("err\n");
+    eprint("sixteen letters.");
+    println("");
+    print(string_from_i64(12));
+    0
+}

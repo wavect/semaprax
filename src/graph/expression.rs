@@ -36,6 +36,9 @@ pub(super) fn expr_json(
             "{{{header},\"kind\":\"char\",\"value\":{value},\"display\":{}}}",
             quote_json(&crate::format::canonical_char(*value))
         ),
+        ResolvedExprKind::Uint32(value) => {
+            format!("{{{header},\"kind\":\"uint32\",\"value\":{value}}}")
+        }
         ResolvedExprKind::Uint8(value) => {
             format!("{{{header},\"kind\":\"uint8\",\"value\":{value}}}")
         }

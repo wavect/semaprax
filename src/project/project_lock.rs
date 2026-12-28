@@ -19,6 +19,10 @@ use super::{
     PACKAGE_TARGET_WASM32,
 };
 use crate::diagnostic::Diagnostic;
+use crate::proof_export::contract::{
+    certified_sources, replay_contract_certificates, CONTRACT_CERTIFICATE_FILE,
+    MAX_CONTRACT_CERTIFICATE_BYTES,
+};
 
 /// The lock envelope schema.
 pub const PROJECT_LOCK_SCHEMA: &str = "semaprax.project-lock.v1";
@@ -28,6 +32,7 @@ pub const PROJECT_LOCK_FILE: &str = "semaprax.lock";
 pub const MAX_PROJECT_LOCK_BYTES: usize = 1024 * 1024;
 const DIGEST_DOMAIN: &[u8] = b"semaprax.project-lock.v1\0";
 const MANIFEST_DIGEST_DOMAIN: &[u8] = b"semaprax.project-lock.manifest.v1\0";
+const EVIDENCE_DIGEST_DOMAIN: &[u8] = b"semaprax.project-lock.evidence.v1\0";
 const CODE_STALE: &str = "SPX-J123";
 const CODE_FOREIGN: &str = "SPX-J124";
 const NONCLAIMS: [&str; 4] = [
@@ -132,7 +137,7 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
         None => ("default", &default_targets[..]),
     };
     let canonical_manifest = manifest.to_canonical_toml();
-    let payload = json!({
+    let mut payload = json!({
         "schema": PROJECT_LOCK_SCHEMA,
         "package": {
             "name": manifest.name(),
@@ -179,6 +184,9 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
         },
         "nonclaims": NONCLAIMS,
     });
+    if let Some(digest) = evidence(snapshot)? {
+        payload["evidence"] = json!({"path": CONTRACT_CERTIFICATE_FILE, "digest": digest});
+    }
     let payload = serde_json::to_string(&payload).map_err(|error| {
         vec![Diagnostic::io(
             CODE_FOREIGN,
@@ -201,6 +209,32 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
     Ok(lock)
 }
 
+/// The package's evidence file, if it has one: every certificate in it must
+/// replay against the checked sources, and the lock then pins its bytes.
+fn evidence(snapshot: &ProjectSnapshot) -> Result<Option<String>, Vec<Diagnostic>> {
+    let refused = |message: String| {
+        vec![Diagnostic::io(
+            CODE_STALE,
+            format!("{CONTRACT_CERTIFICATE_FILE}: {message}"),
+        )
+        .with_help("make it again with `semaprax check semaprax.toml --emit-certificate`")]
+    };
+    let path = snapshot.root().join(CONTRACT_CERTIFICATE_FILE);
+    match std::fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(found) if found.is_file() && found.len() <= MAX_CONTRACT_CERTIFICATE_BYTES as u64 => {}
+        _ => return Err(refused("must be a plain file of at most 1 MiB".to_owned())),
+    }
+    let file = std::fs::read_to_string(&path).map_err(|error| refused(error.to_string()))?;
+    let revision = snapshot.retain_revision();
+    let checked = revision.whole_checked_modules()?;
+    let modules = checked.modules();
+    replay_contract_certificates(&file, &certified_sources(revision.sources(), &modules))
+        .map_err(refused)?;
+    let digest = crate::digest_hex::payload_digest(EVIDENCE_DIGEST_DOMAIN, file.as_bytes());
+    Ok(Some(digest))
+}
+
 /// Verify caller-supplied lock bytes against one checked snapshot. A lock that
 /// is not a readable Project Lock v1 rejects with `SPX-J124`; a readable lock
 /// whose bytes differ from the fresh rendering rejects with `SPX-J123` and
@@ -220,6 +254,14 @@ pub fn verify_project_lock(
         return Err(foreign(format!(
             "{PROJECT_LOCK_FILE} does not carry schema {PROJECT_LOCK_SCHEMA}"
         )));
+    }
+    if !submitted["payload"]["evidence"].is_null()
+        && !snapshot.root().join(CONTRACT_CERTIFICATE_FILE).exists()
+    {
+        return Err(vec![Diagnostic::io(
+            CODE_STALE,
+            format!("{PROJECT_LOCK_FILE} names {CONTRACT_CERTIFICATE_FILE}, which is missing"),
+        )]);
     }
     let expected = render_project_lock(snapshot)?;
     let expected_value: Value = serde_json::from_str(&expected).expect("rendered lock is JSON");

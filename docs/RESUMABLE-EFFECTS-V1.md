@@ -26,7 +26,8 @@ have different roles:
 - `resumable_effects::backend` — `cfg(test)`-only, crate-private parity runners
   that execute those yield-free projections through real native `-O0`/`-O2`
   and Core Wasm target paths. Ordinary native (`SPX-B116`) and Wasm
-  (`SPX-W126`) emission still refuses a `yields` function; this is bounded
+  (`SPX-W126`) emission still refuses a `yields` function, and `semaprax build`
+  leaves out one that neither `main` nor an export reaches; this is bounded
   test evidence, not production compiler authority, a public resumable ABI or
   a scheduler.
 - `resumable_effects::target` — a production, authority-free preparation seam

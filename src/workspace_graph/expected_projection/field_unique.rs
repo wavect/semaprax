@@ -32,7 +32,7 @@ pub(super) fn verify(
                 let ExprKind::String(field) = &literal.kind else {
                     return None;
                 };
-                crate::vec_ops::field_unique::source(declaration, field)?.identity()
+                crate::vec_ops::field_unique::source_identity(declaration, field)
             },
         },
     )

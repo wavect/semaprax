@@ -1,0 +1,229 @@
+use super::*;
+
+fn facts(exports: &[&str], imports: &[&str]) -> DescriptorFacts {
+    let params = || {
+        vec![Parameter {
+            name: "value".into(),
+            ty: Scalar::I64,
+        }]
+    };
+    DescriptorFacts {
+        module: "test".into(),
+        target: String::new(),
+        source_revision: String::new(),
+        exports: exports
+            .iter()
+            .map(|&id| Export {
+                id: id.into(),
+                public_method: encode_stable_id(id).unwrap(),
+                inner_method: encode_stable_id(id).unwrap(),
+                parameters: params(),
+                result: Scalar::I64,
+            })
+            .collect(),
+        imports: imports
+            .iter()
+            .map(|&id| Import {
+                id: id.into(),
+                public_method: encode_stable_id(id).unwrap(),
+                inner_method: encode_stable_id(id).unwrap(),
+                parameters: params(),
+                result: Scalar::I64,
+                failure_domain: None,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
+    let mut empty = facts(&["app.answer"], &[]);
+    empty.exports[0].parameters.clear();
+    let lib = render_lib(&empty, &[], &[], None);
+    assert!(lib.contains("impl std::error::Error for NativeRustSdkAdmissionError{}"));
+    assert!(lib.contains("impl std::error::Error for NativeRustSdkCallError{}"));
+    assert!(!lib.contains("for ImportError"));
+    assert!(!lib.contains("StatefulFunctions"));
+    assert!(lib.contains("pub struct Functions{}impl NativeRustSdkImports for Functions{}"));
+    assert!(lib.contains("pub struct Callbacks{}impl NativeRustSdkImports for Callbacks{}"));
+    assert!(lib.contains(
+        "pub fn answer(&mut self,)->Result<i64,NativeRustSdkCallError>{self.spx_app_dot_answer()}"
+    ));
+
+    assert!(lib.contains("pub fn answer_callback(&mut self)->impl FnMut()->Result<i64,NativeRustSdkCallError> + '_{move ||self.answer()}"));
+
+    let single = facts(&["app.apply"], &["host.adjust"]);
+    let lib = render_lib(&single, &[], &[], None);
+    assert_eq!(lib, render_lib(&single, &[], &[], None));
+    assert!(lib.contains("pub fn apply(&mut self,arg_0: i64)->Result<i64,NativeRustSdkCallError>{self.spx_app_dot_apply(arg_0)}"));
+    assert!(lib.contains("pub struct Functions<F0>{pub adjust:F0,}"));
+    assert!(lib.contains("F0:FnMut(i64,)->i64,"));
+    assert!(lib.contains("pub fn with_state<S>(self,state:&mut S)->StatefulFunctions<'_,S,F0>"));
+    assert!(lib.contains("F0:FnMut(&mut S,i64,)->i64,"));
+    assert!(lib.contains("NativeRustSdkImportResult::Success((self.1.adjust)(&mut *self.0,arg_0))"));
+    let fields = render_lib(
+        &facts(&["app.apply"], &["a.state", "b.with_state"]),
+        &[],
+        &[],
+        None,
+    );
+    assert!(fields.contains("pub struct Functions<F0,F1>{pub state:F0,pub with_state:F1,}"));
+    assert!(fields.contains("(self.1.with_state)(&mut *self.0,arg_0)"));
+    assert!(lib.contains("NativeRustSdkImportResult::Success((self.adjust)(arg_0))"));
+    assert!(!lib.contains("pub struct ImportError"));
+    assert!(!lib.contains("for ImportError"));
+    assert!(lib.contains("pub struct Callbacks<F0>{pub adjust:F0,}"));
+    assert!(lib.contains("F0:FnMut(i64,)->NativeRustSdkImportResult<i64>"));
+    assert!(lib.contains("fn spx_host_dot_adjust(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64>{(self.adjust)(arg_0)}"));
+
+    assert!(lib.contains("pub fn apply_callback(&mut self)->impl FnMut(i64,)->Result<i64,NativeRustSdkCallError> + '_{move |arg_0|self.apply(arg_0)}"));
+
+    let mut multiple = facts(&["app.apply"], &["a.notify", "b.test_2"]);
+    multiple.imports[0].parameters.clear();
+    multiple.imports[0].result = Scalar::Unit;
+    multiple.imports[1].parameters.push(Parameter {
+        name: "enabled".into(),
+        ty: Scalar::Bool,
+    });
+    multiple.imports[1].result = Scalar::Bool;
+    multiple.imports[1].failure_domain = Some("host.test.v1".into());
+    multiple.exports[0].parameters = multiple.imports[1].parameters.clone();
+    multiple.exports[0].result = Scalar::Unit;
+    let lib = render_lib(&multiple, &[], &[], None);
+    assert_eq!(
+        lib.matches("impl std::error::Error for ImportError{}")
+            .count(),
+        1
+    );
+    assert!(lib.len() <= MAX_GENERATED_RUST_BYTES);
+    assert!(
+        lib.contains("F0:FnMut(&mut S,)->(),F1:FnMut(&mut S,i64,bool,)->Result<bool,ImportError>")
+    );
+    assert!(lib.contains("NativeRustSdkImportResult::Success((self.1.notify)(&mut *self.0,))"));
+    assert!(lib.contains("match (self.1.test_2)(&mut *self.0,arg_0, arg_1){Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}"));
+    assert!(lib.contains("pub struct Functions<F0,F1>{pub notify:F0,pub test_2:F1,}"));
+    assert!(lib.contains("F0:FnMut()->(),F1:FnMut(i64,bool,)->Result<bool,ImportError>"));
+    assert!(lib.contains("pub struct ImportError{pub code:NonZeroU32,pub retryable:bool}"));
+    assert!(lib.contains("match (self.test_2)(arg_0, arg_1){Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}"));
+    assert!(lib.contains("pub struct Callbacks<F0,F1>{pub notify:F0,pub test_2:F1,}"));
+    assert!(lib.contains("F0:FnMut()->NativeRustSdkImportResult<()>,F1:FnMut(i64,bool,)->NativeRustSdkImportResult<bool>"));
+    assert!(lib.contains("pub fn apply_callback(&mut self)->impl FnMut(i64,bool,)->Result<(),NativeRustSdkCallError> + '_{move |arg_0, arg_1|self.apply(arg_0, arg_1)}"));
+    assert!(lib.contains("(self.notify)()"));
+    assert!(lib.contains("(self.test_2)(arg_0, arg_1)"));
+}
+
+#[test]
+fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
+    // A checked internal word has no direct or encoded scalar SDK export.
+    let program = semaprax::check(
+        r#"module sdk.words;
+@id("words.high") fn high() -> u32 { 4294967295u32 }
+@id("words.test") fn above(value: u32) -> bool { value > 2147483647u32 }
+@id("words.main") fn main() -> i64 { 0 }
+"#,
+        std::path::Path::new("words.spx"),
+    )
+    .unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let revision = domain_digest(SOURCE_DOMAIN, canonical.as_bytes());
+    for id in ["words.high", "words.test"] {
+        let options = NativeRustSdkOptions {
+            exports: vec![id.into()],
+            imports: vec![],
+            capabilities: vec![],
+        };
+        let spec = super::super::descriptor::canonical_spec(
+            &program.module,
+            &revision,
+            target_triple().unwrap(),
+            &options,
+        )
+        .unwrap();
+        let errors = crate::implementation::prepare_native_rust_interop(&program, spec.as_bytes())
+            .err()
+            .expect("u32 export must be refused");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "SPX-B107");
+        assert!(errors[0]
+            .message
+            .contains("scalar value signature required"));
+    }
+
+    for id in [
+        "a.new",
+        "a.bridge",
+        "a.drop",
+        "a._",
+        "a.self",
+        "a.super",
+        "a.crate",
+        "a.type",
+        "a.gen",
+        "a.union",
+        "a.async",
+        "a.try",
+        "a.3d",
+        "a.x-y",
+        "a.",
+        "a..bad",
+        ".empty",
+        "a.spx_app_dot_apply",
+    ] {
+        let selection = facts(&["app.apply", id], &["host.adjust"]);
+        assert!(direct_name(&selection, id).is_none(), "{id}");
+        let lib = render_lib(&selection, &[], &[], None);
+        assert!(lib.contains(&format!("pub fn {}(", encode_stable_id(id).unwrap())));
+        assert_eq!(lib.matches("pub fn spx_app_dot_apply(").count(), 1);
+        let selection = facts(&["app.apply"], &["host.adjust", id]);
+        let lib = render_lib(&selection, &[], &[], None);
+        assert!(!lib.contains("pub struct Callbacks"), "{id}");
+        assert!(!lib.contains("pub struct Functions"), "{id}");
+        assert!(!lib.contains("StatefulFunctions"), "{id}");
+        assert!(lib.contains("fn spx_host_dot_adjust("));
+        assert!(lib.contains("pub fn apply("));
+    }
+    for selection in [
+        facts(&["a.call", "b.call"], &["x.adjust"]),
+        facts(&["b.call", "a.call"], &["x.adjust"]),
+        facts(&["a.call"], &["x.call"]),
+        facts(&["a.other"], &["x.call", "y.call"]),
+    ] {
+        let lib = render_lib(&selection, &[], &[], None);
+        assert_eq!(
+            lib.contains("pub struct Functions"),
+            lib.contains("pub struct Callbacks")
+        );
+        assert!(!lib.contains("pub fn call("));
+        assert!(!lib.contains("pub fn call_callback("));
+        assert_eq!(
+            lib.contains("pub struct Callbacks"),
+            selection.imports[0].id == "x.adjust"
+        );
+        for export in &selection.exports {
+            assert!(lib.contains(&format!("pub fn {}(", export.public_method)));
+        }
+        for import in &selection.imports {
+            assert!(lib.contains(&format!("fn {}(", import.public_method)));
+        }
+    }
+
+    for ids in [
+        ["a.apply", "b.apply_callback"],
+        ["b.apply_callback", "a.apply"],
+    ] {
+        let lib = render_lib(&facts(&ids, &[]), &[], &[], None);
+        assert!(lib.contains("pub fn apply_callback(&mut self,arg_0: i64)"));
+        assert_eq!(lib.matches("pub fn apply_callback(").count(), 1);
+        assert!(lib.contains("pub fn apply_callback_callback(&mut self)->impl FnMut("));
+    }
+    let lib = render_lib(
+        &facts(&["apply", "spx", "callback"], &["a.apply_callback"]),
+        &[],
+        &[],
+        None,
+    );
+    assert!(!lib.contains("pub fn apply_callback("));
+    assert!(lib.contains("pub apply_callback:F0"));
+    assert_eq!(lib.matches("pub fn spx_callback(").count(), 1);
+    assert!(!lib.contains("pub fn spx_callback(&mut self)->impl FnMut("));
+}

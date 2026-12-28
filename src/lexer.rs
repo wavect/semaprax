@@ -31,6 +31,8 @@ pub enum TokenKind {
     IntMinMagnitude,
     /// One integer literal with an explicit `i32` suffix and its exact value.
     Int32(i32),
+    /// A checked unsigned 32-bit literal with an explicit suffix.
+    Uint32(u32),
     /// The `i32` counterpart of [`TokenKind::IntMinMagnitude`]: a suffixed
     /// decimal literal whose magnitude is exactly `i32::MAX + 1`.
     Int32MinMagnitude,
@@ -338,10 +340,19 @@ impl Lexer<'_> {
                         .get(self.offset + 1)
                         .is_some_and(|next| next.is_ascii_digit())
                 {
+                    self.bump();
+                    return self.float_token(start, line, column);
+                }
+                // `1e21` is `1.0e21`; a number never ran into a name before.
+                if self.exponent_follows() {
                     return self.float_token(start, line, column);
                 }
                 if self.starts_with("i32") {
                     return self.int32_token(start, line, column);
+                }
+                if self.starts_with("u32") {
+                    let magnitude = self.source[start..self.offset].parse::<u128>().ok();
+                    return self.finish_integer(magnitude, start, line, column);
                 }
                 if self.starts_with("u8") {
                     return self.uint8_token(start, line, column);
@@ -353,7 +364,7 @@ impl Lexer<'_> {
                     return Err(self
                         .error(
                             "SPX-P003",
-                            "integer literals accept only an `i32`, `u8`, or `usize` suffix",
+                            "integer literals accept only an `i32`, `u32`, `u8`, or `usize` suffix",
                             self.span_from(start, line, column),
                         )
                         .with_help(integers::malformed_help(
@@ -505,15 +516,24 @@ impl Lexer<'_> {
         })
     }
 
+    /// Whether `e`, an optional sign and a digit come next.
+    fn exponent_follows(&self) -> bool {
+        let rest = &self.source.as_bytes()[self.offset..];
+        let digits = match rest {
+            [b'e' | b'E', b'+' | b'-', digits @ ..] | [b'e' | b'E', digits @ ..] => digits,
+            _ => return false,
+        };
+        digits.first().is_some_and(u8::is_ascii_digit)
+    }
+
     fn float_token(
         &mut self,
         start: usize,
         line: usize,
         column: usize,
     ) -> Result<Token, Diagnostic> {
-        // Fraction digits (the caller consumed the leading integer digits and
-        // validated that a fraction follows).
-        self.bump();
+        // The caller consumed the leading integer digits, and the point where a
+        // fraction follows.
         while matches!(self.peek(), Some(next) if next.is_ascii_digit()) {
             self.bump();
         }
@@ -570,30 +590,22 @@ impl Lexer<'_> {
         // literal rounds once from decimal digits. An explicit suffix is never
         // part of the number, in either precision.
         let digits = &text[..text.len() - suffix_len];
-        let value = if wide {
-            digits.parse::<f64>().map_err(|_| {
-                self.error(
-                    "SPX-P003",
-                    "floating-point literal is outside the f64 range",
-                    self.span_from(start, line, column),
-                )
-            })?
+        let parsed = if wide {
+            digits.parse::<f64>()
         } else {
-            digits.parse::<f32>().map(f64::from).map_err(|_| {
-                self.error(
-                    "SPX-P003",
-                    "floating-point literal is outside the f32 range",
-                    self.span_from(start, line, column),
-                )
-            })?
+            digits.parse::<f32>().map(f64::from)
         };
-        if !value.is_finite() {
-            return Err(self.error(
-                "SPX-P003",
-                "floating-point literal is outside the f64 range",
-                self.span_from(start, line, column),
-            ));
-        }
+        let value = match parsed {
+            Ok(value) if value.is_finite() => value,
+            _ => {
+                let message = if wide {
+                    "floating-point literal is outside the f64 range"
+                } else {
+                    "floating-point literal is outside the f32 range"
+                };
+                return Err(self.error("SPX-P003", message, self.span_from(start, line, column)));
+            }
+        };
         Ok(Token {
             kind: TokenKind::Float(FloatLiteral { value, wide }),
             span: self.span_from(start, line, column),

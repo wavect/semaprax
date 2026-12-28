@@ -421,10 +421,10 @@ fn unavailable_targets_and_comment_bearing_projects_report_exact_constraints() {
         .snapshot(commented_service.active_generation().workspace_revision())
         .unwrap();
     let rename = operation(&commented_snapshot, "calculator.add");
-    assert_eq!(rename["available"], false);
+    assert_eq!(rename["available"], true);
     assert_eq!(
         rename["constraints"]["comment_free_canonical_workspace"],
-        false
+        true
     );
 }
 

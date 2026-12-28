@@ -14,10 +14,7 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("invalid explicit Vec sort operands"));
         };
         if vector.element != *element
-            || vector
-                .values
-                .iter()
-                .any(|value| !element_value_matches_type(self.declarations, value, element))
+            || !elements_match_type(self.declarations, &vector.values, element)
         {
             return Err(Flow::Guard("forged explicit Vec sort carrier"));
         }
@@ -26,43 +23,33 @@ impl Evaluator<'_> {
         for value in &vector.values {
             self.fused.preflight_value(value)?;
         }
-        // Binary insertion behind equal rows, as in `sort_owned_vec_elements`.
-        for index in 1..vector.values.len() {
-            let (mut low, mut high) = (0, index);
-            while low < high {
-                let middle = low + (high - low) / 2;
-                let (Value::Record(left), Value::Record(right)) =
-                    (&vector.values[index], &vector.values[middle])
-                else {
-                    return Err(Flow::Guard("explicit sort element is not a record"));
-                };
-                let mut order = std::cmp::Ordering::Equal;
-                for key in &descriptor.keys {
-                    let a = left
-                        .fields
-                        .get(&key.field)
-                        .ok_or(Flow::Guard("missing explicit sort field"))?;
-                    let b = right
-                        .fields
-                        .get(&key.field)
-                        .ok_or(Flow::Guard("missing explicit sort field"))?;
-                    order = if key.descending {
-                        leaf_compare(b, a, &mut self.fused)?
-                    } else {
-                        leaf_compare(a, b, &mut self.fused)?
-                    };
-                    if !order.is_eq() {
-                        break;
-                    }
-                }
-                if order.is_lt() {
-                    high = middle;
+        let order = stable_order(vector.values.len(), |a, b| {
+            let (Value::Record(left), Value::Record(right)) =
+                (&vector.values[a], &vector.values[b])
+            else {
+                return Err(Flow::Guard("explicit sort element is not a record"));
+            };
+            for key in &descriptor.keys {
+                let a = left
+                    .fields
+                    .get(&key.field)
+                    .ok_or(Flow::Guard("missing explicit sort field"))?;
+                let b = right
+                    .fields
+                    .get(&key.field)
+                    .ok_or(Flow::Guard("missing explicit sort field"))?;
+                let order = if key.descending {
+                    leaf_compare(b, a, &mut self.fused)?
                 } else {
-                    low = middle + 1;
+                    leaf_compare(a, b, &mut self.fused)?
+                };
+                if !order.is_eq() {
+                    return Ok(order);
                 }
             }
-            vector.values[low..=index].rotate_right(1);
-        }
+            Ok(std::cmp::Ordering::Equal)
+        })?;
+        rearrange(&mut vector.values, order);
         vector.generation = vector
             .generation
             .checked_add(1)

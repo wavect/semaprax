@@ -246,7 +246,7 @@ fn main() -> i64 { 7 }
 module test.string_op_moves;
 @id("app.main")
 fn main() -> i64 {
-    let a = string_concat("hello", "world");
+    let a = string_from_i64(12345);
     let b = string_concat(a, "!");
     if string_len(a) == 11 { 7 } else { 8 }
 }
@@ -289,7 +289,7 @@ module test.string_parameter_move;
 fn consume(value: string) -> i64 { string_len(value) }
 @id("app.main")
 fn main() -> i64 {
-    let value = "owned";
+    let value = string_from_i64(12345);
     let length = consume(value);
     length + string_len(value)
 }

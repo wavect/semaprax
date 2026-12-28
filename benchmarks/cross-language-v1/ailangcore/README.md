@@ -9,6 +9,8 @@ See [Signed arithmetic and literal entries](NUMBERS.md) for released numeric beh
 
 See [Text and debugging](TEXT.md) for Unicode operations, interpreter traces and the wider scalar host.
 
+See [Web string search](STRING-SEARCH.md) for before-and-after SEMAPRAX host timings on repeated UTF-8 prefixes.
+
 For the later matched application and Wasm batch measurements, see [Execution](EXECUTION.md).
 
 Read the [analysis](../../../docs/AILANGCORE-REVIEW.md) or inspect the

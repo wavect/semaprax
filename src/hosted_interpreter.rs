@@ -293,8 +293,8 @@ pub fn execute_language_command_with_access(
     }
     if stopped {
         result.completed = false;
-        result.command.stdout.clear();
-        result.command.stderr.clear();
+        result.command.stdout = Vec::new();
+        result.command.stderr = Vec::new();
         result.command.evaluation.outcome =
             CommandEvaluationOutcome::GuardError("hosted command access denied".to_owned());
     }
@@ -440,16 +440,42 @@ pub struct HostedSourceCommand {
     pub evaluation: crate::interpreter::ResolvedEvaluation,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// The number of lines and bytes a failed run had written, as one line that
+    /// says whether they were published.
+    pub output_note: Option<String>,
 }
 
 /// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
 /// outside the years 1970 to 9999. A test passes a fixed number instead.
 pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
 
+/// The step budget of a command-line program: a number, or the default that
+/// grows with what the program reads.
+pub use crate::interpreter::source_command::CommandSteps;
+
+/// Run a single-file GET-only command. No directory, environment, arguments,
+/// stdin or clock are supplied. The caller must enforce its own URL policy.
+pub fn execute_source_https_get(
+    program: &ResolvedProgram,
+    provider: &mut dyn NetworkProvider,
+    steps: CommandSteps,
+    output: Option<crate::source_command::ProgramSink<'_>>,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    let settled = crate::interpreter::source_command::evaluate_https_get(
+        program, provider, steps, output,
+    )?;
+    Ok(HostedSourceCommand {
+        evaluation: settled.evaluation,
+        stdout: settled.stdout,
+        stderr: settled.stderr,
+        output_note: settled.output_note,
+    })
+}
+
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports
-/// `AUTHORITY_DENIED`. The provider settles before anything is published.
+/// `AUTHORITY_DENIED`. Both transcripts are the caller's to publish.
 pub fn execute_source_command(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -477,13 +503,13 @@ pub fn execute_source_command_at(
         &[],
         files,
         clock_ms,
-        max_steps,
+        CommandSteps::Exactly(max_steps),
     )
 }
 
 /// [`execute_source_command_at`] with the snapshot of standard input that a
 /// program permitting `process.stdin.read` reads once with `stdin_read`.
-/// Arguments and snapshot share one budget of 65,536 bytes.
+/// Arguments and snapshot share one budget, `source_command::INPUT_BYTES`.
 pub fn execute_source_command_with_stdin(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -491,14 +517,73 @@ pub fn execute_source_command_with_stdin(
     stdin: &[u8],
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     clock_ms: Option<i64>,
-    max_steps: usize,
+    steps: CommandSteps,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_into(
+        program, entry_id, arguments, stdin, files, clock_ms, steps, None,
+    )
+}
+
+/// [`execute_source_command_with_stdin`] with a sink that receives each
+/// completed write while the program runs, also when the run then fails.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_source_command_into(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+    output: Option<crate::source_command::ProgramSink<'_>>,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, stdin, files, clock_ms, max_steps,
+        program, entry_id, arguments, stdin, files, clock_ms, steps, output,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,
         stdout: settled.stdout,
         stderr: settled.stderr,
+        output_note: settled.output_note,
+    })
+}
+
+/// [`execute_source_command_with_stdin`] for a run whose flags grant
+/// directories or variables (`source_grants`). `files` answers the paths in
+/// `directories`, the text each such path begins with; the caller has checked
+/// the flags against the permits with `source_grants::refusal`.
+#[allow(clippy::too_many_arguments)]
+pub fn execute_granted_source_command(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    directories: Vec<Vec<u8>>,
+    environment: Option<EnvironmentSnapshot>,
+    clock_ms: Option<i64>,
+    steps: CommandSteps,
+    output: Option<crate::source_command::ProgramSink<'_>>,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    let granted = crate::interpreter::source_command::Granted {
+        directories,
+        environment,
+    };
+    let settled = crate::interpreter::source_command::evaluate_granted_source_command(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        files,
+        Some(granted),
+        clock_ms,
+        steps,
+        output,
+    )?;
+    Ok(HostedSourceCommand {
+        evaluation: settled.evaluation,
+        stdout: settled.stdout,
+        stderr: settled.stderr,
+        output_note: settled.output_note,
     })
 }

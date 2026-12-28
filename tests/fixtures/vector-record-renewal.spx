@@ -1,0 +1,23 @@
+module app;
+
+@id("app.team")
+record Team {
+    @id("app.team.scores") scores: Vec<i64>,
+    @id("app.team.total") total: i64,
+}
+
+@id("app.add")
+fn add(t: own Team, i: i64) -> Team {
+    t.scores.push(i);
+    t.total += i;
+    t
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let mut t = Team { scores: [10], total: 33 };
+    for i in 0..3 {
+        t = add(t, i);
+    }
+    t.total + t.scores[3] + i64_from_usize(t.scores.len())
+}

@@ -6,7 +6,6 @@ fn map<T, U>(input: own Iter<T>, capacity: usize, transform: fn(T) -> U) -> Vec<
     let mut output = vec_with_capacity<U>(capacity);
     for own item in input {
         output = vec_push<U>(output, transform(item));
-        0
     }
     output
 }
@@ -27,7 +26,6 @@ fn fold<T, A>(input: own Iter<T>, initial: A, combine: fn(A, T) -> A) -> A
     let mut accumulator = initial;
     for own item in input {
         accumulator = combine(accumulator, item);
-        0
     }
     accumulator
 }

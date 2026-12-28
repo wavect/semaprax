@@ -1,8 +1,8 @@
 //! Conservative production boundary for the five Kernel-0 renderer lanes.
 //!
 //! The formatter owns both its Rust reference bytes and this fixed output
-//! token. A lane is evaluated first, after its own exact-source replay, but
-//! may contribute bytes only when they exactly equal the Rust bytes. A
+//! token. In a test build a lane is evaluated first, after its own exact-source
+//! replay, but may contribute bytes only when they exactly equal the Rust bytes. A
 //! refusal, oversized token, or disagreement selects the same Rust borrow.
 
 use crate::ast::{BinaryOp, UnaryOp};
@@ -147,11 +147,14 @@ fn copy_into(
     candidate: impl FnOnce() -> Result<String, ()>,
     output: &mut [u8; MAX_TOKEN_BYTES],
 ) -> usize {
+    // A candidate is published only when it equals the Rust bytes, so the
+    // output is those bytes either way. Production writes them directly; the
+    // tests of this build replay the kernel (here and in `rendered_tokens`).
     // Replaying an embedded component parses/resolves compiler data, whose
     // diagnostics and reports may canonicalize source. Nested formatter work
     // is Rust-only to prevent recursive derivation. Bounded-output callers
     // are Rust-only too: evidence may not spend their output-work budget.
-    if CandidateScope::active() || crate::bounded_output::active_limit().is_some() {
+    if !cfg!(test) || CandidateScope::active() || crate::bounded_output::active_limit().is_some() {
         return Selected::Rust(rust.as_bytes()).copy_to(output);
     }
     let candidate = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

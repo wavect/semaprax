@@ -34,6 +34,7 @@ pub(super) fn owns_backing(ty: &ResolvedType) -> bool {
         | ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -121,6 +122,7 @@ pub(super) fn clone_type(
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

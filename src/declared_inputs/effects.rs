@@ -9,6 +9,7 @@ use super::{interpret_with, shown, DeclaredTest, TestOutcome};
 use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 use crate::interpreter::effect_trace::{EffectCall, EffectOperand};
+use crate::interpreter::source_command::CommandSteps;
 
 /// The operation name of the last entry, which is not a call.
 pub const RESULT: &str = "result";
@@ -126,9 +127,9 @@ impl Run {
     fn of(
         program: &ResolvedProgram,
         test: &DeclaredTest,
-        max_steps: usize,
+        steps: CommandSteps,
     ) -> Result<Self, Vec<Diagnostic>> {
-        let (run, trace) = interpret_with(program, test, max_steps, true)?;
+        let (run, trace) = interpret_with(program, test, steps, true)?;
         let incomplete = match &run.outcome {
             _ if trace.truncated => Some("made more effect calls than are kept".to_owned()),
             TestOutcome::Returned(_) | TestOutcome::LanguageFailure { .. } => None,
@@ -156,12 +157,12 @@ pub fn compare(
     case: &str,
     before: (&ResolvedProgram, &DeclaredTest),
     after: (&ResolvedProgram, &DeclaredTest),
-    max_steps: usize,
+    steps: CommandSteps,
     exceptions: &[Exception],
     used: &mut [bool],
 ) -> Result<Verdict, Vec<Diagnostic>> {
-    let before = Run::of(before.0, before.1, max_steps)?;
-    let after = Run::of(after.0, after.1, max_steps)?;
+    let before = Run::of(before.0, before.1, steps)?;
+    let after = Run::of(after.0, after.1, steps)?;
     Ok(walk(case, &before, &after, exceptions, used))
 }
 
@@ -210,7 +211,7 @@ fn walk(
         let accepted = possible.iter().find_map(|change| {
             let wanted = exception(*change);
             let index = exceptions.iter().position(|given| *given == wanted)?;
-            Some((*change, index))
+            (!used[index]).then_some((*change, index))
         });
         if let Some((change, index)) = accepted {
             used[index] = true;

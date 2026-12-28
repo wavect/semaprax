@@ -174,6 +174,112 @@ impl<'a> Translator<'a> {
         }
     }
 
+    pub(super) fn constructor(
+        function: &'a Function,
+        role: &str,
+    ) -> Result<&'a [crate::ast::FieldInitializer], Vec<Diagnostic>> {
+        let mut body = &function.body;
+        while let ExprKind::Block { statements, tail } = &body.kind {
+            if !statements.is_empty() {
+                break;
+            }
+            body = tail;
+        }
+        let ExprKind::ConstructRecord {
+            type_name,
+            type_arguments,
+            fields,
+            ..
+        } = &body.kind
+        else {
+            return Err(vec![outside(
+                &format!("a {role} without a direct record literal"),
+                body,
+            )]);
+        };
+        if !matches!(&function.return_type, Type::Named { name, .. } if name == type_name)
+            || !type_arguments.is_empty()
+        {
+            return Err(vec![outside(&format!("this {role} constructor"), body)]);
+        }
+        Ok(fields)
+    }
+
+    /// The caller checks the current row. Produce just the proposed fields,
+    /// never a row identifier or server metadata. Computed keys preserve an
+    /// authored `__proto__` as ordinary row data.
+    pub(super) fn action(
+        &mut self,
+        function: &'a Function,
+        params: &[Bound],
+        stored: &[super::model::Field],
+        partial: bool,
+    ) -> Result<String, Vec<Diagnostic>> {
+        let fields = Self::constructor(function, "row action")?;
+        self.enter(params);
+        self.used.clear();
+        let mut out = String::from("(r) => { ");
+        for clause in &function.requires {
+            let (condition, ty) = self.expr(clause).map_err(|error| vec![error])?;
+            if ty != Ty::Bool {
+                return Err(vec![outside("a non-bool action precondition", clause)]);
+            }
+            out.push_str(&format!("rt.precondition({condition}); "));
+        }
+        let mut remaining: BTreeMap<_, _> =
+            stored.iter().map(|f| (f.name.as_str(), &f.ty)).collect();
+        let mut properties = vec![String::from("__proto__: null")];
+        for (index, field) in fields.iter().enumerate() {
+            let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
+            if remaining.remove(field.name.as_str()) != Some(&ty) {
+                return Err(vec![outside("this action field", &field.value)]);
+            }
+            out.push_str(&format!("const action_{index} = {value}; "));
+            properties.push(format!("[{}]: action_{index}", js_string(&field.name)));
+        }
+        if partial {
+            // Initializers have all run. Retain only omitted stored fields
+            // from the caller's current row, never id or computed metadata.
+            for field in stored {
+                if remaining.contains_key(field.name.as_str()) {
+                    let key = js_string(&field.name);
+                    properties.push(format!("[{key}]: r[{key}]"));
+                }
+            }
+        } else if !remaining.is_empty() {
+            return Err(vec![outside("an incomplete action result", &function.body)]);
+        }
+        out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));
+        Ok(out)
+    }
+
+    /// Only the direct constructor is special. Each initializer uses the
+    /// existing checked expression translator, in source order, exactly once.
+    pub(super) fn presentation(
+        &mut self,
+        function: &'a Function,
+        params: &[Bound],
+        role: super::model::Presentation,
+    ) -> Result<String, Vec<Diagnostic>> {
+        let label = role.label();
+        let fields = Self::constructor(function, label)?;
+        self.enter(params);
+        self.used.clear();
+        let mut out = String::from("(r) => { ");
+        let mut properties = Vec::new();
+        for field in fields {
+            let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
+            let name = &field.name;
+            if role.field_type(name) != Some(ty) {
+                return Err(vec![outside(&format!("this {label} field"), &field.value)]);
+            }
+            out.push_str(&format!("const {label}_{name} = {value}; "));
+            properties.push(format!("{name}: {label}_{name}"));
+        }
+        out.push_str(&format!("return {{ {} }}; }}", properties.join(", ")));
+        Ok(out)
+    }
+
     /// One computed field object for `<entity>_<name>`.
     pub(super) fn computed(
         &mut self,

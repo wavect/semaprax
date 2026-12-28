@@ -20,7 +20,7 @@ pub struct EffectCall {
     pub operands: Vec<EffectOperand>,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq)]
 pub struct EffectTrace {
     pub calls: Vec<EffectCall>,
     /// A call beyond the bounds of a recording was made and not kept.
@@ -28,6 +28,53 @@ pub struct EffectTrace {
     /// An operation that reads bytes as text refused them.
     pub not_utf8: bool,
     bytes: usize,
+    /// Indexed like calls, extended only through the last successful read.
+    read_answers: Vec<Option<bool>>,
+}
+
+// Answer metadata is for inspecting one run. Existing comparisons describe
+// calls and their operands, regardless of the answers supplied to the run.
+impl PartialEq for EffectTrace {
+    fn eq(&self, other: &Self) -> bool {
+        self.calls == other.calls
+            && self.truncated == other.truncated
+            && self.not_utf8 == other.not_utf8
+            && self.bytes == other.bytes
+    }
+}
+
+impl EffectTrace {
+    /// Whether a successful file_read, file_read_text or stdin_read was empty.
+    /// A failed or unrecorded read and every other operation have no answer.
+    pub(crate) fn read_empty(&self, index: usize) -> Option<bool> {
+        self.read_answers.get(index).copied().flatten()
+    }
+}
+
+/// Capture the next call index after evaluating the arguments. Never infer
+/// the read from the operation label (file_status shares one), or attach an
+/// unrecorded answer to the last retained call when the trace fills.
+pub(super) struct PendingRead(Option<usize>);
+
+pub(super) fn pending_read() -> PendingRead {
+    PendingRead(ACTIVE.with(|active| active.borrow().as_ref().map(|trace| trace.calls.len())))
+}
+
+impl PendingRead {
+    pub(super) fn answered(self, empty: bool) {
+        let Some(index) = self.0 else {
+            return;
+        };
+        ACTIVE.with(|active| {
+            let mut active = active.borrow_mut();
+            if let Some(trace) = active.as_mut().filter(|trace| index < trace.calls.len()) {
+                if trace.read_answers.len() <= index {
+                    trace.read_answers.resize(index + 1, None);
+                }
+                trace.read_answers[index] = Some(empty);
+            }
+        });
+    }
 }
 
 thread_local! {

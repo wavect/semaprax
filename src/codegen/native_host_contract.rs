@@ -352,7 +352,8 @@ pub(super) fn derive_from_admitted(
                     kind: NativeHostScalarKind::Bool,
                 });
             }
-            ResolvedType::I32
+            ResolvedType::U32
+            | ResolvedType::I32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

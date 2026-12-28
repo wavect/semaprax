@@ -117,6 +117,7 @@ mod query {
                             }
                             ResolvedType::I64 => Some((true, false, false, "scalar:i64")),
                             ResolvedType::I32 => Some((true, false, false, "scalar:i32")),
+                            ResolvedType::U32 => Some((true, false, false, "scalar:u32")),
                             ResolvedType::Char => Some((true, false, false, "scalar:char")),
                             ResolvedType::U8 => Some((true, false, false, "scalar:u8")),
                             ResolvedType::Usize => Some((true, false, false, "scalar:usize")),
@@ -262,7 +263,9 @@ mod query {
                                     .get(&declaration)?
                                     .iter()
                                     .flat_map(|case| &case.fields)
-                                    .map(|field| &field.ty),
+                                    .map(|field| {
+                                        crate::recursive_variants::fact_type(self, &field.ty)
+                                    }),
                                 &declaration,
                                 &arguments,
                                 storage,
@@ -393,6 +396,7 @@ impl DeclarationIndex {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -433,6 +437,7 @@ impl DeclarationIndex {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -521,6 +526,7 @@ impl DeclarationIndex {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -610,6 +616,7 @@ impl DeclarationIndex {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

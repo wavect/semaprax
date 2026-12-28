@@ -833,14 +833,18 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let payload = wire["payload"].as_str().unwrap();
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
-        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 => decode_base92(payload).unwrap(),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28 => {
+            decode_base92(payload).unwrap()
+        }
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
     };
     compressed.push(0);
     let damaged = match schema {
-        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 => encode_base92(&compressed),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28 => {
+            encode_base92(&compressed)
+        }
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -1079,5 +1083,211 @@ fn v26_checks_archive_filename_references_before_expanding() {
         let mut bad = v24_envelope(&logical, &frame);
         bad["schema"] = SCHEMA_V26.into();
         assert!(decoded20(&bad).is_err());
+    }
+}
+
+#[test]
+fn v27_reconstructs_paths_before_archive_names_and_keeps_logical_authentication() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    let (logical, framed) = v24_fixture();
+    let name = URL_SAFE_NO_PAD.encode([255; 32]);
+    let path = "src/H_2/foo-bar.rs";
+    let logical = String::from_utf8(logical)
+        .unwrap()
+        .replacen(
+            '{',
+            &format!("{{\"file\":\"{name}.txt\",\"inputs\":[\"{path}\",\"{path}\"],"),
+            1,
+        )
+        .into_bytes();
+    let mut frame =
+        format!("{{\"file\":\"\x030002.txt\",\"inputs\":[\"{path}\",\x040000],").into_bytes();
+    frame.extend_from_slice(&framed[1..]);
+    let mut wire = v24_envelope(&logical, &frame);
+    wire["schema"] = SCHEMA_V26.into();
+    assert!(decoded20(&wire).is_err());
+    wire["schema"] = SCHEMA_V27.into();
+    assert!(is_successor20(&wire));
+    let (decoded, cap) = decoded20(&wire).unwrap();
+    assert_eq!(cap, V21_OUTPUT_CAP);
+    assert_eq!(canonical(&decoded), logical);
+    wire["sha256"] = digest(b"unrelated").into();
+    assert_eq!(decoded20(&wire).unwrap_err(), "v21 complete logical bytes");
+
+    // A valid V26 frame still needs at least one path reference for V27.
+    let expanded = expand_paths(&frame, logical.len()).unwrap();
+    let mut plain = v24_envelope(&logical, &expanded);
+    plain["schema"] = SCHEMA_V26.into();
+    assert_eq!(canonical(&decoded20(&plain).unwrap().0), logical);
+    plain["schema"] = SCHEMA_V27.into();
+    assert_eq!(decoded20(&plain).unwrap_err(), "v27 path reference");
+}
+
+#[test]
+fn v27_counts_physical_paths_only_and_bounds_the_whole_intermediate() {
+    let input = b"\"src/a\"\x040000\"src/a\"\"src/b\"\x040001\x040002\0\x0400FF\0\xff";
+    let expected = b"\"src/a\"\"src/a\"\"src/a\"\"src/b\"\"src/a\"\"src/b\"\0\x0400FF\0\xff";
+    assert_eq!(
+        expand_paths(input, expected.len()).unwrap(),
+        expected.as_slice()
+    );
+    assert_eq!(
+        expand_paths(input, expected.len() - 1).unwrap_err(),
+        "v27 reconstructed length"
+    );
+
+    let longest = format!("\"src/{}\"", "x".repeat(512));
+    let tagged = format!("{longest}\x040000\0");
+    assert_eq!(
+        expand_paths(tagged.as_bytes(), V21_OUTPUT_CAP).unwrap(),
+        format!("{longest}{longest}\0").as_bytes()
+    );
+    let too_long = format!("\"src/{}\"\x040000\0", "x".repeat(513));
+    assert!(expand_paths(too_long.as_bytes(), V21_OUTPUT_CAP).is_err());
+
+    let mut full = b"\"src/a\"".repeat(65_535);
+    full.extend_from_slice(b"\"src/z\"\x04ffff\0");
+    assert!(expand_paths(&full, V21_OUTPUT_CAP)
+        .unwrap()
+        .ends_with(b"\"src/z\"\"src/z\"\0"));
+    full.pop();
+    full.extend_from_slice(b"\"src/q\"\0");
+    assert_eq!(
+        expand_paths(&full, V21_OUTPUT_CAP).unwrap_err(),
+        "v27 path table"
+    );
+}
+
+#[test]
+fn v27_refuses_bad_ordinals_truncation_and_non_paths() {
+    for invalid in [
+        &b"\"src/x\"\x040000"[..],
+        b"\x040000\"src/a\"\0",
+        b"\"src/x\"\x040001\"src/y\"\0",
+        b"\"src/x\"\x040000\x040001\0",
+        b"\"src/x\"\x04000\0f",
+        b"\"src/x\"\x04000G\0",
+        b"\"src/x\"\x04+000\0",
+        b"\"src/\"\x040000\0",
+        b"\"src/a:b\"\x040000\0",
+        b"\"src/a b\"\x040000\0",
+        b"\"SRC/a\"\x040000\0",
+        b"\"src/x\"\0\x040000",
+    ] {
+        assert_eq!(
+            expand_paths(invalid, V21_OUTPUT_CAP).unwrap_err(),
+            "v27 path reference"
+        );
+    }
+    let mut upper = b"\"src/a\"".repeat(11);
+    upper.extend_from_slice(b"\x04000A\0");
+    assert!(expand_paths(&upper, V21_OUTPUT_CAP).is_err());
+}
+
+#[test]
+fn v28_restores_decimal_fields_before_paths_and_authenticates_the_logical_page() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    let (logical, framed) = v24_fixture();
+    let name = URL_SAFE_NO_PAD.encode([255; 32]);
+    let path = "src/path.rs";
+    let logical = String::from_utf8(logical)
+        .unwrap()
+        .replacen(
+            '{',
+            &format!(
+                "{{\"counts\":[123,4567,89012,345678,999],\"file\":\"{name}.txt\",\"inputs\":[\"{path}\",\"{path}\"],"
+            ),
+            1,
+        )
+        .into_bytes();
+    let end = framed.iter().position(|&b| b == 0).unwrap();
+    // Leave the last eligible field literal. A partial selection is valid.
+    let mut packed = format!(
+        "{{\"counts\":[\x05,\x06,\x07,\x08,999],\"file\":\"\x030002.txt\",\"inputs\":[\"{path}\",\x040000],"
+    )
+    .into_bytes();
+    packed.extend_from_slice(&framed[1..end]);
+    let column = packed.len();
+    packed.extend_from_slice(b"\x0b123456789012345678");
+    packed.extend_from_slice(&framed[end..]);
+    let wire = |raw: &[u8]| {
+        let mut page = v24_envelope(&logical, raw);
+        page["schema"] = SCHEMA_V28.into();
+        page
+    };
+    let mut page = wire(&packed);
+    assert!(is_successor20(&page));
+    let (decoded, cap) = decoded20(&page).unwrap();
+    assert_eq!(cap, V21_OUTPUT_CAP);
+    assert_eq!(canonical(&decoded), logical);
+    page["schema"] = SCHEMA_V27.into();
+    assert!(decoded20(&page).is_err());
+    let restored = expand_decimals(&packed, logical.len()).unwrap();
+    assert_eq!(
+        decoded20(&wire(&restored)).unwrap_err(),
+        "v28 decimal column"
+    );
+    let mut older = v24_envelope(&logical, &restored);
+    older["schema"] = SCHEMA_V27.into();
+    assert_eq!(canonical(&decoded20(&older).unwrap().0), logical);
+
+    let marker = packed.iter().position(|&b| b == 4).unwrap();
+    packed[marker + 4] = b'1';
+    assert_eq!(decoded20(&wire(&packed)).unwrap_err(), "v27 path reference");
+    packed[marker + 4] = b'0';
+    packed[column + 1] = b'9';
+    assert_eq!(
+        decoded20(&wire(&packed)).unwrap_err(),
+        "v21 complete logical bytes"
+    );
+}
+
+#[test]
+fn v28_bounds_packed_bytes_and_never_interprets_the_binary_trailer() {
+    let packed = b"[\x05,\x08]\x0b123456789\0\x0b\x05\x06\x07\x08\xff\0";
+    let expected = b"[123,456789]\0\x0b\x05\x06\x07\x08\xff\0";
+    assert_eq!(
+        expand_decimals(packed, packed.len()).unwrap(),
+        expected.as_slice()
+    );
+    assert_eq!(
+        expand_decimals(packed, packed.len() - 1).unwrap_err(),
+        "v28 packed length"
+    );
+    let paths = b"[\x05,\"src/long.rs\",\x040000]\x0b123\0";
+    let restored = expand_decimals(paths, paths.len()).unwrap();
+    assert_eq!(
+        expand_paths(&restored, paths.len()).unwrap_err(),
+        "v27 reconstructed length"
+    );
+}
+
+#[test]
+fn v28_rejects_malformed_markers_columns_and_delimiters() {
+    for invalid in [
+        &b"[\x05]\x0b123"[..],
+        b"[\x05]\0\x0b123",
+        b"[\x05]\x0b123\x0b\0",
+        b"[\x05]\x0b\0",
+        b"[123]\x0b123\0",
+        b"[\x05]\x0b12\0\x33",
+        b"[\x05,\x06]\x0b123456\0",
+        b"[\x05]\x0b1234\0",
+        b"[\x05]\x0b1+3\0",
+        b"[\x05]\x0b1\xff3\0",
+        b"\x05]\x0b123\0",
+        b"[\x05\x0b123\0",
+        b"[ \x05]\x0b123\0",
+        b"[\x05 ]\x0b123\0",
+        b"[\x05\x06]\x0b1234567\0",
+        b"[\x05,\x06.0]\x0b1234567\0",
+        b"[-\x05]\x0b123\0",
+    ] {
+        assert_eq!(
+            expand_decimals(invalid, V21_OUTPUT_CAP).unwrap_err(),
+            "v28 decimal column"
+        );
     }
 }

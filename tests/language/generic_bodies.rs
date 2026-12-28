@@ -178,7 +178,7 @@ permit { process.stdout.write }
                 String::from_utf8_lossy(&output.stdout).as_ref(),
                 String::from_utf8_lossy(&output.stderr).as_ref()
             ),
-            (Some(0), "34\n0\n", ""),
+            (Some(0), "34\n", ""),
             "{lane:?}"
         );
     }

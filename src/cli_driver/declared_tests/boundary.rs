@@ -16,7 +16,7 @@ pub(crate) fn located(
     options: &ExecutionOptions,
     detail: impl Fn(&interpreter::FailureDetail) -> String,
 ) -> Result<Vec<Located>, Vec<Diagnostic>> {
-    let steps = options.max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let steps = declared_inputs::CommandSteps::named(options.max_steps);
     let runs = boundary::run(program, tests, steps)?;
     let locate = |run: BoundaryRun| {
         let text = run.detail.as_ref().map(&detail).unwrap_or_default();
@@ -57,7 +57,10 @@ fn source(path: &Path, options: &ExecutionOptions) -> Result<Vec<Located>, u8> {
     let refuse = |errors: Vec<Diagnostic>| report(&errors, options.json);
     let (program, text) = source_execution::checked_with_text(path, options.json)?;
     let tests = declared_inputs::tests(&program, false).map_err(refuse)?;
-    let resolved = hir::resolve(&program).map_err(refuse)?;
+    let resolved = match super::tested_part(&program, &tests) {
+        Some(part) => part,
+        None => hir::resolve(&program).map_err(refuse)?,
+    };
     located(&resolved, &tests, options, |detail| {
         contract_detail::single_file(path, &text, Some(detail))
     })

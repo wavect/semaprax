@@ -1,5 +1,6 @@
 //! Complete current source authentication before immutable legacy CI audits.
 //! This test-only view owns no compiler, budget or profiling authority.
+use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 #[path = "ci_inputs_current_epoch.rs"]
@@ -510,8 +511,6 @@ fn compose_rows(mut rows: serde_json::Value) -> serde_json::Value {
         probe["retained_prior_record"] = prior_record;
     }
     {
-        use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
-
         let probe = &mut probes[0];
         let prior_record = probe.clone();
         let source = "src/cleanup_plan/validate.rs";
@@ -914,7 +913,6 @@ fn current_source_predecessor<'a>(source: &str, compiled: &'a str) -> std::borro
     let Some(row) = data.get(source) else {
         return std::borrow::Cow::Borrowed(compiled);
     };
-    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
     let current_sha = row["sha256"].as_str().unwrap();
     let checkpoint = history::expected_value(source, current_sha, compiled);
     if checkpoint.is_none() {
@@ -956,6 +954,11 @@ pub(super) fn intrinsic_profile_entry(
     const CALLER: &str = "src/hir/validation/constructor_seed/intrinsic_tests.rs";
     if !std::path::Path::new(caller).ends_with(CALLER) {
         return None;
+    }
+    if source == "src/iterator_ops/original_constructor.rs" {
+        let expected = "106d9f8a281a66a26633811571f80fc81949c70202be235fa4bc67c7cda85636";
+        let saved = history::expected_value(source, expected, supplied);
+        return Some(saved.expect("complete saved iterator constructor before the profile change"));
     }
     let compiled = match source {
         "src/list_ops.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/list_ops.rs")),
@@ -1031,6 +1034,10 @@ fn intrinsic_profile_entry_keeps_exact_controller_scope_and_refuses_complete_sou
     for (source, current) in [
         ("src/list_ops.rs", include_str!("../list_ops.rs")),
         ("src/iterator_ops.rs", include_str!("../iterator_ops.rs")),
+        (
+            "src/iterator_ops/original_constructor.rs",
+            include_str!("../iterator_ops/original_constructor.rs"),
+        ),
     ] {
         let before = intrinsic_profile_entry(caller, source, current).unwrap();
         assert_ne!(before, current);

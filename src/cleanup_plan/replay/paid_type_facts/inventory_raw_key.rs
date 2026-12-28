@@ -201,6 +201,10 @@ fn encode(ty: &ResolvedType, storage: &mut Storage<'_, '_>) -> Option<String> {
                     let key = storage.inventory_literal("i64")?;
                     storage.inventory_push(&mut keys, key)?;
                 }
+                ResolvedType::U32 => {
+                    let key = storage.inventory_literal("u32")?;
+                    storage.inventory_push(&mut keys, key)?;
+                }
                 ResolvedType::I32 => {
                     let key = storage.inventory_literal("i32")?;
                     storage.inventory_push(&mut keys, key)?;

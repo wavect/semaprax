@@ -12,6 +12,11 @@ pub(crate) fn by_id_with_work(
         crate::hir::renewal_probes::units(work, field_update::PREFIX.len() + 1)?;
         return Ok(Some(VecOp::UpdateField));
     }
+    // Charged only where it matches, so the work of every older lookup stays.
+    if id == pop::ID {
+        crate::hir::renewal_probes::units(work, pop::ID.len() + 1)?;
+        return Ok(Some(VecOp::Pop));
+    }
     // Borrowed field uniqueness and the nested-vector reads are deliberately
     // unclassified here: every
     // renewal-profile caller admits only owner-reopening or Push operations, so

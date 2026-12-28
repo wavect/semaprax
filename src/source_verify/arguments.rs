@@ -65,11 +65,14 @@ pub(super) fn check_argument_ownership(
                     && source_place(arg, variables, types)
                         .is_some_and(|place| !place.projections.is_empty())
                 {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-O108",
-                        "cannot move an owned field through a borrowed or shared record",
-                        arg.span,
+                    diagnostics.push(super::hints::with_optional_help(
+                        error(
+                            program,
+                            "SPX-O108",
+                            "cannot move an owned field through a borrowed or shared record",
+                            arg.span,
+                        ),
+                        super::hints::text_values::borrowed_field_help(&actual.ty, arg),
                     ));
                     return;
                 }
@@ -127,16 +130,26 @@ pub(super) fn check_argument_ownership(
             if super::declared_type::collection_record::vector(types, &param.ty)
                 || crate::map_ops::ast_collection(&param.ty) =>
         {
-            // The postcondition result has an authenticated provisional slot,
-            // not a source local. Admit only the non-consuming length read of
-            // a Copy-scalar Vec; the oracle exposes `result` only in ensures.
-            let result_length = !allow_moves
-                && callee == "vec_len"
+            // The provisional slot can be read by vec_len or lent to this
+            // owner's postcondition check. An authored predicate with the
+            // same signature or spelling has no access to the slot.
+            let result_read = !allow_moves
                 && matches!(&arg.kind, ExprKind::Var(name) if name == "result")
                 && crate::vec_ops::ast_copy_vec(&actual.ty)
-                && actual.ty == current.payload().return_type;
+                && actual.ty == current.payload().return_type
+                && (callee == "vec_len"
+                    || program.functions().iter().any(|function| {
+                        function.name == callee
+                            && function.effects.is_empty()
+                            && function.return_type == Type::Bool
+                            && crate::ast::quantifiers::lends_result(
+                                &function.stable_id,
+                                callee,
+                                &current.payload().stable_id,
+                            )
+                    }));
             if !matches!(actual.mode, ParamMode::Own | ParamMode::Borrow)
-                || (!result_length
+                || (!result_read
                     && source_place(arg, variables, types).is_none_or(|place| {
                         !place.projections.is_empty()
                             && !source_collection_field_is_admitted(arg, variables, types)
@@ -195,6 +208,22 @@ pub(super) fn check_argument_ownership(
                     ),
                 );
             }
+        }
+        // The parser names a lent call result; no engine lends another value.
+        ParamMode::Borrow
+            if matches!(&param.ty, Type::Named { name, .. } if matches!(name.as_str(), "Box" | "Iter"))
+                && !matches!(&arg.kind, ExprKind::Var(_))
+                && source_place(arg, variables, types).is_none() =>
+        {
+            diagnostics.push(
+                error(
+                    program,
+                    "SPX-O118",
+                    format!("borrowed `{}` argument must be a name", param.ty),
+                    arg.span,
+                )
+                .with_help("bind the value first, `let item = …;`, and pass `item`"),
+            );
         }
         ParamMode::Borrow if types.contains_owned_bytes(&param.ty) => diagnostics.push(
             error(
@@ -268,7 +297,11 @@ pub(super) fn activate_borrowed_bytes_call_loans(
                 )
             })
             .flatten();
-        if parameter.mode != ParamMode::Borrow
+        // The text-keyed map operations declare the map they read by value.
+        let lent = parameter.mode == ParamMode::Borrow
+            || (parameter.mode == ParamMode::Value
+                && crate::map_ops::ast_collection(&parameter.ty));
+        if !lent
             || (!reader
                 && text_view.is_none()
                 && !collection

@@ -64,8 +64,9 @@ impl Emitter<'_> {
         self.leaf_const(identity);
         self.leaf_const(shape);
         self.leaf_const(policy);
+        let function = self.module_function("sort_by", import_index(self.program));
         self.output.push(0x10);
-        write_u32(self.output, import_index(self.program));
+        write_u32(self.output, function);
         Ok(())
     }
 }

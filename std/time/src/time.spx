@@ -64,3 +64,84 @@ fn saturating_add_milliseconds(left: i64, right: i64) -> i64
 {
     if left > 9223372036854775807 - right { 9223372036854775807 } else { left + right }
 }
+
+// Check a proleptic Gregorian date in years 1 through 9999.
+// Months and days start at 1. Only centuries divisible by 400 are leap years.
+@id("std.time.utc_valid_date")
+fn utc_valid_date(year: i64, month: i64, day: i64) -> bool
+    ensures !result || year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= 31
+{
+    let leap = year % 400 == 0 || year % 4 == 0 && year % 100 != 0;
+    let short_month = month == 4 || month == 6 || month == 9 || month == 11;
+    let days = if month == 2 { if leap { 29 } else { 28 } } else { if short_month { 30 } else { 31 } };
+    year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= days
+}
+
+// UTC date as year * 10000 + month * 100 + day for signed Unix seconds
+// since 1970-01-01 00:00:00 UTC. Covers 0001-01-01 through 9999-12-31.
+// Shift to March-based years so February closes each year. Each 400-year
+// cycle has 146097 days. March to July and August to December each span 153 days.
+@id("std.time.utc_date")
+fn utc_date(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 10101 && result <= 99991231
+{
+    let days = (seconds + 62135596800) / 86400 + 306;
+    let cycle_day = days % 146097;
+    let cycle_year = (cycle_day - cycle_day / 1460 + cycle_day / 36524 - cycle_day / 146096) / 365;
+    let march_day = cycle_day - (cycle_year * 365 + cycle_year / 4 - cycle_year / 100);
+    let march_month = (5 * march_day + 2) / 153;
+    let year = days / 146097 * 400 + cycle_year + if march_month >= 10 { 1 } else { 0 };
+    let month = (march_month + 2) % 12 + 1;
+    let day = march_day - (153 * march_month + 2) / 5 + 1;
+    year * 10000 + month * 100 + day
+}
+
+// Seconds since UTC midnight for Unix seconds in years 1 through 9999.
+// Every day has 86400 seconds. Leap seconds are excluded.
+@id("std.time.utc_second_of_day")
+fn utc_second_of_day(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 0 && result < 86400
+{
+    (seconds + 62135596800) % 86400
+}
+
+// ISO weekday of Unix seconds in years 1 through 9999, Monday 1 to Sunday 7.
+// The first day of year 1 was a Monday in the proleptic Gregorian calendar.
+@id("std.time.utc_weekday")
+fn utc_weekday(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 1 && result <= 7
+{
+    (seconds + 62135596800) / 86400 % 7 + 1
+}
+
+// Signed seconds since 1970-01-01 00:00:00 UTC for a valid Gregorian date
+// in years 1 through 9999 and seconds since midnight, excluding leap seconds.
+// March 1 of year 0 lies 719468 days before the Unix epoch.
+@id("std.time.unix_seconds")
+fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
+    requires utc_valid_date(year, month, day)
+    requires second_of_day >= 0 && second_of_day < 86400
+    ensures result >= -62135596800 && result <= 253402300799
+{
+    let march_year = year - if month <= 2 { 1 } else { 0 };
+    let march_month = (month + 9) % 12;
+    let days = march_year * 365 + march_year / 4 - march_year / 100 + march_year / 400 + (153 * march_month + 2) / 5 + day - 1;
+    (days - 719468) * 86400 + second_of_day
+}
+
+// Days since 1970-01-01 at a fixed offset east of UTC. Split off whole
+// days before shifting so even the extreme Unix milliseconds fit. The
+// signed remainder and offset each have magnitude below one day. Adding
+// two days makes truncation equal floor, then we remove those two days.
+@id("std.time.local_day_index")
+fn local_day_index(unix_ms: i64, offset_minutes: i64) -> i64
+    requires offset_minutes >= -1439 && offset_minutes <= 1439
+    ensures result >= -106751991169 && result <= 106751991168
+{
+    let days = unix_ms / 86400000;
+    let shifted = unix_ms % 86400000 + offset_minutes * 60000;
+    days + (shifted + 172800000) / 86400000 - 2
+}

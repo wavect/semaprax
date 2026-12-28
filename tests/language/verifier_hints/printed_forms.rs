@@ -80,22 +80,369 @@ fn the_aggregate_arm_help_example_verifies_as_printed() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// A vector or record parameter written without a mode names both modes; a
-/// declared `resource` keeps the one form.
+/// A vector parameter written without a mode has the one its body needs.
 #[test]
-fn a_data_parameter_without_a_mode_names_both_modes() {
-    let vector = only(
-        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
-        "SPX-O001",
-    );
-    assert_eq!(
-        vector.help.as_deref(),
-        Some(
-            "write `xs: borrow Vec<i64>` when `total` only reads it, so the caller keeps it and may pass it again, or `xs: own Vec<i64>` when `total` takes it or moves a part out of it; the call stays the same"
-        )
-    );
+fn a_data_parameter_without_a_mode_is_borrowed_when_only_read() {
     let written = diagnostics(
-        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: borrow Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
+        r#"module habit.modes;
+@id("a.total")
+fn total(xs: Vec<i64>) -> i64
+{
+    let mut t = 0;
+    for x in xs { t += x; }
+    t
+}
+@id("app.main")
+fn main() -> i64
+{
+    let xs: Vec<i64> = [1, 2, 3];
+    total(xs) + total(xs)
+}
+"#,
     );
     assert!(written.is_empty(), "{written:?}");
+}
+
+/// A list of a variant of Copy scalars verifies (#3055). A variant that owns
+/// a text is refused with the form that a list does store, which verifies as
+/// written, and a sort of a list of cases is refused with what it has.
+#[test]
+fn a_list_of_variants_names_what_a_list_stores() {
+    let declarations = "module habit.shapes;\n@id(\"s.shape\")\nvariant Shape {\n    @id(\"s.circle\")\n    Circle { @id(\"s.r\") r: i64, },\n    @id(\"s.square\")\n    Square { @id(\"s.side\") side: i64, },\n}\n@id(\"s.named\")\nvariant Named {\n    @id(\"s.plain\")\n    Plain { @id(\"s.n\") n: i64, },\n    @id(\"s.called\")\n    Called { @id(\"s.label\") label: string, },\n}\n@id(\"s.row\")\nrecord ShapeRow { @id(\"s.kind\") kind: i64, @id(\"s.size\") size: i64, }\n";
+    let stored = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}, Shape::Square {{ side: 2 }}];\n    0\n}}\n"
+    ));
+    assert!(stored.is_empty(), "{stored:?}");
+    let refused = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let names: Vec<Named> = [Named::Plain {{ n: 1 }}];\n    0\n}}\n"
+    ));
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "a vector stores a variant whose cases carry only Copy scalars, at most 7 values over all cases; `Named` is outside that shape: store a record with a number for the case and the values of the cases, `record NamedRow { kind: i64, size: i64 }`, and choose with `match row.kind { 0 => …, _ => … }`"
+    );
+    let sorted = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let mut shapes: Vec<Shape> = [Shape::Circle {{ r: 1 }}];\n    shapes = vec_sort<Shape>(shapes);\n    0\n}}\n"
+    ));
+    let first = sorted
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{sorted:?}"));
+    assert!(
+        help(first).starts_with("a vector of the variant `Shape` is made, grown, read and written"),
+        "{}",
+        help(first)
+    );
+    let written = diagnostics(&format!(
+        "{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n    let shapes: Vec<ShapeRow> = [ShapeRow {{ kind: 0, size: 1 }}, ShapeRow {{ kind: 1, size: 2 }}];\n    let mut total = 0;\n    for row in shapes {{ total += match row.kind {{ 0 => row.size, _ => row.size * row.size, }}; }}\n    total\n}}\n"
+    ));
+    assert!(written.is_empty(), "{written:?}");
+}
+
+/// A plain text with `{name}` for a name of its function prints the braces.
+/// `check` says so with a warning and the template to write; a template, a
+/// text that is no field and a name that is not there stay silent.
+#[test]
+fn a_plain_text_with_a_braced_name_warns_with_the_template() {
+    let file = |helper: &str, body: &str| {
+        format!(
+            "module habit.braces;\n@id(\"b.parity\")\nfn parity(n: i64) -> Result<i64, string>\n{{\n    {helper}\n}}\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.stdout.write }}\n{{\n    let n = 3;\n    let p = match parity(n) {{ Ok(v) => v, Err(e) => string_len(e), }};\n{body}\n    p\n}}\n"
+        )
+    };
+    let even = "if n % 2 == 0 { Ok(n) } else { Err(\"odd {n}\") }";
+    let found = diagnostics(&file(even, "    let s = \"v={n}\";\n    println(s);"));
+    let lines: Vec<_> = found
+        .iter()
+        .map(|item| (item.code, item.severity.is_error(), item.span.unwrap().line))
+        .collect();
+    assert_eq!(
+        lines,
+        [("SPX-S115", false, 5), ("SPX-S115", false, 13)],
+        "{found:?}"
+    );
+    assert_eq!(
+        found[0].message,
+        "this text prints `{n}` as written, not the value of `n`"
+    );
+    assert!(
+        help(&found[0]).contains("write `f\"… {n} …\"` for the value of `n`"),
+        "{}",
+        help(&found[0])
+    );
+    // The form of the help, and every text that is no mistake.
+    let written = "if n % 2 == 0 { Ok(n) } else { Err(string_format(\"odd {n}\")) }";
+    for body in [
+        "    let s = string_format(\"v={n}\");\n    println(s);",
+        "    println(\"v={n}\");",
+        "    let s = string_format(\"v={{n}}\");\n    println(s);",
+        "    let s = \"{\\\"n\\\": 1}\";\n    println(s);",
+        "    let s = \"{missing} {} {n }\";\n    println(s);",
+    ] {
+        let found = diagnostics(&file(written, body));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+fn main_of(body: &str) -> String {
+    format!(
+        "module habit.forms;\n@id(\"habit.mk\")\nfn mk() -> Vec<i64>\n{{\n    [1, 2]\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n"
+    )
+}
+
+/// The refusal of a `for` says what a `for` runs over today and the form to
+/// write, and is not repeated for a value that was itself refused.
+#[test]
+fn a_for_over_a_value_without_a_name_names_the_form() {
+    // A call in braces is a vector like any other; so are these forms.
+    let call = main_of("    let mut t = 0;\n    for x in { mk() } { t += x; }\n    t");
+    assert!(diagnostics(&call).is_empty(), "{:?}", diagnostics(&call));
+    let fixed = main_of(
+        "    let mut t = 0;\n    let n = 3;\n    for i in 0..n { t += i; }\n    \
+         let items: Vec<i64> = mk();\n    for x in items { t += x; }\n    t",
+    );
+    assert!(diagnostics(&fixed).is_empty(), "{:?}", diagnostics(&fixed));
+    let count = only(
+        &main_of("    let n = 5;\n    let mut t = 0;\n    for x in n { t += 1; }\n    t"),
+        "SPX-T284",
+    );
+    assert!(help(&count).contains("`for i in 0..n { … }`"), "{count}");
+    // An unknown function in the place of the vector is the one refusal.
+    let unknown = diagnostics(&main_of(
+        "    let mut t = 0;\n    for x in map_keys(t) { t += 1; }\n    t",
+    ));
+    assert!(
+        unknown.iter().any(|row| row.code == "SPX-T203"),
+        "{unknown:?}"
+    );
+    assert!(
+        unknown.iter().all(|row| row.code != "SPX-T284"),
+        "{unknown:?}"
+    );
+}
+
+/// A method that a scalar does not have is refused by its name, and an
+/// operator that the text spelling wrote around it is not refused beside it.
+#[test]
+fn an_unknown_method_of_a_scalar_is_refused_once_by_its_name() {
+    let source = main_of(
+        "    let two: f64 = 2.0;\n    let text = string_format(\"{:.1}\", two.cuberoot());\n    \
+         string_len(text)",
+    );
+    let found = diagnostics(&source);
+    let method = only(&source, "SPX-T203");
+    assert_eq!(method.message, "`f64` has no method `cuberoot`");
+    assert!(
+        !help(&method).contains("scalars have no methods"),
+        "{method}"
+    );
+    assert!(found.iter().all(|row| row.code != "SPX-T208"), "{found:?}");
+    // The methods that scalars have stay accepted.
+    let known = main_of(
+        "    let one: f64 = 1.0;\n    let c = 'a';\n    if c.is_digit() { 0 } else { \
+         string_len(string_from_f64(one.exp())) }",
+    );
+    assert!(diagnostics(&known).is_empty(), "{:?}", diagnostics(&known));
+}
+
+/// A missing effect beside an output effect that the parser wrote names the
+/// set to write, not a line to replace that the file may not have.
+#[test]
+fn a_missing_effect_beside_an_implied_one_names_the_set_to_write() {
+    let refusal = only(
+        &main_of("    println(\"x\");\n    i64_from_usize(args_len())"),
+        "SPX-E102",
+    );
+    let shown = help(&refusal);
+    assert!(
+        shown.contains("write `uses { process.args.read, process.stdout.write }` between"),
+        "{refusal}"
+    );
+    assert!(
+        shown.contains("write `permit { process.args.read, process.stdout.write }` below"),
+        "{refusal}"
+    );
+    assert!(!shown.contains("replace `"), "{refusal}");
+}
+
+/// An `i64` against a length or an index had no help; the conversions are
+/// named with the name that needs one. The parser converts a type it knows; the
+/// field of a record is not one.
+#[test]
+fn an_i64_against_a_usize_names_the_conversions() {
+    let program = |test: &str| {
+        main_of(&format!(
+            "    let cut = Cut {{ field: 2 }};\n    let field = cut.field;\n    \
+             let parts: Vec<string> = [\"a\"];\n    \
+             if {test} <= parts.len() {{ 1 }} else {{ 0 }}"
+        ))
+        .replace(
+            "@id(\"habit.mk\")",
+            "@id(\"habit.cut\")\nrecord Cut {\n    @id(\"habit.cut.field\")\n    field: i64,\n}\n\
+             @id(\"habit.mk\")",
+        )
+    };
+    // The count is compared as an `i64`, and the written conversion stays.
+    for test in ["field", "usize_from_i64(field)"] {
+        let found = diagnostics(&program(test));
+        assert!(found.is_empty(), "{test}: {found:?}");
+    }
+}
+
+/// An exit inside an operand names the `let` that admits it, and the form
+/// verifies.
+#[test]
+fn an_exit_inside_an_assigned_value_names_the_let_form() {
+    let source = main_of(
+        "    let mut limit = 10;\n    let text = \"7\";\n    limit = 1 + match string_to_i64(text) \
+         { Some(n) => n, None => { eprintln(\"bad\"); return 2; }, };\n    limit",
+    );
+    let error = semaprax::parse(&source, std::path::Path::new("forms.spx")).unwrap_err();
+    assert_eq!(error.code, "SPX-P106");
+    let shown = error.help.as_deref().unwrap_or("");
+    assert!(shown.contains("`let parsed = match"), "{shown}");
+    let fixed = main_of(
+        "    let mut limit = 10;\n    let text = \"7\";\n    let parsed = match \
+         string_to_i64(text) { Some(n) => n, None => { eprintln(\"bad\"); return 2; }, };\n    \
+         limit = parsed;\n    limit",
+    );
+    assert!(diagnostics(&fixed).is_empty(), "{:?}", diagnostics(&fixed));
+}
+
+/// A text that a call took and that a later statement replaces: the earlier
+/// use passes a copy, so the assignment has a text to release. It was
+/// `SPX-O101` "String replacement starts with an unavailable owner". A name
+/// of a built-in text is copied for this only; a later read keeps `SPX-O101`.
+#[test]
+fn a_replaced_text_that_was_taken_names_where_it_was_passed() {
+    for (first, value) in [("string_from_i64(0)", "2"), ("\"\"", "1")] {
+        let source = main_of(&format!(
+            "    let mut previous = {first};\n    let line: string = \"a\";\n    \
+             let shown = string_len(string_format(\"{{}}\", previous));\n    previous = line;\n    \
+             shown + string_len(previous)"
+        ));
+        assert!(
+            diagnostics(&source).is_empty(),
+            "{:?}",
+            diagnostics(&source)
+        );
+        let output = crate::probes::run_cli(&source, "replaced-text", false);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            value,
+            "{source}"
+        );
+    }
+    let read = main_of(
+        "    let mut previous = string_from_i64(0);\n    let line: string = \"a\";\n    \
+         let shown = string_len(string_format(\"{}\", previous));\n    \
+         let kept = string_len(previous);\n    previous = line;\n    \
+         shown + kept + string_len(previous)",
+    );
+    assert_eq!(only(&read, "SPX-O101").span.unwrap().line, 13);
+}
+
+/// A case or trim method names the function for an owned and a borrowed text
+/// and says that it reads ASCII only.
+#[test]
+fn a_text_method_with_another_meaning_names_the_function() {
+    for (method, form) in [
+        (
+            "to_upper",
+            "`string_to_upper(s)` changes ASCII letters only",
+        ),
+        (
+            "toLowerCase",
+            "`string_to_lower(s)` changes ASCII letters only",
+        ),
+        ("trim", "`string_trim(s)` removes ASCII whitespace"),
+    ] {
+        for kind in ["string", "borrow str"] {
+            let refusal = only(
+                &format!(
+                    "module habit.text;\n@id(\"habit.f\")\nfn f(name: {kind}) -> string\n{{\n    name.{method}()\n}}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n"
+                ),
+                "SPX-T203",
+            );
+            assert!(help(&refusal).contains(form), "{kind}: {refusal}");
+        }
+    }
+}
+
+/// `Result` of a list of lists names the outcome that holds one (#3055). A
+/// list of scalars, texts, records or variants is a result since #3068.
+#[test]
+fn a_result_of_a_list_names_the_outcome_that_holds_one() {
+    let refused = diagnostics(
+        "fn build(count: i64) -> Result<Vec<Vec<i64>>, i64> {\n    if count < 0 {\n        return Err(7);\n    }\n    let rows: Vec<Vec<i64>> = [];\n    Ok(rows)\n}\n\nfn main() -> i64 {\n    0\n}\n",
+    );
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T223")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "`Result` carries Copy scalars, not the list `Vec<Vec<i64>>`; declare a variant with an identity and a case per outcome, `@id(\"app.made\") variant Made { Built { value: Vec<Vec<i64>> }, Refused { code: i64 } }`, return `Made::Built { value: … }`, and read it with `match own made { Made::Built { value: list } => …, Made::Refused { code: code } => … }`"
+    );
+}
+
+/// A `Map` holds one scalar or one text for a key. A non-Copy variant or an `Option`
+/// as its value, and a variant as its key, are refused with the form to
+/// write, which runs as written (#3055).
+#[test]
+fn a_map_of_cases_names_the_form_to_write() {
+    let declarations = "variant Label { Text { s: string }, Blank }\nvariant Dir { Up, Down }\n\
+                        variant Wide { A { a: i64, b: i64, c: i64, d: i64 }, \
+                        B { e: i64, f: i64, g: i64, h: i64 } }\n\n";
+    let refused = |declared: &str| {
+        let source = format!(
+            "{declarations}fn main() -> i64 {{\n    let mut m: {declared} = Map::new();\n    0\n}}\n"
+        );
+        let refusal = semaprax::parse(&source, std::path::Path::new("habit.spx")).unwrap_err();
+        assert_eq!(refusal.code, "SPX-T274", "{refusal}");
+        refusal.help.unwrap_or_default()
+    };
+    assert_eq!(
+        refused("Map<string, Label>"),
+        "`Label` does not fit a map row. A local variant may have at most seven payload fields across all cases, each a Copy scalar or a reference to itself. Write `Map<string, i64>` with a case number for each key and keep other data separately"
+    );
+    assert!(refused("Map<bool, Wide>").contains("at most seven payload fields"));
+    assert_eq!(
+        refused("Map<i64, Option<i64>>"),
+        "a `Map` holds no `Option`: a key that is absent is the `None`; write `Map<i64, i64>` and read it with `match m.get(key) { Some(v) => …, None => … }`"
+    );
+    assert_eq!(
+        refused("Map<Dir, i64>"),
+        "a `Map` has no variant as its key: give each case of `Dir` a number in a function, `fn number(value: Dir) -> i64 { match value { … } }`, and write `Map<i64, V>` with `m[number(value)]`"
+    );
+}
+
+/// A vector stores a recursive variant of Copy scalars and nodes of itself.
+/// One with a text is refused with what a vector stores and the chain to
+/// write instead (#3055).
+#[test]
+fn a_list_of_trees_with_a_text_names_what_a_list_stores() {
+    let tree = "variant Tree { Leaf { value: i64 }, Node { left: Tree, right: Tree } }\n\n";
+    let stored = diagnostics(&format!(
+        "{tree}fn main() -> i64 {{\n    let mut trees: Vec<Tree> = [];\n    trees.push(Tree::Leaf {{ value: 1 }});\n    0\n}}\n"
+    ));
+    assert!(
+        stored.iter().all(|diagnostic| diagnostic.code != "SPX-T281"),
+        "{stored:?}"
+    );
+    let named = "variant Expr { Name { text: string }, Sum { left: Expr, right: Expr } }\n\n";
+    let refused = diagnostics(&format!(
+        "{named}fn main() -> i64 {{\n    let mut terms: Vec<Expr> = [];\n    terms.push(Expr::Name {{ text: \"x\" }});\n    0\n}}\n"
+    ));
+    let first = refused
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SPX-T281")
+        .unwrap_or_else(|| panic!("{refused:?}"));
+    assert_eq!(
+        help(first),
+        "a recursive variant holds no vector, and a vector stores one only where its cases carry Copy scalars and nodes of the variant itself, at most 7 values over all cases: chain the values with `variant ExprList { End, Item { first: Expr, rest: ExprList } }`, or keep the scalars of one node in a record and store the index of the next one"
+    );
 }

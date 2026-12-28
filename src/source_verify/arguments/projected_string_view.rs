@@ -35,7 +35,6 @@ pub(super) fn admitted(
         };
         if !arguments.is_empty()
             || !declaration.type_parameters.is_empty()
-            || !declaration.explicit_id
             || !declaration.invariants().is_empty()
         {
             return false;
@@ -43,9 +42,6 @@ pub(super) fn admitted(
         let Some(field) = fields.iter().find(|f| &f.name == name) else {
             return false;
         };
-        if !field.explicit_id {
-            return false;
-        }
         ty = &field.ty;
     }
     *ty == Type::String

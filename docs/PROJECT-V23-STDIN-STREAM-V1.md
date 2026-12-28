@@ -68,10 +68,10 @@ the v6 65,536-byte snapshot. The native host adapter may read process stdin
 only through the injected provider. It does not close the process-global
 descriptor.
 
-Project v23 has no Wasm or npm bridge in this proposal. Web and npm build
-requests fail with `SPX-W120` before preparing or publishing artifacts. They
-must never fall through to the v6 snapshot route. A later Wasm adapter requires
-its own explicit bounded provider contract and executable gate.
+Web, Wasm and npm builds write the
+[package of the streaming contract](BOUNDED-STDIN-STREAM-V1.md#web-package). The
+inline Web and npm builds fail with `SPX-W120` before preparing artifacts. None
+falls through to the v6 snapshot route.
 
 ## Focused evidence required
 
@@ -84,7 +84,8 @@ Before this profile can be marked implemented, its owning tests must establish:
 - interpreter/native parity for EOF, positive short reads, normalized read
   failure, cleanup, and reader loans across `next`;
 - native input larger than the v6 snapshot limit reaching the source parser;
-- Web and npm refusal before candidate artifacts are created; and
+- equal native and Web package results, and refusal of the inline Web and npm
+  builds; and
 - canonical graph projection and versioned profile facts without changing
   earlier graph, Project, or package bytes.
 

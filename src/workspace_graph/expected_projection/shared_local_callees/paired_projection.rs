@@ -177,12 +177,15 @@ pub(in crate::workspace_graph::expected_projection) fn estimate_with_census<'p, 
         runtime.add_split(synthetic_main.total, synthetic_main.string_bytes)?;
         runtime.add_identity_carriers(synthetic_main.identity_carriers)?;
     }
+    let (scalar_slots, descriptor_text) = super::super::mode6_identity::with_roots(
+        program,
+        authored,
+        programs,
+        include_imports,
+        Some(&mut raw),
+    )?;
     identity_slots = identity_slots
-        .checked_sub(super::super::mode6_identity::discount(
-            program,
-            authored,
-            include_imports,
-        )?)
+        .checked_sub(scalar_slots)
         .expect("scalar calls retain their expression and callee identity slots");
     identity_slots = identity_slots
         .checked_sub(raw.scalar_identity_discount)
@@ -207,6 +210,11 @@ pub(in crate::workspace_graph::expected_projection) fn estimate_with_census<'p, 
     // String contents are part of `hir_input`; only the remaining structural
     // bytes expand by the structural factor.
     let structure_input = hir_input.saturating_sub(string_input);
+    // The full raw AST remains priced. Only its descriptor text is
+    // narrower in HIR, with the original number of buffers and copies.
+    let string_input = string_input
+        .checked_sub(descriptor_text)
+        .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])?;
     let fixed_hir_upper = structure_input
         .checked_mul(HIR_STRUCTURE_EXPANSION_FACTOR)
         .and_then(|structure| {

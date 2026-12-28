@@ -7,7 +7,7 @@ static __attribute__((noreturn, unused)) void spx_runtime_invariant_failure(
     abort();
 }
 
-static __attribute__((unused)) spx_status_token spx_rt_arithmetic_failure(
+static __attribute__((unused, cold, noinline)) spx_status_token spx_rt_arithmetic_failure(
     struct spx_context *spx_ctx,
     uint32_t code,
     const char *operation
@@ -79,7 +79,7 @@ static __attribute__((unused)) spx_status_token spx_rt_contract(
     );
 }
 
-static __attribute__((unused)) spx_status_token spx_rt_call_depth_failure(
+static __attribute__((unused, cold, noinline)) spx_status_token spx_rt_call_depth_failure(
     struct spx_context *spx_ctx
 ) {
     spx_status_token token = SPX_STATUS_SUCCESS;

@@ -1,6 +1,7 @@
-//! Explicit native execution artifacts for a source-command Project's declared
-//! test module. The ordinary Project interpreter remains unavailable for these
-//! profiles: this module never supplies argv or file-read authority to it.
+//! Explicit native execution artifacts for the declared test module of a library
+//! or source-command Project. The ordinary Project interpreter remains
+//! unavailable for source commands: this module never supplies argv or file-read
+//! authority to it.
 
 use std::path::Path;
 
@@ -152,7 +153,7 @@ impl ProjectSnapshot {
         {
             return Err(vec![Diagnostic::io(
                 "SPX-J131",
-                "native test closure requires a capability outside the exact source-command manifest grant",
+                "native test closure requires a capability outside the exact manifest grant",
             )]);
         }
         if selected.id != program.entrypoint {
@@ -204,7 +205,8 @@ fn require_native_test_profile(
 ) -> Result<(), Vec<Diagnostic>> {
     let admitted = match profile {
         ProjectNativeTestProfile::SourceCommandV1 => {
-            snapshot.manifest().project_profile().is_source_command()
+            let selected = snapshot.manifest().project_profile();
+            selected.is_source_command() || selected.is_library()
         }
         ProjectNativeTestProfile::CollectionRecordPureV1 => {
             snapshot.manifest().project_profile()
@@ -218,7 +220,7 @@ fn require_native_test_profile(
             "SPX-B104",
             match profile {
                 ProjectNativeTestProfile::SourceCommandV1 => {
-                    "native test compilation is admitted only for source-command Project profiles"
+                    "native tests are admitted only for library and source-command Project profiles"
                 }
                 ProjectNativeTestProfile::CollectionRecordPureV1 => {
                     "collection-record-pure.v1 native tests require exact Project v31"

@@ -70,7 +70,7 @@ for x in left {
 
 Each loop reads its own length snapshot when it starts, and `break` and
 `continue` belong to the innermost one. The inner source may be the outer one.
-Loop bodies still cannot create a vector (`SPX-T283`). Every enclosing traversal
+A loop body may create a vector of its own. Every enclosing traversal
 freezes its own vector: no nested body may assign or move it. An item name must
 be fresh, so an inner loop cannot reuse the outer name (`SPX-T209`). Record vectors nest the same
 way ([Scoped Record Vec Traversal v2](SCOPED-RECORD-VEC-TRAVERSAL-V2.md)). A

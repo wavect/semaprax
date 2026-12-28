@@ -470,7 +470,10 @@ fn full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debi
                 - root_backing
                 - extra_headers;
             let literal_saving = phase_pair_saving + shared_directory_saving;
-            assert_eq!(before_debit - actual_debit, literal_saving);
+            let (vector_debit, cursor_saving) =
+                paid_cfg::root_cursor_saving(function, &actual, actual_work, actual_debit);
+            assert_eq!(before_debit - vector_debit, literal_saving);
+            assert_eq!(before_debit - actual_debit, literal_saving + cursor_saving);
             assert!(literal_saving > 0);
         }
     }

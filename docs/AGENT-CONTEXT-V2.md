@@ -22,8 +22,15 @@ present, and `context_revision` is the digest of that complete underlying
 context. The public byte limit applies to the compact bytes actually returned.
 The same direction, depth, byte, and node options apply; omitting direction
 preserves v1's forward traversal default. Project context covers its six
-structural edge families and therefore rejects the single-file `--filters`
+structural edge families and the calls inside one file, and therefore rejects the single-file `--filters`
 option rather than pretending that filter changed the result.
+
+The Project renderer borrows the decoded input fields and bounds its output
+buffer by the public byte limit. On overflow it discards the buffered prefix
+and counts the remaining escaped bytes to report the complete size. A later
+malformed field still fails structural validation. The CLI newline is outside
+this limit. The authenticated source and its decoded JSON have separate
+storage costs.
 
 To avoid repeating field names on every fact, the compact schema uses closed
 positional rows:
@@ -51,6 +58,37 @@ The public Rust surface is `AgentContextDirection`,
 `AgentContextV2Options`, and `agent_context_v2_json`. Direction names are
 closed, exact, and case-sensitive. Unknown, missing, or duplicated direction
 options reject before semantic output.
+
+## Indexed Project edges
+
+For a Project with many repeated calls, request the indexed projection
+explicitly. The default Project output remains version 1.
+
+```sh
+semaprax context examples/calculator-project calculator.add --indexed --direction both --depth 1 --max-bytes 2048
+```
+
+The schema is `semaprax.project-agent-context.v2`. Only the schema name
+and the representation of each edge change. An edge has five fields in
+order, `[kind, caller, target, site, expression]`. Both endpoints follow
+the same rule.
+
+- An integer is the zero-based index of the first node with the exact ID
+  and path. Read those fields from columns 0 and 3 of that node.
+- A pair `[id, path]` carries the original strings when no such row exists.
+  This also preserves a capability edge with a concrete caller path when
+  the capability node has no path.
+
+To reconstruct the v1 edge, expand each endpoint, then write
+`[kind, caller_id, target_id, caller_path, target_path, site, expression]`.
+Keep the original edge order, including repeated calls. Indices apply
+only to the accompanying nodes array. The same authenticated context
+supplies the query, digests, node order, counts, truncation and frontier.
+An index gives no authority. The public byte bound applies to the selected
+encoding before its CLI newline. A request can fit in one encoding alone.
+
+The flag takes no argument. A duplicate flag, a file input, Rust index
+selection, candidate lookup or Project facet filter is a usage error.
 
 ## Traversal
 

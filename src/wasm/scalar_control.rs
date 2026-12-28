@@ -17,6 +17,8 @@ pub(super) struct Control<'a> {
     result_local: u32,
     loops: Vec<LoopLabel<'a>>,
     self_tail: &'a [&'a ResolvedExpr],
+    /// Operations without a check, see `ranges`.
+    pub(super) cannot_fail: std::collections::HashSet<crate::hir::ExpressionId>,
 }
 impl<'a> Control<'a> {
     pub(super) fn legacy() -> Self {
@@ -27,6 +29,7 @@ impl<'a> Control<'a> {
             result_local: 0,
             loops: Vec::new(),
             self_tail: &[],
+            cannot_fail: Default::default(),
         }
     }
 
@@ -215,9 +218,16 @@ pub(super) fn emit_body(
     result_local: u32,
     self_tail: &[&ResolvedExpr],
 ) -> Result<(), Diagnostic> {
+    // A module whose operations are calls of the host keeps them all.
+    let cannot_fail = if super::checked_i64::calls_host() {
+        Default::default()
+    } else {
+        super::ranges::cannot_fail(function)
+    };
     if function.cleanup_plan.lexical_control.is_none() {
         let mut control = Control::legacy();
         control.self_tail = self_tail;
+        control.cannot_fail = cannot_fail;
         scalar_emit::emit_with_control(
             output,
             &function.body,
@@ -252,6 +262,7 @@ pub(super) fn emit_body(
         result_local,
         loops: Vec::new(),
         self_tail,
+        cannot_fail,
     };
     output.extend_bytes(&[0x02, 0x40]);
     scalar_emit::emit_with_control(

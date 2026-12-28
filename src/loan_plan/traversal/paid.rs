@@ -122,7 +122,7 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
                                 && (args.len() != 2
                                     || (!rows.iter().any(|row| place_is(&args[1], row.row_index))
                                         && !enclosing_row(&args[1], &rows, counter))
-                                    || !crate::hir::copy_record_collection::admitted(
+                                    || !crate::hir::copy_record_collection::element(
                                         program.declarations(),
                                         element,
                                     )))

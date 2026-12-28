@@ -300,6 +300,9 @@ impl Meter {
                     used,
                     limit,
                 });
+                if let Some(journal) = &self.journal {
+                    journal.deny_attempt();
+                }
                 self.record(effect, true);
                 return Err(());
             }

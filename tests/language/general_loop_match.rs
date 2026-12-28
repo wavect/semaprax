@@ -526,6 +526,8 @@ permit { process.args.read }
         "fn main()->i64 uses { process.args.read }",
         "fn main()->i64",
     );
+    // Without a `permit`, the parser writes no `uses` for it.
+    let missing = missing.replace("permit { process.args.read }\n", "");
     let diagnostics =
         verify::verify(&parse(&missing, Path::new("guard-read-authority.spx")).unwrap());
     assert!(

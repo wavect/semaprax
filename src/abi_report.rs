@@ -258,7 +258,7 @@ pub fn generate(source_path: &Path, options: &AbiReportOptions) -> Result<String
             "abi-report output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(envelope)
 }
 

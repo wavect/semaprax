@@ -1,7 +1,7 @@
 namespace Bridge
 open Kernel0 KernelStack CoreBytes
 
-private def Ready (P : Program) (m : Image) (room : Nat) (calls : List Nat) : Prop :=
+private def Ready (P : Prog) (m : Image) (room : Nat) (calls : List Nat) : Prop :=
   ∀ i, i ∈ calls → ∀ fd, P[i]? = some fd → Stable m [.call (7+i)] room
 
 private theorem both {P m room a b} (h : Ready P m room (a ++ b)) :
@@ -14,15 +14,15 @@ private theorem stableExpr {P slots Γ e ty ops m room}
   induction layout using Layout.rec
       (motive_2 := fun _ es _ code _ => Ready P m room (argsCallTargets es) → Stable m code room) with
   | num | flag | read => exact fun _ => stableBasic m room _ trivial
-  | bin op _ _ l r =>
+  | bin op way _ _ _ l r =>
     intro h
     obtain ⟨x, y⟩ := both h
-    exact (l x).append ((r y).append (stableBasic _ _ _ (by cases op <;> unfold Basic <;> decide)))
+    exact (l x).append ((r y).append (stableArith _ _ way op))
   | cmp _ _ _ _ l r =>
     intro h
     obtain ⟨x, y⟩ := both h
     exact (l x).append ((r y).append (stableBasic _ _ _ trivial))
-  | neg _ ih => exact fun h => (ih h).append (stableBasic _ _ _ (by unfold Basic; decide))
+  | neg way _ _ ih => exact fun h => (ih h).append (stableNeg _ _ way)
   | flip _ ih => exact fun h => (ih h).append (stableBasic _ _ _ trivial)
   | conj _ _ l r =>
     intro h
@@ -51,22 +51,39 @@ private theorem stableExpr {P slots Γ e ty ops m room}
     obtain ⟨x,y⟩ := both h
     exact (head x).append (tail y)
 
-theorem rankedCall {P m rank} (linked : Linked P m) (ranked : CallGraphRanked P rank)
-    (i : Nat) (fd : FunDef) (found : P[i]? = some fd) :
+private theorem stableDemands {P slots Γ clause qs ops m room} (known : clause = 1 ∨ clause = 2)
+    (demands : Demands P slots Γ clause qs ops) :
+    Ready P m room (argsCallTargets qs) → Stable m ops room := by
+  induction demands with
+  | nil => exact fun _ => stableNil _ _
+  | cons x _ ih =>
+    intro h
+    rw [argsCallTargets] at h
+    obtain ⟨now, rest⟩ := both h
+    exact (stableExpr x now).append ((stableDemand m room known).append (ih rest))
+
+theorem rankedCall {P m rank} (linked : Linked P m) (ranked : CallGraphRanked (kernel P) rank)
+    (i : Nat) (fd : Fun) (found : P[i]? = some fd) :
     Stable m [.call (7+i)] (rank i + 1) := by
-  suffices aux : ∀ (n j : Nat) (f : FunDef), P[j]? = some f → rank j < n →
+  suffices aux : ∀ (n j : Nat) (f : Fun), P[j]? = some f → rank j < n →
       Stable m [.call (7+j)] (rank j + 1) from aux _ _ _ found (Nat.lt_succ_self _)
   intro n
   induction n with
   | zero => intro j f _ h; omega
   | succ n ih =>
     intro j f lookup lt
-    obtain ⟨_, code, locals, body, rfl, layout⟩ := linked j f lookup
-    apply stableCall code
-    apply stableExpr layout
-    intro k edge callee atIndex
-    have smaller := ranked j k ⟨f,lookup,edge⟩
-    exact (ih k callee atIndex (by omega)).tighten smaller
+    obtain ⟨_, code, locals, pre, body, post, rfl, parts⟩ := linked j f lookup
+    have ready : Ready P m (rank j) (callTargets f.kernel.body) := by
+      intro k edge callee atIndex
+      have smaller := ranked j k ⟨_, kernelAt lookup, edge⟩
+      exact (ih k callee atIndex (by omega)).tighten smaller
+    rw [kernelTargets] at ready
+    obtain ⟨first, rest⟩ := both ready
+    obtain ⟨middle, last⟩ := both rest
+    exact stableCall code
+      (((stableDemands (.inl rfl) parts.requires first).append (stableExpr parts.body middle)).append
+        ((stableBasic m _ (.setLocal f.params.length) trivial).append
+          (stableDemands (.inr rfl) parts.ensures last)))
 
 -- A decreasing source rank smaller than the ABI limit excludes the
 -- resource alternative, without using a measured run.

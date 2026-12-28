@@ -481,18 +481,20 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
         println!("SEMAPRAX_TARGET_EVIDENCE_BYTE_AUDIT={report}");
         report
     });
-    // v0.14.0 changed both native C and Core Wasm output. The v0.13.0
-    // reports match outside the target digests, lengths and matching budget
-    // counters. Replay each validator version over the new artifact bytes.
+    // Since the v0.14.0 pins, native C grew by 3,736 bytes in every
+    // base and candidate: 32 for cold/noinline in core.c and 3,704 for
+    // public_failure.c explanations. All six reports agree outside native
+    // digests, lengths and matching counters. Wasm and graph identity are
+    // unchanged. Rebind the report, capsule and receipt for each validator.
     // The validator upgrade changes only the version fact, not target bytes.
     assert_eq!(
         reports
             .each_ref()
             .map(|report| sha256(&report.replace("0.264.0", "0.256.0"))),
         [
-            "071d9972c26d25120aa1efa698906a566d051f90abb20a818ed435c0962f87b9".to_owned(),
-            "9af6b3eac1aa28ce30c31fed53cd7a71ad3e69eb7628bb9222b5c3a12915f689".to_owned(),
-            "c19e9afe3b471c57b69cfb4341ea2acf6181dd4dacd285747c1acb69a65dd913".to_owned(),
+            "b4c7ac3f50bff9bd36876e15f9e8f7d74d3f46b3421ee7b70e231fb6a9d1d2d3".to_owned(),
+            "1f669ed7512a63568ba721e763eba286b42f07354de0fb5b103ce9e1d4eeb282".to_owned(),
+            "c1200617e6b875d2878f199ae8250273e47b3beacd8db9b4a864359316d00e5d".to_owned(),
         ]
     );
     // The reviewed dependency bump changes exactly the validator-version fact.
@@ -503,9 +505,9 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
             "\"validator_version\":\"0.261.0\"",
         ))),
         [
-            "90370d72f7b3d671a133b7d663df540522511941e30dbb46b3c8699d73544c68".to_owned(),
-            "779e35cf6a2b7875e12341a2a64a4715c2b314a2243310dcebdd5d192de9b286".to_owned(),
-            "a72331f0ca9a2a9a3c07f5ebe01eb41be1c65bf04056f7737bbc5e159eeb01d9".to_owned(),
+            "b8228caee7649b4ef31c91af88347bca0930607f2b64a7ec78f9f85e8f31bdbd".to_owned(),
+            "15ddfda52ff404872df739971e7ffe24a374e38085343e8a91e68358bcec6661".to_owned(),
+            "40ff1d8c1719b49ac8023738ea89b28ca052b8664e7000ffe622978a05c5995f".to_owned(),
         ]
     );
     assert_eq!(
@@ -514,17 +516,17 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
             "\"validator_version\":\"0.263.0\"",
         ))),
         [
-            "61fa01442ac8fc926f2b4a1f8a64dc691958fb0ebec7f7363b75df6b1334475c".to_owned(),
-            "c42482dca51d88d3fece6446b6eee092e7de64d6b84561da54d421d5a7c05191".to_owned(),
-            "0439ad5602c9c82dbeea383cada0c455e443ec9ab8d6865cb27aa4328dd5d710".to_owned(),
+            "e01cb9d299219f10cd2e26e407ba4ec1f25313bd33eeed7a02dd680a2c6e9b65".to_owned(),
+            "0851bce67e29c855138f486fa7c8e0e03e11e3ef50d534d3cb860aa557b3bdb0".to_owned(),
+            "978f3038829baf701fb8f187c45fee3fab207f5cada4982c93dc17572cf5f716".to_owned(),
         ]
     );
     assert_eq!(
         reports.each_ref().map(|report| sha256(report)),
         [
-            "65e3b32af8f9c4a68e9e76c30a31c75c908971c477a08bae9c8faf74b8c1d636".to_owned(),
-            "2e30753f90213defe8b7a0737cd69027a2c1e61de8521aaaf8437a82c5af2363".to_owned(),
-            "feb4ef95b8df428596d4566ffdb194ddd99644dd8dc5f95d017aa25ca9ebb569".to_owned(),
+            "eff0c91ccbf00e7d16a44d6b848fe92529d1bd355e0c494d85982f36cb7b9544".to_owned(),
+            "cc3527ddbd538d027b2d1ec18f38a0c50b07432df66e254cbe49c500757a05e3".to_owned(),
+            "73c03e75eaf4d3d4267e6d7ce1740dd0f24574fd387887b3f87bf006667aadb2".to_owned(),
         ]
     );
 }

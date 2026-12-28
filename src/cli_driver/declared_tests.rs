@@ -2,6 +2,7 @@
 //! single file, on the interpreter or as native or WebAssembly programs.
 use super::*;
 use cli::execution::{ExecutionOptions, NativeTestLimits};
+use semaprax::ast::Program;
 use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
 use semaprax::hir::ResolvedProgram;
 use semaprax::properties::{sample_laws, LawSample};
@@ -14,10 +15,11 @@ type Mode = fn(&[String]) -> Result<(), u8>;
 /// The run that an option of `semaprax test` selects in place of the tests'
 /// own. Each one reads its other options itself.
 pub(super) fn mode(args: &[String]) -> Option<Mode> {
-    let modes: [(&str, Mode); 5] = [
+    let modes: [(&str, Mode); 6] = [
         ("--only", edit_scope::run),
         ("--only-file", edit_scope::run),
         ("--from-recording", print_case),
+        ("--as-test", effect_comparison::print_witness),
         ("--against", effect_comparison::run),
         ("--boundary-answers", boundary::run_boundary),
     ];
@@ -37,18 +39,38 @@ pub(crate) struct Finished {
     detail: String,
 }
 
-/// Run every test on the selected engine. Native programs start in `directory`.
+/// `source` without the functions in forms that no engine runs and that none of
+/// `tests` reaches, or `None` where all of it is needed.
+pub(crate) fn tested_part(source: &Program, tests: &[DeclaredTest]) -> Option<ResolvedProgram> {
+    let tests: Vec<&str> = tests.iter().map(DeclaredTest::stable_id).collect();
+    let part = project::without_untested(source, &tests)?;
+    hir::resolve(&part).ok()
+}
+
+/// Run every test on the selected engine, without what the test does not reach
+/// of `source`, the text of `program`. Native programs start in `directory`.
 pub(crate) fn run(
     program: &ResolvedProgram,
+    source: Option<&Program>,
     tests: Vec<DeclaredTest>,
     max_steps: Option<usize>,
     native: Option<NativeTestLimits>,
     directory: &Path,
     detail: impl Fn(&interpreter::FailureDetail) -> String,
 ) -> Result<Vec<Finished>, Vec<Diagnostic>> {
-    let steps = max_steps.unwrap_or(interpreter::DEFAULT_MAX_STEPS);
+    let steps = declared_inputs::CommandSteps::named(max_steps);
     let mut finished = Vec::with_capacity(tests.len());
+    // The runs of one test stand together and need the same part.
+    let mut part: Option<(String, Option<ResolvedProgram>)> = None;
     for test in tests {
+        if part.as_ref().is_none_or(|(id, _)| id != test.stable_id()) {
+            let found = source.and_then(|source| tested_part(source, std::slice::from_ref(&test)));
+            part = Some((test.stable_id().to_owned(), found));
+        }
+        let program = part
+            .as_ref()
+            .and_then(|(_, part)| part.as_ref())
+            .unwrap_or(program);
         let run = match native {
             Some(limits) => run_compiled(program, &test, limits, directory)?,
             None => declared_inputs::interpret(program, &test, steps)?,
@@ -175,19 +197,23 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
     }
     if tests.is_empty() && laws.is_empty() {
         if !declares_laws {
-            eprintln!(
-                "this file has no `fn test_<name>() -> i64` with an explicit `@id` and no `law`"
-            );
+            eprintln!("this file has no `fn test_<name>()` without parameters and no `law`");
         }
         return Err(1);
     }
     let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
+    lint::prove_laws(
+        vec![semaprax::project::CheckedModule::from(&resolved)],
+        &mut laws,
+    );
+    require_decisions(&mut laws, options);
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
     let finished = run(
         &resolved,
+        Some(&program),
         tests,
         options.max_steps,
         options.native_test,
@@ -196,6 +222,13 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
     )
     .map_err(|errors| report(&errors, options.json))?;
     publish(&finished, &laws, options)
+}
+
+/// `--fail-undecided`: a law that is neither proved nor refuted fails.
+pub(crate) fn require_decisions(laws: &mut [LawSample], options: &ExecutionOptions) {
+    if options.fail_undecided {
+        laws.iter_mut().for_each(LawSample::require_decision);
+    }
 }
 
 /// Print what the laws showed and return the command's status. With `--json`
@@ -347,6 +380,9 @@ pub(crate) fn publish(
                     eprintln!("  given: {}", given.join(" "));
                 }
                 eprint!("{}", item.detail);
+                if let Some(line) = &item.run.unpublished {
+                    eprintln!("{line}");
+                }
             }
         }
         for test in &incomplete {

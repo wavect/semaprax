@@ -41,6 +41,58 @@ fn second_owned_leaf_clone_failure_retains_first_selected_budget_status() {
     assert_eq!(usage, (3, MAX_OWNED_UTF8_LOGICAL_ALLOCATION_BYTES));
 }
 
+/// The text before the vector and the vector itself are copied when the last text
+/// finds no budget; the row in its vector keeps both.
+#[test]
+fn a_clone_that_fails_behind_a_vector_field_retains_the_budget_status() {
+    let source = r#"module leaf.vector_failure;
+@id("trio") record Trio {
+ @id("trio.left") left:string, @id("trio.scores") scores:Vec<i64>, @id("trio.right") right:string,
+}
+@id("entry") fn main()->i64 {
+ let scores=vec_of<i64>(4,5);
+ let trio=Trio{left:"a",scores:scores,right:"b"};
+ let rows=vec_push<Trio>(vec_with_capacity<Trio>(1usize),trio);
+ let clone=vec_clone_at<Trio>(rows,0usize);
+ vec_get<i64>(clone.scores,1usize)
+}"#;
+    let ast = crate::check(source, "vector-failure.spx").unwrap();
+    let program = crate::hir::resolve(&ast).unwrap();
+    let entry = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "entry")
+        .unwrap();
+    let admitted = program
+        .functions
+        .iter()
+        .map(|f| (f.id.as_str(), f))
+        .collect::<BTreeMap<_, _>>();
+    let run = |room| {
+        evaluate_resolved_entry_with_utf8_budget(
+            entry,
+            &[],
+            &admitted,
+            &program,
+            1_000_000,
+            false,
+            Utf8MaterializationBudget::Fixed {
+                used_materializations: 0,
+                used_bytes: MAX_OWNED_UTF8_LOGICAL_ALLOCATION_BYTES - room,
+            },
+        )
+        .0
+    };
+    assert!(matches!(run(4), Ok(Value::Int(5))));
+    assert!(matches!(
+        run(3),
+        Err(Flow::Utf8MaterializationLimitExceeded {
+            attempted_materializations: 4,
+            ..
+        })
+    ));
+}
+
 #[test]
 fn clone_out_returns_independent_bytes_before_original_carrier_is_cleared() {
     let source = r#"module leaf.clone_independent;

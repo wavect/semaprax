@@ -228,3 +228,97 @@ fn checked_invalid_raw_path() -> bool
     .unwrap();
     std::fs::remove_dir_all(manifest.parent().unwrap()).unwrap();
 }
+
+/// Build `command` as an executable and run it on `directory`.
+#[cfg(unix)]
+fn build_and_run(
+    manifest: &std::path::Path,
+    directories: &[&std::path::Path],
+) -> Vec<std::process::Output> {
+    let executable = manifest.with_file_name("command");
+    project::with_authenticated_project(manifest, |snapshot| snapshot.build_native(&executable))
+        .unwrap();
+    directories
+        .iter()
+        .map(|directory| {
+            std::process::Command::new(&executable)
+                .arg(directory)
+                .output()
+                .unwrap()
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn filesystem_v3_builds_an_executable_for_one_named_directory() {
+    let manifest = compact_v3_package("fs-v3-process", "std.fs.examples.checked-replace");
+    let package = manifest.parent().unwrap().to_path_buf();
+    let scratch = package.join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    std::fs::write(scratch.join("c"), [66]).unwrap();
+    std::os::unix::fs::symlink(&scratch, package.join("link")).unwrap();
+    let runs = build_and_run(
+        &manifest,
+        &[&scratch, &package.join("link"), &package.join("absent")],
+    );
+    assert_eq!(runs[0].status.code(), Some(0), "{:?}", runs[0]);
+    assert_eq!(std::fs::read(scratch.join("c")).unwrap(), [65]);
+    // The replacement leaves no temporary file behind.
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 1);
+    for run in &runs[1..] {
+        assert_eq!(run.status.code(), Some(2), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("cannot open the directory"));
+    }
+    let bare = std::process::Command::new(package.join("command"))
+        .current_dir(&scratch)
+        .output()
+        .unwrap();
+    assert_eq!(bare.status.code(), Some(2), "{bare:?}");
+    std::fs::remove_dir_all(package).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn filesystem_v3_executable_answers_like_the_scoped_provider() {
+    use semaprax::filesystem_provider::{FileAccess, ScopedFileProvider};
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std/fs/semaprax.toml");
+    let copy = compact_v3_package("fs-v3-same", "std.fs.examples.roundtrip");
+    let package = copy.parent().unwrap().to_path_buf();
+    let executable = package.join("command");
+    let (native, interpreted) = (package.join("native"), package.join("interpreted"));
+    for directory in [&native, &interpreted] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    let interpreted = interpreted.canonicalize().unwrap();
+    project::with_authenticated_project(&manifest, |snapshot| {
+        // The second round meets the file of the first, so create-new fails.
+        for round in 0..2 {
+            let mut provider =
+                ScopedFileProvider::open(&interpreted, FileAccess::ReadWrite).unwrap();
+            let run = snapshot.execute_filesystem_command(&mut provider, 1_000_000)?;
+            let returned = matches!(run.outcome, CommandEvaluationOutcome::ReturnedBool(true));
+            assert_eq!(returned, round == 0, "{run:?}");
+        }
+        snapshot.build_native(&executable)
+    })
+    .unwrap();
+    let run = || {
+        std::process::Command::new(&executable)
+            .arg(&native)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run().status.code(), Some(0));
+    let second = run();
+    assert_eq!(second.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(second.stderr).unwrap(),
+        "SEMAPRAX filesystem command failed with `semaprax.filesystem.v1` status 3\n"
+    );
+    assert_eq!(
+        std::fs::read(native.join("o")).unwrap(),
+        std::fs::read(interpreted.join("o")).unwrap()
+    );
+    std::fs::remove_dir_all(package).unwrap();
+}

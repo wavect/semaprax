@@ -61,13 +61,8 @@ pub(crate) enum Piece<'a> {
     Field,
 }
 
-/// Visit source ranges between fields. Count escaped brace pairs so emitted
-/// literals can use their exact decoded size. Braces are ASCII byte boundaries.
-/// Both counting and materializing consumers use the same scanner reservation.
-fn scan_with<'a>(
-    template: &'a str,
-    mut emit: impl FnMut(Fragment<'a>),
-) -> Result<ScanCounts, ScanError> {
+/// Both counting and rendering make this one reservation before scanning.
+pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
     if template.len() > MAX_TEMPLATE_BYTES {
         return Err(ScanError::TooLong);
     }
@@ -78,6 +73,30 @@ fn scan_with<'a>(
     if !crate::bounded_output::reserve_active_required(scratch_bound) {
         return Err(ScanError::Capacity);
     }
+    scan_with(template, |_| {})
+}
+
+/// Visit source ranges between fields. Count escaped brace pairs so emitted
+/// literals can use their exact decoded size. Braces are ASCII byte boundaries.
+fn scan_with<'a>(
+    template: &'a str,
+    mut emit: impl FnMut(Fragment<'a>),
+) -> Result<ScanCounts, ScanError> {
+    try_scan_with(
+        template,
+        |error| error,
+        |fragment| {
+            emit(fragment);
+            Ok(())
+        },
+    )
+}
+
+fn try_scan_with<'a, E>(
+    template: &'a str,
+    invalid: impl Fn(ScanError) -> E,
+    mut emit: impl FnMut(Fragment<'a>) -> Result<(), E>,
+) -> Result<ScanCounts, E> {
     let mut cursor = 0;
     let mut literal_start = 0;
     let mut escapes = 0;
@@ -97,23 +116,23 @@ fn scan_with<'a>(
                     }
                     (b'{', Some(b'}')) => {
                         if fields == MAX_FIELDS {
-                            return Err(ScanError::TooManyFields);
+                            return Err(invalid(ScanError::TooManyFields));
                         }
                         if literal_start < cursor {
                             emit(Fragment::Literal {
                                 raw: &template[literal_start..cursor],
                                 escapes,
                                 first_escape,
-                            });
+                            })?;
                             pieces += 1;
                         }
-                        emit(Fragment::Field);
+                        emit(Fragment::Field)?;
                         fields += 1;
                         pieces += 1;
                         literal_start = cursor + 2;
                         escapes = 0;
                     }
-                    _ => return Err(ScanError::InvalidBrace),
+                    _ => return Err(invalid(ScanError::InvalidBrace)),
                 }
                 cursor += 2;
             }
@@ -125,7 +144,7 @@ fn scan_with<'a>(
             raw: &template[literal_start..],
             escapes,
             first_escape,
-        });
+        })?;
         pieces += 1;
     }
     Ok(ScanCounts { fields, pieces })
@@ -145,15 +164,39 @@ pub(crate) struct ScanCounts {
     pub(crate) pieces: usize,
 }
 
-pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
-    scan_with(template, |_| {})
+/// The original scanner reservation covers both passes. Bind the emission
+/// pass to exactly the bytes whose grammar and arity were checked up front.
+pub(crate) struct Rendering<'a> {
+    template: &'a str,
+    counts: ScanCounts,
 }
 
-/// Borrow plain literals and decode doubled braces into one owned string.
-pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
-    let mut pieces = Vec::new();
-    let counts = scan_with(template, |fragment| {
-        pieces.push(match fragment {
+impl<'a> Rendering<'a> {
+    pub(crate) fn new(template: &'a str) -> Result<Self, ScanError> {
+        Ok(Self {
+            template,
+            counts: scan_counts(template)?,
+        })
+    }
+
+    pub(crate) fn fields(&self) -> usize {
+        self.counts.fields
+    }
+
+    pub(crate) fn emit<E>(
+        self,
+        invalid: impl Fn(ScanError) -> E,
+        mut emit: impl FnMut(Piece<'a>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        try_scan_with(self.template, invalid, |fragment| emit(fragment.decode()))?;
+        Ok(())
+    }
+}
+
+impl<'a> Fragment<'a> {
+    /// Borrow plain literals and decode doubled braces into one owned string.
+    fn decode(self) -> Piece<'a> {
+        match self {
             Fragment::Literal {
                 raw, escapes: 0, ..
             } => Piece::Literal(Cow::Borrowed(raw)),
@@ -174,8 +217,16 @@ pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usiz
                 Piece::Literal(Cow::Owned(decoded))
             }
             Fragment::Field => Piece::Field,
-        });
-    })?;
+        }
+    }
+}
+
+/// A second walk over the same immutable bytes avoids geometric growth and
+/// its replacement overlap without reserving 65 slots for a single literal.
+pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
+    let counts = scan_counts(template)?;
+    let mut pieces = Vec::with_capacity(counts.pieces);
+    scan_with(template, |fragment| pieces.push(fragment.decode()))?;
     Ok((pieces, counts.fields))
 }
 
@@ -226,43 +277,46 @@ pub(crate) fn moving_string_operands(
     checked_moving_string_operands(function).expect("unlimited test inventory")
 }
 
-/// New transfer entries reserve their maximum tree-node backing on the held
-/// compiler ledger before insertion. The legacy concat/format census remains
-/// unchanged; this does not claim funding for its existing traversal scratch.
+/// Each fresh take or direct formatter transfer reserves a tree node before
+/// cloning the shared ID. This does not fund legacy concat or walk scratch.
 pub(crate) fn checked_moving_string_operands(
     function: &crate::hir::ResolvedFunction,
 ) -> Result<std::collections::BTreeSet<crate::hir::ExpressionId>, crate::diagnostic::Diagnostic> {
-    use crate::hir::{OwnershipMode, ResolvedExprKind, ResolvedType};
+    use crate::cleanup_plan::compiler_btree_node_upper;
+    use crate::hir::{ExpressionId, OwnershipMode, ResolvedExprKind, ResolvedType};
     let mut operands = crate::string_ops::same_owner_concat_operands(function);
+    let mut insert = |id: &ExpressionId| {
+        if operands.contains(id) {
+            return true;
+        }
+        let Some(bytes) = compiler_btree_node_upper::<ExpressionId, ()>() else {
+            crate::bounded_output::refuse_active_required(usize::MAX);
+            return false;
+        };
+        if !crate::bounded_output::reserve_active_required(bytes) {
+            return false;
+        }
+        operands.insert(id.clone());
+        true
+    };
     let mut refused = false;
     crate::hir::function_value::walk(function, |expression| {
         if refused {
             return;
         }
         if let Some(argument) = crate::string_ops::take::operand(expression) {
-            if !operands.contains(&argument.id) {
-                let bytes =
-                    crate::cleanup_plan::compiler_btree_node_upper::<crate::hir::ExpressionId, ()>(
-                    );
-                if bytes.is_none_or(|bytes| !crate::bounded_output::reserve_active_required(bytes))
+            refused = !insert(&argument.id);
+        } else if let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind {
+            for argument in args {
+                if argument.ty == ResolvedType::String
+                    && argument.ownership == OwnershipMode::Own
+                    && matches!(argument.kind, ResolvedExprKind::Place(_))
+                    && !insert(&argument.id)
                 {
-                    crate::bounded_output::refuse_active_required(usize::MAX);
                     refused = true;
-                    return;
+                    break;
                 }
-                operands.insert(argument.id.clone());
             }
-        }
-        if let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind {
-            operands.extend(
-                args.iter()
-                    .filter(|argument| {
-                        argument.ty == ResolvedType::String
-                            && argument.ownership == OwnershipMode::Own
-                            && matches!(argument.kind, ResolvedExprKind::Place(_))
-                    })
-                    .map(|argument| argument.id.clone()),
-            );
         }
     });
     if refused {
@@ -310,6 +364,8 @@ pub(crate) use funded::work::checked_moving_string_operands_funded_with_work;
 mod tests {
     use super::*;
     use crate::bounded_output::with_limit_usage_refusal;
+
+    mod helper_layout;
 
     fn reference_scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
         if template.len() > MAX_TEMPLATE_BYTES {
@@ -401,6 +457,172 @@ mod tests {
             format!("{max_bytes}\0"),
         ] {
             assert_matches_reference(&sample);
+        }
+    }
+
+    #[test]
+    fn literal_format_rendering_allocates_only_exact_prepaid_pieces_and_decoded_bytes() {
+        use crate::test_allocation_observer::{measure, Metrics};
+
+        let full = "x{}".repeat(MAX_FIELDS) + "x";
+        let extra = "{}".repeat(MAX_FIELDS + 1);
+        let long = "x".repeat(MAX_TEMPLATE_BYTES + 1);
+        let slot = std::mem::size_of::<Piece>();
+        // (fields, pieces), requested bytes in owned decoded fragments.
+        for (template, shape, decoded) in [
+            ("", Ok((0, 1)), 0),
+            ("é\0", Ok((0, 1)), 0),
+            ("é\0{{{}}}", Ok((1, 3)), 5),
+            (full.as_str(), Ok((32, 65)), 0),
+            ("x{}y{", Err(ScanError::InvalidBrace), 0),
+            (extra.as_str(), Err(ScanError::TooManyFields), 0),
+            (long.as_str(), Err(ScanError::TooLong), 0),
+        ] {
+            let invoice = 2 * template.len() + (2 * MAX_FIELDS + 1) * slot;
+            for limit in [invoice - 1, invoice] {
+                let expected = if template.len() <= MAX_TEMPLATE_BYTES && limit < invoice {
+                    Err(ScanError::Capacity)
+                } else {
+                    shape
+                };
+                let ((count, counted), refused, used, receipt) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| scan_counts(template).map(|c| (c.fields, c.pieces)))
+                    });
+                assert_eq!(count, expected);
+                assert_eq!(counted, Metrics::default());
+                let ((render, observed), failed, charged, refusal) =
+                    with_limit_usage_refusal(limit, || measure(|| scan_for_rendering(template)));
+                assert_eq!((failed, charged, refusal), (refused, used, receipt));
+                let paid = template.len() <= MAX_TEMPLATE_BYTES && limit == invoice;
+                assert_eq!(used, if paid { invoice } else { 0 });
+                assert_eq!(failed, expected == Err(ScanError::Capacity));
+                match render {
+                    Ok((pieces, fields)) => {
+                        assert_eq!(Ok((fields, pieces.len())), expected);
+                        assert_eq!(pieces.capacity(), pieces.len());
+                        let bytes = pieces.len() * slot + decoded;
+                        assert!(!observed.invalid);
+                        assert_eq!(observed.reallocations, 0);
+                        assert_eq!(observed.allocated, bytes);
+                        assert_eq!(observed.live, bytes);
+                        assert_eq!(observed.highwater, bytes);
+                        assert!(bytes <= used);
+                    }
+                    Err(reason) => {
+                        assert_eq!(Err(reason), expected);
+                        assert_eq!(observed, Metrics::default());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn literal_format_streaming_retains_only_the_current_fragment_and_stops_on_error() {
+        use crate::test_allocation_observer::{measure, Metrics};
+        let dense = "{{}}".repeat(MAX_TEMPLATE_BYTES / 4);
+        let full = "é{{}}\0{}".repeat(MAX_FIELDS) + "}}";
+        for template in [
+            "",
+            "é\0",
+            "{}{}{}{}{}",
+            "é{{}}\0{}x{}{{{}y{}z{}",
+            &full,
+            &dense,
+        ] {
+            let expected = reference_scan(template).unwrap();
+            let slot = std::mem::size_of::<Piece>();
+            let invoice = 2 * template.len() + (2 * MAX_FIELDS + 1) * slot;
+            for limit in [invoice - 1, invoice] {
+                let ((vector, old), refused, used, receipt) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| {
+                            scan_for_rendering(template).map(|(pieces, fields)| {
+                                assert_eq!(pieces, expected);
+                                fields
+                            })
+                        })
+                    });
+                let mut seen = 0;
+                let ((stream, new), failed, charged, refusal) =
+                    with_limit_usage_refusal(limit, || {
+                        measure(|| {
+                            let rendering = Rendering::new(template)?;
+                            let fields = rendering.fields();
+                            rendering.emit(
+                                |e| e,
+                                |piece| {
+                                    assert_eq!(piece, expected[seen]);
+                                    seen += 1;
+                                    Ok(())
+                                },
+                            )?;
+                            Ok::<_, ScanError>(fields)
+                        })
+                    });
+                assert_eq!(
+                    (stream, failed, charged, refusal),
+                    (vector, refused, used, receipt)
+                );
+                if limit < invoice {
+                    assert_eq!(stream, Err(ScanError::Capacity));
+                    assert_eq!(seen, 0);
+                    assert_eq!(new, Metrics::default());
+                    continue;
+                }
+                assert_eq!(charged, invoice);
+                assert_eq!(stream, Ok(field_count(&expected)));
+                assert_eq!(seen, expected.len());
+                for metrics in [old, new] {
+                    assert!(!metrics.invalid);
+                    assert_eq!(metrics.reallocations, 0);
+                    assert_eq!(metrics.live, 0);
+                    assert_eq!(metrics.allocated, metrics.freed);
+                }
+                assert_eq!(old.allocated, new.allocated + slot * seen);
+                assert_eq!(old.allocations, new.allocations + 1);
+                let peak = scan(template)
+                    .unwrap()
+                    .iter()
+                    .map(|piece| match piece {
+                        Piece::Literal(Cow::Owned(text)) => text.len(),
+                        _ => 0,
+                    })
+                    .max()
+                    .unwrap();
+                assert_eq!(new.highwater, peak);
+                eprintln!(
+                    "OPT3321 fields={stream:?} pieces={seen} vector={old:?} streamed={new:?}"
+                );
+            }
+        }
+
+        // Two decoded fragments around a field. Refuse each piece in turn,
+        // including the final trailing literal, with a distinct worker error.
+        for fail in 0..3 {
+            let mut seen = 0;
+            let (result, stats) = measure(|| {
+                Rendering::new("{{{}}}").unwrap().emit(
+                    |_| usize::MAX,
+                    |piece| {
+                        std::hint::black_box(piece);
+                        let i = seen;
+                        seen += 1;
+                        if i == fail {
+                            Err(i)
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )
+            });
+            assert_eq!(result, Err(fail));
+            assert_eq!(seen, fail + 1);
+            assert!(!stats.invalid);
+            assert_eq!(stats.allocations, if fail == 2 { 2 } else { 1 });
+            assert_eq!(stats.live, 0);
+            assert_eq!(stats.allocated, stats.freed);
         }
     }
 

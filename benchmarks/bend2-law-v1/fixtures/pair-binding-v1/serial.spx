@@ -1,0 +1,15 @@
+module pricing;
+
+@id("pricing.net")
+fn net(cents: i64) -> i64 { cents - 5 }
+
+@id("pricing.tax")
+fn tax(cents: i64) -> i64 { cents / 10 }
+
+@id("pricing.main")
+fn main() -> i64 {
+    let cents = 100;
+    let goods = net(cents);
+    let fee = tax(cents);
+    if goods > fee { goods + fee } else { fee - goods }
+}

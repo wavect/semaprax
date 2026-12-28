@@ -351,6 +351,7 @@ impl ProjectCandidateAttempt {
         };
         let expected = match function.return_type {
             ResolvedType::I64 => "i64",
+            ResolvedType::U32 => "u32",
             ResolvedType::I32 => "i32",
             ResolvedType::U8 => "u8",
             ResolvedType::Usize => "usize",

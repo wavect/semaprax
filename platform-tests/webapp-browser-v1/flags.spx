@@ -1,0 +1,46 @@
+module flags;
+
+record Flag {
+    active: bool,
+    note: string,
+}
+    requires string_len(note) > 0
+
+record FlagForm {
+    note: string,
+    active: string,
+}
+
+fn flag_form() -> FlagForm
+{
+    FlagForm {
+        active: "Enabled",
+        note: "Note <img src=x onerror=alert(1)> & details",
+    }
+}
+
+record FlagDefaults {
+    active: bool,
+    note: string,
+}
+
+fn flag_defaults() -> FlagDefaults
+{
+    FlagDefaults {
+        active: true,
+        note: "<img src=x onerror=alert(1)> & draft",
+    }
+}
+
+record FlagSummary {
+    title: string,
+    value: i64,
+}
+
+fn flag_summary(count_active: i64) -> FlagSummary
+{
+    FlagSummary {
+        title: "<img src=x onerror=alert(1)> & active flags",
+        value: count_active,
+    }
+}

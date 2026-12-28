@@ -94,6 +94,44 @@ fn every_nested_constructor_prefix_and_owned_call_failure_preserves_status_and_s
     }
 }
 
+/// A record that owns a vector, a map and a text: a constructor that fails
+/// behind each of them, a call that consumes the record, and one between two
+/// moves out of it. The probe counts what is still allocated after each.
+#[test]
+fn a_map_beside_a_vector_settles_after_every_failure() {
+    let declarations = r#"module failure.map_beside_vector;
+@id("store") record Store {
+ @id("store.items") items:Vec<string>,
+ @id("store.index") index:Map<string,i64>,
+ @id("store.name") name:string,
+ @id("store.tail") tail:i64,
+}
+@id("boom") fn boom()->i64 {9223372036854775807+1}
+@id("text") fn text()->string {let ignored=boom();"unpublished"}
+@id("items") fn items()->Vec<string> {vec_push<string>(vec_with_capacity<string>(1usize),"owned")}
+@id("index") fn index()->Map<string,i64> {map_insert<string,i64>(map_new<string,i64>(4usize),"key",1)}
+@id("index.fail") fn index_fail()->Map<string,i64> {let ignored=boom();map_new<string,i64>(4usize)}
+@id("make") fn make()->Store {let v=items();let m=index();Store{items:v,index:m,name:"owned",tail:1}}
+@id("consume") fn consume(value:own Store,marker:i64)->i64 {boom()}
+"#;
+    for (label, body) in [
+        ("map", "let v=items();let s=Store{items:v,index:index_fail(),name:\"owned\",tail:1};0"),
+        ("name", "let v=items();let m=index();let s=Store{items:v,index:m,name:text(),tail:1};0"),
+        ("tail", "let v=items();let m=index();let s=Store{items:v,index:m,name:\"owned\",tail:boom()};0"),
+        ("staging", "let s=make();consume(s,boom())"),
+        ("callee", "let s=make();consume(s,1)"),
+        ("moves", "let s=make();let v=s.items;let n=boom();let m=s.index;n+map_get_or<string,i64>(m,\"key\",0)"),
+        ("match", "let s=make();match own s {Store{items,index,name,tail}=>boom()+tail,}"),
+    ] {
+        let root = directory(label);
+        let path = root.join("app.spx");
+        let source = format!("{declarations}@id(\"app.main\") fn main()->i64 {{{body}}}");
+        let ast = semaprax::check(&source, &path)
+            .unwrap_or_else(|errors| panic!("{label}: {errors:?}"));
+        native_failure(&ast, &root, "semaprax.arithmetic.v1", 1);
+    }
+}
+
 pub(crate) fn native_failure(
     ast: &semaprax::ast::Program,
     root: &std::path::Path,

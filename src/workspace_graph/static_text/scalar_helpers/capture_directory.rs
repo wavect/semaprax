@@ -1,7 +1,7 @@
 //! Invocation-held function lookup scratch. It does not authenticate signatures,
 //! origins, source bodies or namespace ownership; the capture caller does all of
 //! those unchanged comparisons after every lookup.
-use super::{capacity, fail, hir, pure, reserve_builder_structure, Program};
+use super::{capacity, exhausted, fail, hir, pure, reserve_builder_structure, Program};
 use crate::diagnostic::Diagnostic;
 use std::cmp::Ordering;
 mod authored;
@@ -18,7 +18,7 @@ fn debit(work: &mut usize, units: usize) -> Result<(), Vec<Diagnostic>> {
         }
         None => {
             *work = 0;
-            Err(fail())
+            Err(exhausted())
         }
     }
 }
@@ -183,12 +183,14 @@ impl<'a> Directory<'a> {
         let mut records = RecordProof::new(program, resolved);
         Self::classify(program, resolved, work, &mut |function, work| {
             if hir::borrowed_scalar::signature(function) {
-                return pure(function, work);
+                // The charge is free, so only the shared work can refuse.
+                return pure(function, work).map_err(|_| exhausted());
             }
             if !records.admitted(program, resolved, work)? {
                 return Ok(false);
             }
             super::pure_records_metered(function, &resolved.types, work, &mut |_| Ok(()))
+                .map_err(|_| exhausted())
         })
     }
     fn classify(

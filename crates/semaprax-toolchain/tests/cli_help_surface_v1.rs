@@ -272,7 +272,7 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             "fix: let t: (i64, i64) = (x, y); nested or 5+: declare a record\n",
             "\n",
             "wrote: missing arm comma\n",
-            "fix: Arm commas; last field/case comma optional\n",
+            "fix: Arm commas; last arm/field/case comma optional\n",
             "\n",
             "wrote: ternary expression\n",
             "fix: if c { a } else { b }\n",

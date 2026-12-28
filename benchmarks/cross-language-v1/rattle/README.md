@@ -431,3 +431,28 @@ python3 -I -B "$bench" --compiler "$SPX" --baseline "$PROBE/before.json"
 See the [review](../../../docs/RATTLE-TWENTY-FOURTH-REVIEW.md) for the
 input shapes and measurement boundaries. The [editor benchmark](editor_updates.py)
 has its own [reproduction steps](../../../docs/RATTLE-TWENTY-THIRD-REVIEW.md#reproduce-locally).
+
+### Indexed reverse context on the shared helper
+
+The [capture and offline recount](indexed-context-tokens.json) covers 12
+invocations of the CLI at [31f1cb965](https://github.com/wavect/semaprax/actions/runs/52129051649/job/161191335254).
+Each directory and manifest pair must agree byte for byte. Expansion of
+indexed edge endpoints must reconstruct the ordinary response, including
+the truncated frontier. The capture step succeeded in a job with separate
+test failures. This comparison is between two SEMAPRAX transports.
+
+| Callers | Directory command + stdout bytes, v1 → indexed | cl100k_base | o200k_base |
+| ---: | ---: | ---: | ---: |
+| 1 | 1052 → 1019 | 349 → 340 | 357 → 348 |
+| 16 | 3955 → 3278 | 1189 → 1015 | 1244 → 1070 |
+| 100 | 20340 → 16052 | 5887 → 4789 | 6194 → 5096 |
+
+The separate command frame includes the extra ten bytes and two tokens for
+` --indexed`. Each frame includes its final LF. Costs exclude a decoder,
+subsequent requests, provider accounting and execution time. Recount with
+the pinned offline tokenizers from the repository root.
+
+```sh
+R=benchmarks/cross-language-v1/rattle
+python3 -IB "$R/indexed_context.py" --recount "$R/indexed-context-tokens.json" | cmp - "$R/indexed-context-tokens.json"
+```

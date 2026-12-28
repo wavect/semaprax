@@ -1091,3 +1091,19 @@ fn constructor_schema_round_trips_without_admitting_forged_spellings() {
         assert_eq!(error[0].code, "SPX-G174");
     }
 }
+
+#[test]
+fn ordinary_project_revision_replay_refuses_resealed_stale_facts() {
+    let paths = path_set(&["a/provider.spx", "z/app.spx"]);
+    let mut checked = preflight_owned_project(&paths, importing_sources()).unwrap();
+    // Replay the complete, genuine byte inputs against a consistent manifest
+    // carrying the wrong revision. The original parsed owners are still held.
+    checked.files[0].source_revision = checked.files[1].source_revision.clone();
+    checked.manifest = render_manifest(&checked.files).unwrap();
+    checked.workspace_revision = semantic_workspace_revision(&checked.manifest);
+    let error = assert_code(validate_preflight_replay(&checked), "SPX-G174");
+    assert_eq!(
+        error[0].message,
+        "Semantic Workspace preflight file facts disagree with independent replay"
+    );
+}

@@ -378,6 +378,7 @@ mod tests {
             entry,
             after: BlockId(0),
             true_match: None,
+            reordered: false,
         });
         assert_eq!(
             state.owned_capacity(),

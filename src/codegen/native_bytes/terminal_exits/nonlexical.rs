@@ -4,13 +4,15 @@
 //! success by the root region's normal scope end, which must be the plan's
 //! only ordinary commit. Vectors are consumed verbatim, never sorted, merged,
 //! or reinterpreted, and no certificate is inferred: live owned entry
-//! parameters lack a function-entry boundary certificate and plain loops lack
-//! an iteration certificate, so both refuse. This is not a general
-//! nonlexical cleanup authority.
+//! parameters lack a function-entry boundary certificate, so they refuse. This
+//! is not a general nonlexical cleanup authority.
+//!
+//! A plain loop needs no certificate here. The plan builder requires its body to
+//! restore the owners, their order included, so the vectors of the one
+//! linearized iteration hold in each. Only a metered program can refuse an
+//! iteration itself, and its emission refuses such a function.
 use super::*;
 use crate::cleanup_plan::{CleanupBlock, CleanupTerminator, CleanupTransition, StatusSourceId};
-use crate::hir::lexical_exit::ChildCursor;
-use crate::hir::{ResolvedExprKind, ResolvedStatement};
 
 /// The unique failure exit selected by `source` in a nonlexical plan.
 pub(in crate::codegen) fn nonlexical_failure_exit<'p>(
@@ -113,18 +115,11 @@ pub(super) fn refusal(
     plan: &CleanupPlan,
     exits: &[&ExitTarget],
     by_flag: &BTreeMap<LivenessFlagId, ByteSlot>,
-    plain_loop: impl FnOnce() -> bool,
 ) -> Option<String> {
     let entry = &plan.entry_state;
     if !entry.live_owned_parameters.is_empty() || !entry.conditional_owned_parameters.is_empty() {
         return Some(
             "owned parameters are live at entry without a function-entry boundary certificate, so call-depth or fuel refusal at entry has no exact vector"
-                .to_owned(),
-        );
-    }
-    if plain_loop() {
-        return Some(
-            "a plain `while` loop has no iteration execution-boundary certificate, so metered iteration fuel refusal has no exact vector"
                 .to_owned(),
         );
     }
@@ -189,46 +184,4 @@ fn exiting_block<'p>(plan: &'p CleanupPlan, exit: &ExitTarget) -> Result<&'p Cle
             block.id == exit.from && block.terminator == CleanupTerminator::Exit(exit.id)
         })
         .ok_or_else(|| format!("{} does not terminate its source block", exit_label(exit)))
-}
-
-/// Any `while` in the contracts or body. Scan-depth overflow fails closed.
-pub(super) fn plain_loop(function: &ResolvedFunction) -> bool {
-    let mut stack = [None; crate::cache_codec::MAX_DEPTH + 1];
-    for root in function
-        .requires
-        .iter()
-        .chain(std::iter::once(&function.body))
-        .chain(&function.ensures)
-    {
-        stack[0] = Some(ChildCursor::new(root));
-        let mut len = 1usize;
-        while len != 0 {
-            let frame = stack[len - 1].as_mut().expect("occupied loop scan frame");
-            let expr = frame.expression();
-            if !frame.is_started()
-                && matches!(
-                    &expr.kind,
-                    ResolvedExprKind::Block { statements, .. }
-                        | ResolvedExprKind::VecConstructor { statements, .. }
-                        if statements.iter().any(|statement| matches!(
-                            statement,
-                            ResolvedStatement::While { .. } | ResolvedStatement::LexicalWhile { .. }
-                        ))
-                )
-            {
-                return true;
-            }
-            if let Some(next) = frame.next() {
-                if len == stack.len() {
-                    return true;
-                }
-                stack[len] = Some(ChildCursor::new(next));
-                len += 1;
-            } else {
-                len -= 1;
-                stack[len] = None;
-            }
-        }
-    }
-    false
 }

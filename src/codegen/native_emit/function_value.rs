@@ -267,6 +267,7 @@ pub(super) fn resolved_expr_children<'a>(
         }
         ResolvedExprKind::BorrowPlace { .. } => Box::new(std::iter::empty()),
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

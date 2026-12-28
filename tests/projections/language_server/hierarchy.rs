@@ -75,7 +75,7 @@ fn range(source: &str, start: &Value, end: &Value) -> Value {
 
 impl Session {
     /// Ask at the first occurrence of `needle`.
-    fn on(&mut self, method: &str, uri: &str, source: &str, needle: &str) -> Value {
+    pub(super) fn on(&mut self, method: &str, uri: &str, source: &str, needle: &str) -> Value {
         let at = position(source, source.find(needle).unwrap());
         let number = |key: &str| at[key].as_u64().unwrap() as usize;
         self.at(method, uri, number("line"), number("character"))
@@ -366,6 +366,122 @@ fn language_server_resolves_a_method_by_the_declared_type_of_its_receiver() {
     session.stop();
 }
 
+const KENNEL: &str = r#"module family.base;
+
+@id("family.dog")
+class Dog {
+    @id("family.dog.age")
+    age: i64,
+
+    @id("family.dog.years")
+    fn years(self: Dog) -> i64
+{
+        twice(self.age)
+    }
+}
+
+@id("family.puppy")
+class Puppy : Dog {
+
+    @id("family.puppy.years")
+    fn years(self: Puppy) -> i64
+{
+        super.years() + 1
+    }
+}
+
+@id("family.litter")
+record Litter {
+    @id("family.litter.size")
+    size: i64,
+}
+    requires small(size)
+
+@id("family.twice")
+fn twice(value: i64) -> i64
+{
+    value * 2
+}
+
+@id("family.small")
+fn small(value: i64) -> bool
+{
+    value < 100
+}
+
+@id("family.count")
+fn count() -> i64
+{
+    let litter = Litter { size: 3 };
+    let puppy = Puppy { age: litter.size };
+    puppy.years()
+}
+"#;
+
+/// Methods of classes and clauses of records in a project of several files.
+#[test]
+fn language_server_call_hierarchy_has_methods_and_invariants_of_a_project() {
+    let real = TempDir::new("language-server kennel");
+    std::fs::create_dir(real.join("src")).unwrap();
+    std::fs::write(real.join("semaprax.toml"), MANIFEST).unwrap();
+    let app = "module family.app;\nuse function @id(\"family.count\") from family.base as count;\n\n@id(\"family.main\")\nfn main() -> i64\n{\n    count()\n}\n";
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    for (name, text) in [("app", app), ("base", KENNEL), ("tests", TESTS)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+    let mut session = Session::start(Some(real.path()));
+    let base = uri(&path("base"));
+    assert_eq!(session.open(&base, KENNEL), json!([]));
+    let callers = |session: &mut Session, needle: &str| {
+        let item = session.on("prepareCallHierarchy", &base, KENNEL, needle)[0].clone();
+        let rows = session.of("callHierarchy/incomingCalls", &item);
+        (item, rows)
+    };
+    let (item, rows) = callers(&mut session, "years(self: Dog)");
+    assert_eq!(item["kind"], 6);
+    assert_eq!(ids(&rows, Some("from")), ["family.puppy.years"]);
+    // The name of a method call selects the method of the receiver type.
+    let (item, rows) = callers(&mut session, "years()\n");
+    assert_eq!(item["data"]["id"], "family.puppy.years");
+    assert_eq!(ids(&rows, Some("from")), ["family.count"]);
+    let (_, rows) = callers(&mut session, "twice(value");
+    assert_eq!(
+        ids(&rows, Some("from")),
+        ["family.dog.years", "family.tests.main"]
+    );
+    // The clause of a record calls the function for the record.
+    let (_, rows) = callers(&mut session, "small(value");
+    assert_eq!(ids(&rows, Some("from")), ["family.litter"]);
+    let record = &rows[0]["from"];
+    assert_eq!(
+        (&record["name"], &record["kind"]),
+        (&json!("Litter"), &json!(23))
+    );
+    let start = KENNEL.find("small(size)").unwrap();
+    let clause = json!({"start": position(KENNEL, start), "end": position(KENNEL, start + 5)});
+    assert_eq!(rows[0]["fromRanges"], json!([clause]));
+    let called = session.of("callHierarchy/outgoingCalls", record);
+    assert_eq!(ids(&called, Some("to")), ["family.small"]);
+    let none = session.of("callHierarchy/incomingCalls", record);
+    assert_eq!(none, json!([]));
+    session.stop();
+}
+
+/// The laws of a project do not hide its calls.
+#[test]
+fn language_server_call_hierarchy_answers_beside_laws() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let core = root.join("src/core.spx");
+    let text = std::fs::read_to_string(&core).unwrap();
+    let mut session = Session::start(Some(&root));
+    session.open(&uri(&core), &text);
+    let item = session.on("prepareCallHierarchy", &uri(&core), &text, "add(")[0].clone();
+    assert_eq!(item["data"]["id"], "native-law.add");
+    let callers = session.of("callHierarchy/incomingCalls", &item);
+    assert!(!callers.as_array().unwrap().is_empty());
+    session.stop();
+}
+
 const SHAPES: &str = r#"module shapes;
 @id("shapes.point") record Point { @id("shapes.point.a") a: i64, }
 @id("shapes.read") protocol Read {
@@ -393,5 +509,341 @@ fn language_server_type_hierarchy_joins_a_protocol_and_its_records() {
     // A function is not a type.
     let nothing = session.on("prepareTypeHierarchy", URI, SHAPES, "left(");
     assert_eq!(nothing, Value::Null);
+    session.stop();
+}
+
+/// Only the simple, method-free classes in the family fixture. Locate the
+/// whole declaration independently of the server's parsed extent.
+fn family_class(uri: &str, text: &str, name: &str, id: &str) -> Value {
+    let start = text.find(&format!("class {name} ")).unwrap();
+    let end = start + text[start..].find('}').unwrap() + 1;
+    let selected = start + "class ".len();
+    json!({
+        "uri": uri, "name": name, "detail": id, "kind": 5, "data": {"id": id},
+        "range": {"start": position(text, start), "end": position(text, end)},
+        "selectionRange": {
+            "start": position(text, selected), "end": position(text, selected + name.len())
+        }
+    })
+}
+
+#[test]
+fn language_server_type_hierarchy_uses_checked_identities_and_current_project_text() {
+    let real = TempDir::new("language-server family identities");
+    std::fs::create_dir(real.join("src")).unwrap();
+    std::fs::write(real.join("semaprax.toml"), MANIFEST).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    let app = APP;
+    let tests = TESTS.replace(
+        "twice(4) - 8",
+        "// \"family.animal\"\n    if \"family.dog\" == \"family.cat\" { 1 } else { twice(4) - 8 }",
+    );
+    // Canonical Project sources group classes before functions.
+    let mut pets = String::new();
+    for i in (0..8).rev() {
+        pets.push_str(&format!(
+            r#"@id("family.pet{i}")
+class Pet{i} : Animal {{
+    @id("family.pet{i}.age")
+    age: i64,
+}}
+
+"#
+        ));
+    }
+    let mut base = BASE.to_owned();
+    base.insert_str(BASE.find("@id(\"family.twice\")").unwrap(), &pets);
+    base.push_str(
+        r#"
+@id("family.mark")
+fn mark() -> i64
+{
+    if "🐈" == "π" { 0 } else { 1 }
+}
+"#,
+    );
+    for (name, text) in [("app", app), ("base", &base), ("tests", &tests)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+
+    let single = format!("{base}\n@id(\"family.base.main\") fn main() -> i64 {{ 0 }}\n");
+    let report = output(
+        &["editor-buffer", "hierarchy", "family.animal", "65536"],
+        Some(&single),
+    );
+    let near = &report["projection"];
+    let base_uri = uri(&path("base"));
+    let app_uri = uri(&path("app"));
+    let animal = family_class(&base_uri, &base, "Animal", "family.animal");
+    let cat = family_class(&app_uri, app, "Cat", "family.cat");
+    let mut children = vec![cat.clone()];
+    for id in near["children"].as_array().unwrap() {
+        let id = id.as_str().unwrap();
+        let node = &near["nodes"][id];
+        let child = family_class(&base_uri, &base, node["name"].as_str().unwrap(), id);
+        assert_eq!(
+            child["selectionRange"],
+            range(&base, &node["start"], &node["end"])
+        );
+        children.push(child);
+    }
+    assert_eq!(children.len(), 10);
+    let mut session = Session::start(Some(real.path()));
+    assert_eq!(session.open(&base_uri, &base), json!([]));
+    assert_eq!(session.open(&app_uri, app), json!([]));
+    let tests_uri = uri(&path("tests"));
+    assert_eq!(session.open(&tests_uri, &tests), json!([]));
+    let prepare = "prepareTypeHierarchy";
+    let sub = "typeHierarchy/subtypes";
+    let above = "typeHierarchy/supertypes";
+    assert_eq!(
+        session.on(prepare, &base_uri, &base, "Animal {"),
+        json!([animal])
+    );
+    assert_eq!(
+        session.on(prepare, &app_uri, app, "Animal {"),
+        json!([animal])
+    );
+    assert_eq!(session.on(prepare, &app_uri, app, "Cat :"), json!([cat]));
+    assert_eq!(session.of(sub, &animal), json!(children));
+    assert_eq!(session.of(above, &cat), json!([animal]));
+
+    // Change the imported class's child without touching the root document.
+    // The old identity now occurs only in a string. The new child sorts last.
+    let edited = app
+        .replace("family.cat", "family.zebra")
+        .replace("Cat", "Zebra");
+    let zebra = family_class(&app_uri, &edited, "Zebra", "family.zebra");
+    assert_eq!(session.change(&app_uri, 2, &edited), json!([]));
+    assert_eq!(session.of(above, &cat), Value::Null);
+    assert_eq!(session.of(above, &zebra), json!([animal]));
+    children.rotate_left(1);
+    *children.last_mut().unwrap() = zebra;
+    assert_eq!(session.of(sub, &animal), json!(children));
+
+    assert_eq!(session.change(&app_uri, 3, app), json!([]));
+    assert_eq!(session.of(above, children.last().unwrap()), Value::Null);
+    assert_eq!(session.of(above, &cat), json!([animal]));
+    session.stop();
+}
+
+#[test]
+fn language_server_imports_resolve_split_module_headers_in_current_project_text() {
+    let real = TempDir::new("language-server split module");
+    std::fs::create_dir(real.join("src")).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    let app = APP
+        .replace("family.twice", "math.twice")
+        .replace("as twice;", "as scale;")
+        .replace("twice(cat.", "scale(cat.");
+    let base = BASE.replace(
+        r#"@id("family.twice")"#,
+        r#"@id("family.pet")
+fn pet() -> i64
+{
+    if "🐈" == "π" { 0 } else { 1 }
+}
+
+@id("math.twice")"#,
+    );
+    let decoy = r#"module family.tests;
+
+// module family.base; @id("math.twice") fn twice(value: i64) -> i64
+@id("family.tests.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+    let manifest = MANIFEST.replace("family.twice", "math.twice");
+    std::fs::write(real.join("semaprax.toml"), manifest).unwrap();
+    std::fs::write(path("app"), &app).unwrap();
+    std::fs::write(path("base"), &base).unwrap();
+    std::fs::write(path("tests"), decoy).unwrap();
+
+    let mut session = Session::start(Some(real.path()));
+    let caller = uri(&path("app"));
+    let provider = uri(&path("base"));
+    let check = |session: &mut Session, text: &str, source: &str, name: &str| {
+        let start = source.find(&format!("fn {name}(")).unwrap() + 3;
+        let target = json!({"uri": provider, "range": {
+            "start": position(source, start), "end": position(source, start + name.len())
+        }});
+        for needle in ["math.twice", "scale;", "scale(cat.legs)"] {
+            assert_eq!(session.on("definition", &caller, text, needle), target);
+        }
+        let call = text.find("scale(cat.legs)").unwrap();
+        let hover = session.on("hover", &caller, text, "scale(cat.legs)");
+        assert_eq!(
+            hover["range"],
+            json!({"start": position(text, call), "end": position(text, call + 5)})
+        );
+        let signature = format!(
+            "@id(\"math.twice\")\nfn {name}(value: i64) -> i64\n    ensures result == value * 2"
+        );
+        assert_eq!(
+            hover["contents"],
+            json!({"kind": "markdown", "value": format!("```semaprax\n{signature}\n```")})
+        );
+    };
+    assert_eq!(session.open(&caller, &app), json!([]));
+    check(&mut session, &app, &base, "twice");
+    assert_eq!(session.open(&provider, &base), json!([]));
+
+    // Project admission requires canonical headers. Syntax queries still
+    // use the actual buffer, including comments and noncanonical spacing.
+    let split = base.replace("family.base", "family . base");
+    let edited = split
+        .replace("family . base", "family . // split here\nbase")
+        .replace("fn twice(", "fn doubled(")
+        .replace(
+            "\n    if \"🐈\" == \"π\" { 0 } else { 1 }\n}\n\n@id(\"math.twice\")\n",
+            " if \"🐈\" == \"π\" { 0 } else { 1 } } @id(\"math.twice\") ",
+        );
+    for (version, source, name) in [(2, &split, "twice"), (3, &edited, "doubled")] {
+        assert!(!source.contains("family.base"));
+        let report = session.change(&provider, version, source);
+        assert_eq!(report[0]["code"], "SPX-G170", "{report}");
+        assert!(report[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("src/base.spx` is not canonical"));
+        check(&mut session, &app, source, name);
+    }
+    assert_eq!(session.change(&provider, 4, &base), json!([]));
+    check(&mut session, &app, &base, "twice");
+
+    // The exported entry cannot use strings. A syntax lookup must still
+    // count the astral character on the call line in the unsaved buffer.
+    let unicode = app.replace(
+        "scale(cat.legs) + scale(cat.lives)",
+        r#"if "🐈" == "π" { 0 } else { scale(cat.legs) + scale(cat.lives) }"#,
+    );
+    assert_eq!(session.change(&caller, 2, &unicode)[0]["code"], "SPX-W115");
+    check(&mut session, &unicode, &base, "twice");
+    let broken = app.replace("scale(cat.lives)", "scale(true)");
+    assert_eq!(session.change(&caller, 3, &broken)[0]["code"], "SPX-T205");
+    check(&mut session, &broken, &base, "twice");
+    assert_eq!(session.change(&caller, 4, &app), json!([]));
+    check(&mut session, &app, &base, "twice");
+    session.stop();
+}
+
+#[test]
+fn language_server_follows_imported_parents_to_the_nearest_method() {
+    let real = TempDir::new("language-server inherited methods");
+    std::fs::create_dir(real.join("src")).unwrap();
+    let path = |name: &str| real.join(format!("src/{name}.spx"));
+    let manifest = MANIFEST.replace("\"src/tests.spx\"", "\"src/dog.spx\", \"src/tests.spx\"");
+    std::fs::write(real.join("semaprax.toml"), manifest).unwrap();
+    let base = r#"module family.base;
+
+@id("family.animal")
+class Animal {
+    @id("family.animal.legs")
+    legs: i64,
+
+    @id("family.animal.walk")
+    fn walk(self: Animal) -> i64
+{
+        self.legs
+    }
+
+    @id("family.animal.run")
+    fn run(self: Animal) -> i64
+{
+        self.legs * 2
+    }
+}
+
+@id("family.twice")
+fn twice(value: i64) -> i64
+{
+    value * 2
+}
+"#;
+    let dog = r#"module family.dog;
+use type @id("family.animal") from family.base as Creature;
+
+@id("family.dog")
+class Dog : Creature {
+    @id("family.dog.age")
+    age: i64,
+
+    @id("family.dog.run")
+    fn run(self: Dog) -> i64
+{
+        self.age + 1
+    }
+}
+
+@id("family.dog.helper")
+fn helper() -> i64
+{
+    0
+}
+"#;
+    // The checked Project requires explicit imports for both ancestors.
+    let app = r#"module family.app;
+use type @id("family.animal") from family.base as Creature;
+use type @id("family.dog") from family.dog as Hound;
+
+@id("family.puppy")
+class Puppy : Hound {
+    @id("family.puppy.size")
+    size: i64,
+}
+
+@id("family.main")
+fn main() -> i64
+{
+    let pup = Puppy { legs: 4, age: 1, size: 2 };
+    pup.walk() + pup.run()
+}
+"#;
+    for (name, text) in [("app", app), ("base", base), ("dog", dog), ("tests", TESTS)] {
+        std::fs::write(path(name), text).unwrap();
+    }
+    let mut session = Session::start(Some(real.path()));
+    let caller = uri(&path("app"));
+    let middle = uri(&path("dog"));
+    assert_eq!(session.open(&caller, app), json!([]));
+    assert_eq!(session.open(&middle, dog), json!([]));
+    let check = |session: &mut Session, method: &str, file: &str, text: &str, owner: &str| {
+        let call = format!("{method}()");
+        let start = text.find(&format!("fn {method}(")).unwrap() + 3;
+        let target = json!({"uri": uri(&path(file)), "range": {
+            "start": position(text, start), "end": position(text, start + method.len())
+        }});
+        assert_eq!(session.on("definition", &caller, app, &call), target);
+        let hover = session.on("hover", &caller, app, &call);
+        let id = format!("family.{}.{method}", owner.to_ascii_lowercase());
+        let signature = format!("@id(\"{id}\")\nfn {method}(self: {owner}) -> i64");
+        let at = app.find(&call).unwrap();
+        assert_eq!(
+            hover,
+            json!({
+                "contents": {"kind": "markdown", "value": format!("```semaprax\n{signature}\n```")},
+                "range": {"start": position(app, at), "end": position(app, at + method.len())}
+            })
+        );
+    };
+    check(&mut session, "walk", "base", base, "Animal");
+    check(&mut session, "run", "dog", dog, "Dog");
+    // Removing only the override should expose the grandparent in the same session.
+    let edited = dog.replace(
+        r#"
+    @id("family.dog.run")
+    fn run(self: Dog) -> i64
+{
+        self.age + 1
+    }
+"#,
+        "",
+    );
+    assert_eq!(session.change(&middle, 2, &edited), json!([]));
+    check(&mut session, "run", "base", base, "Animal");
+    assert_eq!(session.change(&middle, 3, dog), json!([]));
+    check(&mut session, "run", "dog", dog, "Dog");
     session.stop();
 }

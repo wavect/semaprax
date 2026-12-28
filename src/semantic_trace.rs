@@ -427,9 +427,7 @@ pub fn build_semantic_event_dictionary(
                     }
                 }
                 CleanupTransition::Initialize { at, .. } => {
-                    return Err(dictionary_error(format!(
-                        "initialize transition `{at}` is outside the direct-resource slice"
-                    )))
+                    return Err(beside_a_resource(program, function, at))
                 }
                 CleanupTransition::InitializeVariant { at, .. } => {
                     return Err(dictionary_error(format!(
@@ -447,9 +445,7 @@ pub fn build_semantic_event_dictionary(
                     )))
                 }
                 CleanupTransition::CallCommit { call, .. } => {
-                    return Err(dictionary_error(format!(
-                        "call commit `{call}` is outside the single-frame slice"
-                    )))
+                    return Err(beside_a_resource(program, function, call))
                 }
                 CleanupTransition::StageCopyResult { .. } => {
                     return Err(dictionary_error(
@@ -572,8 +568,36 @@ fn push_unique(
 fn dictionary_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io(
         "SPX-B104",
-        format!("native/Wasm semantic event dictionary: {}", message.into()),
+        format!(
+            "a build cannot compile this use of a resource yet: {}",
+            message.into()
+        ),
     )
+    .with_help(
+        "in a build, a function with a resource parameter can make no calls, built-in ones included; move the calls to a function without one, or execute the file with `semaprax run`",
+    )
+}
+
+/// `function` takes a resource, and the expression `id` in it calls a function
+/// or makes an owned value.
+fn beside_a_resource(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+    id: &crate::hir::ExpressionId,
+) -> Diagnostic {
+    let found = crate::build_refusal::find(function, &|expression| expression.id == *id);
+    let refusal = dictionary_error(format!(
+        "function `{}` takes a resource and contains {}",
+        function.name,
+        found.map_or_else(
+            || "a call or an owned value".to_owned(),
+            |expression| crate::build_refusal::form(program, expression)
+        )
+    ));
+    match found {
+        Some(expression) => refusal.placed(expression.span),
+        None => refusal.placed(function.span),
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Private standalone host. The optional toolkit shares only sorted storage with the browser.
+//! Private standalone host. The toolkit shares byte search and sorted storage with the browser.
 
 use crate::diagnostic::quote_json;
 
@@ -37,6 +37,35 @@ pub(super) fn render(
             "else if(status===11)result=Object.freeze({kind:\"capacity\",cause});\n      else if(status===21)result=Object.freeze({kind:\"failure\",domain:\"semaprax.convert.v1\",code:1});",
             1,
         )
+}
+
+// The arena and toolkit templates also ship in frozen standalone profiles.
+// Only text-toolkit-v1 substitutes the browser's pure byte matcher. Leave
+// authentication, range checks and output publication in their original order.
+fn share_byte_search(arena: &mut String, operations: &mut String) {
+    const START: &str = "  const findBytes = (value, needle, from) => {";
+    const END: &str = "  // Checked toolkit imports return selected status;";
+    let browser = crate::wasm::browser_runtime();
+    assert_eq!(browser.matches(START).count(), 1);
+    assert_eq!(browser.matches(END).count(), 1);
+    let matcher = &browser[browser.find(START).unwrap()..browser.find(END).unwrap()];
+
+    const CONTAINS: &str = "      for(let i=0;i<=a.length-b.length;i++)if(prefix(a,b,i))return 1;
+      return 0;";
+    const FIND: &str = "      let found=-1n;
+      outer:for(let i=Number(from);i<=value.length-needle.length;i++){
+        for(let j=0;j<needle.length;j++)if(value[i+j]!==needle[j])continue outer;
+        found=BigInt(i);break;
+      }";
+    assert_eq!(arena.matches(CONTAINS).count(), 1);
+    assert_eq!(operations.matches(FIND).count(), 1);
+    *arena = arena.replacen(CONTAINS, "      return findBytes(a,b,0)>=0?1:0;", 1);
+    *operations = operations.replacen(
+        FIND,
+        "      const found=BigInt(findBytes(value,needle,Number(from)));",
+        1,
+    );
+    operations.insert_str(0, matcher);
 }
 
 // Keep the browser template directly usable by independent host tests.
@@ -108,6 +137,7 @@ pub(super) fn render_toolkit(
     program: &crate::hir::ResolvedProgram,
     closure: &super::Closure,
     literal_format: bool,
+    toolkit: bool,
 ) -> String {
     // Admission already authenticated this executable closure. Borrow its
     // functions: unrelated HIR, proofs, instances and declarations neither
@@ -194,6 +224,9 @@ pub(super) fn render_toolkit(
     } else {
         include_str!("runtime/toolkit.js").to_owned()
     };
+    if toolkit {
+        share_byte_search(&mut arena, &mut operations);
+    }
     if writes_output {
         operations.push('\n');
         operations.push_str(include_str!("runtime/output.js"));

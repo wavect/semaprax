@@ -201,7 +201,8 @@ the codes above.
   `disjoint_but_graph_dependent_targets_are_flagged_as_a_cross_target_conflict`
   proves the latter using a real cross-file dependency
   (`coordination.main` calls `coordination.divide` across module files): the
-  pair is reported `cross_target`, not `compatible`. What remains an
+  pair is reported `cross_target`, not `compatible`. So is a pair whose call is
+  inside one file. What remains an
   honestly-declared gap is coupling *outside* the reverse impact artifact's
   six edge families -- deployment, generated output, an external consumer --
   which this module still cannot see, and the rendered record's `nonclaims`

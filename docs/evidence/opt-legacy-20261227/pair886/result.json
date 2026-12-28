@@ -1,0 +1,331 @@
+{
+  "pair": "886",
+  "corrected_external_fixture": true,
+  "qualified": false,
+  "arms": [
+    {
+      "tip": "4624d6b6a6855d9230da3be673355ec497a626d5",
+      "cases": [
+        {
+          "selector": "string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once",
+          "checkpoints": [
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "semaprax.toml",
+              "bytes": 468,
+              "sha256": "8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/app.spx",
+              "bytes": 70,
+              "sha256": "a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/schema.spx",
+              "bytes": 510,
+              "sha256": "c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/tests.spx",
+              "bytes": 73,
+              "sha256": "f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"
+            }
+          ],
+          "passed": false,
+          "refusal": "called `Result::unwrap()` on an `Err` value: [Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 12867880 bytes for 12 module(s) and fit within 67108864, with `dependencies/std.data.json.doc/0.1.0/doc.spx` the largest at 4452912 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 258 bytes with 112 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.\") }]"
+        },
+        {
+          "selector": "string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output",
+          "checkpoints": [
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "semaprax.toml",
+              "bytes": 468,
+              "sha256": "8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/app.spx",
+              "bytes": 70,
+              "sha256": "a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/schema.spx",
+              "bytes": 510,
+              "sha256": "c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/tests.spx",
+              "bytes": 73,
+              "sha256": "f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"
+            }
+          ],
+          "passed": false,
+          "refusal": "called `Result::unwrap()` on an `Err` value: [Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 12867880 bytes for 12 module(s) and fit within 67108864, with `dependencies/std.data.json.doc/0.1.0/doc.spx` the largest at 4452912 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 258 bytes with 112 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.\") }]"
+        }
+      ],
+      "logs": {
+        "4624d6b6a-fetch.log": {
+          "status": 0,
+          "sha256": "ee9bf2a5b41ee7aaaf050a9978264f4c9edc0acf4deca57080da71194c6040b8",
+          "command": [
+            "rustup",
+            "run",
+            "1.97.1",
+            "cargo",
+            "fetch",
+            "--locked",
+            "--target",
+            "x86_64-unknown-linux-gnu"
+          ]
+        },
+        "4624d6b6a-build.log": {
+          "status": 0,
+          "sha256": "0b0d65d45e9df0bfa6970e68b7f036bf05ad600043258295cf09f5a2b449ace1",
+          "command": [
+            "rustup",
+            "run",
+            "1.97.1",
+            "cargo",
+            "test",
+            "--locked",
+            "--offline",
+            "-p",
+            "semaprax",
+            "--test",
+            "native",
+            "--no-run",
+            "--message-format=json"
+          ]
+        },
+        "4624d6b6a-case0.log": {
+          "status": 101,
+          "sha256": "68871dcd1c650fd775620eea641c7225d248a7704a09f46795358c6a5e299b6d",
+          "command": [
+            "/home/runner/work/_temp/opt886-zg9n18p_/4624d6b6a6855d9230da3be673355ec497a626d5/target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+            "string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once",
+            "--exact",
+            "--show-output",
+            "--test-threads=1",
+            "--color=never"
+          ]
+        },
+        "4624d6b6a-case1.log": {
+          "status": 101,
+          "sha256": "2bc4a2fa446c7b093a652e6d2599f4a8e187a7d823c55563992eaf4c358804b9",
+          "command": [
+            "/home/runner/work/_temp/opt886-zg9n18p_/4624d6b6a6855d9230da3be673355ec497a626d5/target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+            "string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output",
+            "--exact",
+            "--show-output",
+            "--test-threads=1",
+            "--color=never"
+          ]
+        }
+      },
+      "removed": true,
+      "image": {
+        "path": "target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+        "bytes": 109909544,
+        "sha256": "7c821f6a8440336c21e90ac8f5bbc437dc68824b3d108c1b053ecadf670b3ad9",
+        "device": 66305,
+        "inode": 9701542,
+        "mtime_ns": 1798374123616487206
+      }
+    },
+    {
+      "tip": "3f3f211de6e57ba51089f30218f48c7e0a70268b",
+      "cases": [
+        {
+          "selector": "string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once",
+          "checkpoints": [
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "semaprax.toml",
+              "bytes": 468,
+              "sha256": "8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/app.spx",
+              "bytes": 70,
+              "sha256": "a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/schema.spx",
+              "bytes": 510,
+              "sha256": "c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"
+            },
+            {
+              "label": "valid",
+              "stage": "initial",
+              "path": "src/tests.spx",
+              "bytes": 73,
+              "sha256": "f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"
+            }
+          ],
+          "passed": false,
+          "refusal": "called `Result::unwrap()` on an `Err` value: [Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 12867880 bytes for 12 module(s) and fit within 67108864, with `dependencies/std.data.json.doc/0.1.0/doc.spx` the largest at 4452912 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 304 bytes with 193 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.\") }]"
+        },
+        {
+          "selector": "string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output",
+          "checkpoints": [
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "semaprax.toml",
+              "bytes": 468,
+              "sha256": "8d709b827d4365bd85c5e41bfd8f6ea1aa89880f5af31e4e77a08f5deb812216"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/app.spx",
+              "bytes": 70,
+              "sha256": "a1fc5488b5da2412ecc8e13745cd9e79eb0d8a7f51061ecaaee39de3c3dfef34"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/schema.spx",
+              "bytes": 510,
+              "sha256": "c690ae39a51610d00665d9c156ab43584a546bcb73e4bb15a5b097ac79d81563"
+            },
+            {
+              "label": "bytes",
+              "stage": "initial",
+              "path": "src/tests.spx",
+              "bytes": 73,
+              "sha256": "f64e8a1a8595e2d84c958b84c918d5c75ec2a3874c43a43ff2dc4b47a44f8bda"
+            }
+          ],
+          "passed": false,
+          "refusal": "called `Result::unwrap()` on an `Err` value: [Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 12867880 bytes for 12 module(s) and fit within 67108864, with `dependencies/std.data.json.doc/0.1.0/doc.spx` the largest at 4452912 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 304 bytes with 193 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.\") }]"
+        }
+      ],
+      "logs": {
+        "3f3f211de-fetch.log": {
+          "status": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "command": [
+            "rustup",
+            "run",
+            "1.97.1",
+            "cargo",
+            "fetch",
+            "--locked",
+            "--target",
+            "x86_64-unknown-linux-gnu"
+          ]
+        },
+        "3f3f211de-build.log": {
+          "status": 0,
+          "sha256": "752380467439471edfcacc0d8501daa43f301089d28788e536e8c069b6c31e8e",
+          "command": [
+            "rustup",
+            "run",
+            "1.97.1",
+            "cargo",
+            "test",
+            "--locked",
+            "--offline",
+            "-p",
+            "semaprax",
+            "--test",
+            "native",
+            "--no-run",
+            "--message-format=json"
+          ]
+        },
+        "3f3f211de-case0.log": {
+          "status": 101,
+          "sha256": "6e79a0673e0fda550592e9afe27d172d86ac48851d6b8b2d3b65569da56901e6",
+          "command": [
+            "/home/runner/work/_temp/opt886-zg9n18p_/3f3f211de6e57ba51089f30218f48c7e0a70268b/target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+            "string_settlement::codec_allocation::string_vectors::primitive_string_codec_reads_and_short_refusal_allocate_nothing_then_copy_final_string_once",
+            "--exact",
+            "--show-output",
+            "--test-threads=1",
+            "--color=never"
+          ]
+        },
+        "3f3f211de-case1.log": {
+          "status": 101,
+          "sha256": "4935b603444cf0b815eceb78888ee61f7a9079c2bc6023dcff8257810c0302d0",
+          "command": [
+            "/home/runner/work/_temp/opt886-zg9n18p_/3f3f211de6e57ba51089f30218f48c7e0a70268b/target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+            "string_settlement::codec_allocation::string_vectors::primitive_string_codec_actual_byte_and_item_plus_one_preflight_never_reserve_output",
+            "--exact",
+            "--show-output",
+            "--test-threads=1",
+            "--color=never"
+          ]
+        }
+      },
+      "removed": true,
+      "image": {
+        "path": "target/opt886/x86_64-unknown-linux-gnu/debug/deps/native-84276d41169d54b7",
+        "bytes": 109906408,
+        "sha256": "043f122c5b589d6b533e6a375d4e67127e56acd64cebebaf92f0889f2515025d",
+        "device": 66305,
+        "inode": 9720756,
+        "mtime_ns": 1798374365040294275
+      }
+    }
+  ],
+  "environment": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_NET_OFFLINE": "true",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "RUSTFLAGS": "-C debuginfo=0",
+    "RUSTUP_TOOLCHAIN": "1.97.1",
+    "CARGO_BUILD_TARGET": "x86_64-unknown-linux-gnu",
+    "RUST_BACKTRACE": "0",
+    "RUST_TEST_THREADS": "1"
+  },
+  "fixture_sha256": "f1310a394363f987ec41d515ba1cce01c278409d63482ee66811723ab7337414",
+  "runner_sha256": "15b8a60c775803334d86dd33d564a30068a472e6330d2310874986115eefa024",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-18/bin\n",
+  "blobs": {
+    "Cargo.lock": "5e456855f70fc89ae00d292422177f8469f87241",
+    "Cargo.toml": "54b5682c011d4198ab8b246bdc0e09c106176ed9",
+    "src/codegen/native_emit/expression/vec_ops/string_slot.rs": "9db6819543945875bbd15b34abad1bb94c1b7d68",
+    "src/codegen/native_emit/string_views/owned_runtime.c": "88a8521b10045d0c658dc8c386c485435dd73450",
+    "tests/native.rs": "5908ac6cc4244a4d1c9f5666cc054c5281dfc777",
+    "tests/native/string_settlement.rs": "8e269e6170c1e45010bf39f7ae028a1c314dc6d2",
+    "tests/native/string_settlement/bulk_utf8/copies.c": "c7bfe7e8c5a7b26fe9ba5be1987d2859d3bc8661",
+    "tests/native/string_settlement/bulk_utf8/semaprax.toml": "84ecd01f467129fc9649b77c8bc1bec4f400cb0d",
+    "tests/native/string_settlement/codec_allocation.rs": "6ee3abf0016c47c2daf1eaf0f3118596ab5d23df",
+    "tests/native/string_settlement/codec_allocation/allocator.c": "a42c366e4f844db547b55934a704c41a8b1a37c4",
+    "tests/native/string_settlement/codec_allocation/probe.c": "20b0a0ab1240a8512278443ce350c91f340e6e49",
+    "tests/native/string_settlement/codec_allocation/string_slot_copies.c": "26fec08be5abd55da88ea539e4df89d43180bdea",
+    "tests/native/string_settlement/codec_allocation/string_vectors.rs": "e1c58cacb7db35516b275e76ad825a279e9d25ce",
+    "tests/native_owned_utf8_settlement_v1/allocations.c": "9d9dfa93a37421acbcebfc236b3fd534f814d729",
+    "tests/support/native_fixture_stdio.c": "677a7f9162dd81cf36ede6026794c90e2816b913"
+  },
+  "overlay": {
+    "tests/native/string_settlement/codec_allocation/string_vectors.rs": "c15f4216fbb6b54e7466520801759c2dbbfd14971638ada56bcbf0230c797290",
+    "tests/native/string_settlement/bulk_utf8/copies.c": "6dfa49cab6c4136260aecfc5d62f31d7e16ec04aea145553c79a6b016a54b0ce"
+  },
+  "shared_checkpoints": 8
+}

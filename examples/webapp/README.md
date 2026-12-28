@@ -1,0 +1,38 @@
+# Workboard
+
+[workboard.spx](workboard.spx) defines a task tracker with member sign-in,
+two coordinated workflows and typed task cards. The same source generates
+the browser UI and local server.
+
+From the repository root with SEMAPRAX and Node.js 22 or later, run
+
+```sh
+WORKBOARD="$(mktemp -d)"
+semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
+node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
+```
+
+Open the printed URL. Under **Member**, create an active member with an
+email and a password of at least eight UTF-8 bytes. Leave **viewer** off
+for this first member, then sign in. Keep
+setup private. Access is unrestricted until the first password is set.
+
+Choose **+ New Task**. Enter a **Task title**, then change **Story points**
+from 7 to 8. The draft card highlights as you type. Choose **Create**.
+On either workflow board, edit **Delivery stage** and **Review status** to
+`Done` together. The highlighted card changes from **Ready** to **Complete**.
+
+[Typed webapp views v1](../../docs/WEBAPP-VIEWS-V1.md) explains the view
+fields, failure behavior, local-only access model and how to restart with
+the same data. Compiler and browser verification is pending.
+
+For a one-click update, open an unfinished task and choose **Add point**
+or **Complete**. These buttons come from `task_action_add_point` and
+`task_action_complete` in the same source. The browser sends the operation
+name and the server computes the new row. Both operations require an open
+task. Completing it changes both workflow fields together.
+
+Choose the dashboard to see **Open tasks**. The `task_summary` function
+counts and totals readable tasks. Add a task worth nine points. Create a
+second active member with **viewer** on and sign in as that member. Only
+the eight-point task is visible and counted. This role cannot edit rows.

@@ -36,6 +36,21 @@ pub(crate) fn match_result(
                     && runtime_admitted(index, &arm.ty))))
 }
 
+/// An owner that an arm of a by-value `match` or `if let` may yield: one
+/// handle, which the cleanup plan holds as a single leaf and each reached arm
+/// transfers into the slot of the match. A record or variant with an owned
+/// field is several leaves and is not one of these.
+pub(crate) fn arm_owner_leaf(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::String | ResolvedType::Bytes)
+        || crate::map_ops::is_collection(ty)
+        || crate::cleanup::is_owned_bounded_vec_type(ty)
+        || owned_leaf_collection::is_vec(index, ty)
+        || copy_record_collection::is_vec(index, ty)
+        || owned_record_collection::is_owned_record_vec_type(index, ty)
+        || crate::cleanup::is_owned_bounded_box_type(ty)
+        || crate::iterator_ops::is_iter(ty)
+}
+
 pub(crate) fn match_arm_execution(
     program: &ResolvedProgram,
     execution: &FunctionExecutionId,

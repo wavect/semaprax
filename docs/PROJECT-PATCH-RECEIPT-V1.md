@@ -20,7 +20,8 @@ the `semaprax.patch-receipt.v1\0` domain.
 
 ## Candidate receipt and verification
 
-The one-shot CLI uses the same retained service authority and accepts canonical
+The one-shot CLI asks a snapshot of the retained revision, which gives the bytes
+of the service without the module cache a service fills, and accepts canonical
 transaction and receipt values as command operands; it never accepts receipt,
 evidence, or candidate paths:
 

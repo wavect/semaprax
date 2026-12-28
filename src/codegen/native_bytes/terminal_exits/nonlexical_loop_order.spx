@@ -38,8 +38,7 @@ fn run(first: i64, second: i64, rounds: i64) -> i64
     let after = weigh(100, second);
     let mut index = 0;
     while index < rounds {
-        index = index + 1;
-        0
+        index += 1;
     }
     before + joined + after + index
 }

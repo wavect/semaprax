@@ -1,7 +1,7 @@
 //! Invocation-held function lookup scratch. It does not authenticate signatures,
 //! origins, source bodies or namespace ownership; the capture caller does all of
 //! those unchanged comparisons after every lookup.
-use super::{capacity, fail, hir};
+use super::{capacity, exhausted, fail, hir};
 use crate::diagnostic::Diagnostic;
 use std::cmp::Ordering;
 
@@ -16,7 +16,7 @@ fn debit(work: &mut usize, units: usize) -> Result<(), Vec<Diagnostic>> {
         }
         None => {
             *work = 0;
-            Err(fail())
+            Err(exhausted())
         }
     }
 }

@@ -186,6 +186,6 @@ fn visit_branches<'a>(
             }
             _ => {}
         }
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
 }

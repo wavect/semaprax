@@ -724,7 +724,7 @@ fn shapes_outside_owned_string_loops_v1_stay_refused() {
     // block and reports the drift at the loop, before HIR, any cleanup plan,
     // or any backend exists.
     let found = diagnostics(
-        "    let text = \"x\";\n    let mut i = 0;\n    while i < 2 {\n        let moved = string_concat(text, \"y\");\n        i = i + string_len(moved);\n        0\n    }\n    i",
+        "    let text = string_from_i64(7);\n    let mut i = 0;\n    while i < 2 {\n        let moved = string_concat(text, \"y\");\n        i = i + string_len(moved);\n        0\n    }\n    i",
     );
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].code, "SPX-T252");
@@ -758,7 +758,9 @@ fn string_conditions_allocate_only_inside_their_iteration_region() {
         "string_len(string_concat(text, \"b\")) < 2",
         "string_len({ let moved = text; moved }) < 2",
     ] {
-        let found = diagnostics(&format!("let text=\"a\"; while {condition} {{0}} 0"));
+        let found = diagnostics(&format!(
+            "let text=string_from_i64(1); while {condition} {{0}} 0"
+        ));
         assert!(
             found.iter().any(|d| d.code == "SPX-T252"
                 && d.message == "ownership of `text` changes inside a while condition"),
@@ -769,7 +771,7 @@ fn string_conditions_allocate_only_inside_their_iteration_region() {
 
 #[test]
 fn outer_string_loop_ownership_mutation_reports_exact_source_location() {
-    let source = "module test.outer_string_loop_mutation;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"x\";\n    let mut i = 0;\n    while i < 2 {\n        let moved = string_concat(text, \"y\");\n        i = i + string_len(moved);\n        0\n    }\n    i\n}\n";
+    let source = "module test.outer_string_loop_mutation;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = string_from_i64(7);\n    let mut i = 0;\n    while i < 2 {\n        let moved = string_concat(text, \"y\");\n        i = i + string_len(moved);\n        0\n    }\n    i\n}\n";
     let path = Path::new("outer-string-loop-mutation.spx");
     let program = parse(source, path).unwrap();
     let found = verify::verify(&program);

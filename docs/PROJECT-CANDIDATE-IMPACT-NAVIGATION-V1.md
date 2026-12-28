@@ -58,7 +58,7 @@ The three views preserve the exact arrays from
 | View | Meaning |
 | --- | --- |
 | `affected` | Existing potentially affected reverse-dependency nodes in compiler order. |
-| `dependency_edges` | Existing six-family structural dependency edges in compiler order. |
+| `dependency_edges` | Existing six-family structural dependency edges, then the calls inside one file, in compiler order. |
 | `frontier` | Existing omitted-boundary rows and their compiler reasons. |
 
 Rows are intentionally not normalized, sorted, merged or reclassified. Each

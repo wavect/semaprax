@@ -1,0 +1,123 @@
+use super::*;
+
+const TASKS: &str = r#"module desk;
+variant Stage { Open, Done, }
+record Task { title: string, points: i64, stage: Stage, review: Stage, }
+fn task_valid(points: i64) -> bool requires points >= 0 { true }
+fn task_action_count(points: i64) -> i64 requires points >= 0 { points }
+"#;
+
+#[test]
+fn actions_bind_row_fields_check_preconditions_and_keep_scalar_contracts() {
+    let source = format!(
+        "{TASKS}{}",
+        r#"
+fn next_points(points: i64) -> i64 { points + 1 }
+fn task_action_complete(title: string, points: i64, stage: Stage, review: Stage) -> Task
+    requires stage == Stage::Open {}
+    requires review == stage
+{
+    Task { review: Stage::Done {}, points: next_points(points), title: title, stage: Stage::Done {}, }
+}
+"#
+    );
+    // A row owning text and enum fields cannot yet be constructed with
+    // an executable record invariant. The Web projection must respect
+    // that refusal even though it also enforces invariants at write time.
+    let restricted = source.replace(
+        "fn task_valid(points: i64) -> bool requires points >= 0 { true }",
+        "    requires points >= 0",
+    );
+    let errors = generate(&write_temp("action-restricted", &restricted)).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-T309", "{errors:?}");
+    let path = write_temp("action-complete", &source);
+    let projected = generate(&path).unwrap();
+    let js = schema(&projected);
+    let plain = generate(&write_temp("action-scalar", TASKS)).unwrap();
+    assert_eq!(js, schema(&generate(&path).unwrap()));
+    assert_eq!(plain.counts, projected.counts);
+    assert_eq!(plain.counts.computed, 1);
+    assert_eq!(plain.counts.rules, 1);
+    assert!(!schema(&plain).contains("actions:"));
+    assert!(!plain.api.contains("/actions/"));
+    assert!(projected
+        .api
+        .contains("action POST /api/task/<id>/actions/complete {}"));
+    assert!(js.contains("function f_next_points(p_points) { return rt.add(p_points, 1n); }"));
+    assert_eq!(js.matches("f_next_points(r.points)").count(), 1);
+    let actions = concat!(
+        ",\n    actions: [\n      { name: \"complete\", apply: (r) => { ",
+        "rt.precondition((r.stage === \"Open\")); rt.precondition((r.review === r.stage)); ",
+        "const action_0 = \"Done\"; const action_1 = f_next_points(r.points); ",
+        "const action_2 = r.title; const action_3 = \"Done\"; ",
+        "return { __proto__: null, [\"review\"]: action_0, [\"points\"]: action_1, ",
+        "[\"title\"]: action_2, [\"stage\"]: action_3 }; } },\n    ]"
+    );
+    assert!(js.contains(actions), "{js}");
+    assert_eq!(
+        js.split_once("export const app")
+            .unwrap()
+            .1
+            .replace(actions, ""),
+        schema(&plain).split_once("export const app").unwrap().1
+    );
+}
+
+#[test]
+fn actions_keep_prototype_names_as_own_keys_and_can_end_in_view() {
+    let source = r#"module desk;
+record Proto { __proto__: string, constructor: string, prototype: string, }
+fn proto_action_reset_view(constructor: string, prototype: string) -> Proto {
+    Proto { __proto__: "text", constructor: constructor, prototype: prototype }
+}
+"#;
+    let projected = generate(&write_temp("action-proto", source)).unwrap();
+    assert_eq!(projected.counts.entities, 1);
+    let js = schema(&projected);
+    assert!(js.contains("name: \"reset_view\", apply: (r)"));
+    assert!(js.contains("return { __proto__: null, [\"__proto__\"]: action_0, [\"constructor\"]: action_1, [\"prototype\"]: action_2 };"));
+    assert!(!js.contains("view: (r)"));
+}
+
+#[test]
+fn actions_refuse_account_mutations_shadowing_and_unsupported_shapes() {
+    let action = "fn job_action_finish(name: string) -> Job { Job { name: name } }";
+    let cases = [
+        ("account", format!("{action}\nfn job_account(name: string) -> bool {{ true }}")),
+        ("shadow", format!("record JobAction {{ flag: bool, }}\n{action}")),
+        ("uppercase", action.replace("finish", "Finish")),
+        ("empty", action.replace("finish", "")),
+        ("separator", action.replace("finish", "mark__done")),
+        ("input", action.replace("name: string", "my_name: string").replace("name: name", "name: my_name")),
+        ("id", action.replace("name: string", "id: i64").replace("name: name", "name: string_from_i64(id)")),
+        ("password", action.replace("name: string", "password: string").replace("name: name", "name: password")),
+        ("wrong-record", "record Note { name: string, } fn job_action_finish(name: string) -> Note { Note { name: name } }".to_owned()),
+        ("effect", action.replace("-> Job {", "-> Job uses { process.stdout.write } { println(\"write\");")),
+        ("contract", action.replace("-> Job {", "-> Job ensures true {")),
+        ("indirect", action.replace("Job { name: name }", "let text = name; Job { name: text }")),
+        ("unsupported", action.replace("name: name", "name: { let mut n = 0; n = n + 1; string_concat(name, string_from_i64(n)) }")),
+    ];
+    for (name, body) in cases {
+        let permit = if name == "effect" {
+            "permit { process.stdout.write }"
+        } else {
+            ""
+        };
+        let source = format!("module desk; {permit} record Job {{ name: string, }}\n{body}");
+        let errors = generate(&write_temp(&format!("action-{name}"), &source)).unwrap_err();
+        let code = if matches!(name, "indirect" | "unsupported") {
+            "SPX-WA103"
+        } else {
+            "SPX-WA102"
+        };
+        assert_eq!(errors[0].code, code, "{name}: {errors:?}");
+        assert!(errors[0].help.is_some(), "{name}");
+    }
+    let source = r#"module desk;
+record WorkItem { value: i64, }
+fn workitem_action_close(value: i64) -> i64 { value }
+fn work_item_action_close(value: i64) -> WorkItem { WorkItem { value: value } }
+"#;
+    let errors = generate(&write_temp("action-shadow-alias", source)).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-WA102", "{errors:?}");
+}

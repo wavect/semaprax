@@ -86,11 +86,51 @@ seen=set_insert<string>(seen,saved);
 let unique=set_len<string>(seen);
 ```
 
+Where the source spells the type of a set, as in `let mut seen: Set<string> =
+set_new<string>(8usize);`, a parameter or a field of a record, `seen.add(key);`
+and `seen.insert(key);` are `seen=set_insert<string>(seen,key);`, and
+`seen.remove(key);` is the assignment of `set_remove`. `seen.contains(key)`,
+`seen.has(key)`, `seen.len()` and `seen.is_empty()` read it. `fmt` prints the
+calls.
+
 Indices enumerate ascending unsigned UTF-8 bytes for String keys, signed
 numeric order for `i64`, and `false` before `true` for Boolean keys. Replacing
 a value leaves its key position unchanged. Removing a missing key and inserting
 an existing set key are successful no-ops. Capacity counts live distinct keys;
-removal makes that space available again. Capacity is bounded at 65,536.
+removal makes that space available again.
+
+### How much a map holds
+
+This table owns the limits of maps and sets, the same on the interpreter,
+native C11 and the web.
+
+| Collection | Most entries | Named by |
+| --- | --- | --- |
+| `Map<string,i64>` | 1048576 | `MAX_MAP_CAPACITY` in `src/string_ops.rs` |
+| other `Map<K,V>`, `Set<K>` | 65536 | `MAX_CAPACITY` in `src/map_ops.rs` and the prelude contract (`capacity_max`) |
+
+A larger capacity is code 3. `map_new` names the capacity and nothing raises it
+later, so a program that cannot know the number of keys asks for the limit;
+storage grows with the entries. The prelude contract v13 is pinned by digest
+and names 65536 for the typed operations. A larger limit for them needs a new
+contract version, which is the owner's decision, so it stays.
+
+A web module numbers entries with 16 bits. The host takes a map over with its
+65,537th entry. All texts in maps and sets of one run share 64 MiB there.
+
+The storage is a sorted sequence, not a hash table: there is no load factor and
+no probing. A lookup compares about 20 keys in a full map. An insertion or a
+removal also moves entries of one [chunk](#ordered-construction), so its cost
+hardly depends on the size of the map or on the order of the keys.
+The storage routines alone, with eight-byte text keys on one busy Apple laptop:
+
+| Entries | Native, random order | Node host, random order | Node host, key order |
+| ---: | ---: | ---: | ---: |
+| 65536 | 0.02 s | 0.1 s | 0.03 s |
+| 262144 | 0.2 s | 0.5 s | 0.1 s |
+| 1048576 | 1 to 2 s | 2 to 3 s | 0.5 s |
+
+A million lookups in the full map take 1 to 2 s, natively and on Node.
 
 ## Ordered construction
 
@@ -103,18 +143,38 @@ Replacement and removal may leave the hint unchanged. It carries no key,
 owner or index. Lookup and removal always begin with normal binary search.
 
 This applies to both map profiles and typed sets. Sorted builds require
-one key comparison per insertion after the first. The sorted
-sequence uses a double-ended queue in the interpreter and growing ring
-storage in native code and both JavaScript hosts. Inserting or removing at
-either end moves no surviving entries except during geometric growth.
-A middle edit moves the shorter side. JavaScript uses dense appends until
-the first edit that needs separate rank storage. That transition initializes
-the rank array once in linear time. Inserting at rank `r` into `n` entries
-shifts `min(r, n - r)` ranks in addition to any growth. JavaScript
-keeps entries in stable slots and shifts only 16-bit slot IDs. Ranks always refer
-to logical order, including when storage wraps across slot zero. Reads by
-rank still locate the slot in constant time. String copying and comparison
-also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
+one key comparison per insertion after the first.
+
+The sorted sequence is divided into chunks: at most 512 entries in the
+interpreter and 4,096 in the JavaScript hosts. In native code a map of up to 256
+entries is one chunk, and a larger one has chunks of at most 64 entries, or up to
+512 as their number grows. Elsewhere a map that fits is one chunk. A full chunk splits in half, except at either end of the map, where
+a new chunk begins, so sorted input fills its chunks. After a removal two
+neighbours that fill half a chunk or less together become one. How the entries
+are divided is not observable. Without memory for a chunk nothing changes.
+
+A native entry with a text key also holds the first eight bytes of the key as a
+number, so most comparisons do not read the key. An operation reads a key that
+is a view, a literal, a slice or the digits of a number where it is, unless a
+later operand could end its owner. An insert copies the key once.
+
+A chunk is a double-ended queue in the interpreter and a growing ring in native
+code and both JavaScript hosts. Inserting or removing at either end moves no
+surviving entries except during geometric growth. A middle edit moves the
+shorter side: at rank `r` of a chunk of `n` entries `min(r, n - r)` of them.
+JavaScript uses dense appends until the first edit that needs separate rank
+storage. That transition initializes the rank array once in linear time. It
+keeps entries in stable slots and shifts only slot IDs of 16 bits. A map of more
+than one chunk also has a number for each key, of six bytes after the prefix
+that all its keys share, and reads two keys only where their numbers are equal;
+keys that differ later than that cost a full comparison. Ranks always
+refer to logical order, including when storage wraps across slot zero.
+Module memory of a web program keeps its single ring of 16-bit numbers: it holds
+at most 65,536 entries, so one change moves at most 64 KiB of numbers, and
+65,536 entries in random order take 0.03 to 0.05 s there.
+
+Reads by rank find the chunk by binary search and the slot in constant time.
+String copying and comparison also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
 separate comparisons, relocations and elapsed time.
 
 ## Failures and settlement
@@ -126,7 +186,7 @@ Typed collections use `semaprax.map.v2`; the legacy String/i64 map uses
 | ---: | --- |
 | 1 | A new distinct key exceeds capacity |
 | 2 | An indexed read is outside the live entry count |
-| 3 | Requested capacity exceeds 65,536 |
+| 3 | Requested capacity exceeds the [limit](#how-much-a-map-holds) |
 | 4 | `map_add` would overflow `i64` |
 
 Failure is sticky. Arguments evaluate left to right, owned calls commit at

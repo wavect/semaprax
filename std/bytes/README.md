@@ -24,3 +24,38 @@ out-of-range unsigned intermediate.
 See [the row examples](src/examples.spx) for tags, temperatures and IDs.
 For owned vectors of packed or nonoverlapping fields, see the
 [integer column example](../../examples/integer-columns/README.md).
+
+## Find a single byte
+
+`index_of(view, needle)` returns the first matching offset or `-1`.
+`field_end(view, start, delimiter)` returns the first delimiter at or after
+`start`, or the length of the view. Starting at the end is valid. Starting
+past the end fails the precondition. All offsets are relative to the given
+view, including when it is a subrange.
+
+Both searches borrow the input and scan only the remaining bytes. They
+use `byte_prefix_class` with the full byte range and two equal stops. On
+hosted native targets the compiler can use one bounded `memchr` for a
+nonempty window when offsets and differences fit. Other targets retain the
+scalar result. No search needs an owned copy or a trailing NUL.
+
+## Compare borrowed ranges
+
+`equals` requires equal lengths before calling `starts_with`. Both
+`starts_with` and `ends_with` reject a longer pattern and accept an empty
+one. Each comparison reads matching windows of up to eight bytes with
+`byte_read_le`, including a short final window. Both words must be present
+and equal. No value is reserved for failure and no buffer is copied.
+
+The first unequal window ends the comparison. A difference at the first
+byte can therefore cost up to seven extra in-range byte reads on each
+side. These operations remain unsuitable for secrets. The checked word
+reads still assemble bytes individually in emitted C and private Wasm.
+The change adds 353 source bytes to `bytes.spx` relative to `621f0419c`.
+
+Run the focused `byte_comparison_steps_and_selected_native_reads` test
+with `--nocapture` to see interpreter steps for each triple of equality,
+prefix and suffix calls, plus the selected operations in instrumented
+native C at O0 and O2. The trace counts completed byte gets, word reads
+and byte assembly iterations. These counts establish neither elapsed
+time nor selection of a platform `memcmp`.

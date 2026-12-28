@@ -28,6 +28,50 @@ class MetricAccountingTests(unittest.TestCase):
             path.write_text("\n".join(json.dumps(event) for event in events) + "\n")
             return common.stream_usage(path, "model-a")
 
+    def test_first_pass_of_the_own_tests_splits_the_turns(self):
+        usage = {"input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4}
+
+        def call(turn, command, error=False):
+            return [{"type": "assistant", "message": {"id": turn, "model": "model-a", "usage": usage, "content": [
+                        {"type": "tool_use", "id": "t" + turn, "name": "Bash", "input": {"command": command}}]}},
+                    {"type": "user", "message": {"content": [
+                        {"type": "tool_result", "tool_use_id": "t" + turn, "is_error": error, "content": "x"}]}}]
+
+        events = [*call("a", "chmod +x candidate/test.sh && ls"), *call("b", "cd candidate && ./test.sh", True),
+                  *call("c", "./candidate/test.sh | tail -5"), *call("d", "cd candidate && bash ./test.sh 2>&1"),
+                  *call("e", "cat notes"), *call("f", "sh candidate/test.sh", True)]
+        observed = self.receipt(events)["first_pass"]
+        self.assertEqual(observed["turns_to_first_pass"], 4)
+        self.assertEqual(observed["turns_after_first_pass"], 2)
+        self.assertEqual(observed["failed_runs_before_first_pass"], 1)
+        self.assertEqual(observed["hidden_status_runs_before_first_pass"], 1)
+        self.assertEqual(observed["through_first_pass"], {"input_plus_cache_tokens": 24, "output_tokens": 16})
+        self.assertEqual(observed["after_first_pass"], {"input_plus_cache_tokens": 12, "output_tokens": 8})
+
+        # Missing usage after the pass stays unknown; no pass stays unknown.
+        del events[-2]["message"]["usage"]
+        later = self.receipt(events)["first_pass"]
+        self.assertEqual(later["through_first_pass"], observed["through_first_pass"])
+        self.assertIsNone(later["after_first_pass"]["output_tokens"])
+        never = self.receipt(events[:6])
+        self.assertIsNone(never["first_pass"]["turns_to_first_pass"])
+        summary = common.first_pass_summary([{"observed": {"first_pass": observed}}, {"observed": never}, {}])
+        self.assertEqual(summary["turns_to_first_pass_per_attempt"], [4, None, None])
+        self.assertEqual(summary["attempts_without_first_pass"], 2)
+        self.assertEqual(summary["output_tokens_after_first_pass_per_attempt"], [8, None, None])
+
+    def test_only_a_run_whose_status_shows_counts_as_an_own_test_run(self):
+        for command, expected in [
+            ("./test.sh", "judged"), ("cd candidate && ./build.sh && ./test.sh && echo ok", "judged"),
+            ("FOO=1 bash -e '/tmp/c/test.sh' > log 2>&1", "judged"), ("ls; ./test.sh", "judged"),
+            ("./test.sh;", "judged"), ("./test.sh &> log", "judged"),
+            ("./test.sh; echo $?", "hidden"), ("./test.sh || true", "hidden"), ("./test.sh 2>&1 | tail", "hidden"),
+            ("./test.sh &", "hidden"), ("ls || ./test.sh", "hidden"), ("./test.sh\ndate", "hidden"),
+            ("cat test.sh", None), ("chmod +x test.sh", None), ("vim latest.shx", None),
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(common.own_test_run(command), expected)
+
     def test_partial_message_buckets_stay_unknown_and_final_total_is_distinct(self):
         complete = {"input_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2, "output_tokens": 3}
         events = [{"type": "assistant", "message": {"id": "a", "model": "model-a", "usage": complete}},

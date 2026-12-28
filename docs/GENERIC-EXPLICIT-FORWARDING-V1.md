@@ -13,7 +13,29 @@ An admitted generic function may explicitly pass each callee type parameter
 as a caller parameter or an admitted concrete type. The ordered vector may
 permute, repeat, or omit caller parameters and mix them with concrete types.
 It must match the callee's arity, but caller and callee arities may differ.
-Existing declaration parameter-count limits still apply.
+The signature profile determines the declaration parameter limit.
+
+### Plain functions with three to eight type parameters
+
+For a private function that passes plain values, each type parameter must
+appear directly as the type of at least one input. For example,
+`fn third<A, B, C>(a: A, b: B, c: C) -> C { c }` admits both
+`third(true, 3u8, 42)` and `third<bool, u8, i64>(true, 3u8, 42)`.
+The existing plain argument types and effect restrictions apply. Collection
+and owning relay profiles retain their existing arity limits. An unused slot
+in a wider signature or a ninth type parameter gives `SPX-T224` (#3050).
+
+Every template still gets a symbolic HIR check. For a wider plain template
+both source and HIR also check an all-`i64` substitution and vary each slot
+independently over the other seven scalar types. This distinguishes unrelated
+slots even in an unused body and exercises each operand type. The eight-slot
+limit keeps the count at 57 or fewer, within the 64 checks of a two-slot
+plain template. These checks do not establish that arbitrary combinations
+are valid. Source checks each actual ordered vector, including calls reached
+through other templates, and HIR independently verifies the exact closure of
+executable instances. The proof substitutions never create executable entries.
+
+### Ordered forwarding
 
 For a caller with parameters `A, B`, mappings such as `<B, A>`, `<A, A>`,
 `<A, i64>`, and `<Bytes, B>` are structurally meaningful. They are executable
@@ -39,9 +61,10 @@ insufficient. Ownership-equivalent reconstruction requires its separate gate.
 ## Source and independent HIR validation
 
 Source checks the symbolic mapping before specializing a template. It then
-checks the entire function over its existing admitted substitution domain,
-including unused templates. Every resulting call is checked against the
-callee's concrete admission profile. Checking only combinations reached from
+checks the entire function over the proof substitutions specified by its
+profile, including unused templates, and validates actual instances. Every
+resulting call is checked against the callee's concrete admission profile.
+Checking only combinations reached from
 one entry point is insufficient.
 
 HIR independently authenticates mapping operands, target identity, call

@@ -1,0 +1,92 @@
+module app.main;
+
+@id("app.pair")
+record Pair {
+    @id("app.pair.left")
+    left: string,
+    @id("app.pair.data")
+    data: Bytes,
+}
+
+@id("app.counts")
+fn counts(mark: string) -> i64
+{
+    let mut seen = map_new(40usize);
+    for i in 0..18 {
+        // EXIT
+        let key = "w" + string_from_i64(i % 12);
+        seen = map_add(seen, key, i);
+        seen = map_set(seen, mark, i);
+    }
+    let first = map_key_at(seen, 0usize);
+    seen = map_remove(seen, first);
+    string_len(first) + map_get_or(seen, mark, 0) + map_value_at(seen, 1usize)
+}
+
+@id("app.texts")
+fn texts(word: string) -> i64
+{
+    let mut held = map_new<string, string>(40usize);
+    let mut names = map_new<i64, string>(40usize);
+    let mut seen = set_new<string>(40usize);
+    for i in 0..10 {
+        // EXIT
+        let key = string_from_i64(i % 9);
+        held.insert(key, word);
+        held.insert(key, "again");
+        names.insert(i, key);
+        seen = set_insert<string>(seen, key);
+    }
+    let one = held.get_or("1", "none");
+    let none = names.get_or(77, word);
+    let key = map_key_at<string, string>(held, 0usize);
+    let value = map_value_at<string, string>(held, 0usize);
+    let member = set_key_at<string>(seen, 0usize);
+    held = map_remove<string, string>(held, key);
+    string_len(one) + string_len(none) + string_len(key) + string_len(value) + string_len(member)
+}
+
+@id("app.numbers")
+fn numbers() -> i64
+{
+    let kept = "kept";
+    let mut held = map_new<i64, i64>(20usize);
+    for i in 0..18 {
+        // EXIT
+        held = map_add<i64, i64>(held, i, i);
+    }
+    held.get_or(3, 0) + string_len(kept)
+}
+
+@id("app.view")
+fn view_len(view: borrow Slice<u8>) -> i64
+{
+    let kept = "view";
+    let copy = bytes_copy(view);
+    let again = bytes_copy(bytes_as_slice(copy));
+    i64_from_usize(byte_len(bytes_as_slice(again))) + string_len(kept)
+}
+
+@id("app.buffers")
+fn buffers(word: string, size: usize) -> i64
+{
+    let mut total = 0;
+    let kept = word + "!";
+    let zero = bytes_zeroed(64usize);
+    let empty = bytes_zeroed(0usize);
+    for i in 0..3 {
+        // EXIT
+        let inner = string_from_i64(i);
+        total += string_len(inner);
+    }
+    total += view_len(str_as_bytes(string_as_str(kept)));
+    let bound = bytes_zeroed_bounded(size, 128usize);
+    let pair = Pair { left: string_from_i64(total), data: bytes_copy(bytes_as_slice(bound)) };
+    total + string_len(pair.left) + i64_from_usize(byte_len(bytes_as_slice(zero))) + i64_from_usize(byte_len(bytes_as_slice(empty))) + string_len(kept)
+}
+
+@id("main")
+fn main() -> i64
+{
+    counts("w") + texts("word") + numbers() + buffers("w", 100usize)
+}

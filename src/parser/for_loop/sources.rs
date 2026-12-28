@@ -4,6 +4,8 @@
 //!
 //! ```text
 //! for x in v.iter()                       for x in v
+//! for x in string_lines(t)                let _v: Vec<string> = string_lines(t); for x in _v
+//! for (i, x) in t.split(",").enumerate()  let _v: Vec<string> = string_split(t, ","); … in _v.enumerate()
 //! for (i, x) in v.enumerate()             let mut c = 0usize; let n = vec_len<T>(v);
 //!                                         while c < n { let i = c; let x = v[c]; c = c + 1usize; … }
 //! for x in v.rev()                        let mut c = vec_len<T>(v);
@@ -109,6 +111,113 @@ impl Parser {
         Some(chain)
     }
 
+    /// The vector or map type of a value that a loop may bind: a call, a list
+    /// literal, a block that ends in one, or an `if` whose branches both do. A
+    /// name is none of these: binding it would take it from its owner.
+    fn computed_type(&mut self, value: &Expr) -> Option<Type> {
+        match &value.kind {
+            ExprKind::Call { .. } | ExprKind::VecConstructor { .. } => {
+                let vector = self.list_element(value).map(|element| Type::Named {
+                    name: "Vec".to_owned(),
+                    arguments: vec![element],
+                });
+                vector.or_else(|| self.map_type(value))
+            }
+            ExprKind::Block { tail, .. } => match self.row_vector_element(value) {
+                Some(element) => Some(Type::Named {
+                    name: "Vec".to_owned(),
+                    arguments: vec![element],
+                }),
+                None => self.computed_type(tail),
+            },
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let ty = self.computed_type(then_branch)?;
+                (self.computed_type(else_branch)? == ty).then_some(ty)
+            }
+            _ => None,
+        }
+    }
+
+    /// The loop over a call with one of the methods of a named source, such as
+    /// `text.split(",").enumerate()` or `reversed(primes())`, with the cursor
+    /// behind it. `None` leaves `values` to the caller.
+    pub(super) fn computed_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        values: &Expr,
+    ) -> Result<Option<Source>, Diagnostic> {
+        let mut source = values;
+        let mut methods = Vec::new();
+        loop {
+            source = match &source.kind {
+                ExprKind::MethodCall {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                } if args.is_empty() => {
+                    if method != "iter" {
+                        methods.insert(0, method.as_str());
+                    }
+                    receiver.as_ref()
+                }
+                ExprKind::Call { name, args, .. }
+                    if matches!(name.as_str(), "enumerate" | "reversed")
+                        && args.len() == 1
+                        && !self.introduces(name) =>
+                {
+                    methods.insert(0, name.as_str());
+                    &args[0]
+                }
+                _ => break,
+            };
+        }
+        if std::ptr::eq(source, values) || !self.at(&TokenKind::LBrace) {
+            return Ok(None);
+        }
+        if matches!(source.kind, ExprKind::Project { .. }) {
+            return self
+                .visited(statements, start, items, source.clone(), &methods)
+                .map(Some);
+        }
+        if self.computed_type(source).is_none() {
+            return Ok(None);
+        }
+        let name = self.named_source(statements, source.clone());
+        self.visited(statements, start, items, name, &methods)
+            .map(Some)
+    }
+
+    /// A call, a list literal, or a block or an `if` that ends in them, as the
+    /// name of its vector or map, bound in `statements`, where the source
+    /// declares that type. A loop reads its source in place, so the value needs
+    /// a name that outlives it.
+    pub(in crate::parser) fn named_source(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        values: Expr,
+    ) -> Expr {
+        let Some(ty) = self.computed_type(&values) else {
+            return values;
+        };
+        let name = self.bind(values, statements);
+        if let (Some(Statement::Let { name, declared, .. }), ty) = (statements.last_mut(), ty) {
+            // The value may end with a block, whose `}` closes nothing for the name:
+            // it counts in the loop body that follows as well.
+            let closing = |at| self.strings.closing(at);
+            let until = closing(self.cursor).max(closing(self.cursor - 1));
+            self.strings.learn(name, self.cursor, until, ty.clone());
+            *declared = Some(ty);
+        }
+        name
+    }
+
     /// The whole loop when its header is one of these forms, with the cursor
     /// after `in`. [`Source::Other`] leaves the cursor there.
     pub(super) fn foreign_source(
@@ -129,61 +238,137 @@ impl Parser {
             return Ok(Source::Other);
         }
         let methods: Vec<&str> = chain.methods.iter().map(String::as_str).collect();
-        if let Some(map) = self.traversed_map(&chain.name) {
+        let begin = std::mem::replace(&mut self.cursor, chain.end);
+        let source = self.visited(statements, start, items, chain.name, &methods)?;
+        if matches!(source, Source::Other) {
+            self.cursor = begin;
+        }
+        Ok(source)
+    }
+
+    /// The loop over the vector or map `list` with these `methods`, with the
+    /// cursor at the `{` of its body.
+    fn visited(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        list: Expr,
+        methods: &[&str],
+    ) -> Result<Source, Diagnostic> {
+        if let Some(map) = self.traversed_map(&list) {
             let skipped = ("_".to_owned(), start);
-            let visited = match (items, methods.as_slice()) {
+            let visited = match (items, methods) {
                 ([key], ["keys"]) => vec![key.clone()],
                 ([value], ["values"]) => vec![skipped, value.clone()],
                 ([key, value], [] | ["items" | "entries"]) => vec![key.clone(), value.clone()],
                 _ => return Ok(Source::Other),
             };
-            self.cursor = chain.end;
             return self
-                .map_for(statements, start, &visited, map, &chain.name)
+                .map_for(statements, start, &visited, map, &list)
                 .map(|()| Source::Loop);
         }
-        let Some(element) = self.list_element(&chain.name) else {
+        let field = matches!(list.kind, ExprKind::Project { .. });
+        let element = if field {
+            self.read_field_element(&list)
+        } else {
+            self.list_element(&list)
+        };
+        let Some(element) = element else {
             return Ok(Source::Other);
         };
-        let read = element == Type::String || is_scalar(&element);
-        match (items, methods.as_slice()) {
-            ([_], []) => {
-                self.cursor = chain.end;
-                Ok(Source::Name(chain.name))
-            }
-            ([index, item], ["enumerate"]) if read => {
-                self.cursor = chain.end;
-                let index = Some(index);
-                self.indexed(statements, start, index, item, &chain.name, element)
-                    .map(|()| Source::Loop)
-            }
+        // The loop that lends rows takes a name, so those of a field are read.
+        let read = field
+            || element == Type::String
+            || is_scalar(&element)
+            || self.is_type_parameter(&element)
+            || self.copies_rows(&element);
+        match (items, methods) {
+            ([_], []) => Ok(Source::Name(list)),
+            ([index, item], ["enumerate"]) if read => self
+                .indexed(statements, start, Some(index), item, &list, element)
+                .map(|()| Source::Loop),
             // Rows are lent, with their position, by a form of their own.
             ([index, item], ["enumerate"]) if matches!(&element, Type::Named { arguments, .. } if arguments.is_empty()) =>
             {
-                self.cursor = chain.end;
-                self.declare_parameters(std::iter::once((index.0.as_str(), &Type::Usize)));
+                let texts = self.lent_texts(&item.0, &list);
+                let views = texts.iter().map(|view| (view.as_str(), &Type::Str));
+                let row = (item.0.as_str(), &element);
+                let position = [(index.0.as_str(), &Type::Usize), row].into_iter();
+                self.declare_parameters(position.chain(views));
                 let body = self.loop_body("`for` body")?;
                 let span = start.merge(body.span);
-                statements.push(Statement::ForBorrow {
+                let traversal = Statement::ForBorrow {
                     item: item.0.clone(),
                     item_span: item.1,
                     index: Some(crate::ast::TraversalIndex {
                         name: index.0.clone(),
                         span: index.1,
                     }),
-                    values: Box::new(chain.name),
+                    values: Box::new(list),
                     body: Box::new(body),
                     span,
-                });
+                };
+                let traversal = self.with_row_vectors(traversal);
+                statements.push(self.with_row_copies(traversal));
                 Ok(Source::Loop)
             }
-            ([item], ["rev" | "reversed"]) if read => {
-                self.cursor = chain.end;
-                self.indexed(statements, start, None, item, &chain.name, element)
-                    .map(|()| Source::Loop)
-            }
+            ([item], ["rev" | "reversed"]) if read => self
+                .indexed(statements, start, None, item, &list, element)
+                .map(|()| Source::Loop),
             _ => Ok(Source::Other),
         }
+    }
+
+    /// Whether a loop over a vector of `element` copies each row: a vector, or a
+    /// variant, which its body matches on as a whole.
+    pub(super) fn copies_rows(&self, element: &Type) -> bool {
+        if matches!(element, Type::Named { name, arguments }
+            if arguments.is_empty() && self.declares_variant(name))
+        {
+            return true;
+        }
+        crate::vec_ops::ast_copy_vec(element) && !self.introduces(crate::vec_ops::CLONE_AT_NAME)
+    }
+
+    /// Whether `ty` is a type parameter of the function being parsed.
+    pub(super) fn is_type_parameter(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named { name, arguments }
+            if arguments.is_empty() && self.type_names.contains(name))
+    }
+
+    /// `for (a, b) in pairs { … }` over the vector of tuples `list`, with the
+    /// cursor at the `{` of its body: each row is lent, and the names are its
+    /// fields, a text as a `str`.
+    pub(super) fn tuple_rows(
+        &mut self,
+        statements: &mut Vec<Statement>,
+        start: Span,
+        items: &[Item],
+        list: &Expr,
+    ) -> Result<bool, Diagnostic> {
+        if !matches!(list.kind, ExprKind::Var(_)) {
+            return Ok(false);
+        }
+        let Some(Type::Named { name, arguments }) = self.list_element(list) else {
+            return Ok(false);
+        };
+        let parts = super::super::tuples::parts(&name).filter(|_| arguments.is_empty());
+        let Some(parts) = parts.filter(|parts| parts.len() == items.len()) else {
+            return Ok(false);
+        };
+        let row = self.discard_name();
+        let body = self.tuple_row_body(&row, items, &parts)?;
+        let span = start.merge(body.span);
+        statements.push(Statement::ForBorrow {
+            item: row,
+            item_span: start,
+            index: None,
+            values: Box::new(list.clone()),
+            body: Box::new(body),
+            span,
+        });
+        Ok(true)
     }
 
     /// Whether the cursor is at `range(…)`, `reversed(range(…))`, or `(a..b)`
@@ -327,7 +512,7 @@ impl Parser {
 
     /// The loop over the positions of `list`: upwards with the position in
     /// `index`, downwards without one.
-    fn indexed(
+    pub(super) fn indexed(
         &mut self,
         statements: &mut Vec<Statement>,
         start: Span,
@@ -337,8 +522,15 @@ impl Parser {
         element: Type,
     ) -> Result<(), Diagnostic> {
         let counter = self.discard_name();
-        let limit = self.discard_name();
+        // Only a loop upwards has a limit. A name that no statement gets would be
+        // free again in the canonical text and move every later one.
+        let limit = index.map(|_| self.discard_name()).unwrap_or_default();
         let text = element == Type::String;
+        // A row of a nested vector is a copy that the iteration owns.
+        // So is a record that owns data, which only a vector in a field gives here.
+        let record = self.record_element(&element) && !self.is_type_parameter(&element);
+        let row = crate::vec_ops::ast_copy_vec(&element)
+            || record && self.element_owns(&element) == Some(true);
         let shown = if text { Type::Str } else { element.clone() };
         let names = index.map(|index| (index.0.as_str(), &Type::Usize));
         self.declare_parameters(names.into_iter().chain([(item.0.as_str(), &shown)]));
@@ -356,20 +548,40 @@ impl Parser {
             })
         };
         let place = vec![list.clone(), form.var(&counter)];
-        let read = if text {
-            call(crate::vec_ops::string_slot::NAME, Vec::new(), place)
+        // The view of an element lends a vector that a name holds, so the text
+        // of a field is copied and the copy is lent.
+        let copy = (text && item.0 != "_" && !matches!(list.kind, ExprKind::Var(_)))
+            .then(|| self.discard_name());
+        let read = if let Some(copy) = &copy {
+            call("string_as_str", Vec::new(), vec![form.var(copy)])
+        } else if text {
+            call(crate::vec_ops::string_slot::NAME, Vec::new(), place.clone())
         } else {
-            call(crate::vec_ops::GET_NAME, vec![element.clone()], place)
+            let name = if row {
+                crate::vec_ops::CLONE_AT_NAME
+            } else {
+                crate::vec_ops::GET_NAME
+            };
+            call(name, vec![element.clone()], place.clone())
         };
+        let copied = copy.map(|copy| {
+            let string_at = crate::parser::text_spellings::lists::STRING_AT;
+            self.strings.text_methods.read(string_at, list.span);
+            form.bind(&copy, list.span, false, call(string_at, Vec::new(), place))
+        });
         let length = call(crate::vec_ops::LEN_NAME, vec![element], vec![list.clone()]);
         let one = form.at(ExprKind::Usize(1));
         let zero = form.at(ExprKind::Usize(0));
-        let read = (item.0 != "_").then(|| form.bind(&item.0, item.1, false, read));
+        let mut read = (item.0 != "_").then(|| form.bind(&item.0, item.1, false, read));
+        if let (true, Some(Statement::Let { declared, .. })) = (row || record, &mut read) {
+            *declared = Some(shown);
+        }
         let mut head = Vec::new();
         let condition = if let Some(index) = index {
             if index.0 != "_" {
                 head.push(form.bind(&index.0, index.1, false, form.var(&counter)));
             }
+            head.extend(copied);
             head.extend(read);
             head.push(form.assign(&counter, binary(BinaryOp::Add, form.var(&counter), one)));
             statements.push(form.bind(&counter, list.span, true, zero));
@@ -377,6 +589,7 @@ impl Parser {
             binary(BinaryOp::Lt, form.var(&counter), form.var(&limit))
         } else {
             head.push(form.assign(&counter, binary(BinaryOp::Sub, form.var(&counter), one)));
+            head.extend(copied);
             head.extend(read);
             statements.push(form.bind(&counter, list.span, true, length));
             binary(BinaryOp::Gt, form.var(&counter), zero)

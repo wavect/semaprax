@@ -164,7 +164,9 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
     // String is an admitted arm result. The old scalar-domain refusal is saved,
     // but cannot manufacture an independent aggregate-result diagnostic.
     assert_eq!(current.1, vec![old.1[0].clone()]);
-    let source = with_choice("match missing { _ => bytes_zeroed(1usize), }");
+    // `Bytes` and the other single owner handles are admitted arm results; a
+    // variant that owns a `string` is not.
+    let source = with_choice("match missing { _ => Option<string>::None {}, }");
     let old = receive_route(&source, 3);
     let current = receive_route(&source, 0);
     assert!(current.0.is_none());
@@ -181,7 +183,7 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
         current.1[1],
         crate::diagnostic::Diagnostic::error(
             "SPX-T258",
-            "aggregate-valued match arms are outside the executable match profile",
+            "a `match` or `if let` arm yields a scalar, a `string`, `Bytes`, a map, a set, a `Vec`, a `Box`, an `Iter`, or a Copy record or variant, not a record or variant that owns other data",
             arms[0].value.span
         )
         .at_path("scoped-recovery.spx")

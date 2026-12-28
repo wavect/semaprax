@@ -1,6 +1,6 @@
 # AILANG XV — checked cross-file rename and semantic tokens
 
-Status: Comparative review.
+Status: Historical comparison. The [series dates and engine change](AILANG-REVIEW.md#measurement-scope) apply to the pinned results below.
 
 Audience: language designers and benchmark maintainers.
 

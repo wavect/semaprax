@@ -136,7 +136,10 @@ fn owned_frame_v2_accepted_result_mints_after_dead_ids_and_refuses_before_alloca
     );
     let outcome = Value::Record(Arc::new(OwnedRecordValue {
         record: hir::DeclarationId::new("test.outcome"),
-        fields: BTreeMap::from([(hir::DeclarationId::new("test.outcome.bytes"), outcome)]),
+        fields: crate::interpreter::FieldMap::from([(
+            hir::DeclarationId::new("test.outcome.bytes"),
+            outcome,
+        )]),
     }));
     assert_eq!(token.seed(&[&state, &outcome]).unwrap(), 3);
     let before = token.next;
@@ -163,7 +166,10 @@ fn owned_frame_v2_accepted_result_mints_after_dead_ids_and_refuses_before_alloca
     assert!(bytes.bytes.is_empty());
     let empty = Value::Record(Arc::new(OwnedRecordValue {
         record: hir::DeclarationId::new("test.outcome"),
-        fields: BTreeMap::from([(hir::DeclarationId::new("test.outcome.bytes"), empty)]),
+        fields: crate::interpreter::FieldMap::from([(
+            hir::DeclarationId::new("test.outcome.bytes"),
+            empty,
+        )]),
     }));
     assert_eq!(token.seed(&[&state, &empty]).unwrap(), 4);
     token.next = u32::MAX;

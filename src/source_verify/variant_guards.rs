@@ -13,7 +13,7 @@ pub(super) fn copy_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
     cases.iter().all(|case| {
         case.fields.iter().all(|field| {
             TypeTable::substitute_variant_type(declaration, arguments, &field.ty)
-                .is_some_and(|ty| is_scalar_source_type(&ty))
+                .is_some_and(|ty| is_scalar_source_type(&ty) || types.refers_to_node_store(&ty))
         })
     })
 }
@@ -91,16 +91,18 @@ pub(super) fn guard_shape(guard: &Expr, bindings: &HashMap<String, Binding>) -> 
     }
     true
 }
+/// Help of a scalar `match` guard that gives a binding away.
+pub(super) const GUARD_HELP: &str = "a guard that fails is followed by the next arm, which would use the binding again: bind the result before the `match`, as in `let found = f(text);`, and test `found` in the guard";
+
 pub(super) fn ownership_unchanged(
     before: &HashMap<String, Binding>,
     after: &HashMap<String, Binding>,
 ) -> bool {
     before.iter().all(|(name, binding)| {
-        after.get(name).is_some_and(|other| {
-            binding.availability == other.availability
-                && binding.moved_places == other.moved_places
-                && binding.definitely_partial == other.definitely_partial
-        })
+        // `a && b` joins two paths, which may write the same places otherwise.
+        after
+            .get(name)
+            .is_some_and(|other| super::place::same_ownership(binding, other))
     })
 }
 

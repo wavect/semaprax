@@ -13,6 +13,9 @@ use std::collections::HashMap;
 pub(in crate::source_verify) const HELPER_REFUSAL: &str =
     "record traversal row can only be lent to a helper that reads Copy scalar fields of its borrowed parameter";
 
+pub(in crate::source_verify) const HELPER_HELP: &str =
+    "copy the row for any other function: `for borrow row at index in rows { let copy: Row = vec_clone_at<Row>(rows, index); … }`, then pass `copy`";
+
 /// The borrowed row value admitted at `index`, or `None` for every other
 /// argument shape (which then keeps the ordinary escape refusal).
 pub(in crate::source_verify) fn loan_argument(
@@ -62,12 +65,15 @@ impl crate::source_verify::IterativeVerifier<'_, '_, '_> {
                 continue;
             }
             if !reader_proof(self.types, function, index) {
-                self.diagnostics.push(super::super::diagnostics::error(
-                    self.program,
-                    "SPX-T284",
-                    HELPER_REFUSAL,
-                    argument.span,
-                ));
+                self.diagnostics.push(
+                    super::super::diagnostics::error(
+                        self.program,
+                        "SPX-T284",
+                        HELPER_REFUSAL,
+                        argument.span,
+                    )
+                    .with_help(HELPER_HELP),
+                );
             }
             self.row_loan_sites
                 .insert((argument.span.start, argument.span.end));

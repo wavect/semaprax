@@ -246,7 +246,9 @@ fn uses_vec_v3(program: &ResolvedProgram) -> bool {
 }
 
 pub(super) fn schema(program: &ResolvedProgram) -> &'static str {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::pop::resolved_uses(program) {
+        prelude::SCHEMA_V21
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         prelude::SCHEMA_V20
     } else if crate::vec_ops::field_update::uses(program) {
         prelude::SCHEMA_V19
@@ -288,7 +290,9 @@ pub(super) fn schema(program: &ResolvedProgram) -> &'static str {
 }
 
 pub(super) fn digest(program: &ResolvedProgram) -> String {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::pop::resolved_uses(program) {
+        prelude::vec_pop::digest_text()
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         prelude::nested_vec::digest_text()
     } else if crate::vec_ops::field_update::uses(program) {
         prelude::field_update::digest_text()
@@ -331,7 +335,9 @@ pub(super) fn digest(program: &ResolvedProgram) -> String {
 
 // Selection comes from the mandatory validator at the outer projection boundary.
 pub(super) fn schema_selected(program: &ResolvedProgram, selected: bool) -> &'static str {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::pop::resolved_uses(program) {
+        prelude::SCHEMA_V21
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         prelude::SCHEMA_V20
     } else if crate::vec_ops::field_update::uses(program) {
         prelude::SCHEMA_V19
@@ -346,7 +352,9 @@ pub(super) fn schema_selected(program: &ResolvedProgram, selected: bool) -> &'st
     }
 }
 pub(super) fn digest_selected(program: &ResolvedProgram, selected: bool) -> String {
-    if crate::vec_ops::nested::resolved_uses(program) {
+    if crate::vec_ops::pop::resolved_uses(program) {
+        prelude::vec_pop::digest_text()
+    } else if crate::vec_ops::nested::resolved_uses(program) {
         prelude::nested_vec::digest_text()
     } else if crate::vec_ops::field_update::uses(program) {
         prelude::field_update::digest_text()

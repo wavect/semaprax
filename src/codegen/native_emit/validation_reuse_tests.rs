@@ -236,6 +236,8 @@ fn candidate_staged_receipt_preserves_native_bytes_and_output_refusal() {
     assert!(!validation_refused);
     assert!(crate::bounded_output::detached::detached_debits() > scratch_before);
     let prepared = prepared.unwrap();
+    assert!(std::ptr::eq(prepared.receipt().program(), &program));
+    assert_eq!(prepared.receipt().static_text(), Some(false));
     let (actual, refused) = crate::bounded_output::with_limit(1_000_000, || prepared.emit());
     assert!(!refused);
     assert_eq!(actual.unwrap(), expected);
@@ -250,4 +252,22 @@ fn candidate_staged_receipt_refuses_mutated_hir_before_emission() {
     let mut program = resolve("@id(\"app.main\") fn main() -> i64 { 42 }");
     program.functions[0].return_type = ResolvedType::Bool;
     assert!(emission::CandidateNative::prepare(&program).is_err());
+}
+
+#[test]
+fn candidate_keeps_static_text_until_native_handoff() {
+    let program = resolve(r#"@id("main") fn main()->i64 {let key=str"abc"; str_len_bytes(key)}"#);
+    let candidate = emission::CandidateNative::prepare(&program).unwrap();
+    assert_eq!(candidate.receipt().static_text(), Some(true));
+    assert_eq!(
+        crate::wasm::emit_validated_module(candidate.receipt()).unwrap(),
+        crate::wasm::emit_resolved_module(&program).unwrap()
+    );
+    let (native, refused) = crate::bounded_output::with_limit(0, || {
+        native_resource::OrdinaryValidatedProgram::from_validated(candidate.validated)
+    });
+    assert!(!refused);
+    assert!(std::ptr::eq(native.program(), &program));
+    assert!(std::ptr::eq(native.proof().program(), &program));
+    assert_eq!(native.proof().static_text(), None);
 }

@@ -94,33 +94,16 @@ private theorem getWord {m : Image} {s : State} {i : Nat} {v : Word}
   · omega
   simp [CoreBytes.execute, CoreBytes.advance, step, atIndex]
 
-private theorem putWord {m : Image} {s : State} {i : Nat} {v old : Word}
-    (atIndex : s.locals[i]? = some old) (same : laneOf old = laneOf v) :
-    Runs m [.setLocal i] {s with stack := v :: s.stack}
-      (.next {s with locals := s.locals.set i v}) := by
-  refine ⟨1, ?_⟩
-  rintro (_|n) h
-  · omega
-  simp [CoreBytes.execute, CoreBytes.advance, step, atIndex, same]
-
-  rfl
-
 private theorem epilogue {m : Image} {i : Nat} {s : State} {v : Word}
-    (slot : (s.locals.map laneOf)[i]? = some (laneOf v)) :
-    Runs m ([.setLocal i] ++ leave ++ [.get i]) {s with stack := v :: s.stack}
-      (.next {s with locals := s.locals.set i v, stack := v :: s.stack, depth := s.depth - 1}) := by
-  rw [List.getElem?_map] at slot
-  obtain ⟨old, read, eq⟩ := Option.map_eq_some_iff.mp slot
-  have bound : i < s.locals.length := by
-    exact List.getElem?_eq_some_iff.mp read |>.choose
-  have decr : Runs m leave {s with locals := s.locals.set i v}
-      (.next {s with locals := s.locals.set i v, depth := s.depth - 1}) := by
+    (read : s.locals[i]? = some v) :
+    Runs m (leave ++ [.get i]) s
+      (.next {s with stack := v :: s.stack, depth := s.depth - 1}) := by
+  have decr : Runs m leave s (.next {s with depth := s.depth - 1}) := by
     refine ⟨1, ?_⟩
     rintro (_|n) h
     · omega
     exact decrement m n _
-  refine ((putWord read eq).chain decr).chain (getWord ?_)
-  simp [bound]
+  exact decr.chain (getWord read)
 
 private theorem entered (m : Image) (s : State) (h : (s.depth + 1).toNat ≤ 256) :
     Runs m enter s (.next {s with depth := s.depth + 1}) := by
@@ -136,14 +119,19 @@ private theorem refusedEntry (m : Image) (s : State) (h : (s.depth + 1).toNat = 
     rw [guard_result, h, ite_eq_left (by decide)]
   · simp [Limit]
 
+/-- What a function has done before it restores the depth: its result is in
+    the reserved slot and its operand stack is as before. -/
+def Held (i : Nat) (ty : Ty) (s : State) (v : Val) (t : State) : Prop :=
+  Good ty v ∧ t.stack = s.stack ∧ t.depth = s.depth ∧ t.locals[i]? = some (word v)
+
 theorem callFrame {m : Image} {f : Nat} {params : List Ty} {ret : Ty}
     {locals : List Ty} {body : List Op} {r : Result} {vs : Env}
     (s : State) (hd : s.depth.toNat ≤ 256)
     (code : m.funcs[f]? = some ⟨params.map tag, tag ret, (ret :: locals).map tag,
-      framedCode params.length body⟩)
+      enclosed params.length body⟩)
     (args : Aligned Good params vs)
     (ih : ∀ t, Frame ((params ++ ret :: locals).map tag) (paramCtx params) vs t →
-      Gives m body t (Post ((params ++ ret :: locals).map tag) (paramCtx params) vs t ret) r) :
+      Gives m body t (Held params.length ret t) r) :
     Gives m [.call (7+f)] {s with stack := (vs.map word).reverse ++ s.stack} (Pushed s ret) r := by
   let base := newFrame s vs (ret :: locals)
   have plus : (s.depth + 1).toNat = s.depth.toNat + 1 := by
@@ -154,34 +142,23 @@ theorem callFrame {m : Image} {f : Nat} {params : List Ty} {ret : Ty}
   · have pre := entered m base h
     cases ih _ (initFrame args s (ret :: locals) h) with
     | fail run status =>
-      exact .fail (invokeRun s code args
-        ((((pre.chain run).sticky _).sticky _).sticky _) rfl) status
+      exact .fail (invokeRun s code args (((pre.chain run).sticky _).sticky _) rfl) status
     | limit run hit =>
-      exact .limit (invokeRun s code args
-        ((((pre.chain run).sticky _).sticky _).sticky _) rfl) hit
+      exact .limit (invokeRun s code args (((pre.chain run).sticky _).sticky _) rfl) hit
     | @done v t run post =>
-      obtain ⟨good, st, dp, lanes, _⟩ := post
-      have slot : (t.locals.map laneOf)[params.length]? = some (laneOf (word v)) := by
-        rw [lanes, goodLane good, List.getElem?_map]
-        simp
-      change t.stack = [word v] at st
-      let out : State := ⟨t.locals.set params.length (word v), [word v], t.depth - 1, t.history⟩
-      have epi : Runs m ([.setLocal params.length] ++ leave ++ [.get params.length]) t (.next out) := by
-        have aux := epilogue (m:=m) (s:={t with stack := []}) (i:=params.length) (v:=word v) slot
-        have eq : {t with stack := [word v]} = t := by rw [← st]
-        change Runs m _ {t with stack := [word v]} (.next out) at aux
-        exact eq ▸ aux
-      have total : Runs m (framedCode params.length body) base (.next out) := by
-        unfold framedCode
-        rw [List.append_assoc (enter ++ body), List.append_assoc (enter ++ body)]
-        exact (pre.chain run).chain epi
+      obtain ⟨good, st, dp, read⟩ := post
+      change t.stack = [] at st
+      have total : Runs m (enclosed params.length body) base
+          (.next {t with stack := word v :: t.stack, depth := t.depth - 1}) := by
+        unfold enclosed
+        rw [List.append_assoc (enter ++ body)]
+        exact (pre.chain run).chain (epilogue read)
       refine .done (t := ⟨s.locals,word v :: s.stack,t.depth-1,t.history⟩)
         (invokeRun s code args total ?_) ⟨good,rfl,?_,rfl⟩
-      · simp [resume, out, goodLane good, guard]
+      · simp [resume, st, goodLane good, guard]
       · change t.depth - 1 = s.depth
         rw [dp, BitVec.add_sub_cancel]
   · have lim : (s.depth + 1).toNat = 257 := by omega
     obtain ⟨o, refusal, hit⟩ := refusedEntry m base lim
-    exact .limit (invokeRun s code args
-      ((((refusal.sticky _).sticky _).sticky _).sticky _) rfl) hit
+    exact .limit (invokeRun s code args (((refusal.sticky _).sticky _).sticky _) rfl) hit
 end Bridge

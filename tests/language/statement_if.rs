@@ -221,13 +221,14 @@ fn literal_if_keeps_condition_and_branch_type_diagnostic_locations() {
 
 #[test]
 fn statementful_literal_tail_branches_still_join_owner_availability() {
-    let source = "module test.branch_owner; @id(\"main\") fn main() -> i64 { let text = \"x\"; let selected = if true { let consumed = string_concat(text, \"y\"); 1 } else { 2 }; string_len(text) }\n";
+    // A `string` is copied for a second use (#3022), so a list shows the join.
+    let source = "module test.branch_owner; @id(\"take\") fn take(row: own Vec<i64>) -> i64 { row[0] } @id(\"main\") fn main() -> i64 { let list = [1, 2]; let selected = if true { let consumed = take(list); 1 } else { 2 }; let size = vec_len<i64>(list); selected }\n";
     let program = parse(source, Path::new("branch-owner.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, "SPX-O107");
     assert_eq!(diagnostics[0].path.as_deref(), Some("branch-owner.spx"));
-    let start = source.rfind("text").unwrap();
+    let start = source.rfind("list").unwrap();
     let span = diagnostics[0].span.unwrap();
     assert_eq!((span.start, span.end), (start, start + 4));
 }

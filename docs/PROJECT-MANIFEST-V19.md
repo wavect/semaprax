@@ -69,6 +69,59 @@ including cleanup failure after that success. These outcomes make no
 filesystem durability claim. The authoritative rename contract is the
 [POSIX `rename()` specification](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html).
 
+## Native executable
+
+`semaprax build --target native` builds the command as an executable on Unix.
+The executable takes exactly one argument: the directory it may use.
+
+```sh
+semaprax build --manifest-path std/fs/semaprax.toml --target native -o roundtrip
+mkdir scratch
+./roundtrip scratch
+```
+
+It opens that directory once and resolves every path below it, without
+following symbolic links. A plain argument that is a symbolic link is refused.
+The caller's argument is otherwise an ordinary path: links in its earlier
+components, or before a trailing `/`, are followed. The operations and their status codes are those of the Unix
+`ScopedFileProvider`, and an effect the manifest does not declare has no
+operation behind it. Without the argument the executable does nothing: it has
+no default directory.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | the command returned `true` |
+| 1 | the command returned `false` |
+| 2 | wrong arguments, a directory that cannot be opened, or a failed command; stderr says which |
+
+### What the directory confines
+
+Observed on macOS with the provider linked to generated C and another process
+changing the directory at the named moment:
+
+| Case | Result |
+| --- | --- |
+| the directory is renamed after it was opened, and a link or a new directory takes its name | operations stay in the opened directory; once that is removed, status 2 |
+| a path with `..`, `.`, an empty component, a leading or trailing `/`, `\` or `:` | status 1, no file is touched |
+| a component, or the file to read, is swapped for a link before it is opened | status 7 |
+| the file to remove or replace is swapped for a link after it was checked | the link itself is removed or replaced; its target is unchanged |
+| the temporary file of a replacement is swapped for a link before the rename | success is reported, and the name is now that link; its target is unchanged |
+| **a subdirectory is moved out of the directory after the walk opened it** | **that one operation still applies to the moved directory** |
+| **a hard link to a file outside** | **reading returns its bytes**; replacing or removing the name leaves the outside file unchanged |
+| a component of 256 bytes or more; a path of more than 4,096 bytes | status 5; status 1 |
+| more than 1,024 names in a listing | status 4 |
+| a write fails (`ENOSPC`) | status 5; create-new leaves a partial file, a replacement leaves the old one |
+| the rename reports `EIO` | status 5, or `Uncertain` from the checked form |
+
+So the executable is not a sandbox against another process that can already
+write in the directory. A replaced file gets mode 0600, whatever mode it had.
+Not tested: Linux, mount points and network file systems below the directory,
+device files, a listing while names change, access-control lists, a file size
+limit (`SIGXFSZ`), and loss of power.
+
+Earlier filesystem profiles, and v3 on Windows, still refuse with `SPX-I308`.
+`semaprax run` has no directory to give, so it does not run the command.
+
 ## Non-claims and acceptance
 
 This document does not claim hosted-green or public filesystem-provider support.

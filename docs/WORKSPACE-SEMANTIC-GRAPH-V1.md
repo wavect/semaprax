@@ -535,6 +535,93 @@ can therefore cost more. Whole immediate-linear and pre-proof forecasts remain
 independent controls; application fit and net savings require current execution.
 Source and regression definitions await executable qualification (#898).
 
+For the modular local-call proof, a session with at least eight aliases can
+remember the first complete unsuccessful alias scan (#3344). Each spelling
+sets a bit from its first byte and length. A clear bit rules out a match.
+A set bit requires the original scan, even for known collisions. A partial
+scan publishes nothing. All probes and construction pay for their work and
+storage. A negative probe still debits the full prior logical comparison work
+from the sum of alias lengths, the count and the query length. Two words
+formerly holding arities hold the mask and sum. Arity comes from the same
+authenticated immutable function. Cold and collision-heavy cases can cost more.
+
+A modular session may also hold a one-based provider position after a
+successful identity comparison (#3349). Zero requires a fresh scan, including
+when a position does not fit in one byte. Reuse requires the same program,
+authored index and program slice. It checks the selected program by pointer,
+retains the original logical visit count and repeats the function-specific
+kind, identity, module, path and pointer checks. Setup and each probe are
+charged even when the provider is early or absent.
+
+In the final uncached mode 6 pair only, the resolver places ordinary
+preconditions and postconditions directly in expression vectors and the body
+directly in the function. Each authenticated local literal, unary, binary,
+conditional, variable or block root in those positions can omit the same six
+auxiliary carriers once in each estimate (#3302). Children keep their own
+positions. Calls earn no new credit. The exact module and function witnesses
+must belong to the current source, with an explicit identity and distinct
+source spans. Incomplete walks, generics, methods, closures, invariant
+re-resolution, annexes and synthetic bodies keep their allowances.
+The existing identity scratch account prepays 512 bytes per participating
+arm, inspected local type, completed owner selector and attempted direct
+root, including misses. All earlier receipts, expression and function
+storage, bookkeeping, cleanup, loan and live builder charges remain.
+A smaller bound alone establishes neither application admission nor a
+physical allocation reduction.
+
+For the same direct owners with a nonempty source span and an authored
+block body (#3339), each final arm can also use the exact function header
+bound. The source header excludes its separately billed body and return
+type. Of its sixteen fixed footprints, keep at least the complete
+`HIR_FUNCTION_FIXED_BUNDLE` plus one declaration. If these leave no
+surplus, keep the old price. The additional span and kind checks and
+arithmetic cost one `HEADER_STEP` before inspecting the candidate. Keep
+the eight bookkeeping footprints, raw source, child and identity charges,
+imports, additional materializations and every live construction debit.
+
+In the final mode-six pair only, a read of a unique, unshadowed primitive
+value parameter in such an owner (#3386) can also omit the four owned
+storage footprints at that variable. Binding lookup produces a non-owning
+place. Neither the inventory nor the cleanup plan creates a temporary or
+owned argument slot for it. Inline parents keep their carriers. The prior
+scalar-identity census supplies the witness, with no second lookup or new
+backing. Each arm prepays one fixed proof step (160 bytes on x64) per
+candidate, including span misses. Require a nonempty name of at most 64
+bytes other than `result`, with exactly that span width inside the root.
+Keep the earlier prices for captures, methods, ambiguous bindings, views,
+defaults and additional materializations. All loan, identity, call-epoch,
+bookkeeping and actual construction charges remain independent.
+
+In both arms of the final mode-six pair (#3398), charge the inventory
+and plan entry-state headers once in the function bundle. Each is inline
+in its parent and contains two vector headers. The raw expression count
+includes one fixed bundle per visited expression, so exclude only these
+duplicate headers (96 bytes per expression on x64). The scratch account
+prepays one checked calculation per arm (232 bytes on x64), even for an
+empty count or a miss. Keep live and conditional parameter payloads,
+variant cases, flags, places, slots, transitions, blocks, edges, regions,
+loans, bookkeeping and live debits. Runtime and generic expansions, cached
+forecasts and earlier modes retain their prior calculation. This changes
+the forecast alone and establishes no application admission.
+
+For the same direct function headers as #3339, both final mode-six arms
+can also bound a prefix of plain local statements (#3428). The block must
+have at most 32 statements and the owner at most 16 parameters. Stop at
+an unsupported statement. Require distinct, ordered spans with canonical
+spacing around the binding name, at most 64 name bytes, no parameter
+collision and an unannotated authored declaration. An assignment must
+target one earlier mutable local in that prefix, with no field. A duplicate
+declaration of a selected name cancels the prefix allowance.
+
+Only the sixteen fixed copies of the statement header outside its inline
+expression are eligible. Retain at least a complete resolved statement,
+two additional resolved bindings and a scope key, or the old price if
+lower. The eight bookkeeping copies, child expressions, text, identities,
+cleanup, loans and live charges remain intact. Each arm prepays 272 bytes
+on x64 per eligible block and 512 per attempted statement including
+misses. These are forecast scratch costs. The bound establishes no
+application admission or reduction in physical allocations.
+
 [Prelude forecast accounting v1](WORKSPACE-GRAPH-PRELUDE-FORECAST-V1.md)
 corrects the missing unconditional Option/Result retained-declaration term in
 all private forecast modes. For that term only it supersedes the historical
@@ -568,8 +655,20 @@ Vec/Box wrapper identity), then drops before the next module resolves; only
 the filtered `WorkspaceResolvedModule` and those compact facts remain. The
 mode-six receipt charges the accumulated filtered output and compact evidence
 beside one current full synthetic AST/HIR, rather than summing full HIR for
-every completed module. The cross-module checks compare that extracted evidence exactly. A semantic
-frontend stages both synthetic AST and HIR in its checked-module cache, so it
+every completed module. The cross-module checks compare that extracted evidence exactly.
+For a retained local declaration the validator compares kind, origin, owner,
+path and module against the immutable expected row while the HIR is live
+(#3345). It pays for a borrowed lookup, map slots and an owned key, and
+retains a comparison bit with the key. Duplicates still fail immediately.
+After extraction the first differing actual key precedes the first missing
+key in diagnostic order. Only the complete expected map is returned.
+Compiler-owned prelude declarations are compared separately against the
+independently selected module prelude (#3348). Their actual IDs and rows are
+borrowed only while the module is live. Traversal, map slots and ordered
+comparison including termination are charged. Visiting every declaration
+can cost more on wide modules with few compiler rows.
+
+A semantic frontend stages both synthetic AST and HIR in its checked-module cache, so it
 stops at the earlier summed receipts and never selects this final fallback.
 
 The final output-carrier profile charges each compact signature heap clone and
@@ -580,6 +679,34 @@ local output without cloning an authored Program. A fixed-size index orders
 modules by descending full-minus-retained HIR overhead, with a path tie-break;
 the forecast and resolver use the same order. Completed outputs are restored
 to canonical path order before validation and publication.
+
+On the live uncached import route only, [#3388](https://github.com/wavect/semaprax/issues/3388)
+excludes the caller's borrowed expression slots from this synthetic AST peak.
+The existing raw census adds one `size_of::<Expr>()` for each expression
+visited by `ast_expr_cost_at`. Inline parents already exclude that slot.
+Capture the count immediately after the authored program, before any private
+layout, stub, wrapper or default. The checked product leaves all strings,
+other payloads, generated declarations and the input carrier charged. The
+full census still completes, including its limit checks. No static forecast,
+resolution, validation or cache charge changes.
+
+The original import verifier and immutable authored map bind every target.
+The live proof additionally rejects duplicate IDs or aliases, protocol imports,
+Vec/Box wrapper candidates, detached callers, any source with a record invariant
+and inventories above 32 imports or 64 modules. A successful ordinary census
+has indexed every one of those imports, so the subsequent typed constructor
+selects the borrowed view. Other inputs retain the prior peak calculation.
+The ledger pays the proof on misses too and charges only positive increases
+in the watermark. Check sticky refusal even when there is no increase. Small
+modules can cost more. The `uncached_peak::borrowed::tests` controls compare
+the same physical constructor and resolution through release on both sides.
+Any reduction is in the reservation for a copy already absent from this path.
+
+For the same mode-six route, [record descriptor forecasts](DESCRIPTOR-FORECAST-V1.md)
+can charge a smaller text buffer for a literal sort, uniqueness check or
+field update on a source-authenticated flat record. This changes only the
+HIR text estimate. Unproved layouts keep their maximum charge. Construction
+and replay still validate and pay for their actual inputs.
 
 For this final mode only, the completed-module retained forecast may distinguish
 constructor-covered reachability scratch from retained output. A separately
@@ -1228,10 +1355,9 @@ are unexecuted; no positive application admission or physical heap claim follows
 The private Names census now has a prepaid closed-root selector before its
 first binding-only walk. Literal and no-argument-call roots, and empty blocks
 with one such tail, cannot add a local, closure parameter or match binding.
-They retain each original ordered expression invoice while physically omitting
-that pass's fixed129-slot walker and callback. All other roots use the complete
-old bounded walk; the complete later call, retention and local-callee visitors
-are unchanged. No constructor allowance, comparison, bound or semantic check
+They retain each original ordered expression invoice and skip that walk and
+callback. All other roots use the complete old bounded walk. The later call,
+retention and local-callee visitors are unchanged. No constructor allowance, comparison, bound or semantic check
 is discounted by this selector. Its own actual/formal, branch and field loans
 are paid before use, including fallback. The complete immediate old four
 callers remain independently executable, with original Names scratch reuse and
@@ -1239,3 +1365,17 @@ length filtering. Original719 tiny-loss controls keep their explicit oldstage;
 separate full current controls report actual tiny, dense and fallback results.
 All controls are source-authored and unexecuted. Whole application admission
 and scoped production qualification at existing limits remain required.
+
+In mode six each joint or modular call census now constructs and prepays one
+129-frame stack for its binding walk (#3300, #3301). A new walk writes slot
+zero and each child frame before reading it, including after depth or name
+overflow. Only immutable source references survive in the inactive tail.
+Each function still resets its own names. Every root keeps the selector fee,
+and a closed root still skips the walk. Independent censuses pay separately.
+
+The previous joint owner built one stack per open root. The modular owner
+built one per function with an open root. For either prior count `N`, the
+forecast change is `(1 - N) * size_of::<[Option<(&Expr, usize)>; 129]>()`.
+Empty and all-closed censuses now pay an extra stack, 2,064 bytes on 64-bit
+hosts. This changes a forecast component only. It grants no additional
+allocation budget and establishes no application admission result.

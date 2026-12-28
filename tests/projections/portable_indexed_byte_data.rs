@@ -54,7 +54,7 @@ fn slice_source_round_trips_and_rejects_every_escaping_shape() {
 
     let cases = [
         (
-            SOURCE.replace("value: borrow Slice<u8>", "value: Slice<u8>"),
+            SOURCE.replace("value: borrow Slice<u8>", "value: own Slice<u8>"),
             "SPX-T263",
         ),
         (

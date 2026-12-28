@@ -11,7 +11,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{DeclarationIndex, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::project::ProjectRevision;
 
-use super::{declaration, intent::IntentSummary, parse_revision, MAX_TOTAL_SOURCE_BYTES};
+use super::{declaration, intent::IntentSummary, parse_revision};
 
 pub(super) const MAX_TYPE_FIELDS: usize = 64;
 pub(super) const MAX_TYPE_CASES: usize = 64;
@@ -260,19 +260,10 @@ pub(super) fn validate(
     if expected.len() != after.sources().len() {
         return Err(grammar("type declaration replay changed source inventory"));
     }
-    for (program, source) in expected.iter().zip(after.sources()) {
-        let (canonical, overflow) =
-            crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
-                crate::format::canonical(program)
-            });
-        if overflow {
-            return Err(capacity("type declaration replay exceeds source bounds"));
-        }
-        if program.path != source.path() || canonical != source.source() {
-            return Err(grammar(
-                "type declaration differs from exact independent source reconstruction",
-            ));
-        }
+    if !super::source_comments::reconstructs(before, &expected, after)? {
+        return Err(grammar(
+            "type declaration differs from exact independent source reconstruction",
+        ));
     }
     validate_checked_data(after, &addition)
 }

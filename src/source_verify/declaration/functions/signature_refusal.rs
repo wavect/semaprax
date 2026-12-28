@@ -14,6 +14,10 @@ pub(super) fn unknown_component(
     types: &TypeTable<'_>,
     parameters: &HashSet<&str>,
 ) -> bool {
+    // `Box` is unknown only without a box operation: its shape is known.
+    if matches!(ty, Type::Named { name, arguments } if name == "Box" && arguments.len() == 1) {
+        return false;
+    }
     // A missing child cannot erase a profile failure of its known outer
     // carrier (for example a by-value record or function-value signature).
     // Only this slot's own unresolved root identity defers its shape check.

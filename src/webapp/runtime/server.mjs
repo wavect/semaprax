@@ -311,7 +311,11 @@ async function api(req, res, parts, c) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
   const m = req.method, hasId = parts.length >= 2, hist = parts[2] === "history";
-  if (parts.length > 3 || (parts.length === 3 && !hist) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
+  // Only a declared verb at the canonical endpoint is a mutation. Never
+  // route an unknown action through the ordinary update or delete handlers.
+  const action = parts.length === 4 && parts[2] === "actions" && t !== accT &&
+    req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
+  if ((parts.length > 3 && !action) || (parts.length === 3 && !hist) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
   let cur = hasId ? t.rows.get(id) : null;
   if (cur && !canR(c, t, cur)) cur = undefined; // unreadable rows are absent
@@ -320,11 +324,11 @@ async function api(req, res, parts, c) {
     if (m !== "POST") return fail(res, 405, "method not allowed");
     if (!canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
   } else {
-    if (m !== "GET" && (hist || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
+    if (action ? m !== "POST" : m !== "GET" && (hist || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur));
-    if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "PUT" ? "update" : "delete"} this ${t.ent.name}`);
+    if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
     if (m === "DELETE") {
       const constraints = constraintErrors(tables, { path: t.ent.path, id, row: null });
       if (constraints.length) return verrs(res, constraints);
@@ -338,15 +342,28 @@ async function api(req, res, parts, c) {
       return send(res, 204);
     }
   }
+  const actor = c.u?.id;
   const text = await readBody(req, res);
   if (text === null) return;
   let input;
-  try { input = rt.parseJSON(text); } catch { return verrs(res, [{ field: "", message: "body is not valid JSON" }]); }
+  if (!action) {
+    try { input = rt.parseJSON(text); } catch { return verrs(res, [{ field: "", message: "body is not valid JSON" }]); }
+  }
   c = who(req);
-  if (!c) return fail(res, 401, "sign in required");
+  if (!c || (action && actor !== c.u?.id)) return fail(res, 401, "sign in required");
   cur = hasId ? t.rows.get(id) : null;
   if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
   if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
+  if (action) {
+    if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
+    // Run once on the current row. Re-enter the ordinary PUT decoder with
+    // exact i64 tokens, keeping the same proposal size and validation rules.
+    try {
+      const proposed = rt.toJSON(t.ent, action.apply(cur));
+      if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
+      input = rt.parseJSON(proposed);
+    } catch { return fail(res, 400, "action unavailable"); }
+  }
   const { row, errors, pw } = validate(t, input, cur, c);
   if (errors.length) return verrs(res, errors);
   if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");

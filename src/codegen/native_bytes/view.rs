@@ -1,5 +1,6 @@
 //! Borrowed invocation context; physical storage remains shared with the plan.
 use super::*;
+mod format_epoch;
 use crate::cleanup_plan::{BlockId, CleanupPlan};
 #[derive(Clone, Copy)]
 pub(in crate::codegen) struct NativeBytesView<'a> {
@@ -71,6 +72,9 @@ impl<'a> NativeBytesView<'a> {
         field: &DeclarationId,
     ) -> Option<&'a str> {
         self.plan.variant_value_if_present(storage, case, field)
+    }
+    pub(in crate::codegen) fn opened_outcome(&self, storage: &StorageId) -> Option<&'a str> {
+        self.plan.opened_outcome(storage)
     }
     pub(in crate::codegen) fn provisional(&self) -> Result<(&'a str, &'a str), Diagnostic> {
         self.plan.provisional()

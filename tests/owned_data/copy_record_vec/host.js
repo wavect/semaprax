@@ -6,12 +6,12 @@ const alloc=(tag,capacity,values=[])=>{const h=next++;entries.set(h,{tag,capacit
 const move=(h,v)=>{if(!entries.delete(slot(h)))throw Error('double move');const fresh=alloc(v.tag,v.capacity,v.values),out=entries.get(fresh);out.identity=v.identity;out.shape=v.shape;return fresh};
 const totalKey=(word,tag)=>{let b=BigInt.asUintN(64,word);if(tag===1)return b^0x8000000000000000n;if(tag===2)return (b&0xffffffffn)^0x80000000n;if(tag===6){b&=0xffffffffn;return b&0x80000000n?(~b&0xffffffffn):b^0x80000000n;}if(tag===7)return b&0x8000000000000000n?~b&0xffffffffffffffffn:b^0x8000000000000000n;return b;};
 const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,spx_contract_fail:c=>{throw Error('status:'+c)},
-spx_vec_with_capacity:(t,n)=>!refuse&&t===1&&n>=0n&&n<=8192n?alloc(t,Number(n)):0n,
+spx_vec_with_capacity:(t,n)=>!refuse&&t===1&&n>=0n&&n<=16777216n?alloc(t,Number(n)):0n,
 spx_vec_push:(h,t,b)=>{const v=read(h,t);if(v.values.length===v.capacity)return 0n;v.values.push(b);return move(h,v)},
 spx_vec_len:(h,t)=>BigInt(read(h,t).values.length),spx_vec_capacity:(h,t)=>BigInt(read(h,t).capacity),
 spx_vec_get:(h,t,i)=>{const v=read(h,t);if(i<0n||i>=BigInt(v.values.length))throw Error('unchecked get');return v.values[Number(i)]},
 spx_vec_drop:h=>{if(!entries.delete(slot(h)))throw Error('double drop')},
-spx_vec_reserve_exact:(h,t,n)=>{const v=read(h,t),needed=BigInt(v.values.length)+n;if(n<0n||needed>8192n)return 0n;v.capacity=Math.max(v.capacity,Number(needed));return move(h,v)},
+spx_vec_reserve_exact:(h,t,n)=>{const v=read(h,t),needed=BigInt(v.values.length)+n;if(n<0n||needed>16777216n)return 0n;v.capacity=Math.max(v.capacity,Number(needed));return move(h,v)},
 spx_vec_set:(h,t,i,b)=>{const v=read(h,t);if(i<0n||i>=BigInt(v.values.length))return 0n;v.values[Number(i)]=b;return move(h,v)},
 spx_vec_clear:(h,t)=>{const v=read(h,t);v.values=[];return move(h,v)},
 spx_vec_sort_v3:()=>{throw Error('record ordering must use checked field types')},

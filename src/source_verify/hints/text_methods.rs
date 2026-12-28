@@ -24,12 +24,14 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
             "`string_find(string_from_str(s), needle, 0)` returns the first byte offset, or `-1`; \
              `str_contains(s, needle)` only tests"
         }
-        ("trim" | "strip", true) => {
+        ("trim" | "strip", _) => {
             "`string_trim(s)` removes ASCII whitespace at both ends and keeps other Unicode spaces"
         }
-        ("trim" | "strip", false) => {
-            "`string_trim(string_from_str(s))` removes ASCII whitespace at both ends and keeps \
-             other Unicode spaces"
+        ("to_upper" | "to_uppercase" | "toUpperCase" | "upper", _) => {
+            "`string_to_upper(s)` changes ASCII letters only and leaves `é` as it is"
+        }
+        ("to_lower" | "to_lowercase" | "toLowerCase" | "lower", _) => {
+            "`string_to_lower(s)` changes ASCII letters only and leaves `É` as it is"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
             "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
@@ -51,7 +53,7 @@ pub(super) fn help(owned: bool, method: &str) -> String {
     let replacement = if owned {
         match method {
             "byte_len" => "string_len(s)",
-            "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "char_count" | "len_chars" => "string_len_chars(s)",
             "is_empty" | "empty" => "string_is_empty(s)",
             "contains" | "includes" => "string_contains(s, needle)",
             "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
@@ -60,8 +62,6 @@ pub(super) fn help(owned: bool, method: &str) -> String {
             "concat" | "push_str" | "append" | "add" | "join" => "string_concat(a, b)",
             "as_str" | "borrow" | "view" => "string_as_str(binding)",
             "to_string" | "to_owned" | "clone" => "string_from_str(string_as_str(binding))",
-            "to_upper" | "to_uppercase" | "toUpperCase" | "upper" => "string_to_upper(s)",
-            "to_lower" | "to_lowercase" | "toLowerCase" | "lower" => "string_to_lower(s)",
             "as_bytes" | "bytes" | "to_bytes" => "let view = string_as_str(s); str_as_bytes(view)",
             _ => "",
         }
@@ -104,6 +104,15 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
              vector field of a record is built in such a name first and the record is \
              constructed from it, as in `Name {{ items: items }}`"
         ),
+        "pop" | "pop_back" => format!(
+            "`v.pop();` drops the last element and `let x = v.pop();` takes it, each as a \
+             statement of its own on a `let mut` name whose type is spelled; `v.last()` reads it. \
+             An empty vector fails, so compare `vec_len<{element}>(v)` with `0usize` first"
+        ),
+        "last" => format!(
+            "write `v[v.len() - 1]` on a named vector whose type is spelled, or \
+             `vec_clone_at<{element}>(v, i)` for an element that owns a text"
+        ),
         "get" | "at" | "nth" => format!(
             "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \
              vector fails instead of returning an `Option`, so compare it with \
@@ -111,9 +120,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
         ),
         _ => match super::method_table::method(Receiver::Vector, method, element) {
             Some(form) => format!("vectors have no method `{method}`; {form}"),
-            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
-                     the vector as its argument"
-                .to_owned(),
+            None => match super::foreign_functions::statistic(method) {
+                Some(form) => format!("this vector has no method `{method}`; {form}"),
+                None => "vectors have no such method; call a compiler-owned `vec_*` function \
+                         with the vector as its argument"
+                    .to_owned(),
+            },
         },
     }
 }
@@ -122,9 +134,15 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
 /// of its argument (`docs/SOURCE-SPELLINGS-V1.md`).
 pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
     Some(match name {
+        "print" | "eprint" => {
+            "`print(value);` writes one text, number, `bool` or `char` without a newline, and \
+             `eprint(value);` writes it to standard error; a template writes several values: \
+             `print(\"{} of {}\", a, b);`"
+        }
         "eprintln" => {
-            "`eprintln` prints one `string` or `str` whose type this file spells to standard \
-             error, under `process.stderr.write`: `let text: string = …;` then `eprintln(text);`"
+            "`eprintln(value);` prints one text, number, `bool` or `char` to standard error, \
+             under `process.stderr.write`; a template prints several values: \
+             `eprintln(\"{} of {}\", a, b);`"
         }
         "string_to_upper" | "string_to_lower" => {
             "`string_to_upper(text)` and `string_to_lower(text)` change the ASCII letters of a \
@@ -132,7 +150,7 @@ pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
              string = …;` then `string_to_upper(text)`"
         }
         "string_from_f64" => {
-            "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
+            "`string_from_f64(x)` prints the shortest text of an `f64` whose type this file spells: \
              `let x: f64 = …;` then `string_from_f64(x)`; two decimals are \
              `string_format(\"{:.2}\", x)`; an integer is `string_from_i64(n)`"
         }

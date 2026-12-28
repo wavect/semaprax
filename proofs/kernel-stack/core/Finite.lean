@@ -8,7 +8,7 @@ namespace Termination
 
 -- A returned value must be usable by the inductive step for the parent.
 -- In particular, successful checked arithmetic must still fit in i64.
-inductive Ends (P : Program) (ρ : Env) (e : Expr) : Ty → Prop where
+inductive Ends (P : Prog) (ρ : Env) (e : Expr) : Ty → Prop where
   | num (x : Int) (safe : fits x) (ev : Eval P ρ e (.ok (.i x))) : Ends P ρ e .int
   | flag (b : Bool) (ev : Eval P ρ e (.ok (.b b))) : Ends P ρ e .bool
   | fault {t c} (ev : Eval P ρ e (.error c)) : Ends P ρ e t
@@ -22,7 +22,7 @@ private theorem liftEval {P ρ ρ' a b t} (h : Ends P ρ a t)
 
 private theorem checked {P ρ e} (res : Except Nat Int)
     (range : ∀ {x}, res = .ok x → fits x)
-    (ev : Eval P ρ e (res.map Val.i)) : Ends P ρ e .int := by
+    (ev : Eval P ρ e (ofHost res)) : Ends P ρ e .int := by
   cases res with
   | ok x => exact .num x (range rfl) ev
   | error _ => exact .fault ev
@@ -44,23 +44,27 @@ private theorem count {Γ ρ} (env : Aligned Good Γ ρ) : ρ.length = Γ.length
   | nil => rfl
   | cons _ _ ih => simp [ih]
 
-def Functions (P : Program) (targets : List Nat) : Prop :=
+-- What a call does with typed arguments, including its contract.
+def Settles (P : Prog) (vs : Env) (fd : Fun) : Prop :=
+  (∃ v, Good fd.ret v ∧ Enter P vs fd (.ok v)) ∨ ∃ c, Enter P vs fd (.error c)
+
+def Functions (P : Prog) (targets : List Nat) : Prop :=
   ∀ i, i ∈ targets → ∀ fd, P[i]? = some fd →
-    ∀ vs, Aligned Good fd.params vs → Ends P vs fd.body fd.ret
+    ∀ vs, Aligned Good fd.params vs → Settles P vs fd
 
 private theorem separate {P xs ys} (calls : Functions P (xs ++ ys)) :
     Functions P xs ∧ Functions P ys :=
   ⟨fun i hi => calls i (List.mem_append_left _ hi),
    fun i hi => calls i (List.mem_append_right _ hi)⟩
 
-private def Complete (P : Program) (Γ : List Ty) (e : Expr) (t : Ty) : Prop :=
+private def Complete (P : Prog) (Γ : List Ty) (e : Expr) (t : Ty) : Prop :=
   Sized e → Functions P (callTargets e) → ∀ ρ, Aligned Good Γ ρ → Ends P ρ e t
 
-private def CompleteArgs (P : Program) (Γ : List Ty) (es : List Expr) (ts : List Ty) : Prop :=
+private def CompleteArgs (P : Prog) (Γ : List Ty) (es : List Expr) (ts : List Ty) : Prop :=
   SizedArgs es → Functions P (argsCallTargets es) → ∀ ρ, Aligned Good Γ ρ →
     (∃ vs, Args P ρ es (.ok vs) ∧ Aligned Good ts vs) ∨ (∃ c, Args P ρ es (.error c))
 
-private theorem run {P Γ e t} (h : HasType P Γ e t) : Complete P Γ e t := by
+private theorem run {P Γ e t} (h : HasType (kernel P) Γ e t) : Complete P Γ e t := by
   induction h using HasType.rec
       (motive_2 := fun ctx args types _ => CompleteArgs P ctx args types) with
   | intLit =>
@@ -163,8 +167,13 @@ private theorem run {P Γ e t} (h : HasType P Γ e t) : Complete P Γ e t := by
     rw [callTargets] at calls
     have children := argv safe (fun i hi => calls i (List.mem_cons_of_mem _ hi)) ρ env
     rcases children with ⟨vs, ev, typed⟩ | ⟨_, ev⟩
-    · exact liftEval (calls _ List.mem_cons_self _ lookup vs typed)
-        (.invoke lookup (count typed) ev ·)
+    · obtain ⟨callee, found, rfl⟩ := kernelFrom lookup
+      rcases calls _ List.mem_cons_self _ found vs typed with ⟨v, good, enter⟩ | ⟨c, enter⟩
+      · have done := Eval.invoke found (count typed) ev enter
+        change Ends P ρ _ callee.ret
+        generalize callee.ret = ty at good
+        cases ty <;> cases v <;> first | contradiction | exact .num _ good done | exact .flag _ done
+      · exact .fault (.invoke found (count typed) ev enter)
     · exact .fault (.argErr _ ev)
   | nil =>
     intro _ _ ρ _
@@ -183,31 +192,70 @@ private theorem run {P Γ e t} (h : HasType P Γ e t) : Complete P Γ e t := by
       · exact .inl ⟨_, .cons ev args, .cons trivial typed⟩
       · exact .inr ⟨_, .tailErr ev args⟩
 
-theorem finite_function {P rank} (ok : Admitted P) (ranked : CallGraphRanked P rank)
-    (i : Nat) (fd : FunDef) (found : P[i]? = some fd) (vs : Env)
-    (env : Aligned Good fd.params vs) : Ends P vs fd.body fd.ret := by
+private theorem clauses {P Γ clause qs} (typed : ∀ q ∈ qs, Typed P Γ q .bool)
+    (calls : Functions P (argsCallTargets qs)) {ρ : Env} (env : Aligned Good Γ ρ) :
+    ∃ r, Checks P clause ρ qs r := by
+  induction qs with
+  | nil => exact ⟨_, .done⟩
+  | cons q qs ih =>
+    rw [argsCallTargets] at calls
+    obtain ⟨a, b⟩ := separate calls
+    have first := typed q List.mem_cons_self
+    cases run first.1 first.2 a ρ env with
+    | fault ev => exact ⟨_, .stop _ ev⟩
+    | flag x ev =>
+      cases x with
+      | false => exact ⟨_, .broken _ ev⟩
+      | true =>
+        obtain ⟨r, rest⟩ := ih (fun q mem => typed q (List.mem_cons_of_mem _ mem)) b
+        exact ⟨r, .holds ev rest⟩
+
+private theorem settles {P : Prog} {fd : Fun} (ok : Accepted P fd)
+    (calls : Functions P (callTargets fd.kernel.body)) (vs : Env)
+    (env : Aligned Good fd.params vs) : Settles P vs fd := by
+  rw [kernelTargets] at calls
+  obtain ⟨first, rest⟩ := separate calls
+  obtain ⟨middle, last⟩ := separate rest
+  obtain ⟨before, pre⟩ := clauses (clause := 1) ok.requires first env
+  cases before with
+  | error c => exact .inr ⟨c, .refused pre⟩
+  | ok =>
+    have after : ∀ v, Good fd.ret v → Eval P vs fd.body (.ok v) → Settles P vs fd := by
+      intro v good body
+      obtain ⟨final, post⟩ := clauses (clause := 2) ok.ensures last (.cons good env)
+      cases final with
+      | error c => exact .inr ⟨c, .broke pre body post⟩
+      | ok => exact .inl ⟨v, good, .value pre body post⟩
+    have ends := run ok.body.1 ok.body.2 middle vs env
+    generalize same : fd.ret = ty at ends after
+    cases ends with
+    | fault ev => exact .inr ⟨_, .failed pre ev⟩
+    | num x hx ev => exact after (.i _) hx ev
+    | flag b ev => exact after (.b _) trivial ev
+
+theorem finite_function {P rank} (ok : Admitted P) (ranked : CallGraphRanked (kernel P) rank)
+    (i : Nat) (fd : Fun) (found : P[i]? = some fd) (vs : Env)
+    (env : Aligned Good fd.params vs) : Settles P vs fd := by
   suffices all : ∀ n j f, P[j]? = some f → rank j < n →
-      ∀ args, Aligned Good f.params args → Ends P args f.body f.ret from
+      ∀ args, Aligned Good f.params args → Settles P args f from
     all _ _ _ found (Nat.lt_succ_self _) vs env
   intro n
   induction n with
   | zero => intro j f _ h; omega
   | succ n ih =>
     intro j f lookup lt args typed
-    refine run (ok.1 _ _ lookup) (ok.2 _ _ lookup) ?_ args typed
+    refine settles (ok _ _ lookup) ?_ args typed
     intro k edge callee atIndex
-    have smaller := ranked j k ⟨f, lookup, edge⟩
+    have smaller := ranked j k ⟨_, kernelAt lookup, edge⟩
     exact ih k callee atIndex (by omega)
 end Termination
 
 theorem finite_entry {P main rank} (ok : Admitted P) (entry : Entry P main)
-    (ranked : CallGraphRanked P rank) : ∃ r, Eval P [] (.call main []) r := by
+    (ranked : CallGraphRanked (kernel P) rank) : ∃ r, Eval P [] (.call main []) r := by
   obtain ⟨fd, found, params, ret⟩ := entry
   have empty : Aligned Good fd.params [] := by rw [params]; exact .nil
   have arity : ([] : Env).length = fd.params.length := by simp [params]
-  have got := Termination.finite_function ok ranked main fd found [] empty
-  rw [ret] at got
-  cases got with
-  | num _ _ ev => exact ⟨_, .invoke found arity .nil ev⟩
-  | fault ev => exact ⟨_, .invoke found arity .nil ev⟩
+  rcases Termination.finite_function ok ranked main fd found [] empty with ⟨_, _, ev⟩ | ⟨_, ev⟩
+  · exact ⟨_, .invoke found arity .nil ev⟩
+  · exact ⟨_, .invoke found arity .nil ev⟩
 end Bridge

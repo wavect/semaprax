@@ -9,6 +9,11 @@ pub(crate) fn slot(ty: &ResolvedType, owner: &DeclarationId, count: usize) -> bo
  if matches!(declaration.as_str(), crate::prelude::BOX_PATTERN_ID | crate::prelude::VEC_PATTERN_ID | crate::iterator_ops::ITER_ID | crate::iterator_ops::STEP_ID)
  && matches!(arguments.as_slice(), [element] if parameter(element, owner, count)))
 }
+/// A vector of a type parameter: the one carrier that a parameter may borrow.
+pub(crate) fn vector(ty: &ResolvedType, owner: &DeclarationId, count: usize) -> bool {
+    slot(ty, owner, count)
+        && matches!(ty, ResolvedType::Nominal { declaration, .. } if declaration.as_str() == crate::prelude::VEC_PATTERN_ID)
+}
 pub(crate) fn parameter(ty: &ResolvedType, owner: &DeclarationId, count: usize) -> bool {
     (1..=2).contains(&count)
         && matches!(ty, ResolvedType::TypeParameter { owner: parameter_owner, index } if parameter_owner == owner && usize::try_from(*index).is_ok_and(|index| index < count))
@@ -27,6 +32,8 @@ fn signature(template: &ResolvedFunctionTemplate) -> Option<bool> {
         && (slot(&template.return_type) || copy(&template.return_type))
         && template.params.iter().all(|p| {
             (slot(&p.ty) && p.ownership == OwnershipMode::Own)
+                || (vector(&p.ty, &template.id, template.type_parameters.len())
+                    && p.ownership == OwnershipMode::Borrow)
                 || ((copy(&p.ty) || callback(&p.ty, &template.id, template.type_parameters.len()))
                     && p.ownership == OwnershipMode::Value)
         }))
@@ -72,6 +79,24 @@ pub(crate) fn concrete_signature(function: &super::ResolvedFunction) -> bool {
                 || ((scalar(&p.ty) || super::function_value::is_signature(&p.ty))
                     && p.ownership == OwnershipMode::Value)
         })
+}
+
+/// Additional concrete arguments for a helper that keeps its type parameter
+/// inside vectors. The ordinary vector and plain-data checks must both agree.
+pub(super) fn vector_element(index: &super::DeclarationIndex, arguments: &[ResolvedType]) -> bool {
+    matches!(arguments, [ty] if *ty == ResolvedType::String
+        || (super::copy_record_collection::element(index, ty)
+            && super::generic_plain::argument(index, ty)))
+}
+
+pub(super) fn vector_signature(template: &ResolvedFunctionTemplate) -> bool {
+    template.type_parameters.len() == 1
+        && !template.params.is_empty()
+        && template
+            .params
+            .iter()
+            .all(|param| vector(&param.ty, &template.id, 1))
+        && (vector(&template.return_type, &template.id, 1) || scalar(&template.return_type))
 }
 
 pub(crate) fn arguments_for_count(arguments: &[ResolvedType], count: usize) -> bool {

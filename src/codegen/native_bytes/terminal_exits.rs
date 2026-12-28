@@ -35,32 +35,10 @@ pub(super) struct TerminalOrder {
     pub(super) mode: TerminalMode,
 }
 
-/// Production admission. A nonlexical plan linearizes a loop without a
-/// back-edge, so only the HIR can show the plain loop that refuses.
-pub(super) fn function_terminal_order(
-    function: &ResolvedFunction,
-    by_flag: &BTreeMap<LivenessFlagId, ByteSlot>,
-) -> Result<TerminalOrder, Diagnostic> {
-    terminal_order_with(&function.id, &function.cleanup_plan, by_flag, || {
-        nonlexical::plain_loop(function)
-    })
-}
-
-/// Synthetic plans carry no HIR body and therefore no plain loop.
-#[cfg(test)]
 pub(super) fn terminal_order(
     function: &DeclarationId,
     plan: &CleanupPlan,
     by_flag: &BTreeMap<LivenessFlagId, ByteSlot>,
-) -> Result<TerminalOrder, Diagnostic> {
-    terminal_order_with(function, plan, by_flag, || false)
-}
-
-fn terminal_order_with(
-    function: &DeclarationId,
-    plan: &CleanupPlan,
-    by_flag: &BTreeMap<LivenessFlagId, ByteSlot>,
-    plain_loop: impl FnOnce() -> bool,
 ) -> Result<TerminalOrder, Diagnostic> {
     let exits = plan
         .exits
@@ -86,7 +64,7 @@ fn terminal_order_with(
         });
     }
     let (mode, refusal) = if plan.lexical_control.is_none() {
-        let refusal = nonlexical::refusal(plan, &exits, by_flag, plain_loop).map(|reason| {
+        let refusal = nonlexical::refusal(plan, &exits, by_flag).map(|reason| {
             format!(
                 "this function has no lexical exit selection, so one shared native terminal epilogue cannot honor both exits, and exact nonlexical routing refuses: {reason}"
             )

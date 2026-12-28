@@ -649,7 +649,7 @@ fn stage(
                     record.fields.len()
                 ));
             }
-            let mut fields = BTreeMap::new();
+            let mut fields = crate::interpreter::FieldMap::new();
             for field in declared {
                 let field_ty = hir::substitute_type(&field.ty, declaration, arguments)
                     .map_err(|_| format!("field `{}` type substitution failed", field.id))?;
@@ -691,7 +691,7 @@ fn stage(
                     variant.fields.len()
                 ));
             }
-            let mut fields = BTreeMap::new();
+            let mut fields = crate::interpreter::FieldMap::new();
             for field in &case.fields {
                 let field_ty = hir::substitute_type(&field.ty, declaration, arguments)
                     .map_err(|_| format!("field `{}` type substitution failed", field.id))?;

@@ -84,7 +84,19 @@ def _snapshot() -> dict[str, bytes]:
         raise acquisition.Error("specialization_accounting_acquisition_unavailable")
     result = {}
     for role, (relative, size, expected) in INPUTS.items():
-        data = acquisition.read_regular(SUITE / relative, size)
+        if role == "plan_builder":
+            # The report names the original reviewed commit. Authenticate
+            # today's validator before recovering those historical bytes.
+            data = acquisition.read_regular(SUITE / relative, 16715)
+            if (len(data) != 16715 or acquisition.digest(data) !=
+                    "13abf7aa7f636fa5fc4c84cdef5baa7eaf116622b6aedf6eb5ce48159a8d689c"):
+                raise acquisition.Error("specialization_accounting_input_drift:plan_builder")
+            data = data.replace(b"import sys\n", b"", 1).replace(
+                b"type(cost) not in (int, float) or not 0 <= cost <= sys.float_info.max",
+                b"isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0", 1
+            ).replace(b"max_cost_usd must be finite and nonnegative", b"max_cost_usd must be nonnegative", 1)
+        else:
+            data = acquisition.read_regular(SUITE / relative, size)
         if len(data) != size or acquisition.digest(data) != expected:
             raise acquisition.Error(f"specialization_accounting_input_drift:{role}")
         result[role] = data

@@ -70,9 +70,10 @@ The complete emitted program must satisfy all of these conditions:
   surface the reference interpreter, `semaprax.abi-report.v1`, and the schema
   projections admit. `usize` is deliberately excluded: its width is a host fact
   rather than a public fact of this profile;
-- no module permits, authored interfaces/imports, resources, authored variants,
-  borrowed/shared values, callbacks, or async; records remain excluded except
-  for internal Copy records and classes, and the exact reachable internal flat generic-owned-record composition below;
+- no module permits, authored interfaces/imports, resources, borrowed/shared
+  values, callbacks, or async. Authored aggregates are limited to the internal
+  Copy records, classes and two-case variants below, or the exact reachable
+  internal flat generic-owned-record composition below.
 - a generic function may be called inside the module, in a program without
   authored types and maps, when each instance takes and returns Copy scalars and
   its body fits this profile; an instance counts toward the 256 functions;
@@ -97,6 +98,19 @@ export itself may not. Neither appears in the manifest or the bindings. This hol
 with and without records in the program, but not beside a generic owned record. A
 body may also use `usize` values, alone or as such an argument; only the
 signature of a selected export excludes them.
+
+### Authored two-case variants inside a body
+
+An export or an internal function may construct and match a monomorphic Copy
+variant by value. Exactly one case is empty and the other has one internal
+scalar field. Either case may come first. The variant must be sized, contain no
+resource and require no drop. Aggregate and owned payloads are excluded.
+
+For example, a body can construct `Choice::Full { value: value }` and match it
+against `Choice::Full { value: kept }` and `Choice::Empty {}`. Internal functions
+can take and return `Choice`. A selected export still takes and returns only
+public scalars. The tag and payload layout stay private to the module. This
+profile does not combine with generic functions or generic owned records.
 
 ### Records and classes inside a body
 
@@ -128,8 +142,8 @@ Each refusal names the use and a rewrite in its help text:
 
 | Refused in an export or a function it reaches | Rewrite |
 | --- | --- |
-| record parameter or result of the selected export | take or return the fields |
-| authored variant | a scalar code, or a record of Copy scalars |
+| record or variant parameter or result of the selected export | pass scalars and construct or match the value inside the body |
+| authored variant outside the two-case profile | a scalar code, or a record of Copy scalars |
 | record with a `string`, `Bytes` or other owned member | Copy scalar members |
 | generic function, in a program with a record | concrete parameter types |
 
@@ -173,11 +187,9 @@ ABI already fixes a width for its own transport. `tests/backend_type_parity.rs`
 pins the exact per-profile answer, one probe shape per row, so a narrowing in
 any of these profiles fails a gate rather than passing unnoticed.
 
-The whole-program restriction, apart from that exact internal-body exception,
-is deliberate. The existing aggregate Wasm lane
-uses an out-pointer/status ABI and shadow-stack memory, while this profile uses
-direct scalar adapters. Supporting selected scalar declarations inside an
-aggregate/resource program would be a different, separately evidenced ABI.
+The whole program must fit an admitted profile. Aggregate lowering uses an
+out-pointer/status ABI and shadow-stack memory internally. The host sees
+only direct scalar adapters.
 
 ## Wasm and binding ABI
 
@@ -206,14 +218,17 @@ field uniqueness, scalar field updates, clear and consuming iteration, with the
 element limits and `semaprax.vec.v1` status codes of the other engines, and
 bounds live owned values as [below](#live-owned-values).
 
-The message of `SPX-W131` names the import and, for the known shapes, the value
-that needs it:
+A module that imports `env.spx_box_new`, `spx_box_get`, `spx_box_into_inner` or
+`spx_box_drop` gets a `Box` of one scalar: at most 4,096 live at once, with the
+`semaprax.box.v1` status of the other engines beyond that.
 
-| Refused shape | Rewrite |
-| --- | --- |
-| `Box<T>` | a local, a parameter or a record field |
-| `Vec` of records with two `Bytes` fields and one scalar field | `string` fields |
-| consuming iterator over `Vec<Bytes>` | `Vec<string>` |
+A module that imports `env.spx_vec_record_push_v2`, `spx_iter_bytes_*`,
+`spx_iter_record_*` or `spx_box_*_v2` also gets `src/wasm/declared_owners.cjs`, as
+`semaprax test --target wasm` does: vectors of at most 4,096 records with two
+`Bytes` fields and one scalar field, the consuming iterators over those and
+over `Vec<Bytes>`, and a `Box` that owns `Bytes`.
+
+The message of `SPX-W131` names the import.
 
 ### Live owned values
 
@@ -230,7 +245,14 @@ build derives both numbers:
 | more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
 
 A program that fits 16 or 64 keeps the unchanged loader. Text inside maps and
-sets has its own bound of 8 MiB in every package.
+sets has its own bound of 64 MiB in every package.
+
+For a map or set held by the JavaScript host, the loader tracks the UTF-8 bytes
+of live keys and values per owner. A transfer from module memory carries the
+validated total. Insertion, replacement and removal update the charge on success.
+Dropping a host owner releases that total without traversing its entries. This
+bounds the work of host quota accounting only. Moving entries to the host,
+releasing module storage and JavaScript garbage collection have separate costs.
 
 The derived number adds the owners of every function on the longest call path,
 or takes 256 times the widest function when functions call each other in a
@@ -248,6 +270,43 @@ The options `maxOwnedByteEntries`, `maxOwnedCollections` and
 `maxOwnedCollectionBytes` of `instantiateBytes(bytes, options)` lower a limit
 and never raise it. Wasm releases values at the same points as native C11;
 moving work into a helper function keeps fewer alive.
+
+### Memory of the module
+
+A module that holds texts, maps or vectors in its own memory starts with 6 to 13
+pages of 64 KiB and grows as values need
+room. Its memory declares a maximum of
+8,475 pages (555,417,600 bytes, 530 MiB): 16 MiB for texts and maps, 512 MiB for
+vectors, and the tables. The table of texts starts with 2,048
+entries. When three quarters of them are in use and a new text finds none at its place,
+the module makes a table with 8 times as many and moves the texts there. The largest
+has 1,048,576 entries in 16 MiB and room for at least 786,432 texts.
+
+The option `maxMemoryBytes` of `instantiateBytes(bytes, options)` lowers where it
+stops, from 1 to 555,417,600 bytes; the default is that maximum. Any other value
+throws `RangeError: invalid SEMAPRAX memory-byte limit`. Neither the module nor
+the loader asks for a page above the cap. A cap below the size at the start stops
+all growth but does not shrink the memory.
+
+A value that finds no room stays with the loader, as every value did before the
+module held any, and the program goes on with the same result. It then runs slower,
+because each access to such a value is a host call. The same happens when the engine
+refuses to grow the memory. The cap bounds the memory of the module, not what the
+loader holds; the limits above bound that. A package without such values ignores it: its
+memory has a fixed size.
+
+A maximum is not an allocation. The JavaScript API allows up to 65,536 pages and
+lets an engine run out of resources below that, with a `RangeError` or a failed
+growth. By their sources, read in December 2026 and not run in a browser:
+
+| Engine | What a declared maximum of 530 MiB does |
+| --- | --- |
+| V8 (Chrome, Edge, Node.js) | With guard regions it reserves a fixed range of addresses whatever the maximum. Without them it reserves the maximum, and if that fails tries three smaller ones and then the initial size. It commits the initial pages only. |
+| SpiderMonkey (Firefox) | Reserves addresses for the maximum and a guard. A 32-bit build lowers a maximum above 1 GiB, which this one is not. |
+| JavaScriptCore (Safari) | Allocates the initial pages. The maximum is a check at growth, which may copy the memory. |
+
+So a 32-bit browser with little free address space is where instantiation could fail,
+and `maxMemoryBytes` does not change that, because the maximum is part of the module.
 
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).

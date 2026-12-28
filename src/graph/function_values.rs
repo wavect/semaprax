@@ -219,6 +219,7 @@ pub(super) fn type_has_usize(ty: &ResolvedType) -> bool {
         ResolvedType::Never
         | ResolvedType::Unit
         | ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8

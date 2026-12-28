@@ -39,7 +39,7 @@ pub(crate) fn needs_cleanup_funded<E>(
     let reads = expression_reads_funded(condition, reserve)?;
     let mut pending = funded::singleton(condition, reserve)?;
     while let Some(expression) = pending.pop() {
-        if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
+        if leaves_temporary(expression, &reads) {
             return Ok(true);
         }
         funded::push_children(expression, &mut pending, reserve)?;
@@ -111,7 +111,7 @@ mod tests {
                 let (cleanup, _, _) =
                     assert_every_boundary(|reserve| needs_cleanup_funded(expression, reserve));
                 assert_eq!(cleanup, needs_cleanup(expression));
-                pending.extend(crate::interpreter::trace_child_expressions(expression));
+                crate::interpreter::push_trace_child_expressions(expression, &mut pending);
             }
         }
         assert!(total >= 3, "the corpus must exercise condition reads");

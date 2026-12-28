@@ -1,7 +1,7 @@
 //! A single private scalar store with the ordinary fallible owning commit.
 use super::*;
 pub(in crate::wasm::aggregate) const IMPORT: &str = "spx_vec_update_field_v1";
-fn import_index(program: &ResolvedProgram) -> u32 {
+pub(super) fn import_index(program: &ResolvedProgram) -> u32 {
     super::sort_keys::import_index(program)
         + u32::from(super::binds_record_keys(program))
         + u32::from(crate::vec_ops::field_unique::uses(program))
@@ -56,8 +56,9 @@ impl Emitter<'_> {
         self.get_scalar(&index);
         self.leaf_const(i64::try_from(position).map_err(|_| error("field ordinal overflow"))?);
         self.emit_vec_element_bits(&value, &scalar)?;
+        let function = self.module_function("leaf_update", import_index(self.program));
         self.output.push(0x10);
-        write_u32(self.output, import_index(self.program));
+        write_u32(self.output, function);
         self.leaf_null_result(expression, &result, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
         self.apply_call_commit(&expression.id)?;
         self.clear_scalar(&owner)?;

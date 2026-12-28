@@ -117,6 +117,7 @@ pub(in crate::hir::validation) fn contains_unsafe_boundary_paid(
             }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)

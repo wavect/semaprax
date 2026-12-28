@@ -28,7 +28,7 @@ pub(super) fn verify(
                 let ExprKind::String(field) = &literal.kind else {
                     return None;
                 };
-                crate::vec_ops::field_update::source(declaration, field)?.identity()
+                crate::vec_ops::field_update::source_identity(declaration, field)
             },
         },
     )

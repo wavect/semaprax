@@ -12,6 +12,10 @@ impl Parser {
                 kind: ExprKind::Int32(value),
                 span: token.span,
             },
+            TokenKind::Uint32(value) => Expr {
+                kind: ExprKind::Uint32(value),
+                span: token.span,
+            },
             TokenKind::Char(value) => Expr {
                 kind: ExprKind::Char(value),
                 span: token.span,

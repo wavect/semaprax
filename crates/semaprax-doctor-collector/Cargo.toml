@@ -13,7 +13,7 @@ semaprax-toolchain = { version = "=0.14.0", path = "../semaprax-toolchain" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc = "=0.2.191"
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -109,6 +109,57 @@ pub(in crate::workspace_graph::expected_projection) fn count(
     }
 }
 
+// Keep the checked spelling's borrow through the current query. Only the
+// raw index survives it. Both receivers must repeat the neighbour check,
+// including on a hit, before inspecting any provider or function header.
+// Inline the probe so it needs neither an extra call nor a returned pair.
+macro_rules! unique_header {
+    ($directory:ident, $name:ident, $proof:ident, $reject:expr) => {{
+        bill!($proof; Option<usize>);
+        bill!($proof; bool);
+        bill!($proof; (usize, &Header<'_>));
+        let lower;
+        let row;
+        'probe: {
+            if let Some(last) = $directory.last {
+                bill!($proof; (usize, &Header<'_>));
+                bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
+                let candidate = &$directory.rows[last];
+                bill!($proof; 4 * &str);
+                bill!($proof; 2 * bool);
+                if str::eq(candidate.name, $name) {
+                    #[cfg(test)]
+                    note(Event::LastHit);
+                    lower = last;
+                    row = candidate;
+                    break 'probe;
+                }
+            }
+            bill!($proof; 2 * (&Self, &str, &mut Proof, Option<usize>));
+            bill!($proof; (Option<usize>, usize));
+            let Some(position) = $directory.find($name, $proof) else {
+                return $reject;
+            };
+            bill!($proof; Option<usize>);
+            $directory.last = Some(position);
+            lower = position;
+            bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
+            row = &$directory.rows[position];
+        }
+        bill!($proof; (usize, usize, bool));
+        if lower + 1 < $directory.len {
+            bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
+            bill!($proof; 4 * &str);
+            bill!($proof; 2 * bool);
+            if str::eq($directory.rows[lower + 1].name, $name) {
+                return $reject;
+            }
+        }
+        bill!($proof; &Header<'_>);
+        row
+    }};
+}
+
 impl<'a, const N: usize> Directory<'a, N> {
     fn populate(&mut self, program: &'a Program, imports: bool, proof: &mut Proof) {
         #[cfg(test)]
@@ -292,54 +343,14 @@ impl<'a, const N: usize> Directory<'a, N> {
     ) -> bool {
         #[cfg(test)]
         note(Event::Query);
-        if compiler_dispatch(name, proof) {
+        if compiler_dispatch(name, arity, proof) {
             return false;
         }
-        // Last position is raw immutable-header DATA only. It cannot bypass
-        // Names, multiplicity or any selected target check below. No checked
-        // call result, arity verdict or provider association is retained.
-        bill!(proof; (Option<usize>, Option<usize>, usize, bool));
-        let mut found = None;
-        if let Some(last) = self.last {
-            bill!(proof; usize);
-            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
-            bill!(proof; 4 * &str);
-            bill!(proof; 2 * bool);
-            if str::eq(self.rows[last].name, name) {
-                bill!(proof; Option<usize>);
-                found = Some(last);
-                #[cfg(test)]
-                note(Event::LastHit);
-            }
-        }
-        bill!(proof; (Option<usize>, usize, usize));
-        let lower = match found {
-            Some(position) => position,
-            None => {
-                bill!(proof; 2 * (&Self, &str, &mut Proof, Option<usize>));
-                bill!(proof; (Option<usize>, usize));
-                let Some(position) = self.find(name, proof) else {
-                    return false;
-                };
-                bill!(proof; Option<usize>);
-                self.last = Some(position);
-                position
-            }
-        };
-        bill!(proof; (usize, usize, bool));
-        if lower + 1 < self.len {
-            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
-            bill!(proof; 4 * &str);
-            bill!(proof; 2 * bool);
-            if str::eq(self.rows[lower + 1].name, name) {
-                return false;
-            }
-        }
-        bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));
+        let row = unique_header!(self, name, proof, false);
         bill!(proof; &Source<'_>);
         // A unique raw header is not a checked target. Preserve all original
         // live provider/identity/generic/arity predicates here, per query.
-        let function = match &self.rows[lower].source {
+        let function = match &row.source {
             Source::Empty => return false,
             Source::Interface(import) => {
                 proof.charge(import);

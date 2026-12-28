@@ -373,6 +373,7 @@ fn ast_expr_cost_at(
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
@@ -676,6 +677,37 @@ mod tests {
             raw.exact_carrier_free_blocks,
         ]
     }
+    #[test]
+    fn staged_u32_literal_retains_all_raw_roles_in_both_projections() {
+        for value in [0, 1 << 31, u32::MAX] {
+            let expression = crate::ast::Expr {
+                kind: crate::ast::ExprKind::Uint32(value),
+                span: Default::default(),
+            };
+            for inline in [false, true] {
+                let mut raw = StructuralCost::raw_ast(true).with_inline_values(inline);
+                expected_projection::declaration_cost::ast_expr_cost(&expression, &mut raw)
+                    .unwrap();
+                assert_eq!(raw.total, std::mem::size_of_val(&expression));
+                assert_eq!(raw.string_bytes, 0);
+                assert_eq!(raw.identity_carriers, 3);
+                assert_eq!(raw.single_identity_carriers, 0);
+                assert_eq!(raw.exact_expressions, 1);
+                assert_eq!(raw.exact_absent_roots, [0; 3]);
+                assert_eq!(raw.literal_fixed_discount, 0);
+                assert_eq!(raw.scalar_identity_discount, 0);
+                let ((), refused, _, first) = with_limit_usage_refusal(LIMIT, || {
+                    let mut owner = Receiver::acquire().unwrap();
+                    let mut cost = Cost::new(&mut owner, inline).unwrap();
+                    super::ast_expr_cost(&expression, &mut cost).unwrap();
+                    assert_eq!(facts(&cost.raw), facts(&raw));
+                    cost.teardown().unwrap();
+                });
+                assert!(!refused && first.is_none());
+            }
+        }
+    }
+
     #[test]
     #[allow(
         clippy::drop_non_drop,

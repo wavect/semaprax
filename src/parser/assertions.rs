@@ -11,9 +11,10 @@
 //! returning `0` is unchanged. A file that declares or imports the name keeps
 //! its own function.
 
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
-use super::lookahead::{generic_closes, GenericClose};
+use super::lookahead::GenericClose;
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -61,33 +62,6 @@ fn own_names(tokens: &[Token]) -> BTreeSet<&str> {
         .collect()
 }
 
-/// The `)` closing the `(` at `open`, and the commas between its arguments.
-fn arguments(
-    tokens: &[Token],
-    closes: &[GenericClose],
-    open: usize,
-) -> Option<(usize, Vec<usize>)> {
-    let mut depth = 0usize;
-    let mut angles = 0usize;
-    let mut commas = Vec::new();
-    for index in open..tokens.len() {
-        match tokens[index].kind {
-            TokenKind::LParen | TokenKind::LBrace | TokenKind::LBracket => depth += 1,
-            TokenKind::RParen | TokenKind::RBrace | TokenKind::RBracket => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some((index, commas));
-                }
-            }
-            TokenKind::Lt if depth == 1 && type_arguments(tokens, closes, index) => angles += 1,
-            TokenKind::Gt if depth == 1 => angles = angles.saturating_sub(1),
-            TokenKind::Comma if depth == 1 && angles == 0 => commas.push(index),
-            _ => {}
-        }
-    }
-    None
-}
-
 /// Whether the `<` at `open` starts type arguments, by the parser's own rule:
 /// a paired list followed by a call, a payload or a case.
 pub(super) fn type_arguments(tokens: &[Token], closes: &[GenericClose], open: usize) -> bool {
@@ -118,7 +92,7 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
         return Ok(tokens);
     }
     let own = own_names(&tokens);
-    let closes = generic_closes(&tokens);
+    let closes = OnceCell::new();
     let mut output = Vec::with_capacity(tokens.len() + 64);
     let mut in_test = false;
     let mut count = 0i64;
@@ -183,7 +157,13 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
             output.push(token.clone());
             continue;
         }
-        let Some((end, commas)) = arguments(&tokens, &closes, index + 1) else {
+        // Share the print splitter: in `0 < A, A > (0)` the comma separates
+        // comparisons, but in `(f)<T, U>(x, y)` both commas belong to the call.
+        let mut commas = super::captured::argument_ends(&tokens, index + 2, &closes);
+        let Some(end) = commas
+            .pop()
+            .filter(|&end| is(&tokens, end, &TokenKind::RParen))
+        else {
             output.push(token.clone());
             continue;
         };

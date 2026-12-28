@@ -102,12 +102,12 @@ const SPEC_SCHEMA: &str = "semaprax.native-rust-interop-spec.v1";
 const DESCRIPTOR_SCHEMA: &str = "semaprax.native-rust-interop-descriptor.v1";
 const BUNDLE_SCHEMA: &str = "semaprax.native-rust-interop-bundle.v1";
 const PROJECT_SUBJECT_SCHEMA: &str = "semaprax.project-native-rust-subject.v1";
-const PROJECT_SCHEMA: &str = "semaprax.project.v1";
-const PROJECT_GRAPH_SCHEMA: &str = "semaprax.project-semantic-graph.v1";
+const PROJECT_SUBJECT_SCHEMA_V2: &str = "semaprax.project-native-rust-subject.v2";
 const PROJECT_DESCRIPTOR_SCHEMA: &str = "semaprax.project-native-rust-interop-descriptor.v1";
 const PROJECT_BUNDLE_SCHEMA: &str = "semaprax.project-native-rust-interop-bundle.v1";
 const SOURCE_DOMAIN: &[u8] = b"semaprax.native-rust-interop.source-revision.v1\0";
 const PROJECT_SUBJECT_DOMAIN: &[u8] = b"semaprax.project-native-rust-interop.subject.v1\0";
+const PROJECT_SUBJECT_DOMAIN_V2: &[u8] = b"semaprax.project-native-rust-interop.subject.v2\0";
 const HIR_DOMAIN: &[u8] = b"semaprax.native-rust-interop.hir-digest.v1\0";
 const SPEC_DIGEST_DOMAIN: &[u8] = b"semaprax.native-rust-interop.spec-digest.v1\0";
 const DESCRIPTOR_DIGEST_DOMAIN: &[u8] = b"semaprax.native-rust-interop.descriptor-digest.v1\0";
@@ -242,6 +242,8 @@ struct ProjectSubject {
     manifest_canonical: String,
     project_revision: String,
     workspace_revision: String,
+    project_schema: String,
+    project_graph_schema: String,
     project_graph_digest: String,
     entry_module: String,
     sources: Vec<ProjectSubjectSource>,

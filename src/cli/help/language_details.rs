@@ -11,6 +11,14 @@ const DETAILS: &[(&str, &str)] = &[
     ("numeric", "Numeric functions"),
     ("commands", "Native commands and patterns"),
     ("test-inputs", "Test inputs and comparisons"),
+    ("exits", "Guard returns and lexical exits"),
+    ("outcomes", "String payloads and error propagation"),
+    ("value-examples", "Formatting fields and JSON values"),
+    ("command-checks", "Web command inputs and lint rules"),
+    (
+        "record-operations",
+        "Sorting, updating and checking record vectors",
+    ),
 ];
 pub(super) fn lookup(query: &str, reference: &str) -> Result<String, String> {
     let heading = query

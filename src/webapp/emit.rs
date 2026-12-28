@@ -108,6 +108,21 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         list(&mut out, "rollups", &rollups);
         optional(&mut out, "canRead", &entity.can_read);
         optional(&mut out, "canWrite", &entity.can_write);
+        if !entity.actions.is_empty() {
+            list(&mut out, "actions", &entity.actions);
+        }
+        if entity.dashboard.is_some() {
+            optional(&mut out, "dashboard", &entity.dashboard);
+        }
+        if !entity.form.is_empty() {
+            list(&mut out, "form", &entity.form);
+        }
+        if !entity.defaults.is_empty() {
+            list(&mut out, "defaults", &entity.defaults);
+        }
+        if entity.view.is_some() {
+            optional(&mut out, "view", &entity.view);
+        }
         out.push_str(",\n  },");
     }
     out.push_str("\n];\n");

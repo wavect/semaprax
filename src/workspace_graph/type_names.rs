@@ -6,6 +6,7 @@ pub(super) fn type_contains_name_from(ty: &Type, names: &BTreeSet<&str>) -> bool
         Type::Never
         | Type::I64
         | Type::I32
+        | Type::U32
         | Type::Char
         | Type::U8
         | Type::Usize
@@ -51,6 +52,7 @@ pub(super) fn type_reference_is_admitted(
         | Type::String
         | Type::Str => true,
         Type::Never
+        | Type::U32
         | Type::SliceU8
         | Type::StringMap
         | Type::ArrayU8(_)

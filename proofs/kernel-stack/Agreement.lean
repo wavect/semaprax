@@ -3,21 +3,22 @@
 namespace KernelStack
 open Kernel0
 
+-- The entry is the function named `main`, with any stable identity.
 def entry (names : List Names) (main : Nat) : Bool :=
   match names[main]? with
   | none => false
-  | some name => name.id == "app.main" && name.name == "main"
+  | some name => name.name == "main"
 
 -- This execution is independent of the source derivation. Only a
 -- singleton value stack or a specific checked fault can pass.
-def executeMain (table : Table) (main fuel : Nat) : Option (Sum Nat Val) :=
+def executeMain (table : Table) (main fuel : Nat) : Option (Sum Fault Val) :=
   match execute table fuel [] [.call main 0] [] with
   | some (.ok [v]) => some (.inr v)
   | some (.error c) => some (.inl c)
   | _ => none
 
-def Agreement (P : Program) (main fuel : Nat) (moduleName : String) (names : List Names)
-    (source file : Bytes) (out : Sum Nat Val) : Prop :=
+def Agreement (P : Prog) (main fuel : Nat) (moduleName : String) (names : List Names)
+    (source file : Bytes) (out : Sum Fault Val) : Prop :=
   entry names main = true ∧
   render fuel moduleName names P = some source ∧
   moduleBytes P main fuel (compileProgram P) = some file ∧
@@ -28,8 +29,8 @@ def Agreement (P : Program) (main fuel : Nat) (moduleName : String) (names : Lis
       (∀ other, Run (compileProgram P) [] (compile (.call main [])) s other → other = place r s) ∧
       ∃ k, ∀ n ≥ k, execute (compileProgram P) n [] (compile (.call main [])) s = some (place r s)
 
-theorem agree {P : Program} {main fuel : Nat} {moduleName : String} {names : List Names}
-    {source file : Bytes} {out : Sum Nat Val}
+theorem agree {P : Prog} {main fuel : Nat} {moduleName : String} {names : List Names}
+    {source file : Bytes} {out : Sum Fault Val}
     (root : entry names main = true)
     (printed : render fuel moduleName names P = some source)
     (bytes : moduleBytes P main fuel (compileProgram P) = some file)

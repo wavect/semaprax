@@ -67,6 +67,9 @@ root executes, the adapter allocates one 2,097,152-byte block containing one
 full-capacity partition for each channel; allocation failure executes no source
 code. The profile admits `stdout_append` and `stderr_append`, including bounded
 repetition. Append overflow records the existing sticky command-output status.
+The command then exits with status 1 and prints `error: one run may write at
+most 1048576 bytes to stdout and stderr together, and one text holds at most
+1048576 bytes`, the same line as for a String over its bound.
 Legacy `stdout_write`/`stderr_write` remain available with the frozen pre-HIR
 rule: direct writes stay outside loops, at most one write per channel is
 reachable on a path, and multiple unknown borrowed roots or a fixed plus

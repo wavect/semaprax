@@ -48,6 +48,20 @@ class StaticAuthorityTests(unittest.TestCase):
         with self.assertRaises(authority.AuthorityRefusal):
             authority.ExecutionAuthority()
 
+    def test_matched_path_is_one_directory(self):
+        for path in ("/protected/bin:/candidate", "/protected/bin:", "/protected/bin::/bin",
+                     "/protected/bin:relative", "/protected/bin:/protected/other"):
+            value = contract()
+            for key in ("server_env", "command_env"):
+                value[key]["PATH"] = path
+            with self.subTest(path=path), self.assertRaisesRegex(
+                    authority.AuthorityRefusal, "PATH must name one directory"):
+                parse(value)
+        value = contract()
+        for key in ("server_env", "command_env"):
+            value[key]["PATH"] = "/protected/tools bin"
+        self.assertEqual(parse(value).command_env["PATH"], "/protected/tools bin")
+
     def test_closed_contract_hostiles(self):
         mutations = [
             lambda c: c.update(schema="other"),

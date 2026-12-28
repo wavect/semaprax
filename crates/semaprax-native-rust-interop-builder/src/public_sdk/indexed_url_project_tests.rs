@@ -136,6 +136,22 @@ fn indexed_real_url_project_executes_receiver_tied_view_and_cleanup() {
         serde_json::json!({"parameter":0,"resource":"url.resource"})
     );
     assert_eq!(canonical(&source, "src/app.spx"), source);
+    semaprax::project::with_authenticated_indexed_rust_project(
+        &root.join("semaprax.toml"),
+        &bindings,
+        |snapshot| {
+            snapshot.with_authenticated_native_rust_sdk_subject(|input| {
+                let subject = project::ProjectSdkSubject::from_authenticated(&input)?;
+                assert_eq!(subject.project_schema, "semaprax.project.v1");
+                assert_eq!(subject.graph_schema, "semaprax.project-semantic-graph.v7");
+                assert!(subject
+                    .canonical
+                    .starts_with("{\"schema\":\"semaprax.project-native-rust-subject.v2\""));
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
     let lock = include_bytes!("../../../semaprax-toolchain/src/fixtures/ri06-url-2.5.8.Cargo.lock");
     let plan =
         prepare_indexed_url_project_package(&root.join("semaprax.toml"), &selected, lock).unwrap();

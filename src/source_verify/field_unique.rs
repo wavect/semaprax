@@ -33,5 +33,5 @@ pub(super) fn descriptor(
     {
         return None;
     }
-    crate::vec_ops::field_unique::source(types.declaration(name)?, value)?.identity()
+    crate::vec_ops::field_unique::source_identity(types.declaration(name)?, value)
 }

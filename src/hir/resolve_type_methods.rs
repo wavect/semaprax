@@ -33,6 +33,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 }
                 Frame::Enter(Type::I64) => result = Some(ResolvedType::I64),
                 Frame::Enter(Type::I32) => result = Some(ResolvedType::I32),
+                Frame::Enter(Type::U32) => result = Some(ResolvedType::U32),
                 Frame::Enter(Type::Char) => result = Some(ResolvedType::Char),
                 Frame::Enter(Type::U8) => result = Some(ResolvedType::U8),
                 Frame::Enter(Type::Usize) => result = Some(ResolvedType::Usize),
@@ -94,7 +95,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                         let admitted_vec = declaration.as_str() == crate::prelude::VEC_ID
                             && matches!(resolved.as_slice(), [argument]
                             if crate::vec_ops::resolved_vec_element_is_admitted(argument)
-                                || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(&self.declarations, argument)
+                                || crate::hir::owned_leaf_collection::vec_element_admitted(&self.declarations, argument)
                                 || crate::hir::owned_record_collection::is_admitted_owned_record_collection_element(
                                     &self.declarations,
                                     argument,

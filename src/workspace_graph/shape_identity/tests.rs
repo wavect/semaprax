@@ -240,12 +240,8 @@ fn compact(
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
     let authored = index_authored(programs).unwrap();
     if current {
-        let mut receiver = validation::WorkspaceValidationIndex::new(programs)?;
-        for (module, resolved) in modules {
-            receiver.record_module_authored(module, resolved, programs, &authored, None)?;
-        }
-        receiver.validate_stub_signatures_authored(programs, &authored, None)?;
-        receiver.finish(programs)
+        // Match the exact post-785, pre-3345 invoice for this historical pair.
+        validation::before3345::compact(programs, modules, &authored)
     } else {
         let mut receiver = before_validation785::WorkspaceValidationIndex::new(programs)?;
         for (module, resolved) in modules {

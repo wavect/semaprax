@@ -122,3 +122,123 @@ fn native_and_standalone_wasm_do_not_clone_formatter_place_arguments() {
         .contains("(status===11||status===34)!==(cause!==null)"));
     assert!(artifact.runtime_source().contains("status===34)result=Object.freeze({kind:\"failure\",domain:\"semaprax.string-format.v1\",code:1})"));
 }
+
+#[test]
+fn literal_format_transfer_inventory_charges_only_fresh_owners_before_insert() {
+    use crate::bounded_output::{
+        clear_active_floor, reserve_active_required, set_active_floor, with_limit_usage_refusal,
+    };
+    use crate::hir::funded::payer::Payer;
+    use crate::hir::ExpressionId;
+    use crate::test_allocation_observer::measure;
+    use std::mem::{align_of, size_of};
+
+    // Independent B=6 envelope, as for string_take. Cloning the ID shares
+    // its text. Charge one internal node per new key, even within a leaf.
+    let align = align_of::<ExpressionId>().max(align_of::<usize>());
+    let node: usize = [
+        size_of::<usize>(),
+        2,
+        2,
+        11 * size_of::<ExpressionId>(),
+        12 * size_of::<usize>(),
+    ]
+    .into_iter()
+    .map(|n| n.div_ceil(align) * align)
+    .sum();
+    let render = |source: &str| {
+        let ast = crate::check(source, "format-inventory.spx").unwrap();
+        let program = crate::hir::resolve(&ast).unwrap();
+        program
+            .functions
+            .iter()
+            .find(|f| f.id.as_str() == "render")
+            .unwrap()
+            .clone()
+    };
+    let verify = |function: &ResolvedFunction, fresh: usize| {
+        let mut payer = Payer::unlimited();
+        let expected =
+            checked_moving_string_operands_funded(function, &mut |b| payer.pay(b)).unwrap();
+        assert_eq!(expected.len(), fresh);
+        let required = fresh * node;
+        let (_, baseline) = measure(|| {
+            assert!(crate::string_ops::same_owner_concat_operands(function).is_empty());
+            crate::hir::function_value::walk(function, |_| {});
+        });
+        let (((), observed), overflow, used, first) = with_limit_usage_refusal(required, || {
+            measure(|| {
+                let set = checked_moving_string_operands(function).unwrap();
+                assert_eq!(set, expected);
+                drop(set);
+            })
+        });
+        assert_eq!((overflow, used, first), (false, required, None));
+        assert!(!baseline.invalid && !observed.invalid);
+        assert_eq!(observed.live, 0);
+        assert_eq!(observed.allocated, observed.freed);
+        let extra = observed.allocated - baseline.allocated;
+        assert_eq!(extra > 0, fresh > 0);
+        assert!(extra <= required);
+        if fresh == 0 {
+            return;
+        }
+
+        for (limit, floor) in [(0, 0), (required - 1, 0), (required, 1)] {
+            let (((), dropped), overflow, used, first) = with_limit_usage_refusal(limit, || {
+                assert!(set_active_floor(floor));
+                let measured = measure(|| {
+                    let err = checked_moving_string_operands(function).unwrap_err();
+                    assert_eq!(err.code, "SPX-H006");
+                    assert!(err.message.is_empty());
+                });
+                clear_active_floor();
+                assert!(!reserve_active_required(0));
+                measured
+            });
+            assert!(overflow);
+            assert_eq!(used, if limit == 0 { 0 } else { required - node });
+            let receipt = first.unwrap();
+            assert_eq!(receipt.requested, node);
+            assert_eq!(receipt.remaining, limit - used);
+            assert_eq!(receipt.floor, floor);
+            assert!(!dropped.invalid);
+            assert_eq!(dropped.live, 0);
+            assert_eq!(dropped.allocated, dropped.freed);
+            if used == 0 {
+                // In particular, do not insert and then undo the first key.
+                assert_eq!(dropped.allocated, baseline.allocated);
+            }
+        }
+    };
+
+    for count in [1, 32] {
+        let names: Vec<_> = (0..count).map(|i| format!("s{i}")).collect();
+        let bindings: String = names.iter().map(|n| format!("let {n} = \"v\"; ")).collect();
+        let fields = "{}".repeat(count);
+        let values = names.join(", ");
+        let source = format!(
+            r#"module format.moves;
+@id("render") fn render() -> string {{ {bindings}string_format("{fields}", {values}) }}
+@id("app.main") fn main() -> i64 {{ string_len(render()) }}
+"#
+        );
+        verify(&render(&source), count);
+    }
+
+    for (fields, fresh) in [(r#""a", 1"#, 0), ("first, string_take(second)", 2)] {
+        let source = SOURCE.replace("first,second)", &format!("{fields})"));
+        verify(&render(&source), fresh);
+    }
+
+    // Only the inventory sees this forged duplicate. It grants no admission.
+    let mut function = render(SOURCE);
+    let ResolvedExprKind::Block { tail, .. } = &mut function.body.kind else {
+        panic!("render block");
+    };
+    let ResolvedExprKind::LiteralFormat { args, .. } = &mut tail.kind else {
+        panic!("render call");
+    };
+    args[1].id = args[0].id.clone();
+    verify(&function, 1);
+}

@@ -55,8 +55,10 @@ mod lexical_status;
 mod live_flags;
 mod owned_try;
 mod record_destructure;
+pub(super) mod refusal_states;
 mod renewal;
 mod schema;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transfer;
@@ -458,6 +460,7 @@ fn resolved_type_owned_capacity(ty: &ResolvedType) -> usize {
         | ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -529,6 +532,19 @@ struct ConditionalFlowVariant {
 }
 
 impl FlowState {
+    /// Whether both states own exactly the same values. A join keeps the owned
+    /// variants in the order of their identities, so an `if` or `match` beside
+    /// them may leave another order than it found; that moves no ownership.
+    fn owns_same(&self, other: &Self) -> bool {
+        self.live_order == other.live_order
+            && self.renewals == other.renewals
+            && self.conditional_variants.len() == other.conditional_variants.len()
+            && self
+                .conditional_variants
+                .iter()
+                .all(|variant| other.conditional_variants.contains(variant))
+    }
+
     fn is_live(&self, flag: LivenessFlagId) -> bool {
         self.live_order.contains(&flag)
             || self
@@ -627,6 +643,7 @@ struct PlanBuilder<'a> {
     string_appends: BTreeMap<ExpressionId, ExpressionId>,
     string_owner_moves: BTreeSet<ExpressionId>,
     string_condition_reads: BTreeSet<ExpressionId>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
 }
 
 impl<'a> PlanBuilder<'a> {
@@ -1721,6 +1738,8 @@ impl<'a> PlanBuilder<'a> {
         state: FlowState,
         region: CleanupRegionId,
     ) -> Result<EvalResult, Diagnostic> {
+        use call_parameters::FrameParams;
+
         enum Frame<'e> {
             RestoreRegion(CleanupRegionId),
             Enter {
@@ -1810,7 +1829,7 @@ impl<'a> PlanBuilder<'a> {
                 expression: &'e ResolvedExpr,
                 callee: &'e DeclarationId,
                 args: &'e [ResolvedExpr],
-                params: call_parameters::CallParams<'e>,
+                params: FrameParams<'e>,
                 index: usize,
                 flow: EvalResult,
                 commits: Vec<CallArgumentTransfer>,
@@ -1819,7 +1838,7 @@ impl<'a> PlanBuilder<'a> {
                 expression: &'e ResolvedExpr,
                 callee: &'e DeclarationId,
                 args: &'e [ResolvedExpr],
-                params: call_parameters::CallParams<'e>,
+                params: FrameParams<'e>,
                 index: usize,
                 commits: Vec<CallArgumentTransfer>,
             },
@@ -2040,7 +2059,7 @@ impl<'a> PlanBuilder<'a> {
                     commits,
                     ..
                 } => {
-                    call_parameters::owned_capacity(params)
+                    params.owned_capacity()
                         + eval_result_owned_capacity(flow)
                         + commits.capacity() * std::mem::size_of::<CallArgumentTransfer>()
                         + commits
@@ -2051,7 +2070,7 @@ impl<'a> PlanBuilder<'a> {
                 Frame::CallAfterArg {
                     params, commits, ..
                 } => {
-                    call_parameters::owned_capacity(params)
+                    params.owned_capacity()
                         + commits.capacity() * std::mem::size_of::<CallArgumentTransfer>()
                         + commits
                             .iter()
@@ -2189,6 +2208,7 @@ impl<'a> PlanBuilder<'a> {
                     ResolvedExprKind::FunctionReference { .. }
                     | ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)
@@ -2350,10 +2370,10 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: &call.import,
                             args: &call.args,
-                            params: Cow::Owned(super::native_rust::params(
+                            params: FrameParams::Standard(Cow::Owned(super::native_rust::params(
                                 self.program,
                                 &call.import,
-                            )?),
+                            )?)),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2379,7 +2399,7 @@ impl<'a> PlanBuilder<'a> {
                             == crate::hir::ResolvedHostCommandOperation::StdinStreamNext =>
                     {
                         let (callee, params) = finish_call::stream_next_signature(expression)?;
-                        let params = Cow::Owned(params);
+                        let params = FrameParams::Standard(Cow::Owned(params));
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2410,7 +2430,7 @@ impl<'a> PlanBuilder<'a> {
                     ResolvedExprKind::Invoke { .. } | ResolvedExprKind::Closure { .. } => {
                         let (callee, args, params) =
                             crate::hir::function_value::cleanup_call(expression)?;
-                        let params = Cow::Owned(params);
+                        let params = FrameParams::Standard(Cow::Owned(params));
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2440,7 +2460,9 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: crate::vec_field::operation_id(),
                             args,
-                            params: Cow::Owned(crate::vec_field::resolved_params(args)),
+                            params: FrameParams::Standard(Cow::Owned(
+                                crate::vec_field::resolved_params(args),
+                            )),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2455,7 +2477,7 @@ impl<'a> PlanBuilder<'a> {
                             expression,
                             callee: crate::literal_format::operation_id(),
                             args,
-                            params: Cow::Owned(crate::literal_format::resolved_params(args)),
+                            params: FrameParams::literal(args),
                             index: 0,
                             flow: EvalResult {
                                 block,
@@ -2471,7 +2493,7 @@ impl<'a> PlanBuilder<'a> {
                         args,
                         type_arguments,
                     } => {
-                        let mut authored = None;
+                        let mut selected = None;
                         let synthetic = if let Some(op) = crate::map_ops::by_id(callee.as_str()) {
                             if instance.is_some() {
                                 return Err(plan_error(
@@ -2528,7 +2550,8 @@ impl<'a> PlanBuilder<'a> {
                                     expression.id
                                 )));
                             }
-                            crate::byte_ops::resolved_params(op)
+                            selected = Some(FrameParams::byte(op));
+                            Vec::new()
                         } else if callee.as_str() == crate::stdin_stream_ops::EOF_ID {
                             bounded_box::stream_eof_params(
                                 instance.is_some(),
@@ -2544,16 +2567,15 @@ impl<'a> PlanBuilder<'a> {
                             }
                             crate::host_io_ops::resolved_params(op)
                         } else if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
-                            if instance.is_some()
-                                || !type_arguments.is_empty()
-                                || args.len() != op.argument_count()
-                            {
-                                return Err(plan_error(format!(
-                                    "cleanup immutable list call `{}` has inconsistent shape",
-                                    expression.id
-                                )));
-                            }
-                            op.resolved_params()
+                            op.resolved_signature(type_arguments)
+                                .filter(|_| instance.is_none() && args.len() == op.argument_count())
+                                .ok_or_else(|| {
+                                    plan_error(format!(
+                                        "cleanup immutable list call `{}` has inconsistent shape",
+                                        expression.id
+                                    ))
+                                })?
+                                .0
                         } else if let Some(op) = crate::iterator_ops::by_id(callee.as_str()) {
                             iterator::resolved_params(
                                 &self.program.declarations,
@@ -2581,21 +2603,19 @@ impl<'a> PlanBuilder<'a> {
                                 &expression.id,
                             )?
                         } else {
-                            authored = Some(call_parameters::authored(
+                            selected = Some(FrameParams::Standard(call_parameters::authored(
                                 self.program,
                                 callee,
                                 instance.as_ref(),
                                 args.len(),
                                 &expression.id,
-                            )?);
+                            )?));
                             // Authored signatures stay borrowed; this carrier never allocates.
                             Vec::new()
                         };
-                        let params = authored.unwrap_or_else(|| Cow::Owned(synthetic));
-                        let owners = params
-                            .iter()
-                            .filter(|param| param.ownership == OwnershipMode::Own)
-                            .count();
+                        let params = selected
+                            .unwrap_or_else(|| FrameParams::Standard(Cow::Owned(synthetic)));
+                        let owners = params.owner_count();
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2744,7 +2764,10 @@ impl<'a> PlanBuilder<'a> {
                         }
                         if *mode == ResolvedMatchMode::Value
                             && self.needs_drop(&arms[0].value.ty)?
-                            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+                            && !crate::hir::collection_outcome::arm_owner_leaf(
+                                &self.program.declarations,
+                                &arms[0].value.ty,
+                            )
                         {
                             return Err(plan_error(
                                 "droppable match result reached the copy-only cleanup slice",
@@ -3200,7 +3223,7 @@ impl<'a> PlanBuilder<'a> {
                         let lend = super::native_rust::lends_string_place(
                             expression,
                             argument,
-                            params[index].ownership,
+                            params.ownership(index),
                         );
                         frames.push(Frame::CallAfterArg {
                             expression,
@@ -3237,8 +3260,8 @@ impl<'a> PlanBuilder<'a> {
                     let argument = &args[index];
                     let evaluated = results.pop().expect("call argument result retained");
                     let mut state = evaluated.state;
-                    if params[index].ownership == OwnershipMode::Own
-                        && self.needs_drop(&params[index].ty)?
+                    if params.ownership(index) == OwnershipMode::Own
+                        && self.needs_drop(params.ty(index))?
                     {
                         let source = evaluated.owned_source.ok_or_else(|| {
                             plan_error(format!(
@@ -3699,6 +3722,7 @@ impl<'a> PlanBuilder<'a> {
                         | ResolvedType::Unit
                         | ResolvedType::I64
                         | ResolvedType::I32
+                        | ResolvedType::U32
                         | ResolvedType::Char
                         | ResolvedType::U8
                         | ResolvedType::Usize
@@ -3812,7 +3836,7 @@ impl<'a> PlanBuilder<'a> {
                     arms,
                     index,
                     mut decision,
-                    branch_state,
+                    mut branch_state,
                     arm_results,
                     source,
                 } => {
@@ -3910,7 +3934,7 @@ impl<'a> PlanBuilder<'a> {
                                 decision = next_decision;
                             }
                         }
-                        let arm_state = if let Some(arm_region) = arm_region {
+                        let mut arm_state = if let Some(arm_region) = arm_region {
                             self.prepare_variant_match_arm(
                                 expression,
                                 mode,
@@ -3934,7 +3958,7 @@ impl<'a> PlanBuilder<'a> {
                                 arm_state.clone(),
                                 guard_region.unwrap_or(active_region),
                             )?;
-                            arm_entry = self.finish_variant_guard(
+                            (arm_entry, arm_state) = self.finish_variant_guard(
                                 guard,
                                 lowered,
                                 &branch_state,
@@ -3942,6 +3966,7 @@ impl<'a> PlanBuilder<'a> {
                                 active_region,
                                 guard_region,
                             )?;
+                            branch_state = self.after_variant_guard(branch_state, &arm_state)?;
                         }
                         frames.push(Frame::MatchAfterArm {
                             expression,
@@ -4045,7 +4070,7 @@ impl<'a> PlanBuilder<'a> {
                         let is_droppable_result = self.needs_drop(&expression.ty).unwrap_or(false);
                         if !direct_single_catchall
                             && !is_droppable_result
-                            && merged_state != entry_state
+                            && !merged_state.owns_same(&entry_state)
                         {
                             return Err(plan_error(
                                 "refutable match changes owned liveness, which the \
@@ -4531,6 +4556,7 @@ impl<'a> PlanBuilder<'a> {
             )),
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)
@@ -5489,7 +5515,8 @@ impl<'a> PlanBuilder<'a> {
         {
             return Err(plan_error(
                 "postfix `?` has inconsistent source, value, residual, or function types",
-            ));
+            )
+            .with_help(TRY_SHAPE_HELP));
         }
         for ty in [&operand.ty, residual_type] {
             let facts = self
@@ -5941,7 +5968,10 @@ impl<'a> PlanBuilder<'a> {
         }
         if *mode == ResolvedMatchMode::Value
             && self.needs_drop(&arms[0].value.ty)?
-            && !matches!(arms[0].value.ty, crate::hir::ResolvedType::String)
+            && !crate::hir::collection_outcome::arm_owner_leaf(
+                &self.program.declarations,
+                &arms[0].value.ty,
+            )
         {
             return Err(plan_error(
                 "droppable match result reached the copy-only cleanup slice",
@@ -5982,6 +6012,7 @@ impl<'a> PlanBuilder<'a> {
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -6050,7 +6081,7 @@ impl<'a> PlanBuilder<'a> {
         }
 
         let mut decision = scrutinee_result.block;
-        let branch_state = scrutinee_result.state;
+        let mut branch_state = scrutinee_result.state;
         let source = scrutinee_result.owned_source;
         let mut arm_results = Vec::with_capacity(arms.len());
         let first = self.prepare_true_iterator_match(expression, region)?;
@@ -6113,7 +6144,7 @@ impl<'a> PlanBuilder<'a> {
                 }
             }
 
-            let arm_state = if let Some(arm_region) = arm_region {
+            let mut arm_state = if let Some(arm_region) = arm_region {
                 self.prepare_variant_match_arm(
                     expression,
                     *mode,
@@ -6137,7 +6168,7 @@ impl<'a> PlanBuilder<'a> {
                     arm_state.clone(),
                     guard_region.unwrap_or(region),
                 )?;
-                arm_entry = self.finish_variant_guard(
+                (arm_entry, arm_state) = self.finish_variant_guard(
                     guard,
                     lowered,
                     &branch_state,
@@ -6145,6 +6176,7 @@ impl<'a> PlanBuilder<'a> {
                     region,
                     guard_region,
                 )?;
+                branch_state = self.after_variant_guard(branch_state, &arm_state)?;
             }
             let mut result = self.lower_expr_recursive_reference(
                 &arm.value,
@@ -6368,6 +6400,9 @@ fn condition_id(expression: &ResolvedExpr) -> Result<ExpressionId, Diagnostic> {
     };
     Ok(condition.id.clone())
 }
+
+/// What to write where `?` cannot pass the error on.
+const TRY_SHAPE_HELP: &str = "`?` needs a `Result` of Copy scalars on both sides, or the same `string` error on both; otherwise write the arms: `match f(n) { Ok(v) => Ok(string_from_i64(v)), Err(e) => Err(e), }`";
 
 fn plan_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-H006", format!("cleanup plan: {}", message.into()))

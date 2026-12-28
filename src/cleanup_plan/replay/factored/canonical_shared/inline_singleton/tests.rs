@@ -1,4 +1,4 @@
-//! Complete immediate-owner controls. All measurements remain authored/unrun.
+//! Complete immediate-owner controls. Historical observations are revision-specific.
 use super::super::lexical_successors::census as old_census;
 use super::*;
 use crate::bounded_output::with_limit_usage_refusal;
@@ -196,6 +196,11 @@ fn actual_old_and_inline_frame_and_output_layouts_keep_the_original_capacity_inv
     assert_eq!(
         size_of::<CanonicalFrame<'static>>(),
         size_of::<super::super::CanonicalFrame>()
+            + if cfg!(target_arch = "wasm32") {
+                align_of::<super::super::CanonicalFrame>()
+            } else {
+                0
+            }
     );
     assert_eq!(
         align_of::<CanonicalFrame<'static>>(),
@@ -253,6 +258,88 @@ fn zero_one_many_and_repeated_labels_preserve_complete_immediate_ids_work_and_dr
         }
     }
 }
+// Read the actual retained frame capacities before both owners drop. Keep
+// this joint comparison outside the independent allocation probes.
+fn matched_capacities(
+    f: &ResolvedFunction,
+    a: &Automaton,
+    sink: usize,
+    root: usize,
+    required_state: &[(usize, u64)],
+) -> (usize, usize) {
+    let (capacities, refused, _, _) = with_limit_usage_refusal(64 * 1024 * 1024, || {
+        let mut x = ReplayBudget::new();
+        let mut y = ReplayBudget::new();
+        x.reserve_bytes(
+            f,
+            super::super::Canonicalizer::CONSTRUCTOR_CONTROLS + OLD_CALL,
+            "889 old complete owner",
+        )
+        .unwrap();
+        y.reserve_bytes(
+            f,
+            Canonicalizer::CONSTRUCTOR_CONTROLS + NEW_CALL,
+            "889 current complete owner",
+        )
+        .unwrap();
+        let mut old = super::super::Canonicalizer::new(a, sink);
+        let mut current = Canonicalizer::new(a, sink);
+        x.reserve_array::<(usize, u64)>(f, 1, "889 root").unwrap();
+        y.reserve_array::<(usize, u64)>(f, 1, "889 root").unwrap();
+        let expected = old.id(f, vec![(root, 1)], &mut x).unwrap();
+        assert!(expected.is_some());
+        assert_eq!(current.id(f, vec![(root, 1)], &mut y).unwrap(), expected);
+        assert!(old.ids.iter().eq(current.ids.iter()));
+        assert!(old.states.iter().eq(current.states.iter()));
+        assert!(current
+            .states
+            .iter()
+            .any(|(state, _)| state.as_slice() == required_state));
+        assert!(old.frames.is_empty() && current.frames.is_empty());
+        (old.frames.capacity(), current.frames.capacity())
+    });
+    assert!(!refused);
+    capacities
+}
+
+#[test]
+fn acyclic_singleton_preserves_both_distinct_targets_under_one_label() {
+    use super::super::super::SkeletonTerminal::{Failure, Success};
+    let f = function();
+    let mut a = Automaton::default();
+    let mut setup = ReplayBudget::unobserved();
+    let sink = a.node(&f, &mut setup).unwrap();
+    let left = a.node(&f, &mut setup).unwrap();
+    let right = a.node(&f, &mut setup).unwrap();
+    let root = a.node(&f, &mut setup).unwrap();
+    for (child, terminal) in [(right, Failure), (left, Success)] {
+        a.movement(&f, &mut setup, root, Label::End(Success), child)
+            .unwrap();
+        a.movement(&f, &mut setup, child, Label::End(terminal), sink)
+            .unwrap();
+    }
+    let (before, after) = matched_capacities(&f, &a, sink, root, &[(left, 1), (right, 1)]);
+    assert_eq!(before, after);
+    let observe = |old| {
+        run(
+            old,
+            &f,
+            &a,
+            sink,
+            root,
+            1,
+            64 * 1024 * 1024,
+            MAX_REPLAY_WORK_UNITS,
+            0,
+        )
+    };
+    let old = observe(true);
+    let current = observe(false);
+    same(&old, &current);
+    assert!(current.shapes.complete && !current.shapes.overflowed);
+    assert_eq!(current.shapes.arity, [1, 1, 1]);
+}
+
 #[test]
 fn genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_old() {
     let f = function();
@@ -307,8 +394,22 @@ fn genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_
     let drop_bytes =
         current.shapes.unit_drops * 2 * size_of::<Rc<ordered_weights::OrderedWeights>>()
             + current.shapes.general_drops * 2 * size_of::<ordered_weights::OrderedWeights>();
-    // The two genuine complete Frame types have equal width, and the identical
-    // push/pop order keeps every cumulative replacement capacity invoice equal.
+    // At depth d the pending exits and the last enter need d + 1 slots.
+    // Each push reserves one slot and growth doubles the backing exactly.
+    // The fixture appends each predecessor immediately after its child.
+    // Enter the same chain with fresh owners at each first capacity crossing.
+    assert_eq!(root, sink + 64);
+    let capacities = [0, 1, 2, 4, 8, 16, 32, 64].map(|depth| {
+        let start = sink + depth;
+        matched_capacities(&f, &a, sink, start, &[(start, 1)])
+    });
+    let before = capacities.map(|pair| pair.0);
+    let after = capacities.map(|pair| pair.1);
+    assert_eq!(before, [1, 2, 4, 8, 16, 32, 64, 128]);
+    assert_eq!(after, before);
+    let old_bytes = before.iter().sum::<usize>() * size_of::<super::super::CanonicalFrame>();
+    let new_bytes = after.iter().sum::<usize>() * size_of::<CanonicalFrame<'static>>();
+    eprintln!("OPT889 growth old={before:?} current={after:?} bytes={old_bytes}/{new_bytes}");
     let expected = one as i128
         * (old_per as i128 - inline_exit::RECEIVING as i128 - inline_exit::FIELDS as i128
             + size_of::<(Label, SharedWeighted)>() as i128)
@@ -316,7 +417,9 @@ fn genuine_long_singleton_chain_has_positive_complete_typed_net_without_padding_
         - inline_exit::PRIMITIVES as i128
         - m as i128 * extra_cold as i128
         - n as i128 * inline_exit::SELECT as i128
-        - drop_bytes as i128;
+        - drop_bytes as i128
+        + old_bytes as i128
+        - new_bytes as i128;
     assert_eq!(old.paid as i128 - current.paid as i128, expected);
     assert!(
         expected > 0 && current.paid < old.paid,
@@ -379,7 +482,6 @@ fn every_small_work_cut_and_cycle_keep_six_fields_before_later_receiving() {
 fn singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short() {
     let function = function();
     let (automaton, sink, root) = graph(&function, 4, 1, false);
-    let growth_bytes = 8 * size_of::<CanonicalFrame<'static>>();
     let phase = "factored canonical child frames";
     let diagnostic = failure(Diagnostic::io(
         "SPX-H006",
@@ -390,6 +492,12 @@ fn singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short
     ));
 
     let observe = |old| {
+        let slot_bytes = if old {
+            size_of::<super::super::CanonicalFrame>()
+        } else {
+            size_of::<CanonicalFrame<'static>>()
+        };
+        let growth_bytes = 8 * slot_bytes;
         let with_limit = |limit, floor| {
             run(
                 old,

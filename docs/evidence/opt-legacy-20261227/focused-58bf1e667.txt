@@ -1,0 +1,33 @@
+running 10 tests
+test cleanup_plan::renewal_profile::ordinary::tests::paid_whole_family_collectors_match_saved_per_query_oracle_and_current_subject ... ok
+test cleanup_plan::renewal_profile::ordinary::vector::tests::branch_scratch_inside_consuming_loops_and_conditions ... OPT3415 consuming before=Bill { backing: 26424, scans: 1, work: 1561 } after=Bill { backing: 1752, scans: 0, work: 1515 } heap=Metrics { allocations: 24, reallocations: 0, allocated: 656, freed: 656, live: 0, highwater: 400, invalid: false }
+OPT3415 condition before=Bill { backing: 25432, scans: 1, work: 462 } after=Bill { backing: 760, scans: 0, work: 451 } heap=Metrics { allocations: 10, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 200, invalid: false }
+OPT3415 lexical-condition before=Bill { backing: 25432, scans: 1, work: 516 } after=Bill { backing: 760, scans: 0, work: 505 } heap=Metrics { allocations: 10, reallocations: 0, allocated: 288, freed: 288, live: 0, highwater: 200, invalid: false }
+ok
+test cleanup_plan::renewal_profile::ordinary::vector::tests::branch_scratch_nested_ordinary_and_outside_join_are_preserved ... OPT3415 nested before=Bill { backing: 1864, scans: 0, work: 2041 } after=Bill { backing: 1864, scans: 0, work: 2041 } heap=Metrics { allocations: 26, reallocations: 0, allocated: 720, freed: 720, live: 0, highwater: 416, invalid: false }
+OPT3415 outside before=Bill { backing: 25488, scans: 1, work: 529 } after=Bill { backing: 25488, scans: 1, work: 529 } heap=Metrics { allocations: 11, reallocations: 0, allocated: 320, freed: 320, live: 0, highwater: 200, invalid: false }
+ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_binds_the_entire_fresh_module_before_any_attachments ... ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_is_paid_without_heap_or_a_short_success ... OPT3419 census_paid=624 heap=0
+ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_limits_the_inventory_and_parameters_before_traversal ... ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_rejects_nested_duplicate_contract_and_unsupported_sites ... ok
+test project::build::tests::revision_construction::ordinary_project_revision_reuses_construction_only_and_preserves_replay ... OPT3399 ordinary=4945206 forwarding=818 reporting_controls=22888 typed=4967276
+OPT3399 files=4 public_parse_sites before=["./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807"] after=["./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807"] reporting_before=["./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807"] reporting=["./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807", "./src/prelude.rs:807"]
+ok
+test workspace_graph::expected_projection::mode6_identity::entry_headers::tests::entry_headers_full_retained_dense_owned_and_conditional_through_drop ... OPT3398 imported=false expressions=2 saving=192 pair_payment=9048->9512 before=103288 after=103096 heap=Metrics { allocations: 0, reallocations: 0, allocated: 0, freed: 0, live: 0, highwater: 0, invalid: false }
+OPT3398 imported=false expressions=2 saving=192 pair_payment=9048->9512 before=104575 after=104383 heap=Metrics { allocations: 0, reallocations: 0, allocated: 0, freed: 0, live: 0, highwater: 0, invalid: false }
+OPT3398 live=9725 through_drop=Metrics { allocations: 753, reallocations: 46, allocated: 158466, freed: 158466, live: 0, highwater: 35841, invalid: false }
+OPT3398 imported=false expressions=66 saving=6336 pair_payment=19128->19592 before=699768 after=693432 heap=Metrics { allocations: 24, reallocations: 20, allocated: 10080, freed: 10080, live: 0, highwater: 3328, invalid: false }
+OPT3398 imported=false expressions=66 saving=6336 pair_payment=19128->19592 before=701055 after=694719 heap=Metrics { allocations: 24, reallocations: 20, allocated: 10080, freed: 10080, live: 0, highwater: 3328, invalid: false }
+OPT3398 live=44969 through_drop=Metrics { allocations: 5732, reallocations: 850, allocated: 1651324, freed: 1651324, live: 0, highwater: 79245, invalid: false }
+OPT3398 imported=false expressions=14 saving=1344 pair_payment=14232->14696 before=205769 after=204425 heap=Metrics { allocations: 6, reallocations: 0, allocated: 192, freed: 192, live: 0, highwater: 64, invalid: false }
+OPT3398 imported=false expressions=14 saving=1344 pair_payment=14232->14696 before=207056 after=205712 heap=Metrics { allocations: 6, reallocations: 0, allocated: 192, freed: 192, live: 0, highwater: 64, invalid: false }
+OPT3398 live=33930 through_drop=Metrics { allocations: 11416, reallocations: 1781, allocated: 1350227, freed: 1350227, live: 0, highwater: 60861, invalid: false }
+OPT3398 imported=true expressions=15 saving=1440 pair_payment=14456->14920 before=235683 after=234243 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }
+OPT3398 imported=true expressions=15 saving=1440 pair_payment=14456->14920 before=216122 after=214682 heap=Metrics { allocations: 8, reallocations: 0, allocated: 416, freed: 416, live: 0, highwater: 128, invalid: false }
+OPT3398 live=37558 through_drop=Metrics { allocations: 12048, reallocations: 1830, allocated: 1480874, freed: 1480874, live: 0, highwater: 64565, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::entry_headers::tests::entry_headers_pay_empty_misses_overflow_and_sticky_limits ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 3.36s

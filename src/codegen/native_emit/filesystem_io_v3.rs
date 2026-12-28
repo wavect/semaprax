@@ -1,7 +1,8 @@
 //! Native C11 lowering for the closed callback-backed Filesystem I/O v3 ABI.
 //!
 //! The generated translation unit has no filesystem imports.  A host supplies
-//! every operation through this one invocation-scoped callback table.
+//! every operation through this one invocation-scoped callback table. Only the
+//! executable form adds a provider, for the directory named by its argument.
 
 use std::collections::HashMap;
 
@@ -77,6 +78,28 @@ pub fn emit_hir_c_with_filesystem_io_v3(
         NativeOutputProfile::FilesystemCommandIoV3,
         Some(&command.id),
     )
+}
+
+/// The same translation unit with the process provider and `main`, so that it
+/// links as an executable. The executable takes the directory it may use as
+/// its one argument, and a callback exists only for a permitted effect.
+pub(crate) fn emit_hir_c_with_filesystem_process_v3(
+    program: &ResolvedProgram,
+    command_id: &str,
+) -> Result<String, Diagnostic> {
+    let source = emit_hir_c_with_filesystem_io_v3(program, command_id)?;
+    let permitted = |effect: &str| {
+        program
+            .permits
+            .iter()
+            .any(|permit| permit.as_str() == effect)
+    };
+    Ok(format!(
+        "{source}\n#define SPX_FS_MAY_READ_V3 {}\n#define SPX_FS_MAY_WRITE_V3 {}\n{}",
+        u8::from(permitted(ops::READ_EFFECT)),
+        u8::from(permitted(ops::WRITE_EFFECT)),
+        include_str!("filesystem_process_v3.c"),
+    ))
 }
 
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram) {

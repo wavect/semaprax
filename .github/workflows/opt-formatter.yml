@@ -1,10 +1,21 @@
 name: OPT formatter and diagnostic replay
 on:
   workflow_dispatch:
+    inputs:
+      diagnostic_regressions:
+        description: Run only the ten parser, verifier and interpreter regressions for OPT 3213–3216
+        type: boolean
+        default: false
+      repair_checks:
+        description: Run only the file, editor and float checks or the library controls
+        type: choice
+        options: [none, repairs, proofs, both]
+        default: none
 permissions:
   contents: read
 jobs:
   formatter:
+    if: ${{ !inputs.diagnostic_regressions && (inputs.repair_checks == 'none' || !inputs.repair_checks) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -69,3 +80,87 @@ jobs:
           python3 benchmarks/cross-language-v1/repair_context/diagnostic_runs.py \
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes \
             --compare benchmarks/cross-language-v1/repair_context/diagnostic-run-cost.json
+
+  diagnostics:
+    if: inputs.diagnostic_regressions || (inputs.repair_checks && inputs.repair_checks != 'none')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Require both target engines and fetch locked dependencies
+        run: |
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check both harnesses and require every selected case
+        if: inputs.diagnostic_regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            foreign_syntax_hints::negation_after_a_call_points_to_the_missing_semicolon
+            foreign_syntax_hints::operators_and_statements_from_other_languages_name_the_admitted_form
+            printing_web::loop_invariants::list_quantifier_indices_do_not_capture_authored_names
+            printing_web::loop_invariants::a_list_and_a_negated_exists_are_kept_by_fmt
+            verifier_hints::member_methods_are_receiver_scoped_and_override_aware
+            verifier_hints::member_method_ties_use_only_the_effective_argument_count
+            verification_and_cli::envelope_replay_rejects_duplicate_members_before_and_inside_the_digest
+            verification_and_cli::envelope_replay_keeps_internal_strings_strict
+            verification_and_cli::envelope_replay_distinguishes_integer_input_from_emitted_zero
+            verification_and_cli::failed_status_envelopes_replay_and_pin_compiler_owned_statuses
+          )
+          log="$RUNNER_TEMP/diagnostics.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax \
+            --test language --test interpreter_v1 -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for test_name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $test_name ... ok" "$log")" = 1
+          done
+          test "$(grep -Ec '^test result: ok\. [46] passed; 0 failed; 0 ignored;' "$log")" = 2
+      - name: Check file and editor repairs and both literal precisions
+        if: inputs.repair_checks == 'repairs' || inputs.repair_checks == 'both'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            diagnostic_edits::diagnostic_edits_call_before_negation_preserves_the_original_location
+            editor_buffer::editor_buffer_suggest_call_before_negation_checks_the_whole_candidate
+            foreign_syntax_hints::negation_after_a_call_points_to_the_missing_semicolon
+            floating_point_scalars::float_literal_overflow_names_the_precision_and_spans_the_whole_literal
+          )
+          log="$RUNNER_TEMP/repairs.log"
+          cargo test --offline --locked --color never --no-fail-fast -p semaprax \
+            --test cli_check_routing_v1 --test projections --test language -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for test_name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $test_name ... ok" "$log")" = 1
+          done
+      - name: Check the two Project visitors, verifier advice and scanner storage
+        if: inputs.repair_checks == 'proofs' || inputs.repair_checks == 'both'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            workspace_graph::expected_projection::call_carriers::joint::classifier_tests::failed_classifier_suffix_preserves_both_censuses_and_prices_live_bodies
+            source_verify::iterative_verifier_tests::member_spelling_advice_matches_recursive_oracle
+            literal_format::tests::literal_format_rendering_allocates_only_exact_prepaid_pieces_and_decoded_bytes
+            literal_format::tests::counting_and_materializing_preserve_the_exact_scanner_reservation
+          )
+          log="$RUNNER_TEMP/proofs.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" \
+            --test-threads=1 --format pretty --show-output 2>&1 | tee "$log"
+          for test_name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $test_name ... ok" "$log")" = 1
+          done

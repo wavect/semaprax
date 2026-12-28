@@ -271,7 +271,6 @@ fn main() -> i64 { guarded() }
 fn missing_effect_is_rejected() {
     let source = r#"
 module test.effects;
-permit { clock.read }
 @id("clock.tick")
 fn tick(value: i64) -> i64 uses { clock.read } { value + 1 }
 @id("app.main")

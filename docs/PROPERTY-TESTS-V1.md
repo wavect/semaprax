@@ -26,7 +26,14 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
 - `--strict`: after the report is printed, exit with status 1 when a function
-  is `deferred` or a case ended with `call_depth_exceeded`. Standard error
+  is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
+  that meets `requires` stopped the function at a division by zero or an
+  index outside its list (`division_by_zero`, `remainder_by_zero`, a reason
+  with `index` or `bounds`): that input is a witness of an operation that
+  nothing guards. Without such an input nothing is claimed. An integer
+  overflow (`arithmetic_overflow`, `negation_overflow`) is counted in
+  `runtime_reasons` and does not fail `--strict`: every `a + b` without
+  bounds has one. Standard error
   names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model
@@ -34,8 +41,8 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
 A function is admitted only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
 (`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
-`borrow str` or `Vec<i64>` parameters, and returns one of these types except
-`str` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
+`borrow str`, `Vec<i64>` or `borrow Vec<string>` parameters, and returns one
+of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -72,7 +79,9 @@ Each candidate tuple is classified exactly once:
    violations surface as the `callee_requires_violated` runtime reason. A
    callee's postconditions are not evaluated. Runtime reasons are closed:
    `arithmetic_overflow`, `division_by_zero`, `remainder_by_zero`,
-   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`.
+   `negation_overflow`, `call_depth_exceeded`, `callee_requires_violated`, and
+   `loop_invariant_violated` for a false loop `invariant` of the function or
+   one that it calls; `--strict` fails on the last.
    Width-specific overflow statuses collapse into `arithmetic_overflow`.
    Floats never select a runtime failure: division by zero yields an
    infinity, exactly like the interpreter engine. Every loop iteration
@@ -126,7 +135,8 @@ into an exact domain that it enumerates when it is small.
 
 A `decreases` clause names an `i64` that gets smaller with every repetition. A
 function has at most one, beside `requires` and `ensures`; a `while` has it after
-its condition. For a size write a conversion, such as `decreases n as i64`.
+its condition, beside its [invariants](WHILE-LOOPS-V1.md#invariants), and `loop`
+before its body. For a size write a conversion, such as `decreases n as i64`.
 
 ```semaprax
 module demo.measure;
@@ -171,10 +181,10 @@ for a loop. `--strict` fails such a report.
 - Sampled cases are not a proof of termination, and no solver discharges the
   clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
   a measure that stays the same or grows without running anything.
-- `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- `for` takes no clause; it always ends.
 - A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
   the functions a law calls, and one that does not decrease fails the law. The laws
-  of a Project are sampled without this comparison.
+  of a Project compare them too, also in the functions of other sources.
 
 ### Laws
 
@@ -204,7 +214,8 @@ distinguishable without relying on any platform's decimal formatting.
 ## Text and lists
 
 `borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
-borrowed) are generated. A record or other list parameter stays deferred.
+borrowed) are generated. For `Vec<string>` only a borrowed parameter is
+generated. A record or other list parameter stays deferred.
 
 - The first cases use fixed texts and lists. The texts include the empty text,
   characters of two, three and four bytes, NUL, quotes, a combining character
@@ -215,6 +226,13 @@ borrowed) are generated. A record or other list parameter stays deferred.
 - Later cases draw up to 16 characters from a small alphabet, or up to 16
   integers. In such a function every other sampled `i64` lies in `-2..=18`,
   where an index or a count usually is.
+- A borrowed text list starts with twelve fixed cases in order. These cover
+  the empty list, one empty string, ASCII, multibyte Unicode, an embedded
+  NUL, duplicates, a relative path followed by a parent path, an absolute
+  path, an absolute path after a safe entry, both separators, a 64-byte
+  element and 16 identical elements. These are plain strings with no file
+  access. Later draws use at most 16 elements of at most 16 Unicode scalars
+  each. The bounds are 16 elements and 64 UTF-8 bytes per element.
 - A `usize` is `0`, `1`, `2`, `3` or one of the three largest values first. Every
   other sampled one is at most 18, the rest cover the full range.
 - These functions run in the reference interpreter, so a case computes what
@@ -223,16 +241,21 @@ borrowed) are generated. A record or other list parameter stays deferred.
 - A callee's postconditions are checked here. A false one is the runtime reason
   `callee_ensures_violated`.
 - One case may use 20,000 steps and build 1 MiB of text. More is the runtime
-  reason `case_limit`, and the search continues. A checked failure outside
+  reason `case_limit`, and the search continues. A generated text list costs
+  one step plus one per element, including empty strings. Its bytes count
+  toward both the text budget and the 65,536-byte invocation root limit. A checked failure outside
   arithmetic is reported as its status, `domain/code`.
 - A counterexample is reduced before it is reported, with at most 256 probes,
   under the [reduction rules](PROPERTY-WITNESS-V1.md#search-and-reduction).
 
 The report spells a text as a JSON string, which `semaprax interpret --arg`
-takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and a list
+takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and an integer list
 as its literal, such as `[1, -2]`. A list has the
 capacity of that literal, its length. The same call fails the same clause in the
-interpreter and in native code. The schema is unchanged.
+interpreter and in native code. A text list is a compact JSON array of
+strings inside the existing argument value field. Decode the array and
+escape each string for source replay. This adds no CLI argument spelling
+or checkpoint type. Sampling gives evidence only for the inputs evaluated.
 
 Until 2026-12-23 the samples of a scalar parameter repeated after eight draws.
 A report whose cases go beyond the fixed values can therefore differ from an

@@ -83,7 +83,16 @@ class SharedRuntimeChecks(unittest.TestCase):
         seal = {'schema': 'semaprax.json-codec-publication-seal.v1', 'nonce': 'runner-owned',
             'receipt_bytes': len(artifact), 'receipt_sha256': 'sha256:' + hashlib.sha256(artifact).hexdigest()}
         raw = encode(seal)
+        self.assertEqual(raw, b'{"schema":"semaprax.json-codec-publication-seal.v1",'
+                         b'"nonce":"runner-owned","receipt_bytes":' + str(len(artifact)).encode() +
+                         b',"receipt_sha256":"sha256:' + hashlib.sha256(artifact).hexdigest().encode() + b'"}\n')
         self.assertEqual(broker.publication_seal(raw, 'runner-owned', artifact), seal)
+        for changed in [encode(dict(reversed(list(seal.items())))), b' ' + raw,
+                        raw.replace(b',"nonce"', b', "nonce"'), raw[:-1] + b' \n',
+                        raw.replace(b'runner-owned', br'\u0072unner-owned'), raw + b'\n']:
+            with self.subTest(changed=changed):
+                self.assertEqual(decode(changed), seal)
+                self.assertRaises(Refusal, broker.publication_seal, changed, 'runner-owned', artifact)
         for changed in [raw[:-1], raw[:-1] + b'\r\n', raw + raw, raw + b'garbage',
                 raw.replace(b'runner-owned', b'foreign'),
                 encode(dict(seal, receipt_bytes=True)), encode(dict(seal, receipt_bytes=len(artifact)+1)),
@@ -504,10 +513,14 @@ class SharedRuntimeChecks(unittest.TestCase):
         config = self.config()
         self.assertNotEqual(config['runtime_contracts_sha256']['semaprax'],
                             config['runtime_contracts_sha256']['typescript'])
-        for contracts in [{'semaprax': 'a'*64}, {'semaprax':'a'*64,'typescript':'bad'},
-                {'semaprax':'a'*64,'typescript':'d'*64,'foreign':'f'*64}]:
-            self.assertRaises(Refusal, runtime.matched_configuration,
-                dict(config, runtime_contracts_sha256=contracts))
+        valid = config['runtime_contracts_sha256']
+        self.assertEqual(runtime.matched_configuration(config), config)
+        for contracts in [None, {'semaprax': valid['semaprax']}, {'typescript': valid['typescript']},
+                          dict(valid, typescript='bad'), dict(valid, semaprax='A' * 64),
+                          dict(valid, foreign='f' * 64)]:
+            with self.subTest(contracts=contracts):
+                self.assertRaises(Refusal, runtime.matched_configuration,
+                    dict(config, runtime_contracts_sha256=contracts))
         authority = SimpleNamespace(workspace_root=Path('/candidate'), sandbox_policy={
             'type': 'workspaceWrite', 'writableRoots': ('/candidate',), 'networkAccess': False,
             'excludeSlashTmp': True, 'excludeTmpdirEnvVar': True})
@@ -516,6 +529,49 @@ class SharedRuntimeChecks(unittest.TestCase):
                 ('excludeSlashTmp', False), ('excludeTmpdirEnvVar', False)]:
             self.assertRaises(Refusal, runtime.fixed_policy, SimpleNamespace(
                 workspace_root=Path('/candidate'), sandbox_policy=dict(authority.sandbox_policy, **{key:value})))
+
+    def test_identical_trial_contracts_refuse_before_session_launch(self):
+        for arm, other in [('semaprax', 'typescript'), ('typescript', 'semaprax')]:
+            with self.subTest(arm=arm):
+                config = self.config()
+                contracts = config['runtime_contracts_sha256']
+                contracts[arm] = contracts[other]
+                with self.assertRaisesRegex(Refusal, 'distinct trial contracts required'):
+                    runtime.matched_configuration(config)
+                # Exercise the runner entry without supplying or imitating a grant.
+                with mock.patch.object(runtime, 'Session', side_effect=AssertionError('no session')) as session:
+                    with self.assertRaisesRegex(Refusal, 'distinct trial contracts required'):
+                        broker.run_shared_trial(None, config, arm, 'not sent', Path('candidate'), Path('evidence'))
+                    session.assert_not_called()
+
+    def test_trial_root_and_arm_must_match_before_evidence_or_session(self):
+        config = self.config()
+        root = Path('/candidate')
+        for arm, other in [('semaprax', 'typescript'), ('typescript', 'semaprax')]:
+            contract = config['runtime_contracts_sha256'][arm]
+            plan = SimpleNamespace(workspace_root=root, contract_sha256=contract,
+                                   authorize_cwd=mock.Mock(), check_private_path=mock.Mock())
+            self.assertIs(broker._trial_root(plan, config, arm, root), root)
+            plan.authorize_cwd.assert_called_once_with(str(root))
+            plan.authorize_cwd.reset_mock()
+            # Stop at preflight. The real authority still refuses this plan.
+            with self.assertRaises(Refusal):
+                broker.require_authority(plan)
+            with mock.patch.object(broker, 'require_authority'), \
+                    mock.patch.object(runtime, 'Session', side_effect=AssertionError('no session')) as session, \
+                    mock.patch.object(Path, 'mkdir', side_effect=AssertionError('no evidence')) as mkdir:
+                for selected, path in [(other, root), ('unknown', root), ([], root),
+                                       (arm, Path('/elsewhere')), (arm, Path('candidate')),
+                                       (arm, Path('/other/../candidate')), (arm, root / 'child')]:
+                    with self.subTest(arm=arm, selected=selected, path=path), self.assertRaises(Refusal):
+                        broker.run_shared_trial(plan, config, selected, 'not sent', path, Path('evidence'))
+                plan.authorize_cwd.assert_not_called()
+                plan.authorize_cwd.side_effect = Refusal('cwd not authorized')
+                with self.assertRaisesRegex(Refusal, 'cwd not authorized'):
+                    broker.run_shared_trial(plan, config, arm, 'not sent', root, Path('evidence'))
+                plan.check_private_path.assert_not_called()
+                mkdir.assert_not_called()
+                session.assert_not_called()
 
     def test_evidence_collision_does_not_open_or_leak_a_candidate_descriptor(self):
         with tempfile.TemporaryDirectory(prefix='869-resource-only-') as tmp:

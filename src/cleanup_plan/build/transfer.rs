@@ -19,6 +19,16 @@ impl PlanBuilder<'_> {
         });
         let source_flags = self.flags_under(&source);
         let destination_flags = self.flags_under(&destination);
+        if renewal.is_none()
+            && self.transfer_sealed(
+                (block, &at),
+                (&source, &source_flags),
+                (&destination, &destination_flags),
+                state,
+            )?
+        {
+            return Ok(());
+        }
         if source_flags.len() != destination_flags.len() || source_flags.is_empty() {
             return Err(plan_error(format!(
                 "transfer at `{at}` has incompatible cleanup shapes"

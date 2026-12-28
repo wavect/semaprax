@@ -661,6 +661,14 @@ module test.generic_aggregate_layout;
         declaration: DeclarationId::new("test.phantom"),
         arguments: vec![ResolvedType::Bool],
     };
+    let phantom_word = ResolvedType::Nominal {
+        declaration: DeclarationId::new("test.phantom"),
+        arguments: vec![ResolvedType::U32],
+    };
+    assert!(!super::concrete_layout_instance_is_admitted(
+        &program,
+        &phantom_word
+    ));
     let i64_layout =
         AggregateLayout::for_type(&program, AggregateTarget::Native64, &phantom_i64).unwrap();
     let bool_layout =
@@ -926,5 +934,33 @@ fn internal_collection_record_layout_authenticates_owning_leaves_on_both_targets
         let mut forged = layout;
         forged.fields[0].nested_digest = [0; 32];
         assert!(forged.validate(&program).is_err());
+    }
+}
+
+#[test]
+fn unsigned_word_is_not_a_record_field_or_concrete_argument() {
+    let mut program = program();
+    let wrapper = DeclarationId::new("mono-wrapper.type");
+    let boxed = |ty| ResolvedType::Nominal {
+        declaration: DeclarationId::new("generic-box.type"),
+        arguments: vec![ty],
+    };
+    for target in [AggregateTarget::Native64, AggregateTarget::Wasm32] {
+        replace_mono_wrapper_field(&mut program, ResolvedType::I32);
+        AggregateLayout::for_record(&program, target, &wrapper).unwrap();
+        replace_mono_wrapper_field(&mut program, ResolvedType::U32);
+        let direct = AggregateLayout::for_record(&program, target, &wrapper).unwrap_err();
+        assert_eq!(direct.code, "SPX-H007");
+        assert!(direct.message.contains("type `u32` is not a scalar"));
+
+        AggregateLayout::for_type(&program, target, &boxed(ResolvedType::I64)).unwrap();
+        let forbidden = boxed(ResolvedType::U32);
+        assert!(!super::concrete_layout_instance_is_admitted(
+            &program, &forbidden
+        ));
+        replace_mono_wrapper_field(&mut program, forbidden);
+        let nested = AggregateLayout::for_record(&program, target, &wrapper).unwrap_err();
+        assert_eq!(nested.code, "SPX-H007");
+        assert!(nested.message.contains("invalid concrete arguments"));
     }
 }

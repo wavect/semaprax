@@ -5,7 +5,10 @@ pub(super) fn unchanged(before: &dyn ScopeRead, after: &dyn ScopeRead) -> Result
         after.get(id).is_some_and(|new| {
             old.availability == new.availability
                 && old.moved_places == new.moved_places
-                && old.definitely_partial == new.definitely_partial
+                // `a && b` joins two paths, which may write the same places
+                // otherwise, as the body of a loop does.
+                && (old.definitely_partial == new.definitely_partial
+                    || loop_state::implied(old, new) && loop_state::implied(new, old))
         })
     }) {
         Ok(())

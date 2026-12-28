@@ -100,6 +100,7 @@ pub(super) fn evaluation_children(expression: &ResolvedExpr) -> EvaluationChildr
         | ResolvedExprKind::If { .. }
         | ResolvedExprKind::Match { .. }
         | ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)

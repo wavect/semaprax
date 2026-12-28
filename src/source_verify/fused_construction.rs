@@ -52,8 +52,8 @@ pub(crate) const MAX_SELECTED_ROWS: u32 = 4_096;
 pub(crate) const MAX_SELECTED_EXTENT_BYTES: u64 = 131_072;
 /// Inclusive declared field bound for an admissible row record.
 pub(crate) const MAX_ROW_FIELDS: usize = 8;
-/// Inclusive owned (String or Bytes) field bound, matching the existing
-/// owned-leaf Vec slice; exactly one of them is the Bytes producer field.
+/// Inclusive owned (String or Bytes) field bound of the construction, not of
+/// a stored row; exactly one of them is the Bytes producer field.
 pub(crate) const MAX_ROW_OWNED_FIELDS: usize = 2;
 
 /// Why a function has no selected source proof. Variants are ordered by the

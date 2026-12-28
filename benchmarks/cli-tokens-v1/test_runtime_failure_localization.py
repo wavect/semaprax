@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import runtime_failure_localization as localization
 from runtime_failure_localization import report, verify_transcript
 
 
@@ -85,3 +87,96 @@ class TranscriptVerificationTests(unittest.TestCase):
         self.transcript.write_bytes(raw)
         with self.assertRaises(json.JSONDecodeError):
             verify_transcript(self.transcript, hashlib.sha256(raw).hexdigest(), (1,))
+
+
+class PairedTraceTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.recount = json.loads(localization.RECOUNT.read_bytes())
+        self.files = {}
+        for trial in self.recount["trials"]:
+            number = trial["number"]
+            if trial["arm"] != "semaprax" or number not in (2, 3):
+                continue
+            thread = f"private-thread-{number}"
+            traces = {
+                "exec": (json.dumps({"type": "thread.started", "thread_id": thread}) + "\n").encode()
+                        + b'{"type":"item.completed","output":"private output"}\n' * 49
+                        + b'{"type":"turn.completed"}\n',
+                "rollout": (json.dumps({"type": "session_meta", "payload": {"id": thread}}) + "\n").encode()
+                           + b'{"type":"event_msg","payload":{"text":"private prompt"}}\n',
+            }
+            for kind, raw in traces.items():
+                suffix = "jsonl" if kind == "exec" else "rollout.jsonl"
+                path = self.root / f"semaprax-{number:02d}.{suffix}"
+                path.write_bytes(raw)
+                self.files[number, kind] = path
+                trial["evidence_sha256"][kind] = localization.sha256(raw)
+        self.receipt = self.root / "recount.json"
+        self.receipt.write_bytes(json.dumps(self.recount).encode())
+        pins = patch.multiple(localization, RECOUNT=self.receipt,
+                              RECOUNT_SHA256=localization.sha256(self.receipt.read_bytes()))
+        pins.start()
+        self.addCleanup(pins.stop)
+
+    def test_pair_adds_only_digest_evidence_to_the_exec_report(self):
+        paired = report(self.root, verify_rollouts=True)
+        self.assertNotIn("private", json.dumps(paired))
+        for attempt in paired["attempts"]:
+            pair = attempt.pop("trace_pair")
+            self.assertEqual(pair["status"], "verified")
+            self.assertEqual(pair["observed_sha256"], pair["expected_sha256"])
+            self.assertEqual(attempt["rollout_sha256"], pair["observed_sha256"]["rollout"])
+            self.assertIsNone(attempt["failing_input_sha256"])
+            self.assertIsNone(attempt["failing_source_sha256"])
+        self.assertFalse(any("trace_pair" in row for row in report()["attempts"]))
+        self.files[3, "rollout"].unlink()
+        self.assertEqual(paired, report(self.root))
+        with self.assertRaises(ValueError):
+            report(verify_rollouts=True)
+
+    def test_missing_swapped_or_changed_second_pair_never_returns_partial_evidence(self):
+        for kind in ("exec", "rollout"):
+            path = self.files[3, kind]
+            raw = path.read_bytes()
+            for bad in (None, self.files[2, kind].read_bytes(), raw.replace(b"private ", b"changed ")):
+                with self.subTest(kind=kind, missing=bad is None):
+                    if bad is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(bad)
+                    with self.assertRaises(ValueError) as caught:
+                        report(self.root, verify_rollouts=True)
+                    self.assertNotIn("private", str(caught.exception))
+            path.write_bytes(raw)
+        self.receipt.write_bytes(self.receipt.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "recount digest"):
+            report(self.root, verify_rollouts=True)
+
+    def test_matching_hash_alone_cannot_validate_malformed_or_foreign_rollout(self):
+        path = self.files[3, "rollout"]
+        raw = path.read_bytes()
+        for changed in (b"", raw + b'{"private":', raw + b"\xff\n", raw + b"[]\n",
+                        raw + b'{"type":"a","type":"b"}\n', raw + raw,
+                        raw.replace(b"private-thread-3", b"private-thread-2")):
+            path.write_bytes(changed)
+            for trial in self.recount["trials"]:
+                if trial["arm"] == "semaprax" and trial["number"] == 3:
+                    trial["evidence_sha256"]["rollout"] = localization.sha256(changed)
+            self.receipt.write_bytes(json.dumps(self.recount).encode())
+            with patch.object(localization, "RECOUNT_SHA256", localization.sha256(self.receipt.read_bytes())):
+                with self.assertRaises(ValueError) as caught:
+                    report(self.root, verify_rollouts=True)
+                self.assertNotIn("private", str(caught.exception))
+
+    def test_exact_record_and_trace_limits_and_one_over(self):
+        files = [path.read_bytes() for path in self.files.values()]
+        total = max(map(len, files))
+        event = max(len(line) for raw in files for line in raw.splitlines(keepends=True))
+        with patch.multiple(localization, MAX_TRACE_BYTES=total, MAX_EVENT_BYTES=event):
+            report(self.root, verify_rollouts=True)
+        for field, cap in [("MAX_TRACE_BYTES", total), ("MAX_EVENT_BYTES", event)]:
+            with patch.object(localization, field, cap - 1), self.assertRaisesRegex(ValueError, "limits"):
+                report(self.root, verify_rollouts=True)

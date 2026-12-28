@@ -45,6 +45,12 @@ pub(super) fn inline_array_payload_bytes(
     program: &ResolvedProgram,
     ty: &ResolvedType,
 ) -> Result<u32, Diagnostic> {
+    // Only a nominal type has parts and needs a worklist.
+    match ty {
+        ResolvedType::ArrayU8(length) => return Ok(*length),
+        ResolvedType::Nominal { .. } | ResolvedType::TypeParameter { .. } => {}
+        _ => return Ok(0),
+    }
     let mut total = 0_u32;
     let mut pending = vec![ty.clone()];
     let mut expanded = 0_usize;
@@ -89,6 +95,7 @@ pub(super) fn inline_array_payload_bytes(
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -369,6 +376,7 @@ pub(crate) fn push_resolved_expression_children_in_authored_order<'a>(
         }
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
@@ -1025,6 +1033,7 @@ fn byte_capacity_expression_in(
                     }
                     ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)

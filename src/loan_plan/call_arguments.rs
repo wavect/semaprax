@@ -57,7 +57,7 @@ pub(super) fn read_vectors<'a>(
 }
 
 /// Keep `refused` unless `operand` is owned text or a map or set that a
-/// compiler-owned function or `==` only reads. Such a call leaves the named owner in place, so
+/// compiler-owned function or a comparison only reads. Such a call leaves the named owner in place, so
 /// a live view of that owner is not in conflict. Operands that the function
 /// consumes stay refused. Only a refused operand is looked up, once, in the
 /// bounded expression list; accepted plans keep their exact work and bytes.
@@ -72,7 +72,13 @@ pub(super) fn text_read(
         || crate::map_ops::is_collection(&operand.ty))
         && expressions.iter().any(|parent| match &parent.kind {
             ResolvedExprKind::Binary {
-                op: crate::ast::BinaryOp::Eq | crate::ast::BinaryOp::Ne,
+                op:
+                    crate::ast::BinaryOp::Eq
+                    | crate::ast::BinaryOp::Ne
+                    | crate::ast::BinaryOp::Lt
+                    | crate::ast::BinaryOp::Le
+                    | crate::ast::BinaryOp::Gt
+                    | crate::ast::BinaryOp::Ge,
                 left,
                 right,
             } => is_operand(left) || is_operand(right),

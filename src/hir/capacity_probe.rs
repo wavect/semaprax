@@ -111,6 +111,7 @@ pub(super) fn resolved_type_owned_capacity(ty: &ResolvedType) -> usize {
         | ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize
@@ -388,6 +389,7 @@ pub(super) fn resolved_expr_owned_capacity(expression: &ResolvedExpr) -> usize {
         }
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)

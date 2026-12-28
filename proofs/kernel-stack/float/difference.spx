@@ -1,0 +1,13 @@
+module test.floatdiff;
+
+@id("app.diff")
+fn diff(x: f64, y: f64) -> f64
+{
+    x - y
+}
+
+@id("main")
+fn main() -> i64
+{
+    0
+}

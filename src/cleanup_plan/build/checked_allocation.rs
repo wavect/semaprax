@@ -7,6 +7,22 @@ use super::*;
 pub(in crate::cleanup_plan) fn candidate(
     current: super::super::checked_allocation::Function<'_>,
 ) -> Result<CleanupPlan, Diagnostic> {
+    candidate_with(current, None)
+}
+
+/// As [`candidate`], and note in `refusals` the owners at each operation that a
+/// host or a budget can refuse.
+pub(in crate::cleanup_plan) fn candidate_noting_refusals<'a>(
+    current: super::super::checked_allocation::Function<'a>,
+    refusals: &'a refusal_states::RefusalStates,
+) -> Result<CleanupPlan, Diagnostic> {
+    candidate_with(current, Some(refusals))
+}
+
+fn candidate_with<'a>(
+    current: super::super::checked_allocation::Function<'a>,
+    refusals: Option<&'a refusal_states::RefusalStates>,
+) -> Result<CleanupPlan, Diagnostic> {
     let program = current.program();
     let function = current.function();
     if !current.held_by(program, function) {
@@ -23,6 +39,7 @@ pub(in crate::cleanup_plan) fn candidate(
     }
     let mut builder = PlanBuilder::new(program, function)?;
     builder.allocation = Some(current);
+    builder.refusals = refusals;
     let mut plan = builder.build()?;
     plan.schema = super::super::CLEANUP_PLAN_SCHEMA_V20;
     Ok(plan)

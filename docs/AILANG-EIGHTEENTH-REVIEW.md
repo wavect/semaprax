@@ -1,6 +1,6 @@
 # AILANG XVIII | Exact JSON values, pointers and checked schemas
 
-Status: Comparative review.
+Status: Historical comparison. The [series dates and engine change](AILANG-REVIEW.md#measurement-scope) apply to the pinned results below.
 
 Audience: agent integrators, language designers and benchmark maintainers.
 

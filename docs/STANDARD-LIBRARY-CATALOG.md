@@ -411,9 +411,9 @@ Compares every byte of both views without ever branching the *iteration
 count* on where (or whether) a difference occurs. The loop condition is
 `index < limit` alone — it never reads `mismatches` — so this function
 always performs exactly `limit` byte reads and exactly `limit` comparisons
-regardless of input content, unlike `std.bytes.equals`, whose `while index
-< length && same` stops at the first differing byte and therefore leaks a
-timing signal proportional to the shared prefix length. Any comparison of
+regardless of input content. The general-purpose `std.bytes.equals` stops
+at the first differing chunk of up to eight bytes. Its timing can reveal
+information about the shared prefix length. Any comparison of
 a session id, a bearer token, a CSRF token, or a signature/MAC MUST use
 this function, never `std.bytes.equals`.
 
@@ -3897,6 +3897,26 @@ fn append_usize_right(value: usize, width: usize, fill: u8, output: own Writer) 
     requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && pad_len(usize_len(value), width) <= byte_len(bytes_as_slice(data)) - position, }
 ```
 
+### `std.format.html-text-len`
+
+Each input byte expands to at most six bytes. The bound is usize::MAX / 6.
+
+```semaprax
+fn html_text_len(value: borrow str) -> usize
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+```
+
+### `std.format.append-html-text`
+
+HTML element text only. Each entity ends at its first semicolon.
+The fixed table holds &amp; &lt; &gt; &quot; &#39; with no spaces.
+
+```semaprax
+fn append_html_text(value: borrow str, output: own Writer) -> Writer
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+    requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && html_text_len(value) <= byte_len(bytes_as_slice(data)) - position, }
+```
+
 ## `std.fs`
 
 Package `std/fs`, tier `hosted`, status partial. Required project profile: `filesystem-io.v3`. Dependency: `std.fs = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
@@ -6380,6 +6400,24 @@ fn gcd(left: i64, right: i64) -> i64
     ensures result >= 0
 ```
 
+### `std.num.lcm_fits`
+
+```semaprax
+fn lcm_fits(left: i64, right: i64) -> bool
+    requires left >= 0 && right >= 0
+    ensures result == (left == 0 || right == 0 || left / gcd(left, right) <= i64_max() / right)
+```
+
+### `std.num.lcm`
+
+```semaprax
+fn lcm(left: i64, right: i64) -> i64
+    requires left >= 0 && right >= 0
+    requires lcm_fits(left, right)
+    ensures result == 0 == (left == 0 || right == 0)
+    ensures left == 0 || right == 0 || result == left / gcd(left, right) * right
+```
+
 ### `std.num.pow`
 
 ```semaprax
@@ -6564,6 +6602,17 @@ fn is_absolute(path: borrow Slice<u8>) -> bool
 fn has_trailing_separator(path: borrow Slice<u8>) -> bool
 ```
 
+### `std.path.is_normalized_relative`
+
+Accept a nonempty relative POSIX byte path with no NUL or empty,
+dot or parent components. Backslash is ordinary data. This lexical
+check does not follow symlinks or grant filesystem access.
+
+```semaprax
+fn is_normalized_relative(path: borrow Slice<u8>) -> bool
+    ensures !result || byte_len(path) > 0usize
+```
+
 ### `std.path.segment_count`
 
 ```semaprax
@@ -6590,6 +6639,18 @@ fn parent_end(path: borrow Slice<u8>) -> usize
 ```semaprax
 fn extension_start(path: borrow Slice<u8>) -> usize
     ensures result <= byte_len(path)
+```
+
+### `std.path.matches_glob`
+
+Both inputs are normalized relative POSIX byte paths of at most 256 bytes.
+A leading * consumes any prefix of one component, including an empty prefix.
+Only a whole ** may cross slashes. Other placements of * fail closed.
+Retry only the latest **, consuming one more complete component each time.
+
+```semaprax
+fn matches_glob(path: borrow Slice<u8>, pattern: borrow Slice<u8>) -> bool
+    ensures !result || byte_len(path) <= 256usize && byte_len(pattern) <= 256usize
 ```
 
 ## `std.path.normalize`
@@ -7653,6 +7714,77 @@ fn elapsed_milliseconds(start_milliseconds: i64, end_milliseconds: i64) -> i64
 fn saturating_add_milliseconds(left: i64, right: i64) -> i64
     requires left >= 0 && right >= 0
     ensures result >= left && result >= right
+```
+
+### `std.time.utc_valid_date`
+
+Check a proleptic Gregorian date in years 1 through 9999.
+Months and days start at 1. Only centuries divisible by 400 are leap years.
+
+```semaprax
+fn utc_valid_date(year: i64, month: i64, day: i64) -> bool
+    ensures !result || year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= 31
+```
+
+### `std.time.utc_date`
+
+UTC date as year * 10000 + month * 100 + day for signed Unix seconds
+since 1970-01-01 00:00:00 UTC. Covers 0001-01-01 through 9999-12-31.
+Shift to March-based years so February closes each year. Each 400-year
+cycle has 146097 days. March to July and August to December each span 153 days.
+
+```semaprax
+fn utc_date(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 10101 && result <= 99991231
+```
+
+### `std.time.utc_second_of_day`
+
+Seconds since UTC midnight for Unix seconds in years 1 through 9999.
+Every day has 86400 seconds. Leap seconds are excluded.
+
+```semaprax
+fn utc_second_of_day(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 0 && result < 86400
+```
+
+### `std.time.utc_weekday`
+
+ISO weekday of Unix seconds in years 1 through 9999, Monday 1 to Sunday 7.
+The first day of year 1 was a Monday in the proleptic Gregorian calendar.
+
+```semaprax
+fn utc_weekday(seconds: i64) -> i64
+    requires seconds >= -62135596800 && seconds <= 253402300799
+    ensures result >= 1 && result <= 7
+```
+
+### `std.time.unix_seconds`
+
+Signed seconds since 1970-01-01 00:00:00 UTC for a valid Gregorian date
+in years 1 through 9999 and seconds since midnight, excluding leap seconds.
+March 1 of year 0 lies 719468 days before the Unix epoch.
+
+```semaprax
+fn unix_seconds(year: i64, month: i64, day: i64, second_of_day: i64) -> i64
+    requires utc_valid_date(year, month, day)
+    requires second_of_day >= 0 && second_of_day < 86400
+    ensures result >= -62135596800 && result <= 253402300799
+```
+
+### `std.time.local_day_index`
+
+Days since 1970-01-01 at a fixed offset east of UTC. Split off whole
+days before shifting so even the extreme Unix milliseconds fit. The
+signed remainder and offset each have magnitude below one day. Adding
+two days makes truncation equal floor, then we remove those two days.
+
+```semaprax
+fn local_day_index(unix_ms: i64, offset_minutes: i64) -> i64
+    requires offset_minutes >= -1439 && offset_minutes <= 1439
+    ensures result >= -106751991169 && result <= 106751991168
 ```
 
 ## `std.tracing`

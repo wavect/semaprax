@@ -472,6 +472,7 @@ impl DeclarationIndex {
                         }
                         ResolvedType::I64 => Some((true, false, false, "scalar:i64")),
                         ResolvedType::I32 => Some((true, false, false, "scalar:i32")),
+                        ResolvedType::U32 => Some((true, false, false, "scalar:u32")),
                         ResolvedType::Char => Some((true, false, false, "scalar:char")),
                         ResolvedType::U8 => Some((true, false, false, "scalar:u8")),
                         ResolvedType::Usize => Some((true, false, false, "scalar:usize")),
@@ -591,7 +592,10 @@ impl DeclarationIndex {
                             .get(&declaration)?
                             .iter()
                             .flat_map(|case| &case.fields)
-                            .map(|field| substitute_type(&field.ty, &declaration, &arguments).ok())
+                            .map(|field| {
+                                let ty = crate::recursive_variants::fact_type(self, &field.ty);
+                                substitute_type(ty, &declaration, &arguments).ok()
+                            })
                             .collect::<Option<Vec<_>>>()?,
                         _ => unreachable!(),
                     };
@@ -1130,6 +1134,7 @@ impl DeclarationIndex {
                     Type::Never => return None,
                     Type::I64 => resolved.push(ResolvedType::I64),
                     Type::I32 => resolved.push(ResolvedType::I32),
+                    Type::U32 => resolved.push(ResolvedType::U32),
                     Type::Char => resolved.push(ResolvedType::Char),
                     Type::U8 => resolved.push(ResolvedType::U8),
                     Type::Usize => resolved.push(ResolvedType::Usize),
@@ -1254,15 +1259,15 @@ mod invariant_lookup {
             self.bytes().cmp(other.bytes())
         }
     }
-    struct Invariant<'a>(&'a DeclarationId);
-    impl Key for Invariant<'_> {
+    struct Synthesized<'a>(&'a DeclarationId, &'static [u8]);
+    impl Key for Synthesized<'_> {
         fn bytes(&self) -> Bytes<'_> {
             self.0
                 .as_str()
                 .as_bytes()
                 .iter()
                 .copied()
-                .chain(b"#invariant".iter().copied())
+                .chain(self.1.iter().copied())
         }
     }
     impl DeclarationIndex {
@@ -1270,7 +1275,21 @@ mod invariant_lookup {
         /// and arbitrary stored declaration precedence. No index or map scan.
         pub(crate) fn has_record_invariant(&self, declaration: &DeclarationId) -> bool {
             self.declarations
-                .contains_key(&Invariant(declaration) as &dyn Key)
+                .contains_key(&Synthesized(declaration, b"#invariant") as &dyn Key)
+        }
+        /// Whether a text-owning record met at `depth` states an invariant that
+        /// no `Name#check` enforces where it is produced. Such a check exists
+        /// only for a record that is the value itself.
+        pub(crate) fn has_unchecked_record_invariant(
+            &self,
+            declaration: &DeclarationId,
+            depth: usize,
+        ) -> bool {
+            self.has_record_invariant(declaration)
+                && (depth > 1
+                    || !self
+                        .declarations
+                        .contains_key(&Synthesized(declaration, b"#check") as &dyn Key))
         }
         #[cfg(test)]
         fn has_record_invariant_owned_oracle(&self, declaration: &DeclarationId) -> bool {
@@ -1414,7 +1433,7 @@ mod invariant_lookup {
                     let stored_left = left as &dyn Key;
                     let stored_right = right as &dyn Key;
                     assert_eq!(stored_left.cmp(stored_right), left.cmp(right));
-                    let query = Invariant(left);
+                    let query = Synthesized(left, b"#invariant");
                     assert_eq!(
                         (&query as &dyn Key).cmp(stored_right),
                         format!("{left}#invariant").as_str().cmp(right.as_str())

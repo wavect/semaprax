@@ -261,8 +261,9 @@ only after this capacity check. Core-Wasm uses selector 35 for code 2 and reuses
 the sealed zeroed-buffer import after the check; no host ABI or provider authority
 is added.
 
-`bytes_copy` of a view over 131,072 bytes, which only an owned String can
-supply, has the same status on the interpreter and in native code.
+`bytes_copy` of a view over 131,072 bytes, which only an owned String or the
+standard input of a single-file program can supply, has the same status on the
+interpreter and in native code.
 
 Static source and HIR capacity analyses conservatively charge the complete
 literal bound, not the runtime request. Allocation is still refused inside

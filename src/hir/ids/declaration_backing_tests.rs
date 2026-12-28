@@ -485,6 +485,85 @@ fn constructor_sites(
     }
 }
 
+// #2990 inserted this exact arm once in each independent replay. Pin both
+// complete sources and their immediate predecessors before counting it apart.
+const SEALED_ARM: &str = r#"                if let Some(lifecycle) = sealed_field(&ty, depth) {
+                    charge_leaf(function, budget)?;
+                    push(
+                        shapes,
+                        FieldLivenessShape::Leaf {
+                            flag: next_flag_id(function, next_flag)?,
+                            lifecycle: DeclarationId::paid_borrowed(lifecycle.text(), |bytes| {
+                                physical.reserve_bytes(
+                                    function,
+                                    bytes,
+                                    "independent shape lifecycle identity",
+                                )
+                            })?,
+                        },
+                        function,
+                        physical,
+                        "independent shape results",
+                    )?;
+                    continue;
+                }
+"#;
+
+const SEALED_REPLAYS: [(&str, &str, &str, &str); 2] = [
+    (
+        "cleanup_plan/replay/nested_shape/paid.rs",
+        include_str!("../../cleanup_plan/replay/nested_shape/paid.rs"),
+        "36562610046414ba8369a3a03994f38f064478e7abd4f57c69fc4fb3f9ab0535",
+        "c27da4164a36d541650f8777b9796a0dd12b436b075d7c07346e9994db9abb86",
+    ),
+    (
+        "cleanup_plan/replay/nested_shape/paid/oracle.rs",
+        include_str!("../../cleanup_plan/replay/nested_shape/paid/oracle.rs"),
+        "0cd32b0d9fee5301d9c71782a0a65fafc7065800d1e0d2b53cf9c799c17bce72",
+        "1bd5d7d79ed4ff71e0b386838e237ebf2fe9b77ac7934b18beeacd5ab1a12ecd",
+    ),
+];
+
+fn sealed_replay_matches(source: &str, current: &str, previous: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let digest = |text: &str| {
+        format!(
+            "{:x}",
+            crate::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
+        )
+    };
+    let Some((before, after)) = source.split_once(SEALED_ARM) else {
+        return false;
+    };
+    let call = "DeclarationId::paid_borrowed(";
+    before.matches(call).count() == 4
+        && SEALED_ARM.matches(call).count() == 1
+        && !after.contains(call)
+        && digest(source) == current
+        && digest(&format!("{before}{after}")) == previous
+}
+
+#[test]
+fn sealed_field_identity_census_rejects_missing_duplicate_and_drifted_payers() {
+    for (path, source, current, previous) in SEALED_REPLAYS {
+        assert!(sealed_replay_matches(source, current, previous), "{path}");
+        let missing = source.replacen(SEALED_ARM, "", 1);
+        for changed in [
+            format!("{missing}{SEALED_ARM}"),
+            missing,
+            source.replacen(SEALED_ARM, &SEALED_ARM.repeat(2), 1),
+            source.replacen(SEALED_ARM, &SEALED_ARM.replace("bytes,", "0,"), 1),
+            source.replacen("sealed_field(&ty, depth)", "sealed_field(&ty, 0)", 1),
+        ] {
+            assert!(
+                !sealed_replay_matches(&changed, current, previous),
+                "{path}"
+            );
+        }
+        assert!(!sealed_replay_matches(source, current, current));
+    }
+}
+
 /// Only listed paid domains may claim their identity constructions funded.
 /// Other legacy new calls remain open and are not covered by this control.
 #[test]
@@ -549,6 +628,16 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
     sites.retain(|(path, ..)| {
         path != "hir/ids/declaration_tag.rs" && path != "hir/ids/declaration_tag/before.rs"
     });
+    for (path, compiled, current, previous) in SEALED_REPLAYS {
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), compiled);
+        assert!(sealed_replay_matches(compiled, current, previous), "{path}");
+        // The authenticated arm contributes the fifth and last call. Stable
+        // sorting by path below restores that call after the four prior sites.
+        let index = sites.iter().rposition(|site| site.0 == path).unwrap();
+        let site = sites.remove(index);
+        assert!(SEALED_ARM.contains(&format!("\n{}\n{}\n", site.1, site.2)));
+        added.push(site);
+    }
     let mut recomposed = sites.clone();
     recomposed.extend(added);
     recomposed.sort_by(|a, b| a.0.cmp(&b.0));

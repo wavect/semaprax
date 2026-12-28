@@ -6,6 +6,7 @@
 //! `docs/LANGUAGE-SERVER-V1.md` owns the supported methods and limits.
 mod features;
 mod hierarchy;
+mod names;
 mod project;
 mod text;
 mod wire;
@@ -13,10 +14,9 @@ mod wire;
 use super::super::lint;
 use features::Module;
 use hierarchy::{Calls, Types};
-use project::Project;
+use project::{Checked, Project};
 use semaprax::diagnostic::{Diagnostic, Severity};
 use semaprax::hir;
-use semaprax::project::ProjectFrontendCache;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufReader, Write};
@@ -40,6 +40,8 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
 const NOT_INITIALIZED: i64 = -32002;
+/// A valid request that the program does not allow, such as a refused rename.
+const REQUEST_FAILED: i64 = -32803;
 
 type Failure = (i64, String);
 
@@ -54,7 +56,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .name("semaprax-lsp-input".to_owned())
         .spawn(move || {
             let mut input = BufReader::new(io::stdin());
-            while let Ok(Some(frame)) = wire::read(&mut input) {
+            let mut recovering = false;
+            while let Ok(Some(frame)) = wire::read(&mut input, recovering) {
+                recovering = matches!(frame, Frame::Refused(_));
                 if sender.send(frame).is_err() {
                     return;
                 }
@@ -100,12 +104,16 @@ struct Server<W> {
     output: W,
     phase: Phase,
     folders: Vec<PathBuf>,
+    /// The client takes edits bound to document versions.
+    versioned_edits: bool,
+    /// The client asked for the steps that set an expected type.
+    type_detail: bool,
     documents: BTreeMap<String, OpenDocument>,
     /// Documents whose diagnostics are out of date.
     stale: BTreeSet<String>,
     /// Documents that currently show diagnostics.
     marked: BTreeSet<String>,
-    cache: ProjectFrontendCache,
+    checked: Checked,
 }
 
 impl<W: Write> Server<W> {
@@ -114,10 +122,12 @@ impl<W: Write> Server<W> {
             output,
             phase: Phase::Started,
             folders: Vec::new(),
+            versioned_edits: false,
+            type_detail: false,
             documents: BTreeMap::new(),
             stale: BTreeSet::new(),
             marked: BTreeSet::new(),
-            cache: ProjectFrontendCache::new_with_semantic_cache(),
+            checked: Checked::new(),
         }
     }
 
@@ -177,7 +187,7 @@ impl<W: Write> Server<W> {
             }
             Ok(Err(failure)) => self.fail(id, failure)?,
             Err(_) => {
-                self.cache = ProjectFrontendCache::new_with_semantic_cache();
+                self.checked = Checked::new();
                 self.fail(id, (INTERNAL_ERROR, format!("{method} failed")))?;
             }
         }
@@ -200,6 +210,10 @@ impl<W: Write> Server<W> {
             (Phase::Started, "initialize") => {
                 self.phase = Phase::Running;
                 self.folders = folders(params);
+                let edits = &params["capabilities"]["workspace"]["workspaceEdit"];
+                self.versioned_edits = edits["documentChanges"] == true;
+                let options = &params["initializationOptions"]["semaprax"];
+                self.type_detail = options["typeDetail"] == true;
                 return Ok(json!({
                     "capabilities": {
                         "positionEncoding": "utf-16",
@@ -208,6 +222,8 @@ impl<W: Write> Server<W> {
                         "hoverProvider": true,
                         "definitionProvider": true,
                         "documentSymbolProvider": true,
+                        "referencesProvider": true,
+                        "renameProvider": {"prepareProvider": true},
                         "callHierarchyProvider": true,
                         "typeHierarchyProvider": true,
                         "codeActionProvider": {"codeActionKinds": ["quickfix"]},
@@ -235,6 +251,9 @@ impl<W: Write> Server<W> {
                 | "textDocument/documentSymbol"
                 | "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/references"
+                | "textDocument/prepareRename"
+                | "textDocument/rename"
                 | "textDocument/prepareCallHierarchy"
                 | "textDocument/prepareTypeHierarchy"
                 | "textDocument/codeAction",
@@ -294,6 +313,20 @@ impl<W: Write> Server<W> {
             _ => {
                 let offset = text::offset(source, &params["position"])
                     .ok_or((INVALID_PARAMS, "position is missing".to_owned()))?;
+                if method == "textDocument/references" {
+                    let declaration = params["context"]["includeDeclaration"] != false;
+                    let rows = self.references(uri, offset, declaration);
+                    return Ok(rows.unwrap_or(Value::Null));
+                }
+                if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+                    let name = match (method, params["newName"].as_str()) {
+                        ("textDocument/prepareRename", _) => None,
+                        (_, None) => return Err((INVALID_PARAMS, "newName is missing".to_owned())),
+                        (_, name) => name,
+                    };
+                    let answer = self.rename(uri, offset, name);
+                    return answer.map_err(|reason| (REQUEST_FAILED, reason));
+                }
                 if method == "textDocument/prepareCallHierarchy" {
                     let calls = self.calls(uri);
                     let item = calls.and_then(|calls| calls.prepare(uri, offset));
@@ -305,15 +338,20 @@ impl<W: Write> Server<W> {
                     let item = root.and_then(|id| self.types(uri, &id, Types::Prepare));
                     return Ok(item.unwrap_or(Value::Null));
                 }
-                let project = self.project(uri).and_then(Result::ok);
+                let Ok(project) = self.project(uri).transpose() else {
+                    return Ok(Value::Null);
+                };
                 let sources = project.as_ref().map_or(&[][..], |p| p.sources.as_slice());
-                Module::parse(uri, source, sources).and_then(|module| {
-                    if method == "textDocument/hover" {
-                        module.hover(offset)
-                    } else {
-                        module.definition(offset)
-                    }
-                })
+                let module = Module::parse(uri, source, sources);
+                if method == "textDocument/hover" {
+                    module.and_then(|module| module.hover(offset))
+                } else {
+                    let found = module.and_then(|module| module.definition(offset));
+                    found.or_else(|| {
+                        let (project, path) = (project.as_ref()?, text::path(uri)?);
+                        names::definition(project, &mut self.checked, &path, offset)
+                    })
+                }
             }
         };
         Ok(answer.unwrap_or(Value::Null))
@@ -335,26 +373,12 @@ impl<W: Write> Server<W> {
         };
         let range = place("start")?..place("end")?;
         let fixes = match (self.project(uri), text::path(uri)) {
-            (Some(Ok(project)), Some(path)) => project.fixes(&mut self.cache, &path, range),
+            (Some(Ok(project)), Some(path)) => project.fixes(&mut self.checked, &path, range),
             (Some(Err(_)), _) => Vec::new(),
             _ => lint::file_fixes(LABEL, source, range),
         };
-        let actions = fixes.iter().map(|fix| {
-            let (code, start, end) = fix.finding();
-            let given = params["context"]["diagnostics"].as_array();
-            let solved = given.into_iter().flatten().filter(|row| {
-                row["code"] == code && row["range"] == text::range(source, start, end)
-            });
-            let edits = fix.edits().map(|(start, end, new)| {
-                json!({"range": text::range(source, start, end), "newText": new})
-            });
-            json!({
-                "title": fix.title(), "kind": "quickfix",
-                "diagnostics": solved.collect::<Vec<_>>(),
-                "edit": {"changes": {uri: edits.collect::<Vec<_>>()}},
-            })
-        });
-        Ok(actions.collect())
+        let actions = Actions::new(source, &fixes);
+        Ok(actions.render(uri, &params["context"]["diagnostics"]))
     }
 
     fn notification(&mut self, method: &str, params: &Value) -> io::Result<()> {
@@ -415,9 +439,42 @@ impl<W: Write> Server<W> {
 
     fn calls(&mut self, uri: &str) -> Option<Calls> {
         match self.project(uri) {
-            Some(project) => Calls::of_project(&project.ok()?, &mut self.cache),
+            Some(project) => Calls::of_project(&project.ok()?, &mut self.checked),
             None => Calls::of_document(uri, &self.text(uri)?),
         }
+    }
+
+    fn references(&mut self, uri: &str, offset: usize, declaration: bool) -> Option<Value> {
+        let Some(project) = self.project(uri) else {
+            return names::file_references(uri, &self.text(uri)?, offset, declaration);
+        };
+        let path = text::path(uri)?;
+        let checked = &mut self.checked;
+        names::references(&project.ok()?, checked, &path, offset, declaration)
+    }
+
+    /// The edits that give a declaration a new name, or without one the name
+    /// that a rename would replace.
+    fn rename(&mut self, uri: &str, offset: usize, name: Option<&str>) -> Result<Value, String> {
+        let project = self.project(uri);
+        let documents = &self.documents;
+        let version = |uri: &str| {
+            let open = documents.get(uri);
+            open.map_or(Value::Null, |document| document.version.clone())
+        };
+        let version = self.versioned_edits.then_some(version);
+        let (Some(project), Some(path)) = (project, text::path(uri)) else {
+            let source = self.text(uri).ok_or("this file has no text to rename in")?;
+            return match name {
+                Some(name) => names::rename_file(uri, &source, offset, name, version),
+                None => names::prepare_file(uri, &source, offset),
+            };
+        };
+        let project = project.map_err(|_| "the project cannot be read".to_owned())?;
+        let Some(name) = name else {
+            return names::prepare(&project, &mut self.checked, &path, offset);
+        };
+        names::rename(&project, &mut self.checked, &path, offset, name, version)
     }
 
     fn types(&mut self, uri: &str, id: &str, want: Types) -> Option<Value> {
@@ -425,7 +482,7 @@ impl<W: Write> Server<W> {
             return hierarchy::types(&[(uri, &self.text(uri)?)], false, id, want);
         };
         let project = project.ok()?;
-        project.build(&mut self.cache).ok()?;
+        project.build(&mut self.checked).ok()?;
         let sources = project.sources.iter();
         let texts: Vec<_> = sources.map(|s| (s.uri.as_str(), s.text.as_str())).collect();
         hierarchy::types(&texts, true, id, want)
@@ -434,19 +491,24 @@ impl<W: Write> Server<W> {
     /// The project that lists the document, or why it could not be read.
     fn project(&self, uri: &str) -> Option<Result<Project, Vec<Diagnostic>>> {
         let path = text::path(uri)?;
-        let root = project::locate(&path, &self.folders)?;
-        let open = |path: &Path| {
-            self.documents.iter().find_map(|(uri, document)| {
-                let text = document.text.as_ref().ok()?;
-                (text::path(uri)? == path).then(|| (uri.clone(), text.clone()))
-            })
-        };
-        let project = match Project::load(root, open) {
-            Ok(project) => project,
-            Err(errors) => return Some(Err(errors)),
-        };
-        let member = |source: &project::Source| text::path(&source.uri).as_ref() == Some(&path);
-        project.sources.iter().any(member).then_some(Ok(project))
+        let mut roots = project::roots(&path, &self.folders).peekable();
+        roots.peek()?;
+        // Decode each open URI once. Only a listed member can block this
+        // project, and two spellings never compete by map order or version.
+        let mut overlays = BTreeMap::new();
+        for (key, document) in &self.documents {
+            if let Some(local) = text::path(key) {
+                let entry = document.text.as_deref().map(|text| (key.as_str(), text));
+                overlays
+                    .entry(local)
+                    .and_modify(|slot| *slot = Err("multiple open URIs for this source"))
+                    .or_insert(entry.map_err(|_| "open source text is unavailable"));
+            }
+        }
+        let open = |path: &Path| overlays.get(path).copied();
+        // Only Ok(None), a valid manifest omitting this path, can continue.
+        // A read, parse or overlay failure belongs to this request.
+        roots.find_map(|root| Project::load(root, &path, open).transpose())
     }
 
     /// Check every stale document and send its diagnostics.
@@ -454,9 +516,22 @@ impl<W: Write> Server<W> {
         while let Some(uri) = self.stale.pop_first() {
             let checked = catch_unwind(AssertUnwindSafe(|| self.check(&uri)));
             let reports = checked.unwrap_or_else(|_| {
-                self.cache = ProjectFrontendCache::new_with_semantic_cache();
-                vec![(uri, vec![notice("the compiler failed on this file")])]
+                self.checked = Checked::new();
+                vec![(
+                    uri.clone(),
+                    vec![notice("the compiler failed on this file")],
+                )]
             });
+            // Closing an alias may move the report to another open URI or
+            // the saved spelling. Clear any notice left under the old key.
+            if !self.documents.contains_key(&uri)
+                && self.marked.contains(&uri)
+                && !reports.iter().any(|(key, _)| key == &uri)
+            {
+                self.marked.remove(&uri);
+                let params = json!({"uri": uri, "diagnostics": []});
+                self.notify("textDocument/publishDiagnostics", params)?;
+            }
             for (uri, rows) in reports {
                 self.stale.remove(&uri);
                 let shown = self.marked.remove(&uri);
@@ -489,21 +564,31 @@ impl<W: Write> Server<W> {
         let rows = match (self.project(uri), held) {
             (Some(Ok(project)), _) => return self.check_project(uri, &project),
             (_, None) => Vec::new(),
-            (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
+            (Some(Err(errors)), Some(text)) => rows(&errors, uri, &text, None),
             (None, Some(text)) => {
                 let label = features::label(uri);
                 let shown = label.display().to_string();
-                let locate =
-                    |path: Option<&str>| (path == Some(&shown)).then_some((uri, text.as_str()));
                 match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((program, mut warnings)) => {
                         if let Some(resolved) = hir::analyze(&program).resolved {
+                            warnings.extend(lint::file_refutations(
+                                &program.path,
+                                &text,
+                                &resolved,
+                            ));
                             warnings
                                 .extend(lint::file(&program, &resolved, &text, MAX_DIAGNOSTICS).0);
                         }
-                        rows(&warnings, &text, locate)
+                        rows(&warnings, uri, &text, Some(&shown))
                     }
-                    Err(errors) => rows(&errors, &text, locate),
+                    Err(mut errors) => {
+                        if self.type_detail {
+                            if let Ok(program) = semaprax::parse(&text, &label) {
+                                semaprax::typed_holes::explain_types(&program, &mut errors);
+                            }
+                        }
+                        rows(&errors, uri, &text, Some(&shown))
+                    }
                 }
             }
         };
@@ -511,30 +596,38 @@ impl<W: Write> Server<W> {
     }
 
     fn check_project(&mut self, uri: &str, project: &Project) -> Vec<(String, Vec<Value>)> {
-        let errors = project.check(&mut self.cache, MAX_DIAGNOSTICS);
-        let mut reports = Vec::new();
-        let mut placed = 0;
-        for source in &project.sources {
-            // A source open without usable text keeps its own notice.
-            let refused = self
-                .documents
-                .iter()
-                .any(|(uri, d)| d.text.is_err() && text::path(uri) == text::path(&source.uri));
-            let own = errors
-                .iter()
-                .filter(|error| error.path.as_deref() == Some(source.relative.as_str()))
-                .cloned()
-                .collect::<Vec<_>>();
-            placed += own.len();
-            if !refused {
-                let locate = |path: Option<&str>| {
-                    let mut sources = project.sources.iter();
-                    let source = sources.find(|source| path == Some(source.relative.as_str()))?;
-                    Some((source.uri.as_str(), source.text.as_str()))
-                };
-                reports.push((source.uri.clone(), rows(&own, &source.text, locate)));
-            }
+        let mut errors = project.check(&mut self.checked, MAX_DIAGNOSTICS);
+        if self.type_detail {
+            project.explain(&mut errors);
         }
+        let mut placed = 0;
+        let locate = |path: Option<&str>| {
+            project
+                .sources
+                .iter()
+                .position(|s| path == Some(s.relative.as_str()))
+        };
+        let files = project
+            .sources
+            .iter()
+            .map(|source| {
+                let own = errors
+                    .iter()
+                    .filter(|error| error.path.as_deref() == Some(source.relative.as_str()));
+                let mut file = Report::new(&source.uri, &source.text);
+                for item in own {
+                    placed += 1;
+                    file.push(item, locate);
+                }
+                file
+            })
+            .collect::<Vec<_>>();
+        let indices = ranges(&files);
+        let mut reports = files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| (file.uri.to_owned(), render(&files, &indices, i)))
+            .collect::<Vec<_>>();
         if placed < errors.len() {
             // Errors of the manifest or a package have no open source.
             let known = |error: &&Diagnostic| {
@@ -546,7 +639,7 @@ impl<W: Write> Server<W> {
             };
             let other = errors.iter().filter(known).map(|error| {
                 let at = error.path.as_deref().unwrap_or("project");
-                let mut row = row(error, "", |_| None);
+                let mut row = row(error, text::range("", 0, 0), Vec::new());
                 let text = row["message"].as_str().unwrap_or_default();
                 row["message"] = json!(format!("{at}: {text}"));
                 row
@@ -571,24 +664,155 @@ fn folders(params: &Value) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `locate` gives the URI and text of the document a related location is in.
-fn rows<'a>(
-    diagnostics: &[Diagnostic],
-    text: &str,
-    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
-) -> Vec<Value> {
-    let diagnostics = diagnostics.iter().take(MAX_DIAGNOSTICS);
-    diagnostics.map(|item| row(item, text, &locate)).collect()
+// Fixes are already checked by the lint receiver. Read each finding once
+// and index only its span and the edits that will actually be offered.
+struct Action<'a> {
+    fix: &'a lint::Fix,
+    code: &'static str,
+    start: usize,
+    end: usize,
 }
 
-fn row<'a>(
-    diagnostic: &Diagnostic,
-    text: &str,
-    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
-) -> Value {
-    let (start, end) = diagnostic
-        .span
-        .map_or((0, 0), |span| (span.start, span.end));
+struct Actions<'a> {
+    fixes: Vec<Action<'a>>,
+    ranges: text::Ranges,
+}
+
+impl<'a> Actions<'a> {
+    fn new(source: &str, fixes: &'a [lint::Fix]) -> Self {
+        let fixes = fixes
+            .iter()
+            .map(|fix| {
+                let (code, start, end) = fix.finding();
+                Action {
+                    fix,
+                    code,
+                    start,
+                    end,
+                }
+            })
+            .collect::<Vec<_>>();
+        let spans = fixes.iter().flat_map(|f| {
+            std::iter::once((f.start, f.end))
+                .chain(f.fix.edits().map(|(start, end, _)| (start, end)))
+        });
+        let ranges = text::Ranges::new(source, spans);
+        Self { fixes, ranges }
+    }
+
+    fn render(&self, uri: &str, diagnostics: &Value) -> Value {
+        self.fixes
+            .iter()
+            .map(|f| {
+                let range = self.ranges.range(f.start, f.end);
+                let solved = diagnostics
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|row| row["code"] == f.code && row["range"] == range);
+                let edits = f.fix.edits().map(|(start, end, new)| {
+                    json!({"range": self.ranges.range(start, end), "newText": new})
+                });
+                json!({
+                    "title": f.fix.title(), "kind": "quickfix",
+                    "diagnostics": solved.collect::<Vec<_>>(),
+                    "edit": {"changes": {uri: edits.collect::<Vec<_>>()}},
+                })
+            })
+            .collect()
+    }
+}
+
+// Resolve locations once while the exact document texts are borrowed.
+// Related spans contribute to the index of the target file even when
+// reported by many other files. No URI or text equality joins revisions.
+struct Finding<'a> {
+    diagnostic: &'a Diagnostic,
+    span: (usize, usize),
+    related: Vec<(usize, semaprax::ast::Span, String)>,
+}
+
+struct Report<'a> {
+    uri: &'a str,
+    source: &'a str,
+    findings: Vec<Finding<'a>>,
+}
+
+impl<'a> Report<'a> {
+    fn new(uri: &'a str, source: &'a str) -> Self {
+        Self {
+            uri,
+            source,
+            findings: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, diagnostic: &'a Diagnostic, locate: impl Fn(Option<&str>) -> Option<usize>) {
+        if self.findings.len() == MAX_DIAGNOSTICS {
+            return;
+        }
+        let span = diagnostic
+            .span
+            .map_or((0, 0), |span| (span.start, span.end));
+        let related = diagnostic
+            .shown_related()
+            .filter_map(|item| Some((locate(item.path.as_deref())?, item.span, item.label)))
+            .collect();
+        self.findings.push(Finding {
+            diagnostic,
+            span,
+            related,
+        });
+    }
+}
+
+fn ranges(files: &[Report<'_>]) -> Vec<text::Ranges> {
+    let mut spans = vec![Vec::new(); files.len()];
+    for (index, file) in files.iter().enumerate() {
+        for f in &file.findings {
+            spans[index].push(f.span);
+            for (target, span, _) in &f.related {
+                spans[*target].push((span.start, span.end));
+            }
+        }
+    }
+    files
+        .iter()
+        .zip(spans)
+        .map(|(file, spans)| text::Ranges::new(file.source, spans))
+        .collect()
+}
+
+fn render(files: &[Report<'_>], indices: &[text::Ranges], index: usize) -> Vec<Value> {
+    files[index]
+        .findings
+        .iter()
+        .map(|f| {
+            let range = indices[index].range(f.span.0, f.span.1);
+            let related = f
+                .related
+                .iter()
+                .map(|(target, span, label)| {
+                    let uri = files[*target].uri;
+                    let range = indices[*target].range(span.start, span.end);
+                    json!({"location": {"uri": uri, "range": range}, "message": label})
+                })
+                .collect();
+            row(f.diagnostic, range, related)
+        })
+        .collect()
+}
+
+fn rows(diagnostics: &[Diagnostic], uri: &str, source: &str, path: Option<&str>) -> Vec<Value> {
+    let mut file = Report::new(uri, source);
+    for item in diagnostics.iter().take(MAX_DIAGNOSTICS) {
+        file.push(item, |at| (path.is_some() && at == path).then_some(0));
+    }
+    let files = [file];
+    render(&files, &ranges(&files), 0)
+}
+
+fn row(diagnostic: &Diagnostic, range: Value, related: Vec<Value>) -> Value {
     let mut message = diagnostic.message.to_string();
     if let Some(help) = &diagnostic.help {
         message.push_str("\nhelp: ");
@@ -599,17 +823,9 @@ fn row<'a>(
         Severity::Warning => 2,
     };
     let mut row = json!({
-        "range": text::range(text, start, end), "severity": severity,
+        "range": range, "severity": severity,
         "code": diagnostic.code, "source": "semaprax", "message": message,
     });
-    let related: Vec<Value> = diagnostic
-        .shown_related()
-        .filter_map(|item| {
-            let (uri, text) = locate(item.path.as_deref())?;
-            let range = text::range(text, item.span.start, item.span.end);
-            Some(json!({"location": {"uri": uri, "range": range}, "message": item.label}))
-        })
-        .collect();
     if !related.is_empty() {
         row["relatedInformation"] = Value::Array(related);
     }
@@ -622,3 +838,6 @@ fn notice(message: &str) -> Value {
         "source": "semaprax", "message": message,
     })
 }
+
+#[cfg(test)]
+mod diagnostic_ranges;

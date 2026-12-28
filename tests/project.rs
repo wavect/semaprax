@@ -230,8 +230,13 @@ mod owned_utf8_lifetimes;
 mod owned_utf8_npm;
 #[path = "project/package_manifest_v1.rs"]
 mod package_manifest_v1;
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "project/plan_census.rs"]
+mod plan_census;
 #[path = "project/profile_admission.rs"]
 mod profile_admission;
+#[path = "project/program_main.rs"]
+mod program_main;
 #[path = "project/project_local_aggregates.rs"]
 mod project_local_aggregates;
 #[path = "project/project_lock_v1.rs"]
@@ -288,8 +293,12 @@ mod static_text_returns;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/tuple_modules.rs"]
+mod tuple_modules;
 #[path = "project/type_imports.rs"]
 mod type_imports;
+#[path = "project/unnamed_tests.rs"]
+mod unnamed_tests;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

@@ -26,9 +26,7 @@ pub(super) fn programs(
     }) {
         return Ok(programs);
     }
-    let sources = revision
-        .sources()
-        .iter()
+    let sources = crate::project::canonical_sources::program_sources(revision)
         .map(|source| WorkspaceSource {
             path: source.path().to_owned(),
             source: source.source().to_owned(),
@@ -60,6 +58,7 @@ pub(super) fn programs(
             &programs,
             &sources,
             revision.semantic.image_modules(),
+            false,
         )
     });
     if overflow {

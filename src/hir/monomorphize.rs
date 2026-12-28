@@ -33,6 +33,7 @@ impl ResolvedType {
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -104,6 +105,7 @@ pub(crate) fn substitute_type(
                 ResolvedType::Unit => resolved.push(ResolvedType::Unit),
                 ResolvedType::I64 => resolved.push(ResolvedType::I64),
                 ResolvedType::I32 => resolved.push(ResolvedType::I32),
+                ResolvedType::U32 => resolved.push(ResolvedType::U32),
                 ResolvedType::Char => resolved.push(ResolvedType::Char),
                 ResolvedType::U8 => resolved.push(ResolvedType::U8),
                 ResolvedType::Usize => resolved.push(ResolvedType::Usize),
@@ -211,6 +213,7 @@ pub(super) fn substitute_source_function_type(
         Type::Never
         | Type::I64
         | Type::I32
+        | Type::U32
         | Type::Char
         | Type::U8
         | Type::Usize
@@ -247,6 +250,7 @@ pub(super) fn substitute_source_function_type(
                 Type::Never => resolved.push(Type::Never),
                 Type::I64 => resolved.push(Type::I64),
                 Type::I32 => resolved.push(Type::I32),
+                Type::U32 => resolved.push(Type::U32),
                 Type::Char => resolved.push(Type::Char),
                 Type::U8 => resolved.push(Type::U8),
                 Type::Usize => resolved.push(Type::Usize),
@@ -541,6 +545,7 @@ pub(super) fn materialize_template_expr(
         },
         ResolvedExprKind::Int(value) => ResolvedExprKind::Int(*value),
         ResolvedExprKind::Int32(value) => ResolvedExprKind::Int32(*value),
+        ResolvedExprKind::Uint32(value) => ResolvedExprKind::Uint32(*value),
         ResolvedExprKind::Char(value) => ResolvedExprKind::Char(*value),
         ResolvedExprKind::Uint8(value) => ResolvedExprKind::Uint8(*value),
         ResolvedExprKind::Usize(value) => ResolvedExprKind::Usize(*value),

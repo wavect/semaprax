@@ -23,6 +23,7 @@ def _loader(plan):
     env = plan.server_env
     original._require(set(env) == _ENV and dict(env) == dict(plan.command_env),
                       'explicit CODEX_HOME environment required')
+    original._launch_directories(env, plan.agent_writable_roots)
     home = original._path(env['HOME'])
     codex_home = original._path(env['CODEX_HOME'])
     original._require(codex_home == home / '.codex', 'one protected HOME/.codex layout')

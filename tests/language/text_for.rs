@@ -345,7 +345,7 @@ fn text_for_protects_the_text_and_keeps_other_loops() {
 #[test]
 fn str_char_at_keeps_stable_source_refusals() {
     for (body, code) in [
-        ("str_char_at(text, 0)", "SPX-T205"),
+        ("str_char_at(text, str_len_bytes(text))", "SPX-T205"),
         ("str_char_at(text)", "SPX-T204"),
         ("str_char_at(\"owned\", 0usize)", "SPX-T205"),
         ("str_char_at<u8>(text, 0usize)", "SPX-T225"),

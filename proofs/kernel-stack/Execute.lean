@@ -36,6 +36,13 @@ private def advance (T : Table) (run : Runner) (ρ : Env) :
     | .branch yes no, .b test :: rest => run ρ (if test then yes else no) rest
     | .bind body, v :: rest => run (v :: ρ) body rest
     | .call f arity, _ => invokeFrame T run f arity s
+    | .demand _, .b true :: rest => some (.ok rest)
+    | .demand k, .b false :: _ => some (.error (.contract k))
+    | .result checks, v :: rest =>
+      match run (v :: ρ) checks [] with
+      | some (.ok []) => some (.ok (v :: rest))
+      | some (.error c) => some (.error c)
+      | _ => none
     | _, _ => none
 
 /-- Fuel bounds nesting depth. Flat sequencing threads the operand stack
@@ -88,7 +95,7 @@ theorem eventual {T ρ code s r} (h : Run T ρ code s r) :
     simp only [execute, List.foldl_append] at left ⊢
     rw [left]
     exact sticky _
-  | push | arith | cmpI | neg | flip =>
+  | push | arith | cmpI | neg | flip | demand | broken =>
     exact ⟨1, fun n hn => by cases n <;> first | rfl | omega⟩
   | get read =>
     refine ⟨1, ?_⟩
@@ -112,6 +119,14 @@ theorem eventual {T ρ code s r} (h : Run T ρ code s r) :
     rintro (_ | n) hn
     · omega
     exact restore _ lookup (inner n (by omega))
+  | @result _ _ _ _ r _ ih =>
+    obtain ⟨k, inner⟩ := ih
+    refine ⟨k + 1, ?_⟩
+    rintro (_ | n) hn
+    · omega
+    have checked := inner n (by omega)
+    cases r <;> simp only [keep, Except.map] at checked ⊢ <;>
+      simp only [execute, List.foldl_cons, List.foldl_nil, advance, checked]
 
 theorem run_unique {T ρ code s a b} (x : Run T ρ code s a) (y : Run T ρ code s b) :
     a = b := by
@@ -128,7 +143,8 @@ example : (execute [(2, [.get 0, .get 1, .arith .sub])] 2 []
     [.call 0 2] [.i 3, .i 7, .b false]).map (fun r => r.toOption) =
     some (some [.i 4, .b false]) := by decide
 example : (execute [] 1 [] [.arith .div, .get 99] [.i 0, .i 1]).map
-    (fun r => match r with | .error c => c | .ok _ => 0) = some 4 := by decide
+    (fun r => match r with | .error c => c | .ok _ => .contract 0) =
+    some (.arithmetic 4) := by decide
 
 #print axioms eventual
 #print axioms run_unique

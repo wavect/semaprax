@@ -498,11 +498,32 @@ fn complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row() {
                 } else {
                     Greater
                 };
+                // Before the empty-name selector the balanced tree lost
+                // in mode 5. Retain that strict historical direction, and
+                // independently require the exact savings and crossover.
+                let current_direction = if shape == 3 && mode == 5 {
+                    let previous = super::super::joint::empty_tests::previous(forecast).unwrap();
+                    assert_eq!(
+                        previous
+                            .retained_clone_and_hir
+                            .cmp(&old.retained_clone_and_hir),
+                        expected,
+                    );
+                    let packed = size_of::<([usize; 24], [&str; 2], [bool; 4])>();
+                    let selector = size_of::<[usize; 2]>() + size_of::<[bool; 2]>();
+                    assert_eq!(
+                        current.retained_clone_and_hir + 17 * groups * (packed - selector),
+                        previous.retained_clone_and_hir,
+                    );
+                    Less
+                } else {
+                    expected
+                };
                 assert_eq!(
                     current
                         .retained_clone_and_hir
                         .cmp(&old.retained_clone_and_hir),
-                    expected,
+                    current_direction,
                     "complete pre898 comparison at shape {shape}, mode {mode}: old={} current={}",
                     old.retained_clone_and_hir,
                     current.retained_clone_and_hir,
@@ -555,4 +576,146 @@ fn warm_raw_position_rechecks_arity_multiplicity_and_live_provider_header() {
     let mut duplicate = programs[1].clone();
     duplicate.module_uses.push(duplicate.module_uses[0].clone());
     assert_eq!(parity(&duplicate, &index, true).0.roots, 0);
+}
+
+#[test]
+fn paid_empty_names_compare_complete_cold_and_balanced_forecasts() {
+    use super::super::joint::empty_tests::previous;
+    use crate::workspace_graph::expected_projection::{
+        cached_exact, dependency_identity_max, shared_local_callees,
+    };
+    use std::cell::Cell;
+
+    let selector = size_of::<[usize; 2]>() + size_of::<[bool; 2]>();
+    let packed = size_of::<([usize; 24], [&str; 2], [bool; 4])>();
+    let lazy = size_of::<([usize; 30], [&Cell<usize>; 2], [&str; 2], [bool; 6])>();
+    for (label, text, calls, empty) in [
+        (
+            "dense",
+            warm_calls(&flat(64, 128, false), true),
+            17 * 128,
+            true,
+        ),
+        ("cold", flat(64, 0, false), 0, true),
+        (
+            "bound",
+            "module cold; @id(\"f\") fn f()->i64{1} @id(\"m\") fn main()->i64{let x=1; f()+x}"
+                .into(),
+            1,
+            false,
+        ),
+    ] {
+        let programs = [parse(&text)];
+        let authored = crate::workspace_graph::index_authored(&programs).unwrap();
+        let program = &programs[0];
+        let maximum = dependency_identity_max(program, &authored, &programs).unwrap();
+        let observe = || {
+            let root = count(program, &authored, true);
+            assert_eq!(root.roots, calls);
+            let cached =
+                cached_exact::summed(&programs, &authored, cached_exact::Retention::Parsed)
+                    .unwrap();
+            let (full, retained) = shared_local_callees::modular_pair::selected_estimates(
+                program,
+                &authored,
+                &programs,
+                Some(maximum),
+                6,
+                true,
+                None,
+            )
+            .unwrap();
+            [
+                cached.1,
+                full.retained_clone_and_hir,
+                retained.retained_clone_and_hir,
+            ]
+        };
+        let old = previous(observe);
+        let new = observe();
+        for ((a, b), filter) in old.into_iter().zip(new).zip([packed, lazy, lazy]) {
+            let removed = if empty { calls * filter } else { 0 };
+            assert_eq!(b + removed, a + calls * selector, "{label}");
+        }
+        eprintln!("EMPTY_NAME_FORECAST {label} calls={calls} before={old:?} after={new:?}");
+    }
+}
+
+#[test]
+fn same_query_header_borrow_keeps_both_warm_receivers_and_exact_invoice() {
+    use super::super::joint::{Loan, Lookup};
+    let programs = [parse(&flat(64, 1, false))];
+    let index = crate::workspace_graph::index_authored(&programs).unwrap();
+    let mut setup = Proof::default();
+    let mut directory = Directory::<128> {
+        rows: [Header::EMPTY; 128],
+        len: 0,
+        last: None,
+    };
+    directory.populate(&programs[0], true, &mut setup);
+    directory.sort(&mut setup);
+    assert!(directory.target(&index, "f0", 0, &mut setup));
+    let position = directory.last.unwrap();
+    assert!(position + 1 < directory.len);
+    let Source::Function(function) = directory.rows[position].source else {
+        panic!("the local header must survive sorting");
+    };
+    let mut common = Proof::default();
+    assert!(!compiler_dispatch("f0", 0, &mut common));
+    // Name equality, neighbour equality and the entire local target tail.
+    let index_row = 2 * size_of::<(&[Header<'_>; 128], usize, &Header<'_>)>();
+    let spelling = index_row + 4 * size_of::<&str>() + 2 * size_of::<bool>();
+    common.bytes += 2 * spelling
+        + size_of::<(usize, usize, bool)>()
+        + size_of::<&Source<'_>>()
+        + size_of::<(&&Function, &Function)>()
+        + size_of::<&Function>();
+    common.charge(&function);
+    common.charge(&true);
+    let previous = size_of::<(Option<usize>, Option<usize>, usize, bool)>()
+        + size_of::<usize>()
+        + size_of::<Option<usize>>()
+        + size_of::<(Option<usize>, usize, usize)>()
+        + index_row;
+    let borrowed = size_of::<Option<usize>>()
+        + size_of::<bool>()
+        + 2 * size_of::<(usize, &Header<'_>)>()
+        + size_of::<&Header<'_>>();
+    assert!(borrowed < previous);
+    take_census();
+    let mut direct = Proof::default();
+    let mut joint = Proof::default();
+    let ((admitted, loan), heap) = test_allocation_observer::measure(|| {
+        (
+            directory.target(&index, "f0", 0, &mut direct),
+            Lookup::target(&mut directory, &index, "f0", 0, &mut joint),
+        )
+    });
+    assert!(admitted && loan.auxiliary && std::ptr::eq(loan.local.unwrap(), function));
+    assert!(!heap.invalid && heap.allocations == 0 && heap.live == 0);
+    assert_eq!(take_census().last_hits, 2);
+    assert_eq!(direct.bytes, common.bytes + borrowed);
+    assert_eq!(joint.bytes, direct.bytes + 2 * size_of::<Loan<'_>>());
+    eprintln!(
+        "OPT3291 previous={} current={} saved={}",
+        common.bytes + previous,
+        direct.bytes,
+        previous - borrowed
+    );
+
+    let mut ambiguous = programs[0].clone();
+    ambiguous.functions[1].name = "f0".into();
+    let mut repeated = Directory::<128> {
+        rows: [Header::EMPTY; 128],
+        len: 0,
+        last: None,
+    };
+    repeated.populate(&ambiguous, true, &mut setup);
+    repeated.sort(&mut setup);
+    assert!(!repeated.target(&index, "f0", 0, &mut setup));
+    take_census();
+    assert!(!repeated.target(&index, "f0", 0, &mut setup));
+    let denied = Lookup::target(&mut repeated, &index, "f0", 0, &mut setup);
+    assert!(!denied.auxiliary && denied.local.is_none());
+    assert_eq!(take_census().last_hits, 2);
 }

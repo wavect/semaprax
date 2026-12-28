@@ -1,0 +1,19 @@
+module app;
+
+permit { process.args.read, process.stdin.read, process.stdout.write }
+
+// Prints the lines of standard input that contain the first argument.
+@id("app.main")
+fn main() -> i64
+{
+    let wanted = arg_utf8(0);
+    let input = stdin_read();
+    let text = string_from_utf8(bytes_as_slice(input));
+    let mut found = 0;
+    let lines = text.lines();
+    for line in lines {
+        if line.contains(wanted) { found += 1; println(line); }
+    }
+    println("{found} matching lines");
+    if found > 0 { 0 } else { 1 }
+}

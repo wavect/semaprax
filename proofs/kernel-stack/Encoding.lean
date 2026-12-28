@@ -8,6 +8,8 @@ structure Body where
   ret : Ty
   locals : List Ty
   code : List Nat
+  -- The clauses of `ensures`, after the write of the result slot.
+  checks : List Nat
   deriving DecidableEq, Repr
 
 private def unsigned : Nat → Nat → List Nat
@@ -95,6 +97,12 @@ private def encode (sigs : Sigs) (arity : Nat) :
         let (args, ret) ← sigs[f]?
         guard (args.length = n ∧ stack.take n = args.reverse)
         pure ⟨ret :: stack.drop n, locals, ← indexed 0x10 (7 + f)⟩
+      | .demand clause => do
+        let .bool :: s := stack | none
+        guard (clause = 1 ∨ clause = 2)
+        pure ⟨s, locals, [0x45, 0x04, 0x40, 0x41, clause, 0x10, 6, 0, 11]⟩
+      -- Only the end of a function has a result slot.
+      | .result _ => none
     let tail ← encode sigs arity fuel env part.locals part.stack rest
     return ⟨tail.stack, tail.locals, part.code ++ tail.code⟩
 
@@ -102,11 +110,15 @@ private def functionBody (fuel : Nat) (sigs : Sigs) (item : (List Ty × Ty) × (
     Option Body := do
   let ((params, ret), (arity, code)) := item
   guard (params.length = arity)
-  let r ← encode sigs arity fuel (params.zipIdx.map fun p => (p.2, p.1)) [ret] [] code
+  let some (.result checks) := code.getLast? | none
+  let slots := params.zipIdx.map fun p => (p.2, p.1)
+  let r ← encode sigs arity fuel slots [ret] [] code.dropLast
   guard (r.stack = [ret])
-  return ⟨params, ret, r.locals, r.code⟩
+  let c ← encode sigs arity fuel ((arity, ret) :: slots) r.locals [] checks
+  guard (c.stack = [])
+  return ⟨params, ret, c.locals, r.code, c.code⟩
 
-def emit (fuel : Nat) (P : Program) (table : Table) : Option (List Body) := do
+def emit (fuel : Nat) (P : Prog) (table : Table) : Option (List Body) := do
   let sigs := P.map fun fd => (fd.params, fd.ret)
   guard (sigs.length = table.length)
   (sigs.zip table).mapM (functionBody fuel sigs)
@@ -115,7 +127,10 @@ example : signed 10 (-65) = [191,127] := by decide
 example : signed 10 64 = [192,0] := by decide
 example : indexed 0x10 128 = some [16,128,1] := by decide
 example : indexed 0x10 (2^32) = none := by decide
-example : emit 16 [⟨[], .int, .intLit 0⟩] [(0, [.push (.b true)])] = none := by decide
-example : emit 16 [⟨[], .int, .intLit 0⟩] [(0, [.push (.b true),
-  .branch [.push (.i 4)] [.get 0]])] = none := by decide
+example : emit 16 [⟨[], .int, .intLit 0, [], []⟩] [(0, [.push (.b true), .result []])] = none := by decide
+example : emit 16 [⟨[], .int, .intLit 0, [], []⟩] [(0, [.push (.b true),
+  .branch [.push (.i 4)] [.get 0], .result []])] = none := by decide
+example : emit 16 [⟨[], .int, .intLit 0, [], []⟩] [(0, [.push (.i 0)])] = none := by decide
+example : (emit 16 [⟨[], .int, .intLit 0, [], []⟩] [(0, [.push (.i 0),
+  .result [.get 0, .push (.i 0), .cmp .eq, .demand 2]])]).isSome = true := by decide
 end KernelStack

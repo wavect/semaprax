@@ -228,6 +228,7 @@ fn reported_binding_ids_equal_the_resolved_hir_inventory() {
             hir::ResolvedExprKind::Yield { request } => collect_expr(request, ids),
             hir::ResolvedExprKind::Int(_)
             | hir::ResolvedExprKind::Int32(_)
+            | hir::ResolvedExprKind::Uint32(_)
             | hir::ResolvedExprKind::Char(_)
             | hir::ResolvedExprKind::Uint8(_)
             | hir::ResolvedExprKind::Usize(_)

@@ -66,7 +66,8 @@ impl Parser {
             return Err(misplaced(&self.path));
         }
         function.follows = Some(Box::new(FunctionAnnex::TestInputs(TestInputs { items })));
-        DeclaredInputs::of(&function, None).map_err(|error| error.at_path(&self.path))?;
+        DeclaredInputs::of(&function, crate::declared_inputs::TestClock::Declared)
+            .map_err(|error| error.at_path(&self.path))?;
         Ok(function)
     }
 

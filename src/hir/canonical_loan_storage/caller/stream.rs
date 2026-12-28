@@ -182,8 +182,18 @@ fn append_source<'a, 'p>(
         if let Some(endpoint) = function.loan_plan.endpoints.get(node) {
             matched &= endpoint.point == *point;
             matched &= endpoint.live_before.as_ref() == live_before;
-            matched &= endpoint.starts.as_ref() == parts.starts[node].as_slice();
-            matched &= endpoint.kills.as_ref() == parts.kills[node].as_slice();
+            match parts.events {
+                canonical_sink::Events::Counts(counts) => {
+                    let count = counts[node];
+                    matched &= endpoint.starts.len() == (count % canonical_sink::KILL) as usize;
+                    matched &= endpoint.kills.len() == (count / canonical_sink::KILL) as usize;
+                }
+                #[cfg(test)]
+                canonical_sink::Events::Dense(starts, kills) => {
+                    matched &= endpoint.starts.as_ref() == starts[node].as_slice();
+                    matched &= endpoint.kills.as_ref() == kills[node].as_slice();
+                }
+            }
             matched &= endpoint.live_after.as_ref() == live_after;
         } else {
             matched = false;

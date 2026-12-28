@@ -630,7 +630,7 @@ fn public_resource_emission_runs_preflight_but_remains_b104_gated() {
     assert_eq!(diagnostic.code, "SPX-B104");
     assert_eq!(
         diagnostic.message,
-        "native resource lowering requires lifecycle declarations and the verified cleanup ABI"
+        "resource `Token` cannot be in a native build"
     );
 }
 
@@ -1179,7 +1179,7 @@ fn resource_value_preflight_rejects_unstaged_borrow_without_changing_public_gate
     assert!(preflight.message.contains("resource parameter"));
 
     let public = emit_c(&parsed).unwrap_err();
-    let gate = resource_lowering_gate();
+    let gate = resource_lowering_gate(&program);
     assert_eq!(public.code, gate.code);
     assert_eq!(public.message, gate.message);
 }

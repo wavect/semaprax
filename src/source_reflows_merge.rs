@@ -114,8 +114,7 @@ fn pin47_input(source: &str, current: &str) -> String {
     let current = joined.as_str();
     metadata_json::project(metadata_json::Fixture::M20, source, current)
 }
-// The new Main receiver has one additional, independently authenticated input; its older
-// four owners still use their exact Main696 domains.
+// Authenticate the extra Main input separately. The four older owners keep exact Main696 inputs.
 pub(crate) fn main8fb_input(source: &str, current: &str) -> String {
     if source == "src/source_verify/declaration.rs" {
         let joined = future_main8fb_input(source, current);
@@ -159,8 +158,7 @@ pub(crate) fn project_before(source: &str, expected: &str, current: &str) -> Str
             return entry;
         }
     }
-    // This source is compiled DATA, not a canonical-row admission. Restore its exact
-    // formatter-only predecessor before the unchanged old projector.
+    // Restore compiled data to its pre-format bytes before projection. This admits no canonical row.
     if source == "src/diagnostic.rs"
         && expected == "922f3150549194a6016b86d86fe29dc56a9fb6a23384032b1afc144b248b782e"
     {
@@ -222,9 +220,7 @@ pub(crate) fn project_before(source: &str, expected: &str, current: &str) -> Str
         && expected == "b8d71709bbe9961b338552bba4f6098e59c8d78c5da7ca5f8ff4157b36ea3f31"
         && source_sha(current) == "3cfe18af8f3321f852f70ec75dd1592b81f7d597b6cf40abdc89e54206ea5eaf"
     {
-        // The report-site inverse authenticated the complete 76ad entry.
-        // Reacquire the live compiled source before applying the declared
-        // inverse for this older projector.
+        // The report inverse verified all of 76ad. Read live source again for this older inverse.
         main_e177_final_inputs::declared_history_inputs::expected_value(
             source,
             expected,
@@ -274,8 +270,7 @@ fn project(rows: &str, source: &str, current: &str) -> String {
     assert_eq!(source_sha(&result), row["original_sha256"]);
     result
 }
-// Exact post-build name/visibility repair, before every protected older domain. Unlisted
-// sources remain unchanged; listed inputs must match their full new SHA.
+// Undo name and visibility edits before older checks. Verify each listed SHA and pass others through.
 fn before_build_fix(source: &str, current: &str) -> String {
     runtime_json::project(runtime_json::Fixture::F00, source, current)
 }
@@ -325,8 +320,7 @@ fn inline_weighted_previous(source: &str, current: &str) -> String {
 pub(crate) fn closure_previous(source: &str, current: &str) -> String {
     runtime_json::project(runtime_json::Fixture::F07, source, current)
 }
-// Each isolated branch projector remains strict. Authenticate the actual final input
-// separately into its named branch before comparing complete base bytes.
+// Authenticate final input per branch, then compare complete base bytes with strict projectors.
 pub(crate) fn assembly_view(stage: &str, source: &str, current: &str) -> String {
     let previous = latest_previous(source, current);
     let current = previous.as_str();
@@ -355,8 +349,7 @@ fn assembled_previous(source: &str, current: &str) -> String {
     );
     repaired
 }
-// Strict newest input, before the immutable9365 branch domains. No old raw input is accepted
-// as an alternative to its complete current source.
+// Require the full current source before entering immutable9365. Refuse all prior raw inputs.
 fn latest_previous(source: &str, current: &str) -> String {
     let corrected = corrected_previous(source, current);
     let current = corrected.as_str();
@@ -458,8 +451,7 @@ fn corrected_consumers_previous(source: &str, current: &str) -> String {
     );
     fixes
 }
-// These three formatter inverses bind the ENTIRE actual compiled child body, not merely an
-// archived before image. No token or string-content normalization.
+// All three inverses bind the full compiled child verbatim, including tokens and string contents.
 pub(crate) fn receiver_child_entry(source: &str, current: &str) -> String {
     let (expected, length, compiled_sha, after, before) = match source {
         "src/workspace_graph/expected_projection/private_layout/before_registry.rs" => (

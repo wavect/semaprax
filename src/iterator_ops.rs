@@ -101,7 +101,7 @@ pub(crate) fn resolved_element_is_admitted_in(
     ty: &ResolvedType,
 ) -> bool {
     resolved_element_is_admitted(ty)
-        || crate::hir::owned_leaf_collection::runtime_element(declarations, ty)
+        || crate::hir::owned_leaf_collection::iterator_element(declarations, ty)
 }
 fn nominal(name: &str, element: Type) -> Type {
     Type::Named {

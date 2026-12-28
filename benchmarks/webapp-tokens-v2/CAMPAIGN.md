@@ -42,6 +42,15 @@ The prompt names the exact receipt versions and local `node_modules/.bin/tsc`
 and `node_modules/.bin/vite`; it requires no npm metadata or network fetch.
 The independent acceptance browser remains the separate pinned harness tool.
 
+Preparation and receipt validation require direct relative npm links from
+`.bin/tsc` to `../typescript/bin/tsc` and from `.bin/vite` to
+`../vite/bin/vite.js`. Both entries must match the qualified lockfile.
+Their targets must be regular files with owner execute permission and the
+same SHA-256 in the reference and supplied tree. These checks do not run
+either tool or establish sandbox usability. A changed bootstrap module
+requires a fresh dependency receipt and campaign plan. Keep prior receipts
+with their original module hashes.
+
 Before any paid TypeScript request, the harness rechecks runtime, platform,
 qualification, receipt and dependency hashes, copies the closed tree into a
 private writable candidate, rechecks source and copy, and repeats disk admission

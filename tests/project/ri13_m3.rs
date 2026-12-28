@@ -271,9 +271,12 @@ fn fixture() -> TempDir {
 #[test]
 #[ignore = "requires local HTTP sockets"]
 fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutants() {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .ok();
+    #[expect(
+        deprecated,
+        reason = "match the native host's pinned ring TLS provider"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    provider.install_default().ok();
     let fixture = fixture();
     let manifest = fixture.join("semaprax.toml");
     let (revision, module) = with_authenticated_project(&manifest, |snapshot| {

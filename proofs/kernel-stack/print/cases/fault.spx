@@ -1,0 +1,14 @@
+module fault;
+
+permit { process.stdout.write }
+
+@id("fault.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("lost");
+    let n = 9223372036854775807;
+    println(string_from_i64(n));
+    println(string_from_i64(n + 1));
+    0
+}

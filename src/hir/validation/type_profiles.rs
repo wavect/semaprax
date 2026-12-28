@@ -167,7 +167,8 @@ pub(super) fn generic_instance_arguments_are_admitted(
         return super::super::generic_collection::arguments_for_count(
             arguments,
             template.type_parameters.len(),
-        );
+        ) || (super::super::generic_collection::vector_signature(template)
+            && super::super::generic_collection::vector_element(&program.declarations, arguments));
     }
     if super::super::generic_variant::profile(program, template) {
         return super::super::generic_variant::arguments(arguments);
@@ -236,6 +237,7 @@ pub(crate) fn resolved_type_contains_owned_bytes(
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

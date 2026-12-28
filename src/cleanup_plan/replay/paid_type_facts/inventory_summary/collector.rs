@@ -17,6 +17,7 @@ impl<'s> Builder<'s, '_> {
             AddUpdateBase(&'a ResolvedExpr),
         }
 
+        #[cfg(target_pointer_width = "64")]
         const { assert!(std::mem::size_of::<Frame<'static>>() == 24) };
 
         let mut frames = inventory_flags::vector(self.payer)?;
@@ -183,6 +184,7 @@ impl<'s> Builder<'s, '_> {
                         }
                         ResolvedExprKind::Int(_)
                         | ResolvedExprKind::Int32(_)
+                        | ResolvedExprKind::Uint32(_)
                         | ResolvedExprKind::Char(_)
                         | ResolvedExprKind::Uint8(_)
                         | ResolvedExprKind::Usize(_)

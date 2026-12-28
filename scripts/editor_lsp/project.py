@@ -63,13 +63,12 @@ def _projection(sources, report, wide, contracts=False):
     if report["status"] == "verified":
         request = compact({"modules": texts})
         data = report["projection"]
+        members = type(data) is dict and "records" in data
+        rows = {"functions", "imports", "calls"} | ({"records"} if members else set())
         require(
             type(data) is dict
             and set(data)
-            == (
-                {"functions", "imports", "calls", "identities"}
-                | ({"contracts"} if contracts else set())
-            )
+            == rows | {"identities"} | ({"contracts"} if contracts else set())
         )
         return modules.validate(
             sources,
@@ -77,12 +76,11 @@ def _projection(sources, report, wide, contracts=False):
             {
                 "schema": "semaprax.editor-modules.v1",
                 "request": digest(request),
-                "projection": {
-                    key: data[key] for key in ("functions", "imports", "calls")
-                },
+                "projection": {key: data[key] for key in sorted(rows)},
             },
             _project=True,
             _wide=wide,
+            _members=members,
         )
     request = compact({"moduleReview": texts})
     modules.validate_review(
@@ -125,7 +123,22 @@ def _identities(rows, sources, projection):
     expected.extend(
         (r["doc"], r["start"], "import_id", r["target"]) for r in projection["imports"]
     )
-    require(type(rows) is list and len(rows) == len(expected))
+    require(type(rows) is list)
+    laws = set()
+    if "records" in projection:
+        # A law source declares no function. Its rows name the subject of a law.
+        ids = {f["id"] for f in projection["functions"]}
+        subjects = [
+            row for row in rows if type(row) is dict and row["kind"] == "law_subject"
+        ]
+        for row in subjects:
+            require(type(row["doc"]) is int and 0 <= row["doc"] < len(sources))
+            require(row["target"] in ids and type(row["end"]) is int)
+            laws.add(row["doc"])
+            expected.append((row["doc"], row["end"], "law_subject", row["target"]))
+        used = {f["doc"] for f in projection["functions"] + projection["imports"]}
+        require(not laws & used)
+    require(len(rows) == len(expected))
     uris = list(sources)
     spans = [
         (s["doc"], s["start"], s["end"])
@@ -133,7 +146,8 @@ def _identities(rows, sources, projection):
         for s in projection[key]
     ]
     spans.extend(
-        (s["doc"], s["name_start"], s["name_end"]) for s in projection["functions"]
+        (s["doc"], s["name_start"], s["name_end"])
+        for s in projection["functions"] + projection.get("records", [])
     )
     previous = (-1, -1)
     result = []
@@ -159,11 +173,14 @@ def _identities(rows, sources, projection):
         source = sources[uri]
         require(_literal(source[start:end]) == target)
         tail = re.sub(rb"//[^\n]*|\s+", b"", source[end:name_start])
-        require(
-            tail == b")fn"
-            if kind == "declaration_id"
-            else re.fullmatch(rb"\)from[A-Za-z_][A-Za-z0-9_.]*as", tail)
-        )
+        if kind == "law_subject":
+            require(source[:start].rstrip().endswith(b"contract"))
+        else:
+            require(
+                tail == b")fn"
+                if kind == "declaration_id"
+                else re.fullmatch(rb"\)from[A-Za-z_][A-Za-z0-9_.]*as", tail)
+            )
         spans.append((slot, start, end))
         result.append(
             dict(uri=uri, kind=kind, target=target, text=target, start=start, end=end)
@@ -216,11 +233,14 @@ class Snapshot:
                 self.sources, checked["functions"], report["projection"]["contracts"]
             )
         uris = list(self.sources)
-        for row in checked["functions"]:
+        functions = [(row, 6 if "owner" in row else 12) for row in checked["functions"]]
+        records = [(row, 23) for row in checked.get("records", [])]
+        for row, symbol in functions + records:
             ident = row["id"]
             site = dict(
                 uri=uris[row["doc"]],
                 kind="declaration",
+                symbol=symbol,
                 target=ident,
                 start=row["name_start"],
                 end=row["name_end"],
@@ -229,7 +249,9 @@ class Snapshot:
                 full_end=row["end"],
             )
             self.declarations[ident] = site
-            self.sites.append(site)
+            # A record is a caller only. Its name is no site of a function.
+            if symbol != 23:
+                self.sites.append(site)
         for kind, key in (("alias", "imports"), ("call", "calls")):
             for row in checked[key]:
                 site = dict(
@@ -287,7 +309,7 @@ class Snapshot:
                 results.append(
                     dict(
                         name=site["text"],
-                        kind=12,
+                        kind=site["symbol"],
                         containerName=site["target"],
                         location=self.location(site, encoding),
                     )

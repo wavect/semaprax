@@ -31,6 +31,12 @@ fn operations() -> impl Iterator<Item = StringOp> {
         .chain(StringOp::INTEGER_FUNCTIONS)
 }
 
+fn reserved_operations() -> impl Iterator<Item = (&'static str, &'static str)> {
+    operations()
+        .map(|op| (op.id(), op.name()))
+        .chain([(crate::literal_format::ID, crate::literal_format::NAME)])
+}
+
 fn program() -> ResolvedProgram {
     let source = crate::check(SOURCE, "intrinsic-identity.spx").unwrap();
     let program = hir::resolve(&source).unwrap();
@@ -72,7 +78,7 @@ fn every_string_operation_reserves_its_exact_authored_identity() {
             .any(|d| d.code == "SPX-S113"));
         count += 1;
     }
-    assert_eq!(count, 54);
+    assert_eq!(count, 55);
     for declaration in [
         "@id(\"core.num.char_from_i64\") record Alias { @id(\"alias.field\") value:i64, }",
         "@id(\"alias.record\") record Alias { @id(\"core.num.char_from_i64\") value:i64, }",
@@ -101,7 +107,7 @@ fn every_string_operation_reserves_its_exact_authored_identity() {
 #[test]
 fn reserved_declaration_metadata_is_not_authority_after_cache_decode() {
     let source = program();
-    for operation in operations() {
+    for (id, _) in reserved_operations() {
         for kind in [
             DeclarationKind::Function,
             DeclarationKind::Record,
@@ -119,7 +125,7 @@ fn reserved_declaration_metadata_is_not_authority_after_cache_decode() {
                     .values_mut()
                     .find(|declaration| declaration.kind == kind)
                     .unwrap();
-                declaration.id = DeclarationId::new(operation.id());
+                declaration.id = DeclarationId::new(id);
                 declaration.identity_origin = origin;
                 assert_reserved(&forged);
                 let wire = crate::cache_codec::encode(&forged).unwrap();
@@ -208,8 +214,8 @@ fn graph_replay_rejects_reserved_declaration_reminting_in_graph_or_source() {
     let ast = crate::check(SOURCE, "intrinsic-identity.spx").unwrap();
     let graph = crate::graph::to_json(&ast).unwrap();
     crate::graph::verify_json(&ast, &graph).unwrap();
-    for operation in operations() {
-        let forged_graph = graph.replace("\"app.helper\"", &format!("\"{}\"", operation.id()));
+    for (id, _) in reserved_operations() {
+        let forged_graph = graph.replace("\"app.helper\"", &format!("\"{id}\""));
         assert_ne!(forged_graph, graph);
         let errors = crate::graph::verify_json(&ast, &forged_graph).unwrap_err();
         assert!(errors
@@ -218,10 +224,7 @@ fn graph_replay_rejects_reserved_declaration_reminting_in_graph_or_source() {
 
         // Changing retained source as well cannot launder a reserved identity
         // through graph reconstruction; ordinary source admission runs first.
-        let forged_source = SOURCE.replace(
-            "@id(\"app.helper\")",
-            &format!("@id(\"{}\")", operation.id()),
-        );
+        let forged_source = SOURCE.replace("@id(\"app.helper\")", &format!("@id(\"{id}\")"));
         assert_ne!(forged_source, SOURCE);
         let forged_ast = crate::parse(&forged_source, "intrinsic-identity.spx").unwrap();
         let errors = crate::graph::verify_json(&forged_ast, &forged_graph).unwrap_err();
@@ -234,16 +237,16 @@ fn graph_replay_rejects_reserved_declaration_reminting_in_graph_or_source() {
 #[test]
 fn reserved_function_headers_templates_and_instances_cannot_impersonate_intrinsics() {
     let source = program();
-    for operation in operations() {
+    for (id, name) in reserved_operations() {
         for target in 0..6 {
             let mut forged = source.clone();
             match target {
-                0 => forged.functions[0].id = DeclarationId::new(operation.id()),
-                1 => forged.functions[0].name = operation.name().to_owned(),
-                2 => forged.function_templates[0].id = DeclarationId::new(operation.id()),
-                3 => forged.function_templates[0].name = operation.name().to_owned(),
-                4 => forged.function_instances[0].function.id = DeclarationId::new(operation.id()),
-                _ => forged.function_instances[0].function.name = operation.name().to_owned(),
+                0 => forged.functions[0].id = DeclarationId::new(id),
+                1 => forged.functions[0].name = name.to_owned(),
+                2 => forged.function_templates[0].id = DeclarationId::new(id),
+                3 => forged.function_templates[0].name = name.to_owned(),
+                4 => forged.function_instances[0].function.id = DeclarationId::new(id),
+                _ => forged.function_instances[0].function.name = name.to_owned(),
             }
             assert_reserved(&forged);
             let wire = crate::cache_codec::encode(&forged).unwrap();
@@ -281,4 +284,80 @@ fn ordinary_namespaced_identity_and_nonfunction_field_names_remain_admitted() {
         result.outcome,
         crate::interpreter::ResolvedEvaluationOutcome::ReturnedI64(42)
     ));
+}
+
+#[test]
+fn literal_format_reserves_exact_source_id_before_cleanup_replay() {
+    let reserved = "core.string.format.literal.v1";
+    assert_eq!(crate::literal_format::ID, reserved);
+    for (id, kind) in [
+        ("app.helper", "function"),
+        ("app.identity", "function"),
+        ("app.row", "type declaration"),
+        ("app.row.value", "record field"),
+    ] {
+        let text = SOURCE.replace(&format!("@id(\"{id}\")"), &format!("@id(\"{reserved}\")"));
+        assert_ne!(text, SOURCE);
+        let ast = crate::parse(&text, "format-identity.spx").unwrap();
+        let message = format!(
+            "authored {kind} uses stable ID `{reserved}`, which is reserved by the compiler-owned string operations"
+        );
+        for errors in [crate::verify::verify(&ast), hir::resolve(&ast).unwrap_err()] {
+            assert!(
+                errors
+                    .iter()
+                    .any(|d| d.code == "SPX-S113" && d.message == message),
+                "{errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn literal_format_accepts_distinct_ids_and_rejects_cached_function_name_alias() {
+    use crate::interpreter::{
+        evaluate_resolved_profile_i64_entry, ResolvedEvaluationOutcome, ResolvedFunctionProfile,
+    };
+
+    let source = r#"module test.format_identity;
+@id("app.row") record Row {
+ @id("app.row.field") string_format:i64,
+}
+@id("core.string.format.literal.v10") fn string_format_copy(n:i64)->i64 { n }
+@id("app.main") fn main()->i64 {
+ let row = Row { string_format:42 };
+ let text = string_format("{}", string_format_copy(row.string_format));
+ if text == "42" { 42 } else { 0 }
+}
+"#;
+    let ast = crate::check(source, "format-identity.spx").unwrap();
+    let canonical = crate::format::canonical(&ast);
+    let round = crate::check(&canonical, "format-identity.spx").unwrap();
+    let graph = crate::graph::to_json(&round).unwrap();
+    assert!(graph.contains("\"kind\":\"literal_format\""));
+    assert!(graph.contains("\"core.string.format.literal.v10\""));
+    crate::graph::verify_json(&round, &graph).unwrap();
+
+    let program = hir::resolve(&round).unwrap();
+    let wire = crate::cache_codec::encode(&program).unwrap();
+    let mut restored: ResolvedProgram = crate::cache_codec::decode(&wire).unwrap();
+    hir::validate(&restored).unwrap();
+    crate::cleanup_plan::validate_program(&restored).unwrap();
+    let result = evaluate_resolved_profile_i64_entry(
+        &restored,
+        "app.main",
+        10_000,
+        ResolvedFunctionProfile::OwnedData,
+    )
+    .unwrap();
+    assert_eq!(result.outcome, ResolvedEvaluationOutcome::ReturnedI64(42));
+
+    let declaration = restored
+        .declarations
+        .declarations
+        .get_mut(&DeclarationId::new("core.string.format.literal.v10"))
+        .unwrap();
+    declaration.name = "string_format".to_owned();
+    let wire = crate::cache_codec::encode(&restored).unwrap();
+    assert_reserved(&crate::cache_codec::decode(&wire).unwrap());
 }

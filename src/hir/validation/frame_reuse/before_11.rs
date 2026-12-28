@@ -31,6 +31,10 @@ macro_rules! before_definition_11 {
                         unreachable!()
                     };
                     let output = match op {
+                        BinaryOp::Add if left.ty == ResolvedType::U32 => {
+                            validator.require_type(&left.ty, &right.ty, "binary operand")?;
+                            ResolvedType::U32
+                        }
                         BinaryOp::Add
                         | BinaryOp::Sub
                         | BinaryOp::Mul
@@ -69,6 +73,7 @@ macro_rules! before_definition_11 {
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
+                                    | ResolvedType::U32
                                     | ResolvedType::I32
                                     | ResolvedType::Char
                                     | ResolvedType::U8

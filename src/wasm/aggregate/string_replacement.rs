@@ -1,4 +1,4 @@
-//! Exact whole String replacement release, before publication of its new carrier.
+//! Exact whole String or Vec replacement release, before publication of its new carrier.
 use super::*;
 impl Emitter<'_> {
     pub(super) fn is_string_replacement(
@@ -44,9 +44,14 @@ impl Emitter<'_> {
         else {
             return Err(error("String replacement is not one owned leaf"));
         };
-        if slot.ty != ResolvedType::String
-            || lifecycle.as_str() != crate::cleanup::STRING_DROP_LIFECYCLE_ID
-        {
+        let expected = if slot.ty == ResolvedType::String {
+            crate::cleanup::STRING_DROP_LIFECYCLE_ID
+        } else if crate::string_ops::replacement::vectors::is_concrete(&slot.ty) {
+            crate::cleanup::VEC_DROP_LIFECYCLE_ID
+        } else {
+            return Err(error("String replacement leaf type disagrees"));
+        };
+        if lifecycle.as_str() != expected {
             return Err(error("String replacement leaf type disagrees"));
         }
         let action = crate::cleanup_plan::FinalizeAction {

@@ -150,12 +150,7 @@ fn preview_with_hook(
             format!("semantic impact final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged(
-        &canonical_source_path,
-        source_path,
-        &snapshot,
-        preflight.base_revision(),
-    )?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(report)
 }
 

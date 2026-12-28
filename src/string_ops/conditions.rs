@@ -2,8 +2,8 @@
 //!
 //! HIR keeps the reserved String operation and each operand's ordinary type and
 //! mode. This derived set names the operands an operation reads in place: a
-//! named whole String owner, or a named `str` view that the operation would
-//! otherwise copy into a String. They neither create storage nor supply owned
+//! named whole String owner, a direct field for byte length, or a named `str`
+//! view otherwise copied into a String. They create no storage and supply no owned
 //! transfer sources. Full HIR validation separately authenticates binding
 //! availability and types.
 //!
@@ -73,6 +73,7 @@ fn leaves_owners(expression: &ResolvedExpr, nodes: &mut u32) -> bool {
     *nodes = rest;
     match &expression.kind {
         ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Int32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
@@ -145,9 +146,17 @@ pub(crate) fn operand_reads(op: super::StringOp, args: &[ResolvedExpr]) -> Reads
         {
             continue;
         }
-        let named = matches!(&argument.kind,
-            ResolvedExprKind::Place(place) if place.projections.is_empty());
-        if !named && view_source(argument).is_none() {
+        // Len consumes the length immediately. There is no second operand
+        // that could replace the record between evaluating and reading it.
+        let in_place = match &argument.kind {
+            ResolvedExprKind::Place(place) => match place.projections.as_slice() {
+                [] => true,
+                [crate::hir::PlaceProjection::Field(_)] => op == super::StringOp::Len,
+                _ => false,
+            },
+            _ => false,
+        };
+        if !in_place && view_source(argument).is_none() {
             continue;
         }
         let mut nodes = LATER_NODES;
@@ -188,7 +197,7 @@ fn expression_reads(root: &ResolvedExpr) -> BTreeSet<ExpressionId> {
                 .iter()
                 .map(|argument| argument.id.clone()),
         );
-        pending.extend(crate::interpreter::trace_child_expressions(expression));
+        crate::interpreter::push_trace_child_expressions(expression, &mut pending);
     }
     reads
 }
@@ -197,13 +206,24 @@ pub(crate) fn function_reads(function: &ResolvedFunction) -> BTreeSet<Expression
     expression_reads(&function.body)
 }
 
-/// A condition needs its own lifetime if it creates String storage beyond
-/// authenticated allocation-free reads. Independently derived from core HIR.
+/// Whether `expression` leaves a value behind that its consumer only reads: a
+/// String outside the authenticated allocation-free reads, or a map that is made
+/// here. A named map is lent without storage of its own.
+fn leaves_temporary(expression: &ResolvedExpr, reads: &BTreeSet<ExpressionId>) -> bool {
+    if expression.ty == ResolvedType::String {
+        return !reads.contains(&expression.id);
+    }
+    crate::map_ops::is_collection(&expression.ty)
+        && !matches!(expression.kind, ResolvedExprKind::Place(_))
+}
+
+/// A condition needs its own lifetime if it creates String or map storage.
+/// Independently derived from core HIR.
 pub(crate) fn needs_cleanup(condition: &ResolvedExpr) -> bool {
     let reads = expression_reads(condition);
     let mut pending = vec![condition];
     while let Some(expression) = pending.pop() {
-        if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
+        if leaves_temporary(expression, &reads) {
             return true;
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);

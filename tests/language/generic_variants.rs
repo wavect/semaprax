@@ -327,6 +327,86 @@ fn malformed_generic_lists_have_the_stable_parser_diagnostic() {
     }
 }
 
+/// Issue 3035: `<` in one clause and `>(` in a later one are two comparisons.
+#[test]
+fn a_type_argument_list_does_not_run_into_the_next_clause() {
+    for clauses in [
+        "requires a < b ensures result > (-31)",
+        "requires a < b requires b > (0) ensures result >= a",
+        "ensures result < b ensures b > (-31)",
+        "requires a < b decreases a ensures result > (0)",
+        "requires pick<i64>(a) < b ensures pick<i64>(result) > (0)",
+        "requires b > pick<i64>(a) ensures result < pick<i64>(b)",
+    ] {
+        let source = format!(
+            "module test.clauses;\n\
+             @id(\"test.pick\") fn pick<T>(x: T) -> T {{ x }}\n\
+             @id(\"test.f\") fn f(a: i64, b: i64) -> i64 {clauses} {{ a }}\n\
+             @id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+        );
+        let program = parse(&source, Path::new("clauses.spx"))
+            .unwrap_or_else(|error| panic!("{clauses}: {error:?}"));
+        let canonical = format::canonical(&program);
+        parse(&canonical, Path::new("clauses.spx"))
+            .unwrap_or_else(|error| panic!("{canonical}: {error:?}"));
+    }
+}
+
+/// Two comparisons between commas are no type argument list when a name in the
+/// list is a value, and a call with type arguments stays one (#3035).
+#[test]
+fn comparisons_between_commas_are_no_type_argument_list() {
+    let source = |clauses: &str, body: &str| {
+        format!(
+            "module test.commas;\n\
+             @id(\"test.low\") const LOW: i64 = 1;\n\
+             @id(\"test.pick\") fn pick<T>(x: T) -> T {{ x }}\n\
+             @id(\"test.pair\") fn pair<T, U>(x: T, y: U) -> T {{ x }}\n\
+             @id(\"test.item\") record item {{ @id(\"test.item.n\") n: i64, }}\n\
+             @id(\"test.both\") fn both(x: bool, y: bool) -> bool {{ x && y }}\n\
+             @id(\"test.f\") fn f(a: i64, b: i64) -> i64 {clauses} {{ {body} }}\n\
+             @id(\"app.main\") fn main() -> i64 {{ f(1, 5) }}\n"
+        )
+    };
+    for (written, meant) in [
+        ("both(a < b, b > (0))", "both((a < b), (b > (0)))"),
+        ("both(a < b, b >(a))", "both((a < b), (b > a))"),
+        ("both(a < b, LOW > (-31))", "both((a < b), (LOW > (-31)))"),
+        (
+            "both(pick<i64>(a) < b, b > (0))",
+            "both((pick<i64>(a) < b), (b > (0)))",
+        ),
+        (
+            "both(a < pair<i64, i64>(b, a), b > (0))",
+            "both((a < pair<i64, i64>(b, a)), (b > (0)))",
+        ),
+    ] {
+        for (clauses, body) in [
+            ("requires WHAT ensures b > (0)", "a"),
+            ("ensures both(result < b, result > (0))", "a"),
+            ("", "if WHAT { a } else { b }"),
+            (
+                "",
+                "let v: Vec<bool> = [a < b, b > (0)]; if v[0] { a } else { b }",
+            ),
+        ] {
+            let read = |what: &str| {
+                let text = source(&clauses.replace("WHAT", what), &body.replace("WHAT", what));
+                let program = parse(&text, Path::new("commas.spx"))
+                    .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+                assert!(verify::verify(&program).is_empty(), "{text}");
+                format::canonical(&program)
+            };
+            assert_eq!(read(written), read(meant), "{written}");
+        }
+    }
+    // A field has the name of the lowercase type.
+    let named = source("", "let item = 2; pick<item>(item { n: a }).n")
+        .replace("let item = 2; ", "")
+        .replace("fn f(a: i64, b: i64)", "fn f(a: i64, item: i64)");
+    parse(&named, Path::new("commas.spx")).unwrap_or_else(|error| panic!("{named}: {error:?}"));
+}
+
 const OWNED_GENERIC_VARIANT_SOURCE: &str = r#"
 module test.owned_generic_variants;
 

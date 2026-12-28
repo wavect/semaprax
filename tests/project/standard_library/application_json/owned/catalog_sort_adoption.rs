@@ -209,6 +209,7 @@ fn push_children<'a>(
         }
         semaprax::hir::ResolvedExprKind::Int(_)
         | semaprax::hir::ResolvedExprKind::Int32(_)
+        | semaprax::hir::ResolvedExprKind::Uint32(_)
         | semaprax::hir::ResolvedExprKind::Char(_)
         | semaprax::hir::ResolvedExprKind::Uint8(_)
         | semaprax::hir::ResolvedExprKind::Usize(_)

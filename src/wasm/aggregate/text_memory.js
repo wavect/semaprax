@@ -3,21 +3,28 @@
 // was handed, such as an element of a vector. Both sides count towards the same
 // limits, and a module makes no text before `open` publishes them. The same holds
 // for the maps of `map_memory.txt`, of which `takeMap` moves one to the host, and
-// for the vectors of `vec_memory.txt`, which the host reads, ends and makes too.
+// for the vectors of `vec_memory.txt` and `leaf_memory.txt`, which the host reads,
+// ends and makes too. Of the writes that `output_memory.txt` gathers, `takeOutput`
+// gives those of one channel.
 function createTextMemory() {
   const BASE = 262144;
-  const TOKEN_BIT = 0x40000000, TABLE = BASE + 192, VEC_TABLE = TABLE + 2048 * 16 + 256 * 16 + 32,
-    ARENA = VEC_TABLE + 1024 * 16, FREE = BASE + 32;
+  const VEC_COUNT = 4096, KEEPS_LEAVES = true;
+  const TOKEN_BIT = 0x40000000, ENTRY_COUNT = 2048, MAX_PAGES = 8475;
+  const MOST_PAGES = BASE + 188;
+  const FREE = BASE + 32, MAP_TABLE = BASE + 192, TABLE_AT = MAP_TABLE + 256 * 16 + 32 + 384,
+    VEC_TABLE = TABLE_AT + 16, TABLE = VEC_TABLE + VEC_COUNT * 16, ARENA = TABLE + ENTRY_COUNT * 16;
   const [MAX_ENTRIES, MAX_BYTES, HOST_ENTRIES, HOST_BYTES, ENTRIES, BYTES, , BUMP] =
     Array.from({ length: 8 }, (_, word) => BASE + word * 4);
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
-  const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160, MAP_TABLE = BASE + 32960;
+  const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160;
+  // The block and the used bytes of stdout and of stderr, then the bytes of the call.
+  const OUTPUT = BASE + 32;
   const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180, VEC_USED = BASE + 184;
   // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
   // number here, from 1 on.
   const descriptors = [];
-  let memory = null, view = null;
+  let memory = null, view = null, mostPages = 0;
   // The module grows its memory, and that detaches every earlier view.
   const words = () => {
     if (view.buffer !== memory.buffer) view = new DataView(memory.buffer);
@@ -25,10 +32,12 @@ function createTextMemory() {
   };
   const load = at => words().getUint32(at, true);
   const store = (at, value) => words().setUint32(at, value, true);
+  // Where the entry for a token is in the present table of the module.
+  const place = token => load(TABLE_AT) + (token * 16 & load(TABLE_AT + 4));
   // An entry starts with the carrier: its length, then its root.
   const slot = ({ token, length }) => {
     if (memory === null || (token & TOKEN_BIT) === 0) return 0;
-    const at = TABLE + (token & 2047) * 16;
+    const at = place(token);
     return load(at + 4) === token + 0x80000000 && load(at) === length ? at : 0;
   };
   const free = block => {
@@ -52,7 +61,9 @@ function createTextMemory() {
   };
   // A block for `size` bytes, or 0, by the rule of `block` in the module.
   const claim = size => {
-    const log = Math.max(5, 32 - Math.clz32(size + 15)), first = FREE + log * 4, known = load(first);
+    const log = Math.max(5, 32 - Math.clz32(size + 15));
+    if (log > 24) return 0;
+    const first = FREE + log * 4, known = load(first);
     const block = known === 0 ? load(BUMP) : known, next = block + 2 ** log;
     expect(block >= ARENA && block % 16 === 0);
     const pages = memory.buffer.byteLength / 65536, more = Math.ceil(next / 65536) - pages;
@@ -61,28 +72,51 @@ function createTextMemory() {
       store(first, load(block + 8));
     } else {
       if (more > 0) {
-        if (pages + more > 265) return 0;
-        try { memory.grow(Math.min(Math.max(more, pages >>> 2), 265 - pages)); } catch { return 0; }
+        if (pages + more > mostPages) return 0;
+        try { memory.grow(Math.min(Math.max(more, pages >>> 2), mostPages - pages)); } catch { return 0; }
       }
       store(BUMP, next);
     }
     store(block, log);
     return block;
   };
+  // The fields of an element of a vector that holds texts: the place of each with
+  // the host, in the order of the module.
+  const LEAF_TAG = 11;
+  // A row is one word, whatever its scalars are. A vector in a field of a record
+  // has the tag of its scalars where other fields have their place, which is that
+  // of the byte in the shape.
+  const isTable = shape => (shape & 0xffn) === 0xb0n;
+  const places = shape => {
+    if (isTable(shape)) return [0];
+    const list = [];
+    for (let raw = BigInt.asUintN(64, shape); raw !== 0n; raw >>= 8n) {
+      list.push((raw & 0xf0n) === 0xb0n ? list.length : Number(raw & 15n));
+    }
+    return list;
+  };
   // Where a live module vector is.
   const vector = handle => {
     if (memory === null || typeof handle !== "bigint") return null;
-    const at = VEC_TABLE + Number(handle & 1023n) * 16, block = load(at + 8);
+    const at = VEC_TABLE + Number(handle & BigInt(VEC_COUNT - 1)) * 16, block = load(at + 8);
     const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
-    return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 ? null : { at, block, tag };
+    return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 && tag !== LEAF_TAG ? null : { at, block, tag };
   };
   return Object.freeze({
-    open(instance, maxEntries, maxBytes) {
+    // `maxMemoryBytes` is where the memory stops growing. The module and `claim`
+    // ask for no page above it, and the host holds what then has no room.
+    open(instance, maxEntries, maxBytes, maxMemoryBytes) {
       const found = instance.exports.__spx_byte_memory ?? instance.exports.__spx_read_window;
       if (!(found instanceof WebAssembly.Memory) || found.buffer.byteLength < ARENA) return;
       memory = found;
       view = new DataView(memory.buffer);
-      if (load(BUMP) === 0) store(BUMP, ARENA);
+      if (load(BUMP) === 0) {
+        store(BUMP, ARENA);
+        store(TABLE_AT, TABLE);
+        store(TABLE_AT + 4, ENTRY_COUNT * 16 - 16);
+      }
+      mostPages = Math.max(memory.buffer.byteLength / 65536, Math.floor(maxMemoryBytes / 65536));
+      store(MOST_PAGES, mostPages);
       store(MAX_BYTES, maxBytes);
       store(MAX_ENTRIES, maxEntries);
       store(VEC_KNOWN, 1);
@@ -99,7 +133,7 @@ function createTextMemory() {
     unused(token) {
       if (memory === null || token < TOKEN_BIT) return token;
       store(MAX_ENTRIES, 0);
-      while (token <= 0x7fffffff && load(TABLE + (token & 2047) * 16 + 4) === token + 0x80000000) token++;
+      while (token <= 0x7fffffff && load(place(token) + 4) === token + 0x80000000) token++;
       return token;
     },
     resolve(carrier) {
@@ -117,6 +151,20 @@ function createTextMemory() {
       free(load(at + 8));
       return true;
     },
+    // A view of what the module gathered for channel 0 or 1 and nobody took yet.
+    // It holds until the module runs again.
+    takeOutput(channel) {
+      const at = OUTPUT + channel * 8, length = memory === null ? 0 : load(at + 4);
+      if (length === 0) return new Uint8Array(0);
+      const from = load(at) + 16;
+      whole(from, length);
+      store(at + 4, 0);
+      return new Uint8Array(memory.buffer, from, length);
+    },
+    // Forgets what a call gathered. The blocks stay for the next one.
+    clearOutput() {
+      if (memory !== null) [4, 12, 16].forEach(word => store(OUTPUT + word, 0));
+    },
     limitMaps(...most) {
       if (memory !== null) most.forEach((value, index) => store(MAP_LIMITS + index * 4, value));
     },
@@ -128,7 +176,8 @@ function createTextMemory() {
     mapEntries: () => memory === null ? 0 : load(MAP_COUNTS + 8),
     // Ends a module map and gives what it held, in key order. Whoever holds the
     // exported memory can write it, so this follows no address and copies no
-    // text before all of them fit; a map that does not stays as it is.
+    // text before all of them fit; a map that does not stays as it is. So does one
+    // for whose texts the host has no memory.
     takeMap(token, maxBytes) {
       if (memory === null) return null;
       const at = MAP_TABLE + Number(token & 255n) * 16;
@@ -137,7 +186,7 @@ function createTextMemory() {
       whole(map, 44);
       const [kind, capacity, size, edge, order, length, head, entries, room, , used] =
         Array.from({ length: 11 }, (_, word) => words().getInt32(map + word * 4, true));
-      expect(capacity >= 0 && capacity <= 65536 && size >= 0 && size <= capacity);
+      expect(capacity >= 0 && capacity <= 1048576 && size >= 0 && size <= capacity);
       expect(size <= used && used <= room && room <= 65536);
       expect(head >= 0 && length >= 0 && length <= 262144 && head + size <= length);
       if (order !== 0 || size !== 0) whole(order, length * 2);
@@ -158,13 +207,15 @@ function createTextMemory() {
           expect(bytes <= maxBytes);
         });
       }
+      const blocks = [];
       const part = (start, tag) => {
         if (tag !== 1) return tag < 5 ? words().getBigInt64(start, true) : words().getBigUint64(start, true);
         const text = new Uint8Array(memory.buffer, load(start), load(start + 4)).slice();
-        free(load(start + 8));
+        blocks.push(load(start + 8));
         return text;
       };
       const rows = from.map(start => tags.map((tag, index) => part(start + index * 16, tag)));
+      blocks.forEach(free);
       for (const block of [entries, order, map]) if (block !== 0) free(block - 16);
       words().setBigInt64(at, 0n, true);
       store(at + 8, 0);
@@ -178,29 +229,48 @@ function createTextMemory() {
       const { at, block, tag } = found;
       whole(block + 16, 0);
       const capacity = load(block + 8), length = load(at + 12), bound = load(block + 12);
-      expect(length <= capacity && capacity <= 8192 && bound <= descriptors.length);
+      if (tag === LEAF_TAG) {
+        whole(block + 16, 16);
+        const [identity, shape] = [16, 24].map(offset => words().getBigInt64(block + offset, true));
+        const order = places(shape), stride = order.length * 8;
+        expect(stride > 0 && new Set(order).size === order.length && order.every(place => place < order.length));
+        expect(length <= capacity && capacity <= 1048576);
+        whole(block + 16, 16 + capacity * stride);
+        const memoryWords = words(), rows = new Array(length);
+        for (let index = 0, from = block + 32; index < length; index++, from += stride) {
+          const row = new Array(order.length);
+          for (let field = 0; field < order.length; field++) row[order[field]] = memoryWords.getBigInt64(from + field * 8, true);
+          rows[index] = row;
+        }
+        return { tag, identity, shape, capacity: BigInt(capacity), values: rows };
+      }
+      expect(length <= capacity && capacity <= 16777216 && bound <= descriptors.length);
       whole(block + 16, capacity * 8);
       const elements = words(), values = new Array(length);
       for (let index = 0; index < length; index++) values[index] = elements.getBigInt64(block + 16 + index * 8, true);
       return { tag, capacity: BigInt(capacity), values, ...descriptors[bound - 1] };
     },
-    // Ends one that `readVector` read, whose entry and block are whole then.
+    // Ends one that `readVector` read, whose entry and block are whole then. The
+    // texts of its elements stay.
     dropVector(handle) {
       const found = vector(handle);
       if (found === null) return;
       free(found.block);
-      words().setBigInt64(found.at, handle + 1024n, true);
+      words().setBigInt64(found.at, handle + BigInt(VEC_COUNT), true);
       store(found.at + 8, 0);
       store(found.at + 12, load(VEC_FREE));
       store(VEC_FREE, found.at);
     },
-    // Makes a module vector and gives its handle, or 0 if there is no room.
-    putVector({ tag, capacity, values, copyShape, copyIdentity }) {
-      if (memory === null || tag > 8) return 0n;
+    // Makes a module vector and gives its handle, or 0 if there is no room. A module
+    // without the functions of `leaf_memory.txt` cannot end the texts of a vector.
+    putVector({ tag, capacity, values, copyShape, copyIdentity, identity, shape }) {
+      if (memory === null || tag > 8 && (!KEEPS_LEAVES || tag !== LEAF_TAG || isTable(shape))) return 0n;
+      const order = tag === LEAF_TAG ? places(shape) : null;
+      const size = order === null ? Number(capacity) * 8 : 16 + Number(capacity) * order.length * 8;
       const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;
-      if (known === 0 && used === 1024 * 16) return 0n;
+      if (known === 0 && used === VEC_COUNT * 16) return 0n;
       expect(at >= VEC_TABLE && at < ARENA && at % 16 === 0);
-      const block = claim(Number(capacity) * 8);
+      const block = claim(size);
       if (block === 0) return 0n;
       if (known === 0) store(VEC_USED, used + 16);
       else store(VEC_FREE, load(at + 12));
@@ -212,7 +282,17 @@ function createTextMemory() {
       const memoryWords = words();
       const handle = known === 0 ? (1n << 62n) | BigInt(used / 16) : memoryWords.getBigInt64(at, true);
       [1, Number(capacity), bound].forEach((value, word) => store(block + 4 + word * 4, value));
-      values.forEach((value, index) => memoryWords.setBigInt64(block + 16 + index * 8, value, true));
+      if (order === null) {
+        values.forEach((value, index) => memoryWords.setBigInt64(block + 16 + index * 8, value, true));
+      } else {
+        memoryWords.setBigInt64(block + 16, identity, true);
+        memoryWords.setBigInt64(block + 24, shape, true);
+        let to = block + 32;
+        for (const row of values) for (const place of order) {
+          memoryWords.setBigInt64(to, row[place], true);
+          to += 8;
+        }
+      }
       memoryWords.setBigInt64(at, handle ^ (BigInt(tag) << 56n), true);
       store(at + 8, block);
       store(at + 12, values.length);

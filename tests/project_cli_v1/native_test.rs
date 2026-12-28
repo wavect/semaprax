@@ -490,3 +490,35 @@ mod recovery;
 
 #[path = "native_test/diagnostic_capture.rs"]
 mod diagnostic_capture;
+
+/// A library ships as compiled code too, so its test module runs there.
+#[test]
+fn library_projects_run_their_tests_natively() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (project, cases) in [
+        ("examples/calculator-project", 1),
+        ("examples/signed-decimal-project", 2),
+        ("examples/catalog-normalizer-project", 15),
+        ("examples/routed-agent-project", 1),
+        ("std/auth", 1),
+    ] {
+        let output = cli(root, &["test", project, "--target", "native", "--json"]);
+        assert!(output.status.success(), "{project}: {}", stderr(&output));
+        let report: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+        assert_eq!(report["schema"], "semaprax.native-test.v1", "{project}");
+        assert_eq!(report["passed"], true, "{project}");
+        let reported = report["cases"].as_array().unwrap();
+        assert_eq!(reported.len(), cases, "{project}");
+        assert!(reported.iter().all(|case| case["result"] == 0), "{project}");
+    }
+}
+
+#[test]
+fn a_failing_library_contract_fails_its_native_test() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let project = "crates/semaprax-harness/tests/fixtures/workflow/downstream";
+    let output = cli(root, &["test", project, "--target", "native"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert!(message.contains("failed ledger.tests.main"), "{message}");
+}

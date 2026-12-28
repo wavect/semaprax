@@ -140,54 +140,70 @@ theorem typesOfArgs_iff (P : Program) (Γ : List Ty) :
       cases h with | cons x xs => exact ⟨_,⟨x,hx⟩,_,⟨xs,hxs⟩,rfl⟩
 end
 
-def admit (P : Program) (main : Nat) : Bool :=
-  (P.all fun fd => decide (typeOfExpr P fd.params fd.body = some fd.ret)) &&
+local instance (P : Prog) (Γ : List Ty) (qs : List Expr) :
+    Decidable (∀ q ∈ qs, typeOfExpr (kernel P) Γ q = some .bool) := List.decidableBAll ..
+
+def accepts (P : Prog) (fd : Fun) : Bool :=
+  decide (∀ q ∈ fd.requires, typeOfExpr (kernel P) fd.params q = some .bool) &&
+    decide (typeOfExpr (kernel P) fd.params fd.body = some fd.ret) &&
+    decide (∀ q ∈ fd.ensures, typeOfExpr (kernel P) (fd.ret :: fd.params) q = some .bool)
+
+theorem accepts_iff {P : Prog} {fd : Fun} : accepts P fd = true ↔ Accepted P fd := by
+  simp only [accepts, Bool.and_eq_true, decide_eq_true_eq, typeOfExpr_iff]
+  exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨a, b, c⟩, fun ⟨a, b, c⟩ => ⟨⟨a, b⟩, c⟩⟩
+
+def admit (P : Prog) (main : Nat) : Bool :=
+  P.all (accepts P) &&
     match P[main]? with
     | none => false
     | some fd => decide (fd.params = [] ∧ fd.ret = .int)
 
-theorem admit_iff {P : Program} {main : Nat} :
+theorem admit_iff {P : Prog} {main : Nat} :
     admit P main = true ↔ Admitted P ∧ Entry P main := by
-  simp only [admit, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, typeOfExpr_iff]
+  simp only [admit, Bool.and_eq_true, List.all_eq_true, accepts_iff]
   constructor
   · rintro ⟨all, root⟩
-    refine ⟨⟨fun i fd h => (all fd (List.mem_of_getElem? h)).1,
-      fun i fd h => (all fd (List.mem_of_getElem? h)).2⟩, ?_⟩
+    refine ⟨fun i fd h => all fd (List.mem_of_getElem? h), ?_⟩
     split at root
     · contradiction
     · rename_i fd lookup
       exact ⟨fd,lookup,of_decide_eq_true root⟩
-  · rintro ⟨⟨typed,sized⟩,fd,lookup,params,ret⟩
+  · rintro ⟨ok,fd,lookup,params,ret⟩
     refine ⟨?_,?_⟩
     · intro fn mem
       obtain ⟨i,h⟩ := List.mem_iff_getElem?.mp mem
-      exact ⟨typed i fn h,sized i fn h⟩
+      exact ok i fn h
     · rw [lookup]
       exact decide_eq_true ⟨params,ret⟩
 
 -- Both signed endpoints, a forward call, ordered arguments, a let-bound
 -- value and a caller parameter shifted beneath the innermost binder.
 example : admit [
-    ⟨[], .int, .call 1 [.boolLit false, .intLit (-9223372036854775808)]⟩,
+    ⟨[], .int, .call 1 [.boolLit false, .intLit (-9223372036854775808)], [], []⟩,
     ⟨[.bool,.int], .int, .letIn (.cmp .eq (.var 0) (.boolLit true))
-      (.ite (.var 0) (.intLit 9223372036854775807) (.var 2))⟩] 0 = true := by decide
+      (.ite (.var 0) (.intLit 9223372036854775807) (.var 2)), [], []⟩] 0 = true := by decide
 -- Admissibility is independent of termination and permits recursion.
-example : admit [⟨[], .int, .call 0 []⟩] 0 = true := by decide
+example : admit [⟨[], .int, .call 0 [], [], []⟩] 0 = true := by decide
 example : admit [⟨[], .int, .ite (.boolLit true) (.intLit 1)
-    (.intLit 9223372036854775808)⟩] 0 = false := by decide
-example : admit [⟨[], .int, .intLit 1⟩, ⟨[], .int, .intLit (-9223372036854775809)⟩]
+    (.intLit 9223372036854775808), [], []⟩] 0 = false := by decide
+example : admit [⟨[], .int, .intLit 1, [], []⟩, ⟨[], .int, .intLit (-9223372036854775809), [], []⟩]
     0 = false := by decide
-example : admit [⟨[], .int, .ite (.boolLit true) (.intLit 1) (.boolLit true)⟩]
+example : admit [⟨[], .int, .ite (.boolLit true) (.intLit 1) (.boolLit true), [], []⟩]
     0 = false := by decide
-example : admit [⟨[], .int, .intLit 1⟩,
-    ⟨[], .bool, .and (.boolLit false) (.cmp .lt (.boolLit true) (.boolLit false))⟩]
+example : admit [⟨[], .int, .intLit 1, [], []⟩,
+    ⟨[], .bool, .and (.boolLit false) (.cmp .lt (.boolLit true) (.boolLit false)), [], []⟩]
     0 = false := by decide
-example : admit [⟨[], .int, .call 1 []⟩] 0 = false := by decide
-example : admit [⟨[], .int, .call 1 [.intLit 1, .boolLit true]⟩,
-    ⟨[.bool,.int], .int, .var 1⟩] 0 = false := by decide
-example : admit [⟨[], .int, .letIn (.var 0) (.var 0)⟩] 0 = false := by decide
-example : admit [⟨[.int], .int, .var 0⟩] 0 = false := by decide
-example : admit [⟨[], .bool, .boolLit true⟩] 0 = false := by decide
-example : admit [⟨[], .int, .intLit 1⟩] 1 = false := by decide
+example : admit [⟨[], .int, .call 1 [], [], []⟩] 0 = false := by decide
+example : admit [⟨[], .int, .call 1 [.intLit 1, .boolLit true], [], []⟩,
+    ⟨[.bool,.int], .int, .var 1, [], []⟩] 0 = false := by decide
+example : admit [⟨[], .int, .letIn (.var 0) (.var 0), [], []⟩] 0 = false := by decide
+example : admit [⟨[.int], .int, .var 0, [], []⟩] 0 = false := by decide
+example : admit [⟨[], .bool, .boolLit true, [], []⟩] 0 = false := by decide
+-- A clause must be a Boolean. Only `ensures` has the result, at index zero.
+example : admit [⟨[], .int, .intLit 1, [.boolLit true], [.cmp .eq (.var 0) (.intLit 1)]⟩] 0 =
+    true := by decide
+example : admit [⟨[], .int, .intLit 1, [.cmp .eq (.var 0) (.intLit 1)], []⟩] 0 = false := by decide
+example : admit [⟨[], .int, .intLit 1, [], [.intLit 1]⟩] 0 = false := by decide
+example : admit [⟨[], .int, .intLit 1, [], []⟩] 1 = false := by decide
 
 end Bridge

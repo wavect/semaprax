@@ -188,10 +188,14 @@ The frozen local known answers are:
 
 ```text
 source revision: sha256:4391bc27b5db547f2b162c2b5467c2b75797e8a5ef64e4ffe4abef15678c6254
-generated core:  25161bf5c5eec37c13b6733d30e272dadafe3ea3905e8e05099f3664e869e32d
-component bytes: adf85701ccd4d4f05c65742b6c8c65180f8be591dea58fbab8cc71db8f61bb78
-artifact DAG:    639f5ce95a5d7b81e84ac7f7d9976649aeb9451065eeb3716e5dbae1e1108885
+generated core:  e430ab652d739638effef2dc544c7cbc121486d4dd6b1df23a7265eb63d89464
+component bytes: 735c66a2141787779bb0a0da081206509536d859c03fa3c81ee1560844f4345b
+artifact DAG:    12b52b2114d0e917abd06fd4fcdd8d81b2ba588d7e2e5d46f1922e1baa029ee0
 ```
+
+The generated core, component and artifact values changed on 2026-12-24, when
+small results became cleared by stores instead of `memory.fill`; the source,
+layouts, component type and behavior did not.
 
 An independent bounded parser verifies the exact core signatures, function
 indices, memory/global, exports, code/data/custom manifest, component types,

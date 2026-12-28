@@ -320,16 +320,11 @@ fn vector(
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return false;
     };
-    let owned = fields
-        .iter()
-        .filter(|field| matches!(field.ty, Type::String | Type::Bytes))
-        .count();
     target.explicit
         && declaration.explicit_id
         && declaration.type_parameters.is_empty()
         && declaration.invariants().is_empty()
         && (1..=8).contains(&fields.len())
-        && owned <= 2
         && fields.iter().all(|field| {
             field.explicit_id
                 && (scalar(&field.ty) || matches!(field.ty, Type::String | Type::Bytes))

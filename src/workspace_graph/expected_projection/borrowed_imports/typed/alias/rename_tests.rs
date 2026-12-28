@@ -63,14 +63,8 @@ fn renamed_vec_and_box_payloads_lend_provider_fields_through_actual_owner_and_hi
                 other.as_ref().map(|_| ())
             ),
         };
-        assert_eq!(diagnostics.len(), 4);
+        assert_eq!(diagnostics.len(), 3);
         super::owned_growth_tests::assert_old_alias_refusal(&old, &diagnostics[..3]);
-        assert_eq!(&diagnostics[3], &crate::diagnostic::Diagnostic::error(
-            "SPX-S109", "`result` is reserved and cannot name a local binding",
-            crate::ast::Span { start: 285, end: 291, line: 5, column: 73 },
-        ).at_path("caller.spx").with_help(
-            "`result` names the function's return value only in `ensures`; rename a local binding to `outcome` and update its uses"
-        ));
         drop(layout);
         drop(old);
         drop(receiver);

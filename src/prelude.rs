@@ -36,6 +36,9 @@ pub(crate) const SCHEMA_V19: &str = "semaprax.prelude.v19";
 #[path = "prelude_nested_vec.rs"]
 pub(crate) mod nested_vec;
 pub(crate) const SCHEMA_V20: &str = "semaprax.prelude.v20";
+#[path = "prelude_vec_pop.rs"]
+pub(crate) mod vec_pop;
+pub(crate) const SCHEMA_V21: &str = "semaprax.prelude.v21";
 pub(crate) const SCHEMA_V18: &str = "semaprax.prelude.v18";
 #[path = "prelude_field_unique.rs"]
 pub(crate) mod field_unique;
@@ -819,7 +822,9 @@ pub(crate) fn selected_for_program(program: &dyn ProgramSource) -> (&'static str
 
 pub(crate) fn select(program: &dyn ProgramSource) -> Selection {
     let (sort_keys, static_text, string_slots) = sort_keys::selection(program);
-    if crate::vec_ops::nested::source_uses(program) {
+    if crate::vec_ops::pop::source_uses(program) {
+        Selection::new(SCHEMA_V21, self::vec_pop::contract_bytes)
+    } else if crate::vec_ops::nested::source_uses(program) {
         Selection::new(SCHEMA_V20, self::nested_vec::contract_bytes)
     } else if crate::vec_ops::field_update::source_uses(program) {
         Selection::new(SCHEMA_V19, self::field_update::contract_bytes)

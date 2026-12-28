@@ -40,10 +40,7 @@ impl Emitter<'_> {
             &target_field.ty,
             "owned Result Err payload",
         )?;
-        self.emit_pointer(target_pointer);
-        self.output.extend([0x41, 0x00, 0x41]);
-        write_i64(self.output, i64::from(target_layout.size));
-        self.output.extend([0xfc, 0x0b, 0x00]);
+        self.fill(target_pointer, 0, target_layout.size);
         let source = Value::ScalarMemory {
             pointer: Pointer {
                 local: source_pointer.local,

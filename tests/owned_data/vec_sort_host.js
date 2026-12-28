@@ -6,7 +6,7 @@ const alloc=(tag,capacity,values=[])=>{const h=next++;entries.set(key(h),{tag,ca
 const move=(h,v)=>{entries.delete(key(h));return alloc(v.tag,v.capacity,v.values)};
 const sortKey=(tag,b)=>{b=BigInt.asUintN(64,b);if(tag===1)return b^0x8000000000000000n;if(tag===2)return (b&0xffffffffn)^0x80000000n;if(tag===6){b&=0xffffffffn;return b&0x80000000n?(~b&0xffffffffn):(b^0x80000000n)}if(tag===7)return b&0x8000000000000000n?BigInt.asUintN(64,~b):b^0x8000000000000000n;return b};
 const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,spx_contract_fail:c=>{throw Error('status '+c)},
-spx_vec_with_capacity:(t,n)=>n<=8192n?alloc(t,Number(n)):0n,
+spx_vec_with_capacity:(t,n)=>n<=16777216n?alloc(t,Number(n)):0n,
 spx_vec_push:(h,t,b)=>{const v=read(h,t);if(v.values.length===v.capacity)return 0n;v.values.push(b);return move(h,v)},
 spx_vec_len:(h,t)=>BigInt(read(h,t).values.length),spx_vec_capacity:(h,t)=>BigInt(read(h,t).capacity),
 spx_vec_get:(h,t,i)=>{const v=read(h,t);if(i<0n||i>=BigInt(v.values.length))throw Error('bounds');return v.values[Number(i)]},

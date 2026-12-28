@@ -172,11 +172,41 @@
       }
     ]
   },
+  "descriptor_sources": {
+    "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
+      "current": {
+        "length": 78919,
+        "sha256": "bd777fefbb6a392de6dfdab0f3e8780bf26f4b8f3cb0fa5e7c63e52bfc9b059d"
+      },
+      "edits": [
+        {
+          "start": 32859,
+          "end": 33228,
+          "after": "For the same mode-six route, [record descriptor forecasts](DESCRIPTOR-FORECAST-V1.md)\ncan charge a smaller text buffer for a literal sort, uniqueness check or\nfield update on a source-authenticated flat record. This changes only the\nHIR text estimate. Unproved layouts keep their maximum charge. Construction\nand replay still validate and pay for their actual inputs.\n\n",
+          "before": ""
+        }
+      ]
+    },
+    "src/workspace_graph/expected_projection/call_carriers/closed_roots_tests.rs": {
+      "current": {
+        "length": 16255,
+        "sha256": "4602b49c385851b4e7ecb40a9a51f96bf30c36cec616b2daa399aa9b091f5653"
+      },
+      "edits": [
+        {
+          "start": 10468,
+          "end": 11054,
+          "after": "    // The descriptor forecast and this reader both follow the original\n    // successor stage. Authenticate the intermediate bytes before using its\n    // offsets. A second entry for the same key in one JSON map loses a stage.\n    let current = if let Some(later) = data[\"descriptor_sources\"].get(source) {\n        undo_stage(read(&later[\"current\"]), later, &row[\"current\"])\n    } else {\n        read(&row[\"current\"])\n    };\n    undo_stage(current, row, expected)\n}\n\nfn undo_stage(\n    mut restored: String,\n    row: &serde_json::Value,\n    expected: &serde_json::Value,\n) -> String {\n",
+          "before": "    let mut restored = read(&row[\"current\"]);\n"
+        }
+      ]
+    }
+  },
   "successor_sources": {
     "src/workspace_graph/expected_projection/call_carriers.rs": {
       "current": {
-        "length": 24858,
-        "sha256": "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"
+        "length": 26674,
+        "sha256": "e62b0fb16617d91e4080f6d67c54ebeed91e4dd8dec04f729ceb477d850672c8"
       },
       "edits": [
         {
@@ -208,13 +238,43 @@
           "end": 20198,
           "after": ",\n            ",
           "before": ""
+        },
+        {
+          "start": 7622,
+          "end": 8427,
+          "after": "// Added to the original (name, result) invoice for every reached query.\n// Pay arity at both call boundaries, the stream and nested string name\n// loans, option producers/receivers and the by_call filter's captured\n// arity and borrowed op. Short-circuit paths keep the full envelope.\nconst DISPATCH_EXTRA: usize = std::mem::size_of::<(\n    [usize; 4],\n    [&str; 4],\n    [Option<crate::stdin_stream_ops::PureOp>; 2],\n    [Option<crate::string_ops::StringOp>; 2],\n    [&usize; 2],\n    [&crate::string_ops::StringOp; 2],\n    [bool; 8],\n)>();\n\nfn compiler_dispatch(name: &str, arity: usize, proof: &mut Proof) -> bool {\n    #[cfg(test)]\n    if tests::dispatch::previous_selected() {\n        return tests::dispatch::previous(name, proof);\n    }\n    proof.bytes = proof.bytes.saturating_add(DISPATCH_EXTRA);\n",
+          "before": "fn compiler_dispatch(name: &str, proof: &mut Proof) -> bool {\n"
+        },
+        {
+          "start": 8636,
+          "end": 8762,
+          "after": "        || crate::stdin_stream_ops::pure_by_name(name).is_some()\n        || crate::string_ops::by_call(name, arity).is_some()\n",
+          "before": "        || crate::string_ops::by_name(name).is_some()\n"
+        },
+        {
+          "start": 9529,
+          "end": 9576,
+          "after": "    if compiler_dispatch(name, arity, proof) {\n",
+          "before": "    if compiler_dispatch(name, proof) {\n"
+        },
+        {
+          "start": 1085,
+          "end": 2039,
+          "after": "}\n\n// A zero word proves an empty active prefix for both representations.\n// Names resets count and residue bits together. LazyNames stores a plain\n// count. Neither form needs a slot read, a hash or a filter load at zero.\nmacro_rules! empty_name_guard {\n    ($table:ident, $proof:ident) => {{\n        #[cfg(not(test))]\n        empty_name_guard!(@current $table, $proof);\n        #[cfg(test)]\n        if !$crate::workspace_graph::expected_projection::call_carriers::joint::empty_tests::previous_selected() {\n            empty_name_guard!(@current $table, $proof);\n        }\n    }};\n    (@current $table:ident, $proof:ident) => {{\n        // Both operands, comparison and branch on every reached lookup.\n        $proof.bytes = $proof.bytes.saturating_add(\n            2 * std::mem::size_of::<usize>() + 2 * std::mem::size_of::<bool>(),\n        );\n        if $table.len == 0 {\n            $proof.charge(&false);\n            return false;\n        }\n    }};\n",
+          "before": ""
+        },
+        {
+          "start": 4425,
+          "end": 4465,
+          "after": "        empty_name_guard!(self, proof);\n",
+          "before": ""
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_directory.rs": {
       "current": {
-        "length": 32581,
-        "sha256": "61e1f8044b41da8c6cb4a9119cba6e0f5d76e468c38eb671a34f6b5d4898ada4"
+        "length": 32971,
+        "sha256": "93bb52ae7e75549d67ff2efb2b980e1e8fd564dacf18968831a8b10fb021b892"
       },
       "edits": [
         {
@@ -264,13 +324,31 @@
           "end": 26743,
           "after": ",\n            ",
           "before": ""
+        },
+        {
+          "start": 11438,
+          "end": 11489,
+          "after": "        if compiler_dispatch(name, arity, proof) {\n",
+          "before": "        if compiler_dispatch(name, proof) {\n"
+        },
+        {
+          "start": 4044,
+          "end": 6083,
+          "after": "// Keep the checked spelling's borrow through the current query. Only the\n// raw index survives it. Both receivers must repeat the neighbour check,\n// including on a hit, before inspecting any provider or function header.\n// Inline the probe so it needs neither an extra call nor a returned pair.\nmacro_rules! unique_header {\n    ($directory:ident, $name:ident, $proof:ident, $reject:expr) => {{\n        bill!($proof; Option<usize>);\n        bill!($proof; bool);\n        bill!($proof; (usize, &Header<'_>));\n        let lower;\n        let row;\n        'probe: {\n            if let Some(last) = $directory.last {\n                bill!($proof; (usize, &Header<'_>));\n                bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n                let candidate = &$directory.rows[last];\n                bill!($proof; 4 * &str);\n                bill!($proof; 2 * bool);\n                if str::eq(candidate.name, $name) {\n                    #[cfg(test)]\n                    note(Event::LastHit);\n                    lower = last;\n                    row = candidate;\n                    break 'probe;\n                }\n            }\n            bill!($proof; 2 * (&Self, &str, &mut Proof, Option<usize>));\n            bill!($proof; (Option<usize>, usize));\n            let Some(position) = $directory.find($name, $proof) else {\n                return $reject;\n            };\n            bill!($proof; Option<usize>);\n            $directory.last = Some(position);\n            lower = position;\n            bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n            row = &$directory.rows[position];\n        }\n        bill!($proof; (usize, usize, bool));\n        if lower + 1 < $directory.len {\n            bill!($proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n            bill!($proof; 4 * &str);\n            bill!($proof; 2 * bool);\n            if str::eq($directory.rows[lower + 1].name, $name) {\n                return $reject;\n            }\n        }\n        bill!($proof; &Header<'_>);\n        row\n    }};\n}\n\n",
+          "before": ""
+        },
+        {
+          "start": 13564,
+          "end": 13856,
+          "after": "        let row = unique_header!(self, name, proof, false);\n        bill!(proof; &Source<'_>);\n        // A unique raw header is not a checked target. Preserve all original\n        // live provider/identity/generic/arity predicates here, per query.\n        let function = match &row.source {\n",
+          "before": "        // Last position is raw immutable-header DATA only. It cannot bypass\n        // Names, multiplicity or any selected target check below. No checked\n        // call result, arity verdict or provider association is retained.\n        bill!(proof; (Option<usize>, Option<usize>, usize, bool));\n        let mut found = None;\n        if let Some(last) = self.last {\n            bill!(proof; usize);\n            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n            bill!(proof; 4 * &str);\n            bill!(proof; 2 * bool);\n            if str::eq(self.rows[last].name, name) {\n                bill!(proof; Option<usize>);\n                found = Some(last);\n                #[cfg(test)]\n                note(Event::LastHit);\n            }\n        }\n        bill!(proof; (Option<usize>, usize, usize));\n        let lower = match found {\n            Some(position) => position,\n            None => {\n                bill!(proof; 2 * (&Self, &str, &mut Proof, Option<usize>));\n                bill!(proof; (Option<usize>, usize));\n                let Some(position) = self.find(name, proof) else {\n                    return false;\n                };\n                bill!(proof; Option<usize>);\n                self.last = Some(position);\n                position\n            }\n        };\n        bill!(proof; (usize, usize, bool));\n        if lower + 1 < self.len {\n            bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n            bill!(proof; 4 * &str);\n            bill!(proof; 2 * bool);\n            if str::eq(self.rows[lower + 1].name, name) {\n                return false;\n            }\n        }\n        bill!(proof; 2 * (&[Header<'_>; N], usize, &Header<'_>));\n        bill!(proof; &Source<'_>);\n        // A unique raw header is not a checked target. Preserve all original\n        // live provider/identity/generic/arity predicates here, per query.\n        let function = match &self.rows[lower].source {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_joint.rs": {
       "current": {
-        "length": 57247,
-        "sha256": "18a1bc5732de95d7db69083a665f491fc0d4ee6da476c920b1a23dc194f85edd"
+        "length": 58640,
+        "sha256": "f3f4d6c037839d5862d88e068b7719f2a8bd3aa37ec9ba96075cde26b0397349"
       },
       "edits": [
         {
@@ -434,13 +512,43 @@
           "end": 57051,
           "after": "#[test]\nfn nominal_projections_require_modular_authority_and_never_grant_scalar_retention() {\n    let source = r#\"module census;\n@id(\"row\") record Row { @id(\"value\") value:i64, }\n@id(\"read\") fn read(row:Row)->i64 { row.value }\n\"#;\n    let program = crate::parse(source, \"census.spx\").unwrap();\n    let function = &program.functions[0];\n    let mut local = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    let mut modular = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    assert!(!ordinary_data_for::<false>(function, &mut local));\n    assert!(ordinary_data_for::<true>(function, &mut modular));\n    assert_eq!(local.bytes, modular.bytes);\n    let ExprKind::Block { tail, .. } = &function.body.kind else {\n        panic!()\n    };\n    assert!(matches!(tail.kind, ExprKind::Project { .. }));\n    assert!(!supported::<false>(tail, &mut local));\n    assert!(supported::<true>(tail, &mut modular));\n    assert!(!local.retention_closed && !modular.retention_closed);\n    assert_eq!(local.bytes, modular.bytes);\n    assert!(!plain::<true>(&Type::Named {\n        name: \"Row\".into(),\n        arguments: vec![Type::I64]\n    }));\n}\n\n#[test]\nfn deferred_filter_preserves_joint_census_on_linear_and_indexed_paths() {\n    use std::fmt::Write as _;\n    for declarations in [2, 64, 129] {\n        for calls in [0u32, 64] {\n            let mut text = String::from(\"module lazy; @id(\\\"target\\\") fn target()->i64{1}\");\n            for index in 0..declarations - 2 {\n                write!(text, \" @id(\\\"pad{index}\\\") fn pad{index}()->i64{{0}}\").unwrap();\n            }\n            text.push_str(\" @id(\\\"main\\\") fn main()->i64{let mut value=0;\");\n            for _ in 0..96 {\n                text.push_str(\"value=value+1;\");\n            }\n            if calls > 0 {\n                let mut sum = \"target()\".to_owned();\n                for _ in 0..calls.ilog2() {\n                    sum = format!(\"({sum}+{sum})\");\n                }\n                text.push_str(&sum);\n                text.push('+');\n            }\n            text.push_str(\"value}\");\n            let programs = [crate::parse(&text, \"lazy.spx\").unwrap()];\n            let authored = crate::workspace_graph::index_authored(&programs).unwrap();\n            let context = Context {\n                program: &programs[0],\n                authored: &authored,\n                programs: &programs,\n            };\n            let observe =\n                || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n            let (old, old_allocation) = with_eager_names(observe);\n            let (current, current_allocation) = observe();\n            assert_eq!(current.0.roots, old.0.roots);\n            assert_eq!(current.0.roots, calls as usize);\n            assert_eq!(current.0.retained, old.0.retained);\n            assert_eq!(\n                (current.1.slots, current.1.bytes),\n                (old.1.slots, old.1.bytes)\n            );\n            assert_eq!(current_allocation, old_allocation);\n            assert_eq!(current_allocation.live, 0);\n            if calls == 0 {\n                assert!(current.0.bytes < old.0.bytes);\n            }\n            eprintln!(\n                \"joint name census declarations={declarations} calls={calls} old={} current={}\",\n                old.0.bytes, current.0.bytes\n            );\n        }\n    }\n}\n\n#[test]\nfn deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls() {\n    let mut program =\n        crate::parse(\"module lazy; @id(\\\"main\\\") fn main()->i64{1}\", \"lazy.spx\").unwrap();\n    for functions in [1, 0] {\n        assert_eq!(program.functions.len(), functions);\n        let programs = std::slice::from_ref(&program);\n        let authored = crate::workspace_graph::index_authored(programs).unwrap();\n        let context = Context {\n            program: &program,\n            authored: &authored,\n            programs,\n        };\n        let observe = || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n        let ((eager, eager_costs), eager_allocations) = with_eager_names(observe);\n        let ((lazy, lazy_costs), lazy_allocations) = observe();\n        assert_eq!(eager.roots, 0);\n        assert_eq!(lazy.roots, eager.roots);\n        assert_eq!(lazy.retained, eager.retained);\n        assert_eq!(\n            (lazy_costs.slots, lazy_costs.bytes),\n            (eager_costs.slots, eager_costs.bytes)\n        );\n        assert_eq!(lazy_allocations, eager_allocations);\n        assert_eq!(lazy_allocations.live, 0);\n        assert_eq!(\n            lazy.bytes.checked_sub(eager.bytes),\n            Some(\n                size_of::<LazyNames<'_>>() - size_of::<Names<'_>>()\n                    + LazyNames::CELL_INITIALIZER\n                    + functions * LazyNames::CELL_RESET\n            )\n        );\n        program.functions.clear();\n    }\n}\n\n",
           "before": ""
+        },
+        {
+          "start": 1412,
+          "end": 1463,
+          "after": "        if compiler_dispatch(name, arity, proof) {\n",
+          "before": "        if compiler_dispatch(name, proof) {\n"
+        },
+        {
+          "start": 45623,
+          "end": 46870,
+          "after": "// Neither proof can reopen within a function. Once both are lost,\n// supported() could only invalidate them again and charge classifier work.\n// Keep visiting every child, including free calls before final rollback.\n// Expand in place so the old visit loans suffice in both visitors.\nmacro_rules! classifier_needed {\n    ($proof:ident, $body:ident, $complete:ident) => {\n        'needed: {\n            #[cfg(test)]\n            use $crate::workspace_graph::expected_projection::call_carriers::joint::classifier_tests;\n            #[cfg(test)]\n            if classifier_tests::before() {\n                break 'needed $body || $proof.retention_closed;\n            }\n            if $proof.retention_closed {\n                break 'needed true;\n            }\n            $body && {\n                // With retention lost and body true the former test stopped\n                // at body. Pay the additional retention and completion reads\n                // and conjunction result, including when completion is false.\n                $proof.bytes = $proof.bytes.saturating_add(size_of::<[bool; 3]>());\n                *$complete\n            }\n        }\n    };\n}\n\n#[cfg(test)]\n#[path = \"shared_local_callees/classifier_tests.rs\"]\nmod classifier_tests;\n\n",
+          "before": ""
+        },
+        {
+          "start": 47623,
+          "end": 47679,
+          "after": "    if classifier_needed!(proof, body, body_complete) {\n",
+          "before": "    if body || proof.retention_closed {\n"
+        },
+        {
+          "start": 25664,
+          "end": 25704,
+          "after": "        empty_name_guard!(self, proof);\n",
+          "before": ""
+        },
+        {
+          "start": 58557,
+          "end": 58640,
+          "after": "\n#[cfg(test)]\n#[path = \"call_carriers/empty_tests.rs\"]\npub(super) mod empty_tests;\n",
+          "before": ""
         }
       ]
     },
     "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs": {
       "current": {
-        "length": 31594,
-        "sha256": "a030300762235d4c3f690275628d819b9f2a85c9b9bceca4880bfcf75516f5c8"
+        "length": 31610,
+        "sha256": "c158e2787b441a02301eeb4e9a83c887273e6d7dba6d558005f36e1580af8c7c"
       },
       "edits": [
         {
@@ -790,13 +898,19 @@
           "end": 25459,
           "after": "::<true>",
           "before": ""
+        },
+        {
+          "start": 25371,
+          "end": 25427,
+          "after": "    if classifier_needed!(proof, body, body_complete) {\n",
+          "before": "    if body || proof.retention_closed {\n"
         }
       ]
     },
     "src/workspace_graph/expected_projection/call_carriers_tests.rs": {
       "current": {
-        "length": 53693,
-        "sha256": "2836299b9f35665aac869a1a04cf706439322f7a197e37ba291b557fcd004371"
+        "length": 54376,
+        "sha256": "84ec4e40d18e68814f31dce13681116161dd8f97925df46a8951b928134413c8"
       },
       "edits": [
         {
@@ -906,6 +1020,18 @@
           "end": 52324,
           "after": "",
           "before": "                            drop((full, retained));\n"
+        },
+        {
+          "start": 53693,
+          "end": 53763,
+          "after": "\n#[path = \"call_carriers/dispatch_tests.rs\"]\npub(super) mod dispatch;\n",
+          "before": ""
+        },
+        {
+          "start": 39629,
+          "end": 40280,
+          "after": "        // Keep the entire earlier filter comparison on the prior lookup.\n        let current = joint::empty_tests::previous(|| observe(false));\n        let selected = observe(false);\n        assert_eq!(selected.0 .0, current.0 .0);\n        assert_eq!(selected.1, current.1);\n        let selector = 2 * size_of::<usize>() + 2 * size_of::<bool>();\n        let skipped = if input.is_empty() {\n            size_of::<([usize; 24], [&str; 2], [bool; 4])>()\n        } else {\n            0\n        };\n        assert_eq!(selected.0 .1 + 32 * skipped, current.0 .1 + 32 * selector);\n        eprintln!(\"EMPTY_NAME_DIRECT family={label} selected={selected:?}\");\n",
+          "before": "        let current = observe(false);\n"
         }
       ]
     },

@@ -127,13 +127,7 @@ fn query_with_hook(
             format!("diagnostic repair final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_path,
-        source_path,
-        &snapshot,
-        &base_revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(report)
 }
 
@@ -211,13 +205,7 @@ fn instantiate_with_hook(
             format!("diagnostic repair final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_path,
-        source_path,
-        &snapshot,
-        &base_revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(preview)
 }
 
@@ -458,6 +446,7 @@ pub(crate) fn precheck_program(program: &Program) -> Result<(), Vec<Diagnostic>>
         match &expression.kind {
             ExprKind::Closure { body, .. } => expressions.push(body),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
@@ -611,6 +600,7 @@ fn scalar_expr(expression: &Expr) -> bool {
         ExprKind::LexicalExit { .. } => false,
         ExprKind::Closure { .. } => false,
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)

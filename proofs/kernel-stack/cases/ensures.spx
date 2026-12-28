@@ -1,0 +1,16 @@
+module app.after;
+
+@id("app.step")
+fn step(n: i64, down: bool) -> i64
+    requires n > 0
+    ensures result != n
+    ensures if down { result < n } else { result > n }
+{
+    n - 1
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    step(5, true) * step(4, false)
+}

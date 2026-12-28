@@ -87,6 +87,51 @@ fn short_constructors_run_on_the_interpreter_and_native_c() {
     }
 }
 
+/// A parameter, a field and the variable of an assignment declare the type too.
+const DECLARED: &str = r#"module test.prelude_places;
+
+@id("user") record User { @id("user.age") age: i64, @id("user.nick") nick: Option<i64>, }
+@id("or") fn or(o: Option<i64>, other: i64) -> i64 { match o { Some(n) => n, None => other, } }
+@id("size") fn size(r: own Result<string, i64>) -> i64
+{
+    match r { Ok(text) => string_len(text), Err(code) => code, }
+}
+@id("of") fn of(user: User) -> i64 { or(user.nick, 0) + user.age }
+
+@id("main")
+fn main() -> i64
+{
+    let user = User { age: 3, nick: Some(40) };
+    let other = User { age: 5, nick: None };
+    let mut best: Option<i64> = None;
+    if user.age < other.age { best = Some(600); }
+    of(user) + of(other) + or(best, 1) + or(None, 1000) + or(if other.age > 9 { None } else { Some(7000) }, 1)
+        + size(Ok("ab")) * 10000 + size(Err(3)) * 100000
+}
+"#;
+
+#[test]
+fn declared_places_type_the_short_constructors() {
+    let short = program(DECLARED);
+    let errors = verify::verify(&short);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&short);
+    for explicit in [
+        "nick: Option<i64>::Some { value: 40 }",
+        "nick: Option<i64>::None {}",
+        "best = Option<i64>::Some { value: 600 };",
+        "or(Option<i64>::None {}, 1000)",
+        "size(Result<string, i64>::Err { error: 3 })",
+    ] {
+        assert!(canonical.contains(explicit), "{explicit}\n{canonical}");
+    }
+    assert_eq!(format::canonical(&program(&canonical)), canonical);
+    assert_eq!(run(DECLARED, false), "328648");
+    if command_available("clang") {
+        assert_eq!(run(DECLARED, true), "328648");
+    }
+}
+
 /// A file's own declaration always wins over the prelude meaning.
 #[test]
 fn own_declarations_keep_their_names() {

@@ -1,0 +1,39 @@
+module t;
+
+@id("t.point")
+record Point {
+    @id("t.point.x")
+    x: i64,
+    @id("t.point.y")
+    y: i64,
+}
+
+@id("t.pair")
+record Pair {
+    @id("t.pair.a")
+    a: Bytes,
+    @id("t.pair.n")
+    n: i64,
+    @id("t.pair.b")
+    b: Bytes,
+}
+
+@id("t.shape")
+variant Shape {
+    @id("t.shape.at")
+    At {
+        @id("t.shape.at.point")
+        point: Point,
+    },
+    @id("t.shape.none")
+    None,
+}
+
+@id("t.main")
+fn main() -> i64
+{
+    let points = vec_push<Point>(vec_with_capacity<Point>(1), Point { x: 1, y: 2 });
+    let pairs = vec_with_capacity<Pair>(0);
+    let shape = Shape::At { point: Point { x: 3, y: 4 } };
+    match shape { Shape::At { point } => point.x, Shape::None {} => 0, }
+}

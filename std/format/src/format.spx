@@ -144,3 +144,32 @@ fn append_usize_right(value: usize, width: usize, fill: u8, output: own Writer) 
 {
     match own output { Writer { data: output_data, position: output_position } => { let digits = usize_len(value); let total = pad_len(digits, width); let padding = total - digits; let mut next = output_data; let mut index = 0usize; let mut writing = index < total; while writing { let item = if index < padding { fill } else { usize_byte(value, index - padding) }; next = bytes_set(next, output_position + index, item); index = index + 1usize; writing = index < total; writing } Writer { data: next, position: output_position + total } }, }
 }
+
+// Each input byte expands to at most six bytes. The bound is usize::MAX / 6.
+@id("std.format.html-text-len")
+fn html_text_len(value: borrow str) -> usize
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+{
+    let input = str_as_bytes(value);
+    let length = byte_len(input);
+    let mut index = 0usize;
+    let mut total = 0usize;
+    while index < length {
+        let item = match byte_get(input, index) { Option::Some { value: b } => b, Option::None {} => 0u8, };
+        let width = match item { 38u8 => 5usize, 60u8 => 4usize, 62u8 => 4usize, 34u8 => 6usize, 39u8 => 5usize, _ => 1usize, };
+        total = total + width;
+        index = index + 1usize;
+        index < length
+    }
+    total
+}
+
+// HTML element text only. Each entity ends at its first semicolon.
+// The fixed table holds &amp; &lt; &gt; &quot; &#39; with no spaces.
+@id("std.format.append-html-text")
+fn append_html_text(value: borrow str, output: own Writer) -> Writer
+    requires byte_len(str_as_bytes(value)) <= 3074457345618258602usize
+    requires match borrow output { Writer { data, position } => position <= byte_len(bytes_as_slice(data)) && html_text_len(value) <= byte_len(bytes_as_slice(data)) - position, }
+{
+    match own output { Writer { data: output_data, position: output_position } => { let table = [38u8, 97u8, 109u8, 112u8, 59u8, 38u8, 108u8, 116u8, 59u8, 38u8, 103u8, 116u8, 59u8, 38u8, 113u8, 117u8, 111u8, 116u8, 59u8, 38u8, 35u8, 51u8, 57u8, 59u8]; let entities = array_as_slice(table); let input = str_as_bytes(value); let length = byte_len(input); let mut next = output_data; let mut cursor = output_position; let mut index = 0usize; let mut offset = 0usize; while index < length { let item = match byte_get(input, index) { Option::Some { value: b } => b, Option::None {} => 0u8, }; let base = match item { 38u8 => 0usize, 60u8 => 5usize, 62u8 => 9usize, 34u8 => 13usize, 39u8 => 19usize, _ => 24usize, }; let encoded = if base == 24usize { item } else { match byte_get(entities, base + offset) { Option::Some { value: b } => b, Option::None {} => 59u8, } }; next = bytes_set(next, cursor, encoded); cursor = cursor + 1usize; let done = base == 24usize || encoded == 59u8; offset = if done { 0usize } else { offset + 1usize }; index = if done { index + 1usize } else { index }; index < length } Writer { data: next, position: cursor } }, }
+}

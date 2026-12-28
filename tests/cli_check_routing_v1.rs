@@ -1237,8 +1237,12 @@ mod editor_project;
 mod editor_session;
 #[path = "cli_check_routing_v1/inferred_refusals.rs"]
 mod inferred_refusals;
+#[path = "cli_check_routing_v1/contract_certificates.rs"]
+mod contract_certificates;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]
 mod lint_arguments;
+#[path = "cli_check_routing_v1/loop_proofs.rs"]
+mod loop_proofs;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
 mod lint_arms;
 #[path = "cli_check_routing_v1/lint_conditions.rs"]
@@ -1263,6 +1267,8 @@ mod lint_input;
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
+#[path = "cli_check_routing_v1/lint_names.rs"]
+mod lint_names;
 #[path = "cli_check_routing_v1/lint_repeats.rs"]
 mod lint_repeats;
 #[path = "cli_check_routing_v1/lint_review.rs"]
@@ -1277,6 +1283,8 @@ mod lint_vacuous;
 mod project_overlay_session;
 #[path = "cli_check_routing_v1/sarif.rs"]
 mod sarif;
+#[path = "cli_check_routing_v1/source_packet.rs"]
+mod source_packet;
 #[path = "cli_check_routing_v1/type_detail.rs"]
 mod type_detail;
 #[path = "cli_check_routing_v1/typed_holes.rs"]

@@ -28,13 +28,18 @@ semaprax check examples/everyday-agent-project
 semaprax test  examples/everyday-agent-project
 
 # The source-declared Agent is admitted as a Project provider module.
+
+# The review itself, for real, as an executable that may use one directory.
+semaprax build examples/everyday-agent-project --target native -o review
+./review <a directory with fixtures/input.json>
 ```
 
 Real execution — a real `fs.read` of `fixtures/input.json`, real JSON
 validation/classification, and a real `fs.write-new` of `fixtures/report.json`
 — and the source-declared Agent's durable checkpoint/crash-recovery lifecycle
 both require a host that binds an explicit capability (a scoped filesystem
-provider, or a checkpoint store and read operation), because this language
+provider, which the native executable opens for the directory in its argument,
+or a checkpoint store and read operation), because this language
 grants **no ambient filesystem, network, or process authority** to compiled
 code or to the plain CLI. `semaprax run`/`semaprax agent run` therefore
 cannot exercise either slice for real; this repository's own examples

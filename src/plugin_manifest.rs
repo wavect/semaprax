@@ -328,7 +328,7 @@ pub fn generate(
     if overflowed {
         return Err(vec![budget_error()]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(envelope)
 }
 

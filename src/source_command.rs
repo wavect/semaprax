@@ -1,18 +1,21 @@
 //! Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`).
 //!
 //! A single `.spx` file whose module permits are a nonempty subset of
-//! [`EFFECTS`] other than exactly `process.stdout.write` is a command-line
-//! program. `semaprax run` and `semaprax build --target native` give it the
-//! arguments after `--` (or the built program's argv), stage stdout and
-//! stderr until `main` settles, grant `file_read_text` read-only access below
+//! [`EFFECTS`] is a command-line program. `semaprax run` and
+//! `semaprax build --target native` give it the arguments after `--` (or the
+//! built program's argv), publish each completed write to stdout and stderr at
+//! once ([`ProgramOutput`]), grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
 //! result as the process exit status. With `clock.read` they also supply the
 //! time of the invocation, and with `process.stdin.read` one bounded snapshot
 //! of standard input for `stdin_read`. No other authority is reachable.
 //!
-//! A file whose only permit is `process.stdout.write` ([`prints_only`]) runs
-//! in the same profile and keeps the result behavior of a program without
-//! permits: the output, then `main`'s value on its own line, and status 0.
+//! One rule decides what `run` does with the value of `main`: a file with any
+//! permit, written or implied by a `println`, is a command and the value is
+//! its exit status; a file without a permit is a calculation and the value
+//! is printed. A Project keeps its own selection ([`selects`]), where a
+//! module that permits exactly `process.stdout.write` ([`prints_only`]) is
+//! not a command-line program.
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation, ResolvedProgram};
@@ -29,10 +32,86 @@ pub(crate) const EFFECTS: [&str; 4] = [
 /// The exit status range `main` may return.
 pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 
+/// The most bytes a single-file run reads: its arguments and standard input
+/// together. The profile's own limit, on the interpreter and in native C11;
+/// the Project command profiles keep `command_io_ops::MAX_INPUT_BYTES`.
+pub const INPUT_BYTES: usize = 16_777_216;
+
+/// The most bytes a single-file run writes to stdout and stderr together, on
+/// the interpreter, in native C11 and in its Web package. The Project command
+/// profiles and the text-toolkit-v1 module keep `command_io_ops::MAX_OUTPUT_BYTES`.
+pub const OUTPUT_BYTES: usize = 16_777_216;
+
+/// The way out for a `main` that returned its answer where a status is due.
+pub const EXIT_STATUS_HELP: &str = "in a file that prints or has another effect the value of \
+     `main` is the exit status: end `main` with `0`, and print a result with \
+     `println(string_from_i64(value));`";
+
 /// What both engines print, before status 2, when standard input does not fit
-/// the 65,536 bytes it shares with the arguments or cannot be read.
+/// the [`INPUT_BYTES`] it shares with the arguments or cannot be read.
 pub const STDIN_REFUSAL: &str =
-    "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together";
+    "SEMAPRAX single-file command: stdin and arguments must be at most 16777216 bytes together";
+
+/// What both engines print, before status 2, for arguments over the limit.
+pub const ARGUMENTS_REFUSAL: &str =
+    "SEMAPRAX single-file command arguments must be UTF-8 and at most 16777216 bytes";
+
+/// The plain sentence of `semaprax.command-output.v1/1` in a single-file run.
+pub const OUTPUT_MEANING: &str =
+    "one run may write at most 16777216 bytes to stdout and stderr together";
+
+/// Where a run puts each write as soon as the program has made it
+/// (`docs/PRINTLN-V1.md`, "When output appears").
+pub trait ProgramOutput {
+    /// Take the bytes of one completed write. `false` ends the run; the sink
+    /// keeps the reason for its owner.
+    fn publish(&mut self, to_stderr: bool, bytes: &[u8]) -> bool;
+}
+
+/// The sink of one run. It borrows nothing itself, so only the reference has a
+/// lifetime, which shortens wherever the run is handed on.
+pub type ProgramSink<'a> = &'a mut (dyn ProgramOutput + 'static);
+
+/// Why the staged output of a failed `test` or `--json` run is not shown.
+pub(crate) const UNPUBLISHED_REASON: &str = "a failed run publishes no output";
+
+/// The line that follows the failure report of a run whose output was
+/// published as it was written, or `None` when it had written nothing. Native
+/// C11 prints the same text (`src/codegen/native_output_stream.rs`).
+pub fn published_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    Some(format!(
+        "  published before the failure: {} of output",
+        output_size(stdout, stderr)?
+    ))
+}
+
+/// The same line for a run which had staged its output and publishes none.
+pub fn unpublished_output(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    Some(format!(
+        "  not published: {} of output; {UNPUBLISHED_REASON}",
+        output_size(stdout, stderr)?
+    ))
+}
+
+/// The lines and bytes of both channels, or `None` for no output.
+fn output_size(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    let bytes = stdout.len() + stderr.len();
+    if bytes == 0 {
+        return None;
+    }
+    // Text after the last line break is a line too.
+    let lines = [stdout, stderr].map(|channel| {
+        channel.iter().filter(|byte| **byte == b'\n').count()
+            + usize::from(channel.last().is_some_and(|byte| *byte != b'\n'))
+    });
+    let lines = lines[0] + lines[1];
+    let plural = |count: usize| if count == 1 { "" } else { "s" };
+    Some(format!(
+        "{lines} line{} ({bytes} byte{})",
+        plural(lines),
+        plural(bytes)
+    ))
+}
 
 /// The route that works, for a single file whose host operations fall outside
 /// the command-line profile.
@@ -55,11 +134,12 @@ pub(crate) fn admits_single_file(effect: &str) -> bool {
     admits(effect) || effect == crate::command_io_ops::STDIN_READ_EFFECT
 }
 
-/// Whether a single file's permits select the command-line profile.
+/// Whether a single file's permits select the command-line profile: any
+/// permit does, written or implied by a `println`. Such a file is a command
+/// and the value of `main` is its exit status; a file without a permit is a
+/// calculation, whose value is printed.
 pub fn selects_single_file(permits: &[String]) -> bool {
-    !permits.is_empty()
-        && !prints_only(permits)
-        && permits.iter().all(|effect| admits_single_file(effect))
+    !permits.is_empty() && permits.iter().all(|effect| admits_single_file(effect))
 }
 
 /// Whether a single file reads the snapshot of standard input.
@@ -78,8 +158,9 @@ pub(crate) fn selects(permits: &[String]) -> bool {
             .all(|effect| EFFECTS.contains(&effect.as_str()))
 }
 
-/// Whether module permits are exactly `process.stdout.write`: a program that
-/// prints. It takes no arguments and prints `main`'s result after its output.
+/// Whether module permits are exactly `process.stdout.write`. A Project does
+/// not select the command-line profile for such a module; a single file is a
+/// command like any other file with a permit.
 pub fn prints_only(permits: &[String]) -> bool {
     permits == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
 }
@@ -100,14 +181,31 @@ pub(crate) fn selects_resource_output(permits: &[String]) -> bool {
 /// hosted or native work: permits, per-function effects, and every reachable
 /// host operation.
 pub(crate) fn validate_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, selects(&program.permits), false, false)
+    validate_authority_inner(program, selects(&program.permits), false, false, false)
 }
 
 /// Authenticate a single-file program. Beyond [`validate_authority`], which
 /// Project v26 keeps, it admits files that only print, the status-bearing
 /// output appends that repeated writes become, and `stdin_read`.
 pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, runs_as_command(&program.permits), true, true)
+    validate_authority_inner(
+        program,
+        runs_as_command(&program.permits),
+        true,
+        true,
+        false,
+    )
+}
+
+/// Authenticate a single-file program of a run whose flags grant a directory
+/// or a variable (`source_grants`). Beyond [`validate_single_file_authority`]
+/// it admits the permits `fs.write` and `process.environment.read`, the two
+/// writes of a whole file and the three reads of the environment snapshot.
+/// The flags themselves are checked by `source_grants::refusal`.
+pub(crate) fn validate_granted_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let selected =
+        runs_as_command(&program.permits) || crate::source_grants::selects(&program.permits);
+    validate_authority_inner(program, selected, true, true, true)
 }
 
 /// Authenticate the additive Project-v28 source command. It retains v26's
@@ -122,7 +220,22 @@ pub(crate) fn validate_resource_output_authority(
         selects_resource_output(&program.permits),
         true,
         false,
+        false,
     )
+}
+
+/// Single-file HTTPS has no filesystem, stdin, process, clock or POST authority.
+pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    if !program.permits.iter().any(|effect| effect == "network.http")
+        || program.permits.iter().any(|effect| {
+            !matches!(effect.as_str(), "network.http" | "process.stdout.write" | "process.stderr.write")
+        })
+    {
+        return Err(authority_error(
+            "--allow-https requires network.http and permits only stdout and stderr alongside it",
+        ));
+    }
+    validate_authority_inner(program, true, true, false, false)
 }
 
 fn validate_authority_inner(
@@ -130,12 +243,15 @@ fn validate_authority_inner(
     selected: bool,
     appends: bool,
     stdin: bool,
+    granted: bool,
 ) -> Result<(), Diagnostic> {
     if !selected {
         return Err(authority_error(
             "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`; a single file may also permit `clock.read` and `process.stdin.read`",
         ));
     }
+    // Only validate_https_get selects a program with this permit.
+    let https = program.permits.iter().any(|permit| permit == "network.http");
     if !program.interfaces.is_empty() {
         return Err(authority_error("interfaces and imports are not admitted"));
     }
@@ -160,13 +276,27 @@ fn validate_authority_inner(
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
-                let base = matches!(
-                    call.operation,
-                    ResolvedHostCommandOperation::ArgsLen
-                        | ResolvedHostCommandOperation::ClockRead
-                        | ResolvedHostCommandOperation::ArgUtf8
-                        | ResolvedHostCommandOperation::StderrWrite
-                );
+                let base = if https {
+                    match call.operation {
+                        ResolvedHostCommandOperation::HttpsGet
+                        | ResolvedHostCommandOperation::StderrWrite => true,
+                        ResolvedHostCommandOperation::StdoutAppend
+                        | ResolvedHostCommandOperation::StderrAppend => false,
+                        _ => {
+                            return Err(authority_error(
+                                "single-file HTTPS permits only GET and output",
+                            ));
+                        }
+                    }
+                } else {
+                    matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::ArgsLen
+                            | ResolvedHostCommandOperation::ClockRead
+                            | ResolvedHostCommandOperation::ArgUtf8
+                            | ResolvedHostCommandOperation::StderrWrite
+                    )
+                };
                 let append = matches!(
                     call.operation,
                     ResolvedHostCommandOperation::StdoutAppend
@@ -179,9 +309,27 @@ fn validate_authority_inner(
                     )));
                 }
                 let snapshot = stdin && call.operation == ResolvedHostCommandOperation::StdinRead;
-                if !base && !append && !snapshot {
+                let grant = granted
+                    && matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::FileWriteNew
+                            | ResolvedHostCommandOperation::FileWriteAtomic
+                            | ResolvedHostCommandOperation::EnvLen
+                            | ResolvedHostCommandOperation::EnvNameUtf8
+                            | ResolvedHostCommandOperation::EnvValueUtf8
+                    );
+                if !base && !append && !snapshot && !grant {
+                    let route = if matches!(
+                        call.operation,
+                        ResolvedHostCommandOperation::StdinStreamOpen
+                            | ResolvedHostCommandOperation::StdinStreamNext
+                    ) {
+                        "read standard input whole with `stdin_read`, or select a streaming command profile in a Project"
+                    } else {
+                        "read files with `file_read_text`"
+                    };
                     return Err(authority_error(format!(
-                        "`{}` is outside the command-line profile; read files with `file_read_text`",
+                        "`{}` is outside the command-line profile; {route}",
                         crate::command_io_ops::name(call.operation)
                     )));
                 }

@@ -8,9 +8,13 @@
 use super::{BYTE_DATA_ALLOCATORS_C, BYTE_DATA_DROP_C, BYTE_DATA_OPERATIONS_C};
 use crate::codegen::COutput;
 
-pub(super) fn emit_runtime(output: &mut impl COutput) {
+pub(super) fn emit_runtime(output: &mut impl COutput, reporting: bool) {
     output.push_str(STREAM_EPOCH_PREFIX_C);
-    output.push_str(BYTE_DATA_ALLOCATORS_C);
+    if reporting {
+        output.push_str(&super::reporting_allocators());
+    } else {
+        output.push_str(BYTE_DATA_ALLOCATORS_C);
+    }
     output.push_str(&super::long_views(BYTE_DATA_OPERATIONS_C, LONG_VIEW));
     output.push_str(BYTE_DATA_DROP_C);
 }
@@ -176,7 +180,7 @@ mod tests {
             std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
         let mut source = C_STUBS.to_owned();
         source.push('\n');
-        super::super::emit_stream_epoch_runtime(&mut source);
+        super::super::emit_stream_epoch_runtime(&mut source, false);
         source.push('\n');
         crate::codegen::native_host_output::emit_stream_command_runtime(&mut source);
         source.push_str(body);

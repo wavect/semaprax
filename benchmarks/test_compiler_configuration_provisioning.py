@@ -90,6 +90,19 @@ class UserHomeTests(unittest.TestCase):
             with self.subTest(contract=c), self.assertRaises(old.AuthorityRefusal):
                 v2.parse_user_home(*wire(c))
 
+    def test_matched_path_refused_on_parse_and_plan_revalidation(self):
+        from dataclasses import replace
+        plan = v2.parse_user_home(*wire(contract()))
+        for path in ('/protected/bin:/trial/sem', '/protected/bin:', '/trial/sem/bin'):
+            value = contract()
+            for key in ('server_env', 'command_env'):
+                value[key]['PATH'] = path
+            with self.subTest(path=path, step='parse'), self.assertRaises(old.AuthorityRefusal):
+                v2.parse_user_home(*wire(value))
+            changed = replace(plan, server_env=value['server_env'], command_env=value['command_env'])
+            with self.subTest(path=path, step='recheck'), self.assertRaises(old.AuthorityRefusal):
+                v2.validate_user_home_plan(changed)
+
     def test_duplicate_and_wrong_digest_refuse(self):
         raw, digest = wire(contract())
         with self.assertRaises(old.AuthorityRefusal):

@@ -761,15 +761,19 @@ fn upcast_discarding_owned_state_is_rejected_with_stable_code() {
 
 #[test]
 fn string_bearing_members_are_closed_with_stable_code() {
+    // Without a parent such a class is read as a record that owns the text
+    // (`printing_web::class_members`).
     let direct = r#"module t;
-@id("t.a") class A { @id("t.a.name") name: string, }
+@id("t.a") class A { @id("t.a.x") x: i64, }
+@id("t.b") class B : A { @id("t.b.name") name: string, }
 @id("app.main") fn main() -> i64 { 0 }
 "#;
     assert!(codes_from_verify(direct).contains(&"SPX-T234"));
 
     let transitive = r#"module t;
 @id("t.r") record R { @id("t.r.name") name: string, }
-@id("t.a") class A { @id("t.a.payload") payload: R, }
+@id("t.a") class A { @id("t.a.x") x: i64, }
+@id("t.b") class B : A { @id("t.b.payload") payload: R, }
 @id("app.main") fn main() -> i64 { 0 }
 "#;
     assert!(codes_from_verify(transitive).contains(&"SPX-T234"));

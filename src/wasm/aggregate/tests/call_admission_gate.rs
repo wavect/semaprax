@@ -20,9 +20,9 @@ use super::*;
 /// cannot: every recoverable status this family reports, refused call
 /// depth included, converges on one shared exit that decrements the
 /// counter unconditionally before returning a status *value*, never a
-/// trap (see `call_admission`'s own module documentation); the only raw
-/// `unreachable` this family emits is a shadow-stack-underflow invariant
-/// guard in each scalar-export wrapper, which runs before that wrapper
+/// trap (see `call_admission`'s own module documentation). A frame without
+/// room on the shadow stack is such a refusal too. A raw `unreachable` about
+/// that stack is only the guard in each export wrapper, which runs before it
 /// ever calls into the counted lane, so it cannot leave the counter
 /// touched either. The trailing check below confirms the property holds
 /// for the reachable case: a refusal must not poison a later, shallower
@@ -423,6 +423,95 @@ if (shallowResult !== 200n) {{
         output.status.success(),
         "stdout={} stderr={}",
         String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A frame for which the shadow stack has no room is refused like a call that is
+/// too deep, and leaves the instance usable. This module has a slice, so its host
+/// fixes the stack at 128 KiB, which holds 127 frames of 1,032 bytes.
+#[test]
+fn a_frame_without_room_on_the_shadow_stack_gets_the_call_depth_status() {
+    let node = Command::new("node").arg("--version").output().unwrap();
+    if !node.status.success() {
+        return;
+    }
+    let fields = (0..8)
+        .map(|at| format!("f{at}: i64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let lets = (0..8)
+        .map(|row| {
+            let values = (0..8)
+                .map(|at| format!("f{at}: n + {}", row + at))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("    let r{row} = P {{ {values} }};\n")
+        })
+        .collect::<String>();
+    let source = format!(
+        r#"
+module test.wasm_stack_room;
+@id("test.p") record P {{ {fields} }}
+@id("test.size") fn size(input: borrow Slice<u8>) -> usize {{ byte_len(input) }}
+@id("test.recurse")
+fn recurse(n: i64) -> i64 {{
+  if n <= 0 {{ 0 }} else {{
+{lets}    let rest: i64 = recurse(n - 1);
+    rest + r7.f7 - r7.f7 + 1
+  }}
+}}
+@id("app.main") fn main() -> i64 {{ 0 }}
+"#
+    );
+    let resolved =
+        hir::resolve(&parse(&source, Path::new("wasm-stack-room.spx")).unwrap()).unwrap();
+    let bytes = emit_profile(&resolved, true, false).unwrap();
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let stem = format!("semaprax-wasm-stack-room-{}-{id}", std::process::id());
+    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
+    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
+    std::fs::write(&wasm_path, bytes).unwrap();
+    let recurse = format!(
+        "__spx_test_{}",
+        hex_identity(&DeclarationId::new("test.recurse"))
+    );
+    let script = format!(
+        r#"
+import fs from "node:fs";
+const module = new WebAssembly.Module(fs.readFileSync(process.argv[2]));
+const arithmetic = {{ spx_add: (a, b) => a + b, spx_sub: (a, b) => a - b }};
+const env = {{}};
+for (const {{ name }} of WebAssembly.Module.imports(module)) {{
+  env[name] = arithmetic[name] ?? (() => {{ throw new Error(name); }});
+}}
+const {{ exports }} = new WebAssembly.Instance(module, {{ env }});
+const stack = exports.__spx_test_shadow_stack, top = stack.value;
+const view = new DataView(exports.__spx_test_memory.buffer);
+stack.value = top - 8;
+const run = n => {{
+  const status = exports["{recurse}"](n, top - 8);
+  if (stack.value !== top - 8) throw new Error("stack " + stack.value);
+  return status === 0 ? view.getBigInt64(top - 8, true) : status;
+}};
+for (const [n, expected] of [[100n, 100n], [200n, {status}], [250n, {status}], [100n, 100n]]) {{
+  const found = run(n);
+  if (found !== expected) throw new Error(n + ": " + found);
+}}
+"#,
+        status = super::super::call_admission::CALL_DEPTH_STATUS,
+    );
+    std::fs::write(&script_path, script).unwrap();
+    let output = Command::new("node")
+        .arg(&script_path)
+        .arg(&wasm_path)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&wasm_path);
+    let _ = std::fs::remove_file(&script_path);
+    assert!(
+        output.status.success(),
+        "{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }

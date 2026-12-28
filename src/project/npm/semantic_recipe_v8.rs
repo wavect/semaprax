@@ -190,12 +190,9 @@ pub(super) fn render_profile(
     ensure_bound(&output)?;
     render_types(program, &names, &mut output)?;
     for function in &program.functions {
-        if !function.effects.is_empty()
-            || !function.requires.is_empty()
-            || !function.ensures.is_empty()
-        {
+        if !function.effects.is_empty() {
             return Err(package_error(
-                "owned-data semantic recipe does not admit effects or contracts",
+                "owned-data semantic recipe does not admit effects",
             ));
         }
         let mut values = BTreeMap::<String, String>::new();
@@ -242,6 +239,23 @@ pub(super) fn render_profile(
             recipe_type(&function.return_type, &names, None)?,
         ));
         let mut local_index = 0_usize;
+        // The descriptor keeps contracts out of the exported closure. They
+        // arrive here on the entry `main` closure and stay checked.
+        for contract in &function.requires {
+            output.push_str(&format!(
+                "    requires {}\n",
+                render_expr(contract, &names, &mut values, &mut local_index)?
+            ));
+        }
+        if !function.ensures.is_empty() {
+            values.insert(function.result_id.as_str().to_owned(), "result".to_owned());
+        }
+        for contract in &function.ensures {
+            output.push_str(&format!(
+                "    ensures {}\n",
+                render_expr(contract, &names, &mut values, &mut local_index)?
+            ));
+        }
         output.push_str(&render_expr(
             &function.body,
             &names,
@@ -470,6 +484,7 @@ fn recipe_type(
         )),
         ResolvedType::I64 => Ok("i64".to_owned()),
         ResolvedType::I32 => Ok("i32".to_owned()),
+        ResolvedType::U32 => Err(package_error("u32 is outside semantic recipe v8")),
         ResolvedType::Char => Ok("char".to_owned()),
         ResolvedType::U8 => Ok("u8".to_owned()),
         ResolvedType::Usize => Ok("usize".to_owned()),
@@ -541,6 +556,7 @@ fn render_expr(
         )),
         ResolvedExprKind::Int(value) => Ok(value.to_string()),
         ResolvedExprKind::Int32(value) => Ok(format!("{value}i32")),
+        ResolvedExprKind::Uint32(_) => Err(package_error("u32 is outside semantic recipe v8")),
         ResolvedExprKind::Char(value) => render_char(*value),
         ResolvedExprKind::Uint8(value) => Ok(format!("{value}u8")),
         ResolvedExprKind::Usize(value) => Ok(format!("{value}usize")),

@@ -1,0 +1,27 @@
+running 17 tests
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::expansion::continuous_format_expansion_matches_ordinary_plans_through_drop ... OPT719 continuous Charges { expansion_allocated: None, expansion_start: 8959, expanded: 35185, loans: 39295, inventories: 63500, plans: 77013, replay: 4919853 } paid=4920029 expansion_paid=26226 expansion_allocated=15444 heap=Metrics { allocations: 10717, reallocations: 1361, allocated: 1252647, freed: 1252647, live: 0, highwater: 200282, invalid: false }
+OPT719 literal_steps=24 ordinary_steps=62
+ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::expansion::continuous_format_expansion_preserves_mixed_fields_and_nul ... OPT719 continuous Charges { expansion_allocated: None, expansion_start: 8557, expanded: 41291, loans: 45145, inventories: 78050, plans: 92153, replay: 11691224 } paid=11691376 expansion_paid=32734 expansion_allocated=23760 heap=Metrics { allocations: 15633, reallocations: 1802, allocated: 1647915, freed: 1647915, live: 0, highwater: 272556, invalid: false }
+OPT719 literal_steps=26 ordinary_steps=85
+ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::expansion::continuous_format_expansion_requires_one_unambiguous_owned_tail ... ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_binds_the_entire_fresh_module_before_any_attachments ... ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_is_paid_without_heap_or_a_short_success ... OPT3419 census_paid=624 heap=0
+ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_limits_the_inventory_and_parameters_before_traversal ... ok
+test literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_rejects_nested_duplicate_contract_and_unsupported_sites ... ok
+test workspace_graph::expected_projection::mode6_identity::entry_headers::tests::entry_headers_full_retained_dense_owned_and_conditional_through_drop ... OPT3398 imported=false expressions=2 saving=192 pair_payment=9048->9512 before=103288 after=103096 heap=Metrics { allocations: 0, reallocations: 0, allocated: 0, freed: 0, live: 0, highwater: 0, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::entry_headers::tests::entry_headers_pay_empty_misses_overflow_and_sticky_limits ... ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_active_scratch_exact_short_floor_and_sticky_refusal ... ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_full_and_retained_price_authored_only_through_drop ... OPT3339 imported=false synthetic_hir_live=20250 through_drop=Metrics { allocations: 2243, reallocations: 339, allocated: 454937, freed: 454937, live: 0, highwater: 46450, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_keeps_empty_generic_foreign_and_malformed_owners_full ... ok
+test workspace_graph::expected_projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice ... ok
+test workspace_graph::expected_projection::mode6_identity::parameter_reads::tests::parameter_storage_reconstructs_each_complete_predecessor ... ok
+test workspace_graph::expected_projection::mode6_identity::statement_headers::tests::statement_headers_full_retained_and_hir_through_drop ... OPT3428 per_arm=6480 pair_payment=9672->13288 live=13597 through_drop=Metrics { allocations: 1394, reallocations: 206, allocated: 238141, freed: 238141, live: 0, highwater: 39711, invalid: false }
+ok
+test workspace_graph::expected_projection::mode6_identity::statement_headers::tests::statement_headers_prepay_hits_misses_floor_and_sticky_refusals ... ok
+test workspace_graph::expected_projection::mode6_identity::statement_headers::tests::statement_headers_require_direct_distinct_authored_locals ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 1.71s

@@ -32,7 +32,6 @@ fn strings() -> i64
     let mut total = 0;
     for own part in vec_into_iter<string>(parts) {
         total = total * 10 + string_len(part);
-        0
     }
     room * 1000000 + shown * 10000 + total
 }

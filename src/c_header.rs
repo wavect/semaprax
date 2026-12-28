@@ -322,7 +322,7 @@ fn generate_internal(
             "c-header output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(generation)
 }
 

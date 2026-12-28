@@ -18,12 +18,12 @@ struct Case {
 
 const CASES: &[Case] = &[
     Case {
-        source: "module t; fn main(flag: bool) -> i64 { let text = \"x\"; let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }",
+        source: "module t; fn main(flag: bool) -> i64 ensures true { let text = \"x\"; let result = if flag { let joined = string_concat(text, \"y\"); 1 } else { 0 }; string_len(text) + result }",
         original: Type::I64,
         diagnostics: &[
-            ("SPX-S109", "`result` is reserved and cannot name a local binding", 59, 65, Some("`result` names the function's return value only in `ensures`; rename a local binding to `outcome` and update its uses")),
-            ("SPX-O107", "resource `text` may have been moved on another control-flow path", 144, 148, Some("owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str(text)` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str(text))` is a copy")),
-            ("SPX-T201", "`result` is only available in postconditions", 152, 158, Some("`result` names the function's return value only in `ensures`; rename a local binding to `outcome` and update its uses")),
+            ("SPX-S109", "`result` is reserved and cannot name a local binding", 72, 78, Some("`result` names the function's return value only in `ensures`; rename a local binding to `outcome` and update its uses")),
+            ("SPX-O107", "resource `text` may have been moved on another control-flow path", 157, 161, Some("owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str(text)` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str(text))` is a copy")),
+            ("SPX-T201", "`result` is only available in postconditions", 165, 171, Some("`result` names the function's return value only in `ensures`; rename a local binding to `outcome` and update its uses")),
         ],
     },
     Case {

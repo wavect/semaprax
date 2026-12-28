@@ -104,7 +104,8 @@ no-export `std.collections` package selects none):
 - it has 0–8 parameters, each with one exact admitted parameter type;
 - it has exactly one result with one exact admitted result type;
 - the function and every function in its transitive closure are effect-free,
-  import-free, and contract-free;
+  import-free, and contract-free (functions that only the entry `main` reaches
+  may have contracts, and the semantic recipe keeps them);
 - the complete selected closure is acyclic; direct and mutual recursion both
   reject;
 - the linked executable function inventory is nonempty and contains at most
@@ -1246,6 +1247,7 @@ nested algebraic data, resources, owned inputs, borrowed outputs, owned UTF-8
 strings, mutable/shared values, multiple returns, general generics, lifetime
 inference, zero-copy transfer, allocator interoperability, callbacks, imports,
 effects, contracts, async, reentrancy, threads, shared memory, memory growth,
-WIT/Component Model support, C/C++/Swift/Kotlin bindings, native executable
-support for Project v8, package resolution, registry publication, signing,
-provenance, or general public aggregate ABI stability.
+WIT/Component Model support, C/C++/Swift/Kotlin bindings, a native ABI for the
+exports, package resolution, registry publication, signing, provenance, or
+general public aggregate ABI stability. `build --target native` publishes the
+entry `main` as an executable; it does not carry the exports.

@@ -47,7 +47,7 @@ pub(super) fn verify(
                 let ExprKind::String(keys) = &literal.kind else {
                     return None;
                 };
-                crate::vec_ops::sort_keys::source(declaration, keys)?.identity()
+                crate::vec_ops::sort_keys::source_identity(declaration, keys)
             },
         },
     )

@@ -1,0 +1,29 @@
+module exits;
+
+permit { process.stderr.write, process.stdout.write }
+
+@id("exits.find")
+fn find(limit: i64) -> i64
+    uses { process.stdout.write, process.stderr.write }
+    ensures result >= -1
+{
+    let mut i = 0;
+    while true {
+        i += 1;
+        if i % 3 == 0 { continue; }
+        if i > limit { eprintln("none"); break; }
+        if i * i > 50 { println("found " + string_from_i64(i)); return i; }
+    }
+    -1
+}
+
+@id("exits.main")
+fn main() -> i64
+    uses { process.stdout.write, process.stderr.write }
+{
+    let first = find(9);
+    if first == 0 { return 1; }
+    let second = find(4);
+    if second > 0 { println("both"); } else if first > 0 { println("one"); }
+    first + second
+}

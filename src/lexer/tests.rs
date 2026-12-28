@@ -333,11 +333,11 @@ fn unsupported_i64_suffix_points_to_unsuffixed_i64() {
     assert_eq!(diagnostic.code, "SPX-P003");
     assert_eq!(
         diagnostic.message,
-        "integer literals accept only an `i32`, `u8`, or `usize` suffix"
+        "integer literals accept only an `i32`, `u32`, `u8`, or `usize` suffix"
     );
     assert_eq!(
         diagnostic.help.as_deref(),
-        Some("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`")
+        Some("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u32`, `u8`, and `usize`")
     );
 
     let parsed = crate::parse(&source.replace("4i64", "4"), path).unwrap();
@@ -409,11 +409,18 @@ fn float_literals_record_their_declared_precision() {
 }
 
 #[test]
-fn floats_require_a_fraction_and_a_complete_exponent() {
-    // An exponent alone never promotes an integer literal to a float; `e10`
-    // is read as a glued suffix.
-    assert_eq!(code("1e10"), "SPX-P003");
-    for source in ["1.5e", "1.5e+", "1.5e-", "1.5ex"] {
+fn floats_have_a_fraction_or_a_complete_exponent() {
+    // An exponent makes a float, as in every language that has `1e10`.
+    for (source, value) in [("1e10", 1e10), ("2E-3", 2e-3), ("5e+0f64", 5.0)] {
+        assert_eq!(
+            kinds(source)[0],
+            TokenKind::Float(FloatLiteral { value, wide: true }),
+            "{source}"
+        );
+    }
+    for source in [
+        "1.5e", "1.5e+", "1.5e-", "1.5ex", "1e", "1e+", "1ex", "1e5x", "1i32e5",
+    ] {
         assert_eq!(code(source), "SPX-P003", "{source}");
     }
     // Suffixes other than `f32`/`f64`, and identifier glued to a good one.
@@ -703,4 +710,30 @@ fn token_only_lexing_materializes_no_comment_rows_or_text() {
     assert_eq!(comments.items.len(), 1);
     assert_eq!(comments.items[0].text, format!(" {large_comment}"));
     assert!(comments.items[0].own_line);
+}
+
+#[test]
+fn checked_u32_suffix_preserves_magnitude_and_rejects_bad_boundaries() {
+    for (spelling, value) in [
+        ("0u32", 0),
+        ("2147483648u32", 1 << 31),
+        ("4_294_967_295u32", u32::MAX),
+        ("0xffff_ffffu32", u32::MAX),
+        ("0o37777777777u32", u32::MAX),
+        ("0b101u32", 5),
+    ] {
+        let token = only(spelling);
+        assert_eq!(token.kind, TokenKind::Uint32(value));
+        assert_eq!((token.span.start, token.span.end), (0, spelling.len()));
+    }
+    for spelling in ["4294967296u32", "0x1_0000_0000u32", "9_999_999_999u32"] {
+        let diagnostic = rejection(spelling);
+        assert_eq!(diagnostic.code, "SPX-P003");
+        let span = diagnostic.span.unwrap();
+        assert_eq!((span.start, span.end), (0, spelling.len()));
+        assert!(diagnostic.message.contains("u32 range"));
+    }
+    for spelling in ["1u32x", "1u32_0", "1_u32", "0x1u32u8", "1u320"] {
+        assert_eq!(code(spelling), "SPX-P003", "{spelling}");
+    }
 }

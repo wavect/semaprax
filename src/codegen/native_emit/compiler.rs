@@ -177,6 +177,10 @@ fn write_and_compile_c_with_runner_and_libraries(
     }
     #[cfg(not(all(windows, target_env = "gnu")))]
     let _ = native_command;
+    #[cfg(unix)]
+    if c_source.contains("#define SPX_SCOPED_WORKER 1\n") {
+        compiler.arg("-pthread");
+    }
     compiler.arg(scratch.path()).arg("-o").arg(output);
     for library in libraries {
         compiler.arg(format!("-l{library}"));

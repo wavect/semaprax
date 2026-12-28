@@ -274,7 +274,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | Module | Required scope | Status |
 | --- | --- | --- |
 | `std.core` | Option, Result, ordering, equality, ranges, conversion, and core traits/interfaces | Partial: `i64` ordering as `-1`/`0`/`1`, extrema, clamping, range membership, `bool` conversions and connectives; compiler-owned scalar conversion includes checked `u8_from_i64` and exact `char_from_u8`; `Option` and `Result` remain compiler-owned |
-| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication. Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
+| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, [least common multiple and its fit check](NUMERIC-FUNCTIONS-V1.md#nonnegative-least-common-multiple), checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication. Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
 | `std.iter` | Iterators, adapters, folds, collection, and ranges | Missing as a standard-library package. Private consuming scalar/Bytes iterators, loops, map/filter/fold and scalar-snapshot closures are implemented separately. A general public iterator interface, associated types, lifetime rules and supported package surface remain required |
 | `std.mem` | Ownership helpers, regions, arenas, boxes, shared immutable values | Partial: authenticated transparent wrappers for compiler-owned `Box<T>` `new`, synchronous `get`, and consuming `into_inner` over exactly eight Copy scalars, with explicit conformance and no public exports; regions, arenas, shared immutable values, allocator interfaces, owned payloads, and broader ownership helpers remain Missing |
 | `std.collections` | Vector, deque, map, set, heap, and fixed-capacity collections | Partial: authenticated transparent wrappers for `with_capacity`, `push`, `reserve_exact`, `set`, `clear`, `len`, `capacity`, and `get` over exactly the eight Owned Bounded Vec v1 Copy scalars have focused local Project/package evidence, explicit conformance instantiations, generated catalogs, and no public exports; `push`, `reserve_exact`, `set`, and `clear` consume and return the one owner, while every broader collection operation remains Missing |
@@ -283,14 +283,14 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.format` | Type-safe formatting without runtime format-string ambiguity | Partial: source-authored `append_str`, `append_i64`, `append_usize`, and `append_bool` consume and return a caller-owned `std.io.Writer` after exact capacity preflight. Checked decimal/byte/length helpers provide the rendering policy without hidden allocation or effects; the private `useful-data.v2` profile imports bundled `std.io` and has no public exports. Seven owned-function-import unit tests pass, including borrowed-`str` and ordinary owned-byte-record positives plus non-byte-record refusal. Eight individually runnable named SPX tests pass on the interpreter, native C11 `-O0`/`-O2`, and repeated Core Wasm with a strict two-entry byte arena; the pure helper case uses zero allocation. Five short/forged-output preflight cases pass twice with exact `requires`-false status through the bundled `std.format` consumer and transitive `std.io`; metadata and catalog regeneration pass. Named tests run individually because the per-function static allocation limit is unchanged. Additive field padding renders aligned output: `pad_len` is the written field width (never narrower than the content), `append_fill` writes one repeated byte, `append_str_left` writes left-aligned text and `append_usize_right` right-aligned decimals, each preflighting the whole field rather than only the content and never truncating longer content. Five named padding cases run with the existing corpus as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm, and four more short/forged-output cases reject padded writes with the exact `requires`-false status; this padding is hosted-green at 1dfe12a6. General format strings, arbitrary alignment modes, grouping separators and floating-point rendering remain Missing. [Format Writer v1](FORMAT-WRITER-V1.md) owns the additive contract |
 | `std.io` | Reader, Writer, buffered I/O, streams, line processing, and standard streams | Partial: source-authored nongeneric Reader and Writer records compose caller-supplied `Bytes` buffers with `usize` cursors through consuming transitions and no public exports, using internal owned-data Project imports; interpreter, native C11, and Core Wasm consume the same checked HIR. Focused local package, dependency, contract, and cross-engine evidence passes. Line processing is supplied separately by `std.io.lines`, because one library module holding both halves pushes an ordinary three-package consumer past the `SPX-G171` pre-bound. Buffered I/O, streams, standard streams, and public generic or nominal widening are Missing |
 | `std.io.lines` | Line meaning over the `std.io` Reader and Writer cursors | Partial: additive sibling package depending on `std.io`. `line_end`, `line_terminated` and `line_content_len` observe a borrowed `Slice<u8>`; `reader_line_len` and `reader_line_complete` observe a borrowed Reader; `reader_line_into(borrow Reader, own Writer) -> Writer` copies one line's content into caller-supplied capacity after an exact preflight, starting at the writer's live cursor; `reader_next_line` consumes and returns the Reader past the line and its terminator, clamped for an unterminated tail. One line feed terminates a line, whose content excludes that byte and one immediately preceding carriage return, so LF and CRLF inputs yield identical content and a bare carriage return stays content. The graph exposes the selected cleanup schema per shape: the copy and the record observers select the existing v5 contract schema, the pure view helpers v2, the borrowed Reader never enters an owned inventory, and exact Reader/Writer renewal in a bounded `while` selects CleanupPlan v12 and Graph v40. Fifteen named cases run as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm, including zero-, four-, and ten-line runtime walks that renew both owners. Eleven hostile cases reject short capacity, a live cursor with too little capacity, failure after successful renewals, forged cursors, and out-of-range view offsets with the exact `requires`-false status. The earlier eight-case/nine-hostile corpus is hosted-green at 1dfe12a6; the additive renewal cases are focused local evidence. Buffered readers, streams, standard streams, general mutable record replacement, text or Unicode interpretation, and any public export are Missing. [IO Lines v1](IO-LINES-V1.md) owns the additive contract |
-| `std.path` | Platform-neutral path values and explicit platform conversion | Partial: the original public package provides allocation-free inspection of canonical slash-separated path bytes for absoluteness, trailing separators, nonempty segment count, filename start, parent boundary, and extension boundary; typed Path values are supplied separately by `std.path.value` and lexical normalization by `std.path.normalize`, while safe joining beyond its admitted caller-buffer operation, traversal policy, and platform conversion remain Missing |
+| `std.path` | Platform-neutral path values and explicit platform conversion | Partial: the original public package provides allocation-free inspection of canonical slash-separated path bytes for absoluteness, trailing separators, nonempty segment count, filename start, parent boundary, extension boundary, normalized relative paths and bounded glob matching. Typed Path values are supplied separately by `std.path.value` and lexical normalization by `std.path.normalize`, while safe joining beyond its admitted caller-buffer operation, traversal policy, and platform conversion remain Missing |
 | `std.path.value` | Source-authored typed lexical Path values and caller-buffer composition | Partial: ordinary nongeneric `Path` records combine a `Bytes` backing value with a `usize` logical length; NUL-free POSIX lexical bytes, checked bounds, consuming parent/finish transitions, and caller-buffer join are admitted through the internal profile, with focused local interpreter, C11 O0/O2, Core-Wasm, graph replay, contract, and bundled-dependency evidence passing; UTF-8 interpretation, filesystem authority, public generic or nominal widening, and broader path policy remain Missing |
 | `std.path.normalize` | Lexical normalization of typed Path values | Partial: additive sibling package depending on `std.path.value`. `normalized-len` and `normalized-byte` give the exact normalized length and each byte of a borrowed view with no buffer; `path-length` lifts that to a borrowed `Path`; `into(borrow Path, own Bytes) -> Path` writes the normalized form into caller-supplied capacity after an exact preflight and preserves the borrowed input. The policy is lexical: a separator run collapses, `.` vanishes, `..` cancels the nearest retained segment, an uncancelled `..` is kept for a relative path and dropped at an absolute root, a trailing separator is removed, and an empty result is `.` or `/` so a normalized Path is never zero bytes. Retention is decided without a stack, as the clamped maximum prefix sum of a forward walk that scores `..` as `+1` and an ordinary segment as `-1`. Ten named cases run as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm, with hostile cases rejecting a short buffer, a forged Path, an out-of-range index and an out-of-range offset; these gates are hosted-green at 1dfe12a6. Platform conversion, symbolic-link or filesystem resolution, Unicode interpretation, traversal containment and any public export are Missing. [Path Normalization v1](PATH-NORMALIZATION-V1.md) owns the additive contract |
 | `std.fs` | Scoped file and directory access, metadata, and atomic file operations | Partial: private `filesystem-io.v3` adds `write_atomic_checked` and the exhaustive fieldless `WriteOutcome` variant with local interpreter/native/Wasm conformance; the inherited `filesystem-io.v2` surface composes owned Path, Reader/Writer, and Copy FileInfo values through read, create-new write, metadata, canonical immediate-name listing, directory creation/removal, and atomic replacement. Explicit providers execute typed commands in the interpreter, C11 O0/O2 and repeated Core Wasm; fixture and Unix directory-descriptor providers retain bounded authority. Additive effect-free cursors make the canonical immediate-name listing `list` returns usable without granting any further authority: entry counting, per-entry span offsets, and an entry-name validity predicate that rejects an empty name, an embedded separator or NUL, and the two traversal names. Recursive traversal, streaming, richer metadata, platform path conversion and cross-platform physical-provider promotion remain open. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) stays frozen and [v2](FILESYSTEM-IO-V2.md) owns the additive private contract |
 | `std.env` | Explicit environment access with capability and deterministic test replacement | Partial: registered private `environment-io.v1` source package with bounded snapshot-backed count, UTF-8 name/value observations, key lookup, and caller-owned Writer copying. Focused local Project commands pass on the interpreter, native C11, and Core Wasm; broader Everyday environment support remains Missing |
 | `std.env.policy` | Effect-free environment name and assignment policy | Partial: additive sibling package holding the policy a caller would otherwise reimplement - a portable name predicate (non-empty, no `=` or NUL, not digit-initial, POSIX portable character set), a value predicate (no NUL, otherwise arbitrary bytes, no UTF-8 claim), and a `NAME=VALUE` assignment cursor splitting at the first `=`. It is a sibling package rather than more of `std.env` because the completion gate requires every `std.env` function to declare `process.environment.read`, and these functions read no environment; declaring that effect would over-claim a capability they never exercise. Broader Everyday environment support remains Missing |
 | `std.process` | Bounded process launch, pipes, exit, and settlement | Partial: private `process-io.v1` composition now executes the example, conformance, and bundled consumer commands on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm. Additive effect-free policy classifies an existing settlement value as a normal exit or a signal termination - the only two kinds the termination encoding defines - and extracts an exit code only where the classification says the process exited normally. A deadline expiry is deliberately not a settlement class: it is a call-level failure that prevents an output from being constructed at all, so no settlement value ever carries it. Argument admissibility and argv counting complete the policy; only `std.process.run` still carries `process.execute`. The historical five-case physical Darwin witness passed, covering registered launch, pipe/deadline and settlement behavior; the admitted release regression corpus is HOSTED GREEN, while broader physical-provider, public and general process support remain open |
-| `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, and saturating duration addition; duration types, clock reads, instants, sleeps, and timers are Missing |
+| `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, saturating duration addition, pure UTC calendar conversion and fixed-offset day indices. Duration types, clock reads, instants, sleeps, and timers are Missing |
 | `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, bounded advancement, and sampling below an upper bound; stateful generators, unbiased range sampling, byte filling, and capability-gated secure randomness are Missing |
 | `std.net` | Addresses, DNS, TCP, UDP, and explicit target support | Partial: pure helpers and the v1 TCP client operations now have a hosted-only bind/accept extension; native/Wasm service ABI, structured addresses, DNS policy, and UDP are Missing |
 | `std.tls` | Vetted provider-backed TLS interface and certificate policy | Partial: the explicit Rust host supports authenticated outbound TLS 1.2/1.3 and server-side TLS with caller-installed certificate/key policy; source-level server TLS and native-C11/Wasm lanes are Missing |
@@ -349,30 +349,38 @@ These compiler bounds decide how large one package can be:
   imports. An empty export list selects checked entry/test execution without a
   public descriptor. Nonempty public selections retain their original rules;
   public generic and nominal ABI admission remains unchanged.
-- The Workspace Semantic Graph pre-bound charges an upper estimate of resolver
-  memory against a 16 MiB budget before linking. The split pre-bound
-  described in [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget)
-  admits the current packages and a consumer that links both `std.core` and
-  `std.num`; before it, a 4.9 KiB module of twenty scalar functions was rejected with
-  `SPX-G171`. An imported function is now charged as the stub the projection
-  actually retains, so a conformance module no longer costs a second complete
-  copy of the library it exercises. The budget is charged against the whole
-  package - library, examples, and conformance modules together with any
-  vendored `[dependencies]` source - not against the library module alone.
-  Measured on the eight JSON sibling packages by padding each library with
-  trivial `i64` helpers until `SPX-G171` fires, the admitted total package
-  source is between 19.7 KB and 22.1 KB, varying with declaration and
-  expression structure rather than with byte count alone. The same measurement
-  before the identity term was re-derived gave 12.3 KB to 14.2 KB, which is
-  why `std.data.json.doc` shipped at 12,216 bytes with no headroom; the
-  re-derivation is recorded in
-  [Workspace Semantic Graph v1](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget).
-  A slice larger than that is
-  authored as sibling packages that a consumer links, which
+- The [Workspace Semantic Graph](WORKSPACE-SEMANTIC-GRAPH-V1.md#limits-and-budget)
+  has a default `builder_bytes` budget of **128 MiB (134,217,728 bytes)**.
+  The core builder reserves an upper estimate of resolver storage before linking.
+  Live construction then charges additional reservations against the same
+  budget. The graph reports `used_builder_bytes` as the larger of the
+  canonical and core phase debits. This measures cumulative reservations
+  within a phase, not peak heap use or process RSS. The separate
+  `output_bytes` limit for graph JSON is **16 MiB (16,777,216 bytes)**.
+  Account for the whole reachable package, including library, example and
+  conformance modules and vendored dependencies. Splitting a file does not
+  give each module a fresh budget.
+
+  Earlier measurements used a **16 MiB builder**. Before the split
+  estimate, a 4.9 KiB module of twenty scalar functions exhausted it.
+  [Issue #78](https://github.com/wavect/semaprax/issues/78#issuecomment-5556025908)
+  corrected the repeated charge for imported function bodies. The projection
+  retains a stub and accounts separately for temporary cloning. Imported
+  types still carry their full charge.
+  [Issue #83](https://github.com/wavect/semaprax/issues/83) recorded
+  `std.data.json.doc` at 12,216 bytes admitted and 12,292 bytes refused.
+  In a [separate padding experiment](https://github.com/wavect/semaprax/issues/83#issuecomment-5556881619),
+  adding trivial `i64` helpers to six JSON packages gave admitted total
+  package sizes of 12,288–14,244 bytes before the identity copy factor
+  changed from 64 to 16 and 19,704–22,113 bytes afterward. These historical
+  ranges depend on declaration and expression structure. They do not set a
+  current source-size limit.
+
+  A consumer can link sibling packages, as
   `standard_library::package_manifest_links_json_scanner_and_token_siblings`
-  and `..._json_writer_siblings` exercise; taking a dependency on a sibling
-  spends that package's whole source against the budget, so a package that can
-  restate a three-line helper locally stays cheaper standing alone.
+  and `..._json_writer_siblings` demonstrate. Check the combined graph
+  because adding a sibling dependency can increase the consumer's debit
+  even when its own module shrinks.
 - The owned bounded byte buffer of
   [Owned Bounded Byte Buffer v1](OWNED-BOUNDED-BYTE-BUFFER-V1.md) and the
   nongeneric Reader/Writer records compose internally under `owned-data-api.v1`
@@ -411,11 +419,21 @@ These compiler bounds decide how large one package can be:
   exact non-escaping `borrow str` parameters across files. Other borrowed,
   shared, owning, stored, or returned text shapes remain outside the profile.
 
-Both size bounds are per function and per module, so the practical shape of a
-large package is many small functions rather than a few long ones. `SPX-G171`
-names the budget that overflowed in its message: `builder_bytes` is the
-pre-bound estimate above, and it limits neither source size nor declaration,
-call, or use counts directly, which have their own budgets and their own names.
+For `SPX-G171`, read the field and limit in the message first. Source bytes,
+declarations, calls and uses have their own limits. An `output_bytes` refusal
+means graph JSON exceeded its bound and no partial JSON is returned.
+For `builder_bytes`, look for help identifying the static admission
+pre-charge or live construction. A static refusal can identify the largest
+module forecast. A live refusal may give the first refused request, remaining
+bytes, reserved floor and enclosing stage. If help is absent, the field
+alone cannot tell you which stage failed.
+
+For example, the [historical Catalog23 run](evidence/opt-legacy-20261227/README.md#recheck-at-9cc96ec1a)
+at `9cc96ec1a` used a **64 MiB (67,108,864-byte)** diagnostic ceiling.
+The 18-module forecast of 58,508,007 bytes fit. Live retention then requested
+501,590 bytes for loan sidecars with 312,721 remaining and no reserved floor.
+That request fell short by 188,869 bytes. The 23 cases never ran, so the
+shortfall tells us only what that one reservation needed.
 
 These bounds are compiler facts, not library design. Lifting them is tracked
 in the [roadmap](ROADMAP.md#standard-library-outcomes).
@@ -499,6 +517,47 @@ derivation. Both standalone `semaprax new --template library` and the full
 toolchain's hardened held-parent route publish that exact six-file inventory.
 The `cli`, `service`, `web`, and `agent` templates are Missing. `new` stays in
 the full toolchain by release policy.
+
+## Pure calendar and path operations
+
+The `std.time` calendar uses signed seconds from 1970-01-01 at UTC midnight.
+Its proleptic Gregorian years 1 through 9999 span -62,135,596,800 through
+253,402,300,799 seconds, inclusive. There are exactly 86,400 seconds per
+day. No operation reads a clock or applies leap seconds or a local time zone.
+
+- `utc_date(-1)` returns 19691231, computed as year × 10000 + month × 100 + day.
+- `utc_weekday(-1)` returns 3 for Wednesday, with Monday 1 through Sunday 7.
+- `utc_second_of_day(-1)` returns 86399. Divide by 3600 for hours, divide by
+  60 and take the remainder modulo 60 for minutes, or take the remainder
+  modulo 60 directly for seconds.
+- `utc_valid_date` accepts a date only if its month and day exist in range.
+  `unix_seconds(1969, 12, 31, 86399)` returns -1. Invalid dates and
+  seconds outside 0 through 86399 fail its preconditions.
+
+`std.time.local_day_index(unix_ms, offset_minutes)` counts days from
+1970-01-01 in the supplied fixed offset. It accepts every signed `i64` Unix
+millisecond value. Positive offsets are east of UTC. Offsets outside -1439
+through 1439 minutes fail the precondition. The result is the mathematical
+floor of `(unix_ms + offset_minutes × 60000) / 86400000`, even when the sum
+would overflow `i64`. For example, `local_day_index(-60001, 1)` returns -1
+and `local_day_index(-60000, 1)` returns 0. The caller supplies the offset
+for that instant. The function consults no clock or daylight saving rules.
+
+The `std.path` predicates read POSIX bytes. `is_normalized_relative`
+rejects empty paths, NUL, leading, repeated or trailing slashes, and whole
+`.` or `..` components. Hidden names, non-UTF-8 bytes and backslashes are
+ordinary data. The check is lexical. Symlinks and filesystem permissions
+remain the responsibility of the authority that actually opens a file.
+
+`matches_glob(path, pattern)` requires both byte sequences to pass that
+predicate and returns false if either exceeds 256 bytes. Matching covers
+the entire path and is case sensitive. A single `*` matches one component,
+`*suffix` matches a component ending in the literal suffix, and a whole
+`**` matches zero or more components. For example, `src/**/*.spx` accepts
+both `src/a.spx` and `src/b/a.spx`. Other placements of `*` fail. There
+are no escapes, character classes or special meanings for `?`. The matcher
+keeps only the latest `**` retry point. Each retry advances by a complete
+component, so retries use constant space and no recursion.
 
 ## Evidence and nonclaims
 

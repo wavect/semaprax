@@ -294,12 +294,12 @@ pub(super) fn check_function_declarations<'p>(
             if transparent_box_wrapper.is_some() {
                 continue;
             }
-            if !(1..=2).contains(&function.payload().type_parameters.len()) {
+            if !generic_plain::admitted_arity(function.payload()) {
                 diagnostics.push(error(
                     program,
                     "SPX-T224",
                     format!(
-                        "generic function `{}` requires one or two type parameters",
+                        "generic function `{}` takes one or two type parameters, or up to eight for a plain signature with each type parameter used directly as an input",
                         function.name()
                     ),
                     function.payload().span,
@@ -307,7 +307,8 @@ pub(super) fn check_function_declarations<'p>(
             }
             let mut parameter_names = HashSet::new();
             for parameter in &function.payload().type_parameters {
-                if !source_identifier(&parameter.name)
+                if parameter.name == "u32"
+                    || !source_identifier(&parameter.name)
                     || !parameter_names.insert(parameter.name.as_str())
                 {
                     diagnostics.push(error(
@@ -322,12 +323,15 @@ pub(super) fn check_function_declarations<'p>(
                     ));
                 }
             }
-            if !function.payload().effects.is_empty() {
+            let output_helper = function.payload().effects
+                == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+                && crate::source_verify::generic_vector_signature(function.payload());
+            if !function.payload().effects.is_empty() && !output_helper {
                 diagnostics.push(error(
                     program,
                     "SPX-T226",
                     format!(
-                        "generic function `{}` must be effect-free in this slice",
+                        "generic function `{}` must be effect-free unless it handles whole vectors and uses only process.stdout.write",
                         function.name()
                     ),
                     function.payload().span,
@@ -361,13 +365,13 @@ pub(super) fn check_function_declarations<'p>(
                                     &param.ty,
                                     types,
                                 ))
-                            || (collection
-                                && crate::source_verify::declared_type::generic_collection::slot(
-                                    function.payload(),
-                                    &param.ty,
-                                ))
                             || (owned_result
-                                && generic_result::slot(function.payload(), &param.ty)))))
+                                && generic_result::slot(function.payload(), &param.ty))))
+                    || (collection
+                        && crate::source_verify::declared_type::generic_collection::carrier_parameter(
+                            function.payload(),
+                            param,
+                        )))
                     && !signature_refusal::unknown_component(
                         program,
                         &param.ty,
@@ -723,15 +727,9 @@ fn check_omitted_generic_mappings(
                             next,
                         );
                     }
-                    Statement::For {
-                        item, values, body, ..
-                    }
-                    | Statement::ForBorrow {
-                        item, values, body, ..
-                    }
-                    | Statement::ForOwn {
-                        item, values, body, ..
-                    } => {
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                    | Statement::ForOwn { values, body, .. } => {
                         check_omitted_generic_mappings(
                             program,
                             current,
@@ -743,13 +741,15 @@ fn check_omitted_generic_mappings(
                             next,
                         );
                         let mut body_scope = scope.clone();
-                        body_scope.remove(item);
-                        if let Statement::ForBorrow {
-                            index: Some(index), ..
-                        } = statement
-                        {
-                            body_scope.remove(&index.name);
-                        }
+                        crate::source_verify::generic_inference::bind_row(
+                            program,
+                            current,
+                            statement,
+                            &mut body_scope,
+                            functions,
+                            types,
+                            static_binding,
+                        );
                         check_omitted_generic_mappings(
                             program,
                             current,
@@ -945,6 +945,7 @@ fn check_omitted_generic_mappings(
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
         | ExprKind::Char(_)
@@ -1013,8 +1014,12 @@ pub(super) fn check_function_bodies<'p>(
         );
     let declared = &cells[..program.functions().len()];
     let mut at = 0;
-    while let Some((template, requested)) = generic_plain::next(declared, at, types, diagnostics) {
-        at += 1;
+    while let Some((template, requested)) =
+        generic_plain::next(declared, &mut at, types, diagnostics)
+    {
+        types
+            .instances
+            .enter_body(requested.is_none() && !template.payload().type_parameters.is_empty());
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
@@ -1062,8 +1067,7 @@ pub(super) fn check_function_bodies<'p>(
                 template.payload().span,
             ));
         }
-        let generic_parameter_list_is_valid = (1..=2)
-            .contains(&template.payload().type_parameters.len())
+        let generic_parameter_list_is_valid = generic_plain::admitted_arity(template.payload())
             && template
                 .payload()
                 .type_parameters
@@ -1086,9 +1090,8 @@ pub(super) fn check_function_bodies<'p>(
             {
                 std::borrow::Cow::Borrowed(std::slice::from_ref(template.payload()))
             } else if generic_parameter_list_is_valid {
-                // These clones exist only to validate every admitted direct-scalar
-                // substitution. Executable HIR instances are discovered separately
-                // from reachable explicit calls and never originate here.
+                // These clones validate proof rows and requested substitutions.
+                // Executable HIR instances come only from reachable calls.
                 let substitutions =
                     generic_plain::substitutions(template.payload(), requested.as_ref(), types);
                 std::borrow::Cow::Owned(
@@ -1107,7 +1110,7 @@ pub(super) fn check_function_bodies<'p>(
             } else {
                 std::borrow::Cow::Owned(Vec::new())
             };
-        let mut specialized_diagnostics = HashSet::new();
+        let mut specialized_diagnostics = Vec::new();
         for function in specializations.iter() {
             let specialized_view;
             let function = if std::ptr::eq(function, template.payload()) {
@@ -1439,14 +1442,19 @@ pub(super) fn check_function_bodies<'p>(
                 }
             }
             if !template.payload().type_parameters.is_empty() {
-                let added = diagnostics
-                    .drain(specialized_diagnostic_start..)
-                    .collect::<Vec<_>>();
-                for diagnostic in added {
-                    if specialized_diagnostics.insert(diagnostic.json()) {
-                        diagnostics.push(diagnostic);
-                    }
-                }
+                specialized_diagnostics
+                    .push(diagnostics.drain(specialized_diagnostic_start..).collect());
+            }
+        }
+        let mut seen = HashSet::new();
+        for diagnostic in types.instances.settle(
+            template.payload(),
+            requested.is_some(),
+            types,
+            specialized_diagnostics,
+        ) {
+            if seen.insert(diagnostic.json()) {
+                diagnostics.push(diagnostic);
             }
         }
         generic_plain::explain(

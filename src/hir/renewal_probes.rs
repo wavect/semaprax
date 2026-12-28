@@ -46,6 +46,12 @@ pub(crate) trait Index {
         key: &DeclarationId,
         work: &mut Work<'_>,
     ) -> Result<Option<&Vec<super::ResolvedFieldDeclaration>>, ()>;
+    /// The cases of a variant, for the row of a vector element (#3055).
+    fn cases(
+        &self,
+        key: &DeclarationId,
+        work: &mut Work<'_>,
+    ) -> Result<Option<&Vec<super::ResolvedVariantCaseDeclaration>>, ()>;
 }
 impl Index for super::DeclarationIndex {
     fn declaration(
@@ -68,6 +74,13 @@ impl Index for super::DeclarationIndex {
         work: &mut Work<'_>,
     ) -> Result<Option<&Vec<super::ResolvedFieldDeclaration>>, ()> {
         lookup(&self.record_fields, key, work).map(|rows| rows.map(|values| &**values))
+    }
+    fn cases(
+        &self,
+        key: &DeclarationId,
+        work: &mut Work<'_>,
+    ) -> Result<Option<&Vec<super::ResolvedVariantCaseDeclaration>>, ()> {
+        lookup(&self.variant_cases, key, work).map(|rows| rows.map(|values| &**values))
     }
 }
 

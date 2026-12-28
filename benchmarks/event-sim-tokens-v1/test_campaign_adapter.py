@@ -216,6 +216,24 @@ required = ["process.args.read", "process.stderr.write", "process.stdin.read", "
             "typescript", "typescript", "semaprax", "semaprax", "typescript",
         ])
 
+    def test_cost_policy_rejects_bad_caps_and_rates_before_preflight_or_trial(self):
+        with patch.object(live_campaign, "resolve_commit") as resolve:
+            for cap in (0, -1, True, False, float("nan"), float("-inf"), json.loads("1e999")):
+                args = Namespace(max_budget_usd=cap)
+                with self.subTest(cap=cap), self.assertRaisesRegex(ValueError, "max-budget-usd"):
+                    live_campaign.single_arm_preflight_plan(args, next(iter(live_campaign.ARMS)))
+            resolve.assert_not_called()
+        invalid = dict(common.PRICE_USD_PER_MTOK, output=float("inf"))
+        with patch.object(common, "add_seed_worktree") as checkout, \
+                patch.object(live_campaign, "require_authoring_eligibility") as eligibility:
+            for settings in ({"max_budget_usd": True}, {"price_book": {"per_million_tokens": invalid}}):
+                with self.assertRaises(ValueError):
+                    live_campaign.launch_calibration(HERE, HERE, "seed", settings, HERE)
+                with self.assertRaises(ValueError):
+                    live_campaign.launch_trial(HERE, HERE, "seed", {}, settings, HERE)
+            eligibility.assert_not_called()
+            checkout.assert_not_called()
+
     def test_round_two_freezes_all_inputs_and_records_current_prices_without_repricing_history(self):
         with tempfile.TemporaryDirectory() as directory:
             args = Namespace(

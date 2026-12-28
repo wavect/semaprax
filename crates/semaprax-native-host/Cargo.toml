@@ -19,7 +19,7 @@ unstable-ios-simulator-harness = []
 [dependencies]
 semaprax = { path = "../..", version = "0.14.0", features = ["unstable-native-host-internal"] }
 hmac = "=0.13.0"
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "windows", target_os = "ios"))'.dependencies]
 getrandom = "=0.4.3"

@@ -17,11 +17,15 @@ impl HirValidator<'_> {
         let mut inline = Some(Frame::Enter(ty));
         while let Some(frame) = inline.take().or_else(|| frames.pop()) {
             match frame {
+                Frame::Enter(ResolvedType::U32) if !matches!(ty, ResolvedType::U32) => {
+                    return Err(hir_error("u32 is not an admitted nominal type argument"));
+                }
                 Frame::Enter(
                     ResolvedType::Never
                     | ResolvedType::Unit
                     | ResolvedType::I64
                     | ResolvedType::I32
+                    | ResolvedType::U32
                     | ResolvedType::Char
                     | ResolvedType::U8
                     | ResolvedType::Usize
@@ -207,11 +211,15 @@ impl HirValidator<'_> {
         let mut frames = vec![Frame::Enter(ty)];
         while let Some(frame) = frames.pop() {
             match frame {
+                Frame::Enter(ResolvedType::U32) if !matches!(ty, ResolvedType::U32) => {
+                    return Err(hir_error("u32 is not an admitted nominal type argument"));
+                }
                 Frame::Enter(
                     ResolvedType::Never
                     | ResolvedType::Unit
                     | ResolvedType::I64
                     | ResolvedType::I32
+                    | ResolvedType::U32
                     | ResolvedType::Char
                     | ResolvedType::U8
                     | ResolvedType::Usize

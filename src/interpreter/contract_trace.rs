@@ -32,6 +32,10 @@ pub(super) fn begin(limit: usize, byte_limit: usize) {
     });
 }
 
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
+}
+
 pub(super) fn finish() -> Collector {
     ACTIVE.with(|active| active.borrow_mut().take().expect("contract trace active"))
 }
@@ -89,13 +93,7 @@ pub fn run(
         4096,
         options.max_bytes.saturating_sub(4096),
     )?;
-    crate::patch::validate_source_unchanged_bounded(
-        &canonical,
-        path,
-        &snapshot,
-        &revision,
-        1024 * 1024,
-    )?;
+    crate::patch::validate_source_unchanged_bounded(&canonical, &snapshot, 1024 * 1024)?;
     let returned = matches!(
         result.outcome,
         super::PreparedResolvedEvaluationOutcome::ReturnedI64(_)

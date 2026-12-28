@@ -183,12 +183,7 @@ pub fn compile_agent_interaction_schema(
         source_path,
         root_type_id,
     )?;
-    patch::validate_source_unchanged(
-        &canonical_source_path,
-        source_path,
-        &snapshot,
-        compiled.source_revision(),
-    )?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(compiled)
 }
 

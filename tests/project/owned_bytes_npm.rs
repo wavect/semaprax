@@ -476,3 +476,106 @@ fn legacy_project_v3_wasm_projection_remains_byte_pinned() {
         "51f89962814394b4af41dde682c93ac26ccb835737420c0f8d4e534d8630c2a1"
     );
 }
+
+#[test]
+fn legacy_project_v3_leaf_guards_cover_reentry_and_exclude_mixed_modules() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let emit = |extra: &str| {
+        let source = format!(
+            r#"module leaf.data;
+@id("leaf.first") fn first(input: borrow Slice<u8>) -> usize {{ byte_len(input) }}
+@id("leaf.second") fn second(other: borrow Slice<u8>) -> usize {{ byte_len(other) }}
+@id("app.main") fn main() -> i64 {{ 0 }}
+{extra}
+"#
+        );
+        let program = hir::resolve(&semaprax::check(&source, "leaf.spx").unwrap()).unwrap();
+        let bytes = semaprax::wasm::emit_resolved_module_with_byte_exports(
+            &program,
+            &["leaf.first".to_owned(), "leaf.second".to_owned()],
+        )
+        .unwrap();
+        wasmparser::Validator::new().validate_all(&bytes).unwrap();
+        bytes
+    };
+    let leaves = emit("");
+    let mixed =
+        emit(r#"@id("leaf.helper") fn helper(data: borrow Slice<u8>) -> usize { first(data) }"#);
+    // The unused third function alone forces the status guard on both exports.
+    let invariant = [0x20, 2, 0x41, 8, 0x49, 0x04, 0x40, 0, 0x0b];
+    let coupled = [0x20, 3, 0x20, 2, 0x4b, 0x72];
+    for (bytes, bounded) in [(&leaves, true), (&mixed, false)] {
+        let mut bodies = wasmparser::Parser::new(0)
+            .parse_all(bytes)
+            .filter_map(|payload| match payload.unwrap() {
+                wasmparser::Payload::CodeSectionEntry(body) => Some(body),
+                _ => None,
+            });
+        for _ in 0..2 {
+            let range = bodies.next().unwrap().range();
+            let start = usize::try_from(range.start).unwrap();
+            let end = usize::try_from(range.end).unwrap();
+            let body = &bytes[start..end];
+            assert_eq!(
+                body.windows(invariant.len()).any(|w| w == invariant),
+                bounded
+            );
+            assert_eq!(body.windows(coupled.len()).any(|w| w == coupled), !bounded);
+        }
+    }
+
+    let mut child = Command::new("node")
+        .args([
+            "--input-type=module",
+            "-e",
+            r#"
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const module = new WebAssembly.Module(fs.readFileSync(0));
+const env = {};
+for (const {name} of WebAssembly.Module.imports(module)) {
+    env[name] = () => { throw new Error(name); };
+}
+const fault = new Error("host threw");
+let mode = "outer", calls = 0;
+env.spx_bytes_as_slice = carrier => {
+    ++calls;
+    if (mode === "throw") throw fault;
+    if (mode === "outer") {
+        mode = "inner";
+        assert.equal(second(2, 7), 7n);
+    }
+    return carrier;
+};
+const {exports} = new WebAssembly.Instance(module, {env});
+const get = id => exports["spx_data_" + Buffer.from(id).toString("hex")];
+const first = get("leaf.first"), second = get("leaf.second");
+assert.equal(first(0, 3), 3n);
+assert.equal(calls, 2);
+assert.equal(exports.__spx_data_status_v1.value, 0);
+// Strand one activation at a time without requiring deep host recursion.
+mode = "throw";
+for (let i = 0; i < 256; ++i) assert.throws(() => first(0, 3), e => e === fault);
+assert.equal(exports.spx_call_depth_exceeded.value, 0);
+for (const run of [second, first]) {
+    assert.equal(run(0, 3), 0n);
+    assert.equal(exports.__spx_data_status_v1.value, 18);
+    assert.equal(exports.spx_call_depth_exceeded.value, 1);
+    assert.equal(calls, 258);
+}
+"#,
+        ])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&leaves).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

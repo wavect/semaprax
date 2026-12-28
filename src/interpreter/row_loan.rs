@@ -57,7 +57,7 @@ impl Evaluator<'_> {
             .ok_or(Flow::Guard(
                 "row loan index exceeds its frozen traversal bound",
             ))?;
-        if !owned_vec::element_value_matches_type(self.declarations, row, &loan.element) {
+        if !self.element_is_authentic(&loan.element, row) {
             return Err(Flow::Guard("row loan row is unauthenticated"));
         }
         let Value::Record(record) = row else {

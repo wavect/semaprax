@@ -1,0 +1,390 @@
+# Bend 2 on laws, proof checking and edit cost
+
+Status: Comparative review, 26 December 2026.
+
+Audience: language designers, compiler developers and benchmark maintainers.
+
+[Bend 2 source](https://github.com/bendlang/bend/tree/6dda2093ab084e21529e1906b3d0e55b8b5ebe50) · [SEMAPRAX source](https://github.com/wavect/semaprax/tree/322668b6baf245d0c18f6b7a6d9972780f051ccd) · [Review request](https://github.com/wavect/semaprax/issues/3079)
+
+When an agent edits a function, which command checks that the original law
+still holds? Bend gives the proof its own entry point. In SEMAPRAX the
+command and its flags decide whether an unresolved law can pass. We read
+the upstream documentation and the SEMAPRAX source. The experiments below
+come from an earlier benchmark. Neither compiler was run for this review.
+
+## Which claim was checked?
+
+The [Bend guide in the README](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/README.md)
+places specifications in `LAWS.bend` and implementations of their proofs in
+`PROOF.bend`. Its example proves a statement by induction and rewriting.
+The proposed workflow checks the proof entry after an edit. Checking some
+other entry does not show that the intended theorem was included.
+
+| Question | Bend 2, as documented | SEMAPRAX at the reviewed revision |
+| --- | --- | --- |
+| What does the author supply? | A proposition and a proof term. The guide describes explicit type annotations and no general tactic search. | A [file law](FILE-LAWS-V1.md) can call pure functions under a guard. The compiler can establish some propositions by reasoning about bodies. Separate [induction tools](LIST-INDUCTION-V1.md) cover specific shapes. |
+| Can a sample pass without proof? | The proof entry requires the theorem's proof to check. | An undecided law with successful samples can pass ordinary `test`. Use `test --fail-undecided` on the whole interpreter suite to require a decision. A proved returning-value claim can still leave runtime faults open. |
+| What does the kernel see? | [The verdict kernel](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/bendtt.lean) checks translated terms. Upstream excludes parsing and translation from its proof. | [Wasm certification](../proofs/kernel-stack/codec/README.md) checks an artifact under stated assumptions for admitted exports. The ordinary law report supplies no such artifact theorem. |
+| What runs in parallel? | The README distinguishes native and GPU targets and flags experimental shared atomic arrays as unsafe. | [#3078](https://github.com/wavect/semaprax/issues/3078) tracks simultaneous source calls. A model of scheduling alone establishes no execution speedup or authority to launch work. |
+
+For a code review, keep the intended property fixed across both versions.
+A proof of sortedness alone accepts a function that always returns an empty
+list. [LAW-16](BEND2-LAW-BENCHMARK-V1.md) also requires permutation with
+multiplicity. Its transfer task similarly requires the intended balance
+changes as well as conservation.
+
+## What can a warm check skip?
+
+The [Bend changelog](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/CHANGELOG.md)
+lists `bend-cache` as a separate tool. Its
+[cache guide](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/tools/bend-cache/README.md)
+describes recording which definitions a check read. Unchanged reads permit
+a skip for `--check-only`. The authors recommend an uncached final check.
+The verdict kernel still checks everything.
+
+SEMAPRAX has [dependency-aware proof work](https://github.com/wavect/semaprax/issues/385)
+and [affected test selection](PROJECT-TEST-SELECTION-V1.md). Selecting a
+smaller set of tests answers a different question from reusing a checked
+proof. A fair edit experiment compares unchanged reruns, unrelated edits,
+changed callees and rejected signature changes. Record the selected law IDs,
+proof decisions and failure statuses before interpreting elapsed time. An
+omitted or undecided obligation cannot count as a faster proof.
+
+## What the earlier measurements support
+
+[Issue #392](https://github.com/wavect/semaprax/issues/392) records evidence
+through SEMAPRAX `7985e4be1`. The [benchmark](BEND2-LAW-BENCHMARK-V1.md)
+pins Bend `947db722640c86247849343657bf2f7ef01cb7f1`, a different revision
+from the one reviewed above. Each retained capsule identifies its own inputs
+and tools.
+
+* The Boolean agent campaign used ten paired trials in its second profile.
+  Nine pairs were fully accepted and one Bend candidate failed. It retained
+  provider token and cost events. The first profile stopped after exceeding
+  its requested budget and stays separate. A count of accepted pairs cannot
+  establish a token advantage.
+* The matched Boolean Project edit recorded thirty ordinary checks per
+  language and state. Both rejected a provider signature change. The
+  separate Bend verdict measurements cover a different phase. This experiment
+  did not demonstrate incremental cache reuse.
+* Five original checked-`u32` cells lacked an equivalent SEMAPRAX domain at
+  the measured revisions. Neither the Boolean trials nor the guarded-`i64`
+  programs replace those cells.
+
+A new comparison should charge the prompt, implementation, proof text,
+diagnostic feedback and all repairs to the same model budget. Keep cold
+checks, cached checks, verdicts, compilation and execution separate. The
+published samples do not settle current compiler speed, GPU throughput or
+model cost on a larger project.
+
+## Open work reviewed on 27 December 2026
+
+The [Bend 2 repository](https://github.com/HigherOrderCO/Bend2/blob/main/README.md)
+points to [bendlang/bend](https://github.com/bendlang/bend). The source head
+was still `6dda2093a`. We paged through the repository's open GitHub items
+and recorded [162 issues and 139 pull requests](../benchmarks/cross-language-v1/landscape/bend-open-work.json).
+All 37 Bend entries in the earlier [multi-repository sample](../benchmarks/cross-language-v1/landscape/open-work-extended.json)
+occur here. This adds 264 distinct items. The snapshot records returned
+numbers and kinds. A paginated read has no atomic snapshot guarantee.
+Proposals and reported workloads guide the following checks. They do
+not establish which compiler wins an execution benchmark.
+
+### What gets read when looking for a separator?
+
+[Bend #2353](https://github.com/bendlang/bend/issues/2353) and
+[PR #2407](https://github.com/bendlang/bend/pull/2407) discuss byte search
+and equality of ranges of unsigned words. The matching workload for
+`std.bytes.index_of` is a scan for one byte. `field_end` starts at a
+caller-supplied offset. Both must ignore adjacent bytes outside a borrowed
+window. The native [lowering](../src/codegen/native_emit/expression.rs)
+can use one bounded search for an eligible nonempty window. A class with
+excluded byte values or two distinct stops still needs the general scan.
+Interpreter steps measure fuel, while the native witness intercepts actual
+search calls. Neither tells us which instructions a C library uses.
+
+For equality, [the library](../std/bytes/README.md) compares up to eight
+bytes per iteration. A mismatch in the first byte can cause seven more
+in-range reads on each side. The [comparison harness](../tests/project/standard_library/byte_spans.rs)
+counts word operations and the underlying byte reads separately. This
+exercise covers bytes. It does not expose a general U32 array operation.
+Secret comparisons must use the dedicated authentication routine.
+
+### What gets repeated across branches or workers?
+
+* [Bend #1266](https://github.com/bendlang/bend/issues/1266) and
+  [PR #2433](https://github.com/bendlang/bend/pull/2433) concern the cost
+  of rebuilding text during matching. SEMAPRAX [lowers text patterns](../src/parser/text_match.rs)
+  into comparisons. The distinct risk is scanning an already checked
+  borrowed input on each attempted arm. [#3360](https://github.com/wavect/semaprax/issues/3360)
+  counts UTF-8 validations on hits and misses while retaining entry checks.
+* [Bend #2141](https://github.com/bendlang/bend/issues/2141) describes a
+  worker wakeup cost for small parallel expressions. A SEMAPRAX
+  [scoped pair](SCOPED-PAIR-V1.md) can create one joinable worker per pair.
+  Worker creation itself can dominate a tiny calculation. The regression
+  distinguishes failure to start from a started sibling that must settle.
+  The interpreter and Web execute in source order. The
+  [Bend proposal for shared array readers](https://github.com/bendlang/bend/pull/2412)
+  goes beyond this scalar interface. It would require an explicit loan
+  covering the join, including when a sibling fails.
+* [Bend #2229](https://github.com/bendlang/bend/issues/2229) and
+  [PR #2411](https://github.com/bendlang/bend/pull/2411) concern copies
+  of wide records. SEMAPRAX [scoped traversal](SCOPED-RECORD-VEC-TRAVERSAL-V2.md)
+  admits specific row layouts. Success on the ShiftSim rows cannot be
+  extrapolated to the reported 80-field workload or concurrent traversal.
+
+### Which evidence would change the comparison?
+
+[Bend #2347](https://github.com/bendlang/bend/issues/2347) raises a boundary
+question about U32 input from JavaScript. Source acceptance, arithmetic
+overflow, and checks at an external ABI are separate questions. The
+[SEMAPRAX source probe](../benchmarks/bend2-law-v1/law16_checked_u32_admission.py)
+requires successful checks of all three fixed inputs before it executes
+anything. The maximum accepted result and the exact addition failure
+must both match. A syntax error, crash or different executable cannot
+substitute for checked overflow. The probe makes no JavaScript ABI claim.
+
+At `54da9584a` the [admission receipt](../benchmarks/bend2-law-v1/evidence/checked-u32-admission-54da9584a/report.json)
+records three successful checks and three matching interpreter outcomes,
+including the refusal of `4294967295u32 + 1u32`. The [same run](https://github.com/wavect/semaprax/actions/runs/52146933820/job/161248664335)
+passed all three integer profile tests, covering unsigned order, carry and
+first failure in the interpreter, native O0 and O2 and both Core Wasm
+emitters. Other steps in that job failed. This result admits the three
+fixed internal scalar probes only. The five historical law tasks still
+need their own checked obligations and matched measurements.
+
+[Bend #2431](https://github.com/bendlang/bend/issues/2431) reports different
+instruction counts with the same loop text. For a speed comparison retain
+the whole translation unit, compiler version, target and options, input
+distribution, warmup and repeated elapsed samples. For an agent comparison
+retain the entire repair transcript and verify the resulting law on the
+same domain. Tokenizing the accepted source alone misses diagnostic and
+repair costs. Neither comparison is supplied by a count of upstream issues.
+
+## Boolean source cost by interface, 27 December 2026
+
+The [historical recount](../benchmarks/bend2-law-v1/evidence/boolean-source-v1.json)
+authenticates the recorded outcomes and source inventories at Bend
+`947db722640c86247849343657bf2f7ef01cb7f1`. Each file is a separate frame.
+Counts include all authored proofs, drivers, manifests and tests in that arm.
+Both cl100k_base and o200k_base produced the figures below.
+
+| Accepted task and scope | SEMAPRAX bytes | Bend bytes | SEMAPRAX tokens | Bend tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Historical negation | 501 | 327 | 166 | 91 |
+| Historical refactor | 532 | 451 | 173 | 124 |
+| Project before edit | 853 | 427 | 260 | 115 |
+| Project after edit | 879 | 551 | 266 | 148 |
+| Replacement provider only, prior tree retained | 142 | 330 | 40 | 87 |
+| Single file, negation | 264 | 327 | 90 | 91 |
+| Single file, refactor | 290 | 451 | 96 | 124 |
+
+Bend uses fewer tokens for each historical whole input. SEMAPRAX uses fewer
+for the changed file when the client retains the rest of the Project. The
+historical negation and refactor use a selected SEMAPRAX Z3 postcondition
+and score only the false input in main. The Project edit has a separate
+relay and tests in SEMAPRAX. Its entry returns i64 where Bend returns Bool.
+The three rejected attacks have their own counts in the recount and do
+not enter this table.
+
+The [single-file capture](../benchmarks/bend2-law-v1/evidence/boolean-single-file-v1.json)
+uses the local SEMAPRAX debug build from `d6db67f76576bdb9d7cdd7b37b2162fb67d4766c`
+and the same archived Bend inputs. Bend prints two Boolean strings. SEMAPRAX
+packs the false and true results into the high and low bits of an i64.
+The driver evaluated both calls and returned 2 for both implementations.
+The strict test command proved the unchanged `app.not` law by body paths
+in both cases. Identity and constant true returned 1 and 3 and both produced
+counterexamples. The harness independently rejects a removed, weakened or
+renamed law before execution. Each input passes a canonical format check.
+This compares different proof mechanisms and output encodings. The one-token
+margin is sensitive to driver spelling. It establishes no general ranking,
+provider cost, elapsed time, proof equivalence or checked-u32 result.
+
+From the repository root with tiktoken 0.12.0 and both pinned vocabulary
+files in the offline cache, use the following commands. The second command
+requires an existing scratch directory and writes a new capture to stdout.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/law16_boolean_source_tokens.py" --verify "$B/evidence/boolean-source-v1.json"
+python3 -IB "$B/law16_single_file.py" --compiler "$SPX" --scratch "$SCRATCH"
+```
+
+## Reachable, untaken parallel branch, 27 December 2026
+
+[Bend #2382](https://github.com/bendlang/bend/issues/2382) asks how a
+reachable parallel expression changes sequential execution. In this
+[local comparison](../benchmarks/bend2-law-v1/evidence/reachable-pair-v1.json)
+each program starts with 1 and performs 12,000,000 steps. The next word is
+`(31 * acc + n) mod 2^32` with n descending from 11,999,999 to zero.
+Both variants pass false to the branch in step. Only the unused arm changes
+from ordinary calls to a parallel pair. Each of the 20 fresh processes
+printed the independent oracle's 1953391233 with a newline and exited
+successfully with empty stderr.
+
+| Input | Source bytes | cl100k_base | o200k_base | Executable bytes | Median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SEMAPRAX plain | 581 | 205 | 205 | 34,280 | 23.763 |
+| Bend plain | 543 | 212 | 211 | 71,288 | 11.090 |
+| SEMAPRAX pair | 625 | 213 | 213 | 34,280 | 23.707 |
+| Bend pair | 535 | 210 | 209 | 71,704 | 48.802 |
+
+Each source file was counted alone with tiktoken 0.12.0. After one
+warmup per arm, four balanced blocks rotate every arm through every
+position. Times include process startup, output and exit. Bend won the
+plain loop. SEMAPRAX won the pair case. The small difference between
+the two SEMAPRAX times is within the variation of this short run.
+
+The local arm64 Mac used Apple clang 21.0.0. SEMAPRAX debug compiler
+`d6db67f76576bdb9d7cdd7b37b2162fb67d4766c` built native C at its default
+-O2, with a while loop, checked i64 arithmetic and explicit remainder.
+Bend `6dda2093ab084e21529e1906b3d0e55b8b5ebe50` used Bun 1.2.5 to emit C,
+then clang -O3 with pthread and libm, a Nat countdown and wrapping U32.
+The harness sets BENDRTS to --threads 2. The receipt includes tool,
+source, C and binary hashes, flags, order and individual observations.
+These costs include runtime and arithmetic differences. This run measures
+neither active fork throughput nor the original issue's workload.
+
+To repeat in an offline environment with a clean Bend checkout, an empty
+scratch directory and clang on PATH, provide the build revision explicitly.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/reachable_pair.py \
+  --scratch "$SCRATCH" --semaprax "$SPX" --revision "$REVISION" \
+  --bun "$BUN" --bend "$BEND"
+```
+
+### Numeric inputs to comparison tools
+
+[Bend PR #2315](https://github.com/bendlang/bend/pull/2315) checks a cache
+threshold before writing a file. The same issue arises for deadlines in
+our law comparison. Python accepts `1e9999` as infinity and `NaN` compares
+neither greater than nor less than zero. The law runner, Boolean driver
+and historical nonadmission driver now require finite, positive seconds
+before tool discovery. The offline checks mock invocation and exercise
+both fractional durations and defaults. They leave the previous result
+files and all measured times unchanged.
+
+```sh
+python3 -IB -m unittest discover -s benchmarks/bend2-law-v1 -p test_driver_deadlines.py
+```
+
+### Which changes helped the loop?
+
+A [ten-program comparison](../benchmarks/bend2-law-v1/REACHABLE-MASK.md)
+separates checked failure-token guards in native code from an explicit
+low-word mask justified by the input bounds. All 110 processes printed
+the expected result. The mask alone moved both medians by less than 1%.
+With guards, the mask took the plain loop from 19.657 to 13.715 ms.
+Bend still won that case at 10.992 ms. SEMAPRAX took 13.697 ms against
+Bend's 48.706 ms with the untaken pair. That branch starts no worker
+on the SEMAPRAX path. No inference about parallel scaling follows.
+
+### Keeping both names when a serial operation becomes parallel
+
+The [four pricing inputs](../benchmarks/bend2-law-v1/fixtures/pair-binding-v1)
+calculate goods and fee separately and use each result three times.
+Binding the two results directly costs one more token than the original
+two serial statements. It saves ten compared with introducing a pair
+and writing both projections. Replacing all uses with projections
+requires changing the following conditional as well.
+
+| SEMAPRAX variant | Source bytes | Source tokens | Replacement tokens | Formatted bytes | Formatted tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Serial | 310 | 102 | 16 | 318 | 109 |
+| Pair and two bindings | 358 | 113 | 27 | 366 | 120 |
+| Pair and inline projections | 338 | 105 | 35 | 346 | 112 |
+| Named pair | 313 | 103 | 17 | 366 | 126 |
+
+Both pinned tokenizers give the same numbers. The replacement counts
+complete lines through the last changed line, including their newlines.
+The serial row counts the original bindings. The inline edit replaces
+32 tokens including the conditional. This is a cost for a specific edit
+within SEMAPRAX. There is no matched Bend authoring transcript here.
+
+The [hosted check](https://github.com/wavect/semaprax/actions/runs/52140883571/job/161229327066)
+on 9765a6422 accepted all four files and reparsed their formatted output.
+The named form returned 105. The formatter expands it with the fresh
+name `_if1`, which costs **six more tokens** in the complete file than
+the handwritten temporary `pair`. The [receipt](../benchmarks/bend2-law-v1/evidence/pair-binding-cost-v1.json)
+records both forms. Recount offline with the same vocabulary cache.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/pair_binding.py" | cmp - "$B/evidence/pair-binding-cost-v1.json"
+```
+
+### Entering the fork once and on every iteration
+
+The [active driver](../benchmarks/bend2-law-v1/active_pair.py) fixes the
+same native tools as the earlier reachable-pair run. It starts at one and
+runs 32 steps, with i decreasing from 31 to zero. Set x to half the previous
+word rounded down plus i. Use x directly except on split steps, when the
+term is three times the lower half plus the upper half. The next word is
+30 times the previous word plus this term, reduced modulo 2³². All
+unreduced intermediates fit checked i64. Bend reduces earlier with U32,
+which gives the same final word at each step. The calls use x, before any
+multiplication by three.
+
+The independent oracle uses twice x minus its low bit for a split.
+With multiplier 31, omitting some early splits left the final word unchanged.
+The new driver rejects a workload if omitting any one scheduled split
+preserves the answer. Splitting only at i = 17 returns 3,263,771,719.
+Splitting every time returns 485,864,673.
+
+[Raw receipt](../benchmarks/bend2-law-v1/evidence/active-pair-v1.json)
+on arm64 macOS, SEMAPRAX d6db67f76 with clang -O2 and Bend 6dda2093a
+with clang -O3 and two runtime threads. The source token counts use
+cl100k_base and o200k_base. Only the Boolean literal changes between
+schedules. Each time is the median of four fresh processes in balanced
+order after a warmup. The range is the full minimum to maximum in ms.
+
+| Language and construction | Tokens | Executable bytes | One split, ms | 32 splits, ms |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX serial | 220 / 220 | 34,312 | 2.599 (2.080–7.570) | 2.554 (2.219–3.673) |
+| Bend serial | 247 / 246 | 71,288 | 2.857 (2.171–3.898) | 2.905 (2.462–3.353) |
+| SEMAPRAX pair | 228 / 228 | 34,696 | 2.668 (2.112–4.661) | 3.214 (2.778–4.033) |
+| Bend pair | 245 / 244 | 71,704 | 2.896 (2.345–4.270) | 2.905 (2.546–3.958) |
+
+All 40 process outputs matched. SEMAPRAX used fewer source tokens and
+smaller executables in these examples. The repeated pair had a higher
+median than Bend. The ranges overlap and startup is included, so the
+timings do not isolate the cost of a worker or establish a general ranking.
+
+Separate instrumented copies verified both leaves' arguments in order.
+SEMAPRAX started and joined one worker per split. Bend returned one
+two-child task per split and entered the corresponding join continuation.
+The leaves ran on distinct threads for 0 of 1 and 11 of 32 Bend splits,
+compared with 1 of 1 and 32 of 32 SEMAPRAX splits. Different thread
+identities do not establish simultaneous execution. Instrumentation can
+change scheduling. Neither probe was timed.
+
+To repeat, use the same local tools, pinned offline vocabularies and a
+fresh empty directory. The receipt substitutes `<scratch>` in the four
+native build confirmations as well as in the recorded paths.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/active_pair.py \
+  --scratch "$SCRATCH" --semaprax "$SPX" --bun "$BUN" --bend "$BEND_CHECKOUT" \
+  --revision d6db67f76576bdb9d7cdd7b37b2162fb67d4766c > "$REPORT"
+```
+
+### Canonical pair binding at 54da9584a
+
+The [second count](../benchmarks/bend2-law-v1/evidence/pair-binding-cost-v2.json)
+uses [four formatter outputs](../benchmarks/bend2-law-v1/evidence/pair-binding-canonical-v2.jsonl)
+from the [focused run](https://github.com/wavect/semaprax/actions/runs/52146933820/job/161248664335).
+All seven binding checks passed. The named binding now formats to 321
+bytes and 110 tokens in both pinned tokenizers, down from 366 bytes and
+126 tokens. Projections still cost 366 bytes and 120 tokens. The serial
+control uses 109 tokens and the inline pair uses 112. Authored inputs and
+the three other canonical outputs are unchanged. The earlier reader still
+reproduces its entire receipt byte for byte.
+
+```sh
+B=benchmarks/bend2-law-v1
+python3 -IB "$B/pair_binding.py" --compact | cmp - "$B/evidence/pair-binding-cost-v2.json"
+```
+
+[Worker reuse](../benchmarks/bend2-law-v1/WORKER-REUSE.md) measures a
+different cost. Repeated dispatch got faster in a private trial, but the
+single-dispatch started median grew and serial execution still won.

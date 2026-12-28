@@ -33,6 +33,14 @@ next depth. An explicitly typed or monomorphic call continues to supply its
 declared result without inspecting its arguments for inference. Ordinary
 checking still visits all arguments, including nested omitted calls there.
 
+A field of a named value supplies its declared type, so `count(team.scores)` is
+`count<i64>(team.scores)` when the field is a `Vec<i64>`. A field of a traversal row
+supplies none, because the row lends some fields under another type.
+
+An operation of the language supplies its result where the call alone decides it:
+an element `items[0]` of a vector of plain data, a length, or a scalar such as
+`string_len(text)`. So `larger(items[0], items[1])` needs no type argument.
+
 ## Symbolic forwarding
 
 A generic caller may omit the callee's complete vector when argument facts
@@ -52,9 +60,10 @@ omitted vectors from lexical type facts and authenticates them just as it does
 explicit vectors. Function parameters seed that environment; scoped bindings
 must be derived from declared or supported static type facts. Unknown facts do
 not justify a guessed vector. A shadowing declaration removes the previous
-binding even when its replacement type cannot be derived. Pattern and loop
-binders similarly hide outer facts; this version does not derive their new
-symbolic types for the forwarding precheck. Calls depending on those unknown
+binding even when its replacement type cannot be derived. The row of a traversal
+of a `Vec` of scalars or of a type parameter has the element type, and a position
+is `usize`; other loop binders and every pattern binder hide outer facts without
+a new type. Calls depending on those unknown
 facts retain the explicit-vector requirement. The precheck traverses at most
 128 lexical expression levels and rejects omitted generic calls left beyond
 that boundary, while existing explicit mappings retain their ordinary check. The unchanged call graph still rejects direct,

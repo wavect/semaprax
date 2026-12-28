@@ -1,8 +1,7 @@
 //! The host stack of an evaluation thread, and the call that would outgrow it.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Reserved address space of an evaluation thread. Only the pages a program
 /// reaches use memory. 256 calls in ordinary expressions need a small part.
@@ -42,29 +41,106 @@ fn granted(reserve: impl Fn(usize) -> bool) -> usize {
     }
 }
 
-/// No refusal: a depth no call reaches.
-const NOT_REFUSED: usize = usize::MAX;
+/// A low host stack records its physical depth. The language limit can
+/// instead count several units per frame. Neither changes the v1 outcome.
+pub(crate) struct Denied {
+    stack_depth: Option<usize>,
+    site: String,
+    lookup_id: Option<String>,
+    span: crate::ast::Span,
+}
 
-/// The call depth at which an evaluation ran out of stack. The thread that
-/// waits for an evaluation shares it with the evaluation thread.
-pub(crate) type Refusal = Arc<AtomicUsize>;
+pub(crate) type Refusal = Arc<Mutex<Option<Denied>>>;
 
 thread_local! {
     /// The highest stack address a call of this thread has seen.
     static BASE: Cell<usize> = const { Cell::new(0) };
-    static REFUSED: RefCell<Refusal> = RefCell::new(Arc::new(AtomicUsize::new(NOT_REFUSED)));
+    static REFUSED: RefCell<Option<Refusal>> = const { RefCell::new(None) };
+}
+
+// A successful direct invocation needs no shared allocation.
+fn shared() -> Refusal {
+    REFUSED.with_borrow_mut(|slot| Arc::clone(slot.get_or_insert_with(Refusal::default)))
+}
+
+fn take() -> Option<Denied> {
+    REFUSED.with_borrow(|slot| {
+        slot.as_ref()?
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    })
+}
+
+/// A direct evaluation can follow a machine-readable run on the same thread.
+pub(super) fn clear() {
+    drop(take());
 }
 
 /// The record of the calling thread, cleared, to hand to an evaluation thread.
 pub(crate) fn current() -> Refusal {
-    REFUSED.with_borrow(|refused| {
-        refused.store(NOT_REFUSED, Ordering::Relaxed);
-        Arc::clone(refused)
-    })
+    clear();
+    shared()
 }
 
 pub(crate) fn adopt(refused: Refusal) {
-    REFUSED.set(refused);
+    REFUSED.set(Some(refused));
+}
+
+/// Bound work before escaping. Never let a label add a line or terminal control.
+fn field(text: &str) -> String {
+    let mut chars = text.chars();
+    let mut out: String = chars
+        .by_ref()
+        .take(512)
+        .flat_map(char::escape_default)
+        .collect();
+    if chars.next().is_some() {
+        out.push_str("...");
+    }
+    out
+}
+
+/// Called on the single refused entry, never while unwinding its callers.
+#[cold]
+pub(super) fn record(stack_depth: Option<usize>, name: &str, id: &str, span: crate::ast::Span) {
+    let site = format!(
+        "  refused call to fn {} @id(\"{}\")",
+        field(name),
+        field(id)
+    );
+    // A lookup must never use a display escape or a truncated identity.
+    let lookup_id = (id.len() <= 512).then(|| id.to_owned());
+    *shared().lock().unwrap_or_else(PoisonError::into_inner) = Some(Denied {
+        stack_depth,
+        site,
+        lookup_id,
+        span,
+    });
+}
+
+/// Consume this test's denial before another evaluation resets the slot.
+/// Only the held Project can supply a file for these declaration coordinates.
+pub(crate) fn take_depth_site<'a>(
+    locate: impl FnOnce(&str, crate::ast::Span) -> Option<&'a str>,
+) -> Option<String> {
+    let Denied {
+        mut site,
+        lookup_id,
+        span,
+        ..
+    } = take()?;
+    if span.line != 0 && span.column != 0 {
+        if let Some(path) = lookup_id.as_deref().and_then(|id| locate(id, span)) {
+            site.push_str(&format!(
+                " at {}:{}:{}",
+                field(path),
+                span.line,
+                span.column
+            ));
+        }
+    }
+    Some(site)
 }
 
 /// Whether the call at `depth` could overflow the stack, where the host would
@@ -75,36 +151,45 @@ pub(super) fn is_low(depth: usize) -> bool {
     let marker = 0_u8;
     let here = std::ptr::from_ref(&marker) as usize;
     let bytes = evaluation_stack_bytes();
-    let low = BASE.with(|base| {
-        base.set(base.get().max(here));
-        base.get() - here > bytes - bytes / 16
-    });
-    if low {
-        REFUSED.with_borrow(|refused| refused.store(depth, Ordering::Relaxed));
-    }
-    low
+    // A Wasm pointer tracks the linear-memory stack, but the engine
+    // also keeps a separate, smaller stack of host calls. Recursive
+    // evaluation can exhaust that stack while the marker is still high.
+    // Count physical evaluator frames only. The iterative scalar machine
+    // can still use the full language depth without nesting host calls.
+    let host_limit = cfg!(target_family = "wasm") && depth >= 48;
+    host_limit
+        || BASE.with(|base| {
+            base.set(base.get().max(here));
+            base.get() - here > bytes - bytes / 16
+        })
 }
 
 /// Why the last evaluation on this thread ended with `call_depth_exceeded`, for
 /// a person: the frame limit, or stack space and the depth reached. `subject`
 /// names the run.
 pub fn call_depth_refusal(subject: &str) -> String {
-    let refused = REFUSED.with_borrow(|refused| refused.swap(NOT_REFUSED, Ordering::Relaxed));
-    refusal(subject, refused)
-}
-
-fn refusal(subject: &str, refused: usize) -> String {
-    match refused {
-        NOT_REFUSED => format!(
+    let subject = field(subject);
+    let refused = take();
+    let mut text = match refused.as_ref().and_then(|call| call.stack_depth) {
+        None => format!(
             "{subject} exceeded the {}-frame call-depth limit\n{}",
             super::MAX_CALL_DEPTH,
             super::CALL_DEPTH_HELP
         ),
-        depth => format!(
+        Some(depth) => format!(
             "{subject} ran out of evaluation stack space at call depth {depth}, before the {}-frame limit\n  help: move deeply nested expressions out of the recursive function, or use a `while` loop",
             super::MAX_CALL_DEPTH
         ),
+    };
+    if let Some(call) = refused {
+        text.push('\n');
+        text.push_str(&call.site);
+        let span = call.span;
+        if span.line != 0 && span.column != 0 {
+            text.push_str(&format!(" at {}:{}", span.line, span.column));
+        }
     }
+    text
 }
 
 #[cfg(test)]
@@ -119,12 +204,33 @@ mod tests {
     }
 
     #[test]
+    fn new_entries_clear_unconsumed_sites_and_bound_hostile_fields() {
+        let span = crate::ast::Span {
+            line: 42,
+            column: 7,
+            ..Default::default()
+        };
+        record(Some(8), "old", "old.id", span);
+        clear();
+        let text = call_depth_refusal("next");
+        assert!(!text.contains("old.id"));
+        assert!(text.contains("exceeded the 256-frame call-depth limit"));
+
+        record(None, "f\n", &"\u{1b}".repeat(8192), span);
+        let text = call_depth_refusal("run\r");
+        assert!(text.is_ascii() && !text.contains(['\r', '\u{1b}']));
+        assert!(text.contains(r#"refused call to fn f\n @id("\u{1b}"#));
+        assert!(text.ends_with(r#"...") at 42:7"#));
+        assert!(text.len() < 4096);
+    }
+
+    #[test]
     fn the_report_names_the_limit_that_ended_the_call() {
-        let record = current();
-        let evaluation = Arc::clone(&record);
+        let shared = current();
+        let evaluation = Arc::clone(&shared);
         std::thread::spawn(move || {
             adopt(evaluation);
-            REFUSED.with_borrow(|refused| refused.store(41, Ordering::Relaxed));
+            record(Some(41), "deep", "app.deep", crate::ast::Span::default());
         })
         .join()
         .unwrap();
@@ -132,7 +238,9 @@ mod tests {
         assert!(text.starts_with(
             "single-file execution ran out of evaluation stack space at call depth 41, before the 256-frame limit\n"
         ));
+        assert!(text.ends_with(r#"refused call to fn deep @id("app.deep")"#));
         let text = call_depth_refusal("single-file execution");
+        assert!(!text.contains("app.deep"));
         assert!(text.starts_with("single-file execution exceeded the 256-frame call-depth limit\n"));
     }
 }

@@ -427,39 +427,71 @@ fn source_input(domain: &str, source: &str, current: &str) -> String {
 fn static_identity_predecessor(source: &str, current: &str) -> String {
     let (declared_before, static_before) = match source {
         "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => (
-            Some("796162aa312f4c726c2350629590df1617de7bc891bc6c5db3e5bd3f13043fab"),
+            "796162aa312f4c726c2350629590df1617de7bc891bc6c5db3e5bd3f13043fab",
             None,
         ),
         "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs" => (
-            Some("88762ccfbd670b8aadfba5aaf6a50620519774140fc8b1596ebcb694a39a6233"),
+            "88762ccfbd670b8aadfba5aaf6a50620519774140fc8b1596ebcb694a39a6233",
             None,
         ),
         "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => (
-            Some("3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3"),
+            "3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3",
             None,
         ),
         "tests/owned_data/owned_leaf_vec.rs" => (
-            Some("2610797bf43ba8be7811d968706684b1ecc85f0dca02e7eac9e6526a571cbe3a"),
+            "2610797bf43ba8be7811d968706684b1ecc85f0dca02e7eac9e6526a571cbe3a",
             None,
         ),
         "src/wasm/aggregate.rs" => (
-            Some("6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47"),
+            "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47",
             None,
         ),
         "src/wasm/aggregate/vec_owned_leaf.rs" => (
-            Some("30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43"),
+            "30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43",
             None,
         ),
         "tests/support/record_copy_field_update.rs" => (
-            Some("f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517"),
+            "f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517",
             Some("7b14eb6f9ae50600e21e631db0534aa3edd8303320561af3672a24adae0718fd"),
         ),
-        "src/codegen/native_vec.rs" => (
+        "src/codegen/native_emit/expression/vec_ops.rs" => (
+            "cdf0e9916412e3b0c1df93855ca25ff6c04c61f828a0671c147744317b35c7d9",
             None,
+        ),
+        "src/codegen/native_emit/expression/vec_ops/owned_payload.rs" => (
+            "7465e28c83a80cb746e48f1acec9287afecc9244d3d1c1d71a1cf830d4af62ba",
+            None,
+        ),
+        "src/codegen/native_emit/expression/vec_ops/record_payload.rs" => (
+            "7714780bd056a501b523164bfd1fc24870fec935cb6b24156bc541b9d6c35837",
+            None,
+        ),
+        "src/codegen/native_vec/owned_leaf.rs" => (
+            "f01a2c6ad9d91de959250588e130b29db1458fe601ab8795a70494b149ec778e",
+            None,
+        ),
+        "src/wasm/aggregate/vec_field.rs" => (
+            "477309b95cbeb626ba2aadb0d4fdbb978f65092ae5eb5e25d0f045d89977f1fc",
+            None,
+        ),
+        "src/wasm/aggregate/vec_owned_leaf/field_update.rs" => (
+            "dd2ac350b0a6b57898a6070c4e4ed303d435e88ca8df02767391627d9a5720c8",
+            None,
+        ),
+        "src/wasm/aggregate/vec_owned_payload.rs" => (
+            "7656f8c0c25ea1fd8aa0e49bb2603ab13065e7eba061ed6b05023b3ad13cb71d",
+            None,
+        ),
+        "src/wasm/aggregate/vec_record_payload.rs" => (
+            "a531ee87a99f08580a160579ae3e4ea14b78e32cef52802a0ba862dc8645a027",
+            None,
+        ),
+        "src/codegen/native_vec.rs" => (
+            "73a53f410338679703623a8df8521111d7172be7a198bc0feec7bcd1ad843331",
             Some("e96a33ef703f09e0fe61b952af784314e403b55745c80b2c67e413d848c785fc"),
         ),
         "tests/owned_data/owned_leaf_vec/host.js" => (
-            Some("5f655c20e244ed0c14a267bb15dd4725072db15ed208fd421f422e937d02d1d2"),
+            "5f655c20e244ed0c14a267bb15dd4725072db15ed208fd421f422e937d02d1d2",
             None,
         ),
         _ => return current.to_owned(),
@@ -469,8 +501,7 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
         std::fs::read(root.join(source)).unwrap(),
         current.as_bytes()
     );
-    let declared;
-    let current = if let Some(expected) = declared_before {
+    let declared = {
         macro_rules! history {
             ($path:literal) => {{
                 const COMPILED: &str =
@@ -492,13 +523,10 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
         ]
         .into_iter()
         .flat_map(|part| part.as_array().unwrap());
-        declared = restore_whole_predecessor(source, current, expected, rows, root);
-        declared.as_str()
-    } else {
-        current
+        restore_whole_predecessor(source, current, declared_before, rows, root)
     };
     let Some(expected) = static_before else {
-        return current.to_owned();
+        return declared;
     };
     let rows: serde_json::Value = serde_json::from_str(include_str!(
         "../../docs/evidence/ci-static-identities-20261107/record-inputs.json"
@@ -506,7 +534,7 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
     .unwrap();
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 2);
-    restore_whole_predecessor(source, current, expected, rows, root)
+    restore_whole_predecessor(source, &declared, expected, rows, root)
 }
 
 fn restore_whole_predecessor<'a>(
@@ -595,6 +623,38 @@ fn static_identity_history_keeps_complete_predecessors_and_refuses_stale_or_muta
         (
             "tests/owned_data/owned_leaf_vec.rs",
             include_str!("../../tests/owned_data/owned_leaf_vec.rs"),
+        ),
+        (
+            "src/codegen/native_emit/expression/vec_ops.rs",
+            include_str!("../../src/codegen/native_emit/expression/vec_ops.rs"),
+        ),
+        (
+            "src/codegen/native_emit/expression/vec_ops/owned_payload.rs",
+            include_str!("../../src/codegen/native_emit/expression/vec_ops/owned_payload.rs"),
+        ),
+        (
+            "src/codegen/native_emit/expression/vec_ops/record_payload.rs",
+            include_str!("../../src/codegen/native_emit/expression/vec_ops/record_payload.rs"),
+        ),
+        (
+            "src/codegen/native_vec/owned_leaf.rs",
+            include_str!("../../src/codegen/native_vec/owned_leaf.rs"),
+        ),
+        (
+            "src/wasm/aggregate/vec_field.rs",
+            include_str!("../../src/wasm/aggregate/vec_field.rs"),
+        ),
+        (
+            "src/wasm/aggregate/vec_owned_leaf/field_update.rs",
+            include_str!("../../src/wasm/aggregate/vec_owned_leaf/field_update.rs"),
+        ),
+        (
+            "src/wasm/aggregate/vec_owned_payload.rs",
+            include_str!("../../src/wasm/aggregate/vec_owned_payload.rs"),
+        ),
+        (
+            "src/wasm/aggregate/vec_record_payload.rs",
+            include_str!("../../src/wasm/aggregate/vec_record_payload.rs"),
         ),
         (
             "src/codegen/native_vec.rs",

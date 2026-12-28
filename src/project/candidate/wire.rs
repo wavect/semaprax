@@ -129,6 +129,14 @@ pub(super) fn target_facts(revision: &ProjectRevision) -> Result<Value, Vec<Diag
                 "native target validation exceeds candidate admission budget",
             ));
         }
+        // One validation answers for both targets of this program. A program
+        // that native code refuses has no receipt, so the Wasm target then
+        // validates it itself.
+        let (wasm, wasm_overflow) =
+            crate::bounded_output::with_limit(16 * 1024 * 1024, || match &prepared {
+                Ok(native) => crate::wasm::emit_validated_module(native.receipt()),
+                Err(_) => crate::wasm::emit_resolved_module(program),
+            });
         let (native, overflow) = crate::bounded_output::with_limit(16 * 1024 * 1024, || {
             prepared.and_then(crate::codegen::CandidateNative::emit)
         });
@@ -144,10 +152,7 @@ pub(super) fn target_facts(revision: &ProjectRevision) -> Result<Value, Vec<Diag
             }
             Err(error) => json!({"role": role, "lane": "native_c11", "admitted": false, "diagnostic": error.code}),
         });
-        let (wasm, overflow) = crate::bounded_output::with_limit(16 * 1024 * 1024, || {
-            crate::wasm::emit_resolved_module(program)
-        });
-        if overflow {
+        if wasm_overflow {
             return Err(capacity(
                 "Wasm target projection exceeds candidate admission budget",
             ));

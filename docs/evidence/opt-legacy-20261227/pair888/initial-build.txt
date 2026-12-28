@@ -1,0 +1,8 @@
+revision 6d08c02f8f8247bb42af36bf83a862ba0d42d7c2
+build log sha256 8eb082b092cb100c5b381dc1186a0344e07ff39636b336379b2bddf9f19e04a8
+
+error[E0026]: variant `ast::ExprKind::SuperMethod` does not have a field named `type_arguments`
+   --> src/project/json_codec/decode_only.rs:506:35
+    |
+506 |         | ExprKind::SuperMethod { type_arguments, .. } => {
+    |                                   ^^^^^^^^^^^^^^ variant `ast::ExprKind::SuperMethod` does not have this field

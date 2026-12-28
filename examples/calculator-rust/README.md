@@ -29,17 +29,268 @@ daemon shut down before the second build. The two packages intentionally bind
 different Project and source revisions; the evidence compares their public
 stable-ID behavior, not whole-package bytes.
 
-On macOS, one local setup invocation is:
+## Configure macOS builds
+
+Run the following from the repository root in the shell you will use for
+the SDK builds and Rust consumers. Select your installed Rust toolchain
+first. For Homebrew or rustup, select the direct compiler under the
+active sysroot. The `preview --stdin` command below only needs the
+installed builder binary and input bytes. You can skip this setup for
+preview.
 
 ```sh
-RUSTC=/opt/homebrew/bin/rustc \
-CLANG=/usr/bin/clang \
-SEMAPRAX_ARCHIVER=/usr/bin/libtool \
+sysroot="$(rustc --print sysroot)"
+export RUSTC="${sysroot:?missing Rust sysroot}/bin/rustc"
+export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+export SDKROOT="$DEVELOPER_DIR/SDKs/MacOSX.sdk"
+export CLANG="$DEVELOPER_DIR/usr/bin/clang"
+export SEMAPRAX_ARCHIVER=/usr/bin/libtool
+test -x "$RUSTC" && test -x "$CLANG" && test -d "$SDKROOT" && test -x "$SEMAPRAX_ARCHIVER"
+```
+
+Check that the last command succeeded before continuing. These exports
+remain available to the direct `source --stdin` builds below. To build
+the Project example separately, use a fresh output directory.
+
+```sh
 cargo run --locked --offline --manifest-path examples/calculator-rust/Cargo.toml -- \
   project "$(pwd)/examples/calculator-project/semaprax.toml" \
   "$(pwd)/examples/calculator-rust/generated-project-sdk"
 ```
 
-Darwin deliberately admits `/usr/bin/libtool -static -D`; `ar` and `llvm-ar`
-are not substitutes for that frozen archive plan. The generated directory is
-local evidence and must not be committed.
+Darwin requires `/usr/bin/libtool -static -D` for the archive step. Keep
+the generated directory local and out of Git.
+
+## Build the callback SDK directly from stdin
+
+With the builder binary on `PATH` and the platform tools configured as above,
+run these commands from the repository root. Set `WORK` to an existing fresh
+absolute directory on the build volume. Copy the consumer package with its
+relative dependency intact, then create its lockfile offline after publication.
+
+```sh
+cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+semaprax-native-rust-sdk source --stdin \
+  --export calculator.callback.apply --import calculator.callback.adjust \
+  --output "$WORK/callback-sdk" < examples/calculator-rust/callback.spx
+cargo generate-lockfile --offline --manifest-path "$WORK/callback-consumer/Cargo.toml"
+cargo run --locked --offline --manifest-path "$WORK/callback-consumer/Cargo.toml"
+```
+
+The first command after the copy prints a JSON receipt for the generated
+SDK. Its output directory must be absent. The example import has an empty
+effect set, so no `--capability` is needed. The Rust consumer calls the
+checked SEMAPRAX export, which calls the Rust host. The consumer also
+checks semantic and host failures, an invalid status class and a caught
+callback panic before printing `42`. Use a fresh directory to repeat the
+build. The CLI uses the same [Native Rust SDK](../../docs/NATIVE-RUST-INTEROP-V1.md)
+as the setup package.
+
+## Call the SDK with a local Rust callback
+
+The two IDs selected above end in `apply` and `adjust`. The generated
+adapter accepts a plain function or a closure that borrows local state.
+
+```rust
+use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdk, NativeRustSdkImportResult};
+
+let mut calls = 0;
+{
+    let mut sdk = NativeRustSdk::new(Callbacks {
+        adjust: |value: i64| {
+            calls += 1;
+            NativeRustSdkImportResult::Success(value + 1)
+        },
+    }, &[]).unwrap();
+    assert_eq!(sdk.apply(19, 22), Ok(42));
+}
+assert_eq!(calls, 1);
+```
+
+The [consumer](callback-consumer/src/main.rs) also checks overflow before
+callback dispatch, host failure and a caught panic. The SDK still requires
+explicit capabilities. For duplicate or reserved ID tails, use the encoded
+export method and implement `NativeRustSdkImports` as shown by `Host`.
+
+## Pass the checked export to Rust code
+
+Within the same SDK scope, borrow the export for a synchronous iterator.
+Each call returns a `Result`. Here `try_fold` stops at the first error.
+
+```rust
+let total = {
+    let mut apply = sdk.apply_callback();
+    [(19, 22), (20, 20)].into_iter().try_fold(0i64, |sum, (a, b)| {
+        apply(a, b).map(|value| sum + value)
+    })
+};
+assert_eq!(total, Ok(83));
+```
+
+The consumer checks the exact error, the untouched next input, reuse of
+the SDK after dropping the adapter, and host state after dropping the SDK.
+If a selected ID already ends in `apply_callback`, use the original method
+in a local closure such as `|a, b| sdk.apply(a, b)`.
+
+After the locked consumer run above, keep `RUSTC` exported with the same
+absolute compiler used by Cargo. From the repository root, reuse that
+build for compile-only controls with a fresh scratch path and an isolated
+dependency directory.
+
+```sh
+bash scripts/opt3413.sh "$WORK/callback-consumer/target/debug/deps" "$WORK/probes"
+```
+
+If Cargo used a separate target directory, pass its `debug/deps` instead.
+The script requires exactly one generated SDK rlib. It checks a valid borrow
+and expects E0499 for overlapping mutable uses, E0271 for losing the error
+channel, E0277 for thread transfer and E0597 for escaping the SDK lifetime.
+It uses Rust metadata emission and leaves the sources and diagnostics in
+the scratch directory.
+
+## Preview the selected API from Rust
+
+In a Rust setup program depending on the local builder crate, pass the
+contents of [math.spx](functions/math.spx) as `source`. The path is a
+diagnostic label. This preview runs entirely in memory.
+
+```rust
+use semaprax_native_rust_interop::{preview_native_rust_sdk, NativeRustSdkOptions};
+use std::path::Path;
+
+fn inspect(source: &str) {
+    let api = preview_native_rust_sdk(
+        source,
+        Path::new("math.spx"),
+        NativeRustSdkOptions {
+            exports: vec!["calculator.apply".into()],
+            imports: vec!["host.double".into(), "host.adjust".into()],
+            capabilities: vec!["host.math".into()],
+        },
+    ).unwrap();
+    assert_eq!(api.capabilities, ["host.math"]);
+    for export in api.exports {
+        println!("{} {}", export.id, export.direct.as_ref().unwrap_or(&export.encoded));
+        if let Some(callback) = export.callback {
+            println!("{callback}");
+        }
+    }
+    for import in api.imports {
+        println!("{} {}", import.id, import.encoded);
+        if let Some(field) = import.host {
+            println!("{} {}", field.name, field.functions);
+        }
+    }
+}
+```
+
+The `adjust` field has bound `FnMut(i64,)->Result<i64,ImportError>`.
+The `double` field has bound `FnMut(i64,)->i64`. Use the original source
+and selections to build a package when ready. The preview grants no
+execution or publication authority.
+
+## Use ordinary functions for mixed imports
+
+In [math.spx](functions/math.spx), SEMAPRAX calls `adjust(twice(value))`.
+The stable ID `host.double` supplies the Rust field name `double`. The
+infallible function returns an `i64` directly. The `host.adjust` import
+declares `failure status "host.math.v1"`, so its Rust signature returns
+`Result<i64, ImportError>`. The host supplies only a nonzero code and a
+retry flag. The bridge preserves the declared domain and Import class.
+
+[main.rs](functions/main.rs) passes a plain function and a borrowing closure
+through `NativeRustSdk::new(Functions { double, adjust }, &["host.math"])`.
+It checks missing and extra capabilities, both retry flags, containment of
+a panic in the first function, and a successful subsequent call. The second
+function reports a checked addition overflow as code 18. In the stateless
+SDK example it runs exactly five times across six calls.
+
+The generated admission and call errors and the optional `ImportError`
+implement `Display` and `std::error::Error`. A Rust caller can use `?`
+directly with the functions above.
+
+```rust
+fn answer() -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
+    let mut sdk = NativeRustSdk::new(Functions { double, adjust }, &["host.math"])?;
+    Ok(sdk.apply(20)?)
+}
+```
+
+Recover the typed status with `error.downcast_ref::<NativeRustSdkCallError>()`.
+Semantic errors preserve the domain, class, nonzero code and retry flag.
+The error text omits call arguments and panic payloads. Rust's panic hook
+still runs before the bridge catches a panic. The example silences it
+temporarily during the deliberate overflow and restores it before reuse.
+
+### Share mutable state across imports
+
+When two Rust methods update the same value, pass the methods themselves
+and borrow the receiver once. In [main.rs](functions/main.rs) the two
+methods record their calls in one ordered log.
+
+```rust
+let mut host = Host::default();
+{
+    let methods = Functions { double: Host::double, adjust: Host::adjust };
+    let mut sdk = NativeRustSdk::new(methods.with_state(&mut host), &["host.math"])?;
+    assert_eq!(sdk.apply(20)?, 42);
+}
+assert_eq!(&host.events[..host.count], &[("double", 20), ("adjust", 40)]);
+```
+
+Each method takes `&mut self` before the arguments shown by preview.
+Rust prevents conflicting access while the SDK needs the borrow. A panic
+in `double` skips `adjust` and leaves the first log entry observable.
+The example checks the typed failure, calls the SDK again and then lends
+the same host to a second SDK.
+
+### Preview and run the mixed example
+
+Preview both directions before configuring native tools. Add `--json`
+for the versioned report with source revision and descriptor digest.
+
+```sh
+semaprax-native-rust-sdk preview --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx
+```
+
+Build separately with the tool setup above and a fresh absolute `WORK`
+directory. Reuse the independent consumer manifest and replace its entry
+point.
+
+```sh
+src=examples/calculator-rust/functions
+cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+cp "$src/main.rs" "$WORK/callback-consumer/src/main.rs"
+semaprax-native-rust-sdk source --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  --output "$WORK/callback-sdk" < "$src/math.spx"
+manifest="$WORK/callback-consumer/Cargo.toml"
+cargo generate-lockfile --offline --manifest-path "$manifest"
+cargo run --offline --locked --manifest-path "$manifest"
+```
+
+Expect `42` and LF. To check the required Rust return type with the same
+built SDK on Linux, use Bash and the same absolute `RUSTC`. The negative
+control [wrong.rs](functions/wrong.rs) returns an integer from `adjust`
+and must fail with E0271. The other controls try a conflicting mutable
+borrow, a receiver that expires too early and an incompatible receiver
+signature.
+
+```bash
+deps="$WORK/callback-consumer/target/debug/deps"
+libs=("$deps"/libsemaprax_generated_native_rust_sdk-*.rlib)
+[[ ${#libs[@]} == 1 && -f ${libs[0]} ]] || exit 1
+probe=("$RUSTC" --edition=2021 --crate-name functions_probe --emit=metadata
+       --error-format=short -L "dependency=$deps" -o "$WORK/probe.rmeta"
+       --extern "semaprax_generated_native_rust_sdk=${libs[0]}")
+"${probe[@]}" "$src/main.rs" || exit 1
+for row in wrong:E0271 conflict:E0499 lifetime:E0597 receiver:E0631; do
+    name=${row%:*}
+    code=${row#*:}
+    status=0
+    "${probe[@]}" "$src/$name.rs" 2>"$WORK/$name.log" || status=$?
+    [[ $status == 1 ]] && grep -F "error[$code]" "$WORK/$name.log" || exit 1
+done
+```

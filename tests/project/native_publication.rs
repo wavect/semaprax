@@ -119,6 +119,75 @@ fn stable_id_display_rename_preserves_published_native_behavior() {
     assert_eq!(run_stdout(&executable(&output)), "42");
 }
 
+fn repository_build(project: &str, target: &str, output: &Path) -> std::process::Output {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    cli(
+        root,
+        &[
+            "build",
+            "--manifest-path",
+            root.join(project).join("semaprax.toml").to_str().unwrap(),
+            "--target",
+            target,
+            "-o",
+            output.to_str().unwrap(),
+        ],
+    )
+}
+
+#[test]
+fn library_profiles_publish_their_entry_main() {
+    let output = crate::temp_dir::TempDir::new("native-library");
+    for (project, expected) in [
+        // No exports, exports, exports beside contracts, nested records.
+        ("examples/bounded-deque", "42"),
+        ("examples/frame-payload-project", "0"),
+        ("std/auth", "0"),
+        ("examples/routed-agent-project", "0"),
+    ] {
+        let path = output.join(project.replace('/', "-"));
+        let result = repository_build(project, "native", &path);
+        assert!(
+            result.status.success(),
+            "{project}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(run_stdout(&executable(&path)), expected, "{project}");
+    }
+}
+
+#[test]
+fn a_library_without_exports_says_how_it_is_used() {
+    let output = crate::temp_dir::TempDir::new("package-library");
+    for project in ["std/mem", "std/log"] {
+        for target in ["web", "npm"] {
+            let path = output.join("package");
+            let result = repository_build(project, target, &path);
+            let message = String::from_utf8_lossy(&result.stderr);
+            assert_eq!(result.status.code(), Some(1), "{project}: {message}");
+            assert!(message.contains("SPX-W120"), "{message}");
+            assert!(message.contains("declares no public exports"), "{message}");
+            assert!(message.contains("depends on this library"), "{message}");
+            assert!(!path.exists());
+        }
+    }
+}
+
+#[test]
+fn contracts_on_the_entry_closure_do_not_block_the_web_package() {
+    let output = crate::temp_dir::TempDir::new("package-contracts");
+    for project in ["std/auth", "std/data-json-dec"] {
+        let path = output.join(project.replace('/', "-"));
+        let result = repository_build(project, "web", &path);
+        assert!(
+            result.status.success(),
+            "{project}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(path.join("app.wasm").is_file());
+    }
+}
+
 #[test]
 fn concurrent_native_builds_have_exactly_one_create_new_winner() {
     if Command::new("clang").arg("--version").output().is_err() {

@@ -5,6 +5,17 @@ pub(super) mod owned_leaf;
 mod owned_payload;
 mod sort;
 
+/// The runtimes below spell the limits of `crate::vec_ops`; a change of one
+/// fails this build until the C text follows.
+const _: () = assert!(
+    crate::vec_ops::SCALAR_LIMIT == 16_777_216
+        && crate::vec_ops::TEXT_LIMIT == 1_048_576
+        && crate::vec_ops::MAX_CAPACITY == 8_192
+);
+
+/// The sort of rows that both record runtimes use; its guard admits it twice.
+const ROW_SORT: &str = include_str!("native_vec/row_sort.c");
+
 pub(super) fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
@@ -14,6 +25,7 @@ pub(super) fn emit_runtime(
         output.push_str(include_str!("native_vec/sort_keys_check.c"));
     }
     let owned_leaf = program_uses_owned_leaf(program);
+    let pops = crate::vec_ops::pop::resolved_uses(program);
     if owned_leaf
         || crate::vec_ops::resolved_program_uses_owned_payload(program)
         || crate::hir::owned_record_collection::program_uses_profile(program)
@@ -21,6 +33,12 @@ pub(super) fn emit_runtime(
         owned_payload::emit_runtime_for_owned_leaf(output, owned_leaf);
         if owned_leaf {
             owned_leaf::emit_runtime(output, program);
+        }
+        if pops {
+            output.push_str(include_str!("native_vec/pop.c"));
+            if owned_leaf {
+                output.push_str(include_str!("native_vec/leaf_pop.c"));
+            }
         }
         if crate::vec_ops::resolved_program_uses_sort(program) {
             sort::emit_runtime(output);
@@ -33,6 +51,9 @@ pub(super) fn emit_runtime(
     }
     output.push_str(NATIVE_VEC_RUNTIME_C);
     output.push_str(NATIVE_VEC_RUNTIME_SUFFIX_C);
+    if pops {
+        output.push_str(include_str!("native_vec/pop.c"));
+    }
     if crate::vec_ops::resolved_program_uses_sort(program) {
         sort::emit_runtime(output);
     }
@@ -131,6 +152,7 @@ pub(super) fn program_uses_owned_leaf(program: &crate::hir::ResolvedProgram) -> 
                                                 op,
                                                 crate::vec_ops::VecOp::SortBy
                                                     | crate::vec_ops::VecOp::UniqueBy
+                                                    | crate::vec_ops::VecOp::Pop
                                             ) && crate::hir::owned_leaf_collection::layout(
                                                 &program.declarations,
                                                 element,
@@ -218,7 +240,7 @@ fn program_uses_extended_ops(program: &crate::hir::ResolvedProgram) -> bool {
 const NATIVE_VEC_RUNTIME_C: &str = r#"#include <stddef.h>
 #include <stdlib.h>
 
-#define SPX_VEC_MAX_CAPACITY UINT64_C(8192)
+#define SPX_VEC_MAX_CAPACITY UINT64_C(16777216)
 
 typedef struct {
     uint64_t *ptr;
@@ -246,7 +268,7 @@ static __attribute__((unused)) double spx_vec_bits_f64(uint64_t bits) {
     return carrier.value;
 }
 
-static __attribute__((unused)) struct spx_vec_authority_entry *spx_vec_require_valid(
+static __attribute__((unused, always_inline)) inline struct spx_vec_authority_entry *spx_vec_require_valid(
     struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag
 ) {
     if (spx_ctx == NULL || spx_ctx->state != SPX_CONTEXT_INITIALIZED || value == NULL
@@ -268,7 +290,7 @@ static __attribute__((unused)) struct spx_vec_authority_entry *spx_vec_require_v
     return entry;
 }
 
-static __attribute__((unused)) uint64_t spx_vec_next_generation(struct spx_context *spx_ctx) {
+static __attribute__((unused, always_inline)) inline uint64_t spx_vec_next_generation(struct spx_context *spx_ctx) {
     if (spx_ctx->vec_next_generation == UINT64_C(0)
         || spx_ctx->vec_next_generation == UINT64_MAX) {
         spx_runtime_invariant_failure("bounded Vec generation authority exhausted");
@@ -291,7 +313,7 @@ static __attribute__((unused)) uint32_t spx_vec_register(
     return UINT32_C(0);
 }
 
-static __attribute__((unused)) spx_status_token spx_vec_failure(
+static __attribute__((unused, cold, noinline)) spx_status_token spx_vec_failure(
     struct spx_context *spx_ctx, uint32_t code
 ) {
     spx_status_token token = SPX_STATUS_SUCCESS;
@@ -324,7 +346,7 @@ static __attribute__((unused)) spx_status_token spx_vec_with_capacity(
     return SPX_STATUS_SUCCESS;
 }
 
-static __attribute__((unused)) spx_status_token spx_vec_push(
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_push(
     struct spx_context *spx_ctx, uint32_t tag, spx_vec_v1 *source,
     uint64_t bits, spx_vec_v1 *result
 ) {
@@ -370,7 +392,7 @@ static __attribute__((unused)) spx_status_token spx_vec_reserve_exact(
     return SPX_STATUS_SUCCESS;
 }
 
-static __attribute__((unused)) spx_status_token spx_vec_set(
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_set(
     struct spx_context *spx_ctx, uint32_t tag, spx_vec_v1 *source,
     uint64_t index, uint64_t bits, spx_vec_v1 *result
 ) {
@@ -405,10 +427,10 @@ static __attribute__((unused)) spx_status_token spx_vec_clear(
 const NATIVE_VEC_RUNTIME_SUFFIX_C: &str = r#"static __attribute__((unused)) uint64_t spx_vec_len(struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag) {
     (void)spx_vec_require_valid(spx_ctx, value, tag); return value->len;
 }
-static __attribute__((unused)) uint64_t spx_vec_capacity(struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag) {
+static __attribute__((unused, always_inline)) inline uint64_t spx_vec_capacity(struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag) {
     (void)spx_vec_require_valid(spx_ctx, value, tag); return value->capacity;
 }
-static __attribute__((unused)) spx_status_token spx_vec_get(
+static __attribute__((unused, always_inline)) inline spx_status_token spx_vec_get(
     struct spx_context *spx_ctx, const spx_vec_v1 *value, uint32_t tag,
     uint64_t index, uint64_t *result
 ) {
@@ -417,10 +439,10 @@ static __attribute__((unused)) spx_status_token spx_vec_get(
     if (index >= value->len) return spx_vec_failure(spx_ctx, UINT32_C(2));
     *result = value->ptr[index]; return SPX_STATUS_SUCCESS;
 }
-static __attribute__((unused)) spx_vec_v1 spx_vec_move(struct spx_context *spx_ctx, spx_vec_v1 *source) {
+static __attribute__((unused, always_inline)) inline spx_vec_v1 spx_vec_move(struct spx_context *spx_ctx, spx_vec_v1 *source) {
     if (source == NULL) spx_runtime_invariant_failure("invalid bounded Vec move source");
     (void)spx_vec_require_valid(spx_ctx, source, source->type_tag);
-    spx_vec_v1 moved = *source; *source = (spx_vec_v1){0}; return moved;
+    spx_vec_v1 moved; moved.ptr = source->ptr; moved.len = source->len; moved.capacity = source->capacity; moved.generation = source->generation; moved.type_tag = source->type_tag; moved.authority = source->authority; *source = (spx_vec_v1){0}; return moved;
 }
 static __attribute__((unused)) void spx_vec_drop(struct spx_context *spx_ctx, spx_vec_v1 *value) {
     if (value == NULL) spx_runtime_invariant_failure("invalid bounded Vec drop source");

@@ -329,7 +329,7 @@ pub fn generate(
         combined_facts: &combined_facts,
     };
     let report = render_bounded(&context, &artifacts)?;
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(report)
 }
 
@@ -388,6 +388,7 @@ impl ScanState<'_> {
         match &expression.kind {
             ExprKind::Closure { .. } => Some(REASON_UNSUPPORTED_CALLEE),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

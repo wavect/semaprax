@@ -102,15 +102,17 @@ fn paired_complete_estimates_retain_independent_equations_and_real_shipping_peak
     let ctx = context(&programs, &authored);
     let maximum =
         super::super::super::dependency_identity_max(ctx.program, &authored, &programs).unwrap();
-    let (full, retained) = estimates(
-        ctx.program,
-        &authored,
-        &programs,
-        Some(maximum),
-        6,
-        true,
-        None,
-    )
+    let (full, retained) = super::super::super::mode6_identity::prior_roots(|| {
+        estimates(
+            ctx.program,
+            &authored,
+            &programs,
+            Some(maximum),
+            6,
+            true,
+            None,
+        )
+    })
     .unwrap();
     let mut previous_fee = 0;
     for (imports, paired) in [(true, full), (false, retained)] {

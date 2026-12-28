@@ -407,6 +407,66 @@ fn actual_canonical_caller_funds_rebuild_append_and_drop_on_one_invocation() {
 #[path = "../../workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs"]
 mod source_reader;
 
+// Authenticate both physical images, then reverse only the exact event
+// producer/receiver edits before invoking the older source controls.
+pub(super) fn before_ordinals(path: &str, compiled: &str) -> &'static str {
+    type Splice = (usize, usize, usize, usize);
+    let (length, digest, prior, prior_length, prior_digest, edits): (_, _, _, _, _, &[Splice]) =
+        match path {
+            "src/loan_plan/canonical_sink.rs" => (
+                15811,
+                "f63d505ebc362810089729124b0f27a078bf6c09941f41597389a64dc79f24a1",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/e/a7bdde26b1a259f15cd605da5dcede8a91faad94e3ca17bfaf69e980b81b2c71"
+                )),
+                11519,
+                "a7bdde26b1a259f15cd605da5dcede8a91faad94e3ca17bfaf69e980b81b2c71",
+                &[
+                    (617, 1155, 617, 676),
+                    (1397, 1432, 918, 1001),
+                    (2320, 2708, 1889, 1889),
+                    (4069, 4209, 3250, 3357),
+                    (5295, 5329, 4443, 4509),
+                    (6061, 7996, 5241, 5241),
+                    (10458, 10533, 7703, 7853),
+                    (12633, 13805, 9953, 10686),
+                    (13815, 14976, 10696, 10702),
+                    (15551, 15567, 11277, 11308),
+                    (15778, 15811, 11519, 11519),
+                ],
+            ),
+            "src/hir/canonical_loan_storage/caller/stream.rs" => (
+                17667,
+                "ec6f0e3cf0686e3d4de45347ed9edb1d5eeaab4ebe430e2d4c46066c8fd1fc2e",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/e/6871bba711362f0d36b9a252b972ad3aead38faba80948210f4596a1bf4a069f"
+                )),
+                17186,
+                "6871bba711362f0d36b9a252b972ad3aead38faba80948210f4596a1bf4a069f",
+                &[(7299, 7942, 7299, 7461)],
+            ),
+            _ => unreachable!("only canonical event owners have this inverse"),
+        };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let archive = root.join("e").join(prior_digest);
+    assert_eq!(
+        source_reader::read(&root.join(path), length, digest, 2 * 1024 * 1024).unwrap(),
+        compiled
+    );
+    assert_eq!(
+        source_reader::read(&archive, prior_length, prior_digest, 2 * 1024 * 1024).unwrap(),
+        prior
+    );
+    let mut restored = compiled.to_owned();
+    for &(start, end, old_start, old_end) in edits.iter().rev() {
+        restored.replace_range(start..end, &prior[old_start..old_end]);
+    }
+    assert_eq!(restored, prior);
+    prior
+}
+
 // Bind the physical successor before passing exact predecessor bytes to the
 // existing independent empty-terminal and earlier source-stage controls.
 pub(super) fn restore_owned_receiver_sources(path: &str, compiled: &str) -> String {
@@ -422,7 +482,12 @@ pub(super) fn restore_owned_receiver_sources(path: &str, compiled: &str) -> Stri
         ]),
         _ => unreachable!("only canonical-loan receiver owners have an inverse"),
     };
-    let physical = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (compiled, physical) = if path == "src/hir/canonical_loan_storage/caller/stream.rs" {
+        (before_ordinals(path, compiled), root.join("e").join(digest))
+    } else {
+        (compiled, root.join(path))
+    };
     assert_eq!(
         source_reader::read(&physical, length, digest, 2 * 1024 * 1024).unwrap(),
         compiled,

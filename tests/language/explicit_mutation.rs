@@ -201,7 +201,13 @@ fn main() -> i64 {{
             .all(|item| item.severity == semaprax::diagnostic::Severity::Warning),
         "flat Copy record: {report:?}"
     );
+    // The parser gives the update of a record that owns a text a new name.
     let report = diagnostics(&source("string", "\"b\""));
+    assert!(
+        report.iter().all(|item| item.code != "SPX-U105"),
+        "a record with a text is updated in the block of its `let`: {report:?}"
+    );
+    let report = diagnostics(&source("Bytes", "bytes_zeroed(1usize)"));
     assert!(
         report.iter().any(|item| item.code == "SPX-U105"),
         "owned record targets stay outside the v1 slice: {report:?}"

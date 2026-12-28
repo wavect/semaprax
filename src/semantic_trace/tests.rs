@@ -328,7 +328,7 @@ fn checked_allocation_stays_outside_single_frame_dictionary_and_cases_have_inlin
         };
         let error = fixed_status(&producer, function).unwrap_err();
         assert_eq!(error.code, "SPX-B104");
-        assert_eq!(error.message, "native/Wasm semantic event dictionary: checked allocation is outside the single-frame slice");
+        assert_eq!(error.message, "a build cannot compile this use of a resource yet: checked allocation is outside the single-frame slice");
     }
     // The retained StatusSource directory already prices the inline enum and
     // its two cases. Only the old arithmetic Vec has a separate allocation.

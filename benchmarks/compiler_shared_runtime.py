@@ -5,6 +5,7 @@ No nonce, profile name, schema, static hash or caller dictionary grants admissio
 """
 from __future__ import annotations
 import base64
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -37,8 +38,10 @@ def matched_configuration(value):
     for digest in [*contracts.values(), value['runtime_sha256'], value['compiler_sha256']]:
         if type(digest) is not str or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
             raise Refusal('shared-runtime artifact/contract digest differs')
-    # Both arms bind this one full configuration, with distinct declared trial
-    # roots/contracts and the same model, effort, runtime and compiler identity.
+    # Each trial root requires its own contract. Distinct digests alone
+    # establish neither root separation nor equivalent effective authority.
+    if contracts['semaprax'] == contracts['typescript']:
+        raise Refusal('distinct trial contracts required')
     return decode(encode(value))
 
 
@@ -62,6 +65,31 @@ def require_authority(authority):
 
 
 class Session:
+    # Dispatch is synchronous and may recursively issue a compiler request.
+    # A nested operation can shorten the outer wait but never restart it.
+    _deadline = None
+
+    @contextmanager
+    def _within(self, seconds):
+        outer = self._deadline
+        end = time.monotonic() + seconds
+        self._deadline = end if outer is None else min(outer, end)
+        try:
+            self._remaining()
+            yield self._deadline
+        finally:
+            self._deadline = outer
+
+    def _remaining(self, deadline=None):
+        if self._deadline is not None:
+            deadline = self._deadline if deadline is None else min(deadline, self._deadline)
+        if deadline is None:
+            return float('inf')
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Refusal('runtime response timeout')
+        return remaining
+
     def __init__(self, authority, evidence: Path, configuration):
         require_authority(authority)
         self.authority = authority
@@ -120,18 +148,19 @@ class Session:
     def send(self, message):
         if self.closed or self.process is None or self.process.poll() is not None:
             raise Refusal('runtime connection is not live')
-        raw = encode(message)
         deadline = time.monotonic() + 10
+        raw = encode(message)
         position = 0
         while position < len(raw):
-            if time.monotonic() >= deadline:
-                raise Refusal('runtime request write timeout')
-            _, ready, _ = select.select([], [self.process.stdin], [], min(0.2, deadline - time.monotonic()))
+            wait = min(0.2, self._remaining(deadline))
+            _, ready, _ = select.select([], [self.process.stdin], [], wait)
+            self._remaining(deadline)
             if ready:
                 try:
                     position += os.write(self.process.stdin.fileno(), raw[position:])
                 except BlockingIOError:
                     pass
+        self._remaining(deadline)
 
     def _record(self, raw):
         self.total += len(raw)
@@ -143,19 +172,20 @@ class Session:
 
     def _next(self, deadline):
         while True:
+            self._remaining(deadline)
             newline = self.buffer.find(b'\n')
             if newline >= 0:
                 raw = bytes(self.buffer[:newline + 1])
                 del self.buffer[:newline + 1]
                 self._record(raw)
-                return decode(raw)
+                message = decode(raw)
+                self._remaining(deadline)
+                return message
             if len(self.buffer) > MAX_FRAME:
                 raise Refusal('runtime frame exceeds bound')
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise Refusal('runtime response timeout')
-            ready = self.selector.select(min(remaining, 0.2))
+            ready = self.selector.select(min(self._remaining(deadline), 0.2))
             for key, _ in ready:
+                self._remaining(deadline)
                 raw = os.read(key.fd, 65536)
                 if not raw:
                     self.selector.unregister(key.fileobj)
@@ -171,6 +201,7 @@ class Session:
                     self.stderr.flush()
 
     def _dispatch(self, message):
+        self._remaining()
         if type(message) is not dict:
             raise Refusal('runtime message is not an object')
         if 'method' in message:
@@ -195,7 +226,9 @@ class Session:
                 if (params['threadId'] != self.thread_id or params['turnId'] != self.turn_id
                         or params['tool'] != TOOL or params.get('namespace') is not None):
                     raise Refusal('foreign compiler tool call')
+                self._remaining()
                 result = self.handler(params['arguments'])
+                self._remaining()
                 self.protocol.validate('tool_result', result)
                 self.send({'id': message['id'], 'result': result})
             else:
@@ -269,9 +302,13 @@ class Session:
         raise Refusal('unsupported shared-runtime operation')
 
     def request(self, method, params, timeout):
-        require_authority(self.authority)
-        if not 0 < timeout <= 1800 or len(self.pending) >= 8:
+        if type(timeout) not in (int, float) or not 0 < timeout <= 1800 or len(self.pending) >= 8:
             raise Refusal('runtime request bound differs')
+        with self._within(timeout) as deadline:
+            return self._request(method, params, deadline)
+
+    def _request(self, method, params, deadline):
+        require_authority(self.authority)
         self._authorize_parameters(method, params)
         if method != 'initialize':
             self.protocol.validate(method, params)
@@ -279,15 +316,17 @@ class Session:
         identifier = self.sequence
         self.pending.add(identifier)
         try:
+            self._remaining()
             self.send({'method': method, 'id': identifier, 'params': params})
-            deadline = time.monotonic() + timeout
             while identifier not in self.responses:
                 self._dispatch(self._next(deadline))
+            self._remaining()
             reply = self.responses.pop(identifier)
             if 'error' in reply:
                 raise Refusal('runtime refused request; no fallback execution')
             return reply['result']
         finally:
+            self.responses.pop(identifier, None)
             self.pending.remove(identifier)
 
     def start_thread(self, arm):
@@ -322,6 +361,10 @@ class Session:
     def run_turn(self, prompt, handler, timeout=1800):
         if type(timeout) not in (int, float) or not 0 < timeout <= 1800:
             raise Refusal('runtime turn wall bound differs')
+        with self._within(timeout) as deadline:
+            return self._run_turn(prompt, handler, deadline)
+
+    def _run_turn(self, prompt, handler, deadline):
         require_authority(self.authority)
         if self.thread_id is None or self.turn_id is not None:
             raise Refusal('runtime turn is not fresh')
@@ -333,18 +376,20 @@ class Session:
             'sandboxPolicy': fixed_policy(self.authority),
             'model': self.config['model'], 'effort': self.config['effort']}
         result = self.protocol.validate('turn_start_result', self.request('turn/start', params, 20))
+        self._remaining()
         self.turn_id = result['turn']['id']
         deferred, self.deferred_requests = self.deferred_requests, []
         for message in deferred:
             self.server_ids.remove(message['id'])
             self._dispatch(message)
-        deadline = time.monotonic() + timeout
         while True:
+            self._remaining()
             for index, event in enumerate(self.events):
                 if event['method'] == 'turn/completed':
                     params = event['params']
                     if params['threadId'] != self.thread_id or params['turn']['id'] != self.turn_id:
                         raise Refusal('foreign runtime turn completion')
+                    self._remaining()
                     self.events.pop(index)
                     return {'backend': BACKEND, 'arm_configuration': self.config,
                             'thread_id': self.thread_id, 'turn': params['turn'],
@@ -380,10 +425,16 @@ class Session:
         return self._execute_command(argv, cwd, timeout, channel)
 
     def _execute_command(self, argv, cwd, timeout, channel):
+        if type(timeout) not in (int, float) or not 0 < timeout <= 60 or self.command is not None:
+            raise Refusal('nested or unbounded compiler execution')
+        # Preserve the protocol's existing five seconds for settlement. The
+        # enclosing turn bounds the whole interval including this allowance.
+        with self._within(timeout + 5):
+            return self._command_response(argv, cwd, timeout, channel)
+
+    def _command_response(self, argv, cwd, timeout, channel):
         require_authority(self.authority)
         self.authority.authorize_cwd(cwd)
-        if self.command is not None or not 0 < timeout <= 60:
-            raise Refusal('nested or unbounded compiler execution')
         argv = tuple(argv)
         if (not argv or argv[0] != str(self.authority.compiler_binary)
                 or any(type(arg) is not str or '\0' in arg for arg in argv)):
@@ -406,10 +457,13 @@ class Session:
                 'stdout': bytes(self.command['stdout']), 'stderr': bytes(self.command['stderr']),
                 'argv': tuple(argv), 'cwd': cwd,
                 'runtime_contract_sha256': self.authority.contract_sha256}
+            self._remaining()
             if channel is None:
                 return observed
             self.command['completion'] = observed
-            return channel._complete(self, ticket)
+            result_token = channel._complete(self, ticket)
+            self._remaining()
+            return result_token
         except BaseException:
             if channel is not None and ticket is not None:
                 channel._abort(self, ticket)

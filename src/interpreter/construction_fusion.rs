@@ -427,6 +427,10 @@ impl Registry<'_> {
         lease.owner = false;
         Ok(())
     }
+    /// Whether this evaluation has no plan of its own for constructions.
+    pub(super) fn is_idle(&self) -> bool {
+        self.plan.is_none() && self.state.is_none() && !self.failed
+    }
     pub(super) fn enter(&mut self) -> Result<Option<u64>, Flow> {
         let Some(state) = self.state.as_deref_mut() else {
             return Ok(None);

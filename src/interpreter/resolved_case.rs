@@ -314,7 +314,13 @@ fn evaluate_resolved_i64_function_traced(
         .declarations
         .declaration(&entry.id)
         .is_some_and(|declaration| declaration.identity_origin == hir::IdentityOrigin::Explicit);
-    if !explicit_entry {
+    // A named test may have an automatic identity, which its report shows. The
+    // `main` of a Project and a recorded trace need an explicit one.
+    let automatic_case = !explicit_entry
+        && !entrypoint_only
+        && trace_limit.is_none()
+        && entry.name.starts_with(crate::project::TEST_CASE_PREFIX);
+    if !explicit_entry && !automatic_case {
         return Err(vec![selection_error(
             REASON_AUTOMATIC_IDENTITY,
             format!("resolved entry `{function_id}` does not have an explicit stable identity"),
@@ -336,7 +342,10 @@ fn evaluate_resolved_i64_function_traced(
         )]);
     }
 
-    let admitted = profile.admitted(program);
+    let mut admitted = profile.admitted(program);
+    if automatic_case {
+        admitted.insert(entry.id.as_str(), entry);
+    }
     scan_closure(function_id, &admitted, program)?;
     // Even uncalled attached instances must authenticate before execution.
     hir::validate(program).map_err(|error| vec![error])?;

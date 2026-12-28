@@ -219,20 +219,119 @@ pub(crate) struct ExplorerSubject<'a> {
     pub revision: &'a ProjectRevision,
 }
 
+/// The rows of one exact request, read once for its summary and all its pages.
+/// Reading them walks the whole retained graph, and so does their digest.
+pub struct ExplorerInventory<'a> {
+    subject: ExplorerSubject<'a>,
+    mode: ExplorerMode,
+    target: Option<&'a str>,
+    query: ExplorerQuery,
+    artifact: Value,
+    digest: String,
+}
+
+impl<'a> ExplorerInventory<'a> {
+    pub(crate) fn new(
+        subject: ExplorerSubject<'a>,
+        mode: ExplorerMode,
+        target: Option<&'a str>,
+        query: ExplorerQuery,
+    ) -> Result<Self> {
+        let artifact = artifact(&subject, mode, target, query)?;
+        Ok(Self {
+            digest: digest(&artifact),
+            subject,
+            mode,
+            target,
+            query,
+            artifact,
+        })
+    }
+
+    fn handle(&self, view: ExplorerView) -> String {
+        handle(&self.subject, self.mode, self.target, self.query, view)
+    }
+
+    /// The summary that the image's or the candidate view's own call gives.
+    pub fn summary(&self) -> Result<String> {
+        let inventories = ExplorerView::ALL.iter().map(|view| json!({"view":view.name(),"handle":self.handle(*view),"total_items":items(&self.artifact,*view).len()})).collect::<Vec<_>>();
+        render(
+            json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"summary","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"truncation":self.artifact["truncation"].clone(),"coverage":self.artifact["coverage"].clone(),"inventories":inventories,"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS}),
+            MAX_EXPLORER_SUMMARY_BYTES,
+        )
+    }
+
+    /// One page, again with the bytes of the call that reads the rows itself.
+    pub fn page(
+        &self,
+        view: ExplorerView,
+        expected_handle: &str,
+        cursor: Option<&str>,
+        options: ExplorerPageOptions,
+    ) -> Result<String> {
+        let actual = self.handle(view);
+        require_handle(expected_handle, &actual)?;
+        let rows = items(&self.artifact, view);
+        let offset = cursor
+            .map(|value| parse_cursor(value, &actual, options))
+            .transpose()?
+            .unwrap_or(0);
+        if cursor.is_some() && offset >= rows.len() {
+            return Err(reference(
+                "explorer cursor is outside its selected inventory",
+            ));
+        }
+        // A row is accepted while the page without its last three fields still
+        // fits. Compact JSON adds one row as its own bytes and one comma, so the
+        // sum is the length of that page and no page is rendered to measure it.
+        let envelope = json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":null,"items":[],"source_authority":false,"execution":false,"publication_authority":false});
+        let measure =
+            |value: &Value, limit: usize| super::bounded_json::serialized_len(value, limit, false);
+        let mut left = measure(&envelope, options.max_bytes).map(|used| options.max_bytes - used);
+        let mut accepted = Vec::new();
+        for row in rows.iter().skip(offset).take(options.page_size) {
+            let comma = usize::from(!accepted.is_empty());
+            left = left
+                .and_then(|left| left.checked_sub(comma))
+                .and_then(|left| Some(left - measure(row, left)?));
+            if left.is_none() {
+                if accepted.is_empty() {
+                    return Err(capacity(
+                        "the first explorer row cannot fit one complete page",
+                    ));
+                }
+                break;
+            }
+            accepted.push(row.clone());
+        }
+        let end = offset + accepted.len();
+        let next = (end < rows.len()).then(|| make_cursor(end, &actual, options));
+        render(
+            json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&self.subject),"mode":self.mode.name(),"target":self.target,"query":query_json(self.query),"artifact_digest":self.digest,"truncation":self.artifact["truncation"].clone(),"coverage":self.artifact["coverage"].clone(),"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":next,"items":accepted,"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS}),
+            options.max_bytes,
+        )
+    }
+}
+
+fn require_handle(expected: &str, actual: &str) -> Result<()> {
+    if expected != actual {
+        return Err(reference(
+            "explorer handle does not bind this exact subject, side, mode, target and query",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn summary(
     subject: ExplorerSubject<'_>,
     mode: ExplorerMode,
     target: Option<&str>,
     query: ExplorerQuery,
 ) -> Result<String> {
-    let artifact = artifact(&subject, mode, target, query)?;
-    let inventories = ExplorerView::ALL.iter().map(|view| json!({"view":view.name(),"handle":handle(&subject,mode,target,query,*view),"total_items":items(&artifact,*view).len()})).collect::<Vec<_>>();
-    render(
-        json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"summary","subject":subject_json(&subject),"mode":mode.name(),"target":target,"query":query_json(query),"artifact_digest":digest(&artifact),"truncation":artifact["truncation"].clone(),"coverage":artifact["coverage"].clone(),"inventories":inventories,"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS}),
-        MAX_EXPLORER_SUMMARY_BYTES,
-    )
+    ExplorerInventory::new(subject, mode, target, query)?.summary()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn page(
     subject: ExplorerSubject<'_>,
     mode: ExplorerMode,
@@ -243,43 +342,16 @@ pub(crate) fn page(
     cursor: Option<&str>,
     options: ExplorerPageOptions,
 ) -> Result<String> {
-    let actual = handle(&subject, mode, target, query, view);
-    if expected_handle != actual {
-        return Err(reference(
-            "explorer handle does not bind this exact subject, side, mode, target and query",
-        ));
-    }
-    let artifact = artifact(&subject, mode, target, query)?;
-    let rows = items(&artifact, view);
-    let offset = cursor
-        .map(|value| parse_cursor(value, &actual, options))
-        .transpose()?
-        .unwrap_or(0);
-    if cursor.is_some() && offset >= rows.len() {
-        return Err(reference(
-            "explorer cursor is outside its selected inventory",
-        ));
-    }
-    let mut accepted = Vec::new();
-    for row in rows.iter().skip(offset).take(options.page_size) {
-        let mut next = accepted.clone();
-        next.push(row.clone());
-        let probe = json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&subject),"mode":mode.name(),"target":target,"query":query_json(query),"artifact_digest":digest(&artifact),"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":null,"items":next,"source_authority":false,"execution":false,"publication_authority":false});
-        if render(probe, options.max_bytes).is_err() {
-            if accepted.is_empty() {
-                return Err(capacity(
-                    "the first explorer row cannot fit one complete page",
-                ));
-            }
-            break;
-        }
-        accepted.push(row.clone());
-    }
-    let end = offset + accepted.len();
-    let next = (end < rows.len()).then(|| make_cursor(end, &actual, options));
-    render(
-        json!({"schema":EXPLORER_VIEW_SCHEMA,"kind":"page","subject":subject_json(&subject),"mode":mode.name(),"target":target,"query":query_json(query),"artifact_digest":digest(&artifact),"truncation":artifact["truncation"].clone(),"coverage":artifact["coverage"].clone(),"view":view.name(),"handle":actual,"cursor":cursor,"offset":offset,"total_items":rows.len(),"page_size":options.page_size,"max_bytes":options.max_bytes,"next_cursor":next,"items":accepted,"source_authority":false,"execution":false,"publication_authority":false,"nonclaims":NONCLAIMS}),
-        options.max_bytes,
+    // A wrong handle is refused before the graph is read.
+    require_handle(
+        expected_handle,
+        &handle(&subject, mode, target, query, view),
+    )?;
+    ExplorerInventory::new(subject, mode, target, query)?.page(
+        view,
+        expected_handle,
+        cursor,
+        options,
     )
 }
 
@@ -373,24 +445,27 @@ fn overview(subject: &ExplorerSubject<'_>) -> Result<Value> {
         json!({"modules":modules,"declarations":declarations,"relations":relations,"frontier":[],"truncation":{"truncated":false,"reason":null},"coverage":{"owner":"workspace_graph","complete_within_retained_graph":true}}),
     )
 }
-fn analysis_artifact(_subject: &ExplorerSubject<'_>, report: String, kind: &str) -> Result<Value> {
+fn analysis_artifact(subject: &ExplorerSubject<'_>, report: String, kind: &str) -> Result<Value> {
     let value: Value =
         serde_json::from_str(&report).map_err(|_| invalid("held analysis report is invalid"))?;
-    let declarations = value["nodes"]
-        .as_array()
-        .or_else(|| value["affected"].as_array())
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| declaration_row(_subject, &v))
+    // Each report names its own inventories. An absent one is an invalid report,
+    // never an empty inventory.
+    let (nodes, edges) = match kind {
+        "impact" => ("affected", "dependency_edges"),
+        _ => ("nodes", "edges"),
+    };
+    let rows = |field: &str| {
+        value[field]
+            .as_array()
+            .ok_or_else(|| invalid("held analysis report lacks an inventory"))
+    };
+    let declarations = rows(nodes)?
+        .iter()
+        .map(|row| declaration_row(subject, row))
         .collect::<Result<Vec<_>>>()?;
-    let relations = value["path_edges"]
-        .as_array()
-        .or_else(|| value["dependency_edges"].as_array())
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|v| relation_row(_subject, &v))
+    let relations = rows(edges)?
+        .iter()
+        .map(|row| relation_row(subject, row))
         .collect::<Result<Vec<_>>>()?;
     Ok(
         json!({"modules":[],"declarations":declarations,"relations":relations,"frontier":value["frontier"].clone(),"truncation":value["truncation"].clone(),"coverage":{"owner":"workspace_analysis","mode":kind,"complete_within_query":value["truncation"]["truncated"].as_bool().map(|v|!v)}}),

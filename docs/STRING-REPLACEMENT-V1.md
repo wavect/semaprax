@@ -1,4 +1,4 @@
-# Whole String Replacement v1
+# Whole String and Vector Replacement v1
 
 Audience: language users and compiler contributors.
 
@@ -34,14 +34,43 @@ right and commits them together, and an immutable view preserves its owner.
 Only the assignment target becomes available after successful publication.
 Unrelated RHS consumption remains consumed, including conditional consumption.
 A loop still requires its surrounding owner availability to agree at the
-backedge. Immutable bindings, wrong types, field replacement and other owned
-collection replacement retain their existing refusals. A live overlapping
+backedge. Immutable bindings, wrong types, field replacement and owned values
+other than a `string` or a `Vec<T>` retain their existing refusals. A live overlapping
 shared loan prevents replacement (`SPX-T265`); replacement grants no lifetime
 or capability exception. Bounds and effects of calls are unchanged.
 
 Exact same-owner append (`text = string_concat(text, more)`) keeps its existing
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) plan and graph selection.
 This additive profile covers every other whole String replacement shape.
+
+## An owned vector
+
+A `let mut` binding of a concrete `Vec<T>` is replaced the same way (#3036): a
+vector is one owned leaf, as a text is.
+
+```semaprax
+let mut row: Vec<i64> = [1, 2];
+row = [3, 4];            // a literal; `row = [];` has the declared element type
+row = made(5);           // a call that gives a new vector
+row = next;              // a named vector, which is moved
+row = longer(row);       // a call that takes the vector itself
+```
+
+What the rule protects: the old vector must be released exactly once, and only
+after the new one exists, so a failure while the new value is computed still
+finds the old one. An assignment outside this profile has no such release in
+its plan and would leak the old vector or release it twice.
+
+A function that takes the vector as `borrow Vec<T>` holds the loan until its
+result exists, so its result is bound first. The short form is read as the two
+statements and prints that way: `grid = step(grid);` is
+`let _if1 = step(grid); grid = _if1;`.
+
+These stay `SPX-U105`: `row = row;`, an update of another vector
+(`row = vec_push<i64>(other, 1);`), a generic function that takes the vector
+itself with written type arguments, and every whole replacement in a generic
+function. An update that gives the vector back (`row = vec_push<i64>(row, 1);`)
+keeps its [own plan](VEC-LOOP-RENEWAL-V1.md).
 
 ## Declared successful boundary
 
@@ -74,9 +103,9 @@ unchanged. No runtime finalizer is authorized by an unauthenticated plan.
 
 A program requiring this profile selects `semaprax.graph.v68`, composes all
 preceding supported facts and adds `string_replacement` with schema
-`semaprax.string-replacement.v1`. Its `updates` vector contains the exact
-function, RHS expression identity and target binding identity in deterministic
-function/site order. Programs without replacement preserve prior schemas.
+`semaprax.string-replacement.v1`. Its `updates` vector contains, for each
+replaced text and vector, the exact function, RHS expression identity and target
+binding identity in deterministic function/site order. Programs without replacement preserve prior schemas.
 Parser, formatter, type identities and prelude versions are unchanged.
 
 The interpreter and generated C11 execute ordinarily admitted replacement

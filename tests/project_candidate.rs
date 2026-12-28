@@ -168,6 +168,8 @@ mod scalar_literal_constructors;
 mod semantic_delta;
 #[path = "project_candidate/signature_ownership.rs"]
 mod signature_ownership;
+#[path = "project_candidate/source_comments.rs"]
+mod source_comments;
 #[path = "project_candidate/source_review.rs"]
 mod source_review;
 #[path = "project_candidate/string_builtin_calls.rs"]

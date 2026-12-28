@@ -13,7 +13,11 @@ HIR walks enforce the cleanup bounds: depth 64, 256 owned leaves, and 4096
 visited fields. Generic records, arrays, views, maps, callables, classes,
 variants and resources do not become part of this profile.
 
-Parameters require explicit `own` or `borrow`. Results own their leaves.
+A field may also be an `Option` or `Result` that owns text or bytes; see
+[Owning outcomes in a field](#owning-outcomes-in-a-field).
+
+A parameter is `own` or `borrow`; where the mode is not written, the body
+chooses it ([below](#a-mode-that-is-not-written)). Results own their leaves.
 Constructors stage fields in source order. Owned calls stage arguments left to
 right and transfer them together at the existing call commit boundary.
 Immutable updates require an exact named owned base, stage replacement leaves
@@ -38,6 +42,49 @@ the existing ordered cleanup facts and loan origins, and an authority-free
 `semaprax.owned-text-record-loans.v1` selector. Frozen Graph v26–31 and the
 legacy/evidence renderers continue refusing non-projected-Bytes loan composition.
 Native-import composition gains no new admission through this profile.
+
+## Owning outcomes in a field
+
+```semaprax
+@id("row") record Row { @id("row.id") id: i64, @id("row.note") note: Option<string>, }
+
+@id("row.size") fn size(row: own Row) -> i64 {
+    match own row {
+        Row { id, note } => match own note { Some(x) => id + string_len(x), None => id, },
+    }
+}
+```
+
+A record without type parameters stores `Option<string>`, `Option<Bytes>` and
+each `Result` of [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md) and of
+[Generic Owned Result v1](GENERIC-OWNED-RESULT-V1.md), beside the other fields of
+this profile and beside a `Vec` of
+[Nested Owned Collection Records v1](NESTED-OWNED-COLLECTION-RECORDS-V1.md).
+
+The record owns the field as one leaf with the lifecycle `core.variant.drop`,
+whichever case it holds. Scope exit, a failed argument and a replaced field
+release the live payload once. The value enters by construction or
+`row with { note: … }` and leaves by `match own row`; whole records move and are
+borrowed as before, and `row.id` reads the other fields. An arm of
+`match own row` may give such a value: `note` itself, one built there
+(`Some(name)`, `None`, `Err(id)`), or the result of a call, a block or a branch.
+
+| Form | Diagnostic | What to write |
+| --- | --- | --- |
+| `row.note` | `SPX-O117` | `match own row { Row { id, note } => … }` |
+| `match borrow row { Row { id, note } => … }` | `SPX-O117` | the same with an owned `row` |
+| `row.note = …;` | `SPX-U109` | `let next = row with { note: … };` |
+| An arm that gives `note` on one path of a branch and keeps it on the other | `SPX-H006` | take it on both: `if keep { note } else { let rest = note; None }` |
+| `Vec<Row>`, `Option<Row>`, `Result<Row, E>` | `SPX-T223` | `note: string, has_note: bool` |
+| A case field of type `Row` or `Option<string>` | `SPX-T215`, `SPX-T268` | the fields in the case, with `note: string, has_note: bool` |
+| The field in a class, in a generic record or beside `[u8; N]` | `SPX-T234`, `SPX-T223`, `SPX-T268` | a record without type parameters |
+| `requires` on the record | `SPX-C104` | the rule on the functions that take the values |
+| `use type` of the record where modules are linked one by one | `SPX-G172` | `note: string, has_note: bool`, or a Project without a `profile` |
+
+The gates are `language::owning_record_outcomes` and
+`project::program_main::an_imported_record_owns_an_optional_text`.
+
+## Carrier and gates
 
 The physical private leaf carrier is eight bytes aligned to eight: a native
 String pointer or an aggregate Wasm owned UTF-8 token. Native owned shells keep
@@ -133,3 +180,36 @@ This is source-authored private funding work. Focused cold/warm, exact/short,
 forgery, separate-index, substitution and real allocation-through-Drop controls
 require coordinated execution. It does not establish complete validator funding,
 whole-application fit, a new cap, backend promotion or public support.
+
+## A mode that is not written
+
+This rule covers every parameter whose type owns data, not only these records:
+vectors, maps, sets, boxes, records, classes and tuples that hold a `string`,
+`Bytes` or one of these, `Option` and `Result` with such a part, and declared
+variants that hold one. It is a rule of the parser, so `fmt`, `doc` and `graph`
+show the chosen mode.
+
+The mode is `own` where the body gives the value or an owned part of it away:
+
+- it is returned, or is the value of the body;
+- it is bound or assigned to a name, or the body changes it;
+- it is stored in a record, variant, list or map;
+- it is passed to an `own` parameter, written or chosen, or to a compiler
+  operation that takes it;
+- `?`, `for x in own`, or a `match` that moves a payload takes it apart.
+
+Otherwise it is `borrow`, and the caller keeps the value. Reading a `string`
+field copies it, so it gives nothing away. Functions that call each other get
+the fewest `own` modes that satisfy all of them.
+
+`str` and `Slice<u8>` without a mode are `borrow`. A `match` without a mode on
+such a parameter is `match borrow` when every case has an arm, the arms yield
+scalars and keep their payloads; otherwise the parameter is `own`.
+
+A written mode is untouched. A type that owns nothing has no mode, and neither
+a bare `Bytes`, a type that mentions a type parameter, a resource nor a
+signature without a body gets one. A call of an imported function is read as
+borrowing; where that function takes the value, `SPX-O102` asks for `own`.
+A wrong choice is never silent: it is an ownership error of the chosen mode,
+and `SPX-O101` after a call names the place that made the parameter `own`.
+`fmt` of a Project knows which imported records own data from the other files.

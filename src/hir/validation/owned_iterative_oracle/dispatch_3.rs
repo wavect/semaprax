@@ -168,8 +168,8 @@ macro_rules! owned_dispatch_3 {
                 if guard.ty != ResolvedType::Bool || guard.ownership != OwnershipMode::Value {
                     return Err(hir_error("resolved match guard is not exactly bool"));
                 }
-                // The arm value observes the guard's moves within this
-                // arm only, so it resolves under the post-guard scope.
+                // A false guard falls through with every outer owner intact.
+                variant_guard_state::unchanged(&outer, &scope_after_guard)?;
                 let enabled = $publication.enabled;
                 $publication.enabled = false;
                 $frames.push($Frame::ScalarMatchAfterArm {

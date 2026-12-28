@@ -36,6 +36,7 @@ class _Pending:
     contract: str
     binding_sha256: str
     command: dict
+    deadline: float | None
 
 
 def _hex(value, size):
@@ -101,7 +102,7 @@ class CompletionChannel:
             raise Refusal('command completion is nested, replayed or exceeds its bound')
         binding = self._binding(owner, argv, cwd)
         pending = _Pending(argv, cwd, request_id, process_id,
-                           owner.authority.contract_sha256, binding, owner.command)
+                           owner.authority.contract_sha256, binding, owner.command, owner._deadline)
         token = object.__new__(Completion)
         self._active = (token, pending, None)
         self._last_request = request_id
@@ -138,6 +139,7 @@ class CompletionChannel:
                 raise Refusal('actual runtime completion and pending command differ')
             # Every admitted value is immutable; changes to the caller dict cannot
             # alter the completion retained by the runner-owned channel.
+            owner._remaining(pending.deadline)
             self._active = (token, pending, MappingProxyType(dict(result)))
             return token
         except BaseException:
@@ -161,6 +163,9 @@ class CompletionChannel:
                 or cwd != pending.cwd
                 or self._binding(owner, argv, cwd) != pending.binding_sha256):
             raise Refusal('completion adoption invocation or runtime scope differs')
+        # The command's own settlement window may be shorter than the
+        # restored turn deadline, or the turn may have already unwound.
+        owner._remaining(pending.deadline)
         return MappingProxyType(dict(result, completion_binding_schema=SCHEMA,
                                      completion_binding_sha256=pending.binding_sha256))
 

@@ -710,12 +710,174 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema == self.codec['V26_SCHEMA']:
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA']):
+                    subject['sources'] = ['src/owner.rs'] * 2
+                if schema == self.codec['V28_SCHEMA']:
+                    subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
                 decoded = self.codec['expand_compressed_page'](wire)
                 self.assertEqual(self.codec['canonical'](decoded), self.codec['canonical'](subject))
+
+    def test_dense_v26_retries_only_after_page_overflow(self):
+        from types import ModuleType
+
+        # No hex alias, so the first eligible representation is V26.
+        page = self.page | {"path": self.page["pins"][0] + ".txt",
+                            "padding": "x" * self.codec["PAGE_CAP"]}
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            calls.append((numiterations, blocksplittingmax))
+            return zlib.compress(data, 9 if numiterations >= threshold else 0)
+
+        codec.compress = compress
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for threshold in (20, 80, 160):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec, page, self.codec["V23_SCHEMA"], retry_v24=True,
+                )
+                self.assertEqual(calls, [(n, 0) for n in (20, 80, 160) if n <= threshold])
+                self.assertEqual(wire["schema"], self.codec["V26_SCHEMA"])
+                self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+    def test_dense_v27_retries_only_after_page_overflow(self):
+        from types import ModuleType
+
+        page = self.page | {"path": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2,
+                            "padding": "x" * self.codec["PAGE_CAP"]}
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            path_refs = b"\x04" in data.partition(b"\0")[0]
+            calls.append((path_refs, numiterations, blocksplittingmax))
+            return zlib.compress(data, 9 if path_refs and numiterations >= threshold else 0)
+
+        codec.compress = compress
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for threshold in (20, 80, 160):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec, page, self.codec["V23_SCHEMA"], retry_v24=True,
+                )
+                earlier = [(False, n, 0) for n in (20, 80, 160)]
+                retries = [(True, n, 0) for n in (20, 80, 160) if n <= threshold]
+                self.assertEqual(calls, earlier + retries)
+                self.assertEqual(wire["schema"], self.codec["V27_SCHEMA"])
+                self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+            threshold = 161
+            calls.clear()
+            with patch.object(CUSTODY, "partitioned_zopfli",
+                              side_effect=lambda raw, *_: zlib.compress(raw, 9)) as split:
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec, page, self.codec["V23_SCHEMA"], retry_v24=True,
+                )
+            split.assert_called_once()
+            self.assertEqual(split.call_args.args[1:], (110_000, (40, 20)))
+            self.assertEqual(calls, earlier + retries)
+            self.assertEqual(wire["schema"], self.codec["V27_SCHEMA"])
+            self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+    def test_v28_exact_digit_column_and_opaque_trailer(self):
+        encode = self.codec["try_encode_v28"]
+        expand = self.codec["expand_compressed_page"]
+        page = self.page | {"archive": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2}
+        self.assertIsNone(encode(page))
+        page["numbers"] = [12, 123, 1234, 10101, 100000, 1000000]
+        self.assertIsNone(encode(page | {"paths": []}))
+        self.assertIsNone(encode(page | {"archive": ""}))
+        self.assertIsNone(encode(page | {"numbers": [123] * 256}))
+        prior = self.codec["try_encode_v27"](page)
+        raw = zlib.decompress(self.codec["decode_base92"](prior["payload"].encode()))
+        skeleton, _, trailer = raw.partition(b"\0")
+        self.assertEqual(trailer, b"".join(self.digests))
+        marked = skeleton.replace(b"[12,123,1234,10101,100000,1000000]",
+                                  b"[12,\x05,\x06,\x07,\x08,1000000]")
+        self.assertNotEqual(marked, skeleton)
+        expected = marked + b"\v123123410101100000\0" + trailer
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(wire["schema"], "semaprax.finite-source-overlay-page.v28")
+            self.assertEqual(wire["sha256"], digest(self.codec["canonical"](page)))
+            self.assertEqual(self.codec["canonical"](expand(wire)), self.codec["canonical"](page))
+            payload = self.codec["decode_base92"](wire["payload"].encode())
+            self.assertEqual(zlib.decompress(payload), expected)
+
+        def repack(data):
+            return wire | {"payload": self.codec["encode_base92"](zlib.compress(data)).decode()}
+
+        # A partial column is legal. No field in the binary trailer is eligible.
+        partial = skeleton.replace(b",123,", b",\x05,") + b"\v123\0" + trailer
+        self.assertEqual(expand(repack(partial)), page)
+        for changed in (
+            raw,
+            expected.replace(b"\v123", b"\v124", 1),
+            expected.replace(b"\x040000", b"\x04ffff", 1),
+            expected.replace(b"\x030000", b"\x03ffff", 1),
+            expected[:-1],
+            expected + bytes(wire["length"] + 1 - len(expected)),
+        ):
+            with self.subTest(data=changed), self.assertRaises(AssertionError):
+                expand(repack(changed))
+        with self.assertRaises(AssertionError):
+            expand(wire | {"schema": self.codec["V27_SCHEMA"]})
+
+    def test_v28_marker_boundaries_column_consumption_and_length(self):
+        unpack = self.codec["_expand_v28_digits"]
+        trailer = b"\v\0[\x05,\x08]\v123456789\0"
+        packed = b"[\x05,999,\x08]\v123000001\0" + trailer
+        self.assertEqual(unpack(packed, len(packed)), b"[123,999,000001]\0" + trailer)
+        with self.assertRaises(AssertionError):
+            unpack(packed, len(packed) - 1)
+        for invalid in (
+            b"[\x05]\v123", b"[\x05]\0", b"[\x05]\v\0", b"[123]\v123\0",
+            b"[\x05]\v123\v\0", b"[\x05]\v12\xff\0", b"[\x05]\v12.\0",
+            b"[\x05]\v12\0", b"[\x05]\v1234\0", b"[\x05,\x06]\v123456\0",
+            b"\x05]\v123\0", b"[\x05\v123\0", b":\x05]\v123\0",
+            b"[\x05}\v123\0", b"[\x05\x05]\v123456\0", b'["\x05"]\v123\0',
+        ):
+            with self.subTest(data=invalid), self.assertRaises(AssertionError):
+                unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_v27_paths_only_reference_prior_literals_and_fit_the_logical_bound(self):
+        encode = self.codec["try_encode_v27"]
+        expand = self.codec["expand_compressed_page"]
+        name = self.page["pins"][1] + ".txt"
+        source = "src/child-1/owner.rs"
+        page = self.page | {"archive": name, "paths": [source, source, "src/Z2.rs", "src/Z2.rs", source]}
+        self.assertIsNone(encode(self.page | {"archive": name}))
+        self.assertIsNone(encode(self.page | {"paths": [source] * 2}))
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(expand(wire), page)
+        raw = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+        self.assertIn(b'"src/child-1/owner.rs",\x040000,"src/Z2.rs",\x040001,\x040000', raw)
+        for replacement in (b'\x040001', b'\x04ffff', b'\x04000A', b'\x04000', b'\x04'):
+            changed = raw.replace(b'\x040000', replacement, 1)
+            with self.assertRaises(AssertionError):
+                self.codec["_expand_v27_paths"](changed, wire["length"])
+        with self.assertRaises(AssertionError):
+            expand(wire | {"schema": self.codec["V26_SCHEMA"]})
+        unpack = self.codec["_expand_v27_paths"]
+        data = b'"src/x.rs"\x040000\x00\x04'
+        expected = b'"src/x.rs""src/x.rs"\x00\x04'
+        self.assertEqual(unpack(data, len(expected)), expected)
+        with self.assertRaises(AssertionError):
+            unpack(data, len(expected) - 1)
+        with self.assertRaises(AssertionError):
+            unpack(b'"src/' + b'a' * 513 + b'"\x040000\x00', 2048)
 
     def test_v26_filename_references(self):
         encode = self.codec['try_encode_v26']

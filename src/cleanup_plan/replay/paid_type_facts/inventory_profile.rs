@@ -107,6 +107,10 @@ pub(super) fn inspect(
                         lifecycle.as_str(),
                         crate::map_ops::DROP_ID,
                         payer,
+                    )? || inventory_text::same_bytes(
+                        lifecycle.as_str(),
+                        crate::cleanup::VARIANT_DROP_LIFECYCLE_ID,
+                        payer,
                     )?;
                 }
             }

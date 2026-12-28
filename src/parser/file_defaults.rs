@@ -84,6 +84,7 @@ pub fn missing_module_header(source: &str, path: &str) -> Option<Diagnostic> {
 }
 
 pub(crate) use super::text_spellings::left_out::left_out;
+pub(crate) use super::text_spellings::quantified::clauses_written;
 
 /// Give a `main` without `@id` the identity `<module>.main`, for the text that
 /// a formatter prints. A program that already writes this identity somewhere

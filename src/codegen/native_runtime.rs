@@ -16,6 +16,8 @@ pub(super) struct StatusRuntimeProfile {
     pub(super) box_authority: bool,
     pub(super) owned_iterator: bool,
     pub(super) immutable_list: bool,
+    /// Recursive Variants v1: the blocks that hold the nodes.
+    pub(super) nodes: bool,
     pub(super) selected_final_utf8: bool,
 }
 
@@ -28,6 +30,7 @@ impl StatusRuntimeProfile {
     pub(super) fn emit(&self, output: &mut impl COutput) {
         assert!(self.vec_authority || !(self.vec_fields || self.owned_iterator));
         let list = if self.immutable_list { LIST } else { EMPTY };
+        let nodes = if self.nodes { NODES } else { EMPTY };
         let boxed = if self.box_authority { BOX } else { EMPTY };
         let vec = if self.vec_authority { VEC } else { EMPTY };
         let borrowed = if self.borrowed_str {
@@ -68,11 +71,13 @@ impl StatusRuntimeProfile {
             if self.vec_authority { "};\n\n" } else { "" },
             boxed.declaration,
             list.declaration,
+            nodes.declaration,
             final_utf8.declaration,
             "struct spx_context {\n",
             final_utf8.fields,
             CONTEXT_FIELDS,
             list.fields,
+            nodes.fields,
             boxed.fields,
             vec.fields,
             borrowed.fields,
@@ -80,11 +85,13 @@ impl StatusRuntimeProfile {
             final_utf8.zero_check,
             "        context->call_depth == UINT32_C(0)",
             list.zero_check,
+            nodes.zero_check,
             boxed.zero_check,
             vec.zero_check,
             borrowed.zero_check,
             CONTEXT_INIT,
             list.initialize,
+            nodes.initialize,
             boxed.initialize,
             vec.initialize,
             borrowed.initialize,
@@ -162,6 +169,28 @@ const LIST: ContextExtension = ContextExtension {
     zero_check: r#" &&
         context->list_nodes == NULL"#,
     initialize: "    context->list_nodes = NULL;\n",
+};
+
+const NODES: ContextExtension = ContextExtension {
+    declaration: "struct spx_node_block { struct spx_node_block *next; };\n\n",
+    fields: r#"    struct spx_node_block *node_blocks;
+    unsigned char *node_next;
+    size_t node_room;
+    uint32_t node_count;
+    uint32_t node_text_bytes;
+"#,
+    zero_check: r#" &&
+        context->node_blocks == NULL &&
+        context->node_next == NULL &&
+        context->node_room == 0 &&
+        context->node_count == UINT32_C(0) &&
+        context->node_text_bytes == UINT32_C(0)"#,
+    initialize: r#"    context->node_blocks = NULL;
+    context->node_next = NULL;
+    context->node_room = 0;
+    context->node_count = UINT32_C(0);
+    context->node_text_bytes = UINT32_C(0);
+"#,
 };
 
 const BORROWED_STR: ContextExtension = ContextExtension {

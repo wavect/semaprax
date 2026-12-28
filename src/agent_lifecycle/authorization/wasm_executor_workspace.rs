@@ -24,6 +24,21 @@ struct FileRecord {
     inode: u64,
 }
 
+/// The host's random bytes. A WebAssembly host supplies none, and no
+/// filesystem either, so a stage workspace is refused there.
+fn fill_entropy(entropy: &mut [u8; 16]) -> Result<(), Diagnostic> {
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    let filled = getrandom::fill(entropy).is_ok();
+    #[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]
+    let filled = {
+        let _ = entropy;
+        false
+    };
+    filled
+        .then_some(())
+        .ok_or_else(|| invariant("wasm_executor.workspace.entropy"))
+}
+
 /// One private directory whose descriptor, identity, and exact file inventory
 /// remain held until explicit cleanup.
 #[derive(Debug)]
@@ -40,7 +55,7 @@ pub(super) struct WasmStageWorkspace {
 impl WasmStageWorkspace {
     pub(super) fn create() -> Result<Self, Diagnostic> {
         let mut entropy = [0_u8; 16];
-        getrandom::fill(&mut entropy).map_err(|_| invariant("wasm_executor.workspace.entropy"))?;
+        fill_entropy(&mut entropy)?;
         let name = crate::digest_hex::encode_prefixed_bytes("semaprax-wasm-stage-", &entropy);
         let path = std::env::temp_dir().join(name);
         fs::create_dir(&path).map_err(|_| invariant("wasm_executor.workspace.create"))?;

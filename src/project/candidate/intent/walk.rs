@@ -18,6 +18,13 @@ pub(in crate::project::candidate) fn program(
                 function(method, nodes, visit)?;
             }
         }
+        for clause in declaration
+            .invariants
+            .iter_mut()
+            .flat_map(|items| items.iter_mut())
+        {
+            expression(clause, 0, nodes, visit)?;
+        }
     }
     Ok(())
 }
@@ -135,6 +142,7 @@ fn expression(
             }
         }
         ExprKind::Int(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Int32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)

@@ -39,6 +39,20 @@ The policy is a regular, bounded JSON file with exactly these fields:
 }
 ```
 
+`approved-candidate-digest` is the `candidate_digest` that the reviewer reads in
+the capsule of `project-candidate-export` after the review. A repository for this
+command comes from `git init --bare` and one fetch, or from a clone without a
+remote and without shared object files:
+
+```text
+git clone --bare --no-hardlinks <checkout> <repository.git>
+git --git-dir <repository.git> remote remove origin
+git --git-dir <repository.git> config --unset core.ignorecase
+git --git-dir <repository.git> config --unset core.precomposeunicode
+```
+
+Git writes the last two settings on macOS only, and the adapter refuses them.
+
 `project_prefix` selects the existing Project directory within the Git tree;
 empty means the tree root. Author and committer metadata use the supplied name,
 email and UTC timestamp. The message requires a final LF. No ambient user

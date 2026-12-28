@@ -15,7 +15,7 @@ pub(super) struct Row {
 }
 
 pub(super) fn admitted(types: &TypeTable<'_>, element: &Type) -> bool {
-    super::declared_type::copy_record_collection::admitted(types, element)
+    super::declared_type::copy_record_collection::element(types, element)
         || super::declared_type::owned_leaf_collection::runtime_element(types, element)
             && matches!(element, Type::Named { .. })
 }
@@ -57,6 +57,40 @@ pub(super) fn project(
             native_unit: false,
         },
     ))
+}
+
+/// A row lends no vector that it owns. The parser puts the copy where the source
+/// declares the type of the rows; any other loop needs it written.
+pub(super) fn vector_refusal(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    expression: &Expr,
+    variables: &HashMap<String, Binding>,
+    types: &TypeTable<'_>,
+) -> Option<crate::diagnostic::Diagnostic> {
+    let ExprKind::Project { base, field, .. } = &expression.kind else {
+        return None;
+    };
+    let ExprKind::Var(item) = &base.kind else {
+        return None;
+    };
+    let row = variables.get(item)?.traversal_row.as_deref()?;
+    let Type::Named { name, .. } = &row.element else {
+        return None;
+    };
+    let declared = types.declared_field(name, field)?;
+    super::declared_type::owned_leaf_collection::is_vector(&declared.ty).then(|| {
+        super::diagnostics::error(
+            program,
+            "SPX-T284",
+            format!("a record traversal row lends no vector, and `{field}` is one"),
+            expression.span,
+        )
+        .with_help(format!(
+            "copy the row: `for borrow {item} at index in {rows} {{ let copy: {name} = \
+             vec_clone_at<{name}>({rows}, index); … }}`, then read `copy.{field}`",
+            rows = row.root
+        ))
+    })
 }
 
 // The scan has its own bounded, charged scratch; neither verifier may rely on

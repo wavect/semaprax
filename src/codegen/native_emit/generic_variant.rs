@@ -33,8 +33,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             &self.program.declarations,
                             &expression.ty,
                         )))
-                    || (expression.ty == ResolvedType::String
-                        && expression.ownership == hir::OwnershipMode::Own)))
+                    || (expression.ownership == hir::OwnershipMode::Own
+                        && hir::collection_outcome::arm_owner_leaf(
+                            &self.program.declarations,
+                            &expression.ty,
+                        ))))
     }
 
     pub(super) fn copy_variant_join_carrier(

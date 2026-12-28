@@ -13,7 +13,9 @@
 //! that owns something is an error in every other place, so nothing that was
 //! accepted before changes, and what stays a plain `match` keeps its refusal.
 
-use crate::ast::{Expr, ExprKind, MatchArm, MatchMode, MatchPattern, MatchPatternField, Type};
+use crate::ast::{
+    Expr, ExprKind, MatchArm, MatchMode, MatchPattern, MatchPatternField, Statement, Type,
+};
 
 use super::Parser;
 
@@ -52,6 +54,12 @@ impl Parser {
     /// The owned `Option` or `Result` that a call of a function of this file
     /// returns.
     pub(super) fn prelude_result(&mut self, value: &Expr) -> Option<Type> {
+        self.outcome_result(value)
+            .filter(|ty| owned_prelude(ty).is_some())
+    }
+
+    /// Any `Option` or `Result` that such a call returns.
+    pub(super) fn outcome_result(&mut self, value: &Expr) -> Option<Type> {
         let ExprKind::Call {
             name,
             type_arguments,
@@ -69,7 +77,7 @@ impl Parser {
         let cursor = std::mem::replace(&mut self.cursor, at);
         let ty = self.ty();
         self.cursor = cursor;
-        ty.ok().filter(|ty| owned_prelude(ty).is_some())
+        ty.ok()
     }
 
     /// The prelude type of a scrutinee that this body owns: a call result, a
@@ -81,6 +89,20 @@ impl Parser {
         }
         if let ExprKind::Var(name) = &scrutinee.kind {
             return owned_prelude(self.strings.owned(name, self.cursor)?);
+        }
+        // `match account.withdraw(n) { … }`: a method that changes its receiver
+        // is written out as a block, which names its value with a type.
+        if let ExprKind::Block { statements, tail } = &scrutinee.kind {
+            let (ExprKind::Var(read), Some(Statement::Let { name, declared, .. })) =
+                (&tail.kind, statements.last())
+            else {
+                return None;
+            };
+            return owned_prelude(declared.as_ref().filter(|_| name == read)?);
+        }
+        // `match text.ok_or("…") { … }`.
+        if let Some(ty) = super::method_calls::ok_or::built(scrutinee) {
+            return owned_prelude(ty);
         }
         owned_prelude(&self.prelude_result(scrutinee)?)
     }

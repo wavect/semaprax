@@ -1,5 +1,5 @@
 /* Included before generated C. Refuse only the nonempty Bytes payload with
- * this fixture's independently known length. Leave the production abort intact. */
+ * this fixture's independently known length. Leave the production handling intact. */
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>

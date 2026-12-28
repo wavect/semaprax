@@ -239,3 +239,40 @@ characters, adding 38 bytes. The suffix stays in the skeleton. At least
 one filename reference is required. V25 hexadecimal references remain
 available in the same page. Both readers verify the complete length and
 digest of the original V20 document under the existing limits.
+
+## V27 source path references
+
+V27 retains the V26 digest trailer and filename references. A repeated
+quoted path in the skeleton can use EOT (0x04) followed by four lowercase
+hexadecimal digits. The index starts at zero and selects an earlier
+physical literal including its quotes. Each matching literal occupies one
+slot even when repeated. A reference adds no slot. The table holds at most
+65,536 paths in encounter order.
+
+A literal is a quoted `src/` followed by 1 through 512 ASCII letters,
+digits, underscores, dots, slashes or hyphens inside those quotes. Scan
+from left to right without overlap, stopping before the first NUL. The
+binary trailer is opaque. The readers require a reference and reject
+truncated and forward references. Expansion, including the separator and
+the trailer, must fit the declared logical length. The resulting V26 frame
+must reconstruct the entire original document under the same page and
+decoded limits. The writer attempts V27 only after V26 fails to fit.
+
+## V28 decimal fields
+
+After V27 overflows, V28 collects three to six consecutive ASCII digits
+between an opening bracket or comma and a closing bracket or comma.
+The writer scans the V27 skeleton in order up to the first NUL and replaces
+each such field with one byte equal to its width plus two (5 through 8).
+A vertical tab (11) separates the marked skeleton from the concatenated
+digits. The original NUL and binary trailer follow unchanged.
+
+The reader checks the full packed size against the declared logical length.
+It requires a nonempty ASCII digit column and a valid boundary on each
+marker, then consumes exactly the indicated number of digits in encounter
+order. Missing or unused digits, extra separators and a missing marker all
+refuse. The column contains bytes. No integer parsing or normalization is
+involved. The reconstructed V27 frame passes through the same path,
+filename and digest readers. Every intermediate remains under the same
+decoded ceiling. The 262,144-byte page, single-stream rule, complete
+canonical V20 digest, archive pins and predecessor checks still apply.

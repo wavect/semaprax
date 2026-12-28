@@ -2,10 +2,15 @@
 //! interpreter, and their reduction to a short failing input.
 
 use super::*;
-use crate::interpreter::property_case::{CaseOutcome, Cases};
+use crate::interpreter::property_case::{CaseArgument, CaseOutcome, Cases};
 use crate::interpreter::ArgumentValue;
 use crate::runtime_status::normalize_arithmetic;
 use witness::Failure;
+
+/// The reason of a case that made a loop `invariant` false.
+pub(super) const LOOP_INVARIANT_VIOLATED: &str = "loop_invariant_violated";
+/// A `forall` in an `ensures` was false at an index.
+pub(super) const QUANTIFIER_VIOLATED: &str = "quantified_ensures_violated";
 
 /// Characters or elements of the longest sampled input.
 const MAX_ITEMS: u64 = 16;
@@ -105,6 +110,11 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
         (ParamMode::Value | ParamMode::Own, Type::String) => Some(InputKind::Text),
         (ParamMode::Value, Type::Usize) => Some(InputKind::Usize),
         (ParamMode::Borrow, Type::Str) => Some(InputKind::Text),
+        (ParamMode::Borrow, Type::Named { name, arguments })
+            if name == "Vec" && arguments.as_slice() == [Type::String] =>
+        {
+            Some(InputKind::TextList)
+        }
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
         }
@@ -119,10 +129,12 @@ pub(super) fn generates(param: &crate::ast::Param) -> bool {
 }
 
 fn takes_data(function: &Function) -> bool {
-    function
-        .params
-        .iter()
-        .any(|param| matches!(input_kind(param), Some(InputKind::Text | InputKind::List)))
+    function.params.iter().any(|param| {
+        matches!(
+            input_kind(param),
+            Some(InputKind::Text | InputKind::List | InputKind::TextList)
+        )
+    })
 }
 
 fn signature_is_admitted(function: &Function) -> bool {
@@ -149,7 +161,7 @@ pub(super) fn result_type_text(ty: &Type) -> String {
         Type::String => "string",
         Type::Usize => "usize",
         ty if is_list(ty) => "Vec<i64>",
-        // The `Result` or `Option` of a function that `carrier` calls.
+        // A text list parameter or the `Result` or `Option` of a carrier call.
         Type::Named { .. } => return ty.to_string(),
         ty => scalar_type_text(ty),
     };
@@ -240,8 +252,8 @@ pub(super) fn list_value(state: &mut u64, case_index: usize) -> Value {
     )
 }
 
-fn argument(value: &Value) -> Option<ArgumentValue> {
-    Some(match value {
+fn argument(value: &Value) -> Option<CaseArgument> {
+    Some(CaseArgument::Ordinary(match value {
         Value::Int(value) => ArgumentValue::Int(*value),
         Value::Int32(value) => ArgumentValue::Int32(*value),
         Value::Uint8(value) => ArgumentValue::Uint8(*value),
@@ -252,8 +264,9 @@ fn argument(value: &Value) -> Option<ArgumentValue> {
         Value::Bool(value) => ArgumentValue::Bool(*value),
         Value::Text(value) => ArgumentValue::BorrowedStr(value.to_string()),
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
+        Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
         Value::Rendered(_) => return None,
-    })
+    }))
 }
 
 pub(super) fn render_text(value: &str) -> String {
@@ -262,6 +275,33 @@ pub(super) fn render_text(value: &str) -> String {
 
 pub(super) fn render_list(value: &[i64]) -> String {
     ArgumentValue::ListI64(value.to_vec()).render()
+}
+
+/// What a false `requires` of `callee` says: a loop invariant is the clause of
+/// the function that has the loop, not of one that it calls.
+pub(super) fn refused_by(callee: &str) -> RuntimeReason {
+    use crate::ast::quantifiers::{check, INVARIANT};
+    // A false `forall` is the clause of the function that states it.
+    match (crate::ast::loop_invariants::check(callee), check(callee)) {
+        (Some(_), _) => RuntimeReason::Status(LOOP_INVARIANT_VIOLATED.into()),
+        (None, Some(stated)) if stated.phase == INVARIANT => {
+            RuntimeReason::Status(LOOP_INVARIANT_VIOLATED.into())
+        }
+        (None, Some(stated)) if stated.phase == "ensures" => {
+            RuntimeReason::Status(QUANTIFIER_VIOLATED.into())
+        }
+        (None, Some(stated)) if stated.phase == "requires" => {
+            RuntimeReason::QuantifiedRequires(stated.function.to_owned())
+        }
+        _ => RuntimeReason::CalleeRequiresViolated,
+    }
+}
+
+/// Whether the false clause of `callee` is a `forall` in the `requires` of
+/// the function `sampled`: then the input is none of that function.
+fn filters(callee: &str, sampled: &str) -> bool {
+    crate::ast::quantifiers::check(callee)
+        .is_some_and(|stated| stated.phase == "requires" && stated.function == sampled)
 }
 
 fn runtime_reason(status: &crate::conformance::NormalizedStatus) -> RuntimeReason {
@@ -376,10 +416,10 @@ impl<'a> Analyzer<'a> {
         let (Some(arguments), Some(cases)) = (arguments, cases) else {
             return Case::Unsupported(REASON_UNSUPPORTED_CALLEE);
         };
-        let fuel = MAX_TOTAL_STEPS.saturating_sub(self.steps);
+        let fuel = self.limit.saturating_sub(self.steps);
         let (steps, outcome) = cases.run(entry, &arguments, fuel);
         self.steps += steps.max(1);
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Case::Exhausted;
         }
         match outcome {
@@ -388,7 +428,17 @@ impl<'a> Analyzer<'a> {
             CaseOutcome::Failed { clause, result } => {
                 Case::Failed(clause, Value::Rendered(result.into()))
             }
-            CaseOutcome::CalleeRequires => Case::Runtime(RuntimeReason::CalleeRequiresViolated),
+            CaseOutcome::CalleeRequires(callee) if filters(&callee, &function.stable_id) => {
+                Case::Filtered
+            }
+            CaseOutcome::CalleeRequires(callee) => Case::Runtime(refused_by(&callee)),
+            // A false `forall` in an `ensures` is a false `ensures` of its
+            // function for one index.
+            CaseOutcome::CalleeEnsures {
+                function: callee, ..
+            } if crate::ast::quantifiers::check(&callee).is_some() => {
+                Case::Runtime(refused_by(&callee))
+            }
             // The generated function calls only the selected one.
             CaseOutcome::CalleeEnsures {
                 function: callee,
@@ -421,6 +471,7 @@ impl Value {
         match self {
             Value::Text(text) => text.chars().count(),
             Value::List(list) => list.len(),
+            Value::TextList(list) => list.len(),
             _ => 0,
         }
     }
@@ -443,12 +494,19 @@ impl Value {
                     .map(|(_, item)| *item)
                     .collect(),
             ),
+            Value::TextList(list) => Value::TextList(
+                list.iter()
+                    .enumerate()
+                    .filter(|(index, _)| kept(*index))
+                    .map(|(_, item)| item.clone())
+                    .collect(),
+            ),
             other => other.clone(),
         }
     }
 
-    /// The same length with a plainer item at `index`: `a` in a text, zero or
-    /// a smaller magnitude in a list. `step` counts the attempts for one item.
+    /// Try `a` in a text, an empty string in a text list, or zero and smaller
+    /// magnitudes in an integer list. `step` counts the attempts for one item.
     fn plainer(&self, index: usize, step: u32) -> Option<Value> {
         match self {
             Value::Text(text) => {
@@ -473,6 +531,11 @@ impl Value {
                 let mut items = list.to_vec();
                 items[index] = item;
                 Some(Value::List(items.into()))
+            }
+            Value::TextList(list) if step == 0 && !list[index].is_empty() => {
+                let mut items = list.to_vec();
+                items[index].clear();
+                Some(Value::TextList(items.into()))
             }
             _ => None,
         }
@@ -581,4 +644,26 @@ pub(super) fn reported(
         failure.reduce(a, f, REPORT_PROBES);
     }
     (failure.arguments, failure.result)
+}
+
+/// A result of checked arithmetic, or the overflow.
+pub(super) fn checked_int(value: Option<i64>) -> Outcome {
+    match value {
+        Some(value) => Outcome::Value(Value::Int(value)),
+        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
+    }
+}
+
+pub(super) fn checked_int32(value: Option<i32>) -> Outcome {
+    match value {
+        Some(value) => Outcome::Value(Value::Int32(value)),
+        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
+    }
+}
+
+pub(super) fn checked_uint8(value: Option<u8>) -> Outcome {
+    match value {
+        Some(value) => Outcome::Value(Value::Uint8(value)),
+        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
+    }
 }

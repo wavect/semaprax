@@ -1,0 +1,33 @@
+module app;
+
+@id("app.shape")
+variant Shape {
+    @id("app.shape.circle")
+    Circle {
+        @id("app.shape.circle.radius")
+        radius: i64,
+    },
+    @id("app.shape.rectangle")
+    Rectangle {
+        @id("app.shape.rectangle.width")
+        width: i64,
+        @id("app.shape.rectangle.height")
+        height: i64,
+    },
+}
+
+// Remove one arm of the match, then press Check.
+@id("app.area")
+fn area(shape: Shape) -> i64
+{
+    match shape {
+        Shape::Circle { radius } => 314 * radius * radius / 100,
+        Shape::Rectangle { width, height } => width * height,
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    area(Shape::Circle { radius: 10 }) + area(Shape::Rectangle { width: 3, height: 4 })
+}

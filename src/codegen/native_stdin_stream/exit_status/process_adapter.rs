@@ -102,6 +102,16 @@ static int spx_language_command_stream_fail_v1(void) {
     return 2;
 }
 
+/* The sentence, and below it the status that ended the command. None of the
+   command's own output is written, so the line names a status and no data. */
+static void spx_language_command_stream_status_v1(const char *domain, uint32_t code) {
+    static const char message[] = "SEMAPRAX language command failed\n";
+    (void)fwrite(message, sizeof(char), sizeof(message) - 1u, stderr);
+    (void)fprintf(stderr, "  language status semaprax.status.v1/%.*s/%lu\n",
+        (int)SPX_STATUS_DOMAIN_MAX_BYTES, domain, (unsigned long)code);
+    (void)fflush(stderr);
+}
+
 static bool spx_language_command_stream_flush_v1(
     FILE *stream,
     const uint8_t *bytes,
@@ -123,6 +133,7 @@ static int spx_language_command_stream_finish_v1(
 ) {
     int exit_code = 2;
     bool adapter_failed = true;
+    bool reported = false;
     if (argument_arena != NULL && result != NULL && input != NULL) {
         struct spx_process_stdin_provider_context_v1 stream_context = {
             .stream = stdin,
@@ -136,9 +147,14 @@ static int spx_language_command_stream_finish_v1(
             .drop = spx_process_stdin_drop_v1,
             .settle = spx_process_stdin_settle_v1
         };
-        if (SPX_LANGUAGE_COMMAND_STREAM_RUN_V2(input, &provider, result) &&
-            result->semantic_success &&
-            result->application_status >= INT64_C(0) &&
+        if (SPX_LANGUAGE_COMMAND_STREAM_RUN_V2(input, &provider, result)) {
+            if (!result->semantic_success) {
+                if (result->status_domain[0] != '\0') {
+                    spx_language_command_stream_status_v1(
+                        result->status_domain, result->status_code);
+                    reported = true;
+                }
+            } else if (result->application_status >= INT64_C(0) &&
             result->application_status <= INT64_C(255) &&
             spx_language_command_stream_flush_v1(
                 stderr,
@@ -150,8 +166,9 @@ static int spx_language_command_stream_finish_v1(
                 result->stdout_bytes,
                 result->stdout_length
             )) {
-            exit_code = (int)result->application_status;
-            adapter_failed = false;
+                exit_code = (int)result->application_status;
+                adapter_failed = false;
+            }
         }
     }
     if (result != NULL) {
@@ -162,6 +179,7 @@ static int spx_language_command_stream_finish_v1(
         memset(argument_arena, 0, (size_t)SPX_COMMAND_INPUT_CAPACITY_V1);
         free(argument_arena);
     }
+    if (adapter_failed && reported) return 2;
     return adapter_failed ? spx_language_command_stream_fail_v1() : exit_code;
 }
 
@@ -244,7 +262,8 @@ int main(int argc, char **argv) {
         uint64_t length = UINT64_C(0);
         while (length <= SPX_COMMAND_INPUT_CAPACITY_V1 && argument[length] != '\0') ++length;
         if (length > SPX_COMMAND_INPUT_CAPACITY_V1 - used ||
-            !spx_command_utf8_v1((const uint8_t *)argument, length)) {
+            (length != UINT64_C(0) &&
+             !spx_command_utf8_v1((const uint8_t *)argument, length))) {
             return spx_language_command_stream_finish_v1(arena, result, NULL);
         }
         if (length != UINT64_C(0)) memcpy(arena + (size_t)used, argument, (size_t)length);

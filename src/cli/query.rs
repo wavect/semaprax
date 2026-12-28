@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::installed_guidance::installed_query_capabilities;
-use semaprax::project::{self, SemanticQuery, SemanticWorkspaceService};
+use semaprax::project::{self, SemanticQuery, SemanticWorkspaceSnapshot};
 use semaprax::query::{self, QueryFilters};
 use semaprax::verify;
 use semaprax::workspace_analysis::{
@@ -459,11 +459,11 @@ fn run_universal(
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     let output = project::with_authenticated_project(&options.manifest, |snapshot| {
-        let service = SemanticWorkspaceService::open(snapshot.retain_revision())?;
+        let view = SemanticWorkspaceSnapshot::derive(snapshot.retain_revision())?;
         let expected = options
             .revision
             .as_deref()
-            .unwrap_or_else(|| service.active_generation().workspace_revision());
+            .unwrap_or_else(|| view.workspace_revision());
         let query = match options.operation {
             UniversalOperation::Declarations(ref filters, offset, limit) => {
                 SemanticQuery::declarations(expected, filters, offset, limit)?
@@ -479,10 +479,7 @@ fn run_universal(
                 SemanticQuery::available_operations(expected, target)?
             }
         };
-        Ok(service
-            .query(query.to_json().as_bytes())?
-            .to_json()
-            .to_owned())
+        Ok(view.query(&query)?.to_json().to_owned())
     })
     .map_err(|errors| report(&errors))?;
     print!("{output}");

@@ -17,7 +17,7 @@ use super::native_tests::trusted_configs;
 use super::*;
 
 fn crypto() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(crate::https_client::ring_provider())
 }
 
 fn empty_root_client() -> rustls::ClientConfig {

@@ -157,7 +157,8 @@ fn placed(program: &Program, placement: &Placement) -> Document {
     for implementation in &program.implementations {
         entries.push(implementation_entry(implementation, placement));
     }
-    for function in &program.functions {
+    let written = |function: &&Function| !crate::ast::quantifiers::is_minted(function);
+    for function in program.functions.iter().filter(written) {
         let mut entry = function_entry(function, placement, "function");
         entry.facts.extend(follows_facts_for_function(function));
         entries.push(entry);
@@ -424,7 +425,12 @@ fn field_members(
         if field.explicit_id {
             write_id_line(signature, &field.stable_id, indent);
         }
-        let text = format!("{}: {}", field.name, type_text(&field.ty));
+        // Only the text of a recursive variant is a `str`, which reads as `string`.
+        let ty = match &field.ty {
+            crate::ast::Type::Str if kind == "case_field" => &crate::ast::Type::String,
+            ty => ty,
+        };
+        let text = format!("{}: {}", field.name, type_text(ty));
         writeln!(signature, "{indent}{text},").unwrap();
         members.push(Member {
             kind,

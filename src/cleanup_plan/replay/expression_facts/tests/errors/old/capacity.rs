@@ -79,6 +79,7 @@ impl<'a, 'p> FactCapacity<'a, 'p> {
                     | ResolvedType::Unit
                     | ResolvedType::I64
                     | ResolvedType::I32
+                    | ResolvedType::U32
                     | ResolvedType::Char
                     | ResolvedType::U8
                     | ResolvedType::Usize

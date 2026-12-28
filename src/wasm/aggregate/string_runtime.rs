@@ -56,7 +56,7 @@ pub(super) fn program_uses_ordering(program: &ResolvedProgram) -> bool {
     }
     while let Some(expression) = pending.pop() {
         if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if callee.as_str() == crate::string_ops::COMPARE_ID)
-            || matches!(&expression.kind, ResolvedExprKind::Binary { op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, left, .. } if left.ty == ResolvedType::String)
+            || matches!(&expression.kind, ResolvedExprKind::Binary { op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, left, .. } if matches!(left.ty, ResolvedType::String | ResolvedType::Str))
         {
             return true;
         }
@@ -93,7 +93,9 @@ pub(in crate::wasm) fn refuse_unimplemented_collections(
                         && !conversions::admitted(*operation)
                         && !text_toolkit::admitted(*operation))
             }) {
-                return Err(crate::string_ops::text_toolkit_wasm_refusal(operation));
+                return Err(
+                    crate::string_ops::text_toolkit_wasm_refusal(operation).placed(expression.span)
+                );
             }
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
@@ -141,6 +143,35 @@ pub(super) fn program_uses_runtime(program: &ResolvedProgram) -> bool {
             })
 }
 
+/// Whether `left op …` orders two views. A module has the comparison of owned
+/// texts for it, which reads the carrier of a view as well.
+fn orders_views(op: BinaryOp, left: &ResolvedExpr) -> bool {
+    left.ty == ResolvedType::Str
+        && matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        )
+}
+
+/// Whether a function of `program` orders two views, which only the aggregate
+/// lowering has.
+pub(in crate::wasm) fn program_orders_views(program: &ResolvedProgram) -> bool {
+    let mut pending = Vec::new();
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    for function in program.functions.iter().chain(instances) {
+        pending.push(&function.body);
+        pending.extend(function.requires.iter().chain(&function.ensures));
+    }
+    while let Some(expression) = pending.pop() {
+        if matches!(&expression.kind, ResolvedExprKind::Binary { op, left, .. } if orders_views(*op, left))
+        {
+            return true;
+        }
+        crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
+}
+
 fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
@@ -148,12 +179,14 @@ fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
             return true;
         }
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
-            if crate::string_ops::by_id(callee.as_str()).is_some_and(requires_runtime) {
+            if crate::string_ops::by_id(callee.as_str()).is_some_and(requires_runtime)
+                || callee.as_str() == crate::list_ops::TEXT_ID
+            {
                 return true;
             }
         }
         if let ResolvedExprKind::Binary { op, left, .. } = &expression.kind {
-            if matches!(
+            let compares = matches!(
                 op,
                 BinaryOp::Eq
                     | BinaryOp::Ne
@@ -161,8 +194,8 @@ fn expression_uses_runtime(expression: &ResolvedExpr) -> bool {
                     | BinaryOp::Le
                     | BinaryOp::Gt
                     | BinaryOp::Ge
-            ) && left.ty == ResolvedType::String
-            {
+            );
+            if compares && left.ty == ResolvedType::String || orders_views(*op, left) {
                 return true;
             }
         }
@@ -356,15 +389,23 @@ impl Emitter<'_> {
         right: &Value,
         destination: u32,
     ) -> Result<(), Diagnostic> {
-        require_type(value_type(left), &ResolvedType::String, "String ordering")?;
-        require_type(value_type(right), &ResolvedType::String, "String ordering")?;
+        // The comparison reads the carrier of a view and of an owned text alike.
+        if value_type(left) != &ResolvedType::Str {
+            require_type(value_type(left), &ResolvedType::String, "String ordering")?;
+        }
+        require_type(value_type(right), value_type(left), "String ordering")?;
         let runtime = self
             .function_indexes
             .get(&FunctionExecutionId::Monomorphic(
                 crate::string_ops::StringOp::Compare.resolved_id(),
             ))
             .copied()
-            .ok_or_else(|| error("aggregate String comparison import is not indexed"))?;
+            .ok_or_else(|| {
+                error("this profile has no order of texts").with_help(
+                    "`--profile text-toolkit-v1` has it, and so has `--target web` without a \
+                     profile",
+                )
+            })?;
         self.get_scalar(left);
         self.get_scalar(right);
         self.output.push(0x10);
@@ -435,6 +476,9 @@ impl Emitter<'_> {
         if conversions::admitted(operation) {
             return self.emit_scalar_conversion(expr, operation, args);
         }
+        if operation == StringOp::FileStatus && self.asks_file_status() {
+            return self.emit_web_file_status(expr, args);
+        }
         if operation.is_wasm_refused() && !matches!(operation, StringOp::Compare | StringOp::Take) {
             return Err(crate::string_ops::text_toolkit_wasm_refusal(operation));
         }
@@ -446,6 +490,8 @@ impl Emitter<'_> {
             &operation.return_type(),
             "String operation result",
         )?;
+        let join = self.text_join_function();
+        let joins = operation == StringOp::Concat && join.is_some();
         let mut values = Vec::with_capacity(args.len());
         for (parameter_index, (argument, expected)) in
             args.iter().zip(operation.param_types()).enumerate()
@@ -454,7 +500,14 @@ impl Emitter<'_> {
                 values.push(view);
                 continue;
             }
+            // Nothing can fail between the last operand and the join, so a literal
+            // there stays where it is.
+            if joins && parameter_index == 1 && matches!(argument.kind, ResolvedExprKind::String(_))
+            {
+                self.borrowed_literal = Some(argument.id.clone());
+            }
             let value = self.emit_expr(argument)?;
+            self.borrowed_literal = None;
             require_type(value_type(&value), expected, "String operation argument")?;
             if operation.consumes_arguments() {
                 let epoch = crate::cleanup_plan::StorageId::CallArgument {
@@ -534,7 +587,7 @@ impl Emitter<'_> {
                         ))
                     })?;
                 self.output.push(0x10);
-                write_u32(self.output, runtime);
+                write_u32(self.output, join.filter(|_| joins).unwrap_or(runtime));
             }
             _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(operation)),
         }
@@ -546,12 +599,35 @@ impl Emitter<'_> {
             };
             owned_strings::emit_clear(self.output, *local);
         }
+        if matches!(
+            operation,
+            StringOp::FromChar | StringOp::FromI64 | StringOp::FromUsize
+        ) {
+            self.memory_guard(destination, &expr.id)?;
+        }
         if operation == StringOp::Concat {
+            let checks = self.checks_host_memory();
+            if checks {
+                self.select_join_failure(destination, &values);
+            }
             for value in &values {
-                self.drop_internal_string(value)?;
+                match value {
+                    // The join ended both operands.
+                    Value::Scalar { local, .. } if joins => {
+                        owned_strings::emit_clear(self.output, *local);
+                    }
+                    _ => self.drop_internal_string(value)?,
+                }
             }
             // The import returns zero for a text over the bound. The plan has
             // an exit for a refused join.
+            if checks {
+                self.fail_join(destination, &expr.id)?;
+                return Ok(Value::Scalar {
+                    local: destination,
+                    ty: expr.ty.clone(),
+                });
+            }
             self.output.push(0x20);
             write_u32(self.output, destination);
             self.output.push(0x50); // i64.eqz

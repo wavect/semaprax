@@ -95,6 +95,7 @@ mod recursive {
                             }
                             ResolvedType::I64 => Some((true, false, false, "scalar:i64")),
                             ResolvedType::I32 => Some((true, false, false, "scalar:i32")),
+                            ResolvedType::U32 => Some((true, false, false, "scalar:u32")),
                             ResolvedType::Char => Some((true, false, false, "scalar:char")),
                             ResolvedType::U8 => Some((true, false, false, "scalar:u8")),
                             ResolvedType::Usize => Some((true, false, false, "scalar:usize")),
@@ -221,7 +222,8 @@ mod recursive {
                                 .iter()
                                 .flat_map(|case| &case.fields)
                                 .map(|field| {
-                                    substitute_type(&field.ty, &declaration, &arguments).ok()
+                                    let ty = crate::recursive_variants::fact_type(self, &field.ty);
+                                    substitute_type(ty, &declaration, &arguments).ok()
                                 })
                                 .collect::<Option<Vec<_>>>()?,
                             _ => unreachable!(),
@@ -359,6 +361,7 @@ impl DeclarationIndex {
             ResolvedType::Unit => "unit",
             ResolvedType::I64 => "i64",
             ResolvedType::I32 => "i32",
+            ResolvedType::U32 => "u32",
             ResolvedType::Char => "char",
             ResolvedType::U8 => "u8",
             ResolvedType::Usize => "usize",
@@ -405,6 +408,7 @@ impl DeclarationIndex {
             ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

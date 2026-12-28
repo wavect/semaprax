@@ -10,11 +10,11 @@ from __future__ import annotations
 from contextlib import ExitStack
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -490,6 +490,109 @@ def _claude_events(path: Path) -> Iterable[dict[str, Any] | None]:
                     yield event
 
 
+# The harness asks both arms for this script, so its first success is the same
+# event in each language. It must be the last command whose status is reported:
+# a pipe, `;` or `||` after it hides a failure.
+_RUNS_OWN_TESTS = re.compile(r"""\s*(?:\w+=\S*\s+)*(?:(?:/\S*/)?(?:ba|z|da)?sh\s+(?:-\w+\s+)*)?[^\s;|&]*test\.sh["']?(?=\s|$)""")
+FIRST_PASS_DEFINITION = (
+    "the first call of the candidate's own test.sh that the provider reports without an error; a call whose "
+    "status a later command hides is not judged and is counted in hidden_status_runs. The tests are the "
+    "author's, so a pass is not acceptance"
+)
+
+
+def own_test_run(command: str) -> str | None:
+    """`judged` when the call's status is that of test.sh, `hidden` when it is not, `None` without a run."""
+    # A redirection such as `2>&1` or `&>log` is no separator.
+    plain = re.sub(r"\d*>&\d|&>>?", ">", command)
+    found = before = None
+    for part in re.finditer(r"([^;|&\n]*)(&&|\|\||[;|&\n]|$)", plain):
+        if _RUNS_OWN_TESTS.match(part[1]):
+            # After `||` the script may not have run at all.
+            found = "hidden" if before == "||" else "judged"
+        before = part[2]
+        # After `&&` the whole call succeeds only when the script did.
+        if found == "judged" and part[2] not in ("&&", "") and plain[part.end():].strip():
+            found = "hidden"
+        if found == "judged" and part[2] == "&":
+            found = "hidden"
+    return found
+
+
+def first_pass(path: Path) -> dict[str, Any]:
+    """Model turns up to the first pass of the candidate's own tests, and the tokens on both sides of it."""
+    order: list[str] = []
+    usage: dict[str, dict[str, int | None]] = {}
+    runs: dict[str, int] = {}
+    hidden = failed = 0
+    passed = None
+    for event in _claude_events(path):
+        message = event.get("message") if event else None
+        if not isinstance(message, dict):
+            continue
+        blocks = message.get("content")
+        blocks = [block for block in blocks if isinstance(block, dict)] if isinstance(blocks, list) else []
+        if event.get("type") == "assistant" and isinstance(message.get("id"), str):
+            identity = message["id"]
+            if identity not in usage:
+                order.append(identity)
+                usage[identity] = dict.fromkeys(ALL_USAGE_FIELDS)
+            usage[identity].update((name, value) for name, value in _usage_values(message.get("usage")).items()
+                                   if value is not None)
+            for block in blocks:
+                command = block.get("input", {}).get("command") if isinstance(block.get("input"), dict) else None
+                if block.get("type") != "tool_use" or not isinstance(command, str):
+                    continue
+                run = own_test_run(command)
+                if run == "judged" and isinstance(block.get("id"), str):
+                    runs[block["id"]] = order.index(identity) + 1
+                elif run == "hidden" and passed is None:
+                    hidden += 1
+        elif event.get("type") == "user" and passed is None:
+            for block in blocks:
+                turn = runs.pop(block.get("tool_use_id"), None) if block.get("type") == "tool_result" else None
+                if turn is None:
+                    continue
+                if block.get("is_error"):
+                    failed += 1
+                else:
+                    passed = turn
+                    break
+
+    def spent(turns: list[str]) -> dict[str, int | None]:
+        total = _sum_usage([usage[identity] for identity in turns])
+        return {"input_plus_cache_tokens": input_tokens_total(total), "output_tokens": total["output_tokens"]}
+
+    return {
+        "definition": FIRST_PASS_DEFINITION,
+        "turns_to_first_pass": passed,
+        "turns_after_first_pass": len(order) - passed if passed is not None else None,
+        "failed_runs_before_first_pass": failed,
+        "hidden_status_runs_before_first_pass": hidden,
+        "through_first_pass": spent(order[:passed]) if passed is not None else None,
+        "after_first_pass": spent(order[passed:]) if passed is not None else None,
+    }
+
+
+def first_pass_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The per-attempt values of one arm; an attempt without a judged pass stays `null`."""
+    observed = [row.get("observed", {}).get("first_pass") or {} for row in rows]
+
+    def tokens(side: str, name: str) -> list[int | None]:
+        return [(item.get(side) or {}).get(name) for item in observed]
+
+    turns = [item.get("turns_to_first_pass") for item in observed]
+    return {
+        "first_pass_definition": FIRST_PASS_DEFINITION,
+        "turns_to_first_pass_per_attempt": turns,
+        "attempts_without_first_pass": sum(turn is None for turn in turns),
+        "input_plus_cache_tokens_through_first_pass_per_attempt": tokens("through_first_pass", "input_plus_cache_tokens"),
+        "output_tokens_through_first_pass_per_attempt": tokens("through_first_pass", "output_tokens"),
+        "input_plus_cache_tokens_after_first_pass_per_attempt": tokens("after_first_pass", "input_plus_cache_tokens"),
+        "output_tokens_after_first_pass_per_attempt": tokens("after_first_pass", "output_tokens"),
+    }
+
+
 def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
     """Parse Claude stream JSONL, deduplicate message updates, preserve final totals."""
     raw_usage_by_id: dict[str, dict[str, int | None]] = {}
@@ -579,7 +682,7 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
         totals = {name: None if name in final_total_discrepancies else
                   final[name] if final[name] is not None else totals[name] for name in ALL_USAGE_FIELDS}
     cost = result_event.get("total_cost_usd") if isinstance(result_event, dict) else None
-    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+    if not valid_cost(cost):
         cost = None
     provider_turns = result_event.get("num_turns") if isinstance(result_event, dict) else None
     if isinstance(provider_turns, bool) or not isinstance(provider_turns, int) or provider_turns < 0:
@@ -596,6 +699,7 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
         ],
         "turns_with_usage_definition": "observed deduplicated assistant message IDs, including unavailable usage; not tool calls or the provider's session turn count",
         "provider_reported_session_turns": provider_turns,
+        "first_pass": first_pass(path),
         "legacy_net_input": legacy_net,
         "legacy_net_input_definition": (
             "sum of deduplicated per-turn input/cache-write/cache-read minus first-turn input/cache total multiplied by turn count; "
@@ -650,17 +754,50 @@ def cache_write_pricing(usage: dict[str, int | None]) -> dict[str, Any]:
     return {"basis": "assumed_all_cache_writes_5m", "five_minute_tokens": total, "one_hour_tokens": 0}
 
 
+def valid_cost(value: Any) -> bool:
+    # Reject booleans and integers too large for the floating-point ledger.
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
+
+
+def validate_budget(cap: Any) -> None:
+    if cap is not None and (not valid_cost(cap) or cap == 0):
+        raise ValueError("max-budget-usd must be positive and finite when supplied")
+
+
+def validate_prices(prices: Any) -> None:
+    if (not isinstance(prices, dict) or set(prices) != set(PRICE_USD_PER_MTOK)
+            or not all(valid_cost(rate) for rate in prices.values())):
+        raise ValueError("rate card must provide finite nonnegative prices for every usage bucket")
+
+
+def validate_campaign_costs(settings: dict[str, Any]) -> None:
+    validate_budget(settings.get("max_budget_usd"))
+    if "price_book" in settings:
+        book = settings["price_book"]
+        validate_prices(book.get("per_million_tokens") if isinstance(book, dict) else None)
+    else:
+        validate_prices(PRICE_USD_PER_MTOK)
+
+
+def cost_sum(values: list[float]) -> float:
+    if not all(valid_cost(value) for value in values):
+        raise ValueError("costs must be finite and nonnegative")
+    try:
+        total = sum(values)
+    except OverflowError as error:
+        raise ValueError("cost total must be finite") from error
+    if not valid_cost(total):
+        raise ValueError("cost total must be finite")
+    return total
+
+
 def rate_card_estimate_details(
     usage: dict[str, int | None],
     per_million_prices: dict[str, float] | None = None,
     *, model_usage_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     prices = PRICE_USD_PER_MTOK if per_million_prices is None else per_million_prices
-    if set(prices) != set(PRICE_USD_PER_MTOK) or any(
-        isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate < 0
-        for rate in prices.values()
-    ):
-        raise ValueError("rate card must provide finite nonnegative prices for every usage bucket")
+    validate_prices(prices)
     cache = cache_write_pricing(usage)
     if model_usage_keys is not None and len(model_usage_keys) > 1:
         # Totals still describe every model in the receipt, but one model's
@@ -670,13 +807,18 @@ def rate_card_estimate_details(
     known = cache["basis"] not in {"unavailable", "inconsistent_provider_ttl_breakdown"}
     if not all(usage.get(key) is not None for key in required) or not known:
         return {"usd": None, "cache_write_pricing": cache}
-    amount = (
-        usage["input_tokens"] * prices["input"]
-        + cache["five_minute_tokens"] * prices["cache_write_5m"]
-        + cache["one_hour_tokens"] * prices["cache_write_1h"]
-        + usage["cache_read_input_tokens"] * prices["cache_read"]
-        + usage["output_tokens"] * prices["output"]
-    ) / 1_000_000
+    try:
+        amount = (
+            usage["input_tokens"] * prices["input"]
+            + cache["five_minute_tokens"] * prices["cache_write_5m"]
+            + cache["one_hour_tokens"] * prices["cache_write_1h"]
+            + usage["cache_read_input_tokens"] * prices["cache_read"]
+            + usage["output_tokens"] * prices["output"]
+        ) / 1_000_000
+    except OverflowError as error:
+        raise ValueError("estimated cost must be finite") from error
+    if not valid_cost(amount):
+        raise ValueError("estimated cost must be finite and nonnegative")
     return {"usd": round(amount, 6), "cache_write_pricing": cache}
 
 
@@ -685,6 +827,7 @@ def observed_model_matches(observed: Any, expected_observed_id: Any) -> bool:
 
 
 def claude_command(settings: dict[str, Any], prompt: str) -> list[str]:
+    validate_campaign_costs(settings)
     command = [
         "claude", "--print", "--output-format", "stream-json", "--verbose", "--model", settings["model"],
         "--effort", settings["effort"], "--no-session-persistence", "--permission-mode", "acceptEdits",

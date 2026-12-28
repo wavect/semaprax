@@ -13,6 +13,16 @@ macro_rules! owned_dispatch_1 {
                     path,
                 } => {
                     if index == args.len() {
+                        for (index, argument) in args.iter().enumerate() {
+                            let lent = params.parameter(index).ownership;
+                            if let Some(place) = Self::lent_argument(argument, lent) {
+                                Self::require_lent_argument(
+                                    place,
+                                    scope.get(&place.root),
+                                    argument.span,
+                                )?;
+                            }
+                        }
                         $this.finish_expr(expression, &return_type, return_ownership)?;
                         $scopes.push(scope);
                     } else {
@@ -212,10 +222,21 @@ macro_rules! owned_dispatch_1 {
                     if direct || matches!(op, BinaryOp::And | BinaryOp::Or) {
                         $publication.publish(&scope);
                     }
+                    if let Some(place) = Self::view_operand_origin(left) {
+                        Self::require_compared_view_owner(
+                            place,
+                            scope.get(&place.root),
+                            left.span,
+                        )?;
+                    }
                     let ResolvedExprKind::Binary { right, .. } = &expression.kind else {
                         unreachable!()
                     };
                     let output = match op {
+                        BinaryOp::Add if left.ty == ResolvedType::U32 => {
+                            $this.require_type(&left.ty, &right.ty, "binary operand")?;
+                            ResolvedType::U32
+                        }
                         BinaryOp::Add
                         | BinaryOp::Sub
                         | BinaryOp::Mul
@@ -254,6 +275,7 @@ macro_rules! owned_dispatch_1 {
                             if !matches!(
                                 &left.ty,
                                 ResolvedType::I64
+                                    | ResolvedType::U32
                                     | ResolvedType::I32
                                     | ResolvedType::Char
                                     | ResolvedType::U8
@@ -845,6 +867,14 @@ macro_rules! owned_dispatch_1 {
                         scope = assigned_scope;
                         $this.mark_value_sources_moved(assigned, &mut scope)?;
                         string_replacement::reopen(&mut scope, &binding.id)?;
+                    } else {
+                        // Issue #3027, as the checkpoint validator: the value's
+                        // scope continues, with the target as it was.
+                        let renewed = scope.get(&binding.id).cloned();
+                        scope = assigned_scope;
+                        if let Some(renewed) = renewed {
+                            scope.insert(binding.id.clone(), renewed);
+                        }
                     }
                     let target = scope.get(&binding.id).cloned();
                     let Some(target) = target else {

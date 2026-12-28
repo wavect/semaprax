@@ -58,6 +58,7 @@ fn expression_bytes(expression: &ResolvedExpr, slot: &impl Fn(&ResolvedType) -> 
     let bound = match &expression.kind {
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
@@ -122,6 +123,7 @@ fn slot_bytes<'t>(declarations: &'t DeclarationIndex, ty: &'t ResolvedType) -> u
             ResolvedType::Never | ResolvedType::Unit => 0,
             ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -148,12 +150,12 @@ fn slot_bytes<'t>(declarations: &'t DeclarationIndex, ty: &'t ResolvedType) -> u
                     0
                 } else if let Some(cases) = declarations.variant_cases(declaration) {
                     // Counts every case: the engines may keep them side by side.
-                    pending.extend(
-                        cases
-                            .iter()
-                            .flat_map(|case| &case.fields)
-                            .map(|field| concrete(&field.ty)),
-                    );
+                    pending.extend(cases.iter().flat_map(|case| &case.fields).map(|field| {
+                        concrete(crate::recursive_variants::fact_type(
+                            declarations,
+                            &field.ty,
+                        ))
+                    }));
                     8
                 } else {
                     CARRIER_BYTES

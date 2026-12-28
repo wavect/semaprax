@@ -17,7 +17,7 @@ use std::path::Path;
 
 const PATH: &str = "fixture-controls.spx";
 const RECEIVER_PATH: &str = "scoped-recovery.spx";
-const COMMA_HELP: &str = "every match arm ends with `,`, including the last one before `}`";
+const COMMA_HELP: &str = "every match arm ends with `,`; the last one and a block may leave it out";
 const PARAMS_HELP: &str = "`main` takes no parameters; read command-line arguments with `args_len()` and `arg_utf8(index)`";
 const RESULT_HELP: &str =
     "`main` returns `i64`, the process exit status: `0` conventionally means success";
@@ -120,6 +120,10 @@ fn module(body: &str) -> String {
     format!(
         r#"module test.refusal_dependency; {CALLS} @id("app.main") fn main() -> i64 {{ {body} }}"#
     )
+}
+
+fn reserved(body: &str) -> String {
+    module(body).replacen("fn main() -> i64 {", "fn main() -> i64 ensures true {", 1)
 }
 
 /// A span derived from one unique named literal site in `source`.
@@ -270,14 +274,14 @@ fn assert_pair(pair: Pair<'_>) {
 #[test]
 fn original_missing_arm_comma_bodies_stay_independent_parser_refusals() {
     for body in [
-        "match 1 { 0 => missing, n => n }",
-        "match 1 { 0 => 0, n => n }",
+        "match 1 { 0 => missing n => n, }",
+        "match 1 { 0 => 0 n => n, }",
     ] {
         let text = source(body);
         let expected = authored(
             "SPX-P106",
             "expected `,` after match arm",
-            span_at(&text, "n => n }", 7, "}"),
+            span_at(&text, "n => n,", 0, "n"),
             Some(COMMA_HELP),
         );
         let refused = crate::parse(&text, Path::new(PATH))
@@ -312,7 +316,8 @@ fn corrected_arm_comma_bodies_keep_original_full_receiver_and_declaration_parity
 
 #[test]
 fn original_reserved_local_result_keeps_full_old_and_current_sequences() {
-    let text = module(RESULT_ORIGINAL);
+    // Without `ensures` the parser names the local `outcome`.
+    let text = reserved(RESULT_ORIGINAL);
     let root = authored(
         T232,
         "declared binding type `bool` does not accept value type `i64`",
@@ -572,7 +577,7 @@ fn negative_and_counterpart_full_receivers_release_actual_storage_through_drop()
     let held = crate::prelude::declarations();
     let identity = (held.as_ptr(), held.len());
     for text in [
-        module(RESULT_ORIGINAL),
+        reserved(RESULT_ORIGINAL),
         module(OUTCOME),
         owned_view_original(),
         owned_view_corrected(),

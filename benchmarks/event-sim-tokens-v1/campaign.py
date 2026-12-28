@@ -837,6 +837,7 @@ def retain_fixed_harness_context(row: dict[str, Any], settings: dict[str, Any], 
 
 def plan(args: argparse.Namespace, semaprax_binary_sha256: str | None = None, *,
          compiler_source_ref: str | None = None) -> dict[str, Any]:
+    common.validate_budget(args.max_budget_usd)
     repo = Path(args.repo).resolve(strict=True)
     commit = resolve_commit(repo, args.base_ref)
     compiler_commit = resolve_commit(repo, compiler_source_ref) if compiler_source_ref is not None else commit
@@ -857,8 +858,8 @@ def plan(args: argparse.Namespace, semaprax_binary_sha256: str | None = None, *,
         raise ValueError(f"artifact path must not already exist: {artifacts}")
     if args.trials_per_arm < MIN_TRIALS_PER_ARM:
         raise ValueError(f"at least {MIN_TRIALS_PER_ARM} trials per arm are required")
-    if args.timeout_seconds <= 0 or (args.max_budget_usd is not None and args.max_budget_usd <= 0):
-        raise ValueError("timeout and optional max budget must be positive")
+    if args.timeout_seconds <= 0:
+        raise ValueError("timeout must be positive")
     if args.model != MODEL or args.effort != EFFORT:
         raise ValueError(f"matched ShiftSim pins --model {MODEL} and --effort {EFFORT}")
     tokenizer = common.tokenizer_metadata(getattr(args, "tokenizer_dir", None))
@@ -912,7 +913,7 @@ def plan(args: argparse.Namespace, semaprax_binary_sha256: str | None = None, *,
         }
     rounds = [arm for i in range(args.trials_per_arm)
               for arm in (ARMS if i % 2 == 0 else tuple(reversed(ARMS)))]
-    return {
+    settings = {
         "schema": profile["campaign_schema"],
         "created_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "benchmark": "event-sim-tokens-v1",
@@ -970,6 +971,8 @@ def plan(args: argparse.Namespace, semaprax_binary_sha256: str | None = None, *,
             "excluded": "all other source files, hidden acceptance corpus/oracle, and original repository history/objects",
         },
     }
+    common.validate_campaign_costs(settings)
+    return settings
 
 
 def single_arm_preflight_plan(
@@ -1007,6 +1010,7 @@ def run_process(command: list[str], cwd: Path, env: dict[str, str], stdout: Path
 
 def launch_calibration(seed_repo: Path, artifacts: Path, seed_commit: str,
                        settings: dict[str, Any], semaprax_bin: Path) -> dict[str, Any]:
+    common.validate_campaign_costs(settings)
     require_authoring_eligibility(settings, semaprax_bin)
     workspace = artifacts / "worktrees" / "calibration"
     error = common.add_seed_worktree(seed_repo, workspace, seed_commit, SEED_FILES)
@@ -1285,6 +1289,7 @@ def seeded_spec_integrity(workspace: Path, settings: dict[str, Any]) -> dict[str
 
 def launch_trial(seed_repo: Path, artifacts: Path, seed_commit: str, trial: dict[str, Any],
                  settings: dict[str, Any], semaprax_bin: Path) -> dict[str, Any]:
+    common.validate_campaign_costs(settings)
     require_authoring_eligibility(settings, semaprax_bin)
     arm, number = trial["arm"], trial["number"]
     label = f"{arm}-{number:02d}"
@@ -1516,10 +1521,10 @@ def summarize(
         selected = [row for row in rows if row.get("arm") == arm]
         accepted = sum(row.get("status") == "accepted" for row in selected)
         costs = [row.get("list_price_estimate_usd") for row in selected]
-        complete_cost_total = sum(costs) if costs and all(isinstance(value, (int, float)) for value in costs) else None
+        complete_cost_total = common.cost_sum(costs) if costs and None not in costs else None
         provider_costs = [row.get("provider_reported_api_equivalent_total_cost_usd") for row in selected]
         provider_cost_total = (
-            sum(provider_costs) if provider_costs and all(isinstance(value, (int, float)) for value in provider_costs)
+            common.cost_sum(provider_costs) if provider_costs and None not in provider_costs
             else None
         )
         usage_rows = [row.get("observed", {}).get("usage", {}) for row in selected]
@@ -1563,6 +1568,7 @@ def summarize(
                 sum(row.get("observed", {}).get("turns_with_usage", 0) for row in selected)
                 if selected else None
             ),
+            **common.first_pass_summary(selected),
             "turns_with_usage_per_attempt": [
                 row.get("observed", {}).get("turns_with_usage", 0) for row in selected
             ],
@@ -1636,6 +1642,7 @@ def main() -> int:
                     "qualify-v6": AUTHORING_PROFILE_SHIFTSIM_V31}[args.action])
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
+        common.validate_budget(args.max_budget_usd)
         semaprax_bin = None
         binary_hash = None
         if args.action in ("run", "preflight") or args.semaprax_bin is not None:

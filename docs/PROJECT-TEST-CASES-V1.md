@@ -28,8 +28,13 @@ In addition, every function of that module that satisfies all of the following
 is a *case* and is executed on its own:
 
 - its display name starts with `test_` (`TEST_CASE_PREFIX`);
-- it takes no parameters and returns `i64`;
-- it carries an explicit `@id`.
+- it takes no parameters and returns `i64`. `fn test_<name>() { … }` returns
+  `0` at its end.
+
+An explicit `@id` is not needed. Without one the case has the automatic
+identity `auto:<module>.<name>`, which `--list`, `--case` and the reports show;
+it changes when the test is renamed. Attributes for
+[declared inputs](#declared-inputs) need the `@id`.
 
 A `test_`-prefixed function of any other shape, such as `fn test_helper(value:
 i64) -> i64`, is an ordinary function and is not a case. Functions in other modules are never cases, regardless of name. Cases use
@@ -94,7 +99,7 @@ the test when they fail. A test without a declared result, `fn test_<name>()
 
 ## Declared inputs
 
-A test of a function that reads files, the environment, stdin or arguments
+A test of a function that reads files, the environment, stdin, arguments or the clock
 declares the answers itself. Attributes between the test's `@id` and its `fn`
 give the inputs and state the expected output:
 
@@ -139,12 +144,13 @@ fn main() -> i64
 | `@given_env("NAME", "value", …)` | one environment variable; once per name | `process.environment.read` |
 | `@given_stdin("text", …)` | all of stdin | `process.stdin.read` |
 | `@given_args("a", "b")` | the arguments; may be empty; each repetition is one more answer | `process.args.read` |
+| `@given_clock("1700000000123")` | one fixed Unix time in milliseconds per single-file test | `clock.read` |
 | `@expect_stdout("text")` | the whole of stdout | `process.stdout.write` |
 | `@expect_stderr("text")` | the whole of stderr | `process.stderr.write` |
 | `@expect_file("path", "text")` | the test wrote this file with this text | `fs.write` |
 | `@expect_called("call")` | the test made this call | the call's effect |
 | `@expect_not_called("call")` | the test did not make this call | the call's effect |
-| `@expect_followed_by("first", "second")` | the test made the first call, and each time a second one later | both effects |
+| `@expect_followed_by("first", "second")` | the first operation and path occurred, and each matching first call had a later matching second call | both effects |
 | `@expect_call_count("call", "2")` | the test made this call so many times | the call's effect |
 
 Design and rules:
@@ -182,8 +188,9 @@ Design and rules:
 `semaprax test <file.spx>` runs every case of one file. In a Project, once one
 function of the test module declares inputs, `main` and all its cases run on
 declared inputs only, so none of them needs, or gets, real access. Both accept
-`--target native` and `--target wasm`, which compile one program for each test,
-and give equal results. Wasm tests run in Node, found on `PATH`, without the
+`--target native` and `--target wasm`, which compile one program for each test.
+The [clock](#a-given-clock) requires a single file and the interpreter or native
+target. Wasm tests run in Node, found on `PATH`, without the
 caller's environment; the native time limits apply to them. `--target wasm` runs
 a Project's tests the same way when none declares inputs; a test there that needs
 arguments, stdin or the environment is then `SPX-P131`. Every collection works
@@ -193,6 +200,12 @@ status past either. The Project's profile still decides which effects its module
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.
+
+Without `--max-steps`, a run on declared inputs has 10,000,000 steps and 200 more
+for each byte of the arguments, standard input, the environment and each file it
+reads, up to 50,000,000
+([Steps and input](TEXT-TOOLKIT-V1.md#steps-and-input)). Boundary answers and the
+comparison of two versions have the same budget. `--max-steps N` is exactly `N`.
 
 ### Several answers
 
@@ -240,14 +253,25 @@ the chosen answers in `given`; `incomplete` lists each such test with `ran` and
 
 ### Expected calls
 
-A call is written as its operation, which means every call of it, or as a file
-operation, one space and the path: `"file_read_text"` or
-`"file_read_text in/a.txt"`. The operations are `args_len`, `arg_utf8`,
+An operation name matches every call of that operation. For a file operation,
+add a space and a path to select only that file. For example, `"file_read_text"`
+matches any path and `"file_read_text in/a.txt"` matches only `in/a.txt`.
+
+The operations are `args_len`, `arg_utf8`,
 `stdin_read`, `env_len`, `env_name_utf8`, `env_value_utf8`, `file_read`,
-`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write` and
-`stderr_write`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
+`file_read_text`, `file_write_new`, `file_write_atomic`, `stdout_write`,
+`stderr_write` and `clock_read`. As in a [recording](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run),
 `stdout_append` and `println` are `stdout_write` calls, one for each write, and
 `stderr_append` and `eprintln` are `stderr_write` calls.
+
+All four call expectations accept `clock_read` in a single-file interpreter
+test with `clock.read` and [a fixed time](#a-given-clock). For example,
+`@expect_call_count("clock_read", "1")` distinguishes reading once from
+reading once per item, even though the time stays fixed.
+`@expect_followed_by("clock_read", "stdout_write")` requires a later write
+after every read. A skipped branch makes no call. The trace lists only
+`clock_read`, without the time. A path or answer qualifier is `SPX-P131`.
+An expectation never supplies a time or enables the host clock.
 
 ```semaprax
 module order.tests;
@@ -279,14 +303,42 @@ fn main() -> i64
 }
 ```
 
-`@expect_followed_by` fails when the first call is missing, or when no second
-call comes after its last one. A failure lists the calls:
-`` `stdin_read` was not called; the calls were args_len ``. They are compared
-after the test returned `0`, like the other expectations. Only the interpreter
-keeps the calls, so `--target native` and `--target wasm` refuse such a test
-with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
-A test that expects calls fails when it makes more than 4,096 of them, or passes
-more than 2 MiB to them, because the rest is not kept.
+### Select reads by their answer
+
+For `stdin_read`, `file_read` and `file_read_text`, append `=empty` or
+`=nonempty` to the operation name to select answers with zero bytes or at
+least one byte. Put any file path after the qualifier, separated by one
+space. An unknown qualifier or one on another operation is `SPX-P131`.
+Unqualified names continue to match both kinds of answer.
+
+| Expectation | What it checks |
+| --- | --- |
+| `@expect_called("stdin_read=empty")` | At least one read returned empty stdin. |
+| `@expect_not_called("file_read=nonempty in/a.txt")` | No read of that file returned any bytes. This also passes if the test never read that file. |
+| `@expect_call_count("file_read_text=empty", "2")` | Exactly two text reads returned empty answers, across all paths. |
+| `@expect_followed_by("file_read_text=empty a.txt", "file_read=nonempty b.txt")` | The test read `a.txt` as text. Every empty answer had a later nonempty byte read of `b.txt`. |
+
+For `@expect_followed_by`, the first operation must occur at the specified
+path, if any. In the last example, skipping the read of `a.txt` fails.
+Reading only nonempty text from it passes without a read of `b.txt`.
+If several answers match the first selector, one matching second call
+after the last of them suffices. Without a first answer filter, every
+first call needs a later match.
+
+The interpreter checks these expectations after the test returns `0`.
+A failure lists the calls, for example
+`` `stdin_read` was not called; the calls were args_len ``.
+In `--json`, the `calls` list shows the actual answer qualifier only for
+read operations and paths queried with an answer filter. For example,
+asking about `"file_read_text=empty a.txt"` can show
+`"file_read_text=nonempty a.txt"`, while a read of `b.txt` remains
+`"file_read_text b.txt"` unless separately selected. The list exposes no
+returned bytes.
+
+Only the interpreter keeps the calls. Both `--target native` and
+`--target wasm` refuse call expectations with `SPX-F118`. A test that
+expects calls fails when it makes more than 4,096 of them or passes more
+than 2 MiB to them, because the rest is not kept.
 
 ### Boundary answers
 
@@ -324,9 +376,11 @@ do not pass or fail the test. Each has its own ending:
 - `failed`: anything else, such as a contract, an index out of range, arithmetic,
   a read of an undeclared file, or `--max-steps`.
 
-The exit status is 1 when a run `failed`, or when no test declares an input, and
-2 for a wrong option. A run that returned may still have a wrong value: the
-report shows the value and does not judge it. `--json` prints
+The exit status is 1 when a run `failed` or no input has boundary variants,
+and 2 for a wrong option. A fixed clock keeps its declared value while the
+runner varies other inputs. It has no boundary variants of its own. A run
+that returned may still have a wrong value. The report shows the value
+without judging it. `--json` prints
 `semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
 has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
 
@@ -340,15 +394,24 @@ go with the option.
 prints a test that repeats a
 [recorded run](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) of a
 function in that file, to append to the file. The name is `test_recorded` when
-none is given. It declares the arguments, stdin and files that the run read,
-expects its output, and checks its result. It changes no file.
+none is given. It declares the arguments, stdin, clock and files that the run
+read, expects its output, and checks its result. It changes no file.
 
 The command first runs the test, and prints nothing when it does not pass, so a
 program that changed since the recording is reported with the difference. It
-also refuses what the attributes cannot state, with status 1: a run that did
-not return, a failed read, a read of the clock, a file that changed between two
-reads, and bytes that are not UTF-8. A recording contains the data the run
-read, and so does the test.
+also exits with status 1 if a run did not return, a read failed, a file
+changed between reads or the bytes were invalid UTF-8. A recording contains
+the data the run read, and so does the test.
+
+For an entry that uses `clock.read`, conversion requires a recorded grant
+and at least one `clock_read` answer. Every answer must contain the same
+[in-range time](#a-given-clock). The case has one `@given_clock`. The
+converter checks the number of clock reads when it runs the case and
+refuses a truncated trace. It never substitutes zero or the current time
+for a missing answer. A clock answer for an entry without that effect
+is also refused. The generated case fixes the time without asserting a
+call count on future test runs. Use [command replay](HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run)
+to compare the full call order.
 
 `--json` prints one object: `schema` is `semaprax.declared-input-tests.v1`,
 with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
@@ -367,15 +430,52 @@ them in the signature and as the `Test inputs` fact.
 
 ### A given clock
 
-No attribute declares a time yet, so a test that uses
-[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
-supplies one fixed time with `declared_inputs::tests_at`: every test that uses
-`clock.read` then reads that number on both engines, and never the real clock.
-`--target wasm` refuses a program in which any function reads the clock, with
-`SPX-F118`. Projects do not admit `clock.read`;
-[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
-[file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
-`--record` replays them.
+In a single file, put `@given_clock` after the test's explicit `@id` to fix
+the time returned by [`clock_read()`](TEXT-TOOLKIT-V1.md#read-the-clock).
+
+```semaprax
+module clock.tests;
+
+permit { clock.read }
+
+@id("clock.tests.fixed")
+@given_clock("1700000000123")
+fn test_fixed() -> i64
+    uses { clock.read }
+{
+    let first = clock_read();
+    if first == 1700000000123 && clock_read() == first { 0 } else { 1 }
+}
+
+@id("clock.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+The argument is one string of ASCII decimal digits after string decoding,
+without a sign, whitespace or leading zeros except for `"0"`. It denotes
+milliseconds since 1970-01-01T00:00:00Z in `0..=253402300799999`. Duplicate,
+malformed or out-of-range answers are `SPX-P131`. The test must still name
+`clock.read` in `uses` and the module must permit it. The attribute grants
+no authority.
+
+The interpreter and native tests return the same time for every read in
+the test, including its callees and all combinations of other answers.
+Other tests choose their own times. Neither engine samples the host clock.
+A comparison requires equal inputs and an `--as-test` witness keeps the
+chosen time. A [converted recording](#a-test-from-a-recording) can supply
+that time too.
+
+A Rust runner can instead supply one time for all clock-using cases with
+`declared_inputs::tests_at`. Combining that input with `@given_clock`, even
+at the same time, is `SPX-P131`. A test using `clock.read` with neither
+input is also `SPX-P131`. A clock read in the Wasm test program remains
+`SPX-F118`. Project test runners do not accept `@given_clock`.
+[Pass the time as data](TEXT-TOOLKIT-V1.md#time-in-a-project) there. For
+the host’s own checks, a [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md)
+narrows real reads and `--record` captures them for replay.
 
 ### Compare two versions
 
@@ -422,6 +522,13 @@ A test whose inputs have several answers is compared once for each combination.
 Its runs are named `<case-id>#1`, `<case-id>#2` and so on, also in `--allow`, and
 the report shows their answers.
 
+An authored identity can itself contain `#`. If `app.test_ann#1` names both a
+single test with that identity and the first run of `app.test_ann`, the
+selector is ambiguous. Both `--allow` and `--as-test` reject it with status 2
+before comparing runs. An unambiguous identity keeps its literal spelling.
+Without either option, inspect `stable_id` and `run` separately in `--json`.
+Each exception can accept at most one difference.
+
 A test is `incomplete` when the second file lacks it or declares other inputs, or
 when a run exceeds `--max-steps`, reads an undeclared file or makes more than
 4,096 calls, and when it has more than 64 combinations. The exit status is 0 only when every test agrees and every
@@ -462,6 +569,26 @@ The comparison uses the interpreter.
 Agreement covers the declared inputs only. A file operation counts as a call also
 when it is refused, such as one with an invalid path.
 
+### Keep a witness as a test
+
+```sh
+semaprax test before.spx --against after.spx --as-test app.test_ann
+semaprax test before.spx --against after.spx --as-test 'app.test_ann#2' --name test_order
+```
+
+This prints a test that repeats one differing run on its declared inputs and
+states one thing that the first version did and the second does not: the result,
+the output, a written file, the order of two calls (`@expect_followed_by`) or
+their number. `#2` names the second run of a test whose inputs have several
+answers. The new test calls the old one, so append it to a file that has both.
+
+The command runs the new test first: it must pass in the first version and fail
+in the second. Otherwise nothing is printed and the status is 1, also when the
+versions agree in this run, when the first version did not return, and when they
+differ only in what no attribute names, such as the limit of a read. No file is
+changed. The option works on two source files; `--allow` and `--json` do not go
+with it.
+
 ### Keep a change inside its scope
 
 ```sh
@@ -498,7 +625,8 @@ first version, every other one in the second.
 | A `main` without `@id`, as `main:<module name>` | yes |
 
 A name stands for an `@id` when exactly one function, record, class, variant, law
-or constant of that version declares it. The comparison reads tokens, not types:
+or constant of that version declares it. The local name of an import stands for
+the `@id` it imports. The comparison reads tokens, not types:
 two spellings of one meaning, such as `(a)` for `a`, differ. Format both versions
 with `semaprax fmt` first.
 
@@ -555,7 +683,26 @@ return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
-`semaprax run` keeps its lines `project execution failed with language status
+An ordinary interpreted Project test that exceeds call depth keeps its
+`call-depth bound exceeded` failure line. When the interpreter recorded a
+denied entry, the human report adds a line such as
+`  refused call to fn count @id("core.count") at src/core.spx:3:1`.
+This identifies the denied declaration. Its location can differ from the
+wrapper or test that called it. The test module's `main` and each named case
+capture their own site before the next evaluation. No case is rerun.
+
+The path comes only from the held Project revision, looked up by the full
+identity and checked against the retained source span. Without that mapping
+or usable coordinates, the line gives only the function and identity.
+The interpreter escapes fields and limits each to 512 characters before
+escaping. It skips source lookup for identities longer than 512 bytes.
+No site is reconstructed from saved JSON. Summaries, envelopes and step
+charges are unchanged. This behavior applies to ordinary interpreter tests
+and makes no claim about native, Web or declared-input adapters.
+
+`semaprax run` puts one plain sentence first for a failed run, `error: <what
+failed>` with ` at <file>:<line>:<column>` where the place is retained, and
+keeps its lines `project execution failed with language status
 <status-json>`, `project execution exhausted its step budget of <n>; <what it
 needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
 contract-failure lines follow the first of them when detail is retained.
@@ -687,5 +834,5 @@ keeps working, while one that pins whole test-envelope bytes observes the new
 - A `test_` function of a non-admitted shape is not a case. The human report
   of `semaprax test` prints one stderr line per such function, `` note: `<name>`
   is not a test case: <rule>; … ``, naming the first rule it misses (parameters,
-  a non-`i64` result, or a missing explicit `@id`); the JSON envelope is
+  or a non-`i64` result); the JSON envelope is
   unchanged and no compiler diagnostic is emitted.

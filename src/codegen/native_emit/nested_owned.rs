@@ -137,6 +137,10 @@ fn collect_record_paths(
                 }
                 pending.push(Frame::Leave(identity));
                 for field in layout.fields.iter().rev() {
+                    if super::sealed_outcome::is_sealed(&field.ty) {
+                        // No borrow reads the field, so it has no alias.
+                        continue;
+                    }
                     let mut path = prefix.clone();
                     path.push(field.field.clone());
                     if matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
@@ -191,6 +195,7 @@ pub(super) fn emit_owned_record_shell(
         Bytes(String),
         String(String),
         Vec(String),
+        Outcome(String, String),
         Scalar(String, String),
         Leave(String),
     }
@@ -240,6 +245,11 @@ pub(super) fn emit_owned_record_shell(
                     if crate::hir::owned_collection_record::vector(&program.declarations, &field.ty)
                     {
                         pending.push(Frame::Vec(destination));
+                    } else if super::sealed_outcome::is_sealed(&field.ty) {
+                        pending.push(Frame::Outcome(
+                            destination,
+                            super::c_variant_symbol(&field.ty),
+                        ));
                     } else if field.ty == ResolvedType::String
                         || crate::map_ops::is_collection(&field.ty)
                     {
@@ -272,6 +282,10 @@ pub(super) fn emit_owned_record_shell(
             }
             Frame::Vec(destination) => {
                 writeln!(output, "    {destination} = (spx_vec_v1) {{0}};")
+                    .expect("writing to string");
+            }
+            Frame::Outcome(destination, symbol) => {
+                writeln!(output, "    {destination} = (struct {symbol}) {{0}};")
                     .expect("writing to string");
             }
             Frame::Bytes(destination) => {

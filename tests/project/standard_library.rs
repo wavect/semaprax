@@ -1418,3 +1418,27 @@ mod owned_failure_composition;
 
 #[path = "standard_library/ndjson.rs"]
 mod ndjson;
+
+// One-package selectors avoid repeating the two wider backend audits during
+// work on path and calendar operations. The ordinary suites retain both.
+#[test]
+#[ignore = "focused std.path conformance on all three engines"]
+fn path_policy_conformance() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|p| p.module == "std.path")
+            .collect(),
+    );
+}
+
+#[test]
+#[ignore = "focused std.time conformance on all three engines"]
+fn utc_conformance() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|p| p.module == "std.time")
+            .collect(),
+    );
+}

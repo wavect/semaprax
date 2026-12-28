@@ -194,6 +194,7 @@ pub fn expr_reason(expr: &Expr) -> Option<UnsupportedReason> {
         ExprKind::VecConstructor { .. } => "typed Vec construction",
         ExprKind::LexicalExit { .. } => "lexical exit",
         ExprKind::Closure { .. } => "closure",
+        ExprKind::Uint32(_) => "checked u32 literal",
         ExprKind::Char(_) => "char literal",
         ExprKind::ArrayU8(_) => "byte array literal",
         ExprKind::RepeatArrayU8 { .. } => "repeated byte array literal",

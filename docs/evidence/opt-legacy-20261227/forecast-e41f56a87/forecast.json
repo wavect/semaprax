@@ -1,0 +1,58 @@
+[
+  {
+    "application": "shiftsim-typed-record-successor",
+    "before_retirement": {
+      "call_proof": 3613343,
+      "fixed_upper": 49860412,
+      "hir_upper": 73711389,
+      "identity_carrier": 565600,
+      "identity_occurrence": 15460480,
+      "prelude_hir": 1173360,
+      "shared_callee_proof": 3038194
+    },
+    "first_refusal": {
+      "additional": 4691312,
+      "full_cost": 4691312,
+      "module_index": 1,
+      "phase": "resolve",
+      "retained_before": 62474659,
+      "retained_cost": 4692599,
+      "sorted_step": 10,
+      "total": 67165971
+    },
+    "path": "dependencies/std.data.json.doc/0.1.0/doc.spx",
+    "receiving": 14848,
+    "retained_shortfall": 6587847,
+    "retained_sum": 73696711,
+    "retired_scratch": 29526,
+    "source": "31a42bee604ddbc8e6dd7149db9a21a3c79083c9955a938570c911b9c6f0093a"
+  },
+  {
+    "application": "catalog-normalizer-project",
+    "before_retirement": {
+      "call_proof": 6352823,
+      "fixed_upper": 40827142,
+      "hir_upper": 72859227,
+      "identity_carrier": 600440,
+      "identity_occurrence": 13893888,
+      "prelude_hir": 881424,
+      "shared_callee_proof": 10303510
+    },
+    "first_refusal": {
+      "additional": 4464406,
+      "full_cost": 4464406,
+      "module_index": 1,
+      "phase": "resolve",
+      "retained_before": 65806552,
+      "retained_cost": 4465693,
+      "sorted_step": 9,
+      "total": 70270958
+    },
+    "path": "dependencies/std.data.json.doc/0.1.0/doc.spx",
+    "receiving": 11136,
+    "retained_shortfall": 5690311,
+    "retained_sum": 72799175,
+    "retired_scratch": 71188,
+    "source": "63a1ee1a3462c57e1506b7b3b07345e1516e25b8c5e51209ebdbdf4b99dcaf09"
+  }
+]

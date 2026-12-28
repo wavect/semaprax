@@ -194,6 +194,7 @@ impl ClonePayload for ResolvedType {
                 | Self::Unit
                 | Self::I64
                 | Self::I32
+                | Self::U32
                 | Self::Char
                 | Self::U8
                 | Self::Usize
@@ -242,6 +243,7 @@ impl ClonePayload for ResolvedType {
                     | Self::Unit
                     | Self::I64
                     | Self::I32
+                    | Self::U32
                     | Self::Char
                     | Self::U8
                     | Self::Usize
@@ -320,6 +322,7 @@ impl ClonePayload for ResolvedType {
                     | Self::Unit
                     | Self::I64
                     | Self::I32
+                    | Self::U32
                     | Self::Char
                     | Self::U8
                     | Self::Usize

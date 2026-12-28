@@ -121,6 +121,15 @@ impl Diagnostic {
         self
     }
 
+    /// Name the place in the source that a build refuses. The first position
+    /// wins, as in [`Self::refused_at`]; synthesized code has none.
+    pub(crate) fn placed(mut self, span: Span) -> Self {
+        if self.span.is_none() && span.start < span.end && span.line != 0 && span.column != 0 {
+            self.span = Some(span);
+        }
+        self
+    }
+
     pub fn json(&self) -> String {
         let location = self.span.map_or_else(
             || "null".to_owned(),

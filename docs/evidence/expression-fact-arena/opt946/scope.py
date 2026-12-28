@@ -174,6 +174,7 @@ def check_invocations(output):
     if not record or checked_metrics(record) != "released":
         raise ValueError("expected one complete invocation measurement")
     rows = []
+    requests = []
     for line in output.splitlines():
         if not line.startswith("invocation limit"):
             continue
@@ -191,6 +192,7 @@ def check_invocations(output):
             if (int(reserved) != floor or int(remaining) != limit - used
                     or int(requested) <= int(remaining) - floor):
                 raise ValueError("inconsistent first refusal")
+            requests.append(int(requested))
         rows.append((limit, floor, ok == "true", used))
     if len(rows) != 6:
         raise ValueError("expected six ordinary invocation controls")
@@ -201,6 +203,13 @@ def check_invocations(output):
         (exact - 1, 0, False, short_used), (exact, 1, False, short_used), (0, 0, False, 0),
     ]:
         raise ValueError("unexpected ordinary invocation boundaries")
+    # Both short runs have exactly one spendable byte less than success.
+    # Their first refused payment must therefore complete the exact invoice.
+    short, reserved, zero = requests
+    if short != exact - short_used or reserved != short:
+        raise ValueError("short request does not complete the exact invoice")
+    if not 0 < zero <= exact:
+        raise ValueError("zero-limit request outside the exact invoice")
     return exact
 
 

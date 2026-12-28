@@ -61,12 +61,26 @@ multiplicity. Ambiguous changes in their indices refuse. Domain and body
 safety are structural obligations for each owner. Recursive edges match by
 call shape. A missing template inventory cannot establish a clean edit.
 
+For induction the comparison first reconstructs each function's call sites
+from its body in graph order. Each site must have a unique ID across the
+module. The report must cover every function and every obligation in order.
+The callee and the edge index must agree with the graph. A call within a
+recursive component needs a decrease check and a call outside it needs a
+dependency check. An inconsistent inventory stops the comparison.
+
 A proved obligation becoming anything else is `lost`. The reverse is
 `recovered`. These take precedence over index changes. Inspect the
 underlying status and reason. A blocked downstream check or unsupported
 measure is distinct from a replayed failure. Template witnesses are
 abstract equivalence classes. A replay in a full engine receipt has the
 scope and bounds of that engine.
+
+An [induction replay](INDUCTION.md#receipts) belongs to its function and
+may show a failure in a deeper call. The full preview retains it in the
+corresponding function row on each side. Its presence or a change to that
+trace alone does not change any obligation. A replay recorded directly
+on an obligation still participates in comparing that obligation. The
+preview decision continues to use the full candidate proof status.
 
 Compact reports include the full receipt digest, profile, decision, both
 proof statuses and contract decision. Missing counts mean zero. Missing

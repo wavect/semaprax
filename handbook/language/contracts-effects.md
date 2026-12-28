@@ -57,7 +57,7 @@ solver evidence, see [Laws and proofs](laws.md).
 A function that performs an effect, or calls one that does, must say so. The
 module permits effects first, then each function lists the ones it uses:
 
-<!-- handbook-smoke: {"stdout":"hi0\n"} -->
+<!-- handbook-smoke: {"stdout":"hi"} -->
 ```semaprax
 module app.hello;
 
@@ -74,7 +74,7 @@ fn main() -> i64
 }
 ```
 
-`run` prints `hi` from `stdout_write`, then `0` from `main`.
+`run` prints `hi` from `stdout_write`; the `0` of `main` is the exit status.
 
 A missing `permit` is `SPX-E101`. A missing `uses` is `SPX-E102`. Each message
 names both edits.

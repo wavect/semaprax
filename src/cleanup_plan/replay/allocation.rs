@@ -206,10 +206,7 @@ impl ReplayBudget {
         match self.payer {
             #[cfg(test)]
             AllocationPayer::Oracle(lease) => lease.refused(),
-            AllocationPayer::ActiveBuilder => {
-                crate::bounded_output::active_refused()
-                    || crate::bounded_output::active_limit().is_none()
-            }
+            AllocationPayer::ActiveBuilder => crate::bounded_output::active_absent_or_refused(),
             _ => crate::bounded_output::active_refused(),
         }
     }

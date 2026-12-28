@@ -220,6 +220,7 @@ pub(super) fn operation_counts(program: &ResolvedProgram, wanted: &str) -> (usiz
                 E::HostCommandCall(call) => pending.extend(&call.args),
                 E::Int(_)
                 | E::Int32(_)
+                | E::Uint32(_)
                 | E::Char(_)
                 | E::Uint8(_)
                 | E::Usize(_)

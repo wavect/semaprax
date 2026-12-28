@@ -551,6 +551,7 @@ pub(crate) fn type_eq_with_work<E>(
         | (T::Unit, T::Unit)
         | (T::I64, T::I64)
         | (T::I32, T::I32)
+        | (T::U32, T::U32)
         | (T::Char, T::Char)
         | (T::U8, T::U8)
         | (T::Usize, T::Usize)

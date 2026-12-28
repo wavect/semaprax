@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "block_statement/pairs.rs"]
+pub(super) mod pairs;
+
 /// Renders one statement of a multi-line block body. Unsafe boundary
 /// statements open their own indented braces; their ordinary block bodies
 /// recurse through this same helper.
@@ -43,7 +46,7 @@ fn write_block_statement(
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("unsafe bodies always parse as blocks");
             };
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -51,9 +54,14 @@ fn write_block_statement(
         Statement::While {
             condition, body, ..
         } => {
+            let (clauses, condition) = loop_invariants::of_loop(condition, body);
             write_indent(output, depth);
             write!(output, "while ").unwrap();
             write_expr(output, condition, 0);
+            for clause in clauses {
+                write!(output, " invariant ").unwrap();
+                write_record_literal_delimited_expr(output, clause);
+            }
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("while bodies always parse as blocks");
             };
@@ -63,7 +71,7 @@ fn write_block_statement(
                 write_record_literal_delimited_expr(output, measure);
             }
             writeln!(output, " {{").unwrap();
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -84,7 +92,7 @@ fn write_block_statement(
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("for bodies always parse as blocks");
             };
-            write_block_items(output, statements, tail, depth + 1, placement);
+            write_block_items(output, statements, tail, depth + 1, placement, false);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -120,12 +128,28 @@ pub(super) fn write_block_items(
     tail: &Expr,
     depth: usize,
     placement: &comments::Placement,
+    compact: bool,
 ) {
     let mut index = 0;
     while let Some(statement) = statements.get(index) {
+        if loop_invariants::is_minted(statement) {
+            index += 1;
+            continue;
+        }
         let start = statement_span(statement).start;
         placement.leading(output, start, depth);
-        if let Some(range) = range_for::prepare(&statements[index..]) {
+        let pair = if compact {
+            pairs::binding(&statements[index..])
+        } else {
+            None
+        };
+        if let Some((left, right, value)) = pair {
+            write_indent(output, depth);
+            write!(output, "let ({left}, {right}) = ").unwrap();
+            write_expr(output, value, 0);
+            writeln!(output, ";").unwrap();
+            index += 3;
+        } else if let Some(range) = range_for::prepare(&statements[index..]) {
             write_indent(output, depth);
             write!(output, "for {} in ", range.item).unwrap();
             write_expr(output, range.first, 0);
@@ -134,7 +158,14 @@ pub(super) fn write_block_items(
                 write_expr(output, limit, 0);
             }
             writeln!(output, " {{").unwrap();
-            write_block_items(output, range.statements, range.tail, depth + 1, placement);
+            write_block_items(
+                output,
+                range.statements,
+                range.tail,
+                depth + 1,
+                placement,
+                false,
+            );
             placement.closing(output, range.body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
@@ -150,4 +181,38 @@ pub(super) fn write_block_items(
     write_expr(output, tail, 0);
     writeln!(output).unwrap();
     placement.trailing(output, tail.span.start, depth);
+}
+
+/// The invariant `index` of a `while` that stands in one line, or its body.
+pub(super) fn write_while_clause<'a>(
+    output: &mut impl std::fmt::Write,
+    frames: &mut FormatFrameStack<ExprFormatFrame<'a>>,
+    condition: &'a Expr,
+    (body, index): (&'a Expr, usize),
+) {
+    use ExprFormatFrame as Frame;
+    let (clauses, _) = loop_invariants::of_loop(condition, body);
+    let Some(clause) = clauses.get(index).copied() else {
+        frames.push(Frame::WhileBody(body));
+        return;
+    };
+    write!(output, " invariant ").unwrap();
+    frames.push(Frame::WhileClauses(condition, body, index + 1));
+    if contains_record_construction(clause) {
+        write!(output, "(").unwrap();
+        frames.push(Frame::Close(')'));
+    }
+    frames.push(Frame::Expr(clause, 0));
+}
+
+pub(super) fn statement_span(statement: &Statement) -> crate::ast::Span {
+    match statement {
+        Statement::Let { span, .. }
+        | Statement::Assign { span, .. }
+        | Statement::Unsafe { span, .. }
+        | Statement::While { span, .. }
+        | Statement::For { span, .. }
+        | Statement::ForBorrow { span, .. }
+        | Statement::ForOwn { span, .. } => *span,
+    }
 }

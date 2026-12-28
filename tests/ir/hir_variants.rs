@@ -166,3 +166,81 @@ fn independent_hir_validation_rejects_case_order_exhaustiveness_and_binding_muta
         "SPX-H006"
     );
 }
+
+const LIST: &str = r#"
+module t;
+@id("t.step")
+variant Step {
+    @id("t.step.add") Add { @id("t.step.add.n") n: i64 },
+    @id("t.step.stop") Stop,
+}
+@id("t.wide")
+variant Wide {
+    @id("t.wide.all") All { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64 },
+}
+@id("t.main")
+fn main() -> i64 {
+    let mut steps = vec_with_capacity<Step>(2usize);
+    steps = vec_push<Step>(steps, Step::Add { n: 41 });
+    steps = vec_push<Step>(steps, Step::Stop {});
+    match vec_get<Step>(steps, 0usize) {
+        Step::Add { n } => n + 1,
+        Step::Stop {} => 0,
+    }
+}
+"#;
+
+/// A vector of a variant of Copy scalars (#3055) validates as written, and a
+/// vector operation whose element is a variant without a row, here one of nine
+/// words, is refused by the validator and by both backends on their own.
+#[test]
+fn a_forged_element_of_a_list_of_cases_is_refused() {
+    let program = parse(LIST, Path::new("hir-variant-list.spx")).unwrap();
+    let program = hir::resolve(&program).unwrap();
+    hir::validate(&program).unwrap();
+    let wide = ResolvedType::Nominal {
+        declaration: DeclarationId::new("t.wide"),
+        arguments: Vec::new(),
+    };
+    let refused = |forged: &hir::ResolvedProgram| {
+        assert_eq!(hir::validate(forged).unwrap_err().code, "SPX-H006");
+        assert!(semaprax::codegen::emit_hir_c(forged).is_err());
+        assert!(semaprax::wasm::emit_resolved_module(forged).is_err());
+    };
+
+    // The room of the vector is made for the other variant.
+    let mut made = program.clone();
+    let ResolvedExprKind::Block { statements, .. } = &mut made.functions[0].body.kind else {
+        panic!("main body must be a block");
+    };
+    let hir::ResolvedStatement::Let { value, .. } = &mut statements[0] else {
+        panic!("the first statement binds the vector");
+    };
+    let ResolvedExprKind::Call { type_arguments, .. } = &mut value.kind else {
+        panic!("the vector is made by a call");
+    };
+    *type_arguments = vec![wide.clone()];
+    refused(&made);
+
+    // A push names the other variant.
+    let mut pushed = program.clone();
+    let ResolvedExprKind::Block { statements, .. } = &mut pushed.functions[0].body.kind else {
+        panic!("main body must be a block");
+    };
+    let hir::ResolvedStatement::Assign { value, .. } = &mut statements[1] else {
+        panic!("the second statement assigns the vector");
+    };
+    let ResolvedExprKind::Call { type_arguments, .. } = &mut value.kind else {
+        panic!("the vector grows by a call");
+    };
+    *type_arguments = vec![wide.clone()];
+    refused(&pushed);
+
+    // A read gives a value of the other variant.
+    let mut read = program.clone();
+    let ResolvedExprKind::Match { scrutinee, .. } = &mut match_expr_mut(&mut read).kind else {
+        panic!("main ends with a match");
+    };
+    scrutinee.ty = wide;
+    refused(&read);
+}

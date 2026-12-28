@@ -31,12 +31,16 @@ def publication_seal(raw, nonce, receipt):
     if (type(receipt) is not bytes or not receipt.endswith(b'\n')
             or receipt.count(b'\n') != 1 or b'\r' in receipt):
         raise Refusal('compiler receipt must be one byte record with a terminal LF')
-    seal = closed(decode(raw), ['schema', 'nonce', 'receipt_bytes', 'receipt_sha256'])
+    fields = ('schema', 'nonce', 'receipt_bytes', 'receipt_sha256')
+    seal = closed(decode(raw), fields)
     if (seal['schema'] != 'semaprax.json-codec-publication-seal.v1'
             or seal['nonce'] != nonce or type(seal['receipt_bytes']) is not int
             or seal['receipt_bytes'] != len(receipt)
             or seal['receipt_sha256'] != 'sha256:' + hashlib.sha256(receipt).hexdigest()):
         raise Refusal('compiler stdout seal and retained artifact differ')
+    # Match the Rust PublicationSeal field order even if the input permutes it.
+    if raw != encode({key: seal[key] for key in fields}):
+        raise Refusal('compiler stdout seal differs from canonical publication bytes')
     return seal
 
 
@@ -262,6 +266,20 @@ def validate_trusted_receipt(raw, argv, cwd, compiler, selected):
         'inventories': inventories}
 
 
+def _trial_root(authority, configuration, arm, candidate):
+    """Check the selected arm before creating evidence or starting a runtime."""
+    if (type(arm) is not str or arm not in configuration['arms']
+            or configuration['runtime_contracts_sha256'][arm] != authority.contract_sha256):
+        raise Refusal('shared-runtime trial arm/contract differs')
+    # Require the declared spelling, without resolving links or collapsing '..'.
+    # Pass a held path to the broker, never a caller-controlled path-like object.
+    root = authority.workspace_root
+    if os.fspath(candidate) != str(root):
+        raise Refusal('candidate must be the fixed qualified workspace root')
+    authority.authorize_cwd(str(root))
+    return root
+
+
 def run_shared_trial(authority, configuration, arm, prompt, candidate, evidence):
     """Explicit new backend entry; callers retain old codex-exec unless selected.
 
@@ -271,6 +289,7 @@ def run_shared_trial(authority, configuration, arm, prompt, candidate, evidence)
     from compiler_shared_runtime import Session, matched_configuration
     configuration = matched_configuration(configuration)
     require_authority(authority)
+    candidate = _trial_root(authority, configuration, arm, candidate)
     authority.check_private_path(evidence)
     evidence.mkdir()
     with Session(authority, evidence / 'runtime', configuration) as session:

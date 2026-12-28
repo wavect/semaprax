@@ -6,6 +6,10 @@ Status: implementation authored; focused verification pending the complete OPT
 implementation batch. Additive source conventions over v2; the application
 platform completion row remains Partial. No hosted or production evidence.
 
+[Typed webapp views v1](WEBAPP-VIEWS-V1.md) shows how the single-file
+Workboard example uses readable row fields for cards, boards and details.
+Its two workflows demonstrate how to save a coordinated change.
+
 ## Sign-in and CSRF
 
 The generated server accepts at most five sign-in attempts per login and twenty
@@ -28,6 +32,29 @@ sign-out and entity mutations return 401; a signed-in request with a missing or
 mismatched token returns 403. These tokens supplement the existing SameSite cookie and do not grant permissions.
 Existing HTTP clients must adopt this explicit mutation protocol.
 
+## Browser route and session state
+
+Each hash navigation stages its account, setup flag, readable collections and
+row indexes together. Only the current navigation can publish them or show a
+load error. This also applies to browser back and forward navigation. A failed
+collection request, invalid array or invalid row gives a retryable error.
+A genuine empty array still displays an empty list. A session-required 401
+returns the user to sign-in. Late history responses cannot change a newer view.
+
+The generated client serializes sign-in and sign-out. It discards rows, indexes,
+searches, filters, sorting and pagination when signing out, receiving a session
+refusal, changing account or setup identity, or clearing a failed load. Signing
+back in starts with fresh list state even for the same account. This is local
+to the current page. Independent HTTP reads do not constitute an atomic server
+snapshot, and the server checks permissions on every request.
+
+A view allows one pending create, save or delete. Navigation or a session
+change invalidates its outstanding callbacks. The client checks again after
+obtaining the CSRF token and before sending the write. A write already sent
+may still commit. Late responses cannot redirect a newer view or display an
+old error there. After a network failure inspect the current data before
+retrying manually. The client never automatically resubmits a write.
+
 ## Row-aware create preflight
 
 For a row-aware `can_write` policy, the generated server evaluates the
@@ -44,6 +71,17 @@ The browser's New control and the server use the same runtime decision:
 definitive row denials hide the control or return 403 early, while unknown row
 values preserve the form and leave permission to the concrete server check.
 The partial predicate never grants write authority.
+
+## Coordinated workflow changes
+
+When a write policy reads several workflow fields with available next
+states, an edit can propose those steps together. Each select offers only
+the current state and its legal outgoing steps. A partial selection may
+fail the policy until another field changes. The browser checks the full
+proposal on Save. The server independently checks the old row, every
+transition and the proposed row. A single movable workflow field still
+uses the policy to filter its choices. This mechanism does not search for
+combinations involving non-workflow controls.
 
 ## Pairwise cross-row rules
 

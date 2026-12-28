@@ -394,6 +394,7 @@ fn collect_expression(expression: &ResolvedExpr, declarations: &mut BTreeSet<Dec
         ResolvedExprKind::Project { base, .. } => collect_expression(base, declarations),
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Uint32(_)
         | ResolvedExprKind::Char(_)
         | ResolvedExprKind::Uint8(_)
         | ResolvedExprKind::Usize(_)
@@ -622,7 +623,8 @@ pub(super) fn is_admitted_owned_string_variant_field(
 ) -> bool {
     *ty == ResolvedType::String
         || nested_record_copy_scalar_is_admitted(ty)
-        || is_admitted_copy_aggregate_variant_field(declarations, ty)
+        || (is_admitted_copy_aggregate_variant_field(declarations, ty)
+            && !crate::recursive_variants::is_recursive(declarations, ty))
 }
 
 /// The direct, monomorphic owned-string variant profile. A string leaf is a
@@ -701,9 +703,12 @@ pub(crate) fn is_admitted_copy_aggregate_variant_field(
     if !arguments.is_empty() {
         return false;
     }
-    if declarations.declaration(declaration).map(|item| item.kind) != Some(DeclarationKind::Record)
-    {
-        return false;
+    match declarations.declaration(declaration).map(|item| item.kind) {
+        Some(DeclarationKind::Record) => {}
+        Some(DeclarationKind::Variant) => {
+            return crate::recursive_variants::is_node(declarations, ty)
+        }
+        _ => return false,
     }
     declarations.type_flags(ty).is_some_and(|facts| {
         facts.copy && facts.sized && !facts.contains_resource && !facts.needs_drop
@@ -731,7 +736,8 @@ fn classify_nested_owned_byte_record(
         | ResolvedType::F32
         | ResolvedType::F64
         | ResolvedType::Bool => NestedOwnedRecordAdmission::NoOwnedBytes,
-        ResolvedType::Never
+        ResolvedType::U32
+        | ResolvedType::Never
         | ResolvedType::Unit
         | ResolvedType::ArrayU8(_)
         | ResolvedType::String
@@ -852,6 +858,7 @@ fn classify_nested_owned_byte_record_head<'a>(
             }
             Frame::Type(
                 ResolvedType::Never
+                | ResolvedType::U32
                 | ResolvedType::Unit
                 | ResolvedType::ArrayU8(_)
                 | ResolvedType::String

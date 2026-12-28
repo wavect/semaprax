@@ -13,6 +13,9 @@ pub(crate) struct Probes<'a> {
         &'a DeclarationId,
         &'a crate::hir::NominalPayload<crate::hir::ResolvedFieldDeclaration>,
     )>,
+    /// The cases stay in the index: no snapshot is taken or paid for, and a
+    /// lookup pays as one in the index does.
+    cases: &'a DeclarationIndex,
 }
 fn collect<'a, V>(
     map: &'a std::collections::BTreeMap<DeclarationId, V>,
@@ -58,6 +61,7 @@ impl<'a> Probes<'a> {
             declarations: collect(&index.declarations, admission)?,
             parameters: collect(&index.type_parameters, admission)?,
             fields: collect(&index.record_fields, admission)?,
+            cases: index,
         })
     }
 }
@@ -97,6 +101,13 @@ impl Index for Probes<'_> {
         work: &mut Work<'_>,
     ) -> Result<Option<&Vec<crate::hir::ResolvedFieldDeclaration>>, ()> {
         get(&self.fields, key, work).map(|value| value.map(|v| &**v))
+    }
+    fn cases(
+        &self,
+        key: &DeclarationId,
+        work: &mut Work<'_>,
+    ) -> Result<Option<&Vec<crate::hir::ResolvedVariantCaseDeclaration>>, ()> {
+        Index::cases(self.cases, key, work)
     }
 }
 

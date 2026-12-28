@@ -130,6 +130,16 @@ layout. This addition does not widen public export signatures. The cross-backend
 widths and indices, empty and derived views, and high-bit words against an
 independent scalar byte loop.
 
+Public Useful Data Export v1 admits this word option only as the immediate
+scrutinee of a by-value match on the verified compiler operation. The two
+unguarded arms must name the exact prelude `Some` (binding its value) and
+`None` cases in either order. The match produces `bool`, `i64`, `u8` or
+`usize` internally. Arguments and arm bodies still undergo ordinary profile
+checks, including nested matches in `std.bytes`. Storing the option, passing
+or returning it, constructing it separately, or substituting a wildcard
+remains outside the profile. Public parameters, results, scratch and status
+rules and command profiles are unchanged.
+
 `byte_zero_prefix(value: borrow Slice<u8>) -> usize`, with stable identity
 `core.bytes.zero-prefix`, returns the number of leading zero bytes. It returns
 zero for an empty view and the view length for an all-zero view. The scan stops
@@ -459,6 +469,25 @@ and byte-range failures publish through `__spx_data_status_v1`; they do not call
 that fallback. The ordinary entry-wrapper profile separately uses the
 status-carrying form. Keeping those profiles distinct preserves the frozen
 legacy Project-v3 byte KAT without weakening typed status publication.
+
+The classic, unmetered data profile retains its original pre-subtraction
+stack check when **every** emitted body is a scalar leaf. The admitted
+forms are literals, unprojected parameters, empty-statement blocks around
+these expressions or a single `byte_len` on a slice parameter. No ordinary
+calls, loops, owners, effects, contracts, function values or instances
+qualify. Each actual frame must fit eight bytes. A mixed module uses the
+general status-based stack check throughout.
+
+The private stack starts at 131,072. Each wrapper reserves eight bytes and
+the target charges at least one private depth unit before the only possible
+host call, `spx_bytes_as_slice`. Reentry through any wrapper counts against
+the same depth. A throwing import strands its depth charge with its frame.
+An outer return can restore additional stack space. The first refused
+activation cannot call out, so even 257 wrapper and target pairs need at
+most 4,112 bytes of the 65,536 private bytes. The original check therefore
+cannot fire. This argument assumes a conforming engine with sufficient
+execution resources. It does not justify reuse after an arbitrary engine
+interruption between reserving wrapper space and entering the target.
 
 The ordinary Web wrapper reserves internal status values 11 and 12 for the
 two byte-range outcomes, and 16 for the owned bounded byte buffer's element

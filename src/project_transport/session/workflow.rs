@@ -253,7 +253,7 @@ impl Session {
                 == crate::project::ProjectProfile::PublicGenericWasmProviderV1
             {
                 return Err(super::parameter_diagnostic(
-                    "public-generic-wasm-provider.v1 has no Agent Transport build route until its compiler Core Wasm provider emitter exists",
+                    "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Agent Transport build route yet",
                 ));
             }
             let target = take_string(&mut params, "target")?;

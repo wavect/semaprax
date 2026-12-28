@@ -146,9 +146,12 @@ the exact manifest binds the ordered source list. Each change uses a source
 index and original byte ranges. Retain the complete original inventory for
 reconstruction.
 
-Project builds publish two explicit targets:
+Project builds publish these explicit targets:
 
 - `--target web` (the default) publishes the digest-bound scalar Web package;
+- `--target npm` publishes the same package with a name and version, so that
+  npm can install its folder. A manifest without a version gets `0.0.0` and
+  `private`;
 - `--target native` publishes one linked entry-closure executable compiled by
   the same held Clang C11 pipeline as the single-file native lane.
 

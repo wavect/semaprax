@@ -13,10 +13,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         args: &[ResolvedExpr],
     ) -> Result<CValue, Diagnostic> {
         use crate::vec_ops::VecOp;
-        let fields =
+        // A variant has a row of words too, and no fields of its own (#3055).
+        let cases =
+            crate::hir::copy_record_collection::variant_cases(&self.program.declarations, element)
+                .map(std::borrow::Cow::into_owned);
+        let fields = if cases.is_some() {
+            Vec::new()
+        } else {
             crate::hir::copy_record_collection::fields(&self.program.declarations, element)
                 .ok_or_else(|| backend_error("Copy record Vec element is not admitted"))?
-                .to_vec();
+                .to_vec()
+        };
         if args.len() != op.arity()
             || args
                 .iter()
@@ -25,7 +32,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         {
             return Err(backend_error("Copy record Vec argument shape is invalid"));
         }
-        let width = fields.len();
+        let width = cases.as_deref().map_or(
+            fields.len(),
+            crate::hir::copy_record_collection::variant_width,
+        );
+        if cases.is_some() && !op.admits_variant_row() {
+            return Err(backend_error("a Vec of a variant has no such operation"));
+        }
         self.require_type(
             &expr.ty,
             &op.resolved_return_type(element),
@@ -71,6 +84,20 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ));
             let jump = self.operation_failure_jump()?;
             self.line(&format!("if ({} >= spx_vec_len(spx_ctx, &({}), UINT32_C(1)) / UINT64_C({width})) {{ spx_status = spx_vec_failure(spx_ctx, UINT32_C(2)); {jump} }}", values[1].code,values[0].code));
+            if let Some(cases) = &cases {
+                let mut words = Vec::with_capacity(width);
+                for index in 0..width {
+                    let bits = self.temporary(&ResolvedType::Usize)?;
+                    self.line(&format!("spx_status = spx_vec_get(spx_ctx, &({}), UINT32_C(1), {} * UINT64_C({width}) + UINT64_C({index}), &{bits});",values[0].code,values[1].code));
+                    self.emit_operation_failure_check()?;
+                    words.push(bits);
+                }
+                self.emit_variant_from_row(element, cases, &words, &temporary)?;
+                return Ok(CValue {
+                    code: temporary,
+                    ty: element.clone(),
+                });
+            }
             for (index, field) in fields.iter().enumerate() {
                 let bits = self.temporary(&ResolvedType::Usize)?;
                 self.line(&format!("spx_status = spx_vec_get(spx_ctx, &({}), UINT32_C(1), {} * UINT64_C({width}) + UINT64_C({index}), &{bits});",values[0].code,values[1].code));
@@ -116,7 +143,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         })
                         .collect::<Vec<_>>()
                         .join(", ");
-                    self.line(&format!("const uint64_t {row}[{width}] = {{ {words} }};"));
+                    if let Some(cases) = &cases {
+                        self.line(&format!("uint64_t {row}[{width}] = {{ UINT64_C(0) }};"));
+                        self.emit_row_from_variant(element, cases, &item.code, &row)?;
+                    } else {
+                        self.line(&format!("const uint64_t {row}[{width}] = {{ {words} }};"));
+                    }
                     if op == VecOp::Push {
                         self.line(&format!("spx_status = spx_copy_vec_push(spx_ctx, &{source}, UINT64_C({width}), {row}, &{destination});"));
                     } else {
@@ -128,8 +160,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         "(void)spx_copy_vec_check(spx_ctx, &{source}, UINT64_C({width}));"
                     ));
                     let jump = self.operation_failure_jump()?;
-                    self.line(&format!("if ({} > UINT64_C(8192) / UINT64_C({width})) {{ spx_status = spx_vec_failure(spx_ctx, UINT32_C(3)); {jump} }}",values[1].code));
+                    self.line(&format!("if ({} > SPX_VEC_MAX_CAPACITY / UINT64_C({width})) {{ spx_status = spx_vec_failure(spx_ctx, UINT32_C(3)); {jump} }}",values[1].code));
                     self.line(&format!("spx_status = spx_vec_reserve_exact(spx_ctx, UINT32_C(1), &{source}, {} * UINT64_C({width}), &{destination});",values[1].code));
+                }
+                VecOp::Pop => {
+                    self.line(&format!(
+                        "(void)spx_copy_vec_check(spx_ctx, &{source}, UINT64_C({width}));"
+                    ));
+                    self.line(&format!("spx_status = spx_vec_pop(spx_ctx, UINT32_C(1), &{source}, UINT64_C({width}), &{destination});"));
                 }
                 VecOp::Clear => self.line(&format!(
                     "spx_status = spx_vec_clear(spx_ctx, UINT32_C(1), &{source}, &{destination});"

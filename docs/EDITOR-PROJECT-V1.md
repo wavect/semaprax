@@ -80,7 +80,8 @@ domain-specific `source_digest`. Validate open buffer bytes before using any
 locations. All rows use zero-based `doc` slots in this source array and
 half-open UTF-8 byte ranges `start` through `end` in the indicated file.
 
-The checked index contains four arrays, each ordered by slot and start.
+The checked index contains four arrays, each ordered by slot and start. A
+Project with class methods, invariants or law sources has one more, `records`.
 
 | Array | Additional fields | Selected range |
 | --- | --- | --- |
@@ -88,6 +89,17 @@ The checked index contains four arrays, each ordered by slot and start.
 | `identities` | `kind`, `target` | Quoted ID token of a `declaration_id` or `import_id` |
 | `imports` | `target`, `name` | Local alias in a function import |
 | `calls` | `caller`, `target`, `name` | Callee token of a direct call |
+| `records` | `id`, `name`, `name_start`, `name_end` | Record whose invariant clauses call a function, with these clauses |
+
+In such a Project a method is a row of `functions` with the ID of its class as
+`owner`. Two classes can have methods of the same name, and a call of a method
+has the method's own name in every source. The `caller` of a call can be a
+record. The ID in `law contract "..."` is an `identities` row of the kind
+`law_subject`. A law source is in `sources`, but an overlay cannot replace it.
+A reader that does not know `records` must refuse the report. The Python adapter
+uses these rows for navigation, references and call hierarchies. It offers no
+rename, completion or signature help in such a Project; the
+[installed server](LANGUAGE-SERVER-V1.md#rename) has rename there.
 
 Target and caller values are resolved persistent function IDs. The index
 includes checked providers outside entry and test closures, and calls in
@@ -134,7 +146,7 @@ bytes, disk revision, candidate revision and graph digest all match.
 
 The disk Project must already verify. Both manifest layouts require
 2 through 16 ordinary declared files. The editor admits only those exact
-files and rejects law sources and additional dependency sources. The
+files, law sources included, and rejects additional dependency sources. The
 compiler's internal module capacity includes dependencies and grants no
 extra manifest slots. Each path is at most 240 bytes. Both disk and
 attempted snapshots must fit the selected profile.

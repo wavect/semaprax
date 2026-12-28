@@ -219,6 +219,14 @@ pub fn build_trace_path_certificate(
             "cleanup plan and semantic dictionary belong to different functions",
         ));
     }
+    if function.return_type == ResolvedType::U32
+        || function
+            .params
+            .iter()
+            .any(|param| param.ty == ResolvedType::U32)
+    {
+        return Err(certificate_error("u32 signatures are outside callable v2"));
+    }
     let leaves = collect_plan_leaves(function)?;
     let mut live = BTreeSet::new();
     for place in &function.cleanup_plan.entry_state.live_owned_parameters {
@@ -307,6 +315,9 @@ pub fn build_trace_path_certificate(
                                 ))
                             }
                             ResolvedType::Unit => TracePathOutcome::ScalarSuccess,
+                            ResolvedType::U32 => {
+                                return Err(certificate_error("u32 result is outside callable v2"))
+                            }
                             ResolvedType::I64
                             | ResolvedType::I32
                             | ResolvedType::Char

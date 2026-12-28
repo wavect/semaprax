@@ -9,7 +9,7 @@ pub(crate) fn stream_nested_outcome_signature_admitted(
     let copy =
         |ty| super::super::collection_outcome::nested::copy_record_helper_admitted(index, ty);
     let nested = |ty| {
-        super::super::owned_collection_record::admitted(ty, index)
+        super::super::owned_collection_record::selector_admitted(ty, index)
             || super::super::collection_outcome::nested::admitted(index, ty)
             || super::super::collection_outcome::nested::record_payload_admitted(index, ty)
     };

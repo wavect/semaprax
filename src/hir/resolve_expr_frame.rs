@@ -572,6 +572,7 @@ pub(super) fn frame_owned_capacity_with(
                     | Type::MutFunctionI64
                     | Type::I64
                     | Type::I32
+                    | Type::U32
                     | Type::Char
                     | Type::U8
                     | Type::Usize

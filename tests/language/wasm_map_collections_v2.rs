@@ -193,7 +193,7 @@ if (i === 0) {
   if (js.split(marker).length !== 2 || js.split(grow).length !== 2) throw Error('missing move counter site');
   // The unmodified module above owns its maps. Leave the arena unopened
   // on this second instance to measure the host fallback's actual moves.
-  const open = '      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);';
+  const open = /\n *texts\.open\(wasmInstance, [^\n]*/;
   if (js.split(open).length !== 2) throw Error('missing module arena initialization');
   const measured = 'export let growth=0, shifts=0;\n' +
     js.replace(open, '').replace(marker, marker+' shifts += count;').replace(grow, grow+' if (map.order !== null) growth += map.size;');
@@ -271,6 +271,72 @@ fn wasm_rank_ring_uses_every_u16_slot_without_aliasing() {
     );
 }
 
+/// The second instance leaves the module arena unopened, so the host holds the
+/// map, in chunks of 16 entries instead of 4,096.
+#[test]
+fn wasm_map_chunks_split_and_join_in_module_memory_and_on_the_host() {
+    run(
+        super::map_collections_v2::CHUNKS,
+        &r#"if (instance.exports.semaprax_main() !== ANSWERn) throw Error('map in module memory');
+if (i === 0) {
+  const js = await readFile('./semaprax.js','utf8');
+  const open = /\n *texts\.open\(wasmInstance, [^\n]*/;
+  const size = 'const collectionChunk = 4096;';
+  if (js.split(open).length !== 2 || js.split(size).length !== 2) throw Error('missing storage site');
+  const host = js.replace(open, '').replace(size, 'const collectionChunk = 16;');
+  const probe = await import('data:text/javascript;base64,'+Buffer.from(host).toString('base64'));
+  const check = await probe.instantiateBytes(bytes);
+  if (check.instance.exports.semaprax_main() !== ANSWERn) throw Error('map chunks on the host');
+}"#
+        .replace("ANSWER", &super::map_collections_v2::CHUNKS_ANSWER.to_string()),
+    );
+}
+
+/// Module memory numbers 65,536 entries; the host takes the map with the next
+/// one and divides it into chunks.
+#[test]
+fn wasm_string_counts_grow_past_the_entries_of_module_memory() {
+    run(
+        r#"module test.counts_limit;
+@id("map.main") fn main()->i64 {
+    let mut m=map_new<string,i64>(1048576usize);
+    let mut i=0;
+    while i<70000 {
+        m=map_add<string,i64>(m,string_from_i64(100000+(i*7919)%70000),i);
+        i=i+1;
+        0
+    }
+    m=map_remove<string,i64>(m,"134567");
+    m=map_add<string,i64>(m,"134567",1);
+    let mut ok=map_len<string,i64>(m)==70000usize && map_get_or<string,i64>(m,"134567",0)==1;
+    let mut rank=0usize;
+    while rank<70000usize {
+        ok=ok && map_key_at<string,i64>(m,rank)==string_from_i64(100000+i64_from_usize(rank));
+        rank=rank+1usize;
+        0
+    }
+    if ok { 70000 } else { -1 }
+}"#,
+        r#"if (i === 0) {
+  const wide = await instantiateBytes(bytes,{maxOwnedByteEntries:8});
+  if (wide.instance.exports.semaprax_main() !== 70000n) throw Error('large counts');
+  // A transferred map includes the first 65536 keys in its host charge.
+  const js = await readFile('./semaprax.js', 'utf8');
+  const end = 'collections.delete(token);';
+  const adopt = 'const { kind, capacity, edge, bytes, rows } = taken;';
+  if (js.split(end).length !== 2 || js.split(adopt).length !== 2) throw Error('missing host transfer or drop');
+  const measured = js.replace(end, end + ' balance = collectionBytes;')
+    .replace(adopt,adopt + ' transfers.push([rows.length,bytes]);')
+    + '\nexport let balance; export const transfers = [];\n';
+  const probe = await import('data:text/javascript;base64,' + Buffer.from(measured).toString('base64'));
+  const exact = await probe.instantiateBytes(bytes,{maxOwnedCollectionBytes:420000});
+  if (exact.instance.exports.semaprax_main() !== 70000n ||
+      JSON.stringify(probe.transfers) !== '[[65536,393216]]' || probe.balance !== 0)
+    throw Error('transferred map charge');
+}"#,
+    );
+}
+
 #[test]
 fn wasm_dense_map_enters_rank_storage_on_first_interior_edit() {
     run(
@@ -294,5 +360,94 @@ fn wasm_dense_map_enters_rank_storage_on_first_interior_edit() {
         && !map_has<i64,i64>(m,3) { 99 } else { -1 }
 }"#,
         "if (instance.exports.semaprax_main() !== 99n) throw Error('rank transition');",
+    );
+}
+
+#[test]
+fn wasm_host_drop_releases_only_successfully_charged_bytes_without_rank_reads() {
+    // All seventeen numeric maps stay live until the sum. This selects the
+    // loader that also tracks the number of entries across collections.
+    let mut source = String::from("module test.drop_charge; @id(\"app.main\") fn main()->i64 {");
+    for n in 0..17 {
+        source.push_str(&format!(
+            "let mut m{n}=map_new<i64,i64>(1usize); m{n}=map_set<i64,i64>(m{n},1,{n});\n"
+        ));
+    }
+    source.push_str("let mut total=0;\n");
+    for n in 0..17 {
+        source.push_str(&format!("total+=map_get_or<i64,i64>(m{n},1,0);\n"));
+    }
+    source.push_str("total }");
+    run_with(
+        &source,
+        r#"
+if (instance.exports.semaprax_main() !== 136n) throw Error('numeric result');
+if (i === 0) {
+  const {default: assert} = await import('node:assert/strict');
+  let js = await readFile('./semaprax.js', 'utf8');
+  const edit = (from, to) => {
+    assert.equal(js.split(from).length, 2, String(from));
+    js = js.replace(from, () => to);
+  };
+  // Exercise the host fallback, including a failed mutation on a still-live
+  // token. Only this test copy exposes the private arena and counters.
+  if (js.includes('function createTextMemory('))
+    edit(/\n *texts\.open\(wasmInstance, [^\n]*/, '');
+  const at = 'const collectionAt = (map, rank) => {';
+  const dropStart = 'const collectionDrop = token => {';
+  const end = 'collections.delete(token);';
+  edit(at, at + ' reads++;');
+  edit(dropStart, dropStart + ' const before = reads;');
+  edit(end, end + ' drops.push(reads - before);');
+  const marker = 'const byteImports = Object.freeze({';
+  edit(marker, `
+    let reads = 0;
+    const drops = [];
+    inspect = {
+      drops, drop: collectionDrop,
+      counts: () => [collections.size, collectionEntries, collectionBytes],
+      text: s => allocate(new TextEncoder().encode(s)),
+      readText: carrier => new TextDecoder().decode(stringBytes(carrier)),
+      call(op, token, key, value = 0n) {
+        const status = collectionChecked(op, 257, token, key, value, 65536);
+        if (status !== 0) throw Error('unexpected status ' + status);
+        return new DataView(memory().buffer).getBigInt64(65536, true);
+      }
+    };
+  ` + marker);
+  const mod = await import('data:text/javascript;base64,' +
+    Buffer.from(js + '\nexport let inspect;\n').toString('base64'));
+  const check = await mod.instantiateBytes(bytes, {maxOwnedCollections:17, maxOwnedCollectionBytes:7});
+  assert.equal(check.instance.exports.semaprax_main(), 136n);
+  const {drops, counts, call, text, readText, drop} = mod.inspect;
+  assert.deepEqual(drops, Array(17).fill(0));
+  assert.deepEqual(counts(), [0,0,0]);
+  const a = call(1,0n,2n), b = call(1,0n,1n);
+  const k = text('é'), s = text('x'), t = text('abcd'), u = text('abcde');
+  call(2,a,k,t);
+  call(2,a,k,s);
+  call(2,b,s,s);
+  call(2,a,s,s);
+  assert.deepEqual(counts(), [2,3,7]);
+  const refused = () => assert.throws(() => call(2,a,k,t), /collection byte arena exhausted/);
+  refused();
+  assert.equal(readText(call(5,a,k,t)), 'x');
+  assert.deepEqual(counts(), [2,3,7]);
+  call(4,a,s);
+  call(4,a,s);
+  assert.deepEqual(counts(), [2,2,5]);
+  refused();
+  drop(b);
+  assert.deepEqual(counts(), [1,1,3]);
+  call(2,a,k,u);
+  assert.deepEqual(counts(), [1,1,7]);
+  drop(a);
+  assert.deepEqual(counts(), [0,0,0]);
+  assert.deepEqual(drops, Array(19).fill(0));
+  assert.throws(() => drop(a), /stale collection token/);
+}
+"#,
+        17,
+        8,
     );
 }

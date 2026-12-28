@@ -646,7 +646,7 @@ fn native_rust_imports_project_into_graph_v25_and_stay_out_of_wasm() {
     assert_eq!(wasm_error.code, "SPX-W114");
     assert_eq!(
         wasm_error.message,
-        "Native Rust imports are unavailable for WebAssembly targets"
+        "`combine` is a Rust import, and a WebAssembly build cannot link Rust code"
     );
 
     // The projections that omit import nodes by construction stay closed, so a
@@ -663,7 +663,7 @@ fn native_rust_imports_project_into_graph_v25_and_stay_out_of_wasm() {
     assert_eq!(resolved_wasm_error.code, "SPX-W114");
     assert_eq!(
         resolved_wasm_error.message,
-        "Native Rust imports are unavailable for WebAssembly targets"
+        "`combine` is a Rust import, and a WebAssembly build cannot link Rust code"
     );
 }
 

@@ -199,3 +199,21 @@ fn language_server_outlines_a_project_class_without_its_imported_parent() {
     );
     session.stop();
 }
+
+#[test]
+fn language_server_outlines_recompute_utf16_ranges_after_a_full_edit() {
+    let mut session = Session::start(None);
+    let initial = "module lab;\n@id(\"lab.main\")\nfn main() -> i64 { 0 }";
+    assert_eq!(session.open(URI, initial), json!([]));
+    let before = session.at("documentSymbol", URI, 0, 0);
+    assert_eq!(before[0]["selectionRange"], span(2, 3, 7));
+    let body = "fn main() -> i64 { string_len(\"é🙂\") }";
+    let edited = format!("module lab;\r\n\r@id(\"lab.main\")\n{body}");
+    assert_eq!(session.change(URI, 2, &edited), json!([]));
+    let after = session.at("documentSymbol", URI, 0, 0);
+    assert_eq!(after[0]["selectionRange"], span(3, 3, 7));
+    assert_eq!(after[0]["range"], span(3, 0, body.encode_utf16().count()));
+    assert_eq!(session.change(URI, 3, initial), json!([]));
+    assert_eq!(session.at("documentSymbol", URI, 0, 0), before);
+    session.stop();
+}

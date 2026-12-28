@@ -123,6 +123,7 @@ pub(crate) fn resolve(
 }
 
 /// Independent source derivation; no resolved or generated facts enter.
+#[cfg(test)]
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
     let selected = sort_keys::source(declaration, &ascending(value)?)?;
     let (element_key, layout, selected_field) = selected.into_ascending_field()?;
@@ -152,6 +153,35 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
     };
     descriptor.reserve_identity()?;
     Some(descriptor)
+}
+
+/// Source admission and independent projection both require the encoded ID.
+pub(crate) fn source_identity(
+    declaration: &crate::ast::TypeDeclaration,
+    value: &str,
+) -> Option<String> {
+    sort_keys::with_source_field(declaration, ascending(value)?, |wire| {
+        let crate::ast::TypeDeclarationKind::Record { fields } = &declaration.kind else {
+            return None;
+        };
+        if fields.len() == 3
+            && fields
+                .iter()
+                .filter(|f| f.ty == crate::ast::Type::Bytes)
+                .count()
+                == 2
+        {
+            return None;
+        }
+        // Detached declarations can repeat an ID. The first matching ID
+        // must independently name the selected key, even after name lookup.
+        let field = fields.iter().find(|f| f.stable_id == wire.field)?;
+        if field.name != value || !source_key(&field.ty) {
+            return None;
+        }
+        wire.reserve(PREFIX)?;
+        wire.encode(PREFIX)
+    })
 }
 
 /// Complete current replay: the stored descriptor must equal a fresh

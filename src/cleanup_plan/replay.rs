@@ -160,6 +160,7 @@ mod paid_type_facts;
 mod path_join;
 mod renewal;
 mod renewal_value;
+mod sealed_transfer;
 mod string_replacement;
 mod strings;
 mod transition;
@@ -691,6 +692,7 @@ fn expression_path_counts_with_while(
             | ResolvedExprKind::FunctionReference { .. }
             | ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
             | ResolvedExprKind::Usize(_)
@@ -827,6 +829,7 @@ fn expression_path_counts_with_while(
                     | ResolvedExprKind::FunctionReference { .. }
                     | ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)
@@ -1165,6 +1168,7 @@ fn expression_skeleton_work_upper(
                 | ResolvedExprKind::FunctionReference { .. }
                 | ResolvedExprKind::Int(_)
                 | ResolvedExprKind::Int32(_)
+                | ResolvedExprKind::Uint32(_)
                 | ResolvedExprKind::Char(_)
                 | ResolvedExprKind::Uint8(_)
                 | ResolvedExprKind::Usize(_)
@@ -2102,23 +2106,15 @@ fn validate_blocks_and_edges(
                     require_expression(function, expressions, at)?;
                     let source_flags = validate_place(function, source, storage, leaves)?;
                     let destination_flags = validate_place(function, destination, storage, leaves)?;
-                    if source_flags.len() != destination_flags.len()
-                        || function
-                            .cleanup_plan
-                            .slots
-                            .iter()
-                            .filter(|slot| {
-                                slot.storage == source.storage
-                                    || slot.storage == destination.storage
-                            })
-                            .any(|slot| {
-                                !matches!(
-                                    &slot.ty,
-                                    ResolvedType::Nominal { declaration, .. }
-                                        if declaration == variant
-                                )
-                            })
-                    {
+                    if !sealed_transfer::ends_agree(
+                        program,
+                        function,
+                        (source, &source_flags),
+                        (destination, &destination_flags),
+                        variant,
+                        leaves,
+                        budget,
+                    )? {
                         return Err(replay_error(
                             function,
                             "variant transfer has incompatible conditional inventories",
@@ -3553,6 +3549,7 @@ fn expression_skeleton_run<'hir>(
                     ResolvedExprKind::FunctionReference { .. }
                     | ResolvedExprKind::Int(_)
                     | ResolvedExprKind::Int32(_)
+                    | ResolvedExprKind::Uint32(_)
                     | ResolvedExprKind::Char(_)
                     | ResolvedExprKind::Uint8(_)
                     | ResolvedExprKind::Usize(_)
@@ -5587,6 +5584,7 @@ fn validate_match_skeleton_shape(
         ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize

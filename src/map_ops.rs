@@ -7,6 +7,12 @@ pub(crate) const MAP_ID: &str = "core.collection.map.v2";
 pub(crate) const SET_ID: &str = "core.collection.set.v2";
 pub(crate) const DROP_ID: &str = "core.collection.drop.v2";
 pub(crate) const STATUS_DOMAIN: &str = "semaprax.map.v2";
+/// The largest entry count a set, or a map other than `Map<string, i64>`, may
+/// declare. The digest-pinned prelude contract names it (`capacity_max`), so it
+/// changes with a new contract version only.
+pub(crate) const MAX_CAPACITY: u64 = 65_536;
+#[cfg(test)]
+mod limit_tests;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MapOp {
@@ -107,6 +113,21 @@ impl MapOp {
             _ => 2,
         }
     }
+    /// Whether the second operand is a key to look up.
+    pub(crate) fn keyed(self) -> bool {
+        matches!(
+            self,
+            Self::Add
+                | Self::Set
+                | Self::Remove
+                | Self::GetOr
+                | Self::Has
+                | Self::SetInsert
+                | Self::SetRemove
+                | Self::SetHas
+        )
+    }
+
     pub(crate) fn reopens(self) -> bool {
         matches!(
             self,

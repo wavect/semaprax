@@ -4,7 +4,8 @@
 //! terminal latch exit. Replay therefore proves the loop invariant directly,
 //! by requiring every latch to restore the exact private ownership state that
 //! flowed along the loop's true-condition edge, including live order,
-//! conditional variant cases and reserved or staged renewal epochs.
+//! conditional variant cases (in any order, see `same_variants`) and reserved or
+//! staged renewal epochs.
 use super::lexical_cert::LexicalAuth;
 use super::*;
 use crate::hir::{ControlTarget, LoopLatchKind};
@@ -16,9 +17,20 @@ fn loop_index(auth: &LexicalAuth, target: &ControlTarget) -> Option<usize> {
     }
 }
 
+/// The same owned variants with the same live payloads. A branch join orders
+/// them by identity, so an `if` or `match` in the body may leave another order
+/// than the loop was entered with; that moves no ownership.
+pub(super) fn same_variants(
+    entry: &[ReplayConditionalVariant],
+    state: &[ReplayConditionalVariant],
+) -> bool {
+    entry == state
+        || entry.len() == state.len() && entry.iter().all(|variant| state.contains(variant))
+}
+
 fn restores(entry: &PathState, state: &PathState) -> bool {
     entry.live_order == state.live_order
-        && entry.conditional_variants == state.conditional_variants
+        && same_variants(&entry.conditional_variants, &state.conditional_variants)
         && entry.renewals == state.renewals
 }
 
@@ -90,7 +102,7 @@ pub(super) fn check_latch(
 }
 
 /// A `break` of a counter or Copy loop joins the loop continuation, so its state
-/// must equal the entry state exactly. An owning traversal enters its wrapper
+/// must restore the entry state. An owning traversal enters its wrapper
 /// fragment instead: the consumed hidden Step must be dead here, and the exact
 /// parent join is checked where the fragment rejoins ordinary flow.
 pub(super) fn check_break(

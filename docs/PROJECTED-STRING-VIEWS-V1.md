@@ -10,8 +10,12 @@ Repository-wide qualification and matched agent trials remain pending.
 
 `string_as_str(value.inner.label)` may borrow an existing String leaf from a
 named, live owned or borrowed record root. Every projection is an ordinary
-record field; every traversed monomorphic, invariant-free record and field has
-an explicit stable identity. The complete root must already fit the ordinary
+record field; every traversed monomorphic, invariant-free record and field is a
+declaration of the source. Its identity is the written `@id` or, without one, the
+automatic identity that the source gives it (`auto:…`); a compiler-owned record
+has no such field. The view is not stored, so nothing keeps an automatic identity
+that a rename would change. A record that holds a `Vec` needs
+every identity written, as its runtime does. The complete root must already fit the ordinary
 String-record or nested collection-record runtime. Its current target and
 Project profile must independently admit the carrier. This adds no record
 shape, public ABI, capability, provider permission or generic-template shape.
@@ -22,7 +26,7 @@ composition `str_as_bytes(string_as_str(value.inner.label))` produces the
 existing read-only Slice view of the same field. Direct `str_as_bytes` on a
 String remains ill-typed. Named unprojected views keep their prior rules.
 Temporary constructors, ordinary call-result roots, variant projections,
-implicit or stale field identities, unavailable owners and wrong leaf types
+stale field identities, an origin that contradicts its identity, unavailable owners and wrong leaf types
 remain refused. There is no stored, returned, mutable or escaping borrow.
 
 The same rooted view may be formed inside a loop. This admission applies to
@@ -34,7 +38,7 @@ or ordinary String-copy expressions in loops. No other loop profile widens.
 Source verification derives the complete root and field-name path from the
 authored expression. Independent HIR verification resolves the actual live
 binding and authenticates each stable field ID, declaration owner, field
-position, declared type and explicit identity. A cached result type or path
+position, declared type and the origin of its identity. A cached result type or path
 cannot substitute for this proof. Source errors retain SPX-T266 for an invalid
 storage expression and SPX-T265 for a move overlapping a live view; malformed
 retained HIR fails with SPX-H006.
@@ -111,3 +115,21 @@ remain required to measure authored tokens, turns and accepted-task cost.
 Both projected String view regressions also passed on the retained Rust
 1.97.1 macOS arm64 test image at `6f1db7ec4`. The HIR, code generator,
 interpreter, graph, codec, and owning harness sources match `154fddcf3`.
+
+## Direct field byte length (#3211)
+
+In an ordinary function body, `string_len(pair.left)` can inspect a live
+String field without making a temporary copy. The reserved call takes
+one argument. The read set requires a String place in Own mode with
+exactly one ordinary record field projection. HIR validation still checks
+the root, field identity, availability and type. The interpreter resolves
+the current leaf at each evaluation and charges the operand as before.
+No borrow escapes, and no new loan is created.
+
+The cleanup builder, replay, allocation selection, native emitter and Web
+emitter use the same read classification. The inventory slot stays
+inactive, with no clone to allocate, transfer or settle. A plan purporting
+to perform a clone there no longer describes the program. Contract
+expressions, variant and nested field paths, calls with later arguments
+and ordinary copies keep their previous treatment. This optimization adds
+no new field syntax or permission to access an unavailable owner.

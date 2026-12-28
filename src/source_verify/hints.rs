@@ -25,7 +25,9 @@ pub(crate) use foreign_functions::path_help;
 pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
+pub(super) mod recursive;
 mod text_methods;
+pub(super) mod text_values;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -33,10 +35,8 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
-/// `?` beside an owned text, and a value `string_format` does not take.
+/// `?` beside an owned text.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str =
-    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -57,13 +57,12 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
-/// What the row of a `println` that did not normalize says. The name is
-/// known; the argument is what the file does not spell as a text.
-const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
-/// `println(x)` that did not normalize: its argument is not visibly a text.
-const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
-                            `let text: string = …;` then `println(text);`; print a number with \
-                            `println(string_from_i64(n));`";
+/// What the row of a `println` that did not normalize says.
+const PRINTLN_MESSAGE: &str = "`println` takes one value, or a template and its values";
+/// `println` without a value, or with values and no template.
+const PRINTLN_HELP: &str = "`println(value);` prints a text, a number, a `bool` or a `char`, and \
+                            a template prints several values: `println(\"{} of {}\", a, b);` or \
+                            `println(\"{a} of {b}\");`; an empty line is `println(\"\");`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -211,6 +210,30 @@ pub(super) fn vector_element(
     ))
 }
 
+/// An iterator over records that own a vector: the indexed form reads them.
+pub(super) fn iterator_element(
+    program: &dyn ProgramSource,
+    refusal: Diagnostic,
+    element: Option<&Type>,
+) -> Diagnostic {
+    let Some(Type::Named { name, .. }) = element else {
+        return refusal;
+    };
+    let vectors = program.types().iter().any(|declaration| {
+        declaration.name == *name
+            && matches!(&declaration.kind, crate::ast::TypeDeclarationKind::Record { fields }
+                if fields.iter().any(|field| record_elements::flat_rows(program, &field.ty)))
+    });
+    if !vectors {
+        return refusal;
+    }
+    refusal.with_help(format!(
+        "an iterator hands out no record that owns a vector: write \
+         `for i in 0usize..vec_len<{name}>(items) {{ let item = \
+         vec_clone_at<{name}>(items, i); … }}`"
+    ))
+}
+
 /// `for` over text or a vector that is not a plain traversal: name the
 /// forms that are admitted.
 pub(super) fn string_traversal(
@@ -245,8 +268,8 @@ pub(super) fn string_traversal(
                 [Type::Named { arguments, .. }] if arguments.is_empty() => {
                     diagnostic.with_help(format!(
                         "visit records with `for borrow item in {values} {{ ... }}` and read \
-                         their fields as `item.field`; a record with its own `@id` and at most \
-                         two `string` or `Bytes` fields qualifies"
+                         their fields as `item.field`; a record with its own `@id` whose \
+                         fields are scalars, `string`, `Bytes` or a `Vec` of scalars qualifies"
                     ))
                 }
                 _ => diagnostic,
@@ -285,14 +308,39 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The saved verifier paths pass only a span and retain their old tie rule.
+pub(super) struct CallSite(Span, Option<usize>);
+
+impl From<Span> for CallSite {
+    fn from(span: Span) -> Self {
+        Self(span, None)
+    }
+}
+
+impl From<&Expr> for CallSite {
+    fn from(call: &Expr) -> Self {
+        let count = match &call.kind {
+            ExprKind::Call {
+                args,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() => Some(args.len()),
+            _ => None,
+        };
+        Self(call.span, count)
+    }
+}
+
 /// `unknown function` with the nearest declared or compiler-owned name when one
 /// is unambiguous and close, or the output hint for print-family names.
 pub(super) fn unknown_function(
     program: &dyn ProgramSource,
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
-    span: Span,
+    bindings: &HashMap<String, super::binding::Binding>,
+    site: impl Into<CallSite>,
 ) -> Diagnostic {
+    let CallSite(span, count) = site.into();
     let diagnostic = error(
         program,
         "SPX-T203",
@@ -319,7 +367,7 @@ pub(super) fn unknown_function(
     let library = ["string_", "str_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
-        .filter(|bare| standard_functions().contains_key(*bare))
+        .filter(|_| !standard_functions().contains_key(name))
         .unwrap_or(name);
     if let Some(owners) = standard_functions().get(library) {
         // `min` and `pow` have a form that needs no Project and no import.
@@ -345,17 +393,83 @@ pub(super) fn unknown_function(
             id,
             signature,
         } = function;
+        // A text prefix is a lookup convenience. The alias must bind the
+        // spelling already in the call. A second import of the same identity
+        // is invalid even under a different alias.
+        if library != name
+            && (!matches!(provider.as_str(), "std.text" | "std.text.ops")
+                || !super::diagnostics::source_identifier(name)
+                || bindings.contains_key(name)
+                || functions.get(name).is_some()
+                || functions.iter().any(|(_, f)| f.payload().stable_id == *id)
+                || crate::str_ops::by_name(name).is_some()
+                || crate::string_ops::by_name(name).is_some()
+                || program.module_uses().iter().any(|item| {
+                    item.kind == crate::ast::ModuleUseKind::Function
+                        && (item.alias == name || item.persistent_id == *id)
+                })
+                || program
+                    .interfaces()
+                    .iter()
+                    .flat_map(|interface| &interface.imports)
+                    .any(|item| item.name == name))
+        {
+            return diagnostic.with_help(format!(
+                "`{signature}` in `{provider}` uses `[dependencies] {dependency}` and \
+                 `[package] profile = \"{profile}\"`. Compare the call and existing bindings \
+                 before choosing an alias (`semaprax help library {library}`)"
+            ));
+        }
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {library};`{local}"
+             @id(\"{id}\") from {provider} as {name};`{local}"
         ));
     }
     if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
         return diagnostic.with_help(help);
     }
-    match nearest_function_name(name, functions) {
+    let compatible = |candidate: &str| {
+        let count = count?;
+        let target = functions.get(candidate)?;
+        let function = target.payload();
+        // A projected or imported signature is not evidence that the author
+        // declared this exact local name. A duplicate also makes it uncertain.
+        let crate::ast::program_source::Subject::Owned(owned) = program.subject() else {
+            return None;
+        };
+        if !owned.module_uses.is_empty()
+            || !owned.interfaces.is_empty()
+            || owned.functions.len() != functions.keys().len()
+            || target.is_signature()
+            || function.name != candidate
+            || function.name_span.end.checked_sub(function.name_span.start) != Some(candidate.len())
+            || bindings.contains_key(candidate)
+            || !function.type_parameters.is_empty()
+            || !function.effects.is_empty()
+            || function.yields.is_some()
+            || function.follows.is_some()
+            || candidate == "main"
+            || candidate == crate::clock_ops::NAME
+            // Some intrinsic names can also declare a zero-argument
+            // function. Neither interpretation can disambiguate a tie.
+            || crate::string_ops::by_name(candidate).is_some()
+            || super::check_bound_name(program, function).is_err()
+        {
+            return None;
+        }
+        Some(function.params.len() == count)
+    };
+    match nearest_function_name(name, functions, compatible) {
         Nearest::Unique(candidate) => {
+            // Call resolution gives a local binding priority over a named
+            // function. A callback with the same signature can pass every
+            // type check while redirecting a proposed spelling edit.
+            if bindings.contains_key(&candidate) {
+                return diagnostic.with_help(format!(
+                    "a local binding hides `{candidate}` here. Check the intended call target"
+                ));
+            }
             let declared = functions.get(&candidate).map(|function| function.payload());
             return diagnostic
                 .with_help(crate::name_suggestions::function_help(&candidate, declared));
@@ -378,6 +492,7 @@ use crate::name_suggestions::Nearest;
 fn nearest_function_name(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
+    compatible: impl Fn(&str) -> Option<bool>,
 ) -> Nearest {
     let mut candidates = functions
         .keys()
@@ -438,7 +553,7 @@ fn nearest_function_name(
     );
     candidates.sort();
     candidates.dedup();
-    crate::name_suggestions::nearest(name, candidates)
+    crate::name_suggestions::nearest_matching(name, candidates, compatible)
 }
 
 pub(super) fn nearest_variant_case_name(
@@ -489,7 +604,7 @@ pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
 /// A generic function called without its explicit type arguments.
 pub(super) fn generic_call_help(name: &str) -> String {
     format!(
-        "call it as `{name}<i64>(…)`: generic calls spell a direct `i64` or `bool` type argument"
+        "call it as `{name}<i64>(…)`, with the type that `T` has here: the arguments do not decide it"
     )
 }
 
@@ -513,6 +628,7 @@ pub(super) fn type_arguments_help(name: &str, expected: usize) -> String {
 fn suffix_literal_fits(expected: &Type, literal: i64) -> bool {
     match expected {
         Type::I32 => i32::try_from(literal).is_ok(),
+        Type::U32 => u32::try_from(literal).is_ok(),
         Type::U8 => u8::try_from(literal).is_ok(),
         Type::Usize => u64::try_from(literal).is_ok(),
         _ => false,
@@ -527,6 +643,7 @@ fn suffix_range_help(expected: &Type) -> String {
 pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) -> Option<String> {
     let suffix = match expected {
         Type::I32 => "i32",
+        Type::U32 => "u32",
         Type::U8 => "u8",
         Type::Usize => "usize",
         _ => return None,
@@ -595,9 +712,14 @@ pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<Strin
 /// as a borrowed view.
 pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> Option<String> {
     let help = match (expected, actual) {
+        (Type::Str, Type::String) if name == "string_from_str" => {
+            "this value is a `string` already: use it as it is, or copy a named one with \
+             `string_from_str(string_as_str(name))`"
+                .to_owned()
+        }
         (Type::Str, Type::String) => format!(
             "`{name}` takes a `str` view; borrow the owned string first: \
-             `{name}(string_as_str(binding))`, binding a literal with `let` before that"
+             `{name}(string_as_str(binding))`; write a literal as a view, `{name}(str\"…\")`"
         ),
         (Type::SliceU8, Type::String) => format!(
             "`{name}` takes `borrow Slice<u8>`; bind a literal first, then both views: \
@@ -619,7 +741,8 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         }
         (Type::String, Type::Str)
             if crate::string_ops::by_name(name).is_some()
-                || crate::map_ops::by_name(name).is_some() =>
+                || crate::map_ops::by_name(name).is_some()
+                || crate::vec_ops::by_name(name).is_some() =>
         {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
@@ -628,7 +751,10 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
              the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
              call with `string_from_str(x)`"
         ),
-        (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
+        (Type::Usize, Type::I64) => "integer literals are `i64` unless suffixed: write `1usize`; \
+             convert another `i64` with `usize_from_i64(n)`, which fails for a negative value"
+            .to_owned(),
+        (Type::I32 | Type::U8, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
         ),
@@ -642,7 +768,8 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
     match name {
         "Some" | "None" => Some(
             "variant constructors spell the type and fields: `Option<i64>::Some { value: 1 }` and \
-             `Option<i64>::None {}`",
+             `Option<i64>::None {}`; where a variant of your own is expected, write its empty \
+             case, such as `Tree::Leaf`",
         ),
         "Ok" | "Err" => Some(
             "variant constructors spell the type and fields: `Result<i64, bool>::Ok { value: 1 }` \
@@ -652,6 +779,24 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "PI" | "pi" | "Pi" | "M_PI" | "MATH_PI" | "math_pi" => {
+            Some("write `f64_pi()`, the nearest `f64` to pi")
+        }
+        "E" | "M_E" | "MATH_E" | "math_e" => {
+            Some("write `f64_e()`, the nearest `f64` to Euler's number, or `f64_exp(x)` for `e^x`")
+        }
+        "Math" | "math" | "np" | "numpy" => Some(
+            "there is no such module value; functions of numbers have plain names: `f64_pi()`, \
+             `f64_e()`, `f64_sqrt(x)`, `f64_floor(x)`, `f64_sin(x)`, `i64_max(a, b)`",
+        ),
+        "I64_MAX" | "INT_MAX" | "INT64_MAX" | "MAX_INT" => {
+            Some("write `9223372036854775807`, the largest `i64`")
+        }
+        "I64_MIN" | "INT_MIN" | "INT64_MIN" | "MIN_INT" => {
+            Some("write `-9223372036854775808`, the smallest `i64`")
+        }
+        "INFINITY" | "Infinity" | "inf" => Some("write `1.0 / 0.0` for the infinity of `f64`"),
+        "NaN" | "NAN" | "nan" => Some("write `0.0 / 0.0` for the NaN of `f64`"),
         "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
@@ -688,6 +833,23 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             }
             "exp" if *receiver == Type::F64 => "f64_exp(x)",
             "ln" | "log" if *receiver == Type::F64 => "f64_ln(x)",
+            "log10" | "log2" if *receiver == Type::F64 => "f64_log10(x)` or `f64_log2(x)",
+            "sin" | "cos" | "tan" if *receiver == Type::F64 => {
+                "f64_sin(x)`, `f64_cos(x)` or `f64_tan(x)"
+            }
+            "asin" | "acos" | "atan" if *receiver == Type::F64 => {
+                "f64_asin(x)`, `f64_acos(x)` or `f64_atan(x)"
+            }
+            "atan2" if *receiver == Type::F64 => "f64_atan2(y, x)",
+            "hypot" if *receiver == Type::F64 => "f64_hypot(x, y)",
+            "cbrt" if *receiver == Type::F64 => "f64_cbrt(x)",
+            "round" | "round_to" if *receiver == Type::F64 => {
+                "f64_round_to(x, decimals)"
+            }
+            "to_degrees" | "to_radians" if *receiver == Type::F64 => {
+                "f64_degrees(x)` or `f64_radians(x)"
+            }
+            "gcd" | "lcm" if *receiver == Type::I64 => "i64_gcd(a, b)` or `i64_lcm(a, b)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"
@@ -767,6 +929,11 @@ pub(super) fn unknown_named_type_help(name: &str, arguments: &[Type]) -> Option<
             "JSON has no built-in document type. Use `std.data.json.scan` on bytes or \
              `semaprax json-codec` with a project record. For an authored type, check its declaration or `use type` import",
         ),
+        "Self" => Some(
+            "write the name of the type itself; the case fields of a variant may name it again, \
+             as in `variant Tree { Leaf, Node { left: Tree, key: i64, right: Tree } }`, and a \
+             record cannot hold itself",
+        ),
         _ => unknown_type_help(name),
     }
 }
@@ -777,7 +944,7 @@ pub(super) fn unknown_type_help(name: &str) -> Option<&'static str> {
         "String" | "str" | "Str" | "text" | "Text" => Some(
             "owned text is `string`; a borrowed view is `borrow str` in a parameter position",
         ),
-        "int" | "Int" | "i8" | "i16" | "u16" | "u32" | "u64" | "i128" | "u128" | "isize"
+        "int" | "Int" | "i8" | "i16" | "u16" | "u64" | "i128" | "u128" | "isize"
         | "long" | "short" | "byte" | "integer" | "Integer" | "number" | "Number" => Some(
             "the integer types are `i64` (the literal default), `i32`, `u8`, and `usize`; there is no other width",
         ),
@@ -837,6 +1004,13 @@ pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Op
 
 /// A borrowed-view operation applied to something other than a plain binding.
 pub(super) fn view_place_help(operation: &str, argument: &Expr) -> String {
+    if let ("string_as_str", ExprKind::Project { field, .. }) = (operation, &argument.kind) {
+        return format!(
+            "a text field is read in place from a record that a `let` or a parameter names: \
+             `let row = …; string_as_str(row.{field})`. A record that holds a `Vec` needs \
+             an `@id`, and so does each of its fields"
+        );
+    }
     let (source, binding) = match (operation, &argument.kind) {
         ("str_as_bytes", ExprKind::String(_)) | ("string_as_str", ExprKind::String(_)) => (
             "a string literal",
@@ -919,6 +1093,7 @@ pub(super) fn entry_signature_help(main: &Function) -> &'static str {
 pub(super) fn declared_binding_help(declared: &Type, value: &Expr) -> Option<String> {
     let suffix = match declared {
         Type::I32 => Some("i32"),
+        Type::U32 => Some("u32"),
         Type::U8 => Some("u8"),
         Type::Usize => Some("usize"),
         _ => None,
@@ -1086,15 +1261,12 @@ pub(super) fn equality_types_help(
     if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
         return Some(
             "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
-             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+             `match` over text literals takes a `string`, or a `str` whose type the file spells"
                 .to_owned(),
         );
     }
-    if matches!(
-        (left_type, right_type),
-        (Type::String, Type::Str) | (Type::Str, Type::String)
-    ) {
-        return Some(method_table::TEXT_EQUALITY.to_owned());
+    if let Some(help) = mixed_text_help(left_type, right_type) {
+        return Some(help);
     }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
@@ -1103,6 +1275,15 @@ pub(super) fn equality_types_help(
              compare two values of one type"
         ),
     })
+}
+
+/// A comparison of a `string` with a `str` that nothing lends for it.
+pub(super) fn mixed_text_help(left: &Type, right: &Type) -> Option<String> {
+    matches!(
+        (left, right),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    )
+    .then(|| method_table::TEXT_EQUALITY.to_owned())
 }
 
 /// A moved or conditionally moved resource read again. Strings and byte
@@ -1148,7 +1329,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
-            "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
+            "a function that calls itself may repeat `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once from an acyclic caller",
         ),
         _ => None,
     }

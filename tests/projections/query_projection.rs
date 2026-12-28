@@ -253,6 +253,23 @@ fn project_query_finds_library_declarations_and_cross_file_callers_compactly() {
 src/tests.spx\tfunction\tcalculator.tests.main\tfn main() -> i64\n"
     );
 
+    // A call inside one source counts as one across sources does.
+    let root = crate::calculator_project::calculator("query-same-source");
+    let core = root.join("src/core.spx");
+    let text = std::fs::read_to_string(&core).unwrap()
+        + "\n@id(\"calculator.twice\")\nfn twice(value: i64) -> i64\n{\n    add(value, value)\n}\n";
+    std::fs::write(&core, text).unwrap();
+    let project = root.to_str().unwrap();
+    let callers = cli(&[project, "--calls", "calculator.add"]);
+    assert!(callers.status.success(), "{callers:?}");
+    let callers = String::from_utf8(callers.stdout).unwrap();
+    assert_eq!(callers.lines().count(), 3);
+    assert!(callers.contains("src/core.spx\tfunction\tcalculator.twice\t"));
+    let callees = cli(&[project, "--called-by", "calculator.twice"]);
+    assert!(String::from_utf8(callees.stdout)
+        .unwrap()
+        .starts_with("src/core.spx\tfunction\tcalculator.add\t"));
+
     // Project support does not weaken the established standalone rule.
     let library_file = cli(&["examples/calculator-project/src/core.spx"]);
     assert_eq!(library_file.status.code(), Some(1));

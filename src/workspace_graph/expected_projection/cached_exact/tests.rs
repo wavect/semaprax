@@ -164,6 +164,11 @@ fn absent_root_storage_is_exactly_four_footprints_and_bundle_keeps_every_other_t
 #[test]
 fn fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_census() {
     use super::super::StructuralCost;
+    const COPIES: [(Retention, usize); 3] = [
+        (Retention::Parsed, 1),
+        (Retention::Semantic, 2),
+        (Retention::SharedProject, 1),
+    ];
     let footprint = crate::workspace_graph::HIR_FIXED_EXPANSION_FACTOR
         * std::mem::size_of::<crate::ast::Expr>();
     let bundle = crate::workspace_graph::HIR_EXPR_FIXED_BUNDLE;
@@ -178,7 +183,7 @@ fn fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_cens
     runtime.exact_absent_roots = [2, 0, 0];
     let mut plain = StructuralCost::new();
     plain.exact_expressions = 5;
-    for (retention, copies) in [(Retention::Parsed, 1), (Retention::Semantic, 2)] {
+    for (retention, copies) in COPIES {
         assert_eq!(
             super::fixed_upper(upper, &raw, &runtime, retention).unwrap(),
             upper - 7 * footprint + copies * (7 * bundle - 3 * storage)
@@ -192,7 +197,7 @@ fn fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_cens
     // omits exactly two more carrier sets, never a runtime root's.
     let carriers = super::super::cost::EXACT_ROOT_AUXILIARY_CARRIERS;
     raw.exact_carrier_free_roots = 2;
-    for (retention, copies) in [(Retention::Parsed, 1), (Retention::Semantic, 2)] {
+    for (retention, copies) in COPIES {
         assert_eq!(
             super::fixed_upper(upper, &raw, &runtime, retention).unwrap(),
             upper - 7 * footprint + copies * (7 * bundle - 3 * storage - 2 * carriers)
@@ -202,7 +207,7 @@ fn fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_cens
     // more carrier sets but no storage. A hostile runtime count is ignored.
     raw.exact_carrier_free_ifs = 2;
     runtime.exact_carrier_free_ifs = usize::MAX;
-    for (retention, copies) in [(Retention::Parsed, 1), (Retention::Semantic, 2)] {
+    for (retention, copies) in COPIES {
         assert_eq!(
             super::fixed_upper(upper, &raw, &runtime, retention).unwrap(),
             upper - 7 * footprint + copies * (7 * bundle - 3 * storage - 4 * carriers)
@@ -210,18 +215,18 @@ fn fixed_upper_omits_absent_storage_per_retained_copy_and_rejects_malformed_cens
     }
     // Three `if` roots beside three storage roots exceed five expressions.
     raw.exact_carrier_free_ifs = 3;
-    for retention in [Retention::Parsed, Retention::Semantic] {
+    for (retention, _) in COPIES {
         assert!(super::fixed_upper(upper, &raw, &runtime, retention).is_err());
     }
     raw.exact_carrier_free_ifs = 0;
     raw.exact_carrier_free_roots = 4;
-    for retention in [Retention::Parsed, Retention::Semantic] {
+    for (retention, _) in COPIES {
         assert!(super::fixed_upper(upper, &raw, &runtime, retention).is_err());
     }
     raw.exact_carrier_free_roots = 0;
     for malformed in [[3, 2, 1], [0, 0, 6], [usize::MAX, 1, 0]] {
         raw.exact_absent_roots = malformed;
-        for retention in [Retention::Parsed, Retention::Semantic] {
+        for (retention, _) in COPIES {
             assert!(super::fixed_upper(upper, &raw, &runtime, retention)
                 .unwrap_err()
                 .iter()
@@ -427,9 +432,15 @@ fn absence_fixture_admits_exact_limit_and_refuses_one_short() {
     let authored = crate::workspace_graph::index_authored(&programs).unwrap();
     let parsed = summed(&programs, &authored, Retention::Parsed).unwrap();
     let semantic = summed(&programs, &authored, Retention::Semantic).unwrap();
+    let shared = summed(&programs, &authored, Retention::SharedProject).unwrap();
+    assert_eq!(shared, parsed);
     // The second retained copy still charges every root's remaining bundle.
     assert!(semantic.0 > parsed.0);
-    for (retention, full) in [(Retention::Parsed, parsed), (Retention::Semantic, semantic)] {
+    for (retention, full) in [
+        (Retention::Parsed, parsed),
+        (Retention::Semantic, semantic),
+        (Retention::SharedProject, shared),
+    ] {
         {
             let _restore = limit(full.1);
             assert_eq!(summed(&programs, &authored, retention).unwrap(), full);
@@ -442,4 +453,195 @@ fn absence_fixture_admits_exact_limit_and_refuses_one_short() {
                 .any(|error| error.code == "SPX-G171"));
         }
     }
+}
+
+#[test]
+fn shared_project_forecast_prices_scalar_and_owned_roots_through_drop() {
+    use crate::workspace_graph::{diagnostics, index_authored, HIR_EXPR_FIXED_BUNDLE};
+    use std::mem::size_of;
+
+    // Independent one-copy differences. In the first body the block stays
+    // complete, while the binary tail and both literal operands need neither
+    // storage nor auxiliary carriers. In the second, both roots stay complete.
+    let storage = size_of::<crate::cleanup::CleanupStorageSlot>()
+        + size_of::<crate::cleanup::CleanupFlag>()
+        + size_of::<crate::cleanup::CleanupPlace>()
+        + size_of::<crate::cleanup_plan::CleanupSlot>();
+    let carriers = size_of::<crate::hir::ResolvedBinding>()
+        + size_of::<crate::hir::ResolvedStatement>()
+        + size_of::<crate::hir::ResolvedFieldInitializer>()
+        + size_of::<crate::hir::ResolvedMatchArm>()
+        + size_of::<crate::hir::ResolvedMatchPatternField>()
+        + size_of::<crate::hir::ResolvedRecordMatchPatternField>();
+    for (label, source, copy) in [
+        (
+            "scalar",
+            r#"module price; @id("price.f") fn f()->i64 {1+2}"#,
+            4 * HIR_EXPR_FIXED_BUNDLE - 3 * (storage + carriers),
+        ),
+        (
+            "owned",
+            r#"module price; @id("price.f") fn f()->string {"owned"}"#,
+            2 * HIR_EXPR_FIXED_BUNDLE,
+        ),
+    ] {
+        let programs = [crate::parse(source, "price.spx").unwrap()];
+        let authored = index_authored(&programs).unwrap();
+        let parsed = summed(&programs, &authored, Retention::Parsed).unwrap();
+        for (retention, extra) in [
+            (Retention::Parsed, 0),
+            (Retention::SharedProject, 0),
+            (Retention::Semantic, copy),
+        ] {
+            let expected = (parsed.0 + extra, parsed.1 + extra);
+            for short in [false, true] {
+                let ceiling = expected.1 - usize::from(short);
+                let _restore = limit(ceiling);
+                // Only the forecast is bounded by the exact/short ceiling.
+                // Keep its live ledger separate and observe the entire retry
+                // including the registry, diagnostic attribution and Drop.
+                diagnostics::begin_precharge_pass();
+                let (((), metrics), refused, paid) =
+                    crate::bounded_output::with_limit_usage(usize::MAX, || {
+                        crate::test_allocation_observer::measure(|| {
+                            let registry = super::LayoutRegistry::new(&programs, &authored);
+                            let mut mode = 4;
+                            let result = super::next_with_registry(
+                                &programs,
+                                &authored,
+                                usize::MAX,
+                                &mut mode,
+                                retention,
+                                Some(&registry),
+                            );
+                            assert_eq!(mode, 7);
+                            if short {
+                                let errors = result.unwrap_err();
+                                assert_eq!(errors.len(), 1);
+                                assert_eq!(errors[0].code, "SPX-G171");
+                            } else {
+                                assert_eq!(result.unwrap(), expected);
+                            }
+                            diagnostics::begin_precharge_pass();
+                        })
+                    });
+                assert!(!refused && !metrics.invalid);
+                assert!(metrics.allocated > 0);
+                assert_eq!(metrics.live, 0);
+                assert_eq!(metrics.allocated, metrics.freed);
+                eprintln!(
+                    "cached-exact {label} {retention:?} expected={expected:?} ceiling={ceiling} \
+                     short={short} paid={paid} {metrics:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn scalar_absence_project_cold_and_warm_replay_exact_sources_through_drop() {
+    use crate::bounded_output::stage_debits::take_last_completed;
+    use crate::project::{
+        ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, ProjectRevision,
+        ProjectSemanticImage,
+    };
+    use crate::test_allocation_observer::{current_metrics, measure_with_capacity};
+    use std::sync::Arc;
+
+    let manifest = ProjectManifest::parse(
+        r#"schema = "semaprax.project.v16"
+name = "scalar-absence"
+version = "0.1.0"
+profile = "useful-data.v2"
+entry = "exact.absence"
+sources = ["src/app.spx", "src/tests.spx"]
+web_exports = []
+tests = ["exact.tests"]
+"#,
+    )
+    .unwrap();
+    let sources = [
+        ("src/app.spx", ABSENCE),
+        (
+            "src/tests.spx",
+            r#"module exact.tests; @id("exact.tests.main") fn main()->i64 { 0 }"#,
+        ),
+    ]
+    .map(|(path, text)| {
+        let canonical = crate::format::canonical(&crate::parse(text, path).unwrap());
+        ProjectFrontendSource::new(path, &canonical).unwrap()
+    });
+
+    // Price mode 7 separately on the same canonical bytes. A small successful
+    // Project may settle in an earlier mode and never need this fallback.
+    let programs = sources
+        .iter()
+        .map(|source| crate::parse(source.source(), source.path()).unwrap())
+        .collect::<Vec<_>>();
+    let authored = crate::workspace_graph::index_authored(&programs).unwrap();
+    let forecast = summed(&programs, &authored, Retention::SharedProject).unwrap();
+    assert_eq!(
+        forecast,
+        summed(&programs, &authored, Retention::Parsed).unwrap()
+    );
+
+    // Establish the uncached HIR reference and initialize the image producer
+    // outside the measured interval. No borrowed result enters the checked cache.
+    let reference = ProjectFrontendCache::new()
+        .build(&manifest, &sources)
+        .unwrap();
+    let expected = reference.revision();
+    let image = |revision: &Arc<ProjectRevision>| {
+        ProjectSemanticImage::derive(Arc::clone(revision), revision.project_revision()).unwrap()
+    };
+    let expected_image = image(expected);
+    let ((cold_trace, warm_trace, cold_end, warm_end), whole) =
+        measure_with_capacity(1 << 16, || {
+            let mut cache = ProjectFrontendCache::new_with_semantic_cache();
+            take_last_completed();
+            let cold = cache.build(&manifest, &sources).unwrap();
+            let cold_trace = take_last_completed().expect("cold resolved core");
+            let cold_end = current_metrics();
+            let warm = cache.build(&manifest, &sources).unwrap();
+            let warm_trace = take_last_completed().expect("warm resolved core");
+            let warm_end = current_metrics();
+
+            // Reports and images run after both allocation snapshots. Both
+            // revisions, their cache, and all comparison products drop here.
+            for (build, resolved, reused) in [(&cold, 2, 0), (&warm, 0, 2)] {
+                let report: serde_json::Value = serde_json::from_str(build.to_json()).unwrap();
+                assert_eq!(report["work"]["modules_resolved"], resolved);
+                assert_eq!(report["work"]["checked_HIR_reused"], reused);
+                let actual = build.revision();
+                assert_eq!(actual.sources(), expected.sources());
+                assert_eq!(actual.workspace_manifest(), expected.workspace_manifest());
+                assert_eq!(actual.workspace_revision(), expected.workspace_revision());
+                assert_eq!(actual.project_revision(), expected.project_revision());
+                assert_eq!(actual.entry_program(), expected.entry_program());
+                assert_eq!(actual.test_program(), expected.test_program());
+                assert_eq!(actual.public_api_program(), expected.public_api_program());
+                assert_eq!(actual.semantic_graph(), expected.semantic_graph());
+                let actual_image = image(actual);
+                assert_eq!(actual_image.image_digest(), expected_image.image_digest());
+                assert_eq!(actual_image.to_json(), expected_image.to_json());
+            }
+            (cold_trace, warm_trace, cold_end, warm_end)
+        });
+    assert!(!whole.invalid);
+    assert_eq!(whole.live, 0);
+    assert_eq!(whole.allocated, whole.freed);
+    assert!(cold_end.allocated > 0 && warm_end.allocated > cold_end.allocated);
+    eprintln!("scalar absence mode7 (resolve, total)={forecast:?}");
+    for (phase, trace, requested) in [
+        ("cold", cold_trace, cold_end.allocated),
+        ("warm", warm_trace, warm_end.allocated - cold_end.allocated),
+    ] {
+        assert_eq!(trace.sum(), trace.consumed);
+        assert!(trace.consumed > 0);
+        eprintln!(
+            "scalar absence {phase} mode={} prebound={} consumed={} stages={:?} requested={requested}",
+            trace.mode, trace.prebound, trace.consumed, trace.debits
+        );
+    }
+    eprintln!("scalar absence both builds, comparisons and Drop {whole:?}");
 }

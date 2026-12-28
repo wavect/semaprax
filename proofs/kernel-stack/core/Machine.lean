@@ -12,6 +12,7 @@ structure Event where
 inductive Status where
   | returned (n : Int)
   | arithmetic (code : Nat)
+  | contract (clause : Nat)
   | depthLimit
   | trap
   deriving Repr, DecidableEq
@@ -66,9 +67,11 @@ def invoke (m : Image) (run : Runner) (index : Nat) (s : State) : Option Flow :=
   if index < 6 then return ← arithmetic index s
   if index == 6 then
     let .i32 code :: _ := s.stack | none
-    guard (code = 18)
-    let next := { s with history := ⟨6, [18], none⟩ :: s.history }
-    return .stop (finish next .depthLimit)
+    -- One import refuses a call that is too deep and reports a false clause.
+    let status : Status ← if code = 18 then some .depthLimit
+      else if code = 1 ∨ code = 2 then some (.contract code.toNat) else none
+    let next := { s with history := ⟨6, [code.toNat], none⟩ :: s.history }
+    return .stop (finish next status)
   let f ← m.funcs[index - 7]?
   let args := (s.stack.take f.params.length).reverse
   guard (args.map laneOf = f.params)
@@ -169,6 +172,9 @@ def runExport (m : Image) (fuel : Nat) (depth : BitVec 32) : Option Observation 
 
 example : execute ⟨[], 0⟩ 4 [.simple 0] ⟨[], [], 0, []⟩ =
     some (.stop ⟨.trap, 0, []⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c32 2, .call 6, .simple 0] ⟨[], [], 3, []⟩ =
+    some (.stop ⟨.contract 2, 3, [⟨6,[2],none⟩]⟩) := by decide
+example : execute ⟨[], 0⟩ 4 [.c32 3, .call 6, .simple 0] ⟨[], [], 3, []⟩ = none := by decide
 example : execute ⟨[], 0⟩ 4 [.c32 1, .call 5] ⟨[], [], 0, []⟩ = none := by decide
 example : execute ⟨[], 0⟩ 4 [.c64 7, .c64 0, .call 3, .simple 0] ⟨[], [], 2, []⟩ =
     some (.stop ⟨.arithmetic 4, 2, [⟨3,[7,0],none⟩]⟩) := by decide

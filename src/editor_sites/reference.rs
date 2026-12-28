@@ -81,10 +81,75 @@ pub fn reference(program: &Program, tokens: &[Token], offset: usize) -> Option<S
         TokenKind::Ident(name) => name,
         _ => return None,
     };
+    if let Some(found) = walk(program, tokens, span.start, name, false) {
+        return selected(found);
+    }
+    // Types in signatures, annotations and type arguments carry no spans.
+    if matches!(before(1), Some(TokenKind::Dot | TokenKind::ColonColon)) {
+        return None;
+    }
+    selected(Reference::Name(name.clone()))
+}
+
+/// One place where a parameter or local binding is named.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalSite {
+    pub start: usize,
+    pub end: usize,
+    /// `{ name }` that names a field too.
+    pub shorthand: bool,
+}
+
+/// Every place of the parameter or local binding at `offset`, in source order.
+/// The first one declares it. `None` for any other name.
+pub fn local_sites(program: &Program, tokens: &[Token], offset: usize) -> Option<Vec<LocalSite>> {
+    let selected = reference(program, tokens, offset)?;
+    let Reference::Local { start, .. } = selected.reference else {
+        return None;
+    };
+    let declaration = tokens
+        .binary_search_by_key(&start, |token| token.span.start)
+        .ok()?;
+    let TokenKind::Ident(name) = &tokens[declaration].kind else {
+        return None;
+    };
+    let mut sites = Vec::new();
+    for token in &tokens[declaration..] {
+        if !matches!(&token.kind, TokenKind::Ident(word) if word == name) {
+            continue;
+        }
+        let at = token.span.start;
+        // The scope of a binding ends with the function that it is in.
+        let Some(found) = walk(program, tokens, at, name, true) else {
+            continue;
+        };
+        if !matches!(found, Reference::Local { start: other, .. } if other == start) {
+            continue;
+        }
+        let whole = walk(program, tokens, at, name, false);
+        sites.push(LocalSite {
+            start: at,
+            end: token.span.end,
+            shorthand: matches!(whole, Some(Reference::Field { .. })),
+        });
+    }
+    Some(sites)
+}
+
+/// The referent of the name at `at` inside a function or method. `values` skips
+/// the field that a shorthand names beside its local value.
+fn walk(
+    program: &Program,
+    tokens: &[Token],
+    at: usize,
+    name: &str,
+    values: bool,
+) -> Option<Reference> {
     let mut walk = Walk {
         tokens,
-        at: span.start,
+        at,
         name,
+        values,
         functions: &program.functions,
         parent: None,
         scope: Vec::new(),
@@ -101,19 +166,12 @@ pub fn reference(program: &Program, tokens: &[Token], offset: usize) -> Option<S
     let functions = program.functions.iter().map(|function| (None, function));
     if let Some((parent, function)) = functions
         .chain(methods)
-        .find(|(_, function)| (function.span.start..function.span.end).contains(&span.start))
+        .find(|(_, function)| (function.span.start..function.span.end).contains(&at))
     {
         walk.parent = parent;
         walk.function(function);
     }
-    if let Some(found) = walk.found {
-        return selected(found);
-    }
-    // Types in signatures, annotations and type arguments carry no spans.
-    if matches!(before(1), Some(TokenKind::Dot | TokenKind::ColonColon)) {
-        return None;
-    }
-    selected(Reference::Name(name.clone()))
+    walk.found
 }
 
 struct Local<'a> {
@@ -135,6 +193,7 @@ struct Walk<'a> {
     tokens: &'a [Token],
     at: usize,
     name: &'a str,
+    values: bool,
     functions: &'a [Function],
     /// The parent of the class whose method is walked.
     parent: Option<&'a str>,
@@ -228,6 +287,9 @@ impl<'a> Walk<'a> {
     }
 
     fn field(&mut self, owner: Option<(&str, Option<&str>)>, name: &str) {
+        if self.values {
+            return;
+        }
         self.found = Some(Reference::Field {
             owner: owner.map(|(ty, case)| (ty.to_owned(), case.map(str::to_owned))),
             name: name.to_owned(),

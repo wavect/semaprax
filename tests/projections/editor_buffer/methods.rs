@@ -33,6 +33,20 @@ fn refuse(args: &[&str], source: &str) {
 }
 
 #[test]
+fn editor_buffer_at_batch_keeps_method_owners_and_override_flags() {
+    let offsets = ["super.get", "child.get()", "get(self: Other)"]
+        .map(|needle| (SOURCE.find(needle).unwrap() + needle.find("get").unwrap()).to_string());
+    let args = ["at-batch", &offsets[0], &offsets[1], &offsets[2]];
+    let hits = projection(&args, SOURCE);
+    for (i, owner) in ["base", "child", "other"].iter().enumerate() {
+        let single = projection(&["at", &offsets[i]], SOURCE);
+        assert_eq!(hits["matches"][i], single["match"]);
+        assert_eq!(hits["matches"][i]["function"]["owner"], *owner);
+        assert_eq!(hits["matches"][i]["function"]["renamable"], i == 2);
+    }
+}
+
+#[test]
 fn same_name_uses_and_super_are_bound_to_actual_owners() {
     let report = projection(&["symbols"], SOURCE);
     let at = |offset: usize| projection(&["at", &offset.to_string()], SOURCE)["match"].clone();

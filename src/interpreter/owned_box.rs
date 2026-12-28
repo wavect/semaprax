@@ -81,16 +81,6 @@ fn allocation_failure() -> Flow {
     )
 }
 
-pub(super) fn is_intrinsic_call(
-    callee: &crate::hir::DeclarationId,
-    instance: &Option<FunctionInstanceId>,
-    type_arguments: &[ResolvedType],
-) -> bool {
-    instance.is_none()
-        && crate::box_ops::by_id(callee.as_str()).is_some()
-        && type_arguments.len() == 1
-}
-
 impl Evaluator<'_> {
     pub(super) fn evaluate_box_op(
         &mut self,
@@ -188,7 +178,12 @@ pub(super) fn rebuild_collection_status(
         ]
         .into_iter()
         .any(|known| code == u64::from(known)),
-        Some(crate::list_ops::STATUS_DOMAIN) => code == u64::from(crate::list_ops::LIMIT_CODE),
+        Some(crate::list_ops::STATUS_DOMAIN) => [
+            crate::list_ops::LIMIT_CODE,
+            crate::recursive_variants::LIMIT_CODE,
+        ]
+        .into_iter()
+        .any(|known| code == u64::from(known)),
         _ => false,
     };
     if !admitted {

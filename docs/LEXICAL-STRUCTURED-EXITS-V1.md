@@ -298,10 +298,11 @@ region's normal scope end, which must leave exactly the root region and be the
 plan's only ordinary commit. Each exit then runs its canonical vector verbatim at
 its site. Vectors are never sorted, merged or reinterpreted, and no certificate
 is inferred. Owned parameters live at entry refuse, because a nonlexical plan
-has no function-entry boundary certificate. Any plain `while` in the contracts
-or body refuses, because the plan has no iteration certificate. The plan
-linearizes one iteration without a back-edge, so the HIR is scanned for the
-loop, and metered iteration emission refuses again as a backstop. The common
+has no function-entry boundary certificate. A plain `while` is admitted. The plan
+linearizes one iteration without a back-edge, and its builder requires the body
+to restore the owners with their order, so each vector holds in every iteration.
+Metered emission can refuse the iteration itself; the plan has no certificate
+for that, so metered emission of such a loop refuses. The common
 epilogue performs no finalizer. It traps if any terminal slot is live, so it
 completes only the empty uncertified entry refusal. Any other unauthenticated,
 ambiguous or forged link still refuses with SPX-B104 naming the function, both

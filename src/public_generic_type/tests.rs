@@ -746,3 +746,50 @@ fn owned_bytes_leaf_field_paths_refuses_a_variant_typed_field_nested_in_a_record
     let error = owned_bytes_leaf_field_paths(&inventory, &instance).unwrap_err();
     assert_eq!(error.code, REJECTED_TYPE);
 }
+
+#[test]
+fn staged_u32_cannot_be_a_v1_term_or_a_closed_rejection_reason() {
+    let program = program();
+    let inventory = TypeInventory::of(&program);
+    assert_eq!(term(&inventory, &ResolvedType::I32).unwrap(), "i32");
+    for ty in [
+        ResolvedType::U32,
+        pair(vec![ResolvedType::U32, ResolvedType::Bytes]),
+    ] {
+        let error = term(&inventory, &ty).unwrap_err();
+        assert_eq!(error.code, "SPX-PG105");
+        assert_eq!(Rejection::of(&error), None);
+        assert_eq!(
+            verify_term(&inventory, &ty, "i32").unwrap_err().code,
+            "SPX-PG105"
+        );
+        assert_eq!(
+            verify_term(&inventory, &ty, "u32").unwrap_err().code,
+            "SPX-PG103"
+        );
+    }
+}
+
+#[test]
+fn staged_u32_cannot_escape_through_v1_record_field_substitution() {
+    let mut program = program();
+    let pair_decl = program
+        .types
+        .iter_mut()
+        .find(|ty| ty.id.as_str() == "grammar.pair")
+        .unwrap();
+    let ResolvedTypeDeclarationKind::Record { fields } = &mut pair_decl.kind else {
+        unreachable!()
+    };
+    fields[0].ty = ResolvedType::U32;
+    let inventory = TypeInventory::of(&program);
+    let instance = pair(vec![ResolvedType::Bytes, ResolvedType::Bool]);
+    assert_eq!(
+        concrete_fields(&inventory, &instance).unwrap_err().code,
+        "SPX-PG105"
+    );
+    assert_eq!(
+        describe(&inventory, &instance).unwrap_err().code,
+        "SPX-PG105"
+    );
+}

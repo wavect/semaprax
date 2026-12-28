@@ -11,7 +11,7 @@ pub(super) fn scalar_type_text(ty: &Type) -> &'static str {
         Type::F32 => "f32",
         Type::F64 => "f64",
         Type::Bool => "bool",
-        Type::Usize
+        Type::U32 | Type::Usize
         | Type::String
         | Type::Str
         | Type::SliceU8 | Type::StringMap
@@ -37,4 +37,26 @@ pub(super) fn is_admitted_scalar(ty: &Type) -> bool {
         ty,
         Type::I64 | Type::I32 | Type::U8 | Type::F32 | Type::F64 | Type::Char | Type::Bool
     )
+}
+
+#[test]
+fn staged_u32_signatures_never_enter_the_property_sampler() {
+    let program = crate::parse(
+        r#"module p;
+        @id("p.arg") fn arg(word: u32) -> bool { word == 0u32 }
+        @id("p.out") fn output() -> u32 { 1u32 }
+        @id("main") fn main() -> i64 { 0 }"#,
+        "property-width.spx",
+    )
+    .unwrap();
+    let mut analyzer = Analyzer::new(&program);
+    assert_eq!(
+        analyzer.admit(&program.functions[0]),
+        Some(REASON_UNSUPPORTED_PARAMETER_TYPE)
+    );
+    assert_eq!(
+        analyzer.admit(&program.functions[1]),
+        Some(REASON_UNSUPPORTED_RESULT_TYPE)
+    );
+    assert_eq!(analyzer.admit(&program.functions[2]), None);
 }

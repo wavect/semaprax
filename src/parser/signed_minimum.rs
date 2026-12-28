@@ -59,7 +59,13 @@ impl Parser {
             TokenKind::Pipe | TokenKind::OrOr => {
                 Diagnostic::error("SPX-P201", "expected an expression", token.span)
                     .at_path(&self.path)
-                    .with_help(super::hints::CLOSURE_HELP)
+                    .with_help(if self.follows_sort() {
+                        super::hints::SORT_HELP
+                    } else if self.follows_stage() {
+                        super::hints::STAGE_HELP
+                    } else {
+                        super::hints::CLOSURE_HELP
+                    })
             }
             _ if self.follows_increment(token) => {
                 Diagnostic::error("SPX-P201", "expected an expression", token.span)
@@ -73,6 +79,39 @@ impl Parser {
 }
 
 impl Parser {
+    /// The rejected token opens the argument of `v.sort_by(` or a relative.
+    fn follows_sort(&self) -> bool {
+        self.follows_call(&["sort_by", "sort_by_key", "sorted_by", "sortBy"])
+    }
+
+    /// The rejected token opens the argument of `v.iter().map(` or another
+    /// stage that reads a list.
+    fn follows_stage(&self) -> bool {
+        const STAGES: [&str; 10] = [
+            "map",
+            "filter",
+            "filter_map",
+            "flat_map",
+            "for_each",
+            "reduce",
+            "any",
+            "all",
+            "find",
+            "position",
+        ];
+        self.follows_call(&STAGES)
+            && (self.cursor.checked_sub(4))
+                .is_some_and(|dot| self.tokens[dot].kind == TokenKind::Dot)
+    }
+
+    fn follows_call(&self, names: &[&str]) -> bool {
+        self.cursor.checked_sub(3).is_some_and(|name| {
+            matches!(&self.tokens[name].kind, TokenKind::Ident(word)
+                if names.contains(&word.as_str()))
+                && self.tokens[name + 1].kind == TokenKind::LParen
+        })
+    }
+
     /// The rejected token completes `x++` (a second `+`) or `x--` (the token
     /// after two `-`). The parser has already consumed the rejected token.
     fn follows_increment(&self, token: &Token) -> bool {

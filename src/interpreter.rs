@@ -67,6 +67,7 @@ mod binding_slots;
 )]
 pub(crate) mod byte_partition;
 mod call_frame;
+mod call_operation;
 mod checked_allocation;
 mod closures;
 pub mod command_journal;
@@ -80,6 +81,7 @@ pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
+use field_map::FieldMap;
 use static_text::{BorrowedRoot, Utf8Backing};
 pub mod effect_trace;
 pub(crate) mod environment;
@@ -89,6 +91,7 @@ mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
+mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
@@ -102,6 +105,7 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+use source_entry::EnvelopeUse;
 mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
@@ -116,12 +120,15 @@ mod owned_vec;
 mod prepared;
 mod projected_string_view;
 pub(crate) mod property_case;
+mod provided_text;
 mod public_api_argument;
 mod row_loan;
+mod scalar_form;
 mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+mod map_update;
 pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
@@ -129,6 +136,7 @@ mod resumable_entry;
 pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
+mod sorted_rows;
 pub(crate) mod source_command;
 mod string_append;
 mod string_conditions;
@@ -143,7 +151,7 @@ use api_admission::{
     resolved_signature_is_admitted, validate_flat_owned_record_result_shape,
     validate_public_api_borrowed_input_bound,
 };
-use expression_children::child_expressions;
+use expression_children::{child_expressions, push_child_expressions};
 pub use failure_detail::{
     ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
 };
@@ -174,9 +182,9 @@ use crate::{graph, hir, parse, patch, verify};
 
 pub(crate) use prepared::{
     evaluate_prepared_resolved_zero_arg_i64, prepare_resolved_zero_arg_i64,
-    trace_child_expressions, PreparedCancellation, PreparedResolvedEvaluation,
-    PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
-    MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
+    push_trace_child_expressions, trace_child_expressions, PreparedCancellation,
+    PreparedResolvedEvaluation, PreparedResolvedEvaluationOutcome, PreparedResolvedI64,
+    ResolvedTraceEvent, ResolvedTracePhase, MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
@@ -186,6 +194,11 @@ const DEFAULT_MAX_BYTES: usize = 64 * 1024;
 /// Default interpreter fuel budget; each evaluated expression node, statement,
 /// and contract clause consumes exactly one step.
 pub const DEFAULT_MAX_STEPS: usize = 1_000_000;
+
+/// The step budget of one case of `semaprax test` without `--max-steps`: a loop that never
+/// ends stops after about two seconds, and 500,000 map insertions fit. `semaprax run` has
+/// [`MAX_STEPS_LIMIT`], since a person sees that it runs and can stop it.
+pub const RUN_MAX_STEPS: usize = 10_000_000;
 
 /// Hard upper bound for the library-level step budget option.
 pub const MAX_STEPS_LIMIT: usize = 160_000_000;
@@ -2106,7 +2119,9 @@ fn interpret_worker(
         .unwrap_or_else(|_| Err(vec![guard_error("evaluation thread panicked")]))
 }
 
-pub(crate) use evaluation_stack::{adopt as adopt_refusal, current as shared_refusal};
+pub(crate) use evaluation_stack::{
+    adopt as adopt_refusal, current as shared_refusal, take_depth_site,
+};
 pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 
 fn interpret_on_current_thread(
@@ -2193,7 +2208,36 @@ fn interpret_source_on_current_thread(
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
     }
-    let revision = graph::revision(&program);
+    interpret_program_on_current_thread(
+        &program,
+        source_path,
+        source,
+        held,
+        text_budget,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+        EnvelopeUse::Published,
+    )
+}
+
+/// Evaluate a parsed and verified `program`, whose text is `source`.
+#[allow(clippy::too_many_arguments)]
+fn interpret_program_on_current_thread(
+    program: &Program,
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+    envelope_use: EnvelopeUse,
+) -> Result<Interpretation, Vec<Diagnostic>> {
     let function = if mode == EntryMode::FailureSite {
         program
             .functions
@@ -2206,7 +2250,7 @@ fn interpret_source_on_current_thread(
                 )]
             })?
     } else {
-        select_function(&program, function_token)?
+        select_function(program, function_token)?
     };
     let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
     // `interpret` also passes and returns owned text; the failure-site and
@@ -2221,8 +2265,8 @@ fn interpret_source_on_current_thread(
     let parsed_arguments = bind_arguments(function, arguments)?;
 
     // The interpreter's bounded owning-closure lowering remains unchanged.
-    let desugared = hir::closure::desugar_owning_closures(&program);
-    let resolved = hir::resolve(desugared.as_ref().unwrap_or(&program))?;
+    let desugared = hir::closure::desugar_owning_closures(program);
+    let resolved = hir::resolve(desugared.as_ref().unwrap_or(program))?;
     let entry = resolved
         .functions
         .iter()
@@ -2246,6 +2290,8 @@ fn interpret_source_on_current_thread(
         source_entry::include_automatic_callees(&mut admitted, &resolved, profile);
     }
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
+    // Before the evaluation, so that nothing is left to compute after it.
+    let revision = envelope_use.revision(program);
     let evaluated = function_values::evaluate_with_detail(
         entry,
         &parsed_arguments,
@@ -2300,9 +2346,7 @@ fn interpret_source_on_current_thread(
         if let Some(held) = held {
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 failure_site::MAX_SOURCE,
             )?;
         }
@@ -2363,12 +2407,9 @@ fn interpret_source_on_current_thread(
     }
     match (profile, held) {
         (_, None) => {}
-        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
-            &held.canonical_path,
-            source_path,
-            &held.snapshot,
-            &revision,
-        )?,
+        (SourceProfile::Legacy, Some(held)) => {
+            patch::validate_source_unchanged(&held.canonical_path, &held.snapshot)?
+        }
         (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
@@ -2380,9 +2421,7 @@ fn interpret_source_on_current_thread(
             )?;
             patch::validate_source_unchanged_bounded(
                 &held.canonical_path,
-                source_path,
                 &held.snapshot,
-                &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
         }
@@ -2591,6 +2630,8 @@ fn variant_constructor_is_admitted(
                     declared_ty,
                 ) {
                     hir::OwnershipMode::Own
+                } else if *declared_ty == ResolvedType::Str {
+                    hir::OwnershipMode::Borrow
                 } else {
                     hir::OwnershipMode::Value
                 }
@@ -2693,6 +2734,9 @@ fn variant_pattern_is_admitted(
                         hir::ResolvedMatchMode::Borrow => hir::OwnershipMode::Borrow,
                         hir::ResolvedMatchMode::Value => return false,
                     }
+                } else if *declared_ty == ResolvedType::Str {
+                    // A text of the node store.
+                    hir::OwnershipMode::Borrow
                 } else {
                     hir::OwnershipMode::Value
                 };
@@ -2851,6 +2895,9 @@ fn scan_closure(
                 // builds its own, exactly as for a scalar result.
                 let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
                     || expression.ty == ResolvedType::String
+                    // Any other single owner handle, through a by-value match.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && hir::collection_outcome::arm_owner_leaf(declarations, &expression.ty))
                     // Every arm exits, so no value joins.
                     || (*mode == hir::ResolvedMatchMode::Value
                         && expression.ty == ResolvedType::Never)
@@ -3079,7 +3126,7 @@ fn resolved_function_value_types(function: &ResolvedFunction) -> BTreeMap<ValueI
             }
             _ => {}
         }
-        pending.extend(child_expressions(expression));
+        push_child_expressions(expression, &mut pending);
     }
     values
 }
@@ -3113,17 +3160,16 @@ fn admitted_resolved_functions_with_profile(
     admitted
 }
 
-/// The instances of generic functions. Each is an ordinary function of the
-/// closure in every source profile; the scan of its body applies the rules of
-/// the profile to what it calls.
+/// Pure instances admitted across profiles. A source command separately
+/// admits output helpers after checking its authority.
 fn admitted_instances(
     program: &hir::ResolvedProgram,
 ) -> impl Iterator<Item = (&str, &ResolvedFunction)> {
     let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
-        owned_vec::instance_is_admitted(program, instance)
-            || owned_box::instance_is_admitted(program, instance)
-            || (instance.function.effects.is_empty()
-                && internal_strings::signature_is_admitted(
+        instance.function.effects.is_empty()
+            && (owned_vec::instance_is_admitted(program, instance)
+                || owned_box::instance_is_admitted(program, instance)
+                || internal_strings::signature_is_admitted(
                     &instance.function,
                     &program.declarations,
                 ))
@@ -3544,6 +3590,8 @@ fn execute_prepared_hosted_command(
         environment: None,
         process: None,
         hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
+        single_file: false,
+        output: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -3573,6 +3621,8 @@ fn execute_prepared_hosted_command(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
+        nodes: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
@@ -3619,8 +3669,8 @@ fn execute_prepared_hosted_command(
     let mut stdout = evaluator.stdout_transcript.take().unwrap_or_default();
     let mut stderr = evaluator.stderr_transcript.take().unwrap_or_default();
     if !matches!(outcome, CommandEvaluationOutcome::ReturnedBool(_)) {
-        stdout.clear();
-        stderr.clear();
+        stdout = Vec::new();
+        stderr = Vec::new();
     }
     Ok((
         CommandEvaluation {
@@ -3644,6 +3694,7 @@ fn reject_scan(expression: &ResolvedExpr, reason: &'static str) -> Vec<Diagnosti
 #[derive(Debug, PartialEq)]
 enum Value {
     Int(i64),
+    Uint32(u32),
     Int32(i32),
     Uint8(u8),
     Usize(u64),
@@ -3668,7 +3719,9 @@ enum Value {
     String(String),
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
-    BorrowedSlice(BorrowedSliceValue),
+    /// Shared, because it is more than twice as large as any other value: every
+    /// element of a vector and every field of a row would take its room.
+    BorrowedSlice(Arc<BorrowedSliceValue>),
     /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
     /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
@@ -3697,7 +3750,7 @@ struct BorrowedStrValue {
 #[derive(Debug, PartialEq)]
 struct OwnedRecordValue {
     record: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 #[derive(Debug, PartialEq)]
@@ -3705,7 +3758,7 @@ struct OwnedVariantValue {
     ty: ResolvedType,
     variant: hir::DeclarationId,
     case: hir::DeclarationId,
-    fields: BTreeMap<hir::DeclarationId, Value>,
+    fields: FieldMap,
 }
 
 fn borrowed_text(value: &Value) -> Option<&str> {
@@ -3809,6 +3862,7 @@ fn rendered_scalar(value: &Value) -> Option<(&'static str, String)> {
         Value::Int(value) => ("i64", value.to_string()),
         // Suffixed widths always render with their explicit suffix so each
         // canonical rendering replays uniquely against the closed grammars.
+        Value::Uint32(value) => ("u32", format!("{value}u32")),
         Value::Int32(value) => ("i32", format!("{value}i32")),
         Value::Uint8(value) => ("u8", format!("{value}u8")),
         Value::Usize(value) => ("usize", format!("{value}usize")),
@@ -4009,7 +4063,7 @@ impl<'a> FunctionLookup<'a> {
 
 struct Evaluator<'a> {
     admitted: FunctionLookup<'a>,
-    closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+    closure_functions: closures::CheckedFunctions,
     declarations: &'a hir::DeclarationIndex,
     steps: usize,
     budget: usize,
@@ -4035,7 +4089,9 @@ struct Evaluator<'a> {
     /// Whether a contract clause, not a function body, is being evaluated.
     in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
-    string_appends: HashMap<usize, bool>,
+    string_appends: HashMap<usize, u32>,
+    map_updates: map_update::Sites,
+    nodes: list::NodeStore,
     frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
@@ -4078,7 +4134,7 @@ impl Evaluator<'_> {
     /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
-        closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
+        closure_functions: closures::CheckedFunctions,
         declarations: &'a hir::DeclarationIndex,
         budget: usize,
         trace_limit: usize,
@@ -4112,6 +4168,8 @@ impl Evaluator<'_> {
             in_contract: false,
             self_tail: Default::default(),
             string_appends: Default::default(),
+            map_updates: Default::default(),
+            nodes: Default::default(),
             frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
@@ -4171,7 +4229,7 @@ impl Evaluator<'_> {
 
     fn materialize_utf8_copy(&mut self, value: &str) -> Result<String, Flow> {
         self.charge_utf8_materialization(value.len())?;
-        Ok(value.to_owned())
+        string_operations::joined_text(&[value])
     }
 
     /// Field Mutation v1: replace exactly one direct scalar Copy field of a
@@ -4219,7 +4277,7 @@ impl Evaluator<'_> {
             ));
         }
         let identity = record.record.clone();
-        let mut fields = BTreeMap::new();
+        let mut fields = FieldMap::new();
         for (id, existing) in &record.fields {
             let copied = if id == field {
                 None
@@ -4334,68 +4392,10 @@ impl Evaluator<'_> {
         function: &ResolvedFunction,
         arguments: &[(String, ArgumentValue)],
     ) -> Result<Value, Flow> {
-        // Every distinct external parameter position is one invocation root,
-        // irrespective of whether its source carrier is validated UTF-8 or an
-        // arbitrary byte slice. Derived str_as_bytes views preserve that root
-        // and therefore never recharge it.
-        let has_str_root = arguments
-            .iter()
-            .any(|(_, argument)| matches!(argument, ArgumentValue::BorrowedStr(_)));
-        let has_slice_root = arguments
-            .iter()
-            .any(|(_, argument)| matches!(argument, ArgumentValue::BorrowedSlice(_)));
-        let budget_error = match (has_str_root, has_slice_root) {
-            (true, false) => "borrowed string invocation exceeds byte budget",
-            (false, true) => "borrowed byte invocation exceeds byte budget",
-            _ => "borrowed invocation exceeds byte budget",
-        };
-        let byte_roots = arguments.iter().filter_map(|(_, argument)| match argument {
-            ArgumentValue::BorrowedStr(value) => u64::try_from(value.len()).ok(),
-            ArgumentValue::BorrowedSlice(value) => u64::try_from(value.len()).ok(),
-            _ => None,
-        });
-        let mut charged = 0u64;
-        for length in byte_roots {
-            charged = charged
-                .checked_add(length)
-                .ok_or(Flow::Guard(budget_error))?;
-            if charged > crate::byte_ops::MAX_EXTERNAL_ROOT_BYTES {
-                return Err(Flow::Guard(budget_error));
-            }
-        }
+        Self::check_entry_roots(arguments.iter().map(|(_, arg)| arg), 0)?;
         let mut values = Vec::with_capacity(arguments.len());
         for (param, (_, argument)) in function.params.iter().zip(arguments.iter()) {
-            let value = match (&param.ty, argument) {
-                (ResolvedType::I64, ArgumentValue::Int(inner)) => Value::Int(*inner),
-                (ResolvedType::I32, ArgumentValue::Int32(inner)) => Value::Int32(*inner),
-                (ResolvedType::U8, ArgumentValue::Uint8(inner)) => Value::Uint8(*inner),
-                (ResolvedType::Usize, ArgumentValue::Usize(inner)) => Value::Usize(*inner),
-                (ResolvedType::Char, ArgumentValue::Char(inner)) => Value::Char(*inner),
-                (ResolvedType::F32, ArgumentValue::Float32(inner)) => Value::Float32(*inner),
-                (ResolvedType::F64, ArgumentValue::Float64(inner)) => Value::Float64(*inner),
-                (ResolvedType::Bool, ArgumentValue::Bool(inner)) => Value::Bool(*inner),
-                (ResolvedType::Str, ArgumentValue::BorrowedStr(inner)) => {
-                    Value::BorrowedStr(BorrowedStrValue {
-                        invocation_root: param.id.clone().into(),
-                        bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
-                    })
-                }
-                (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
-                    Value::String(inner.clone())
-                }
-                (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
-                    Value::BorrowedSlice(BorrowedSliceValue::whole(
-                        param.id.clone(),
-                        Arc::from(inner.as_slice()),
-                    ))
-                }
-                (ty, ArgumentValue::ListI64(inner))
-                    if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
-                {
-                    owned_vec::i64_list(inner)
-                }
-                _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
-            };
+            let value = Self::entry_value(param, argument)?;
             values.push((param.id.clone(), value));
         }
         if values.len() != function.params.len() {
@@ -4404,17 +4404,90 @@ impl Evaluator<'_> {
         self.call_frame(function, values, 0)
     }
 
+    fn check_entry_roots<'b>(
+        arguments: impl Iterator<Item = &'b ArgumentValue> + Clone,
+        extra_bytes: u64,
+    ) -> Result<(), Flow> {
+        // Every distinct external parameter position is one invocation root,
+        // irrespective of whether its source carrier is validated UTF-8 or an
+        // arbitrary byte slice. Derived str_as_bytes views preserve that root
+        // and therefore never recharge it.
+        let has_str_root = arguments
+            .clone()
+            .any(|argument| matches!(argument, ArgumentValue::BorrowedStr(_)));
+        let has_slice_root = arguments
+            .clone()
+            .any(|argument| matches!(argument, ArgumentValue::BorrowedSlice(_)));
+        let budget_error = match (has_str_root, has_slice_root) {
+            (true, false) => "borrowed string invocation exceeds byte budget",
+            (false, true) => "borrowed byte invocation exceeds byte budget",
+            _ => "borrowed invocation exceeds byte budget",
+        };
+        let byte_roots = arguments.filter_map(|argument| match argument {
+            ArgumentValue::BorrowedStr(value) => u64::try_from(value.len()).ok(),
+            ArgumentValue::BorrowedSlice(value) => u64::try_from(value.len()).ok(),
+            _ => None,
+        });
+        let mut charged = 0u64;
+        for length in std::iter::once(extra_bytes).chain(byte_roots) {
+            charged = charged
+                .checked_add(length)
+                .ok_or(Flow::Guard(budget_error))?;
+            if charged > crate::byte_ops::MAX_EXTERNAL_ROOT_BYTES {
+                return Err(Flow::Guard(budget_error));
+            }
+        }
+        Ok(())
+    }
+
+    fn entry_value(param: &hir::ResolvedParam, argument: &ArgumentValue) -> Result<Value, Flow> {
+        let value = match (&param.ty, argument) {
+            (ResolvedType::I64, ArgumentValue::Int(inner)) => Value::Int(*inner),
+            (ResolvedType::I32, ArgumentValue::Int32(inner)) => Value::Int32(*inner),
+            (ResolvedType::U8, ArgumentValue::Uint8(inner)) => Value::Uint8(*inner),
+            (ResolvedType::Usize, ArgumentValue::Usize(inner)) => Value::Usize(*inner),
+            (ResolvedType::Char, ArgumentValue::Char(inner)) => Value::Char(*inner),
+            (ResolvedType::F32, ArgumentValue::Float32(inner)) => Value::Float32(*inner),
+            (ResolvedType::F64, ArgumentValue::Float64(inner)) => Value::Float64(*inner),
+            (ResolvedType::Bool, ArgumentValue::Bool(inner)) => Value::Bool(*inner),
+            (ResolvedType::Str, ArgumentValue::BorrowedStr(inner)) => {
+                Value::BorrowedStr(BorrowedStrValue {
+                    invocation_root: param.id.clone().into(),
+                    bytes: Arc::<[u8]>::from(inner.as_bytes()).into(),
+                })
+            }
+            (ResolvedType::String, ArgumentValue::BorrowedStr(inner)) => {
+                Value::String(inner.clone())
+            }
+            (ResolvedType::SliceU8, ArgumentValue::BorrowedSlice(inner)) => {
+                Value::BorrowedSlice(Arc::new(BorrowedSliceValue::whole(
+                    param.id.clone(),
+                    Arc::from(inner.as_slice()),
+                )))
+            }
+            (ty, ArgumentValue::ListI64(inner))
+                if crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::I64) =>
+            {
+                owned_vec::i64_list(inner)
+            }
+            _ => return Err(Flow::Guard("argument/parameter binding mismatch")),
+        };
+        Ok(value)
+    }
+
     fn call_frame(
         &mut self,
         function: &ResolvedFunction,
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
+        if depth == 0 {
+            evaluation_stack::clear();
+        }
         // A function with a very large native frame counts as several frames.
         let extra = self.frame_facts(function).0 as usize - 1;
-        if depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH
-            || evaluation_stack::is_low(depth)
-        {
+        let full = depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH;
+        if full || evaluation_stack::is_low(depth) {
             if function.cleanup_plan.lexical_control.is_some() {
                 let mut frame = Environment::from(values);
                 frame.control = lexical_control::frame_control(function)?;
@@ -4425,6 +4498,12 @@ impl Evaluator<'_> {
                     &function.body.id,
                 )?;
             }
+            evaluation_stack::record(
+                (!full).then_some(depth),
+                &function.name,
+                function.id.as_str(),
+                function.span,
+            );
             return Err(Flow::DepthExceeded);
         }
         let selected = self
@@ -4485,7 +4564,10 @@ impl Evaluator<'_> {
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }
-            _ => self.evaluate_remaining(expression, environment, depth),
+            _ => match scalar_leaf(expression, environment) {
+                Some(value) => return Ok(value),
+                None => self.evaluate_remaining(expression, environment, depth),
+            },
         };
         if matches!(outcome, Err(Flow::Failure(_))) {
             self.site_failure(expression);
@@ -4507,6 +4589,36 @@ impl Evaluator<'_> {
         if self.trace_limit != 0 {
             self.trace_phase = phase;
         }
+    }
+}
+
+/// The value of an integer or boolean literal, or of a whole scalar binding.
+/// Reading one moves nothing and charges nothing beyond its expression, so it
+/// needs neither the general dispatch nor the ownership rules of a place.
+/// `None` leaves every other case, a missing binding included, to those.
+fn scalar_leaf(expression: &ResolvedExpr, environment: &Environment) -> Option<Value> {
+    match &expression.kind {
+        ResolvedExprKind::Place(place)
+            if place.projections.is_empty()
+                && matches!(
+                    expression.ty,
+                    ResolvedType::I64
+                        | ResolvedType::U32
+                        | ResolvedType::I32
+                        | ResolvedType::U8
+                        | ResolvedType::Usize
+                        | ResolvedType::Char
+                        | ResolvedType::F32
+                        | ResolvedType::F64
+                        | ResolvedType::Bool
+                ) =>
+        {
+            owned_vec::copy_scalar(environment.get(&place.root)?)
+        }
+        ResolvedExprKind::Int(value) => Some(Value::Int(*value)),
+        ResolvedExprKind::Usize(value) => Some(Value::Usize(*value)),
+        ResolvedExprKind::Bool(value) => Some(Value::Bool(*value)),
+        _ => None,
     }
 }
 
@@ -4565,6 +4677,10 @@ fn combine_operands(
                     Some(Ok(Value::Int(a % b)))
                 }
             }
+            _ => ordered(a < b, a == b),
+        },
+        (&Value::Uint32(a), &Value::Uint32(b)) => match op {
+            BinaryOp::Add => arithmetic(a.checked_add(b).map(Value::Uint32), StatusCase::AddOverflow),
             _ => ordered(a < b, a == b),
         },
         (&Value::Int32(a), &Value::Int32(b)) => match op {
@@ -4671,12 +4787,10 @@ fn combine_operands(
             }
         }
         // Borrowed views compare exact bytes without cloning their owners.
-        // Ordering remains ill-typed for Str on verified programs.
-        (Value::BorrowedStr(a), Value::BorrowedStr(b)) => match op {
-            BinaryOp::Eq => Some(Ok(Value::Bool(a.bytes.as_ref() == b.bytes.as_ref()))),
-            BinaryOp::Ne => Some(Ok(Value::Bool(a.bytes.as_ref() != b.bytes.as_ref()))),
-            _ => None,
-        },
+        (Value::BorrowedStr(a), Value::BorrowedStr(b)) => {
+            let (a, b): (&[u8], &[u8]) = (a.bytes.as_ref(), b.bytes.as_ref());
+            ordered(a < b, a == b)
+        }
         (Value::CheckedString(a), Value::CheckedString(b)) => match op {
             BinaryOp::Eq => Some(Ok(Value::Bool(a.as_str() == b.as_str()))),
             BinaryOp::Ne => Some(Ok(Value::Bool(a.as_str() != b.as_str()))),
@@ -4784,10 +4898,45 @@ pub fn verify_envelope(envelope: &str) -> Result<(), Diagnostic> {
     verify_envelope_with_profile(envelope, SourceProfile::Legacy)
 }
 
+/// In valid JSON each unquoted colon contributes exactly one object member.
+/// A duplicate decoded key removes at least one member from the parsed tree,
+/// even if its spelling differs by escapes or its old value was a subtree.
+/// Count without a second key table or imposing canonical whitespace.
+fn unique_envelope_members(text: &str, value: &serde_json::Value) -> bool {
+    fn members(value: &serde_json::Value) -> usize {
+        match value {
+            serde_json::Value::Object(map) => map.len() + map.values().map(members).sum::<usize>(),
+            serde_json::Value::Array(items) => items.iter().map(members).sum(),
+            _ => 0,
+        }
+    }
+
+    let mut bytes = text.bytes();
+    let mut quoted = false;
+    let mut count = 0;
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'\\' if quoted => {
+                let _ = bytes.next();
+            }
+            b'"' => quoted = !quoted,
+            b':' if !quoted => count += 1,
+            _ => {}
+        }
+    }
+    count == members(value)
+}
+
 fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Result<(), Diagnostic> {
     let schema = profile.schema();
+    // Both profiles end at envelope.payload.arguments[] or .outcome.status.
+    crate::json_depth::check_wire_nesting(envelope, 4)
+        .map_err(|_| consistency_error("invalid envelope nesting".to_owned()))?;
     let value: serde_json::Value = serde_json::from_str(envelope)
         .map_err(|error| consistency_error(format!("envelope is not valid JSON: {error}")))?;
+    if !unique_envelope_members(envelope, &value) {
+        return Err(consistency_error("duplicate envelope member".to_owned()));
+    }
     let Some(object) = value.as_object() else {
         return Err(consistency_error(
             "envelope must be a JSON object".to_owned(),
@@ -5128,10 +5277,10 @@ fn verify_envelope_with_profile(envelope: &str, profile: SourceProfile) -> Resul
 /// bit patterns (`f32` eight, `f64` sixteen lowercase hexadecimal digits).
 fn canonical_scalar_value_matches(type_text: &str, value_text: &str) -> bool {
     match type_text {
-        "i64" => matches!(parse_argument(value_text), Ok(ArgumentValue::Int(_))),
-        "i32" => matches!(parse_argument(value_text), Ok(ArgumentValue::Int32(_))),
-        "u8" => matches!(parse_argument(value_text), Ok(ArgumentValue::Uint8(_))),
-        "usize" => matches!(parse_argument(value_text), Ok(ArgumentValue::Usize(_))),
+        // Signed integer inputs can spell zero with a minus. Neither an
+        // argument echo nor a returned integer ever has that spelling.
+        "i64" | "i32" | "u8" | "usize" => parse_argument(value_text)
+            .is_ok_and(|value| value.type_text() == type_text && value.render() == value_text),
         "bool" => matches!(parse_argument(value_text), Ok(ArgumentValue::Bool(_))),
         "str" => matches!(
             parse_argument(value_text),
@@ -5356,7 +5505,7 @@ fn main() -> i64 { 0 }
             root.clone(),
             Value::Record(Arc::new(OwnedRecordValue {
                 record: hir::DeclarationId::new("test.packet"),
-                fields: BTreeMap::from([
+                fields: FieldMap::from([
                     (
                         left.clone(),
                         Value::Bytes(left_value.borrow_alias().unwrap()),
@@ -5541,9 +5690,9 @@ fn main() -> i64 { 0 }
         for (case, fields) in [
             (
                 hir::DeclarationId::new("hostile.variant.case"),
-                BTreeMap::new(),
+                FieldMap::new(),
             ),
-            (hir::DeclarationId::new("sum.choice.data"), BTreeMap::new()),
+            (hir::DeclarationId::new("sum.choice.data"), FieldMap::new()),
         ] {
             let mut evaluator = Evaluator {
                 admitted: FunctionLookup::Borrowed(&admitted),
@@ -5573,6 +5722,8 @@ fn main() -> i64 { 0 }
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
+                nodes: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5669,6 +5820,8 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 in_contract: false,
                 self_tail: Default::default(),
                 string_appends: Default::default(),
+                map_updates: Default::default(),
+                nodes: Default::default(),
                 frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
@@ -5681,7 +5834,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                         ty,
                         variant: declaration.clone(),
                         case,
-                        fields: BTreeMap::new(),
+                        fields: FieldMap::new(),
                     })),
                 )],
                 0,

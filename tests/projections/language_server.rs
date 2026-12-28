@@ -11,6 +11,8 @@ use std::time::Duration;
 mod hierarchy;
 #[path = "language_server/lint.rs"]
 mod lint;
+#[path = "language_server/names.rs"]
+mod names;
 #[path = "language_server/outline.rs"]
 mod outline;
 
@@ -25,6 +27,10 @@ struct Session {
 
 impl Session {
     fn start(root: Option<&Path>) -> Self {
+        Self::start_with(root, json!({}))
+    }
+
+    fn start_with(root: Option<&Path>, client: Value) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -62,7 +68,8 @@ impl Session {
         assert_eq!(early["error"]["code"], -32002);
         let answer = session.ask(
             "initialize",
-            json!({"rootUri": root.map(uri), "capabilities": {}}),
+            json!({"rootUri": root.map(uri), "capabilities": client,
+                "initializationOptions": client["initializationOptions"]}),
         );
         let capabilities = &answer["result"]["capabilities"];
         assert_eq!(capabilities["positionEncoding"], "utf-16");
@@ -518,5 +525,151 @@ fn language_server_checks_open_text_against_project_files() {
     let mut session = Session::start(None);
     assert_eq!(session.open(&app, &source)[0]["code"], "SPX-G172");
     assert_eq!(session.at("definition", &app, line, column), Value::Null);
+    session.stop();
+}
+
+#[test]
+fn language_server_requires_one_usable_overlay_per_project_member() {
+    let real = TempDir::new("language server URI aliases");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
+    std::fs::create_dir(real.join("src")).unwrap();
+    for file in [
+        "semaprax.toml",
+        "src/app.spx",
+        "src/core.spx",
+        "src/tests.spx",
+    ] {
+        std::fs::copy(example.join(file), real.join(file)).unwrap();
+    }
+    let source = std::fs::read_to_string(real.join("src/app.spx")).unwrap();
+    let provider = std::fs::read_to_string(real.join("src/core.spx")).unwrap();
+    let app = uri(&real.join("src/app.spx"));
+    let core = uri(&real.join("src/core.spx"));
+    let short = core.replacen("file:///", "file:/", 1);
+    let alias = core
+        .replacen("file:///", "FILE://LOCALHOST/", 1)
+        .replace("core.spx", "%63ore.spx");
+    let versions = json!({"workspace": {"workspaceEdit": {"documentChanges": true}}});
+    let mut session = Session::start_with(Some(real.path()), versions);
+    assert_eq!(session.open(&app, &source), json!([]));
+    let line = source.lines().position(|l| l.contains("divide(4")).unwrap();
+    let column = source.lines().nth(line).unwrap().find("divide").unwrap();
+    let target = |session: &mut Session| session.at("definition", &app, line, column);
+    let declared = provider
+        .lines()
+        .position(|l| l.starts_with("fn divide"))
+        .unwrap();
+    let rename = |session: &mut Session| {
+        session.ask(
+            "textDocument/rename",
+            json!({"textDocument": {"uri": alias}, "newName": "quotient",
+                "position": {"line": declared, "character": 3}}),
+        )
+    };
+    let close = |session: &mut Session, key: &str| {
+        session.tell(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": key}}),
+        );
+    };
+
+    let incompatible = provider
+        .replace(
+            "divide(left: i64, right: i64)",
+            "divide(left: i64, right: bool)",
+        )
+        .replace("right != 0", "right")
+        .replace("left / right", "left");
+    session.tell(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": short, "version": 1, "text": incompatible}}),
+    );
+    let rows = session.diagnostics(&app);
+    assert_eq!(rows[0]["code"], "SPX-T205");
+    assert_eq!(rows[0]["relatedInformation"][0]["location"]["uri"], short);
+    close(&mut session, &short);
+    assert_eq!(session.diagnostics(&app), json!([]));
+
+    assert_eq!(session.open(&alias, &provider), json!([]));
+    assert_eq!(target(&mut session)["uri"], alias);
+    // The uppercase spelling sorts first. Neither editor wins the collision.
+    let rows = session.open(&core, &incompatible);
+    assert_eq!(rows[0]["code"], "SPX-I001");
+    assert_eq!(target(&mut session), Value::Null);
+    assert_eq!(session.at("hover", &app, line, column), Value::Null);
+    assert_eq!(rename(&mut session)["error"]["code"], -32803);
+    let separate = uri(&real.join("src/unlisted.spx"));
+    assert_eq!(session.open(&separate, SAMPLE), json!([]));
+    close(&mut session, &core);
+    assert_eq!(session.diagnostics(&core), json!([]));
+    assert_eq!(target(&mut session)["uri"], alias);
+
+    // Incomplete changes make even a previously cached provider unavailable.
+    session.tell(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": alias, "version": 2}, "contentChanges": []}),
+    );
+    assert_eq!(target(&mut session), Value::Null);
+    assert_eq!(session.at("references", &app, line, column), Value::Null);
+    let params = json!({"textDocument": {"uri": app}, "newName": "quotient",
+        "position": {"line": line, "character": column}});
+    assert_eq!(
+        session.ask("textDocument/rename", params)["error"]["code"],
+        -32803
+    );
+    session.tell(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": alias, "version": 3}, "contentChanges": [{"text": provider}]}),
+    );
+    assert_eq!(target(&mut session)["uri"], alias);
+    let answer = rename(&mut session);
+    let changes = answer["result"]["documentChanges"].as_array().unwrap();
+    let expected = json!({"uri": alias, "version": 3});
+    assert!(
+        changes.iter().any(|row| row["textDocument"] == expected),
+        "{answer}"
+    );
+
+    // These documents cannot overlay a local member or grant project access.
+    for other in [
+        core.replacen("file:///", "file://elsewhere/", 1),
+        core.replacen("file:///", "file:////", 1),
+        core.replacen("file:///", "file:///%2F", 1),
+        core.replacen("file:///", "file:///%5C", 1),
+        core.replace("/core.spx", "/%2E%2E/src/core.spx"),
+        format!("{core}?query"),
+        format!("{core}#fragment"),
+        format!("{core}%zz"),
+    ] {
+        session.tell(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": other, "version": 1, "text": incompatible}}),
+        );
+        assert_eq!(target(&mut session)["uri"], alias, "{other}");
+        close(&mut session, &other);
+    }
+    session.stop();
+}
+
+#[test]
+fn language_server_extension_headers_preserve_queued_messages() {
+    let mut session = Session::start(None);
+    session.open(
+        URI,
+        "module demo;\n@id(\"demo.main\")\nfn main() -> i64 { 1 }\n",
+    );
+    let request = json!({"jsonrpc": "2.0", "id": "🐈", "method": "textDocument/documentSymbol",
+        "params": {"textDocument": {"uri": URI}}})
+    .to_string();
+    session.raw(
+        format!(
+        "content-length: {}\r\nX-Content-Length: 1\r\nX-Note: content-length: 2\r\n\r\n{request}",
+        request.len()
+    )
+        .as_bytes(),
+    );
+    let response = session.receive(|row| row["id"] == "🐈" || row["error"]["code"] == -32700);
+    assert_eq!(response["result"][0]["name"], "main", "{response}");
+    assert_eq!(session.at("documentSymbol", URI, 0, 0)[0]["name"], "main");
     session.stop();
 }

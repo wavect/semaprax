@@ -97,6 +97,11 @@ fn global_index() -> Option<u32> {
     GLOBAL_INDEX.with(Cell::get)
 }
 
+/// Whether [`Emitter::call_depth_admission`] refuses a frame without room.
+pub(super) fn is_active() -> bool {
+    global_index().is_some()
+}
+
 /// Append the always-on live-frame counter and sticky exceeded-flag globals,
 /// both mutable `i32`, both initialized zero.
 pub(super) fn append_globals(globals: &mut Vec<u8>) {
@@ -125,7 +130,15 @@ impl Emitter<'_> {
     /// native C11 backend enforce, before this function's own semantic
     /// charge and before its preconditions. A no-op when admission is not
     /// active for this build.
-    pub(super) fn call_depth_admission(&mut self) -> Result<(), Diagnostic> {
+    ///
+    /// A frame for which the shadow stack has no room is refused the same way.
+    /// Counted from the floor of the stack, its base wrapped around below zero, so
+    /// it is above the old stack pointer. Nothing before this writes to the frame, and the refused exit
+    /// only releases what the caller handed over, which is outside the frame.
+    pub(super) fn call_depth_admission(
+        &mut self,
+        bounded_leaves: Option<BoundedLeaves>,
+    ) -> Result<(), Diagnostic> {
         let Some(depth_global) = global_index() else {
             return Ok(());
         };
@@ -144,6 +157,19 @@ impl Emitter<'_> {
         self.output.push(0x41);
         write_i64(self.output, MAX_CALL_DEPTH);
         self.output.push(0x4b); // i32.gt_u
+        if self.plan.frame_size != 0 && bounded_leaves.is_none() {
+            // || frame_base - floor > old_stack
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.frame_base);
+            if shadow_stack::floor() != 0 {
+                self.output.push(0x41);
+                write_i64(self.output, i64::from(shadow_stack::floor()));
+                self.output.push(0x6b);
+            }
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.old_stack);
+            self.output.extend([0x4b, 0x72]); // i32.gt_u; i32.or
+        }
         self.output.extend([0x04, 0x40]); // if (void)
         self.output.extend([0x41, 0x01, 0x24]);
         write_u32(self.output, exceeded_global);
@@ -184,4 +210,132 @@ pub(super) fn emit_decrement(body: &mut Vec<u8>, units: u32) {
     write_i64(body, i64::from(units));
     body.extend([0x6b, 0x24]);
     write_u32(body, depth_global);
+}
+
+/// Only classic data wrappers can enter these functions. Each reserves eight
+/// bytes before calling its target. The target needs at most one scalar call
+/// slot and can only call out to the slice validator, *after* depth admission.
+/// Both depth and stack globals are private. Even if that import reenters
+/// another wrapper, every suspended activation counts at least one unit.
+/// A throwing import strands its depth charge too (an outer return can
+/// restore more stack, never less). The first refused activation cannot call
+/// out. Thus the original pre-subtraction check cannot fire. As elsewhere we
+/// assume sufficient engine resources, not reuse after arbitrary interruption
+/// between the wrapper's subtraction and guest call.
+#[derive(Clone, Copy)]
+pub(super) struct BoundedLeaves(());
+
+pub(super) const DATA_STACK_TOP: u32 = 131_072;
+const LEAF_SLOT: u32 = 8;
+const _: () = assert!(
+    (MAX_CALL_DEPTH as u32 + 1) * (8 + LEAF_SLOT)
+        <= DATA_STACK_TOP - super::super::data_exports::SCRATCH_CAPACITY
+);
+
+impl BoundedLeaves {
+    pub(super) fn prove(program: &ResolvedProgram) -> Option<Self> {
+        (is_active()
+            && shadow_stack::floor() == 0
+            && shadow_stack::top(DATA_STACK_TOP) == DATA_STACK_TOP
+            && program.permits.is_empty()
+            && program.function_instances.is_empty()
+            && program.function_templates.is_empty()
+            && program.functions.iter().all(scalar_leaf))
+        .then_some(Self(()))
+    }
+
+    pub(super) fn check_frame(self, bytes: u32) -> Result<(), Diagnostic> {
+        if bytes > LEAF_SLOT {
+            return Err(error("data leaf exceeded its proven shadow frame bound"));
+        }
+        Ok(())
+    }
+}
+
+fn scalar_leaf(function: &ResolvedFunction) -> bool {
+    use crate::hir::{OwnershipMode, ResolvedExprKind as Kind, ResolvedType as Ty};
+
+    if !function.effects.is_empty()
+        || function.yields.is_some()
+        || !function.requires.is_empty()
+        || !function.ensures.is_empty()
+        || function.cleanup_plan.lexical_control.is_some()
+        || !matches!(function.return_type, Ty::I64 | Ty::Usize | Ty::Bool)
+        || !function.params.iter().all(|p| {
+            matches!(
+                (&p.ty, &p.ownership),
+                (Ty::SliceU8, OwnershipMode::Borrow)
+                    | (Ty::I64 | Ty::Usize | Ty::Bool, OwnershipMode::Value)
+            )
+        })
+    {
+        return false;
+    }
+    let parameter = |expr: &ResolvedExpr| {
+        matches!(&expr.kind, Kind::Place(place)
+            if place.projections.is_empty()
+                && function.params.iter().any(|p| p.id == place.root && p.ty == expr.ty))
+    };
+    let mut expr = &function.body;
+    while let Kind::Block { statements, tail } = &expr.kind {
+        if !statements.is_empty() {
+            return false;
+        }
+        expr = tail;
+    }
+    match &expr.kind {
+        Kind::Int(_) | Kind::Usize(_) | Kind::Bool(_) => true,
+        Kind::Place(_) => parameter(expr),
+        Kind::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+        } => {
+            type_arguments.is_empty()
+                && matches!(
+                    crate::byte_ops::by_id(callee.as_str()),
+                    Some(crate::byte_ops::ByteOp::Len)
+                )
+                && matches!(args.as_slice(), [arg] if arg.ty == Ty::SliceU8 && parameter(arg))
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn bounded_data_leaves_require_the_complete_inventory_and_actual_frame_bound() {
+        let _scope = activate(4).unwrap();
+        let classify = |extra: &str| {
+            let source = format!(
+                r#"module leaf.inventory;
+@id("leaf.length") fn length(data: borrow Slice<u8>) -> usize {{ byte_len(data) }}
+@id("app.main") fn main() -> i64 {{ 0 }}
+@id("leaf.extra") {extra}
+"#
+            );
+            let ast = crate::parse(&source, Path::new("leaf.spx")).unwrap();
+            let program = crate::hir::resolve(&ast).unwrap();
+            BoundedLeaves::prove(&program)
+        };
+        let proof = classify("fn other(n: i64) -> i64 { n }").unwrap();
+        proof.check_frame(0).unwrap();
+        proof.check_frame(8).unwrap();
+        assert!(proof.check_frame(9).is_err());
+        assert!(proof.check_frame(u32::MAX).is_err());
+        for extra in [
+            "fn other(data: borrow Slice<u8>) -> usize { length(data) }",
+            "fn other(data: borrow Slice<u8>) -> usize { let n = byte_len(data); byte_len(data) }",
+            "fn other(n: i64) -> i64 { n + 1 }",
+            "fn other(n: i64) -> i64 requires n >= 0 { n }",
+            "fn other(data: borrow Slice<u8>) -> Bytes { bytes_copy(data) }",
+        ] {
+            assert!(classify(extra).is_none(), "{extra}");
+        }
+    }
 }

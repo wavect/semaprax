@@ -15,7 +15,7 @@
 //! one of the appended copies and keeps its ordinary authored rendering.
 
 use crate::ast::program_source::ProgramSource;
-use crate::ast::{Program, Span, Type, TypeDeclaration};
+use crate::ast::{Program, Span, Type, TypeDeclaration, VariantCaseDeclaration};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::diagnostics::error;
 use crate::source_verify::type_table::TypeTable;
@@ -155,26 +155,119 @@ pub(super) fn type_name(program: &dyn ProgramSource, types: &TypeTable<'_>, ty: 
     presented.to_string()
 }
 
+/// The same coverage and outer scope that the verifier used to check the arms.
+/// The iterative verifier owns case names and the recursive checker borrows them.
+pub(super) struct PatternCoverage<'a, K> {
+    pub(super) cases: &'a [VariantCaseDeclaration],
+    pub(super) covered: &'a std::collections::HashSet<K>,
+    pub(super) bindings: &'a std::collections::HashMap<String, super::binding::Binding>,
+    pub(super) functions: &'a super::function_map::FunctionMap<'a>,
+}
+
+impl<K: std::borrow::Borrow<str> + Eq + std::hash::Hash> PatternCoverage<'_, K> {
+    fn help(&self, variant: &str) -> String {
+        use super::diagnostics::source_identifier;
+        use std::fmt::Write;
+
+        // Reserve room for the omission count, including a 20-digit usize.
+        const LIMIT: usize = 512 - 32;
+        let mut help = String::new();
+        let mut shown = 0;
+        // Only declared, unconditionally covered cases enter this set.
+        let missing = self.cases.len().saturating_sub(self.covered.len());
+        for case in self
+            .cases
+            .iter()
+            .filter(|case| !self.covered.contains(case.name.as_str()))
+            .take(missing.min(3))
+        {
+            let start = help.len();
+            // Include the longest prefix, quotes, qualification and both braces.
+            if help.len() + variant.len() + case.name.len() + 28 > LIMIT
+                || variant == "_"
+                || !source_identifier(variant)
+                || !source_identifier(&case.name)
+            {
+                break;
+            }
+            help.push_str(if shown == 0 {
+                "missing patterns: "
+            } else {
+                ", "
+            });
+            write!(help, "`{variant}::{} {{", case.name).unwrap();
+            let mut next = 1usize;
+            let mut binding = String::new();
+            for (index, field) in case.fields.iter().enumerate() {
+                // Allow a comma, spaces, colon, arg plus 20 digits and the closing delimiters.
+                if help.len() + field.name.len() + 32 > LIMIT || !source_identifier(&field.name) {
+                    help.truncate(start);
+                    break;
+                }
+                loop {
+                    binding.clear();
+                    write!(binding, "arg{next}").unwrap();
+                    next += 1;
+                    // Constants lower to functions. A binding that reused a constant's
+                    // name would be expanded to a call when the pattern is pasted.
+                    if !self.bindings.contains_key(&binding)
+                        && self.functions.get(&binding).is_none()
+                    {
+                        break;
+                    }
+                }
+                if index > 0 {
+                    help.push(',');
+                }
+                write!(help, " {}: {binding}", field.name).unwrap();
+            }
+            if help.len() == start {
+                break;
+            }
+            if !case.fields.is_empty() {
+                help.push(' ');
+            }
+            help.push_str("}`");
+            shown += 1;
+        }
+        if shown < missing {
+            if shown == 0 {
+                help.push_str("missing patterns ");
+            } else {
+                help.push(' ');
+            }
+            write!(help, "({} omitted)", missing - shown).unwrap();
+        }
+        help
+    }
+}
+
 /// The `SPX-M101` missing-case diagnostic. An authored or explicitly imported
-/// variant keeps its copyable `Type::Case` witness; a private layout names
+/// variant keeps its first witness and gains usable pattern heads. A private layout names
 /// only the case, with its provider context and, when the provider supports
 /// it, the ordinary explicit import that would make its cases nameable.
-pub(super) fn missing_case(
+pub(super) fn missing_case<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,
     variant_name: &str,
-    case_name: &str,
-    payload: bool,
+    missing: &VariantCaseDeclaration,
+    coverage: PatternCoverage<'_, K>,
     span: Span,
 ) -> Diagnostic {
-    let body = if payload { "{ .. }" } else { "{}" };
+    let case_name = &missing.name;
+    let body = if missing.fields.is_empty() {
+        "{}"
+    } else {
+        "{ .. }"
+    };
     let Some((provider, caller)) = provider(program, types, variant_name) else {
         return error(
             program,
             "SPX-M101",
             format!("non-exhaustive match; missing case `{variant_name}::{case_name} {body}`"),
             span,
-        );
+        )
+        .with_help(coverage.help(variant_name));
     };
     let declaration = provider.declaration;
     let diagnostic = error(

@@ -154,7 +154,7 @@ fn indexed(text: string) -> usize {
     let mut diagnostics = crate::hir::resolve(&parsed).unwrap_err();
     assert_eq!(diagnostics.len(), 1);
     let diagnostic = diagnostics.remove(0);
-    assert_eq!(diagnostic.code, "SPX-H006");
+    assert_eq!(diagnostic.code, "SPX-T252");
     assert_eq!(
         diagnostic.message,
         "while loop indexed byte reads require an existing byte-slice alias"

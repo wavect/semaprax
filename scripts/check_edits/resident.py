@@ -177,6 +177,35 @@ def brief_line(line):
     return value[0]
 
 
+def summary_line(line, source):
+    value = decode(line)
+    if value == []:
+        return 0
+    require(type(value) is list and len(value) == 4, "invalid summary response")
+    errors, warnings, code, span = value
+    # Match the diagnostic namespace and three-digit suffix in installed_diagnostics.
+    require(
+        type(errors) is int
+        and errors >= 0
+        and type(warnings) is int
+        and warnings >= 0
+        and errors + warnings > 0
+        and type(code) is str
+        and re.fullmatch(r"SPX-[A-Z]{1,13}[0-9]{3}", code),
+        "invalid summary diagnostic",
+    )
+    if span is not None:
+        require(
+            type(span) is list
+            and len(span) == 2
+            and all(type(i) is int for i in span)
+            and 0 <= span[0] <= span[1] <= len(source)
+            and all(i == len(source) or source[i] & 0xC0 != 0x80 for i in span),
+            "invalid summary span",
+        )
+    return int(errors > 0)
+
+
 def full_line(line, source):
     value = decode(line)
     require(
@@ -217,17 +246,20 @@ def full_line(line, source):
 
 
 def run(
-    compiler: Path, base_path: Path, scratch: Path, raw: bytes, full: bool
+    compiler: Path, base_path: Path, scratch: Path, raw: bytes,
+    full: bool = False, summary: bool = False,
 ) -> tuple[int, bytes]:
     base = read_base(base_path)
-    result = run_supplied(compiler, base, scratch, raw, full)
+    result = run_supplied(compiler, base, scratch, raw, full, summary)
     require(read_base(base_path) == base, "base changed")
     return result
 
 
 def run_supplied(
-    compiler: Path, base: bytes, scratch: Path, raw: bytes, full: bool
+    compiler: Path, base: bytes, scratch: Path, raw: bytes,
+    full: bool = False, summary: bool = False,
 ) -> tuple[int, bytes]:
+    require(not (full and summary), "mutually exclusive response modes")
     regular(compiler)
     require(
         scratch.is_absolute() and scratch.is_dir(),
@@ -237,6 +269,8 @@ def run_supplied(
     argv = [str(compiler), "check", "--edits-json", "--multi"]
     if full:
         argv.append("--full")
+    elif summary:
+        argv.append("--summary")
     status, response = invoke(argv, b"".join(frames), scratch, MAX_OUTPUT)
     require(response.endswith(b"\n"), "incomplete response")
     replies = response.splitlines(keepends=True)
@@ -244,11 +278,11 @@ def run_supplied(
         len(replies) == len(sources) and all(line.endswith(b"\n") for line in replies),
         "missing response",
     )
-    statuses = (
-        [full_line(line, source) for line, source in zip(replies, sources)]
-        if full
-        else [brief_line(line) for line in replies]
-    )
+    if full or summary:
+        validate = full_line if full else summary_line
+        statuses = [validate(line, source) for line, source in zip(replies, sources)]
+    else:
+        statuses = [brief_line(line) for line in replies]
     require(status == max(statuses), "compiler status mismatch")
     require(sum(map(len, replies)) <= MAX_OUTPUT, "response limit")
     return max(statuses), b"".join(replies)
@@ -258,12 +292,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("compiler", "base", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--full", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true")
+    mode.add_argument("--summary", action="store_true")
     args = parser.parse_args()
     try:
         raw = sys.stdin.buffer.read(MAX_INPUT + 1)
         require(len(raw) <= MAX_INPUT, "input limit")
-        status, output = run(args.compiler, args.base, args.scratch, raw, args.full)
+        status, output = run(
+            args.compiler, args.base, args.scratch, raw, args.full, args.summary
+        )
         sys.stdout.buffer.write(output)
         return status
     except (ValueError, OSError, RecursionError, subprocess.SubprocessError) as error:

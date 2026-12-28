@@ -202,6 +202,7 @@ impl Consumer {
             | VecOp::UniqueBy
             | VecOp::Cell
             | VecOp::RowLen
+            | VecOp::Pop
             | VecOp::UpdateField => Self::VecOwnedLeafOnly,
         }
     }

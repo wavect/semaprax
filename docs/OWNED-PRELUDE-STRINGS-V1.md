@@ -62,8 +62,15 @@ other generic type gains a `string` argument.
 - Postfix `?` accepts an admitted `Result` in a function that returns an
   admitted `Result` with the same error type. The success type may change only
   when the error is `string`. No other owned value may be live across `?`
-  (`SPX-T218`).
+  (`SPX-T218`). A `?` that yields a scalar with a scalar error, in a function whose
+  result owns data, is written as [its two arms](PATTERN-SUGAR-V1.md) instead and
+  has neither limit.
 - An unused value is dropped at the end of its scope.
+- [Loop bodies](OWNED-STRING-LOOPS-V2.md#variants-that-own-a-string) may construct,
+  receive and consume them, and a declared variant that owns a `string` as
+  well. The value belongs to the iteration, which releases what no arm took at
+  its end and at `continue`, `break` and `return`. `match borrow` may also
+  read a value made before the loop.
 
 ## Cleanup
 
@@ -79,11 +86,11 @@ builder's classifier.
 
 | Shape | Refusal |
 | --- | --- |
-| Records, nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
+| Records outside [Prelude Shorthand](PRELUDE-SHORTHAND-V1.md#a-record-in-an-option-or-a-result), nested `Option`/`Result` or `Bytes` beside `string` as an argument | `SPX-T223`, `SPX-T268` |
 | Generic functions over `Result<T, string>` | `SPX-T224` |
-| Fields of records, classes and variants | `SPX-T223`, `SPX-T234`, `SPX-T215` |
+| Fields of classes, variants and generic records; other records store them ([Owned String Records v1](OWNED-STRING-RECORDS-V1.md#owning-outcomes-in-a-field)) | `SPX-T234`, `SPX-T215`, `SPX-T223` |
 | `Vec`, `Box` and map elements | the collection's own code |
-| Construction, calls and matches inside loop bodies | `SPX-T252` |
+| `?` inside loop bodies, and an own match in a loop body of a value made before the loop | `SPX-T252` |
 | Replacing a `let mut` value | `SPX-U105` |
 | `_` arms and guards in `match own` or `match borrow` | `SPX-O117`, `SPX-T254` |
 | `?` on `Option<string>` | `SPX-T218` |
@@ -91,6 +98,66 @@ builder's classifier.
 | Signatures of Project functions | `SPX-G172`, `SPX-G174` |
 
 For another payload, declare a variant with one case per outcome.
+
+## Design: `?` beside a live owner (not implemented)
+
+`let text = read(); let n = parse(text)?;` with `text` still live is
+`SPX-T218`. This section records why, and what lifting it needs. It was
+written from the code without a build; treat every step as unverified.
+
+**Why it is refused.** The plan builder records each early exit of `?` as a
+pending residual (`PendingTryResidual` in `src/cleanup_plan/build.rs`) and
+joins the residuals with the normal end at one epilogue. A Copy residual
+carries no finalizers: `check_copy_try_exits` in
+`src/cleanup_plan/build/owned_try.rs` requires an empty `live_order`, no
+conditional variant and no renewal where the residual starts, and reports
+`SPX-T218` otherwise. An owned residual (`merge_owned_try_residual_states`)
+admits exactly one conditional variant, the provisional result. The source
+verifier repeats the rule so that the refusal arrives at `check`
+(`src/source_verify/iterative/calls.rs`, "`?` with a live resource binding").
+Writing the same exit by hand, `match own parse(a) { Ok(k) => k, Err(e) => {
+return Err(e); }, }` beside a live owner, stops with `SPX-H006` "owning
+variant match result is not an exact generic template", so the gap is in the
+plan and not only in the verifier.
+
+**What the plan needs on the early exit.** The residual block must release
+every owner that is live where the `?` stands, in the canonical order (the
+reverse of `live_order`, conditional variants by their case, a pending renewal
+by its reservation), before it stages the function result. An early `return`
+already does this: the lexical exit machinery in
+`src/cleanup_plan/build/lexical_control.rs` emits that finalizer chain for
+each region the exit leaves. The proposed lowering treats the residual as
+such an exit to the function root:
+
+1. In `finish_owned_try` and its Copy twin, after the residual stages the
+   error (Copy: `StageCopyResult`; owned: the move into the provisional
+   result), run the exit finalizers for `residual.state` from the region of
+   the `?` to the root, and store the state that remains (empty, or only the
+   provisional result) in the pending residual.
+2. `check_copy_try_exits` and `merge_owned_try_residual_states` keep their
+   checks; they now see the settled state. The resource case ("a function
+   that holds a resource") stays refused.
+3. `settles_before_ensures` stays as it is: locals settle before `ensures`
+   on both paths.
+4. The replay derives the same chain from the residual's region and live
+   set, as it does for `return`.
+5. The source verifier and the HIR validators drop the live-owner condition
+   for the owner kinds the lexical exit already settles (`string`, `Bytes`,
+   `Vec`, maps, owned records), and keep it for resources.
+6. Engines: the interpreter runs plan transitions and needs no new case if
+   the residual uses the existing transition kinds. The native emitter and
+   the Wasm emitter each emit a jump to the shared epilogue for a residual;
+   both need the finalizer lines before that jump, from the same plan
+   lookup that `return` uses.
+
+**What needs a build.** Steps 1 and 4 change which blocks and edges a plan
+holds, so the plan schema version, the replay and the plan goldens move
+together; none of that can be checked by reading. Failure injection belongs
+at each allocation between the owner's creation and the `?`.
+
+**`?` in a loop body** (`SPX-T252`) is the same exit from inside a loop
+region. It follows once the exit above exists, with the per-iteration
+region added to the chain, as for `return` in a loop.
 
 ## Engines
 

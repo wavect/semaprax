@@ -44,9 +44,10 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("forged borrowed field uniqueness carrier"));
         }
         // Authentication of every row precedes scratch publication and reads.
+        let mut check = ElementCheck::new(self.declarations, element);
         for value in &vector.values {
             self.charge()?;
-            if !element_value_matches_type(self.declarations, value, element) {
+            if !check.admits(value) {
                 return Err(Flow::Guard("forged borrowed field uniqueness carrier"));
             }
         }

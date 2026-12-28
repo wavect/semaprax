@@ -116,7 +116,7 @@ module test.selected_function;
         assert_eq!(
             group_two
                 .iter()
-                .map(|source| source.matches("has_record_invariant(").count())
+                .map(|source| source.matches("_record_invariant(").count())
                 .sum::<usize>(),
             5
         );

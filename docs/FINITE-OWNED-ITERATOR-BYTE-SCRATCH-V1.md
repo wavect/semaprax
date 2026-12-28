@@ -59,7 +59,8 @@ latch, continue, break or return; the existing provisional result and sticky
 failure rules remain unchanged. Proof replay must reject forged transfer,
 reservation, owner, latch or generation. Runtime allocation policy is unchanged:
 interpreter counters remain cumulative; import-free Wasm tokens are monotonic
-and never refunded; native physical allocation failure remains fail-stop.
+and never refunded; a host without memory ends a native program with
+`semaprax.allocation.v1` code 1.
 
 ## Projections and gates
 

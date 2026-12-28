@@ -549,10 +549,17 @@ impl SemanticTransaction {
             }
         };
         let candidate = initial.apply(initial.candidate_digest(), &change)?;
-        canonical_sources::require_comment_free_canonical_rewrites(
+        let replaced_body = match &self.operation {
+            SemanticTransactionOperation::ReplaceBlock(operation) => {
+                Some(operation.target.as_str())
+            }
+            _ => None,
+        };
+        canonical_sources::require_canonical_rewrites(
             &base,
             candidate.revision(),
             None,
+            replaced_body,
         )?;
         let candidate_workspace = candidate.revision().canonical_workspace_revision()?;
         let candidate_program_root = candidate_workspace.program_root()?;
@@ -590,7 +597,7 @@ impl SemanticTransaction {
                         "candidate_rebuilt_from_canonical_source": true,
                         "exact_old_value_precondition": true,
                         "stable_identity_preserved": true,
-                        "trivia_preservation": "comment_free_canonical_base_and_candidate",
+                        "trivia_preservation": "canonical_base_and_candidate_with_every_comment",
                     }),
                     json!({
                         "kind": "rename_display_name", "outcome": "validated",
@@ -941,7 +948,7 @@ fn select_contract(
     target: &str,
 ) -> Result<ContractSelection, Vec<Diagnostic>> {
     let mut selected = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1104,7 +1111,7 @@ fn select_block(
     target: &str,
 ) -> Result<BlockSelection, Vec<Diagnostic>> {
     let mut selected = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1218,7 +1225,7 @@ fn require_source_preserving_block_replacement(
 ///
 /// The field is **workspace**-scoped by name but **rewrite-domain**-scoped by
 /// behaviour: since #274 it reports whether the sources this operation would
-/// actually rewrite are comment-free canonical, not whether the whole
+/// actually rewrite are canonical, their comments included, not whether the whole
 /// workspace is. Byte-identical source is exempt, so a project whose bundled
 /// `std.auth`/`std.jobs` closure carries comments (253 and 34 `//` lines) is
 /// still eligible — under the old whole-workspace reading it never could be.
@@ -1226,9 +1233,9 @@ fn require_source_preserving_block_replacement(
 /// The name is kept deliberately: it is an `available-operations` wire key,
 /// and renaming it would break agents that read it. Recorded here as
 /// permanent rather than as pending work, per #277. Read it as
-/// "comment-free canonical *over what this operation rewrites*"; the
+/// "canonical *over what this operation rewrites*" (#3034); the
 /// authority on the rule itself is
-/// `canonical_sources::comment_free_canonical_rewrite_domain` (not linked:
+/// `canonical_sources::canonical_rewrite_domain` (not linked:
 /// the module is private, and a doc link to it trips
 /// `rustdoc::private_intra_doc_links`).
 pub(super) struct RenameDisplayNameEligibility {
@@ -1303,7 +1310,7 @@ pub(super) fn rename_display_name_eligibility(
     let mut monomorphic = false;
     let mut non_main = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1317,7 +1324,7 @@ pub(super) fn rename_display_name_eligibility(
         }
     }
     let comment_free_canonical_workspace =
-        canonical_sources::comment_free_canonical_rewrite_domain(revision, owner.as_deref());
+        canonical_sources::canonical_rewrite_domain(revision, owner.as_deref());
     Ok(RenameDisplayNameEligibility {
         expected_old_value,
         comment_free_canonical_workspace,
@@ -1338,7 +1345,7 @@ pub(super) fn replace_block_eligibility(
     let mut monomorphic = false;
     let mut non_main = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1358,7 +1365,7 @@ pub(super) fn replace_block_eligibility(
     }
     Ok(ReplaceBlockEligibility {
         expected_old_block,
-        comment_free_canonical_workspace: canonical_sources::comment_free_canonical_rewrite_domain(
+        comment_free_canonical_workspace: canonical_sources::canonical_rewrite_domain(
             revision,
             owner.as_deref(),
         ),
@@ -1380,7 +1387,7 @@ pub(super) fn add_contract_eligibility(
     let mut non_main = false;
     let mut inventory_below_capacity = false;
     let mut owner = None;
-    for source in revision.sources() {
+    for source in canonical_sources::program_sources(revision) {
         let program =
             crate::parse(source.source(), Path::new(source.path())).map_err(|error| vec![error])?;
         for function in &program.functions {
@@ -1402,7 +1409,7 @@ pub(super) fn add_contract_eligibility(
     }
     Ok(AddContractEligibility {
         expected_old_contract,
-        comment_free_canonical_workspace: canonical_sources::comment_free_canonical_rewrite_domain(
+        comment_free_canonical_workspace: canonical_sources::canonical_rewrite_domain(
             revision,
             owner.as_deref(),
         ),

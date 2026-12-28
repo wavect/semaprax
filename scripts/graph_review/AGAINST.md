@@ -64,6 +64,8 @@ module, without package resolution, exported API discovery or Git history.
   original preconditions. If the remaining premises are impossible the
   clause is `vacuous`. Otherwise absence of such an example means
   `redundant`. Two duplicate clauses can each be individually redundant.
+  The [joint review](JOINT_STRENGTH.md) finds a smallest set of those clauses
+  whose combined removal would admit a new input or result.
   Removing both together can change behavior.
 - `empty_domain` means there is no admitted input. `infeasible` means an
   admitted input has no permitted output. `feasible` requires at least one
@@ -98,6 +100,98 @@ Concrete valuation witnesses can be shortened by moving nonliteral
 integers together within one gap, preserving order and equality and
 keeping Boolean values separate. A witness for **absence** of a result
 retains its original spacing. No general theorem prover is invoked.
+
+## Can an ensures guard hide a bad result?
+
+For one persistent function in a checked snapshot, inspect every lazy
+`&&` and `||` in its postconditions. Use an absolute compiler path in
+`SPX` and a private scratch directory in `TMPDIR`.
+
+```sh
+python3 -IB scripts/graph_review/guard_reach.py --compiler "$SPX" \
+  --source "$SOURCE" --function demo.copy
+"$SPX" interpret "$SOURCE" --function demo.copy --arg 7
+```
+
+In `copy(x: i64) -> i64` with `requires x >= 0`, the clause
+`ensures x >= 0 || result == x` skips the equality on every admitted
+input. A body returning `0` succeeds for `7`. Changing the guard to
+`x < 0` makes the equality live and the same call fails its postcondition.
+Returning `x` then yields `7` with the equality still live.
+
+The `semaprax.guard-reach.v1` report lists right operands in operator
+preorder by zero-based `ensures` index and graph field `path`. It distinguishes
+`empty_domain`, `blocked_by_earlier_ensures`, `blocked_by_parent` and
+`guard_dead` (the operator runs but always skips its right side). A `live`
+witness gives positional arguments and a candidate result reaching the
+operand. It may fail that clause or differ from the actual body result.
+The same scalar order cells and eight-million-unit valuation cap apply.
+Exit 0 means analysis completed. Unsupported clauses and budget overruns
+exit 1 without a report.
+
+### Does the operand affect acceptance?
+
+Append `--influence` to the guard command for `semaprax.guard-reach.v2`.
+Each row retains its ordinary reachability status. Its `influence` is
+`skipped` if the operand never runs, `masked` if it runs but flipping
+its Boolean answer never changes acceptance, or `influential` if a
+single flip can change the verdict. The last case includes an
+`influence_witness` with `args`, candidate `result`, and Boolean `before`
+and `after` verdicts for the **entire** postcondition list.
+
+For example, in `((false || result == x) || true) && result >= 0`,
+the equality runs but the fallback `true` masks its answer. The final
+comparison can still reject a negative result. Influence alone cannot
+establish that a contract expresses the intended behavior or that the
+body ever produces the witness.
+
+Each replay flips one occurrence after evaluating its right operand,
+then follows the resulting lazy path through the remaining clauses.
+Only ordinary evaluations count toward reachability. Flips add no new
+comparison boundaries, so the same order cells suffice. Before exploring
+them the tool charges the original bound times one plus the number of
+lazy operands, still capped at eight million units.
+
+### Which inputs reach a requires operand?
+
+Use `--requires` on its own for `semaprax.guard-reach.v3`. This mode
+includes single-flip influence. It visits all candidate input cells in
+the same bounded scalar order profile, including rejected inputs. It
+evaluates preconditions in source order and stops at the first false
+clause. The `domain` field describes whether **any** input is admitted.
+Even an empty domain can have live, influential operands.
+
+```sh
+python3 -IB scripts/graph_review/guard_reach.py --compiler "$SPX" \
+  --source "$SOURCE" --function demo.copy --requires
+```
+
+For example, give `demo.copy` the precondition
+`requires x >= 0 || x == 1`. Every negative input reaches the equality
+and fails it. Flipping that answer admits the input. Adding a second
+clause `requires x >= 0` leaves reachability unchanged but masks the
+equality because the second clause rejects every such input.
+
+Each row gives a zero-based `requires` index and a right operand path.
+A `live` row has a positional `args` witness and a `reach_domain` of
+`admitted_only`, `rejected_only` or `both` across ordinary evaluations.
+Skipped operands distinguish `blocked_by_earlier_requires`,
+`blocked_by_parent` and `guard_dead`. An `influential` row gives
+`influence_witness.args` and the whole admission verdicts `before` and
+`after`. No candidate result participates. A replay can expose a later
+operand without making that operand live in the original preconditions.
+
+Both clause lists must pass the same checks. Before the first input the
+tool charges the complete strength bound, including its result allowance,
+times one plus the number of lazy precondition operands. This evidence
+concerns the stated input relation only. It establishes neither body
+correctness nor the intended admission policy. Run the offline controls
+with the following command. Set `SPX` to an absolute compiler path to
+include the checked example and the earlier postcondition controls.
+
+```sh
+python3 -IB -m unittest discover -s scripts/graph_review -p test_guard_reach.py
+```
 
 ## Receipt and resource limits
 

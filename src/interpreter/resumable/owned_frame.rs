@@ -295,7 +295,7 @@ fn stage_root_for(
     let declared = declarations
         .record_fields(declaration)
         .expect("checked fields");
-    let mut fields = BTreeMap::new();
+    let mut fields = crate::interpreter::FieldMap::new();
     let mut allocation = 0;
     for (field, expected) in input.fields.into_iter().zip(declared) {
         let value = match field.value {

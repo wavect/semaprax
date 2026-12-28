@@ -84,6 +84,8 @@ mod filesystem_v2_native;
 mod filesystem_v2_wasm;
 #[path = "useful_data/host_command_operations.rs"]
 mod host_command_operations;
+#[path = "useful_data/hosted_retention.rs"]
+mod hosted_retention;
 #[path = "useful_data/interpreter.rs"]
 mod interpreter;
 #[path = "useful_data/job_service_project.rs"]

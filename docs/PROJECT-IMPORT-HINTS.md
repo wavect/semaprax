@@ -33,3 +33,50 @@ Only a fresh project check after editing `sources` can establish admission.
 The [project regressions](../tests/project/manifest_hints.rs) exercise rejected
 imports and corrected projects. The [CLI fixture](../tests/project_cli_v1.rs)
 pins the existing human and JSON wording for the unique provider.
+
+## Preview one missing import
+
+Run `semaprax check semaprax.toml --preview-import --json` to ask for a
+checked insertion. To repeat against the same inputs, put
+`--if-inputs <sha256>` immediately before `--json`, using the previous
+`inputs` value. The manifest operand must name `semaprax.toml` explicitly.
+
+The preview covers canonical `semaprax.project.v1` manifests and canonical
+listed sources without permits or function effects. The original project
+must report only `SPX-T203` for one missing function name in one file. The
+importer starts with its `module` line. Exactly one other listed source must
+declare the function with an explicit identity. The name excludes `main`
+and uses ASCII identifier characters. The identity uses ASCII letters,
+digits, dots, underscores or hyphens. Both are limited to 128 bytes and
+the provider module to 240 bytes. Existing project limits still apply.
+
+The compiler inserts one `use function` line after the module header in
+memory and builds the whole project again. The original files stay held
+until their paths and bytes pass the final recheck. The preview never
+adds sources, dependencies or permissions, writes an edit, executes code
+or publishes a generation. Existing diagnostic hints and file fixes are
+unchanged.
+
+The single JSON response uses schema `semaprax.project-import-preview.v1`.
+
+- Exit 0 and `status: "verified"` describe the candidate. `revision` and
+  `graph` are its project revision and semantic graph digest. The original
+  broken project has no verified revision.
+- `provider` identifies the listed `path`, `module`, persistent `id` and
+  function `name`. The single `edit` gives the importer's relative `path`,
+  equal zero-based UTF-8 byte offsets `start` and `end`, and the exact
+  `replacement` including LF. `before` and `after` hash the complete
+  importer before and after insertion. `manifest` hashes the manifest bytes.
+- `inputs` hashes the ASCII domain `semaprax.project-import-inputs.v1`
+  followed by a NUL byte, then the manifest and each listed path and its
+  source in manifest order. Each field after the domain is prefixed by
+  its byte length as a little-endian unsigned 64-bit integer. Hashes use
+  `sha256:` followed by 64 lowercase hex digits.
+- Exit 1 returns only the schema and `status: "refused"` for stale inputs,
+  unsupported projects, ambiguity, conflicts, failed authentication or
+  any remaining build error. A clean project also has no edit. Malformed
+  arguments, including malformed hashes, exit 2.
+
+A client must revalidate the input bytes before making its own edit.
+The preview grants no write authority. The [CLI regressions](../tests/project_cli_v1/import_preview.rs)
+compare the proposed revision and graph with an independently loaded project.

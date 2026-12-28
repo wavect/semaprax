@@ -394,9 +394,12 @@ fn run_nontrivial_batch_measurement(
 }
 
 fn main() {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .ok();
+    #[expect(
+        deprecated,
+        reason = "match the native host's pinned ring TLS provider"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    provider.install_default().ok();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let revision = with_authenticated_project(&root.join("project/semaprax.toml"), |snapshot| {
         snapshot.check()?;

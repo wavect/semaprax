@@ -192,9 +192,10 @@ pub(super) fn renew(
     // unpaid body scan, which left the replaced owner live. Selected replay
     // decides it from its held, funded renewal lease instead.
     let replacement = if budget.selected() {
-        program
-            .primitive_renewals(function)
-            .is_some_and(|sites| selected_string_replacement(sites, at))
+        program.primitive_renewals(function).is_some_and(|sites| {
+            selected_string_replacement(sites, at)
+                || selected_vector_replacement(sites, at, find_resolved_expression(function, at))
+        })
     } else {
         crate::string_ops::replacement::binding(function, at).is_some()
     };
@@ -276,6 +277,8 @@ pub(super) fn renew(
 /// A held selected renewal lease names whole String replacement exactly by its
 /// String-typed sites: iterator, Vec and byte renewals are never String, and
 /// helper and same-owner append sites are excluded. No scan or allocation.
+/// A replaced vector shares its type with the same-owner updates, so the value
+/// at the site tells them apart: [`selected_vector_replacement`].
 pub(super) fn selected_string_replacement(
     sites: &crate::cleanup_plan::ReplayRenewalBindings<'_>,
     at: &ExpressionId,
@@ -285,6 +288,22 @@ pub(super) fn selected_string_replacement(
         && sites
             .get(at)
             .is_some_and(|binding| binding.ty == crate::hir::ResolvedType::String)
+}
+/// Whether the held site replaces a whole vector, given the value that the
+/// caller found at `at`.
+pub(super) fn selected_vector_replacement(
+    sites: &crate::cleanup_plan::ReplayRenewalBindings<'_>,
+    at: &ExpressionId,
+    value: Option<&ResolvedExpr>,
+) -> bool {
+    !sites.is_helper(at)
+        && sites
+            .get(at)
+            .filter(|binding| binding.ty != crate::hir::ResolvedType::String)
+            .zip(value)
+            .is_some_and(|(binding, value)| {
+                crate::string_ops::replacement::admitted(binding, value)
+            })
 }
 pub(super) fn prepend_reservation(
     function: &ResolvedFunction,

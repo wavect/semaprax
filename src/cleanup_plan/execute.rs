@@ -9,6 +9,7 @@
 mod expression_search;
 mod inventory;
 mod lifecycle;
+mod sealed_transfer;
 mod string_replacement;
 use expression_search::find_expression_by;
 use inventory::collect_leaves;
@@ -241,6 +242,7 @@ fn collect_variant_domains(
             }
             hir::ResolvedExprKind::Int(_)
             | hir::ResolvedExprKind::Int32(_)
+            | hir::ResolvedExprKind::Uint32(_)
             | hir::ResolvedExprKind::Char(_)
             | hir::ResolvedExprKind::Uint8(_)
             | hir::ResolvedExprKind::Usize(_)
@@ -740,26 +742,7 @@ impl<'a> Executor<'a> {
             .conditional_owned_parameters
             .clone()
         {
-            let decision = match &entry.storage {
-                StorageId::Value(value) => executor
-                    .scenario
-                    .variant_cases
-                    .keys()
-                    .find(|expression| expression.as_str() == value.as_str())
-                    .cloned()
-                    .ok_or_else(|| {
-                        invariant("conditional entry has no value-identity case decision")
-                    })?,
-                StorageId::Temporary(expression) => expression.clone(),
-                StorageId::CallArgument {
-                    value_expression, ..
-                } => value_expression.clone(),
-                StorageId::ProvisionalResult => {
-                    return Err(invariant(
-                        "provisional result cannot be a conditional entry parameter",
-                    ));
-                }
-            };
+            let decision = executor.variable_decision(&entry.storage)?;
             executor.used_variant_cases.insert(decision.clone());
             let active = executor
                 .scenario
@@ -941,9 +924,11 @@ impl<'a> Executor<'a> {
                 at,
                 source,
                 destination,
-                variant: _,
+                variant,
             } => {
-                self.transfer_variant_flags(&source, &destination)?;
+                if !self.transfer_sealed(&source, &destination, &variant)? {
+                    self.transfer_variant_flags(&source, &destination)?;
+                }
                 self.emit(TraceEventKind::Transfer {
                     at,
                     source,
@@ -1475,6 +1460,7 @@ impl<'a> Executor<'a> {
                 CleanupResultSource::Scalar { .. },
                 ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -1515,6 +1501,7 @@ impl<'a> Executor<'a> {
                 CleanupResultSource::Owned { .. },
                 ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize

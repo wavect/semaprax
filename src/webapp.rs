@@ -20,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
-use crate::{graph, parse, patch, verify};
+use crate::{parse, patch, verify};
 
 mod emit;
 mod model;
@@ -218,8 +218,7 @@ pub fn generate_with_options(
             .iter()
             .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
     );
-    let revision = graph::revision(&program);
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(Projection { files, counts, api })
 }
 

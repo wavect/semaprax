@@ -28,8 +28,45 @@ The injected provider controls transport and its authority.
 `TcpNetworkProvider` keeps one reusable client. It uses Mozilla roots and
 hostname validation, disables ambient proxy discovery, negotiates HTTP/1.1 or
 HTTP/2, follows at most ten redirects, and keeps at most eight idle connections
-per origin. The ordinary interpreter has no provider, so it cannot perform
-network I/O.
+per origin. An interpreter without an injected provider cannot perform network I/O.
+
+## Single-file GET
+
+A file with `permit { network.http }` and a zero-argument `main` returning
+`i64` can call `https_get` under an explicit host grant. The function that
+calls it must declare `uses { network.http }`. The return value of `main`
+is the process exit status. The only other permitted effects are
+`process.stdout.write` and `process.stderr.write`.
+
+```sh
+semaprax run fetch.spx --allow-https example.test --https-fixture reply.json
+semaprax run fetch.spx --native --allow-https example.test --https-fixture reply.json
+```
+
+A test can supply this `reply.json` for one read of `https://example.test/data`.
+
+```json
+{"schema":"semaprax.network-fixture.v3","connections":[],"https":[{"url":"https://example.test/data","response":"HTTP/1.1 200 semaprax\r\ncontent-length: 2\r\n\r\nok"}]}
+```
+
+With a fixture the CLI dispatches only to the fixture queue. Omitting
+`--https-fixture` selects live HTTPS. Repeat `--allow-https HOST[:PORT]` up
+to eight times. Each grant names one exact ASCII host and port (default 443).
+The client uses the parsed URL it authorized, verifies TLS, ignores proxies,
+and disables redirects and retries. All 3xx responses are refused, including
+a redirect to another allowed host. Userinfo, fragments and wildcard grants
+are refused. A host grant does not pin IP addresses or prevent DNS rebinding.
+The per-invocation response budget is 1 MiB. Before each GET the CLI validates
+the requested maximum, then caps it at the remaining budget. If no bytes
+remain, the CLI refuses the GET before contacting the host or reading a
+fixture entry. A fixture response that exceeds the cap stays queued.
+The CLI checks the status on the first line of a fixture response, including
+HTTP/1.0 and HTTP/1.1. A failed run is never repeated to measure fuel.
+This route has no POST, stdin, argv, directory or environment
+grants. A native run requires Unix and uses a private duplex channel to the
+invoking CLI. The standalone `build` command supplies no transport.
+
+## Project fixtures
 
 `semaprax.network-fixture.v3` is the deterministic carrier. It preserves v1
 TCP and v2 TLS/listener fields and adds an ordered `https` array whose entries
@@ -129,16 +166,18 @@ Each target states its own behaviour; none inherits another's.
 
 | Target | Behaviour |
 | --- | --- |
-| Reference interpreter (`semaprax run`) | refuses: no provider, `SPX-B103` |
+| Reference interpreter without a host provider | refuses with `SPX-B103` |
+| Single-file CLI with an explicit grant | GET via the CLI provider, also available to Unix `--native` through a private channel |
 | Hosted interpreter seam | executes, with the host's injected provider |
 | Core Wasm | executes, through one synchronous `spx_https_get_v1` `env` import |
 | Project v13 npm/Web | executes, from a branded one-invocation fixture-v3 provider |
-| Native C11 | rejects before emission: `network.http` is outside the native permit inventory (`SPX-B103`), and the emitter's own HTTPS arm is unreachable defence in depth |
+| Raw native C11 network emitter without the HTTPS adapter | rejects `network.http` with `SPX-B103` before emission |
+| Project v13 native command | uses the dedicated libcurl adapter described above |
 | Browser Fetch adapter | not implemented; the npm/Web lane imports no `fetch` |
 
-The native rejection is checked at the permit gate of both native entry
-points, so no translation unit is produced and no socket or HTTPS text is
-emitted.
+The refusal test exercises `codegen::emit_hir_c_with_network_io`. That
+entry produces no translation unit for the HTTPS request. The single-file
+CLI regression passed with a fixture on `057a62a95`. It made no live request.
 
 Focused evidence:
 
@@ -148,6 +187,7 @@ cargo test --locked --lib network_provider::tcp::tests::tls_client_authenticates
 cargo test --locked --lib network_provider::fixture::tests
 cargo test --locked --lib wasm::http_io::tests
 cargo test --locked --lib codegen::native_emit::http_io::tests
+cargo test --locked --test language command_exit_status_v1::single_file_https_get_requires_a_host_and_replays_without_network
 cargo test --locked --test useful_data hosted_http_profile_executes_a_turnkey_https_get
 cargo test --locked --test useful_data network_io_interpreter::
 cargo test --locked --test useful_data network_io_native::native_lane_rejects_https_get_precisely_and_emits_no_https_text
@@ -173,7 +213,7 @@ untrusted root and a certificate that does not name the requested host; both
 are provider-level Rust evidence and neither has been driven from `.spx`
 source through `net_tls_connect` against a real socket.
 
-The native-C11 adapter, live browser-fetch adapter, multi-engine browser gate,
+The live browser-fetch adapter, multi-engine browser gate,
 HTTP/3, structured asynchronous execution, and language/backend task lowering
 remain open. So do a typed owned `Response` record, a redirect-limit
 regression, and a request-timeout regression for the reusable client.

@@ -192,6 +192,29 @@ impl ProjectSemanticImage {
         self.revision.semantic_impact(target_kind, target, options)
     }
 
+    /// The rows of one explorer request, for a caller that reads its summary and
+    /// every page: `explorer_page` reads the whole graph again for each page.
+    pub fn explorer_inventory<'a>(
+        &'a self,
+        expected_image: &str,
+        mode: super::ExplorerMode,
+        target: Option<&'a str>,
+        query: super::ExplorerQuery,
+    ) -> Result<super::ExplorerInventory<'a>, Vec<Diagnostic>> {
+        self.require_digest(expected_image)?;
+        super::ExplorerInventory::new(
+            super::semantic_explorer::ExplorerSubject {
+                image_digest: self.image_digest(),
+                candidate_digest: None,
+                side: super::ExplorerSide::Current,
+                revision: self.revision(),
+            },
+            mode,
+            target,
+            query,
+        )
+    }
+
     pub fn explorer_summary(
         &self,
         expected_image: &str,

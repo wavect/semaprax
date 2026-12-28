@@ -9,9 +9,9 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExpr, ResolvedType};
 
 use super::{
-    child_expressions, guard_error, option_error, scan_closure, selection_error, Evaluator, Flow,
-    FunctionLookup, Value, MAX_STEPS_LIMIT, REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE,
-    REASON_UNSUPPORTED_RESULT_TYPE,
+    child_expressions, guard_error, option_error, push_child_expressions, scan_closure,
+    selection_error, Evaluator, Flow, FunctionLookup, Value, MAX_STEPS_LIMIT,
+    REASON_AUTOMATIC_IDENTITY, REASON_UNSUPPORTED_CALLEE, REASON_UNSUPPORTED_RESULT_TYPE,
 };
 
 /// Fixed preparation bounds for the retained Project interpreter index.
@@ -245,7 +245,7 @@ pub(super) fn index_closure(
                     "prepared interpreter index exceeds {MAX_PREPARED_ORIGIN_NODES} nodes or {MAX_PREPARED_INDEX_BYTES} bytes"
                 ))]);
             }
-            expressions.extend(child_expressions(expression));
+            push_child_expressions(expression, &mut expressions);
         }
     }
     Ok(PreparedClosureIndex {
@@ -369,6 +369,14 @@ pub(crate) fn evaluate_prepared_resolved_zero_arg_i64(
         failure: evaluator.failure_detail.take(),
         decision,
     })
+}
+
+/// [`trace_child_expressions`] onto a worklist, without a list for each node.
+pub(crate) fn push_trace_child_expressions<'a>(
+    expression: &'a ResolvedExpr,
+    pending: &mut Vec<&'a ResolvedExpr>,
+) {
+    push_child_expressions(expression, pending);
 }
 
 /// Read-only structural traversal seam used by Project Source Trace replay.

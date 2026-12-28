@@ -3,7 +3,24 @@
 //! The argv and file-text carrier is the frozen Project-v26 implementation.
 //! This module replaces only String and staged-output resources.
 
+use super::native_source_command::SHARED_MEANING;
 use super::COutput;
+use crate::diagnostic::Diagnostic;
+
+/// What a resource command prints for `semaprax.command-output.v1/1`, which
+/// this profile also gives for a text over its limit. Both limits are
+/// `SPX_COMMAND_OUTPUT_CAPACITY_V1` below.
+const OUTPUT_MEANING: &str = "one run may write at most 1048576 bytes to stdout and stderr together, and one text holds at most 1048576 bytes";
+
+/// State the resource limits in the shared failure table of an emitted command.
+pub(super) fn state_limits(source: String) -> Result<String, Diagnostic> {
+    if !source.contains(SHARED_MEANING) {
+        return Err(super::backend_error(
+            "source resource command runtime has no shared output sentence to replace",
+        ));
+    }
+    Ok(source.replacen(SHARED_MEANING, &format!("\"{OUTPUT_MEANING}\""), 1))
+}
 
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
     output.push_str(OUTPUT_RUNTIME_C);
@@ -34,9 +51,7 @@ _Static_assert(
 
 "#,
     );
-    if crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText) {
-        output.push_str(super::native_source_command::FILE_TEXT_RUNTIME_C);
-    }
+    super::native_source_command::emit_file_runtime(output, program);
 }
 
 pub(super) const OUTPUT_RUNTIME_C: &str = r##"#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(1048576)
@@ -198,7 +213,8 @@ pub(super) fn emit_process_adapter(
     program: &crate::hir::ResolvedProgram,
 ) {
     let uses_file_text =
-        crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText);
+        crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileReadText)
+            || crate::string_ops::program_uses_op(program, crate::string_ops::StringOp::FileStatus);
     let file_root_setup = if uses_file_text {
         r#"#if defined(_WIN32)
     state.file_root = -1;
@@ -321,6 +337,24 @@ mod tests {
         let parsed = crate::parse(&source, "resource-native.spx").unwrap();
         let resolved = crate::hir::resolve(&parsed).unwrap();
         crate::codegen::emit_hir_c_with_source_resource_command(&resolved).unwrap()
+    }
+
+    #[test]
+    fn the_failure_table_states_the_resource_limits() {
+        // The program prints the shared sentence itself, which must stay.
+        let source = emit(
+            "    let text = \"one run may write at most 65536 bytes to stdout and stderr together\";\n    let view = string_as_str(text);\n    let written = stdout_append(str_as_bytes(view));",
+        );
+        assert!(source.contains(
+            "{\"semaprax.command-output.v1\", UINT32_C(1), \"one run may write at most 1048576 bytes to stdout and stderr together, and one text holds at most 1048576 bytes\"}"
+        ));
+        assert!(!source.contains(
+            "{\"semaprax.command-output.v1\", UINT32_C(1), \"one run may write at most 65536 bytes"
+        ));
+        assert_eq!(source.matches(OUTPUT_MEANING).count(), 1);
+        assert_eq!(OUTPUT_MEANING.matches("1048576").count(), 2);
+        assert!(OUTPUT_RUNTIME_C
+            .starts_with("#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(1048576)\n"));
     }
 
     #[test]

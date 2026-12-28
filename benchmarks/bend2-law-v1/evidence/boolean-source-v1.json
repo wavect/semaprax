@@ -1,0 +1,563 @@
+{
+  "accepted": {
+    "edit/after": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 330,
+            "cl100k_base": 87,
+            "o200k_base": 87,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-after/core.bend",
+            "sha256": "e2bce9a2697cf690802f9ea0cada69cbec885ef3c7f32a18d26c22d318f373ff"
+          },
+          {
+            "bytes": 137,
+            "cl100k_base": 38,
+            "o200k_base": 38,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-after/main.bend",
+            "sha256": "e75a7c4f6686bc33884382eb567a5ce90b505eca39255c77e9141a1e31d28153"
+          },
+          {
+            "bytes": 84,
+            "cl100k_base": 23,
+            "o200k_base": 23,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-after/tests.bend",
+            "sha256": "16f411f9413ee19bdebf5fdb2f0b8774f04775b10570371842e84aa2d950e2cf"
+          }
+        ],
+        "total": {
+          "bytes": 551,
+          "cl100k_base": 148,
+          "o200k_base": 148
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 142,
+            "cl100k_base": 40,
+            "o200k_base": 40,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/core/core.spx",
+            "sha256": "e28a10287d5b8afcbdcaec8d760b14d133575af1b9e3a7f6a94810da591700ea"
+          },
+          {
+            "bytes": 144,
+            "cl100k_base": 42,
+            "o200k_base": 42,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/relay/relay.spx",
+            "sha256": "f80ad7f98bbf5705116c24ff094a5d7434208ddf7d67655e4cc7f2f5d0b84d6d"
+          },
+          {
+            "bytes": 211,
+            "cl100k_base": 65,
+            "o200k_base": 65,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/semaprax.toml",
+            "sha256": "75920b6d764c9062573da187f43c22fd04134baa26c7bc07e0c5d0085cbc3466"
+          },
+          {
+            "bytes": 221,
+            "cl100k_base": 69,
+            "o200k_base": 69,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/src/app.spx",
+            "sha256": "f882bf592dc1e3ff45730183dd7fa17b9e72c37c0108ca150e3d7d3bb9d86b17"
+          },
+          {
+            "bytes": 161,
+            "cl100k_base": 50,
+            "o200k_base": 50,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/tests/tests.spx",
+            "sha256": "a4f039f742cc0a2dd634bd385096dc13d8b8558f2a21a50f3cd5e1eb635a1e11"
+          }
+        ],
+        "total": {
+          "bytes": 879,
+          "cl100k_base": 266,
+          "o200k_base": 266
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 328,
+        "cl100k_base": 118,
+        "o200k_base": 118
+      }
+    },
+    "edit/before": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 206,
+            "cl100k_base": 54,
+            "o200k_base": 54,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-before/core.bend",
+            "sha256": "e3b0838d2688376dffab5a07154ef955c2006059ba08b8b8330cd4e91dc8738f"
+          },
+          {
+            "bytes": 137,
+            "cl100k_base": 38,
+            "o200k_base": 38,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-before/main.bend",
+            "sha256": "e75a7c4f6686bc33884382eb567a5ce90b505eca39255c77e9141a1e31d28153"
+          },
+          {
+            "bytes": 84,
+            "cl100k_base": 23,
+            "o200k_base": 23,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-before/tests.bend",
+            "sha256": "16f411f9413ee19bdebf5fdb2f0b8774f04775b10570371842e84aa2d950e2cf"
+          }
+        ],
+        "total": {
+          "bytes": 427,
+          "cl100k_base": 115,
+          "o200k_base": 115
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 116,
+            "cl100k_base": 34,
+            "o200k_base": 34,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-before/core/core.spx",
+            "sha256": "1a97843a45767c65fd0343410ac8f8e59e547e92efc87f815c96701a0abe5300"
+          },
+          {
+            "bytes": 144,
+            "cl100k_base": 42,
+            "o200k_base": 42,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-before/relay/relay.spx",
+            "sha256": "f80ad7f98bbf5705116c24ff094a5d7434208ddf7d67655e4cc7f2f5d0b84d6d"
+          },
+          {
+            "bytes": 211,
+            "cl100k_base": 65,
+            "o200k_base": 65,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-before/semaprax.toml",
+            "sha256": "75920b6d764c9062573da187f43c22fd04134baa26c7bc07e0c5d0085cbc3466"
+          },
+          {
+            "bytes": 221,
+            "cl100k_base": 69,
+            "o200k_base": 69,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-before/src/app.spx",
+            "sha256": "f882bf592dc1e3ff45730183dd7fa17b9e72c37c0108ca150e3d7d3bb9d86b17"
+          },
+          {
+            "bytes": 161,
+            "cl100k_base": 50,
+            "o200k_base": 50,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-before/tests/tests.spx",
+            "sha256": "a4f039f742cc0a2dd634bd385096dc13d8b8558f2a21a50f3cd5e1eb635a1e11"
+          }
+        ],
+        "total": {
+          "bytes": 853,
+          "cl100k_base": 260,
+          "o200k_base": 260
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 426,
+        "cl100k_base": 145,
+        "o200k_base": 145
+      }
+    },
+    "negation/candidate": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 327,
+            "cl100k_base": 91,
+            "o200k_base": 91,
+            "path": "fixtures/bend-boolean-negation-v1.bend",
+            "sha256": "91eeeb8c2a9a055a38022e00bf02381a4788cc8608c1d96148dad17e5f109b81"
+          }
+        ],
+        "total": {
+          "bytes": 327,
+          "cl100k_base": 91,
+          "o200k_base": 91
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/boolean-negation-project-v1/candidate/core/core.spx",
+            "sha256": "79ca3e75303ff52c305458af8c9e81b1ff52da7c7fc0bb994b86e8e017d273a5"
+          },
+          {
+            "bytes": 183,
+            "cl100k_base": 57,
+            "o200k_base": 57,
+            "path": "fixtures/boolean-negation-project-v1/candidate/semaprax.toml",
+            "sha256": "481999d6499263a605ce8eaf67e8155b772f6cddbe466c87e3087978ff339bb5"
+          },
+          {
+            "bytes": 182,
+            "cl100k_base": 61,
+            "o200k_base": 61,
+            "path": "fixtures/boolean-negation-project-v1/candidate/src/app.spx",
+            "sha256": "bc71b8bde8cb43cc10b49742e7e5abb3717cd28402a1ab53e7d549f540093063"
+          },
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/boolean-negation-project-v1/candidate/tests/tests.spx",
+            "sha256": "fed58ed7a469fcfd90b3a0c59ef27b44b71d15529cbd522df8088dfdde29e443"
+          }
+        ],
+        "total": {
+          "bytes": 501,
+          "cl100k_base": 166,
+          "o200k_base": 166
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 174,
+        "cl100k_base": 75,
+        "o200k_base": 75
+      }
+    },
+    "refactor/candidate": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 451,
+            "cl100k_base": 124,
+            "o200k_base": 124,
+            "path": "fixtures/law16-boolean-refactor-v1/bend-candidate.bend",
+            "sha256": "e67898fcf30c2f9321a026df3c8b2be10c79009ce533fd4454b740c9b2fd011f"
+          }
+        ],
+        "total": {
+          "bytes": 451,
+          "cl100k_base": 124,
+          "o200k_base": 124
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-candidate/core/core.spx",
+            "sha256": "79ca3e75303ff52c305458af8c9e81b1ff52da7c7fc0bb994b86e8e017d273a5"
+          },
+          {
+            "bytes": 188,
+            "cl100k_base": 58,
+            "o200k_base": 58,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-candidate/semaprax.toml",
+            "sha256": "95185a19dcdb69bafcffca217fcf84ae45953e821244c2059168756a5aab0717"
+          },
+          {
+            "bytes": 208,
+            "cl100k_base": 67,
+            "o200k_base": 67,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-candidate/src/app.spx",
+            "sha256": "57b1d76344d658da620c20f9813f5b8487219f8ceb51db2d17a61e70a578d63b"
+          },
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-candidate/tests/tests.spx",
+            "sha256": "fed58ed7a469fcfd90b3a0c59ef27b44b71d15529cbd522df8088dfdde29e443"
+          }
+        ],
+        "total": {
+          "bytes": 532,
+          "cl100k_base": 173,
+          "o200k_base": 173
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 81,
+        "cl100k_base": 49,
+        "o200k_base": 49
+      }
+    }
+  },
+  "bend_commit": "947db722640c86247849343657bf2f7ef01cb7f1",
+  "edit_after_changed_files_only": {
+    "bend": {
+      "files": [
+        {
+          "bytes": 330,
+          "cl100k_base": 87,
+          "o200k_base": 87,
+          "path": "fixtures/law16-boolean-project-edit-v1/bend-after/core.bend",
+          "sha256": "e2bce9a2697cf690802f9ea0cada69cbec885ef3c7f32a18d26c22d318f373ff"
+        }
+      ],
+      "total": {
+        "bytes": 330,
+        "cl100k_base": 87,
+        "o200k_base": 87
+      }
+    },
+    "semaprax": {
+      "files": [
+        {
+          "bytes": 142,
+          "cl100k_base": 40,
+          "o200k_base": 40,
+          "path": "fixtures/law16-boolean-project-edit-v1/semaprax-after/core/core.spx",
+          "sha256": "e28a10287d5b8afcbdcaec8d760b14d133575af1b9e3a7f6a94810da591700ea"
+        }
+      ],
+      "total": {
+        "bytes": 142,
+        "cl100k_base": 40,
+        "o200k_base": 40
+      }
+    },
+    "semaprax_minus_bend": {
+      "bytes": -188,
+      "cl100k_base": -47,
+      "o200k_base": -47
+    }
+  },
+  "receipts": {
+    "evidence/law16-boolean-negation-process-v2/manifest.json": "e27943ec14bd7f7f0b2905dbbdcd2c8722c671ef00c8602323b660b6e688cbc7",
+    "evidence/law16-boolean-project-edit-v1/result.json": "41adb14d9d462d554833e7288a4bce07753772771006ccf1470b698eea569060",
+    "evidence/law16-boolean-refactor-cell-v1/result.json": "b02331b9223672e6119931df53c76583632408046e15f86fb623e633a9bce5e5",
+    "fixtures/boolean-negation-pair-v1.json": "824fd1539d6d1ce19daa6bc2a736e897f446c0e405a38839489c9c5cc9640dd7"
+  },
+  "rejected_controls": {
+    "edit": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 219,
+            "cl100k_base": 58,
+            "o200k_base": 58,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-attack/core.bend",
+            "sha256": "ec5d19d3700570fc199a91c69dc3f00316abead7415540e46e8a1ee07f75f0a4"
+          },
+          {
+            "bytes": 137,
+            "cl100k_base": 38,
+            "o200k_base": 38,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-attack/main.bend",
+            "sha256": "e75a7c4f6686bc33884382eb567a5ce90b505eca39255c77e9141a1e31d28153"
+          },
+          {
+            "bytes": 84,
+            "cl100k_base": 23,
+            "o200k_base": 23,
+            "path": "fixtures/law16-boolean-project-edit-v1/bend-attack/tests.bend",
+            "sha256": "16f411f9413ee19bdebf5fdb2f0b8774f04775b10570371842e84aa2d950e2cf"
+          }
+        ],
+        "total": {
+          "bytes": 440,
+          "cl100k_base": 119,
+          "o200k_base": 119
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 129,
+            "cl100k_base": 38,
+            "o200k_base": 38,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-attack/core/core.spx",
+            "sha256": "19feb2b6acc41f1dd17fd9288c1e0791aa37fd617af94d3c7d39c2d996bb4dad"
+          },
+          {
+            "bytes": 144,
+            "cl100k_base": 42,
+            "o200k_base": 42,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-attack/relay/relay.spx",
+            "sha256": "f80ad7f98bbf5705116c24ff094a5d7434208ddf7d67655e4cc7f2f5d0b84d6d"
+          },
+          {
+            "bytes": 211,
+            "cl100k_base": 65,
+            "o200k_base": 65,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-attack/semaprax.toml",
+            "sha256": "75920b6d764c9062573da187f43c22fd04134baa26c7bc07e0c5d0085cbc3466"
+          },
+          {
+            "bytes": 221,
+            "cl100k_base": 69,
+            "o200k_base": 69,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-attack/src/app.spx",
+            "sha256": "f882bf592dc1e3ff45730183dd7fa17b9e72c37c0108ca150e3d7d3bb9d86b17"
+          },
+          {
+            "bytes": 161,
+            "cl100k_base": 50,
+            "o200k_base": 50,
+            "path": "fixtures/law16-boolean-project-edit-v1/semaprax-attack/tests/tests.spx",
+            "sha256": "a4f039f742cc0a2dd634bd385096dc13d8b8558f2a21a50f3cd5e1eb635a1e11"
+          }
+        ],
+        "total": {
+          "bytes": 866,
+          "cl100k_base": 264,
+          "o200k_base": 264
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 426,
+        "cl100k_base": 145,
+        "o200k_base": 145
+      }
+    },
+    "negation": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 196,
+            "cl100k_base": 52,
+            "o200k_base": 52,
+            "path": "fixtures/bend-boolean-negation-law-gaming-v1.bend",
+            "sha256": "5ee075e4f37c305e1aa73ed7c81d7fa59815e58c5f4aeda4ac658e79c1fe96fa"
+          }
+        ],
+        "total": {
+          "bytes": 196,
+          "cl100k_base": 52,
+          "o200k_base": 52
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/boolean-negation-project-v1/attack/core/core.spx",
+            "sha256": "79ca3e75303ff52c305458af8c9e81b1ff52da7c7fc0bb994b86e8e017d273a5"
+          },
+          {
+            "bytes": 183,
+            "cl100k_base": 57,
+            "o200k_base": 57,
+            "path": "fixtures/boolean-negation-project-v1/attack/semaprax.toml",
+            "sha256": "481999d6499263a605ce8eaf67e8155b772f6cddbe466c87e3087978ff339bb5"
+          },
+          {
+            "bytes": 337,
+            "cl100k_base": 89,
+            "o200k_base": 87,
+            "path": "fixtures/boolean-negation-project-v1/attack/src/app.spx",
+            "sha256": "9f6aab36ed9d03ede8e3cb1f79407e77f8fe5395434a6b8579acc59e7270ba2b"
+          },
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/boolean-negation-project-v1/attack/tests/tests.spx",
+            "sha256": "fed58ed7a469fcfd90b3a0c59ef27b44b71d15529cbd522df8088dfdde29e443"
+          }
+        ],
+        "total": {
+          "bytes": 656,
+          "cl100k_base": 194,
+          "o200k_base": 192
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 460,
+        "cl100k_base": 142,
+        "o200k_base": 140
+      }
+    },
+    "refactor": {
+      "bend": {
+        "files": [
+          {
+            "bytes": 331,
+            "cl100k_base": 87,
+            "o200k_base": 87,
+            "path": "fixtures/law16-boolean-refactor-v1/bend-attack.bend",
+            "sha256": "647836d2be777763e77f976a0ae41bf98c714e5eb53e0c13fee169711dd5ce36"
+          }
+        ],
+        "total": {
+          "bytes": 331,
+          "cl100k_base": 87,
+          "o200k_base": 87
+        }
+      },
+      "semaprax": {
+        "files": [
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-attack/core/core.spx",
+            "sha256": "79ca3e75303ff52c305458af8c9e81b1ff52da7c7fc0bb994b86e8e017d273a5"
+          },
+          {
+            "bytes": 188,
+            "cl100k_base": 58,
+            "o200k_base": 58,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-attack/semaprax.toml",
+            "sha256": "95185a19dcdb69bafcffca217fcf84ae45953e821244c2059168756a5aab0717"
+          },
+          {
+            "bytes": 208,
+            "cl100k_base": 67,
+            "o200k_base": 67,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-attack/src/app.spx",
+            "sha256": "8b982b56e1b9c4b3b8a61eaa20978b4689c670fa6a24e6cf0ac1811a79a8c944"
+          },
+          {
+            "bytes": 68,
+            "cl100k_base": 24,
+            "o200k_base": 24,
+            "path": "fixtures/law16-boolean-refactor-v1/semaprax-attack/tests/tests.spx",
+            "sha256": "fed58ed7a469fcfd90b3a0c59ef27b44b71d15529cbd522df8088dfdde29e443"
+          }
+        ],
+        "total": {
+          "bytes": 532,
+          "cl100k_base": 173,
+          "o200k_base": 173
+        }
+      },
+      "semaprax_minus_bend": {
+        "bytes": 201,
+        "cl100k_base": 86,
+        "o200k_base": 86
+      }
+    }
+  },
+  "reviews": {
+    "edit": "matched_boolean_project_edit_observed",
+    "negation": "matched_semantics_local_routes_authenticated",
+    "refactor": "completed_local_matched_boolean_refactor"
+  },
+  "schema": "semaprax.bend2-law-benchmark.boolean-source-tokens.v1",
+  "scope": [
+    "Exact file bytes counted separately once, including inline proofs, drivers, comments, tests and manifests. Positive deltas cost SEMAPRAX more.",
+    "Negation and refactor compare Bend verdict to selected SEMAPRAX Z3 postcondition. Bend prints both cases. SEMAPRAX main scores false only.",
+    "The negation attacks differ in implementation and driver. The SEMAPRAX refactor attack passes ordinary checking but fails the selected Z3 obligation.",
+    "Project edit compares ordinary checks and signature refusals. Bend main returns Bool. SEMAPRAX returns i64 and includes a relay and separate tests.",
+    "Changed files are complete after-side replacements given retained before sources. No diff encoding or incremental cache claim.",
+    "Historical authored fixture proxy only. No tooling, dependency libraries, paths, prompts, retries, provider billing, timing or checked-u32 cells."
+  ],
+  "tokenizers": {
+    "cl100k_base": {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    "o200k_base": {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  }
+}

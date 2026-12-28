@@ -320,12 +320,23 @@ const SCHEMA_V23: &str = "semaprax.finite-source-overlay-page.v23";
 const SCHEMA_V24: &str = "semaprax.finite-source-overlay-page.v24";
 const SCHEMA_V25: &str = "semaprax.finite-source-overlay-page.v25";
 const SCHEMA_V26: &str = "semaprax.finite-source-overlay-page.v26";
+const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
+const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26)
+        Some(
+            SCHEMA_V21
+                | SCHEMA_V22
+                | SCHEMA_V23
+                | SCHEMA_V24
+                | SCHEMA_V25
+                | SCHEMA_V26
+                | SCHEMA_V27
+                | SCHEMA_V28
+        )
     )
 }
 
@@ -430,6 +441,8 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V24
                 | SCHEMA_V25
                 | SCHEMA_V26
+                | SCHEMA_V27
+                | SCHEMA_V28
         )
     )
 }
@@ -565,6 +578,109 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     expand_digest_trailer(&framed, length)
 }
 
+// V28 moves decimal fields into one column immediately before the first
+// NUL. Each copied digit consumes one column byte, so even a partial result
+// fits in the packed frame. The binary trailer is never tokenized.
+fn expand_decimals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v28 decimal column";
+    require!(raw.len() <= length, "v28 packed length");
+    let end = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
+    let split = raw[..end].iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let skeleton = &raw[..split];
+    let mut digits = &raw[split + 1..end];
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(INVALID);
+    }
+    let mut frame = Vec::with_capacity(raw.len());
+    for (i, &byte) in skeleton.iter().enumerate() {
+        if (5..=8).contains(&byte) {
+            if i == 0
+                || !matches!(skeleton[i - 1], b'[' | b',')
+                || !matches!(skeleton.get(i + 1), Some(b',' | b']'))
+            {
+                return Err(INVALID);
+            }
+            let width = usize::from(byte - 2);
+            frame.extend_from_slice(digits.get(..width).ok_or(INVALID)?);
+            digits = &digits[width..];
+        } else {
+            frame.push(byte);
+        }
+    }
+    // A nonempty column consumed in full also proves at least one marker.
+    if !digits.is_empty() {
+        return Err(INVALID);
+    }
+    frame.extend_from_slice(&raw[end..]);
+    Ok(frame)
+}
+
+// A V27 ordinal counts physical quoted paths, including duplicate literals.
+// Neither references nor bytes in the binary digest trailer enter the table.
+fn expand_paths(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v27 path reference";
+    const BOUND: &str = "v27 reconstructed length";
+    let separator = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
+    let skeleton = &raw[..separator];
+    let mut paths: Vec<&[u8]> = Vec::new();
+    let mut capacity = raw.len();
+    require!(capacity <= length, "v27 reconstructed length");
+    let mut pos = 0;
+    while pos < skeleton.len() {
+        let rest = &skeleton[pos..];
+        if rest[0] == 4 {
+            let path = paths.get(path_index(rest)?).ok_or(INVALID)?;
+            capacity = capacity.checked_add(path.len() - 5).ok_or(BOUND)?;
+            require!(capacity <= length, "v27 reconstructed length");
+            pos += 5;
+        } else if let Some(tail) = rest.strip_prefix(b"\"src/") {
+            let count = tail
+                .iter()
+                .take(512)
+                .take_while(|&&b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'/' | b'.' | b'-')
+                })
+                .count();
+            if count > 0 && tail.get(count) == Some(&b'"') {
+                require!(paths.len() < 65_536, "v27 path table");
+                paths.push(&rest[..6 + count]);
+                pos += 6 + count;
+            } else {
+                pos += 1;
+            }
+        } else {
+            pos += 1;
+        }
+    }
+    // Every reference replaces five bytes with at least seven. Validate
+    // all forward bounds and the full intermediate size before allocation.
+    require!(capacity > raw.len(), "v27 path reference");
+    let mut expanded = Vec::with_capacity(capacity);
+    let mut rest = skeleton;
+    while let Some(marker) = rest.iter().position(|&b| b == 4) {
+        expanded.extend_from_slice(&rest[..marker]);
+        expanded.extend_from_slice(paths[path_index(&rest[marker..])?]);
+        rest = &rest[marker + 5..];
+    }
+    expanded.extend_from_slice(rest);
+    expanded.extend_from_slice(&raw[separator..]);
+    Ok(expanded)
+}
+
+fn path_index(reference: &[u8]) -> Result<usize, &'static str> {
+    const INVALID: &str = "v27 path reference";
+    let mut index = 0;
+    for &byte in reference.get(1..5).ok_or(INVALID)? {
+        let nibble = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return Err(INVALID),
+        };
+        index = 16 * index + usize::from(nibble);
+    }
+    Ok(index)
+}
+
 pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'static str> {
     if !is_compressed(page) {
         return Ok((Cow::Borrowed(page), PAGE_CAP));
@@ -587,7 +703,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26)
+        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28)
     ) {
         decode_base92(encoded)?
     } else {
@@ -608,7 +724,14 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V25 || page["schema"] == SCHEMA_V26 {
+    if page["schema"] == SCHEMA_V27 || page["schema"] == SCHEMA_V28 {
+        raw.truncate(decoder.total_out() as usize);
+        if page["schema"] == SCHEMA_V28 {
+            raw = expand_decimals(&raw, length)?;
+        }
+        let frame = expand_paths(&raw, length)?;
+        raw = expand_references(&frame, length, true)?;
+    } else if page["schema"] == SCHEMA_V25 || page["schema"] == SCHEMA_V26 {
         raw = expand_references(
             &raw[..decoder.total_out() as usize],
             length,
@@ -702,8 +825,10 @@ fn authenticate20_with<'a>(
     compiled: &impl Fn(&str) -> Option<&'a str>,
     acquire: &impl Fn(&Value) -> Result<String, &'static str>,
 ) -> Result<(), &'static str> {
-    let (page, transport_cap) = decoded20(page)?;
-    let successor = header20_with_bound(&page, transport_cap)?;
+    let successor = super::packet_reacquire::checked_page(page, || {
+        let (page, transport_cap) = decoded20(page)?;
+        Ok(header20_with_bound(&page, transport_cap)?.into_owned())
+    })?;
     let registration = &successor["registration"];
     // Rebind both fixed sources to the trusted compiled registry before the
     // first physical or archive read; an entry cannot authorize a new channel.

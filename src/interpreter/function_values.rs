@@ -8,6 +8,7 @@ impl Evaluator<'_> {
     pub(super) fn clone_value(&mut self, value: &Value) -> Result<Value, Flow> {
         Ok(match value {
             Value::Int(value) => Value::Int(*value),
+            Value::Uint32(value) => Value::Uint32(*value),
             Value::Int32(value) => Value::Int32(*value),
             Value::Uint8(value) => Value::Uint8(*value),
             Value::Usize(value) => Value::Usize(*value),
@@ -226,6 +227,8 @@ pub(super) struct EntryEvaluation {
     pub(super) transcript: Vec<u8>,
     utf8_usage: (u64, u64),
     pub(super) failure: Option<FailureDetail>,
+    #[cfg(test)]
+    pub(super) stage_work: u64,
 }
 
 pub(super) fn evaluate_with_detail<'a>(
@@ -237,6 +240,25 @@ pub(super) fn evaluate_with_detail<'a>(
     host_stdout: bool,
     utf8_materialization_budget: Utf8MaterializationBudget,
 ) -> EntryEvaluation {
+    evaluate_using(
+        admitted,
+        program,
+        budget,
+        host_stdout,
+        utf8_materialization_budget,
+        |evaluator| evaluator.evaluate_entry(entry, arguments),
+    )
+}
+
+/// Property cases bind a private input carrier, then enter the same checked frame.
+pub(super) fn evaluate_using<'a>(
+    admitted: &'a BTreeMap<&'a str, &'a ResolvedFunction>,
+    program: &'a hir::ResolvedProgram,
+    budget: usize,
+    host_stdout: bool,
+    utf8_materialization_budget: Utf8MaterializationBudget,
+    invoke: impl FnOnce(&mut Evaluator<'a>) -> Result<Value, Flow>,
+) -> EntryEvaluation {
     let closure_functions = match closures::checked_functions(program) {
         Ok(functions) => functions,
         Err(_) => {
@@ -246,6 +268,8 @@ pub(super) fn evaluate_with_detail<'a>(
                 transcript: Vec::new(),
                 utf8_usage: (0, 0),
                 failure: None,
+                #[cfg(test)]
+                stage_work: 0,
             };
         }
     };
@@ -277,11 +301,13 @@ pub(super) fn evaluate_with_detail<'a>(
         in_contract: false,
         self_tail: Default::default(),
         string_appends: Default::default(),
+        map_updates: Default::default(),
+        nodes: Default::default(),
         frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };
-    let outcome = evaluator.evaluate_entry(entry, arguments);
+    let outcome = invoke(&mut evaluator);
     let utf8_usage = evaluator.utf8_materialization_budget.usage();
     EntryEvaluation {
         outcome,
@@ -289,5 +315,7 @@ pub(super) fn evaluate_with_detail<'a>(
         transcript: evaluator.stdout_transcript.unwrap_or_default(),
         utf8_usage,
         failure: evaluator.failure_detail,
+        #[cfg(test)]
+        stage_work: evaluator.semantic.used(),
     }
 }

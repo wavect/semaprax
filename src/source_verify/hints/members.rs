@@ -4,7 +4,7 @@ use super::{edit_distance, non_class_method_help, TypeTable};
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{FieldDeclaration, RecordMatchPatternField, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_NAMES: usize = 128;
 const MAX_NAME_BYTES: usize = 64;
@@ -24,14 +24,16 @@ fn adjacent_swap(left: &[u8], right: &[u8]) -> bool {
         && left[i + 2..] == right[i + 2..]
 }
 
-fn nearest<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+/// Rank spelling first. Only calls have a secondary preference, and only
+/// among the closest names can a matching number of arguments break a tie.
+fn nearest<'a>(name: &str, names: impl Iterator<Item = (&'a str, bool)>) -> Option<&'a str> {
     if !(3..=MAX_NAME_BYTES).contains(&name.len()) {
         return None;
     }
     let mut best = None;
-    let mut distance = (1 + name.len() / 5).min(2);
+    let mut best_rank = ((1 + name.len() / 5).min(2), true);
     let mut tied = false;
-    for candidate in names {
+    for (candidate, fits) in names {
         if candidate.len() > MAX_NAME_BYTES {
             continue;
         }
@@ -43,11 +45,12 @@ fn nearest<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a s
         if score == 0 {
             return None;
         }
-        if score < distance || (score == distance && best.is_none()) {
+        let rank = (score, !fits);
+        if rank < best_rank || (rank == best_rank && best.is_none()) {
             best = Some(candidate);
-            distance = score;
+            best_rank = rank;
             tied = false;
-        } else if score == distance {
+        } else if rank == best_rank {
             tied = true;
         }
     }
@@ -58,13 +61,13 @@ pub(in crate::source_verify) fn method(
     types: &TypeTable<'_>,
     class: &str,
     name: &str,
+    arguments: usize,
 ) -> Option<String> {
     if let Some(help) = non_class_method_help(types, class) {
         return Some(help);
     }
     let mut owner = types.declaration(class)?;
-    let mut names = BTreeSet::new();
-    let mut declared = Vec::new();
+    let mut declared = BTreeMap::new();
     let mut remaining = MAX_NAMES;
     // Each level costs one even when it declares no methods. A cycle,
     // missing parent or excessive chain cannot yield a partial answer.
@@ -73,27 +76,28 @@ pub(in crate::source_verify) fn method(
             return None;
         };
         remaining = remaining.checked_sub(1)?.checked_sub(methods.len())?;
-        names.extend(
-            methods
-                .iter()
-                .map(|method| method.name.as_str())
-                .filter(|name| name.len() <= MAX_NAME_BYTES),
-        );
-        // The nearest class declares the method a call reaches.
-        declared.extend(methods.iter());
+        // A nearer override supplies both the argument count and the signature.
+        for method in methods {
+            if method.name.len() <= MAX_NAME_BYTES {
+                declared.entry(method.name.as_str()).or_insert(method);
+            }
+        }
         match &owner.extends {
             None => break,
             Some(Type::Named { name, .. }) => owner = types.declaration(name)?,
             Some(_) => return None,
         }
     }
-    nearest(name, names.into_iter()).map(|candidate| {
-        let line = declared
-            .iter()
-            .find(|method| method.name == candidate)
-            .map(|method| format!("method {}", crate::typed_holes::signature(method)));
-        crate::name_suggestions::with_line(format!("did you mean the method `{candidate}`?"), line)
-    })
+    let candidates = declared.iter().map(|(&name, method)| {
+        (name, method.params.len().checked_sub(1) == Some(arguments))
+    });
+    let candidate = nearest(name, candidates)?;
+    let method = declared.get(candidate)?;
+    let line = format!("method {}", crate::typed_holes::signature(method));
+    Some(crate::name_suggestions::with_line(
+        format!("did you mean the method `{candidate}`?"),
+        Some(line),
+    ))
 }
 
 /// In constructors and patterns, look at the entire written list. A field
@@ -125,7 +129,7 @@ pub(in crate::source_verify) fn field<'a>(
         .iter()
         .map(|field| field.name.as_str())
         .filter(|candidate| !used.contains(candidate));
-    match nearest(name, candidates) {
+    match nearest(name, candidates.map(|field| (field, true))) {
         Some(candidate) => {
             let line = fields
                 .iter()

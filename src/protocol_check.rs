@@ -267,7 +267,7 @@ pub fn generate(
             "protocol-check output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(envelope)
 }
 
@@ -405,6 +405,11 @@ fn check_type(
         Type::I64 | Type::I32 | Type::Char | Type::U8 | Type::F32 | Type::F64 | Type::Bool => {
             Ok(())
         }
+        Type::U32 => Err(signature_error(
+            &protocol.name,
+            &method.name,
+            "`u32` is outside Protocol Projection v1".to_owned(),
+        )),
         Type::Usize => Err(signature_error(
             &protocol.name,
             &method.name,
@@ -862,4 +867,17 @@ fn check_identity(entry: &serde_json::Value, stable_id: &str) -> Result<(), Diag
         )));
     }
     Ok(())
+}
+
+#[test]
+fn staged_u32_is_outside_protocol_projection_v1() {
+    let source = r#"module shape;
+        @id("p") protocol Shape { @id("p.area") fn area(self: Self) -> i32; }
+        @id("main") fn main() -> i64 { 0 }"#;
+    let mut program = crate::parse(source, "protocol-width.spx").unwrap();
+    validate_program(&program).unwrap();
+    program.protocols[0].methods[0].return_type = Type::U32;
+    let error = validate_program(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-Q104");
+    assert!(error.message.contains("`u32`"));
 }

@@ -87,7 +87,7 @@ fn the_same_callback_program_is_still_refused_by_the_wasm_target() {
     assert_eq!(error.code, "SPX-W114");
     assert_eq!(
         error.message,
-        "Native Rust imports are unavailable for WebAssembly targets"
+        "`adjust` is a Rust import, and a WebAssembly build cannot link Rust code"
     );
 }
 

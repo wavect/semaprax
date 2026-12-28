@@ -22,11 +22,11 @@ private theorem popPrefix (params base : List Nat) :
 -- Fuel drops only once per instruction in the outer list. A branch checks
 -- both arms on fresh stacks, each using a copy of the remaining fuel.
 -- The continuation is arbitrary, so it may itself fail type checking.
-theorem Typed.prefixCheck {targets arity slots ops s t}
-    (ok : Typed targets arity slots ops s t) (fuel : Nat) (enough : weight ops ≤ fuel)
+theorem Typed.prefixCheck {phase targets arity slots ops s t}
+    (ok : Typed phase targets arity slots ops s t) (fuel : Nat) (enough : weight ops ≤ fuel)
     (tail : List Op) :
-    stackTypes targets arity slots fuel (ops ++ tail) s =
-      stackTypes targets arity slots (fuel - ops.length) tail t := by
+    stackTypes phase targets arity slots fuel (ops ++ tail) s =
+      stackTypes phase targets arity slots (fuel - ops.length) tail t := by
   induction ok generalizing fuel tail with
   | empty => rfl
   | @join l r _ _ _ _ _ left right =>
@@ -61,6 +61,17 @@ theorem Typed.prefixCheck {targets arity slots ops s t}
     cases fuel
     · simp [weight] at enough
     cases ty <;> cases op <;> rfl
+  | tee gt found =>
+    cases fuel
+    · simp [weight] at enough
+    simp [stackTypes, gt, found, guard, popTypes]
+  | @code _ i _ _ known =>
+    cases fuel
+    · simp [weight] at enough
+    have : i ≠ 69 := by
+      rintro rfl
+      cases known
+    simp [stackTypes, known, popPrefix]
   | cond _ _ left right =>
     simp only [weight] at enough
     cases fuel with
@@ -70,10 +81,14 @@ theorem Typed.prefixCheck {targets arity slots ops s t}
       have no := right k (by omega) []
       rw [List.append_nil, stackTypes] at yes no
       simp [stackTypes, yes, no, guard, popTypes]
+  | refuse =>
+    cases fuel
+    · simp [weight] at enough
+    simp [stackTypes, refuses, guard, popTypes]
 
-theorem Typed.check {targets arity slots ops s t}
-    (ok : Typed targets arity slots ops s t) (fuel : Nat) (enough : weight ops ≤ fuel) :
-    stackTypes targets arity slots fuel ops s = some t := by
+theorem Typed.check {phase targets arity slots ops s t}
+    (ok : Typed phase targets arity slots ops s t) (fuel : Nat) (enough : weight ops ≤ fuel) :
+    stackTypes phase targets arity slots fuel ops s = some t := by
   simpa [stackTypes] using ok.prefixCheck fuel enough []
 
 end CoreBytes.StackProof

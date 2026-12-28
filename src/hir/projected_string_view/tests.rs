@@ -228,9 +228,33 @@ fn old_profiles_and_generic_or_unidentified_paths_gain_no_authority() {
     let program = checked(SOURCE);
     assert!(hir::validate_stream_owned_program(&program, None).is_err());
     assert!(hir::validate_stream_record_program(&program, None).is_err());
+    // The record of a list keeps its written identities. A plain one may leave
+    // them out, and the view keeps its replay and its forgeries stay refused.
     for id in ["view.inner.text", "view.inner", "view.outer.inner"] {
         let source = SOURCE.replace(&format!("@id(\"{id}\")"), "");
         assert!(crate::check(&source, "implicit.spx").is_err());
+        let bare = plain.replace(&format!("@id(\"{id}\")"), "");
+        assert_ne!(bare, plain);
+        let program = checked(&bare);
+        hir::validate(&program).unwrap();
+        crate::codegen::emit_hir_c(&program).unwrap();
+        crate::wasm::emit_resolved_module(&program).unwrap();
+        for origin in [IdentityOrigin::Automatic, IdentityOrigin::CompilerOwned] {
+            let mut forged = checked(&bare);
+            let written = if id == "view.inner" {
+                "view.outer"
+            } else {
+                "view.inner"
+            };
+            let written = DeclarationId::new(written);
+            forged
+                .declarations
+                .declarations
+                .get_mut(&written)
+                .unwrap()
+                .identity_origin = origin;
+            rejected(&forged);
+        }
     }
     let root = ResolvedType::Nominal {
         declaration: DeclarationId::new("view.outer"),

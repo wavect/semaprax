@@ -4,14 +4,26 @@ open Kernel0 KernelStack CoreBytes
 variable {m : Image} {slots : Slots} {Γ : Context} {ρ : Env} {s : State}
   {a b c : List Op} {ty ret : Ty} {x y : Val} {r : Result}
 
-theorem maps {p q : α → State → Prop} {out : Except Nat α}
+theorem maps {p q : α → State → Prop} {out : Except Fault α}
     (h : Gives m a s p out) (convert : ∀ v t, p v t → q v t) : Gives m a s q out := by
   cases h with
   | done run post => exact .done run (convert _ _ post)
   | fail run st => exact .fail run st
   | limit run hit => exact .limit run hit
 
-theorem seqOK {p : α → State → Prop} {q : β → State → Prop} {v} {out : Except Nat β}
+theorem Gives.value {α β : Type} {p : α → State → Prop} {q : β → State → Prop} {v w}
+    (h : Gives m a s p (.ok v)) (convert : ∀ t, p v t → q w t) : Gives m a s q (.ok w) := by
+  cases h with
+  | done run post => exact .done run (convert _ post)
+  | limit run hit => exact .limit run hit
+
+theorem Gives.error {α β : Type} {p : α → State → Prop} {q : β → State → Prop} {code : Fault}
+    (h : Gives m a s p (.error code)) : Gives m a s q (.error code) := by
+  cases h with
+  | fail run st => exact .fail run st
+  | limit run hit => exact .limit run hit
+
+theorem seqOK {p : α → State → Prop} {q : β → State → Prop} {v} {out : Except Fault β}
     (h : Gives m a s p (.ok v)) (next : ∀ t, p v t → Gives m b t q out) :
     Gives m (a ++ b) s q out := by
   cases h with
@@ -22,7 +34,7 @@ theorem seqOK {p : α → State → Prop} {q : β → State → Prop} {v} {out :
     | limit run' hit => exact .limit (run.chain run') hit
   | limit run hit => exact .limit (run.sticky b) hit
 
-theorem seqErr {p : α → State → Prop} {q : β → State → Prop} {code : Nat}
+theorem seqErr {p : α → State → Prop} {q : β → State → Prop} {code : Fault}
     (h : Gives m a s p (.error code)) : Gives m (a ++ b) s q (.error code) := by
   cases h with
   | fail run st => exact .fail (run.sticky b) st
@@ -52,16 +64,16 @@ theorem one (arg : Gives m a s (Post slots Γ ρ s ty) (.ok x))
   rintro v z ⟨g, stk, dep, fr⟩
   exact ⟨g, stk, dep.trans d, fr⟩
 
-theorem two (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
+theorem pair (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
     (right : ∀ t, Frame slots Γ ρ t → Gives m b t (Post slots Γ ρ t ty) (.ok y))
-    (next : ∀ u, Good ty x → Good ty y →
-      Gives m c {u with stack := word y :: word x :: u.stack} (Pushed u ret) r) :
+    (next : ∀ u, Frame slots Γ ρ u → Good ty x → Good ty y →
+      Gives m c {u with stack := word y :: word x :: u.stack} (Post slots Γ ρ u ret) r) :
     Gives m (a ++ (b ++ c)) s (Post slots Γ ρ s ret) r := by
   refine one left ?_
   intro t frame gx
   refine seqOK (right {t with stack := word x :: t.stack} frame) ?_
   rintro z ⟨gy, st, d, fr⟩
-  have rest := fromPush (s := {z with stack := t.stack}) fr (next _ gx gy)
+  have rest := next {z with stack := t.stack} fr gx gy
   change z.stack = word y :: word x :: t.stack at st
   change Gives m c {z with stack := word y :: word x :: t.stack} _ _ at rest
   rw [← st] at rest
@@ -69,7 +81,14 @@ theorem two (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
   rintro v u ⟨g, stk, dep, f⟩
   exact ⟨g, stk, dep.trans d, f⟩
 
-theorem rightErr {code : Nat} {ty' : Ty} {q : β → State → Prop}
+theorem two (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
+    (right : ∀ t, Frame slots Γ ρ t → Gives m b t (Post slots Γ ρ t ty) (.ok y))
+    (next : ∀ u, Good ty x → Good ty y →
+      Gives m c {u with stack := word y :: word x :: u.stack} (Pushed u ret) r) :
+    Gives m (a ++ (b ++ c)) s (Post slots Γ ρ s ret) r :=
+  pair left right fun u frame gx gy => fromPush frame (next u gx gy)
+
+theorem rightErr {code : Fault} {ty' : Ty} {q : β → State → Prop}
     (left : Gives m a s (Post slots Γ ρ s ty) (.ok x))
     (right : ∀ t, Frame slots Γ ρ t → Gives m b t (Post slots Γ ρ t ty') (.error code)) :
     Gives m (a ++ (b ++ c)) s q (.error code) :=

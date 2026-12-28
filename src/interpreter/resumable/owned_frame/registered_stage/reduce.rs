@@ -241,7 +241,7 @@ fn evaluate(
                 ty: expr.ty.clone(),
                 variant: variant.clone(),
                 case: case.clone(),
-                fields: BTreeMap::new(),
+                fields: crate::interpreter::FieldMap::new(),
             })));
             for field in fields {
                 let value = if field.value.ty == ResolvedType::Bytes {

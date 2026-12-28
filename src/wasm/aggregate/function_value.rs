@@ -414,6 +414,7 @@ pub(in crate::wasm) fn vec_import_base(program: &ResolvedProgram) -> u32 {
             || super::super::vec_ops::program_uses_owned_leaf_vec(program)
             || crate::iterator_ops::resolved_program_uses_record_iterator(program)
             || super::map_collections::uses(program)
+            || super::web_input::Needs::of(program).has_imports()
         {
             super::BYTE_IMPORT_COUNT
         } else {

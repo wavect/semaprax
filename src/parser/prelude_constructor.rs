@@ -3,8 +3,9 @@
 //! `Some(x)`, `None`, `Ok(v)`, `Err(e)` and a constructor without its type
 //! arguments normalize to the explicit form `Option<i64>::Some { value: x }`.
 //! Only a type the source declares supplies the arguments: a function result,
-//! in its tail positions and `return` operands, or a `let name: T`. Nothing is
-//! inferred from values, so every later stage sees explicit constructors and
+//! in its tail positions and `return` operands, or a `let name: T`, and once the
+//! whole file is read also a parameter, a record field or an assigned name
+//! (`inferred/outcomes.rs`). Nothing is inferred from values, so every later stage sees explicit constructors and
 //! canonical text prints them. A file that itself declares one of the short
 //! names keeps its own meaning for that name.
 
@@ -83,7 +84,7 @@ pub(super) fn payload_field(type_name: &str, case_name: &str) -> Option<&'static
 }
 
 impl Parser {
-    fn declares(&self, name: &str) -> bool {
+    pub(super) fn declares(&self, name: &str) -> bool {
         SHORT_NAMES
             .iter()
             .position(|short| *short == name)
@@ -117,6 +118,29 @@ impl Parser {
                 self.expect_list(value, element)?;
             }
             self.expect_tuple(value, type_name);
+            // The list in `Ok([n, n])` is the list of the declared outcome
+            // (#3082): no `let` says the type of a name that an arm binds.
+            if let ExprKind::ConstructVariant {
+                type_name: name,
+                case_name,
+                fields,
+                ..
+            } = &mut value.kind
+            {
+                let payload = match (name.as_str(), case_name.as_str(), arguments.as_slice()) {
+                    ("Result", "Ok", [payload, _])
+                    | ("Result", "Err", [_, payload])
+                    | ("Option", "Some", [payload]) => Some(payload),
+                    _ => None,
+                };
+                if let (true, Some(element), [field]) = (
+                    name == type_name,
+                    payload.and_then(vec_element),
+                    fields.as_mut_slice(),
+                ) {
+                    self.expect_list(&mut field.value, element)?;
+                }
+            }
             match &mut value.kind {
                 ExprKind::Block { tail, .. } => pending.push(tail),
                 ExprKind::If {
@@ -156,7 +180,7 @@ impl Parser {
         Ok(())
     }
 
-    fn expand_short_constructor(&self, value: &mut Expr, expected: &str) {
+    pub(super) fn expand_short_constructor(&self, value: &mut Expr, expected: &str) {
         let name = match &value.kind {
             ExprKind::Call {
                 name,

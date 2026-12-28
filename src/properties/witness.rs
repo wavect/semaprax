@@ -25,7 +25,10 @@ impl<'a> Analyzer<'a> {
         depth: usize,
     ) -> Outcome {
         let result = self.evaluate(&callee.body, frame, depth);
-        if !self.strict_nested {
+        // The helper's postcondition is part of the sampled clause, even
+        // when ordinary nested postconditions are outside this profile.
+        let quantified = crate::ast::quantifiers::is_check(callee);
+        if !self.strict_nested && !quantified {
             return result;
         }
         let Outcome::Value(value) = result else {
@@ -36,6 +39,9 @@ impl<'a> Analyzer<'a> {
             match self.evaluate(clause, frame, depth) {
                 Outcome::Value(Value::Bool(true)) => {}
                 Outcome::Value(Value::Bool(false)) => {
+                    if quantified {
+                        return Outcome::Runtime(data::refused_by(&callee.stable_id));
+                    }
                     if self.nested_failure.is_none() {
                         self.nested_failure = Some((callee.stable_id.clone(), index));
                     }
@@ -63,10 +69,13 @@ impl<'a> Analyzer<'a> {
         mut env: Environment,
     ) -> Result<Value, Case> {
         for clause in &f.requires {
-            match self.scalar(clause, &mut env)? {
-                Value::Bool(true) => {}
-                Value::Bool(false) => return Err(Case::Filtered),
-                _ => return Err(Case::Unsupported(REASON_ILL_TYPED_EXPRESSION)),
+            match self.scalar(clause, &mut env) {
+                Ok(Value::Bool(true)) => {}
+                Ok(Value::Bool(false)) => return Err(Case::Filtered),
+                Ok(_) => return Err(Case::Unsupported(REASON_ILL_TYPED_EXPRESSION)),
+                Err(Case::Runtime(RuntimeReason::QuantifiedRequires(owner)))
+                    if owner == f.stable_id => return Err(Case::Filtered),
+                Err(case) => return Err(case),
             }
         }
         let result = self.scalar(&f.body, &mut env)?;
@@ -341,7 +350,7 @@ fn run_witness(
         report[field.as_str()] = value.clone();
     }
     let report = report.to_string();
-    patch::validate_source_unchanged(&canonical, path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical, &snapshot)?;
     if report.len() + 1 > DEFAULT_MAX_BYTES {
         return Err(vec![option_error(
             "property witness exceeds output limit".to_owned(),

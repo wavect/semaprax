@@ -1,0 +1,154 @@
+{
+  "forecasts": [
+    {
+      "application": "shiftsim-typed-record-successor",
+      "before_retirement": {
+        "call_proof": 3613343,
+        "fixed_upper": 44589356,
+        "hir_upper": 67577653,
+        "identity_carrier": 565600,
+        "identity_occurrence": 15441168,
+        "prelude_hir": 1173360,
+        "shared_callee_proof": 2194826
+      },
+      "first_refusal": {
+        "additional": 1713940,
+        "full_cost": 1713940,
+        "module_index": 7,
+        "phase": "resolve",
+        "retained_before": 65509592,
+        "retained_cost": 1715227,
+        "sorted_step": 13,
+        "total": 67223532
+      },
+      "path": "dependencies/std.data.json/0.1.0/json.spx",
+      "receiving": 14848,
+      "retained_shortfall": 454111,
+      "retained_sum": 67562975,
+      "retired_scratch": 29526,
+      "source": "31a42bee604ddbc8e6dd7149db9a21a3c79083c9955a938570c911b9c6f0093a"
+    },
+    {
+      "application": "catalog-normalizer-project",
+      "before_retirement": {
+        "call_proof": 6352823,
+        "fixed_upper": 39883206,
+        "hir_upper": 65682820,
+        "identity_carrier": 600440,
+        "identity_occurrence": 13881568,
+        "prelude_hir": 881424,
+        "shared_callee_proof": 4083359
+      },
+      "first_refusal": null,
+      "outcome": "live_refused",
+      "receiving": 11136,
+      "retained_shortfall": 0,
+      "retained_sum": 65622768,
+      "retired_scratch": 71188,
+      "shipping_help": "live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 65634374 bytes for 12 module(s) and fit within 67108864, with `src/app.spx` the largest at 22752994 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 104 bytes with 41 remaining and 0 reserved floor. Authenticated internal stage: fresh HIR resolution. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown. Reservation caller: src/bounded_output/identity_reservation.rs:101:8.",
+      "source": "63a1ee1a3462c57e1506b7b3b07345e1516e25b8c5e51209ebdbdf4b99dcaf09",
+      "test_layout_help": "live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 65634374 bytes for 12 module(s) and fit within 67108864, with `src/app.spx` the largest at 22752994 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 1088 bytes with 609 remaining and 0 reserved floor. Authenticated internal stage: fresh HIR resolution. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown. Reservation caller: src/bounded_output/identity_reservation.rs:101:8.",
+      "validation_window": {
+        "additional": 11606,
+        "directory_bytes": 1024,
+        "full_cost": null,
+        "maximum_scratch_bytes": 10582,
+        "module_index": null,
+        "phase": "later_validation",
+        "retained_before": 65622768,
+        "retained_cost": null,
+        "sorted_step": null,
+        "total": 65634374,
+        "would_refuse": false
+      }
+    }
+  ],
+  "image": {
+    "before": "4eef9e1083258675d1b9900cca176805f8a35f95a716e17bafbf7b3fbb9176d4",
+    "observed": "dac1694cbbf5ed825190e2a7122f852bf367811ac61d5983549044233590bed1",
+    "owner_sha256": "10320b245fcd46d5df6fc09f77f3529ebc07e9f8d10649c361df8ce5b497e09c",
+    "revision": "d57ffc5cbebd3d4e02c88e7d207b33f32bda0b55",
+    "source": "abc2bd0bdf4bfbca1b0d7ec4f49eb96dbe7e6864993fde23801de003ac32b6ea"
+  },
+  "shipping": {
+    "Catalog23": {
+      "consumed": 67103850,
+      "first": {
+        "column": 5,
+        "external": true,
+        "file": "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs",
+        "floor": 0,
+        "inner_payer": null,
+        "line": 166,
+        "remaining": 5014,
+        "requested": 24672,
+        "source_sha256": "de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3",
+        "stage": "HIR final validation",
+        "symbol": "core::ops::FnMut::call_mut",
+        "text": "    extern \"rust-call\" fn call_mut(&mut self, args: Args) -> Self::Output;"
+      },
+      "forecast": 56353093,
+      "help": "live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 56353093 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20424288 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 24672 bytes with 5014 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.",
+      "modules": 18,
+      "outcome": "live_refused"
+    },
+    "Normalizer": {
+      "consumed": 67108823,
+      "first": {
+        "column": 8,
+        "file": "src/bounded_output/identity_reservation.rs",
+        "floor": 0,
+        "line": 101,
+        "remaining": 41,
+        "requested": 104,
+        "stage": "fresh HIR resolution",
+        "text": "    if reserve(Some(budget), bytes) {"
+      },
+      "forecast": 65634374,
+      "help": "live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 65634374 bytes for 12 module(s) and fit within 67108864, with `src/app.spx` the largest at 22752994 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 104 bytes with 41 remaining and 0 reserved floor. Authenticated internal stage: fresh HIR resolution. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown. Reservation caller: src/bounded_output/identity_reservation.rs:101:8.",
+      "modules": 12,
+      "outcome": "live_refused"
+    }
+  },
+  "shipping_log_sha256": "a988a4e30b3b7e94140462fb8da73ab762d5c5684abbec41df1b4b5cba8d14b4",
+  "test_layout_catalog": {
+    "forecast": 56353093,
+    "generation": {
+      "canonical": "cfbfe8f68424836881706c60376a63434763c675fdaf525ae567da63167e98b0",
+      "compiled": {
+        "src/bounded_output.rs": "d28b3652e6f3d92e442cfec6bf9405e5574c030cb69b5e5623be2e4613a99d04",
+        "src/workspace_graph.rs": "63fae9033aa1427561099eeffca3cd04e1645e10e6fdde276bfa6032d90fcb01",
+        "src/workspace_graph/validation.rs": "f60e2cb562e0b3ac9ad2b44bca48aaa614d7189d4ef372b4d8ca62e3cd146f92"
+      },
+      "consumed": 67104660,
+      "first": {
+        "column": 5,
+        "file": "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs",
+        "floor": 0,
+        "line": 166,
+        "remaining": 4204,
+        "requested": 24672,
+        "stage": "HIR final validation"
+      },
+      "help": "live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 56353093 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20424288 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 24672 bytes with 4204 remaining and 0 reserved floor. Authenticated internal stage: HIR final validation. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.",
+      "initial": 67108864,
+      "layouts": 9186,
+      "maximum_consumed": 67104660,
+      "mode": 6,
+      "prebound": 56353093,
+      "source": "abc2bd0bdf4bfbca1b0d7ec4f49eb96dbe7e6864993fde23801de003ac32b6ea"
+    },
+    "modules": 18,
+    "original_caller": {
+      "column": 5,
+      "external": true,
+      "file": "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/core/src/ops/function.rs",
+      "inner_payer": null,
+      "line": 166,
+      "source_sha256": "de71bdb131d527fae027f1eb32fc98cbff261bdc471f6786bbd59d6759814cf3",
+      "symbol": "core::ops::FnMut::call_mut",
+      "text": "    extern \"rust-call\" fn call_mut(&mut self, args: Args) -> Self::Output;"
+    },
+    "owner": "refused"
+  }
+}

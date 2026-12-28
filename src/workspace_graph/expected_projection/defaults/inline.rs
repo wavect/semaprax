@@ -85,6 +85,12 @@ pub(in crate::workspace_graph) fn default_expr(
                 }],
             }
         }
+        Type::U32 => {
+            return Err(Failure::one(Diagnostic::io_static(
+                "SPX-G173",
+                "u32 has no synthesizable workspace default",
+            )));
+        }
         Type::ArrayU8(_)
         | Type::Bytes
         | Type::OnceFunction

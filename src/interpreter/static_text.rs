@@ -28,6 +28,13 @@ pub(super) enum Utf8Backing {
         index: usize,
         generation: u64,
     },
+    /// The text at `position` of a row's fields, in the order of their
+    /// identities. Only an operand that its operation reads at once has it: the
+    /// row that it holds cannot be changed meanwhile.
+    RowField {
+        row: Arc<OwnedRecordValue>,
+        position: usize,
+    },
 }
 impl From<Arc<[u8]>> for Utf8Backing {
     fn from(value: Arc<[u8]>) -> Self {
@@ -51,6 +58,12 @@ impl AsRef<[u8]> for Utf8Backing {
                 );
                 let Value::String(text) = &vector.values[*index] else {
                     unreachable!("authenticated String-slot backing changed type")
+                };
+                text.as_bytes()
+            }
+            Self::RowField { row, position } => {
+                let Some(Value::String(text)) = row.fields.values().nth(*position) else {
+                    unreachable!("authenticated row text changed its field")
                 };
                 text.as_bytes()
             }

@@ -9,8 +9,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::{Flow, Value};
-use crate::ast::{measure, Program, Span, Statement, TypeDeclarationKind};
+use crate::ast::{measure, Function, Program, Span, Statement, TypeDeclarationKind};
 use crate::ast::{Expr, ExprKind};
+use crate::hir::{function_value, ResolvedExprKind, ResolvedProgram, ResolvedStatement, ValueId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Repeats {
@@ -18,8 +19,12 @@ pub(crate) enum Repeats {
     Loop,
 }
 
-/// The measures of a program by the place of their expression.
-pub(crate) type Sites = BTreeMap<(usize, usize), Repeats>;
+/// A measure: the place of its expression and, in a program linked from
+/// several files, whose places repeat, the binding that holds it.
+type Site = (Option<ValueId>, (usize, usize));
+
+/// The measures of a program.
+pub(crate) type Sites = BTreeMap<Site, Repeats>;
 
 /// A measure that was not smaller than before, or was negative before.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -34,7 +39,7 @@ pub(crate) struct MeasureFailure {
 enum Entry {
     Call(Span),
     Loop,
-    Measure((usize, usize), i64),
+    Measure(Site, i64),
 }
 
 struct Watch {
@@ -51,8 +56,8 @@ fn place(span: Span) -> (usize, usize) {
     (span.start, span.end)
 }
 
-pub(crate) fn sites(program: &Program) -> Sites {
-    let mut sites = Sites::new();
+/// Each function of `program` and each method of its classes.
+fn declared(program: &Program) -> impl Iterator<Item = &Function> {
     let methods = program
         .types
         .iter()
@@ -60,18 +65,69 @@ pub(crate) fn sites(program: &Program) -> Sites {
             TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
             _ => &[],
         });
-    for function in program.functions.iter().chain(methods) {
-        if let Some(measure) = measure::of(&function.body) {
-            sites.insert(place(measure.span), Repeats::Call);
+    program.functions.iter().chain(methods)
+}
+
+/// The places of the measures of one function and of its loops.
+fn of_function(function: &Function) -> BTreeMap<(usize, usize), Repeats> {
+    let mut places = BTreeMap::new();
+    if let Some(measure) = measure::of(&function.body) {
+        places.insert(place(measure.span), Repeats::Call);
+    }
+    function.body.visit_all_nodes(&mut |node: &Expr| {
+        let ExprKind::Block { statements, .. } = &node.kind else {
+            return;
+        };
+        for statement in statements {
+            if let Statement::While { body, .. } = statement {
+                if let Some(measure) = measure::of(body) {
+                    places.insert(place(measure.span), Repeats::Loop);
+                }
+            }
         }
-        function.body.visit_all_nodes(&mut |node: &Expr| {
-            let ExprKind::Block { statements, .. } = &node.kind else {
+    });
+    places
+}
+
+pub(crate) fn sites(program: &Program) -> Sites {
+    declared(program)
+        .flat_map(of_function)
+        .map(|(place, repeats)| ((None, place), repeats))
+        .collect()
+}
+
+/// The measures that the `sources` of a Project declare, in the program that
+/// links them. A function is found by its identity, so a place is read only
+/// within the function that was written there.
+pub(crate) fn linked_sites(sources: &[Program], linked: &ResolvedProgram) -> Sites {
+    let places: BTreeMap<&str, _> = sources
+        .iter()
+        .flat_map(declared)
+        .map(|function| (function.stable_id.as_str(), of_function(function)))
+        .filter(|(_, places)| !places.is_empty())
+        .collect();
+    let mut sites = Sites::new();
+    let plain = linked
+        .functions
+        .iter()
+        .map(|function| (&function.id, function));
+    let instances = linked
+        .function_instances
+        .iter()
+        .map(|instance| (&instance.template, &instance.function));
+    for (id, function) in plain.chain(instances) {
+        let Some(places) = places.get(id.as_str()) else {
+            continue;
+        };
+        function_value::walk(function, |expression| {
+            let ResolvedExprKind::Block { statements, .. } = &expression.kind else {
                 return;
             };
             for statement in statements {
-                if let Statement::While { body, .. } = statement {
-                    if let Some(measure) = measure::of(body) {
-                        sites.insert(place(measure.span), Repeats::Loop);
+                if let ResolvedStatement::Let { binding, value, .. } = statement {
+                    let place = place(value.span);
+                    if let Some(&repeats) = places.get(&place) {
+                        sites.insert((Some(binding.id.clone()), place), repeats);
                     }
                 }
             }
@@ -96,6 +152,10 @@ pub(super) fn watch<T>(sites: &Sites, run: impl FnOnce() -> T) -> (T, Option<Mea
     let value = run();
     let watch = ACTIVE.with(|active| active.borrow_mut().take());
     (value, watch.and_then(|watch| watch.failure))
+}
+
+pub(super) fn is_active() -> bool {
+    ACTIVE.with(|active| active.borrow().is_some())
 }
 
 /// How many entries are live, for [`restore`].
@@ -133,14 +193,20 @@ pub(super) fn enter_loop() -> usize {
     enter(Entry::Loop)
 }
 
-/// Compare the value of the `let` initializer at `span` when it is a measure.
-pub(super) fn check(span: Span, value: &Value) -> Result<(), Flow> {
+/// Compare the value of the `let` of `binding`, whose initializer is at
+/// `span`, when it is a measure.
+pub(super) fn check(binding: &ValueId, span: Span, value: &Value) -> Result<(), Flow> {
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
         let Some(watch) = active.as_mut() else {
             return Ok(());
         };
-        let key = place(span);
+        let written = (None, place(span));
+        let key = if watch.sites.contains_key(&written) {
+            written
+        } else {
+            (Some(binding.clone()), written.1)
+        };
         let (Some(repeats), Value::Int(after)) = (watch.sites.get(&key).copied(), value) else {
             return Ok(());
         };

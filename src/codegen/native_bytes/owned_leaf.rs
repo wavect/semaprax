@@ -10,7 +10,7 @@ pub(super) struct ByteSlot {
     pub(super) kind: OwnedLeafKind,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum OwnedLeafKind {
     Bytes,
     Once,
@@ -24,11 +24,14 @@ pub(super) enum OwnedLeafKind {
     Box,
     Iter,
     StdinReader,
+    /// An owning `Option` or `Result` in a record field, with the C struct of
+    /// its instance.
+    Outcome(String),
 }
 
 impl OwnedLeafKind {
-    pub(super) fn c_type(self) -> &'static str {
-        match self {
+    pub(super) fn c_type(&self) -> String {
+        let ty = match self {
             Self::Once => "spx_once_v1",
             Self::OnceI64 => "spx_once_i64_v2",
             Self::OnceI64Pair => "spx_once_i64_pair_v3",
@@ -40,16 +43,19 @@ impl OwnedLeafKind {
             Self::Box => "spx_box_v1",
             Self::Iter => "spx_iter_v1",
             Self::StdinReader => "uintptr_t",
-        }
+            Self::Outcome(symbol) => return format!("struct {symbol}"),
+        };
+        ty.to_owned()
     }
 
-    pub(super) fn move_call(self, source: &str) -> String {
+    pub(super) fn move_call(&self, source: &str) -> String {
         match self {
             Self::Once => format!("spx_once_move(&{source})"),
             Self::OnceI64 => format!("spx_once_i64_move_v2(&{source})"),
             Self::OnceI64Pair => format!("spx_once_i64_pair_move_v3(&{source})"),
             Self::Bytes => format!("spx_bytes_move(&{source})"),
-            Self::String | Self::Map | Self::Collection => source.to_owned(),
+            // The liveness flag alone says which copy of the struct is the owner.
+            Self::String | Self::Map | Self::Collection | Self::Outcome(_) => source.to_owned(),
             Self::Vec => format!("spx_vec_move(spx_ctx, &{source})"),
             Self::Box => format!("spx_box_move(spx_ctx, &{source})"),
             Self::Iter => format!("spx_iter_move(spx_ctx, &{source})"),
@@ -57,7 +63,7 @@ impl OwnedLeafKind {
         }
     }
 
-    pub(super) fn drop_call(self, value: &str) -> String {
+    pub(super) fn drop_call(&self, value: &str) -> String {
         match self {
             Self::Once => format!("spx_once_drop(&{value})"),
             Self::OnceI64 => format!("spx_once_i64_drop_v2(&{value})"),
@@ -70,6 +76,12 @@ impl OwnedLeafKind {
             Self::Box => format!("spx_box_drop(spx_ctx, &{value})"),
             Self::Iter => format!("spx_iter_drop(spx_ctx, &{value})"),
             Self::StdinReader => format!("spx_stdin_stream_drop_v1(spx_ctx, {value})"),
+            Self::Outcome(symbol) => {
+                format!(
+                    "{}(&{value})",
+                    crate::codegen::native_emit::outcome_drop(symbol)
+                )
+            }
         }
     }
 }

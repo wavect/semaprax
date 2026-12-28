@@ -76,6 +76,7 @@ pub(super) fn resolve<E>(
                     Type::Never => return Ok(None),
                     Type::I64 => ResolvedType::I64,
                     Type::I32 => ResolvedType::I32,
+                    Type::U32 => ResolvedType::U32,
                     Type::Char => ResolvedType::Char,
                     Type::U8 => ResolvedType::U8,
                     Type::Usize => ResolvedType::Usize,

@@ -6,7 +6,7 @@ Run from a checkout whose edited sources are final:
     python3 scripts/refresh-source-custody.py --label <short-change-label>
 
 Ordinary V24 packing, `--check` and the Python readers use the standard library.
-Dense V24 and legacy V22/V23 packing fallbacks require zopfli==0.4.3.
+Dense V24/V28 and legacy V22/V23 packing fallbacks require zopfli==0.4.3.
 
 The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
@@ -691,11 +691,12 @@ def try_dense_v24(overlay, page, compress):
 
 
 def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
-    if schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
+    dense_v28 = 'V28_SCHEMA' in overlay and schema == overlay['V28_SCHEMA']
+    if not dense_v28 and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('Dense V24 and V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24/V28 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -708,6 +709,13 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     assert page.get('schema') == overlay['V20_SCHEMA']
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
+    if dense_v28:
+        # A committed V28 page must re-encode byte for byte with the same
+        # compressor used below. The codec's zlib default is for small inputs.
+        compact = overlay['try_encode_v28'](
+            page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+        assert compact is not None, 'v28 missing fields or over page cap'
+        return compact
     if retry_v24:
         # If V24 would need dense packing, first factor references to
         # existing binary digests. Preserve V24 on pages with no aliases.
@@ -717,7 +725,38 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
             if compact is not None:
                 return compact
         if 'try_encode_v26' in overlay:
-            compact = overlay['try_encode_v26'](
+            # Preserve the first successful representation. Retry only when
+            # this page actually uses filename references and exceeds the cap.
+            for iterations in (20, 80, 160):
+                compact = overlay['try_encode_v26'](
+                    page, lambda data, count=iterations: compress(
+                        data, numiterations=count, blocksplittingmax=0))
+                if compact is not None:
+                    return compact
+        if 'try_encode_v27' in overlay:
+            # As for V26, preserve the first complete encoding that fits.
+            # Repeated module paths can add enough data to need a denser
+            # representation even after factoring out the filenames.
+            for iterations in (20, 80, 160):
+                compact = overlay['try_encode_v27'](
+                    page, lambda data, count=iterations: compress(
+                        data, numiterations=count, blocksplittingmax=0))
+                if compact is not None:
+                    return compact
+            # This is the same V27 frame and decoder. A boundary inside
+            # the large source inventories can improve the DEFLATE tables
+            # even after more iterations on one stream failed to fit.
+            if len(raw) > overlay['PAGE_CAP']:
+                compact = overlay['try_encode_v27'](
+                    page, lambda data: partitioned_zopfli(
+                        data, 110_000, (40, 20)) if len(data) > 110_000 else
+                    compress(data, numiterations=20, blocksplittingmax=0))
+                if compact is not None:
+                    return compact
+        if 'try_encode_v28' in overlay:
+            # First exhaust the available V27 encodings. The new reader can
+            # recover the V27 frame before expanding any path or digest.
+            compact = overlay['try_encode_v28'](
                 page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
             if compact is not None:
                 return compact

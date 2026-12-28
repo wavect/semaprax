@@ -5,7 +5,7 @@ program, entry, structural fuel and call ranks. Its three inputs are
 `admit`, `sufficient` and `Budgeted`. It produces a file, an exact
 decode to the constructed image, a finite source evaluation and reduction,
 and a matching observation of the file for every incoming depth once
-execution fuel is high enough. An arithmetic fault is an observation.
+execution fuel is high enough. An arithmetic or contract fault is an observation.
 The existential execution threshold is separate from the writer fuel.
 
 [`emits`](Complete.lean) needs only the first two checks. A cyclic call

@@ -150,13 +150,13 @@ fn function_values_generic_adapters_settle_input_after_output_capacity_limit() {
             r#"{ADAPTERS}
 @id("adapter.map-refusal") fn map_refusal<T>(values:own Vec<T>, callback:fn(T)->T)->Vec<T> {{
  let count=vec_len<T>(values);
- let capacity=8192usize+1usize;
+ let capacity=16777216usize+1usize;
  let output=vec_with_capacity<T>(capacity);
  output
 }}
 @id("adapter.filter-refusal") fn filter_refusal<T>(values:own Vec<T>, predicate:fn(T)->bool)->Vec<T> {{
  let count=vec_len<T>(values);
- let capacity=8192usize+1usize;
+ let capacity=16777216usize+1usize;
  let output=vec_with_capacity<T>(capacity);
  output
 }}

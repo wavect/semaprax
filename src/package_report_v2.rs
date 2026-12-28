@@ -117,15 +117,8 @@ pub fn generate(
             "canonical source exceeds {MAX_SOURCE_BYTES} bytes"
         ))]);
     }
-    let revision = graph::revision_from_canonical_source(&canonical_source.0);
     let envelope = build_from_canonical_source(&canonical_source.0, options)?;
-    patch::validate_source_unchanged_bounded(
-        &canonical_path,
-        source_path,
-        &snapshot,
-        &revision,
-        MAX_SOURCE_BYTES,
-    )?;
+    patch::validate_source_unchanged_bounded(&canonical_path, &snapshot, MAX_SOURCE_BYTES)?;
     Ok(envelope)
 }
 

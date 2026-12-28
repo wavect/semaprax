@@ -951,7 +951,19 @@ fn length_filter_direct_constructor_invoice_reports_miss_hit_and_empty_costs() {
             }
         };
         let old = observe(true);
-        let current = observe(false);
+        // Keep the entire earlier filter comparison on the prior lookup.
+        let current = joint::empty_tests::previous(|| observe(false));
+        let selected = observe(false);
+        assert_eq!(selected.0 .0, current.0 .0);
+        assert_eq!(selected.1, current.1);
+        let selector = 2 * size_of::<usize>() + 2 * size_of::<bool>();
+        let skipped = if input.is_empty() {
+            size_of::<([usize; 24], [&str; 2], [bool; 4])>()
+        } else {
+            0
+        };
+        assert_eq!(selected.0 .1 + 32 * skipped, current.0 .1 + 32 * selector);
+        eprintln!("EMPTY_NAME_DIRECT family={label} selected={selected:?}");
         assert_eq!(old.0 .0, current.0 .0);
         for heap in [&old.1, &current.1] {
             assert!(!heap.invalid);
@@ -1015,6 +1027,8 @@ fn scratch_source_before(path: &str, current: &str) -> String {
     // before applying this earlier inverse.
     let later: serde_json::Value =
         serde_json::from_str(include_str!("call_carriers/closed_roots_inverse.json")).unwrap();
+    let prior = super::joint::walker_tests::prior_source(path);
+    let current = prior.as_deref().unwrap_or(current);
     let stage = &later["successor_sources"][path];
     assert_eq!(stage["current"]["length"], current.len());
     assert_eq!(stage["current"]["sha256"], digest(current.as_bytes()));
@@ -1288,3 +1302,6 @@ fn census_scratch_whole_mode6_forecast_reports_net_and_honest_cold_loss() {
         }
     }
 }
+
+#[path = "call_carriers/dispatch_tests.rs"]
+pub(super) mod dispatch;

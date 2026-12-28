@@ -1,0 +1,27 @@
+module test.oneturn;
+
+@id("app.bump")
+fn bump(n: i64) -> i64
+{
+    let mut answer = n;
+    while answer < 61 {
+        answer += 1;
+        break;
+    }
+    answer
+}
+
+@id("app.early")
+fn early(n: i64) -> i64
+{
+    while n < 4 {
+        return 7;
+    }
+    n
+}
+
+@id("main")
+fn main() -> i64
+{
+    bump(34) + early(1)
+}

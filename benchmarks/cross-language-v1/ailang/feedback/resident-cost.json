@@ -1,0 +1,103 @@
+{
+  "inputs": {
+    "measure.py": "sha256:4ad14c14de2171309794fcd3185717efdefe6c28616331ee1f5d792a19f74335",
+    "resident.py": "sha256:b8e2528754a389608ab66ee728bcc38ede0898438139491154cdaf91af28b44b",
+    "resident_cost.py": "sha256:8ea80bcc06888684c3da6f68ed475063d8607d4ce34696dd65dbb5e1a45e88a2",
+    "sender.py": "sha256:87200262d189de6545e148c523debae4fe0a3273485dc2eded5f1db2054ce5cd"
+  },
+  "receipts": {
+    "local.json": "d89ef35bb31f4280abdffd85ece4eb39e520fb0a2d7c14d7f2168abb43cd03e8",
+    "replay.json": "faf428139bd80e0f2d910a2d0b2fca3b1fc877571dd264618adec3f666eaae89"
+  },
+  "samples": {
+    "feedback": {
+      "client_candidates": {
+        "bytes": 44973,
+        "cl100k_base": 20445,
+        "messages": 1,
+        "o200k_base": 20445,
+        "sha256": "sha256:a3c8465b55bb8fcf422eefb55ceefb230bb0145041c806a4a67391a01f12f89c"
+      },
+      "cover_plan": {
+        "bytes": 43819,
+        "cl100k_base": 20171,
+        "messages": 1,
+        "o200k_base": 20172,
+        "sha256": "sha256:8e0dc1dc0716f7cccd12f20e9f24f667961e30427e6a26fed6cff7e539ef445f"
+      },
+      "cover_wire": {
+        "bytes": 47548,
+        "cl100k_base": 22058,
+        "messages": 32,
+        "o200k_base": 22057,
+        "sha256": "sha256:cb35c77b6f5cc5f0d574ab7ace6e5c7e8a83594c6a1745b7e92e0263c8237638"
+      },
+      "sender_plan": {
+        "bytes": 1454,
+        "cl100k_base": 734,
+        "messages": 1,
+        "o200k_base": 735,
+        "sha256": "sha256:c94f6d3ef78d7b7d317dae8920dce8e17f4b18b7f4bdf3d8870cdca6ca47bbad"
+      },
+      "sender_wire": {
+        "bytes": 5183,
+        "cl100k_base": 2621,
+        "messages": 32,
+        "o200k_base": 2620,
+        "sha256": "sha256:dda89d677f55cabcff98f66120f0ba11c096f8d0b9ee63c5aef54c8e58d40205"
+      }
+    },
+    "tiny": {
+      "client_candidates": {
+        "bytes": 8,
+        "cl100k_base": 4,
+        "messages": 1,
+        "o200k_base": 4,
+        "sha256": "sha256:737d91eca53027d1fecd237620c538722225a4d739204adde1b53ae27b98c1ff"
+      },
+      "cover_plan": {
+        "bytes": 88,
+        "cl100k_base": 45,
+        "messages": 1,
+        "o200k_base": 45,
+        "sha256": "sha256:d604252edc1df05b7894a11417b64de9852d972267696799868001670d536b25"
+      },
+      "cover_wire": {
+        "bytes": 96,
+        "cl100k_base": 48,
+        "messages": 2,
+        "o200k_base": 48,
+        "sha256": "sha256:f55452269ca80bc694c647d848e55db6c0cf6009ca825b4b150cdc9b1d3cb8fe"
+      },
+      "sender_plan": {
+        "bytes": 88,
+        "cl100k_base": 45,
+        "messages": 1,
+        "o200k_base": 45,
+        "sha256": "sha256:d604252edc1df05b7894a11417b64de9852d972267696799868001670d536b25"
+      },
+      "sender_wire": {
+        "bytes": 96,
+        "cl100k_base": 48,
+        "messages": 2,
+        "o200k_base": 48,
+        "sha256": "sha256:f55452269ca80bc694c647d848e55db6c0cf6009ca825b4b150cdc9b1d3cb8fe"
+      }
+    }
+  },
+  "schema": "semaprax.resident-request-cost.v1",
+  "tokenizers": {
+    "cl100k_base": {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    "o200k_base": {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  }
+}

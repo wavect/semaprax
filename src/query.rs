@@ -206,8 +206,8 @@ pub fn run(
 }
 
 /// Query every declared source of one already authenticated Project. Source
-/// documents come from the retained revision; cross-file call facts come from
-/// the exact semantic graph retained with that same revision.
+/// documents come from the retained revision. Call facts come from the exact
+/// semantic graph and the checked modules retained with that same revision.
 pub fn run_project(
     revision: &ProjectRevision,
     filters: &QueryFilters,
@@ -279,6 +279,20 @@ pub fn run_project(
             .entry(target.to_owned())
             .or_default()
             .insert(caller.to_owned());
+    }
+    // The graph has an edge only where a call crosses a source boundary. The
+    // calls inside one source come from the checked modules of the revision.
+    for (caller, target) in revision.checked_calls() {
+        if known.contains(caller) && known.contains(target) {
+            calls
+                .entry(caller.to_owned())
+                .or_default()
+                .insert(target.to_owned());
+            callers
+                .entry(target.to_owned())
+                .or_default()
+                .insert(caller.to_owned());
+        }
     }
 
     let mut matches = Vec::new();

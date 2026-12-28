@@ -1,25 +1,27 @@
 //! Bounded, authenticated AST/HIR rename/alias facts with no filesystem, locking,
 //! staging, publication, or runtime authority.
-
+mod classes;
 mod constructor;
+mod invariants;
+mod language;
+mod rows;
 mod tokens;
-use std::collections::BTreeMap;
-use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
-
-use crate::ast::{Expr, ExprKind, ModuleUseKind, Program, Span, Type, TypeDeclarationKind};
-use crate::diagnostic::Diagnostic;
-use crate::hir;
-
 use super::expected_projection::cost::program_carrier_bytes;
 use super::{
     active_builder_limit, graph_error, limit_error, reserve_builder_structure, AuthoredDeclaration,
     WorkspaceOperationDeclaration, WorkspaceOperationImport, WorkspaceOperationOccurrence,
     WorkspaceOperationSidecar, WorkspaceResolvedModule, WorkspaceSource,
 };
-
+use crate::ast::{
+    Expr, ExprKind, Function, ModuleUseKind, Program, Span, Type, TypeDeclarationKind,
+};
+use crate::{diagnostic::Diagnostic, hir};
+pub(crate) use language::is_language_operation;
+use std::collections::BTreeMap;
+use tokens::{find_identifier_token, module_use_alias_span, source_text_token};
 #[path = "operation_sidecar/fingerprint.rs"]
 mod fingerprint;
-
+mod functions;
 pub(super) fn build_operation_sidecar(
     programs: &[Program],
     sources: &[WorkspaceSource],
@@ -54,6 +56,7 @@ pub(crate) fn project_operation_sidecar(
     programs: &[Program],
     sources: &[WorkspaceSource],
     modules: &[super::WorkspaceGraphProjectionModule],
+    fingerprints: bool,
 ) -> Result<WorkspaceOperationSidecar, Vec<Diagnostic>> {
     let authored = super::index_authored(programs)?;
     constructor::reserve_module_views(modules.len())?;
@@ -67,7 +70,7 @@ pub(crate) fn project_operation_sidecar(
             function_templates: module.function_templates(),
         })
         .collect::<Vec<_>>();
-    build_sidecar(programs, sources, &modules, &authored, false)
+    build_sidecar(programs, sources, &modules, &authored, fingerprints)
 }
 
 fn build_sidecar(
@@ -101,7 +104,8 @@ fn build_sidecar(
         for declaration in &program.types {
             let kind = match declaration.kind {
                 TypeDeclarationKind::Resource { .. } => "resource",
-                TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Class { .. } => "record",
+                TypeDeclarationKind::Record { .. } => "record",
+                TypeDeclarationKind::Class { .. } => "class",
                 TypeDeclarationKind::Variant { .. } => "variant",
             };
             push_operation_declaration(
@@ -162,7 +166,12 @@ fn build_sidecar(
                         }
                     }
                 }
-                _ => {}
+                _ => classes::push_members(
+                    &mut declarations,
+                    &mut declaration_index,
+                    program,
+                    declaration,
+                )?,
             }
         }
         for interface in &program.interfaces {
@@ -178,7 +187,8 @@ fn build_sidecar(
                 interface.span,
             )?;
         }
-        for function in &program.functions {
+        let written = |function: &&Function| !crate::ast::quantifiers::is_minted(function);
+        for function in program.functions.iter().filter(written) {
             push_operation_declaration(
                 &mut declarations,
                 &mut declaration_index,
@@ -245,8 +255,7 @@ fn build_sidecar(
             });
         }
     }
-    // Occurrence binding uses this canonical order for logarithmic direct-import
-    // lookup; the authenticated key is unique from the construction above.
+    // Canonically sorting unique authenticated keys gives O(log n) direct-import lookup for binding.
     imports.sort_by(|left, right| {
         (&left.path, left.kind, &left.target_id, &left.target_module).cmp(&(
             &right.path,
@@ -266,9 +275,8 @@ fn build_sidecar(
                 "workspace operations retained source is absent",
             )]
         })?;
-        // The lexer can produce at most one token per input byte plus EOF. Debit
-        // that conservative envelope before it allocates so operation-sidecar
-        // discovery cannot briefly exceed its active builder authority.
+        // Charge the lexer bound (one token per byte plus EOF) before allocation so sidecar
+        // discovery never exceeds the active builder budget, even temporarily.
         reserve_builder_structure(
             source
                 .len()
@@ -484,6 +492,16 @@ fn collect_program_operation_occurrences(
                 if fields.len() != resolved_fields.len() {
                     return Err(operation_sidecar_disagreement());
                 }
+                invariants::collect(
+                    program,
+                    declaration,
+                    fields,
+                    tokens,
+                    declaration_index,
+                    import_index,
+                    declarations,
+                    imports,
+                )?;
                 for (field, resolved_field) in fields.iter().zip(resolved_fields) {
                     if field.stable_id != resolved_field.id.as_str()
                         || field.name != resolved_field.name
@@ -551,7 +569,16 @@ fn collect_program_operation_occurrences(
                 TypeDeclarationKind::Resource { .. },
                 hir::ResolvedTypeDeclarationKind::Resource { .. },
             ) => {}
-            _ => return Err(operation_sidecar_disagreement()),
+            _ => classes::collect_declaration(
+                program,
+                declaration,
+                resolved_declaration,
+                tokens,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )?,
         }
     }
     for interface in &program.interfaces {
@@ -594,7 +621,7 @@ fn collect_program_operation_occurrences(
             }
         }
     }
-    for function in &program.functions {
+    for function in program.functions.iter().chain(classes::methods(program)) {
         let (resolved_params, resolved_return, requires, body, ensures) =
             if function.type_parameters.is_empty() {
                 let item = resolved
@@ -729,27 +756,19 @@ fn collect_operation_type_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     let Type::Named { name, arguments } = source else {
-        use hir::ResolvedType as R;
-        return if matches!(
-            (source, resolved),
-            (Type::I64, R::I64)
-                | (Type::I32, R::I32)
-                | (Type::Char, R::Char)
-                | (Type::U8, R::U8)
-                | (Type::Usize, R::Usize)
-                | (Type::F32, R::F32)
-                | (Type::F64, R::F64)
-                | (Type::Bool, R::Bool)
-                | (Type::String, R::String)
-                | (Type::Bytes, R::Bytes)
-                | (Type::Str, R::Str)
-                | (Type::SliceU8, R::SliceU8)
-        ) || matches!((source,resolved),(Type::ArrayU8(a),R::ArrayU8(b)) if a==b)
-        {
-            Ok(())
-        } else {
-            Err(operation_sidecar_disagreement())
-        };
+        return functions::collect_type(
+            program,
+            source,
+            resolved,
+            tokens,
+            cursor,
+            end,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
     };
     if matches!(resolved, hir::ResolvedType::TypeParameter { .. }) {
         if !arguments.is_empty() {
@@ -813,6 +832,23 @@ fn collect_operation_expr_occurrences(
     imports: &mut [WorkspaceOperationImport],
 ) -> Result<(), Vec<Diagnostic>> {
     use hir::ResolvedExprKind as R;
+    if let Some(clause) = language::invariant_clause(source, resolved) {
+        // The check at entry reads the text that the one after a pass reads.
+        let Some((source, resolved)) = clause else {
+            return Ok(());
+        };
+        return collect_operation_expr_occurrences(
+            program,
+            source,
+            resolved,
+            tokens,
+            owner,
+            declaration_index,
+            import_index,
+            declarations,
+            imports,
+        );
+    }
     if matches!(source.kind, ExprKind::VecConstructor { .. })
         || matches!(resolved.kind, R::VecConstructor { .. })
     {
@@ -837,17 +873,11 @@ fn collect_operation_expr_occurrences(
             },
             R::BorrowPlace { operation, place },
         ) => {
-            if !type_arguments.is_empty()
-                || args.len() != 1
-                || crate::byte_ops::by_id(operation.as_str()).map(|op| op.name())
-                    != Some(name.as_str())
-                || !operation_source_place(&args[0], place)
-            {
-                return Err(operation_sidecar_disagreement());
-            }
+            let viewed = language::viewed(operation.as_str(), name, type_arguments, args)
+                .ok_or_else(operation_sidecar_disagreement)?;
             collect_operation_place_occurrences(
                 program,
-                &args[0],
+                viewed,
                 place,
                 tokens,
                 owner,
@@ -917,6 +947,16 @@ fn collect_operation_expr_occurrences(
                 declarations,
                 imports,
             )?;
+            let args = rows::evaluated_arguments(
+                program,
+                callee.as_str(),
+                args,
+                tokens,
+                owner,
+                declaration_index,
+                declarations,
+            )?;
+            let resolved_types = rows::written_types(callee.as_str(), resolved_types);
             if type_arguments.len() != resolved_types.len() || args.len() != resolved_args.len() {
                 return Err(operation_sidecar_disagreement());
             }
@@ -1083,38 +1123,9 @@ fn collect_operation_expr_occurrences(
                         imports,
                     )?;
                 }
-                let same_kind = matches!(
-                    (statement, resolved_statement),
-                    (
-                        crate::ast::Statement::Let { .. },
-                        hir::ResolvedStatement::Let { .. }
-                    ) | (
-                        crate::ast::Statement::Assign { .. },
-                        hir::ResolvedStatement::Assign { .. }
-                    ) | (
-                        crate::ast::Statement::Unsafe { .. },
-                        hir::ResolvedStatement::Unsafe { .. }
-                    ) | (
-                        crate::ast::Statement::While { .. },
-                        hir::ResolvedStatement::While { .. }
-                            | hir::ResolvedStatement::LexicalWhile { .. }
-                    )
-                );
-                let same_kind = same_kind
-                    || matches!(
-                        resolved_statement,
-                        hir::ResolvedStatement::CopyDiscard { .. }
-                    ) && crate::hir::copy_discard_source(statement);
-                if !same_kind || statement.child_count() != resolved_statement.child_count() {
-                    return Err(operation_sidecar_disagreement());
-                }
-                for index in 0..statement.child_count() {
-                    let value = statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
-                    let resolved_value = resolved_statement
-                        .child(index)
-                        .ok_or_else(operation_sidecar_disagreement)?;
+                for (value, resolved_value) in
+                    rows::statement_children(statement, resolved_statement)?
+                {
                     collect_operation_expr_occurrences(
                         program,
                         value,
@@ -1436,8 +1447,21 @@ fn collect_operation_expr_occurrences(
         | (ExprKind::Float32(_), R::Float32(_))
         | (ExprKind::Float64(_), R::Float64(_))
         | (ExprKind::String(_), R::String(_))
+        | (ExprKind::BorrowedUtf8Literal(_), R::BorrowedUtf8Literal(_))
         | (ExprKind::Bool(_), R::Bool(_)) => {}
-        _ => return Err(operation_sidecar_disagreement()),
+        _ => {
+            return language::collect(
+                program,
+                source,
+                resolved,
+                tokens,
+                owner,
+                declaration_index,
+                import_index,
+                declarations,
+                imports,
+            )
+        }
     }
     Ok(())
 }
@@ -1471,7 +1495,7 @@ fn collect_operation_field_values(
         collect_operation_expr_occurrences(
             program,
             &field.value,
-            &resolved.value,
+            crate::recursive_variants::authored(&resolved.value),
             tokens,
             owner,
             declaration_index,
@@ -1793,19 +1817,8 @@ fn push_bound_operation_occurrence(
         } else {
             return Err(operation_sidecar_disagreement());
         }
-    } else if !(family == ModuleUseKind::Type
-        && (crate::map_ops::is_declaration(target_id)
-            || matches!(
-                target_id,
-                crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
-            ))
-        || family == ModuleUseKind::Function
-            && (crate::map_ops::by_id(target_id).is_some()
-                || crate::vec_ops::by_id(target_id).is_some()
-                || crate::byte_ops::by_id(target_id).is_some()
-                || crate::string_ops::by_id(target_id).is_some()
-                || crate::str_ops::by_id(target_id).is_some()
-                || crate::host_io_ops::by_id(target_id).is_some()))
+    } else if !(family == ModuleUseKind::Type && language::is_language_type(target_id)
+        || family == ModuleUseKind::Function && is_language_operation(target_id))
     {
         return Err(operation_sidecar_disagreement());
     }
@@ -1875,16 +1888,7 @@ fn push_member_operation_occurrence(
 ) -> Result<(), Vec<Diagnostic>> {
     let Some(position) = index.get(target).copied() else {
         // Compiler-owned members have no source declaration or rename authority.
-        return if matches!(
-            target,
-            crate::prelude::OPTION_NONE_ID
-                | crate::prelude::OPTION_SOME_ID
-                | crate::prelude::OPTION_SOME_VALUE_ID
-                | crate::prelude::RESULT_OK_ID
-                | crate::prelude::RESULT_OK_VALUE_ID
-                | crate::prelude::RESULT_ERR_ID
-                | crate::prelude::RESULT_ERR_ERROR_ID
-        ) {
+        return if language::is_language_member(target) {
             Ok(())
         } else {
             Err(operation_sidecar_disagreement())

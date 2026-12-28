@@ -874,7 +874,10 @@ fn native_failures_normalize_to_the_network_status_domain() {
     let output = adapter.command().output().unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
-    assert_eq!(output.stderr, b"SEMAPRAX language command failed\n");
+    assert_eq!(
+        output.stderr,
+        b"SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.network.v1/1\n"
+    );
     let refused = run_harness(&generated, "refused");
     assert!(refused.ok);
     assert!(!refused.success);

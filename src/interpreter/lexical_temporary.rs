@@ -119,7 +119,7 @@ impl Evaluator<'_> {
         }
         Ok(())
     }
-    fn retain_completed_string_value(
+    pub(super) fn retain_completed_string_value(
         &self,
         argument: &ResolvedExpr,
         value: &mut Value,

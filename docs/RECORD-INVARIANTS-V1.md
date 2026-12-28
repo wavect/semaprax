@@ -31,7 +31,7 @@ exactly like the preconditions of a function whose parameters are the fields:
 | `SPX-C102` | The clause calls a function with effects. |
 | `SPX-T269`, `SPX-T270` | The clause names a host or command I/O operation. |
 | `SPX-T202` | The clause names something that is not a field, function, or builtin; the help lists the fields. |
-| `SPX-C104` | An executable owned record has no ownership-preserving invariant check; this profile refuses it. |
+| `SPX-C104` | A record that owns something other than a `string` (`Bytes`, a `Map`, an owning `Option` or `Result`) has no ownership-preserving invariant check; this profile refuses it, with this one message at the clause. |
 | `SPX-C103` | The record is generic; v1 admits invariants only on non-generic records. |
 
 Executable records with Bytes, resources, Vec, Box, or other non-string owners
@@ -67,12 +67,25 @@ Wasm (`spx_contract_fail`). The semantic graph carries the clauses as the
 `requires_graph` of the `#invariant` function node, and `semaprax doc` lists
 them as the record's `Invariants`.
 
-The additive [Owned String Records v1](OWNED-STRING-RECORDS-V1.md) executable
-layout excludes invariant-bearing records until an ownership-preserving
-production check is implemented. Such a record gets `Name#invariant` without
-`Name#check`: its
-clauses verify, format, reach the graph, and become validation rules in
-`semaprax webapp`, which enforces them in the browser and on the server.
+In a single file, a record that owns a `string` is checked at a literal, the
+positional form and a `with` update when every field is a `string` or a scalar,
+and every clause reads scalar fields and `string_len` of a text field and
+nothing else. Its `Name#check(value: own Name) -> Name` states the clauses
+itself, over `value.field`, so a failure reports `requires value.n >= 0` in
+`<record id>#check`; the texts that were built are released with that call's
+frame. Such a record is admitted only as the value itself, not as a field of
+another record. No field of it is written in place: `rows[i].n = v` and
+`vec_update_field` are `SPX-T320`, and `row.n = v` is `SPX-U109`, each naming
+the clause.
+
+Elsewhere, in a Project or with another clause, the additive
+[Owned String Records v1](OWNED-STRING-RECORDS-V1.md) executable layout
+excludes the record: it gets `Name#invariant` without `Name#check`, its clauses
+verify, format, reach the graph, and become validation rules in
+`semaprax webapp`, which enforces them in the browser and on the server, and a
+program that constructs or passes it is refused with `SPX-T309`, which names
+the clause; the two ways out are to remove the `requires` and state the rule on
+the functions that take the values, or to keep the `string` out of the record.
 
 ### In a Project
 

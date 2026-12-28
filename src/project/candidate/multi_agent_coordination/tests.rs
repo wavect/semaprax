@@ -9,11 +9,9 @@ static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture(PathBuf);
 
 // `divide` lives in a separate module/file from `main` so that
-// `main`'s call to it is a genuine *cross-file* dependency edge: the
+// `main`'s call to it is a genuine *cross-file* dependency edge. The
 // reverse impact artifact this module's cross-target detection reads
-// only records the six cross-file edge families (see
-// `WorkspaceAnalysis::image_symbol`'s `edge_scope:
-// "six_cross_file_families"`), never same-file/same-module calls.
+// records the six cross-file edge families and calls inside one file.
 const APP: &str = "module coordination.app;\n\
 use function @id(\"coordination.divide\") from coordination.lib as divide;\n\
 @id(\"coordination.main\") fn main() -> i64 { divide(4, 2) }\n\

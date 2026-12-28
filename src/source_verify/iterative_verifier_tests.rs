@@ -11,7 +11,7 @@ fn source_diagnostics(source: &str) -> Vec<Diagnostic> {
 fn reserved_result_local_has_a_stable_rename_hint_and_oracle_parity() {
     for preceding in ["", "let seed = 0; "] {
         let source = format!(
-            "module test.reserved_result;\n@id(\"app.main\") fn main() -> i64 {{ {preceding}let result = 3; result }}\n"
+            "module test.reserved_result;\n@id(\"app.main\") fn main() -> i64 ensures true {{ {preceding}let result = 3; result }}\n"
         );
         let diagnostics = source_diagnostics(&source);
         assert_eq!(
@@ -1079,5 +1079,75 @@ fn member_spelling_advice_matches_recursive_oracle() {
     }
     compare_scalar_body("module t; record Dimensions { width: i64, height: i64, weight: i64, } fn main(p: Dimensions) -> i64 { p.deight }");
     compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?\n    method distance(self: Size) -> i64")));
+    compare_receivers(
+        "module t; class Size { width: i64, fn height(self: Size) -> i64 { self.width } fn weight(self: Size, k: i64) -> i64 { self.width * k } } fn main(p: Size) -> i64 { p.deight() }",
+        false,
+        Some(("SPX-T203", "did you mean the method `height`?\n    method height(self: Size) -> i64")),
+    );
     compare_receivers("module t; variant Choice { Box { width: i64, }, } fn main(c: Choice) -> i64 { match c { Choice::Box { widht: x } => x, } }",false,Some(("SPX-M104",field)));
+}
+
+#[test]
+fn direct_call_ties_keep_the_span_and_match_the_recursive_oracle() {
+    for (call, signature) in [
+        ("deight()", "height() -> i64"),
+        ("deight(2)", "weight(k: i64) -> i64"),
+    ] {
+        // A whole-module verification also reports automatic-ID warnings.
+        // Pin each declaration so the oracle compares the complete output.
+        let source = format!(
+            r#"module demo; @id("demo.height") fn height() -> i64 {{ 7 }} @id("demo.weight") fn weight(k: i64) -> i64 {{ k }} @id("demo.main") fn main() -> i64 {{ {call} }}"#
+        );
+        let program = crate::parse(&source, Path::new("tie.spx")).unwrap();
+        let current = program.functions.last().unwrap();
+        let cells = crate::source_verify::capacity::source_capacity_functions(&program);
+        let functions = cells
+            .iter()
+            .map(|(_, f)| (f.name(), f))
+            .collect::<crate::source_verify::function_map::FunctionMap<'_>>();
+        let mut oracle = Vec::new();
+        let _ = check_expr(
+            &program,
+            current,
+            &current.body,
+            &mut HashMap::new(),
+            &functions,
+            &TypeTable::new(&program),
+            None,
+            true,
+            &mut oracle,
+        );
+        let live = verify(&program);
+        assert_eq!(live, oracle);
+        let name = signature.split_once('(').unwrap().0;
+        let start = source.find(call).unwrap();
+        let expected = Diagnostic::error(
+            "SPX-T203",
+            "unknown function `deight`",
+            Span {
+                start,
+                end: start + call.len(),
+                line: 1,
+                column: start + 1,
+            },
+        )
+        .at_path("tie.spx")
+        .with_help(format!("did you mean `{name}`?\n    function {signature}"));
+        assert_eq!(live, [expected]);
+        compare_scalar_body(&source.replace("deight", name));
+
+        // A materialized import can present the same local spelling as
+        // the declaration. Its signature has no authored name location.
+        let mut imported = program.clone();
+        let other = imported
+            .functions
+            .iter_mut()
+            .find(|f| f.name == "weight")
+            .unwrap();
+        other.name_span = Span::default();
+        other.span = Span::default();
+        let refused = verify(&imported);
+        let row = refused.iter().find(|d| d.code == "SPX-T203").unwrap();
+        assert!(row.help.as_deref().unwrap().starts_with("declare `"));
+    }
 }

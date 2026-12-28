@@ -23,7 +23,7 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_
     profile: (u8, cached_exact::Retention),
     registry: Option<&private_layout::registry::LayoutRegistry<'_>>,
 ) -> Result<SyntheticBuilderCosts, Vec<Diagnostic>> {
-    synthetic_builder_bytes_scoped_with_retention_with_registry_using(
+    synthetic_builder_bytes_scoped_with_retention_with_registry_using::<false>(
         program,
         authored,
         programs,
@@ -46,7 +46,7 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_core<'a>(
         &mut import_stub::core_proofs::CoreProviderProofs<'a>,
     ),
 ) -> Result<SyntheticBuilderCosts, Vec<Diagnostic>> {
-    synthetic_builder_bytes_scoped_with_retention_with_registry_using(
+    synthetic_builder_bytes_scoped_with_retention_with_registry_using::<false>(
         program,
         authored,
         programs,
@@ -59,6 +59,7 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_core<'a>(
 
 pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_with_registry_using<
     'a,
+    const LIVE_BORROW: bool,
 >(
     program: &Program,
     authored: &'a BTreeMap<&'a str, AuthoredDeclaration<'a>>,
@@ -75,6 +76,13 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_
     let (layout_mode, retention) = profile;
     let mut raw = StructuralCost::raw_ast(layout_mode >= 1).with_inline_values(layout_mode >= 2);
     ast_program_cost(program, &mut raw, include_imports)?;
+    // Only the uncached constructor can ask for this field. Snapshot before
+    // private layouts, stubs, imported bodies, synthetic main or defaults.
+    let authored_expressions = if LIVE_BORROW {
+        raw.exact_expressions
+    } else {
+        0
+    };
     let call_proof = if layout_mode >= 5 {
         let proof = super::call_carriers::count(program, authored, include_imports);
         raw.exact_carrier_free_calls = proof.roots;
@@ -365,7 +373,7 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_
         ],
         [call_proof, shared_callees.bytes],
     );
-    let result = SyntheticBuilderCosts {
+    let mut result = SyntheticBuilderCosts {
         raw_clone_and_hir: checked_usage(
             retained_clone_and_hir,
             transient_import_clone,
@@ -385,6 +393,15 @@ pub(in crate::workspace_graph) fn synthetic_builder_bytes_scoped_with_retention_
         )?,
     };
     byte_proofs.complete().map_err(|error| vec![error])?;
+    if LIVE_BORROW {
+        let bytes = authored_expressions
+            .checked_mul(std::mem::size_of::<Expr>())
+            .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])?;
+        result.synthetic_ast = result
+            .synthetic_ast
+            .checked_sub(bytes)
+            .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])?;
+    }
     Ok(result)
 }
 

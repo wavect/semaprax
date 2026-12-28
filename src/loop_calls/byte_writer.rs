@@ -72,7 +72,7 @@ fn text_operation(op: crate::string_ops::StringOp) -> bool {
         op,
         Len | IsEmpty | StartsWith | Contains | LenChars | Find | ToI64 | ByteAt | Compare
     ) || (crate::hir::is_scalar_resolved_type(&op.return_type())
-        && !matches!(op, MapGetOr | MapHas | MapLen | MapValueAt))
+        && !matches!(op, MapGetOr | MapHas | MapLen | MapValueAt | FileStatus))
 }
 fn vec_operation(op: crate::vec_ops::VecOp) -> bool {
     matches!(

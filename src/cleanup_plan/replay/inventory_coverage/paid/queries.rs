@@ -209,6 +209,7 @@ use crate::hir::ResolvedType;let ty:&crate::hir::ResolvedType=$ty;'query:{
         ResolvedType::Unit
         | ResolvedType::I64
         | ResolvedType::I32
+        | ResolvedType::U32
         | ResolvedType::Char
         | ResolvedType::U8
         | ResolvedType::Usize

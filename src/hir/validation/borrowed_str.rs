@@ -182,3 +182,41 @@ impl HirValidator<'_> {
         Ok(false)
     }
 }
+
+/// Texts of the nodes of a recursive variant (`recursive_variants`).
+impl HirValidator<'_> {
+    /// Whether `ty` is a text field of the variant `owner`. No other declared
+    /// field holds a view.
+    pub(super) fn holds_node_text(&self, owner: &DeclarationId, ty: &ResolvedType) -> bool {
+        *ty == ResolvedType::Str
+            && crate::recursive_variants::is_node(
+                &self.program.declarations,
+                &ResolvedType::Nominal {
+                    declaration: owner.clone(),
+                    arguments: Vec::new(),
+                },
+            )
+    }
+
+    /// The ownership of the value that a constructor stores in a field.
+    pub(super) fn payload_ownership(&self, ty: &ResolvedType) -> Result<OwnershipMode, Diagnostic> {
+        if *ty == ResolvedType::Str {
+            return Ok(OwnershipMode::Borrow);
+        }
+        self.expected_ownership(ty, OwnershipMode::Own)
+    }
+
+    /// The name that an arm gives to a text is a view without an owner in this
+    /// function, as a `borrow str` parameter is: its root is the name itself.
+    pub(super) fn borrow_node_text(&mut self, binding: &ResolvedBinding) {
+        if binding.ty == ResolvedType::Str {
+            self.borrowed_str_aliases.insert(
+                binding.id.clone(),
+                Place {
+                    root: binding.id.clone(),
+                    projections: Vec::new(),
+                },
+            );
+        }
+    }
+}

@@ -12,7 +12,13 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
+pub(super) mod free;
 mod growing_push;
+pub(super) mod in_place;
+mod last;
+pub(super) mod ok_or;
+mod outcomes;
+pub(super) mod taken;
 
 use super::{lazy_run, string_plus::Text, Parser};
 
@@ -48,6 +54,40 @@ impl Parser {
         args: &[Expr],
         span: Span,
     ) -> Option<Expr> {
+        // The text field of a record is read where it is.
+        if let Some(view) = self.text_field_view(receiver) {
+            return self.known_method(&view, method, args, span);
+        }
+        if let Some(value) = self.in_place_method(receiver, method, args, span) {
+            return Some(value);
+        }
+        self.open_method(receiver, method, args, span);
+        if let Some(value) = self.popped_or(receiver, method, args, span) {
+            return Some(value);
+        }
+        if let ("unwrap", []) = (method, args) {
+            if let Some(number) = self.unwrapped_number(receiver, span) {
+                return Some(number);
+            }
+        }
+        if let ("unwrap_or", [fallback]) = (method, args) {
+            if let Some(value) = self.stored_or(receiver, fallback) {
+                return Some(value);
+            }
+            if let Some(value) = self.unwrapped_or(receiver, fallback, span) {
+                return Some(value);
+            }
+        }
+        if args.is_empty() {
+            if let Some(value) = self.tested_outcome(receiver, method, span) {
+                return Some(value);
+            }
+        }
+        if let ("ok_or", [error]) = (method, args) {
+            if let Some(value) = self.ok_or(receiver, error, span) {
+                return Some(value);
+            }
+        }
         if named(receiver) && args.is_empty() && matches!(method, "len" | "is_empty") {
             if let Some(element) = self.list_element(receiver) {
                 let length = call(LEN_NAME, vec![element], vec![receiver.clone()], span);
@@ -60,12 +100,28 @@ impl Parser {
                 };
                 return Some(lazy_run::pair(length, BinaryOp::Eq, zero));
             }
-            // A map has the same `len`.
-            if method == "len" {
-                if let Some(length) = self.map_length(receiver, span) {
-                    return Some(length);
-                }
+        }
+        // A map has the same `len`, also in a field.
+        if args.is_empty() && method == "len" {
+            if let Some(length) = self.map_length(receiver, span) {
+                return Some(length);
             }
+        }
+        if named(receiver) && args.is_empty() && method == "last" {
+            if let Some(last) = self.last_method(receiver, span) {
+                return Some(last);
+            }
+        }
+        if named(receiver) && args.is_empty() && method == "first" {
+            if let Some(first) = self.first_method(receiver, span) {
+                return Some(first);
+            }
+        }
+        if named(receiver) && args.is_empty() && method == "pop" {
+            return self.pop_value(receiver, span);
+        }
+        if let Some(value) = self.field_vector_method(receiver, method, args, span) {
+            return Some(value);
         }
         if let Some(read) = self.map_method(receiver, method, args, span) {
             return Some(read);
@@ -91,6 +147,11 @@ impl Parser {
         {
             return Some(known);
         }
+        if let ("to_string", []) = (method, args) {
+            if let Some(text) = self.shown_scalar(receiver, span) {
+                return Some(text);
+            }
+        }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
             None if self.is_string_text(receiver) => true,
@@ -107,9 +168,13 @@ impl Parser {
             ("to_string", []) => one("string_from_str", receiver.clone()),
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
-            ("split" | "ends_with" | "trim_chars" | "trim_start" | "trim_end", [other]) => {
+            (
+                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end",
+                [other],
+            ) => {
                 let name = match method {
                     "split" => super::text_spellings::split::SPLIT,
+                    "count" => super::text_spellings::words::COUNT,
                     "ends_with" => super::text_spellings::joined::ENDS_WITH,
                     "trim_chars" => "string_trim_chars",
                     "trim_start" => "string_trim_start",
@@ -125,8 +190,43 @@ impl Parser {
                 let args = vec![receiver.clone(), from.clone(), to.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
+            ("scalar_at" | "byte_offset", [ordinal]) => {
+                let name = match method {
+                    "scalar_at" => super::text_spellings::ordinals::SCALAR_AT,
+                    _ => super::text_spellings::ordinals::BYTE_OFFSET,
+                };
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), ordinal.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("find_scalar", [needle, from]) => {
+                let name = super::text_spellings::ordinals::FIND_SCALAR;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), needle.clone(), from.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("repeat", [count]) => {
+                let name = super::text_spellings::joined::REPEAT;
+                self.strings.text_methods.read(name, span);
+                let count = match self.scalar_type(count) {
+                    Some(Type::Usize) => call(
+                        "i64_from_usize",
+                        Vec::new(),
+                        vec![count.clone()],
+                        count.span,
+                    ),
+                    _ => count.clone(),
+                };
+                let args = vec![receiver.clone(), count];
+                Some(call(name, Vec::new(), args, span))
+            }
             ("lines", []) => {
                 let name = super::text_spellings::split::LINES;
+                self.strings.text_methods.read(name, span);
+                one(name, receiver.clone())
+            }
+            ("split_whitespace" | "words", []) => {
+                let name = super::text_spellings::words::WORDS;
                 self.strings.text_methods.read(name, span);
                 one(name, receiver.clone())
             }

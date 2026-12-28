@@ -24,11 +24,13 @@ function h(tag, attrs, ...kids) {
 const link = (href, text, cls) => h("a", { href, class: cls }, text);
 
 // ---- data ----
-async function api(method, url, body) {
+async function api(method, url, body, current) {
   const headers = body ? { "content-type": "application/json" } : {};
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await fetch("/api/session/csrf");
+    if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
     headers["x-csrf-token"] = (await csrf.json()).token;
+    if (current && !current()) return null;
   }
   const r = await fetch(url, { method, headers, body });
   const text = await r.text();
@@ -39,16 +41,31 @@ async function api(method, url, body) {
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
 let I = Object.create(null); // path -> Map(id -> row)
 let ME = null, SETUP = false; // signed-in account row; setup mode
-const decode = (e, o) => { const { row } = rt.decodeRow(e, enums, o, true); row.$c = rt.decodeComputed(e, enums, o); return row; };
+const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
+function decode(e, o) {
+  const { row, errors } = rt.decodeRow(e, enums, o, true);
+  if (errors.length || !rt.isJSONNumber(o.id) || row.id === undefined || row.id <= 0n ||
+      e.fields.some((f) => badNumber(f, o[f.name]))) throw new Error("invalid row for " + e.path);
+  row.$c = rt.decodeComputed(e, enums, o);
+  for (const c of e.computed || []) {
+    const v = o[c.name];
+    if (typeof row.$c[c.name] === "object" ? typeof v?.error !== "string" : badNumber(c, v))
+      throw new Error("invalid computed value for " + e.path);
+  }
+  return row;
+}
 async function loadAll() {
   const res = await Promise.all(entities.map((e) => api("GET", "/api/" + e.path)));
-  if (res.some((r) => r.status === 401)) return false;
-  D = Object.create(null); I = Object.create(null);
+  if (ACC && res.some((r) => r.status === 401)) return null;
+  const rows = Object.create(null), index = Object.create(null);
   entities.forEach((e, i) => {
-    D[e.path] = (Array.isArray(res[i].data) ? res[i].data : []).map((o) => decode(e, o));
-    I[e.path] = new Map(D[e.path].map((r) => [r.id, r]));
+    const { status, data } = res[i];
+    if (status !== 200 || !Array.isArray(data)) throw new Error("invalid collection for " + e.path + " (" + status + ")");
+    rows[e.path] = data.map((o) => decode(e, o));
+    index[e.path] = new Map(rows[e.path].map((r) => [r.id, r]));
+    if (index[e.path].size !== data.length) throw new Error("duplicate id for " + e.path);
   });
-  return true;
+  return { rows, index };
 }
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
@@ -77,21 +94,111 @@ const cmp = (a, b) => (isErr(a) || isErr(b) ? isErr(a) - isErr(b) : a < b ? -1 :
 const flash = (msg) => { const old = document.getElementById("flash"); if (old) old.remove(); if (msg) $main.prepend(h("div", { class: "flash", id: "flash", role: "alert" }, msg)); };
 
 // ---- views ----
-function dashboard() {
-  return h("div", {}, h("h1", {}, app.title),
-    h("div", { class: "grid" }, entities.map((e) => h("div", {},
-      h("h3", {}, link("#/" + e.path, e.name)),
-      h("p", { class: "big" }, D[e.path].length),
+// The authenticated collection is also the entire aggregate input. Never
+// substitute server counts, a reference index, or the current filtered page.
+function dashboardTile(e) {
+  const rows = D[e.path], open = link("#/" + e.path, e.name);
+  if (!e.dashboard) {
+    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, rows.length),
       e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
         h("p", {}, h("strong", {}, f.name)),
-        enums[f.enum].map((c) => h("p", {}, `${c}: ${D[e.path].filter((r) => r[f.name] === c).length}`))))))));
+        enums[f.enum].map((c) => h("p", {}, `${c}: ${rows.filter((r) => r[f.name] === c).length}`)))));
+  }
+  try {
+    const inputs = Object.create(null);
+    for (const { name, kind, field, value } of e.dashboard.inputs) {
+      let n = 0n;
+      switch (kind) {
+        case "count": n = BigInt(rows.length); break;
+        case "bool":
+        case "case":
+          for (const row of rows) if (row[field] === (kind === "bool" ? true : value)) n = rt.add(n, 1n);
+          break;
+        case "sum":
+          for (const row of rows) n = rt.add(n, row[field]);
+          break;
+        default: throw new Error("invalid dashboard input");
+      }
+      inputs[name] = n;
+    }
+    const summary = e.dashboard.render(inputs);
+    return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
+      h("p", { class: "big" }, summary.value), summary.detail && h("p", {}, summary.detail));
+  } catch {
+    return h("div", { class: "summary" }, h("h3", {}, open), h("p", { role: "status" }, "Summary unavailable"));
+  }
+}
+
+function dashboard() {
+  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map(dashboardTile)));
+}
+
+// A view has only the current readable row. Its results can fill text slots
+// and select a predefined emphasis, never supply markup, links or CSS.
+function customView(e, row, href) {
+  const fallback = row.id === undefined ? "Draft" : `#${row.id}`;
+  const title = (text) => href ? link(href, text, "view-title") : h("h2", { class: "view-title" }, text);
+  try {
+    const v = e.view(row);
+    return h("div", { class: "custom-view" + (v.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, title(v.title || fallback),
+        v.badge && h("span", { class: "view-badge" }, v.badge)),
+      v.subtitle && h("p", { class: "view-subtitle" }, v.subtitle));
+  } catch {
+    // A checked presentation trap is local to this row and grants no action.
+    return h("div", { class: "custom-view view-failed" }, title(fallback),
+      h("p", { role: "status" }, "View unavailable"));
+  }
+}
+
+// The board is a second projection of the same visible page. Never synthesize
+// a transition here. The edit form intersects workflow edges and row policy.
+function workflowBoard(e, field, rows) {
+  const lanes = new Map(enums[field.enum].map((name) => [name, []]));
+  for (const row of rows) lanes.get(row[field.name]).push(row);
+  const tags = e.fields.filter((f) => f !== field && f.name !== e.label &&
+    (f.type === "enum" || f.type === "ref")).slice(0, 3);
+  const card = (r) => {
+    const href = `#/${e.path}/${r.id}`;
+    return h("li", { class: "ticket" },
+      h("div", { class: "ticket-top" }, h("span", {}, `#${r.id}`),
+        canW(e, r) && link(href + "/edit", "Edit")),
+      e.view ? customView(e, r, href) : link(href, labelOf(e.path, r.id) || `#${r.id}`, "ticket-title"),
+      !e.view && tags.map((f) => h("div", { class: "ticket-meta" },
+        h("span", {}, f.name), h("span", {}, cell(f, r[f.name])))));
+  };
+  return h("div", { class: "board", role: "region", "aria-label": "Workflow by " + field.name, tabindex: "0" },
+    [...lanes].map(([name, group]) => h("section", { class: "lane", "aria-label": name },
+      h("div", { class: "lane-head" }, h("h2", {}, name), h("span", {}, group.length)),
+      group.length ? h("ul", {}, group.map(card)) : h("p", { class: "empty" }, "No rows on this page"))));
 }
 
 const LS = Object.create(null); // per-entity list state
 function listView(e) {
-  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0 });
+  const S = (LS[e.path] ||= { q: "", sort: null, dir: 1, filters: Object.create(null), page: 0, board: e.view ? ":cards" : "" });
   const cols = colsOf(e), strs = e.fields.filter((f) => f.type === "string");
+  const workflows = e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
+  const buttons = [];
+  const table = (page) => {
+    function sort(c) {
+      S.dir = S.sort === c.name ? -S.dir : 1;
+      S.sort = c.name;
+      draw();
+      box.querySelectorAll("th button")[cols.indexOf(c)].focus();
+    }
+    return h("table", {},
+      h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col",
+        "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
+        h("button", { class: "sort", onclick: () => sort(c) },
+          c.name, S.sort === c.name && h("span", { "aria-hidden": "true" }, S.dir > 0 ? " ▲" : " ▼")))),
+        h("th", { scope: "col" }, "Actions"))),
+      h("tbody", {}, page.map((r) => h("tr", {},
+        cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
+        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
+          h("button", { class: "del", onclick: () => del(e, r) }, "delete")])))));
+  };
   const draw = () => {
     const q = S.q.toLowerCase();
     let rows = D[e.path].filter((r) => (!q || strs.some((f) => r[f.name].toLowerCase().includes(q))) &&
@@ -104,25 +211,32 @@ function listView(e) {
     if (S.q) qs.set("q", S.q);
     for (const [k, v] of Object.entries(S.filters)) if (v) qs.set(k, v);
     csv.href = `/api/${e.path}?${qs}`;
+    const field = workflows.find((f) => f.name === S.board);
+    const page = rows.slice(S.page * PAGE, (S.page + 1) * PAGE);
+    for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
     box.replaceChildren(
-      h("table", {},
-        h("thead", {}, h("tr", {}, cols.map((c) => h("th", { onclick: () => { S.dir = S.sort === c.name ? -S.dir : 1; S.sort = c.name; draw(); }, "aria-sort": S.sort === c.name ? (S.dir > 0 ? "ascending" : "descending") : null },
-          c.name + (S.sort === c.name ? (S.dir > 0 ? " ▲" : " ▼") : "")), h("th", {}))),
-        h("tbody", {}, rows.slice(S.page * PAGE, (S.page + 1) * PAGE).map((r) => h("tr", {},
-          cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
-          h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
-            h("button", { class: "del", onclick: () => del(e, r) }, "delete")]))))),
-      rows.length ? null : h("p", { class: "mut" }, "No rows."),
-      h("div", { class: "bar" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
-        h("span", {}, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
-        h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›"))));
+      field ? workflowBoard(e, field, page) :
+        S.board === ":cards" ? h("ul", { class: "view-grid" }, page.map((r) =>
+          h("li", {}, customView(e, r, `#/${e.path}/${r.id}`)))) :
+        h("div", { class: "table-scroll" }, table(page)),
+      ...(rows.length ? [] : [h("p", { class: "mut" }, "No rows.")]),
+      h("div", { class: "bar pager" }, h("button", { disabled: S.page === 0, onclick: go(-1) }, "‹ Prev"),
+        h("span", { role: "status" }, `Page ${S.page + 1} of ${pages} · ${rows.length} rows`),
+        h("button", { disabled: S.page >= pages - 1, onclick: go(1) }, "Next ›")));
   };
   const reset = () => { S.page = 0; draw(); };
-  const bar = h("div", { class: "bar" },
-    h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
+  const view = (name, title) => {
+    const button = h("button", { onclick: () => { S.board = name; draw(); } }, title);
+    buttons.push([name, button]);
+    return button;
+  };
+  const switcher = (e.view || workflows.length > 0) && h("div", { role: "group", "aria-label": "View", class: "views" },
+    e.view && view(":cards", "Cards"), view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
+  const bar = h("div", { class: "bar filters" }, switcher,
+    strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { S.q = ev.target.value; reset(); } }),
     e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { S.filters[f.name] = ev.target.value; reset(); } },
       h("option", { value: "" }, `${f.name}: all`), enums[f.enum].map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
-    h("span", { class: "grow" }), csv, canNew(e) && link(`#/${e.path}/new`, "+ New " + e.name, "btn pri"));
+    h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();
   return h("div", {}, h("h1", {}, e.name + " list"), bar, box);
 }
@@ -142,10 +256,43 @@ function entryView(en, withRow) {
 }
 function historyBox(url, withRow) {
   const box = h("div", {}, h("p", { class: "mut" }, "Loading…"));
-  api("GET", url).then((res) => box.replaceChildren(Array.isArray(res.data) && res.data.length
-    ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
-    : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable")));
+  const my = seq;
+  api("GET", url).then((res) => {
+    if (my !== seq) return;
+    box.replaceChildren(Array.isArray(res.data) && res.data.length
+      ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
+      : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable"));
+  }).catch(() => { if (my === seq) box.textContent = "history unavailable"; });
   return box;
+}
+
+// A preview only determines button availability. Send the operation name,
+// never the previewed row. The server applies it to its own current data.
+function rowActions(e, row) {
+  if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  const buttons = e.actions.map((action) => {
+    const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
+    let allowed = false;
+    try {
+      const proposed = action.apply(row);
+      proposed.id = row.id;
+      allowed = canW(e, proposed) && !rt.stepErrors(e, enums, proposed, row).length &&
+        !rt.evalRules(e, proposed).length;
+    } catch { /* A checked precondition or arithmetic failure disables this operation. */ }
+    const button = h("button", { type: "button", disabled: !allowed }, label);
+    button.addEventListener("click", async () => {
+      if (!button.isConnected || !allowed || visible.busy || !visible.current()) return;
+      button.disabled = true;
+      const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
+      await mutate("POST", endpoint, "{}", (res) => {
+        if (res.status === 200) return route();
+        flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
+      });
+      if (button.isConnected && visible.current()) button.disabled = false;
+    });
+    return button;
+  });
+  return h("div", { class: "bar row-actions", role: "group", "aria-label": e.name + " actions" }, buttons);
 }
 
 function detailView(e, row) {
@@ -157,18 +304,53 @@ function detailView(e, row) {
   }
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
     h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
+    e.view && customView(e, row),
+    rowActions(e, row),
     h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)))])), back,
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }
 
-function formView(e, row) {
+// A pending mutation belongs to the view that started it, even while the next
+// route is loading. Do not retry if the server may already have committed.
+let visible;
+async function mutate(method, url, body, finish) {
+  const view = visible;
+  if (!view.current() || view.busy) return;
+  view.busy = true;
+  flash(null);
+  try {
+    const res = await api(method, url, body, view.current);
+    if (!res || !view.current()) return;
+    if (res.status === 401) return void route();
+    await finish(res);
+  } catch {
+    if (view.current()) flash("Request failed. Check the current data before trying again.");
+  } finally { view.busy = false; }
+}
+
+function formView(e, row, current) {
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
+  // A denial against the old values of other movable workflow fields
+  // is not a proof about the full proposal. Compute legal edges once.
+  const choices = new Map(), movable = new Set();
+  for (const step of e.steps || []) {
+    const f = e.fields.find((field) => field.name === step.field);
+    const cases = enums[f.enum];
+    const allowed = row ? cases.filter((c) => c === row[f.name] || rt.stepOk(step, row[f.name], c)) : cases.slice(0, 1);
+    choices.set(f.name, allowed);
+    if (allowed.length > 1 && e.canWrite?.fields?.includes(f.name)) movable.add(f.name);
+  }
+  // Initialize once. Validation, preview and submission always reread
+  // the controls, including deliberate clears, zero and unchecked boxes.
+  const defaults = !row && !isAcc && e.defaults
+    ? new Map(e.defaults.map(({ name, value }) => [name, value])) : null;
   const inputFor = (f) => {
-    const v = row ? row[f.name] : undefined, st = (e.steps || []).find((s) => s.field === f.name);
+    const v = row ? row[f.name] : defaults?.get(f.name);
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
-      const cases = !st ? enums[f.enum] : row ? enums[f.enum].filter((c) => c === v || rt.stepOk(st, v, c)) : enums[f.enum].slice(0, 1);
-      const permitted = !st || !row ? cases : cases.filter((c) => canW(e, { ...row, [f.name]: c }));
+      const cases = choices.get(f.name) || enums[f.enum];
+      const joint = movable.size > 1 && movable.has(f.name);
+      const permitted = joint || !choices.has(f.name) || !row ? cases : cases.filter((c) => canW(e, { ...row, [f.name]: c }));
       return h("select", {}, permitted.map((c) => h("option", { value: c, selected: v === c }, c)));
     }
     if (f.type === "ref") return h("select", {}, h("option", { value: "" }, "— select —"), D[f.ref].map((r) => h("option", { value: String(r.id), selected: v === r.id }, labelOf(f.ref, r.id))));
@@ -176,10 +358,19 @@ function formView(e, row) {
     if (f.type === "string" && /body|details|description|text|note/.test(f.name)) return h("textarea", { rows: 4, value: v ?? "" });
     return h("input", { type: "text", value: v ?? "" });
   };
-  const fields = e.fields.map((f) => {
+  // Only arrange the controls here. Decoding, checks and wire order
+  // continue to use the stored fields, never the presentation labels.
+  for (const f of e.fields) {
     ctl[f.name] = inputFor(f); errBox[f.name] = h("div", { class: "err" });
-    return h("label", {}, f.name, ctl[f.name], errBox[f.name]);
-  });
+  }
+  const fields = e.form && !isAcc
+    ? e.form.map(({ name, label }, i) => {
+      const error = "form-error-" + i;
+      errBox[name].id = error;
+      ctl[name].setAttribute("aria-describedby", error);
+      return h("div", {}, h("label", {}, label, ctl[name]), errBox[name]);
+    })
+    : e.fields.map(({ name }) => h("label", {}, name, ctl[name], errBox[name]));
   const pw = isAcc && h("input", { type: "password", autocomplete: "new-password", placeholder: row ? "leave empty to keep" : "" });
   if (pw) { errBox.password = h("div", { class: "err" }); fields.push(h("label", {}, "password", pw, errBox.password)); }
   const general = h("div", { class: "err" });
@@ -190,8 +381,7 @@ function formView(e, row) {
       if (box) box.append(h("div", {}, er.message)); else general.append(h("div", {}, (er.field ? er.field + ": " : "") + er.message));
     }
   };
-  const submit = async (ev) => {
-    ev.preventDefault();
+  const draft = () => {
     const raw = Object.create(null);
     for (const f of e.fields) raw[f.name] = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
@@ -202,38 +392,87 @@ function formView(e, row) {
     if (pw && pw.value && rt.len(pw.value) < 8n) errors.push({ field: "password", message: "must be at least 8 bytes" });
     if (pw && !pw.value && !row && !SETUP) errors.push({ field: "password", message: "is required" });
     if (!errors.length && !canW(e, r)) errors.push({ field: "", message: `you are not allowed to save this ${e.name}` });
+    return { r, errors };
+  };
+  const preview = e.view && !isAcc && h("section", { "aria-label": "Draft preview", hidden: true });
+  const clearPreview = () => {
+    if (!preview) return;
+    preview.hidden = true;
+    preview.replaceChildren();
+  };
+  const refresh = () => {
+    clearPreview();
+    if (!current()) return;
+    const { r, errors } = draft();
+    // A proposed write may make the row unreadable. Keep this extra
+    // restriction local to the preview, separate from submission.
+    if (errors.length || (!free() && e.canRead && !pass(e.canRead, r, ME))) return;
+    preview.append(h("h2", {}, "Draft preview"), customView(e, r));
+    preview.hidden = false;
+  };
+  const submit = (ev) => {
+    ev.preventDefault();
+    if (!ev.currentTarget.isConnected || !visible.current() || visible.busy) return;
+    const { r, errors } = draft();
+    clearPreview();
     show(errors);
     if (errors.length) return;
     let body = rt.toJSON(e, { ...r, id: undefined });
     if (pw && pw.value) body = body.slice(0, -1) + ',"password":' + JSON.stringify(pw.value) + "}";
-    const res = await api(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body);
-    if (res.status === 200 || res.status === 201) return void (location.hash = `#/${e.path}/${row ? row.id : rt.decodeRow(e, enums, res.data, true).row.id}`);
-    if (res.status === 401) return void route();
-    if (res.data && res.data.errors) show(res.data.errors);
-    else show([{ field: "", message: (res.data && res.data.error) || "request failed (" + res.status + ")" }]);
+    mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
+      if (res.status === 200 || res.status === 201) {
+        location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
+      } else if (res.data?.errors) show(res.data.errors);
+      else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
+    });
   };
-  return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name),
-    h("form", { onsubmit: submit, novalidate: true }, fields, general,
-      h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel"))));
+  const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
+    h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
+  if (preview) {
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    refresh();
+  }
+  return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name), form);
 }
 
-async function del(e, row) {
-  if (!confirm(`Delete ${e.name} ${labelOf(e.path, row.id)}?`)) return;
-  const res = await api("DELETE", `/api/${e.path}/${row.id}`);
-  if (res.status === 204) location.hash = "#/" + e.path;
-  await route();
-  if (res.status !== 204) flash((res.data && res.data.error) || "delete failed (" + res.status + ")");
+function del(e, row) {
+  if (!visible.current() || visible.busy || !confirm(`Delete ${e.name} ${labelOf(e.path, row.id)}?`)) return;
+  mutate("DELETE", `/api/${e.path}/${row.id}`, undefined, (res) => {
+    if (res.status !== 204) return flash(res.data?.error || "delete failed (" + res.status + ")");
+    if (location.hash === "#/" + e.path) void route();
+    else location.hash = "#/" + e.path;
+  });
 }
 
 // ---- accounts ----
+let changingSession = false;
+function clearSession() {
+  for (const key of Object.keys(LS)) delete LS[key];
+  D = Object.create(null); I = Object.create(null);
+  ME = null; SETUP = false;
+  $nav.replaceChildren(); $who.replaceChildren(); $main.replaceChildren();
+}
 function signIn() {
-  $nav.replaceChildren(); $who.replaceChildren();
+  clearSession();
   const login = h("input", { type: "text", autocomplete: "username" }), pw = h("input", { type: "password", autocomplete: "current-password" }), err = h("div", { class: "err", role: "alert" });
   const submit = async (ev) => {
     ev.preventDefault();
-    const res = await api("POST", "/api/session", JSON.stringify({ login: login.value, password: pw.value }));
-    if (res.status === 200) return void route();
-    err.textContent = (res.data && res.data.error) || "sign-in failed (" + res.status + ")";
+    if (changingSession || !login.isConnected) return;
+    changingSession = true;
+    ++seq;
+    try {
+      const res = await api("POST", "/api/session", JSON.stringify({ login: login.value, password: pw.value }));
+      if (res.status !== 200) {
+        err.textContent = res.data?.error || "sign-in failed (" + res.status + ")";
+        return;
+      }
+    } catch {
+      err.textContent = "Cannot reach the server";
+      return;
+    } finally { changingSession = false; }
+    clearSession();
+    await route();
   };
   $main.replaceChildren(h("div", { class: "card signin" }, h("h1", {}, "Sign in to " + app.title),
     h("form", { onsubmit: submit, novalidate: true }, h("label", {}, ACC.login, login), h("label", {}, "password", pw), err,
@@ -241,31 +480,57 @@ function signIn() {
   login.focus();
 }
 async function signOut() {
-  await api("DELETE", "/api/session");
-  ME = null; location.hash = "#/"; route();
+  if (changingSession || !ME) return;
+  changingSession = true;
+  ++seq;
+  clearSession();
+  try {
+    const res = await api("DELETE", "/api/session");
+    if (res.status !== 204 && res.status !== 401) throw new Error("sign-out failed (" + res.status + ")");
+  } catch (err) {
+    return unavailable(err);
+  } finally { changingSession = false; }
+  if (location.hash !== "#/") location.hash = "#/";
+  else await route();
 }
 
 // ---- router ----
 function drawNav(cur) {
   $nav.replaceChildren(link("#/", "Dashboard", cur === "" ? "on" : ""), ...entities.map((e) => link("#/" + e.path, e.name, cur === e.path ? "on" : "")),
-    canAudit() ? link("#/~audit", "Audit", cur === "~audit" ? "on" : "") : null);
+    ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []));
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
 let seq = 0;
+function unavailable(err) {
+  clearSession();
+  $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
+    " ", h("button", { onclick: route }, "Retry")));
+}
 async function route() {
-  const my = ++seq;
-  const [p, id, act] = location.hash.replace(/^#\/?/, "").split("/");
+  if (changingSession) return;
+  const my = ++seq, hash = location.hash;
+  const current = () => my === seq && hash === location.hash;
+  const [p, id, act] = hash.replace(/^#\/?/, "").split("/");
   try {
+    let setup = false, me = null;
     if (ACC) {
       const s = await api("GET", "/api/session");
-      if (my !== seq) return;
+      if (!current()) return;
       if (s.status === 401) return signIn();
-      SETUP = !!(s.data && s.data.setup === true);
-      ME = SETUP ? null : decode(ents[ACC.entity], s.data);
+      if (s.status !== 200) throw new Error("invalid session (" + s.status + ")");
+      setup = s.data?.setup === true && Object.keys(s.data).length === 1;
+      if (!setup) me = decode(ents[ACC.entity], s.data);
     }
-    if (!(await loadAll())) return void (my === seq && signIn());
-  } catch (err) { $main.replaceChildren(h("div", { class: "flash" }, "Cannot reach the server: " + err.message)); return; }
-  if (my !== seq) return;
+    const data = await loadAll();
+    if (!current()) return;
+    if (!data) return signIn();
+    if (ME?.id !== me?.id || SETUP !== setup) clearSession();
+    ME = me; SETUP = setup;
+    D = data.rows; I = data.index;
+  } catch (err) {
+    if (current()) unavailable(err);
+    return;
+  }
   drawNav(p || "");
   const e = ents[p];
   let view;
@@ -273,12 +538,13 @@ async function route() {
   else if (p === "~audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
   else if (!id) view = listView(e);
-  else if (id === "new") view = canNew(e) ? formView(e) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
+  else if (id === "new") view = canNew(e) ? formView(e, undefined, current) : h("p", {}, `You may not create ${e.name} rows. `, link("#/" + e.path, "Back to list"));
   else if (!/^[1-9]\d*$/.test(id) || !I[e.path].has(BigInt(id))) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {
     const row = I[e.path].get(BigInt(id));
-    view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
+    view = act !== "edit" ? detailView(e, row) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
+  visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
 }
 window.addEventListener("hashchange", route);

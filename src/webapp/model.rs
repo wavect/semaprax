@@ -3,7 +3,12 @@
 
 use std::collections::BTreeMap;
 
+mod actions;
+mod dashboard;
+mod defaults;
+mod forms;
 mod v3;
+mod views;
 
 use super::translate::{self, Bound, Translator};
 use super::{shape_error, snake, Ty, FIELD_TYPE_HELP};
@@ -35,6 +40,11 @@ pub(super) struct Entity {
     pub(super) fields: Vec<Field>,
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
+    pub(super) view: Option<String>,
+    pub(super) dashboard: Option<String>,
+    pub(super) form: Vec<String>,
+    pub(super) defaults: Vec<String>,
+    pub(super) actions: Vec<String>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -68,6 +78,40 @@ enum Kind {
     CanRead,
     CanWrite,
     Computed,
+    Presentation(Presentation),
+    Action { verb: String, partial: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Presentation {
+    View,
+    Form,
+    Defaults,
+    Summary,
+}
+
+impl Presentation {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::View => "view",
+            Self::Form => "form",
+            Self::Defaults => "defaults",
+            Self::Summary => "summary",
+        }
+    }
+
+    pub(super) fn field_type(self, name: &str) -> Option<Ty> {
+        match (self, name) {
+            (Self::Form, _) => Some(Ty::Str),
+            (Self::Defaults, _) => None, // matched against the stored declaration
+            (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
+                Some(Ty::Str)
+            }
+            (_, "highlight") => Some(Ty::Bool),
+            (Self::Summary, "value") => Some(Ty::Int),
+            _ => None,
+        }
+    }
 }
 
 /// A computed field's signature, known before any body is translated so
@@ -258,6 +302,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
+    let changes = actions::changes(program, &entities, &enums)?;
+    let presentations = views::separate(program, &mut entities, &enums, &changes)?;
+
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
     let mut signatures = Vec::new();
@@ -266,7 +313,17 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             continue;
         };
         let suffix = function.name[prefix + 1..].to_owned();
-        let kind = kind(&entities[index], &suffix);
+        let kind = if let Some(&role) = presentations.get(function.name.as_str()) {
+            Kind::Presentation(role)
+        } else {
+            match actions::classify(function, &entities, index, &suffix, &enums, &changes) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            }
+        };
         if kind == Kind::Computed {
             let fields = &entities[index].fields;
             signatures.push(ComputedSignature {
@@ -303,6 +360,54 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    for (function, index, suffix, kind) in &classified {
+        if matches!(kind, Kind::Presentation(Presentation::Defaults))
+            && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account defaults `{}` are not supported", function.name),
+                function.name_span,
+                "set defaults only on non-account entities",
+            ));
+        }
+        if matches!(kind, Kind::Presentation(Presentation::Form)) && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account form `{}` is not supported", function.name),
+                function.name_span,
+                "customize forms only on non-account entities",
+            ));
+        }
+        if matches!(kind, Kind::Presentation(Presentation::Summary))
+            && Some(*index) == account_entity
+        {
+            errors.push(shape_error(
+                format!("account summary `{}` is not supported", function.name),
+                function.name_span,
+                "summarize only non-account entities",
+            ));
+        }
+        if !matches!(kind, Kind::Action { .. }) {
+            continue;
+        }
+        if signatures
+            .iter()
+            .any(|s| s.entity == *index && s.name == *suffix)
+        {
+            errors.push(shape_error(
+                format!("action `{}` shadows a computed field", function.name),
+                function.name_span,
+                "use a distinct action name",
+            ));
+        }
+        if Some(*index) == account_entity {
+            errors.push(shape_error(
+                format!("account action `{}` is not supported", function.name),
+                function.name_span,
+                "use actions only on non-account entities",
+            ));
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -361,6 +466,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             }
             continue;
         }
+        if matches!(kind, Kind::Presentation(Presentation::Summary)) {
+            match dashboard::project(
+                function,
+                *index,
+                &entities[*index],
+                &signatures,
+                &enums,
+                &mut translator,
+            ) {
+                Ok(value) => entities[*index].dashboard = Some(value),
+                Err(mut more) => errors.append(&mut more),
+            }
+            continue;
+        }
         let bound = match bind(
             function,
             *index,
@@ -401,6 +520,25 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
+            Kind::Action { verb, partial } => translator
+                .action(function, &bound, &entity.fields, *partial)
+                .map(|body| {
+                    entity.actions.push(format!(
+                        "{{ name: {}, apply: {body} }}",
+                        translate::js_string(verb)
+                    ));
+                    entity.summary.push(format!(
+                        "action POST /api/{}/<id>/actions/{verb} {{}}",
+                        entity.path
+                    ));
+                }),
+            Kind::Presentation(Presentation::Form | Presentation::Defaults) => Ok(()),
+            Kind::Presentation(Presentation::Summary) => {
+                unreachable!("aggregate binding handled above")
+            }
+            Kind::Presentation(Presentation::View) => translator
+                .presentation(function, &bound, Presentation::View)
+                .map(|view| entity.view = Some(view)),
             Kind::Valid => translator
                 .rules(function, &bound)
                 .map(|rules| entity.rules.extend(rules)),
@@ -456,7 +594,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             Kind::CanRead | Kind::CanWrite => returns_bool().and_then(|()| {
                 translator.body(function, &bound).map(|(body, fields)| {
                     let create = if *kind == Kind::CanWrite && !fields.is_empty() {
-                        format!(", create: {}", translator.creation(function, &bound))
+                        write_metadata(translator.creation(function, &bound), &fields)
                     } else {
                         String::new()
                     };
@@ -542,9 +680,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
         match translator.body(function, &bound) {
-            Ok((body, _)) => defaults.push((kind.clone(), row.clone(), {
+            Ok((body, fields)) => defaults.push((kind.clone(), row.clone(), {
                 let create = if kind == Kind::CanWrite && !row.is_empty() {
-                    format!(", create: {}", translator.creation(function, &bound))
+                    write_metadata(translator.creation(function, &bound), &fields)
                 } else {
                     String::new()
                 };
@@ -622,6 +760,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         account,
         login: login_field,
     })
+}
+
+// A single-field trial cannot rule out a simultaneous workflow edit when
+// the predicate reads both fields. Keep this hint out of server authority.
+fn write_metadata(create: String, fields: &[String]) -> String {
+    if fields.len() < 2 {
+        return format!(", create: {create}");
+    }
+    let names = fields
+        .iter()
+        .map(|field| translate::js_string(field))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(", create: {create}, fields: [{names}]")
 }
 
 /// A default policy: its kind, the row fields it names, and its test object.

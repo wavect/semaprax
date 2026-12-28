@@ -12,6 +12,15 @@ pub enum FunctionAnnex {
     TestInputs(TestInputs),
     /// A `law` declaration: `ensures` is `result`, the value of the body.
     Law,
+    /// The function is the predicate of a named scalar refinement.
+    Refinement,
+    /// Names on the signature and the matching leading contract calls.
+    Refined {
+        inputs: Vec<(usize, String)>,
+        result: Option<String>,
+    },
+    /// A single type parameter constrained by a local protocol name.
+    ProtocolBound(String),
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.
@@ -33,6 +42,7 @@ pub enum TestInputKind {
     GivenEnv,
     GivenStdin,
     GivenArgs,
+    GivenClock,
     ExpectStdout,
     ExpectStderr,
     ExpectFile,
@@ -43,11 +53,12 @@ pub enum TestInputKind {
 }
 
 impl TestInputKind {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::GivenFile,
         Self::GivenEnv,
         Self::GivenStdin,
         Self::GivenArgs,
+        Self::GivenClock,
         Self::ExpectStdout,
         Self::ExpectStderr,
         Self::ExpectFile,
@@ -64,6 +75,7 @@ impl TestInputKind {
             Self::GivenEnv => "given_env",
             Self::GivenStdin => "given_stdin",
             Self::GivenArgs => "given_args",
+            Self::GivenClock => "given_clock",
             Self::ExpectStdout => "expect_stdout",
             Self::ExpectStderr => "expect_stderr",
             Self::ExpectFile => "expect_file",
@@ -85,6 +97,7 @@ impl TestInputKind {
             Self::GivenEnv => "@given_env(\"NAME\", \"value\")",
             Self::GivenStdin => "@given_stdin(\"text\")",
             Self::GivenArgs => "@given_args(\"first\", \"second\")",
+            Self::GivenClock => "@given_clock(\"1700000000123\")",
             Self::ExpectStdout => "@expect_stdout(\"text\")",
             Self::ExpectStderr => "@expect_stderr(\"text\")",
             Self::ExpectFile => "@expect_file(\"path\", \"text\")",
@@ -103,7 +116,8 @@ impl TestInputKind {
             Self::GivenFile | Self::GivenEnv => count >= 2,
             Self::GivenStdin => count >= 1,
             Self::ExpectFile | Self::ExpectFollowedBy | Self::ExpectCallCount => count == 2,
-            Self::ExpectStdout
+            Self::GivenClock
+            | Self::ExpectStdout
             | Self::ExpectStderr
             | Self::ExpectCalled
             | Self::ExpectNotCalled => count == 1,
@@ -112,6 +126,14 @@ impl TestInputKind {
 }
 
 impl Function {
+    /// The local protocol named by `fn f<T: Protocol>`.
+    pub fn protocol_bound(&self) -> Option<&str> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::ProtocolBound(name)) => Some(name),
+            _ => None,
+        }
+    }
+
     /// The `follows session protocol` clause.
     pub fn session_follows(&self) -> Option<&SessionProtocolFollowsClause> {
         match self.follows.as_deref() {

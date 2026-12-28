@@ -8,7 +8,7 @@ def MatchesResult (r : Result) (o : Observation) : Prop :=
   match r with
   | .ok (.i x) => o.status = .returned x ∧ o.depth = 0
   | .ok (.b _) => False
-  | .error c => o.status = .arithmetic c
+  | .error c => o.status = stopped c
 
 private theorem published {m : Image} {main : Nat}
     {f : Flow} {o : Observation}
@@ -26,7 +26,7 @@ private theorem published {m : Image} {main : Nat}
   simp only [runExport, wrapper, Option.bind_eq_bind,
     Option.bind_some, code, result]
 
-theorem exportedImage {P : Program} {main : Nat} {m : Image} {r : Result}
+theorem exportedImage {P : Prog} {main : Nat} {m : Image} {r : Result}
     (wrapper : entryCode m = some [.c32 0, .globalSet, .call (7+main)])
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
     (sim : Sim P m [] (.call main []) r) :
@@ -60,7 +60,7 @@ theorem ofImage {raw : CoreBytes.Bytes} {m : Image} {main : Nat} {o : Observatio
   have clear : resets m = true := by simp [resets, wrapper]
   exact ⟨k, fun n ge d => by simp [runFile, decoded, clear, hk n ge d]⟩
 
-theorem exported {P : Program} {main : Nat} {raw : CoreBytes.Bytes} {r : Result}
+theorem exported {P : Prog} {main : Nat} {raw : CoreBytes.Bytes} {r : Result}
     (bound : Bound P main raw)
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
     (sim : ∀ {m}, Linked P m → Sim P m [] (.call main []) r) :

@@ -2,7 +2,7 @@ use super::*;
 const ORIGINAL: &[(&str, &str)] = &[
     (
         "records",
-        include_str!("../../../../tests/cli_help_surface_v1/language_details/records.md"),
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/records-current.md"),
     ),
     (
         "io",
@@ -34,11 +34,33 @@ const ORIGINAL: &[(&str, &str)] = &[
     ),
     (
         "commands",
-        include_str!("../../../../tests/cli_help_surface_v1/language_details/commands.md"),
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/commands-current.md"),
     ),
     (
         "test-inputs",
-        include_str!("../../../../tests/cli_help_surface_v1/language_details/test-inputs.md"),
+        include_str!(
+            "../../../../tests/cli_help_surface_v1/language_details/test-inputs-current.md"
+        ),
+    ),
+    (
+        "exits",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/exits.md"),
+    ),
+    (
+        "outcomes",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/outcomes.md"),
+    ),
+    (
+        "value-examples",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/value-examples.md"),
+    ),
+    (
+        "command-checks",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/command-checks.md"),
+    ),
+    (
+        "record-operations",
+        include_str!("../../../../tests/cli_help_surface_v1/language_details/record-operations.md"),
     ),
 ];
 #[test]

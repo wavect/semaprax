@@ -6,8 +6,9 @@ use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange, SemanticQuery,
     SemanticTransaction, SemanticTransactionAddContract, SemanticTransactionAddDeclaration,
-    SemanticTransactionRenameDisplayName, SemanticTransactionReplaceBlock,
-    SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES, SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA,
+    SemanticTransactionArtifacts, SemanticTransactionRenameDisplayName,
+    SemanticTransactionReplaceBlock, SemanticWorkspaceService, SemanticWorkspaceSnapshot,
+    MAX_SEMANTIC_TRANSACTION_BYTES, SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA,
     SEMANTIC_TRANSACTION_IMPACT_SCHEMA, SEMANTIC_TRANSACTION_RESULT_SCHEMA,
     SEMANTIC_TRANSACTION_REVIEW_SCHEMA, SEMANTIC_TRANSACTION_SCHEMA,
 };
@@ -24,6 +25,32 @@ fn transaction(revision: &ProjectRevision) -> SemanticTransaction {
         SemanticTransactionRenameDisplayName::new("calculator.add", "add", "sum"),
     )
     .unwrap()
+}
+
+/// A law names the function by its ID, so its source keeps every byte.
+#[test]
+fn a_function_with_laws_can_be_renamed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let revision =
+        semaprax::project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            Ok(snapshot.retain_revision())
+        })
+        .unwrap();
+    let workspace = revision.canonical_workspace_revision().unwrap();
+    let transaction = SemanticTransaction::rename_display_name(
+        workspace.workspace_revision(),
+        SemanticTransactionRenameDisplayName::new("native-law.add", "add", "plus"),
+    )
+    .unwrap();
+    let artifacts = transaction.validate(Arc::clone(&revision)).unwrap();
+    let after = artifacts.candidate().revision();
+    let text = |revision: &ProjectRevision, path: &str| {
+        let mut sources = revision.sources().iter();
+        let source = sources.find(|source| source.path() == path).unwrap();
+        source.source().to_owned()
+    };
+    assert_eq!(text(after, "src/LAWS.spx"), text(&revision, "src/LAWS.spx"));
+    assert!(text(after, "src/core.spx").contains("fn plus(left"));
 }
 
 #[test]
@@ -178,20 +205,75 @@ fn stale_old_value_base_and_reminted_evidence_fail_closed() {
     );
 }
 
-/// `src/core.spx` owns `calculator.add`, so this rename *rewrites* it. A
-/// comment there is still refused: the rewrite goes through the
-/// comment-dropping canonical formatter, so admitting it would silently
-/// discard the comment. Narrowing the precondition to the rewrite domain
-/// (issue #274) must not weaken this.
+/// `src/core.spx` owns `calculator.add`, so each operation rewrites it. Every
+/// comment outside replaced text stays, in its place (#3034).
 #[test]
-fn comment_bearing_source_is_outside_the_bounded_v1_rewrite_domain() {
+fn every_v1_operation_keeps_the_comments_of_the_source_it_rewrites() {
     let fixture = calculator_fixture();
     let core = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
-    std::fs::write(&core, format!("// retained human note\n{source}")).unwrap();
+    let source = format!("// retained human note\n{source}")
+        .replacen(
+            "    left + right\n",
+            "    // the sum\n    left + right\n",
+            1,
+        )
+        .replacen(
+            "@id(\"calculator.subtract\")",
+            "// subtracts\n@id(\"calculator.subtract\")",
+            1,
+        );
+    assert!(source.contains("// the sum") && source.contains("// subtracts"));
+    std::fs::write(&core, &source).unwrap();
     let revision = fixture.revision();
-    let transaction = transaction(&revision);
-    assert_code(transaction.validate(revision), "SPX-G525");
+    let after = |artifacts: SemanticTransactionArtifacts| {
+        artifacts
+            .candidate()
+            .revision()
+            .sources()
+            .iter()
+            .find(|source| source.path() == "src/core.spx")
+            .unwrap()
+            .source()
+            .to_owned()
+    };
+    let renamed = transaction(&revision)
+        .validate(Arc::clone(&revision))
+        .unwrap();
+    assert_eq!(after(renamed), source.replacen("fn add(", "fn sum(", 1));
+
+    let workspace = revision.canonical_workspace_revision().unwrap();
+    let contract = SemanticTransaction::add_contract(
+        workspace.workspace_revision(),
+        SemanticTransactionAddContract::new(
+            "calculator.add",
+            json!({"ensures":[],"requires":[]}),
+            "requires",
+            nonnegative_left(),
+        ),
+    )
+    .unwrap()
+    .validate(Arc::clone(&revision))
+    .unwrap();
+    let contract = after(contract);
+    assert!(contract.contains("    requires left >= 0\n{\n    // the sum\n    left + right\n}"));
+    assert_eq!(contract.matches("// ").count(), 3);
+
+    // The comment inside the replaced block goes with it.
+    let block = SemanticTransaction::replace_block(
+        workspace.workspace_revision(),
+        SemanticTransactionReplaceBlock::new(
+            "calculator.add",
+            "{\n    // the sum\n    left + right\n}",
+            replacement_block(),
+        ),
+    )
+    .unwrap()
+    .validate(revision)
+    .unwrap();
+    let block = after(block);
+    assert!(!block.contains("// the sum"));
+    assert!(block.starts_with("// retained human note\n") && block.contains("// subtracts\n"));
 }
 
 /// Issue #274: a comment in a source the operation never rewrites must not
@@ -695,4 +777,32 @@ fn add_contract_rejects_stale_inventory_bad_phase_and_non_boolean_predicate() {
     )
     .unwrap();
     assert!(non_boolean.validate(revision).is_err());
+}
+
+/// One command asks a snapshot, which has no module cache to fill.
+#[test]
+fn a_one_shot_snapshot_gives_the_artifacts_of_a_service() {
+    let revision = calculator_fixture().revision();
+    let bytes = transaction(&revision).to_json().to_owned();
+    let view = SemanticWorkspaceSnapshot::derive(Arc::clone(&revision)).unwrap();
+    let service = SemanticWorkspaceService::open(revision).unwrap();
+    assert_eq!(
+        view.workspace_revision(),
+        service.active_generation().workspace_revision()
+    );
+    let expected = service.validate_transaction(bytes.as_bytes()).unwrap();
+    let artifacts = view.validate_transaction(bytes.as_bytes()).unwrap();
+    assert_eq!(artifacts.evidence(), expected.evidence());
+
+    let digest = artifacts.candidate().candidate_digest();
+    let receipt = view.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    let held = service.patch_receipt(bytes.as_bytes(), digest).unwrap();
+    assert_eq!(receipt, held);
+    assert_eq!(
+        view.verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap(),
+        service
+            .verify_patch_receipt(bytes.as_bytes(), digest, receipt.as_bytes())
+            .unwrap()
+    );
 }

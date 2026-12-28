@@ -29,6 +29,11 @@ pub(super) fn emit_with_control(
     result: Option<(u32, &str)>,
     control: &mut super::scalar_control::Control<'_>,
 ) -> Result<(), Diagnostic> {
+    if let Some(prints) = layout.prints {
+        if prints.emit(output, expr, value_indexes)? {
+            return Ok(());
+        }
+    }
     match &expr.kind {
         ResolvedExprKind::LexicalExit {
             kind,
@@ -65,6 +70,11 @@ pub(super) fn emit_with_control(
             // u8 values ride the i32 valtype with the same exact encoding.
             output.push(0x41);
             write_i64(output, i64::from(*value));
+        }
+        ResolvedExprKind::Uint32(value) => {
+            // i32.const takes a signed LEB even for an unsigned bit pattern.
+            output.push(0x41);
+            write_i32(output, *value as i32);
         }
         ResolvedExprKind::Usize(value) => {
             output.push(0x42);
@@ -217,6 +227,9 @@ pub(super) fn emit_with_control(
             args,
             ..
         } => {
+            if crate::stdin_stream_ops::pure_by_id(callee.as_str()).is_some() {
+                return Err(super::aggregate::target_gates::host_command_refusal());
+            }
             if instance.is_none() {
                 if let Some(op) = crate::str_ops::by_id(callee.as_str()) {
                     let helpers = layout.text_intrinsics.ok_or_else(|| {
@@ -281,7 +294,9 @@ pub(super) fn emit_with_control(
                         return numeric_conversions::emit_scalar(output, op, layout);
                     }
                     if op.is_wasm_refused() {
-                        return Err(crate::string_ops::text_toolkit_wasm_refusal(op));
+                        return Err(
+                            crate::string_ops::text_toolkit_wasm_refusal(op).placed(expr.span)
+                        );
                     }
                     // Compiler-owned string operations lower through their
                     // dedicated host imports; borrowed reads leave the input
@@ -360,16 +375,15 @@ pub(super) fn emit_with_control(
             );
         }
         ResolvedExprKind::NativeRustImportCall(_) => {
-            return Err(Diagnostic::io(
+            return Err(crate::build_refusal::no_rust_import(
                 "SPX-W114",
-                "Native Rust imports are unavailable for WebAssembly targets",
+                "WebAssembly",
+                "this call",
+                expr.span,
             ));
         }
         ResolvedExprKind::HostCommandCall(_) => {
-            return Err(Diagnostic::io(
-                "SPX-W114",
-                "command I/O operations require the Language Command I/O v1 WebAssembly lane",
-            ));
+            return Err(super::aggregate::target_gates::host_command_refusal());
         }
         ResolvedExprKind::Unary { op, value } => match op {
             UnaryOp::Neg => {
@@ -432,6 +446,7 @@ pub(super) fn emit_with_control(
             }
         },
         ResolvedExprKind::Binary { op, left, right } => {
+            arithmetic::check_u32_binary(*op, &left.ty, &right.ty, &expr.ty)?;
             if left.ty == ResolvedType::Str && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                 let helper = layout
                     .text_intrinsics
@@ -584,6 +599,31 @@ pub(super) fn emit_with_control(
                 });
                 return Ok(());
             }
+            if left.ty == ResolvedType::U32 && *op == BinaryOp::Add {
+                let Some((lhs, sum)) = layout.u8_scratch else {
+                    return Err(Diagnostic::io(
+                        "SPX-W108",
+                        "missing checked u32 addition locals",
+                    ));
+                };
+                // Both operands have completed. Store rhs, preserve lhs,
+                // then test the carry before exposing the sum.
+                output.push(0x21);
+                write_u32(output, sum);
+                output.push(0x22);
+                write_u32(output, lhs);
+                output.push(0x20);
+                write_u32(output, sum);
+                output.extend_bytes(&[0x6a, 0x22]);
+                write_u32(output, sum);
+                output.push(0x20);
+                write_u32(output, lhs);
+                output.push(0x49); // i32.lt_u(sum, lhs)
+                emit_arithmetic_failure_if(output, aggregate::STATUS_ADD_OVERFLOW);
+                output.push(0x20);
+                write_u32(output, sum);
+                return Ok(());
+            }
             if matches!(left.ty, ResolvedType::U8)
                 && matches!(
                     op,
@@ -653,6 +693,12 @@ pub(super) fn emit_with_control(
                 );
                 output.push(0x20);
                 write_u32(output, left_scratch);
+                return Ok(());
+            }
+            if let Some(opcode) = super::ranges::opcode(*op, &left.ty)
+                .filter(|_| control.cannot_fail.contains(&expr.id))
+            {
+                output.push(opcode);
                 return Ok(());
             }
             if matches!(left.ty, ResolvedType::Usize)
@@ -780,10 +826,10 @@ pub(super) fn emit_with_control(
                         (ResolvedType::Char, BinaryOp::Gt) => 0x4b,
                         (ResolvedType::Char, BinaryOp::Le) => 0x4d,
                         (ResolvedType::Char, BinaryOp::Ge) => 0x4f,
-                        (ResolvedType::U8, BinaryOp::Lt) => 0x49,
-                        (ResolvedType::U8, BinaryOp::Gt) => 0x4b,
-                        (ResolvedType::U8, BinaryOp::Le) => 0x4d,
-                        (ResolvedType::U8, BinaryOp::Ge) => 0x4f,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Lt) => 0x49,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Gt) => 0x4b,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Le) => 0x4d,
+                        (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Ge) => 0x4f,
                         (ResolvedType::Usize, BinaryOp::Lt) => 0x54,
                         (ResolvedType::Usize, BinaryOp::Gt) => 0x56,
                         (ResolvedType::Usize, BinaryOp::Le) => 0x58,
@@ -1034,11 +1080,7 @@ pub(super) fn emit_with_control(
         // function is not admitted for this target at all -- see
         // `docs/RESUMABLE-EFFECTS-V1.md`.
         ResolvedExprKind::Yield { .. } => {
-            return Err(Diagnostic::io(
-                "SPX-W126",
-                "`yield` is not yet lowered by the WebAssembly backend; a `yields`-declaring \
-                 function is not admitted for this target",
-            ));
+            return Err(crate::build_refusal::no_yield("SPX-W126", "Web", expr.span));
         }
     }
     Ok(())

@@ -79,7 +79,7 @@ fn borrowed_text_byte_at_graph_signature_and_cleanup_are_exact() {
 #[test]
 fn borrowed_text_byte_at_preserves_source_and_hir_refusals() {
     for (body, code) in [
-        ("str_byte_at(text, 0)", "SPX-T205"),
+        ("str_byte_at(text, str_len_bytes(text))", "SPX-T205"),
         ("str_byte_at(text)", "SPX-T204"),
         ("str_byte_at(\"owned\", 0usize)", "SPX-T205"),
         ("str_byte_at<u8>(text, 0usize)", "SPX-T225"),
@@ -207,6 +207,28 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
             "0xff",
             "1",
             "UINT64_MAX",
+            false,
+        ),
+        // The validator takes ASCII eight bytes at a time from the start.
+        (
+            "ascii-run",
+            "97,97,97,97,97,97,97,97,0xc3,0xa9",
+            "10",
+            "10",
+            true,
+        ),
+        (
+            "invalid-last-of-run",
+            "97,97,97,97,97,97,97,0xff",
+            "8",
+            "0",
+            false,
+        ),
+        (
+            "truncated-after-run",
+            "97,97,97,97,97,97,97,97,0xc3",
+            "9",
+            "0",
             false,
         ),
         ("null-nonempty", "0", "1", "0", false),
@@ -386,4 +408,163 @@ fn native_parameter_reads_validate_each_view_once() {
             });
         }
     }
+}
+
+#[test]
+fn native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views() {
+    let source = r#"module checked.keyword;
+@id("keyword.kind")
+fn kind(name: borrow str) -> i64 {
+    match name {
+        "checkout01" => 1, "checkout02" => 2, "checkout03" => 3, "checkout04" => 4,
+        "checkout05" => 5, "checkout06" => 6, "checkout07" => 7, "checkout08" => 8,
+        _ => str_len_bytes(name),
+    }
+}
+@id("keyword.pair")
+fn pair(a: borrow str, b: borrow str) -> bool {
+    let same = a == b;
+    let different = b != a;
+    same && !different
+}
+@id("keyword.order")
+fn ordered(a: borrow str, b: borrow str) -> i64 {
+    let lt = if a < b { 1 } else { 0 };
+    let le = if a <= b { 2 } else { 0 };
+    let gt = if a > b { 4 } else { 0 };
+    let ge = if a >= b { 8 } else { 0 };
+    lt + le + gt + ge
+}
+@id("keyword.mixed")
+fn mixed() -> i64 {
+    let owner = "é\u{0}x";
+    let view = string_as_str(owner);
+    let alias = view;
+    let skipped = false && view < str"missing";
+    if alias <= view && view >= alias && str"é" < view && view > str"" && !skipped { 42 } else { 0 }
+}
+@id("app.main")
+fn main() -> i64 {
+    let owner = "é\u{0}x";
+    let view = string_as_str(owner);
+    let alias = view;
+    if view == alias && alias == view { 42 } else { 0 }
+}
+"#;
+    let interpreted = crate::probes::interpret_main(source, "keyword-comparisons");
+    assert_eq!(interpreted["payload"]["outcome"]["value"], "42");
+    if !super::byte_widening::available("clang") {
+        return;
+    }
+    let ast = parse(source, Path::new("keyword.spx")).unwrap();
+    let c = semaprax::codegen::emit_c(&ast).unwrap();
+    // Count complete checks by backing identity, including distinct equal-length
+    // inputs. The validator and the call-depth-zero entry guards stay intact.
+    let signature = "static __attribute__((unused)) void spx_str_require_valid(spx_str_v1 value) {";
+    assert_eq!(c.matches(signature).count(), 1);
+    let counted = c.replacen(signature, &format!(
+        "static const uint8_t *watched;\nstatic unsigned input_checks, other_checks;\n{signature}\n    if (value.data == watched) ++input_checks; else ++other_checks;"
+    ), 1);
+    let probe = r#"
+#include <stdio.h>
+#define CHECK(test) do { if (!(test)) return __LINE__ % 200 + 1; } while (0)
+static void report(const char *label) {
+    printf("%s %u %u\n", label, input_checks, other_checks);
+    input_checks = other_checks = 0;
+}
+int main(int argc, char **argv) {
+    struct spx_status_entry entries[32];
+    struct spx_context ctx = {0};
+    CHECK(spx_context_init(&ctx, 19, entries, 32, NULL, NULL, NULL));
+    int64_t value = -1;
+    bool same = false;
+    const uint8_t first[] = "checkout01", last[] = "checkout08";
+    const uint8_t missing[4096] = {0};
+    const uint8_t a[] = {0xc3, 0xa9, 0, 'x'}, b[] = {0xc3, 0xa9, 0, 'x'};
+    const spx_str_v1 left = {a, sizeof a}, right = {b, sizeof b};
+    if (argc > 1) {
+        const uint8_t malformed[4096] = {[4095] = 0xff};
+        const spx_str_v1 bad = {malformed, sizeof malformed};
+        if (argv[1][0] == 'k') return (int)KIND(&ctx, bad, &value);
+        if (argv[1][0] == 'a') return (int)ORDER(&ctx, bad, right, &value);
+        if (argv[1][0] == 'b') return (int)ORDER(&ctx, left, bad, &value);
+        if (argv[1][0] == 'l') return (int)PAIR(&ctx, bad, right, &same);
+        return (int)PAIR(&ctx, left, bad, &same);
+    }
+    watched = first;
+    CHECK(KIND(&ctx, ((spx_str_v1){first, 10}), &value) == 0 && value == 1);
+    report("first");
+    watched = last;
+    CHECK(KIND(&ctx, ((spx_str_v1){last, 10}), &value) == 0 && value == 8);
+    report("last");
+    watched = missing;
+    CHECK(KIND(&ctx, ((spx_str_v1){missing, sizeof missing}), &value) == 0 && value == 4096);
+    report("default");
+    watched = a;
+    CHECK(PAIR(&ctx, left, right, &same) == 0 && same);
+    report("pair");
+    watched = NULL;
+    CHECK(ENTRY(&ctx, &value) == 0 && value == 42);
+    report("alias");
+    const uint8_t prefix[] = {0xc3, 0xa9}, later[] = {0xc3, 0xa9, 0, 'y'}, ascii[] = {0x7f};
+    watched = a;
+    CHECK(ORDER(&ctx, left, right, &value) == 0 && value == 10);
+    report("equal");
+    CHECK(ORDER(&ctx, left, ((spx_str_v1){prefix, sizeof prefix}), &value) == 0 && value == 12);
+    report("prefix");
+    CHECK(ORDER(&ctx, left, ((spx_str_v1){later, sizeof later}), &value) == 0 && value == 3);
+    report("after-nul");
+    CHECK(ORDER(&ctx, ((spx_str_v1){ascii, 1}), left, &value) == 0 && value == 3);
+    report("unsigned");
+    CHECK(ORDER(&ctx, ((spx_str_v1){NULL, 0}), left, &value) == 0 && value == 3);
+    report("empty");
+    watched = NULL;
+    CHECK(MIXED(&ctx, &value) == 0 && value == 42);
+    report("mixed");
+    return 0;
+}
+"#
+    .replace("KIND", &crate::native_names::declaration("keyword.kind"))
+    .replace("PAIR", &crate::native_names::declaration("keyword.pair"))
+    .replace("ORDER", &crate::native_names::declaration("keyword.order"))
+    .replace("MIXED", &crate::native_names::declaration("keyword.mixed"))
+    .replace("ENTRY", &crate::native_names::declaration("app.main"));
+    crate::native_probe::with_native_probe(&counted, &probe, "keywords", |executable, level| {
+        let run = std::process::Command::new(executable).output().unwrap();
+        assert!(run.status.success(), "{level}: {run:?}");
+        let report = String::from_utf8(run.stdout).unwrap();
+        println!("OPT3360 OPT3364 {level} input_checks other_checks\n{report}");
+        // Every attempted literal still has a check. The local constructor has
+        // two checks and the alias needs another at each comparison.
+        assert_eq!(
+            report.lines().collect::<Vec<_>>(),
+            [
+                "first 1 1",
+                "last 1 8",
+                "default 1 8",
+                "pair 1 1",
+                "alias 0 4",
+                "equal 1 1",
+                "prefix 1 1",
+                "after-nul 1 1",
+                "unsigned 1 1",
+                "empty 1 1",
+                // Two producer checks, two aliases, two literals. The lazy
+                // operand must add no check for its literal.
+                "mixed 0 6"
+            ]
+        );
+        for operand in ["keyword", "left", "right", "a-order", "b-order"] {
+            let run = std::process::Command::new(executable)
+                .arg(operand)
+                .output()
+                .unwrap();
+            assert!(!run.status.success(), "{level} {operand}");
+            assert!(
+                String::from_utf8_lossy(&run.stderr)
+                    .contains("borrowed str is not canonical UTF-8"),
+                "{level} {operand}: {run:?}"
+            );
+        }
+    });
 }

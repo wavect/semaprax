@@ -79,6 +79,9 @@ fn expression_json(
         ResolvedExprKind::Int32(value) => {
             bf!("{{{header},\"kind\":\"int32\",\"value\":{value}}}")
         }
+        ResolvedExprKind::Uint32(value) => {
+            bf!("{{{header},\"kind\":\"uint32\",\"value\":{value}}}")
+        }
         ResolvedExprKind::Char(value) => {
             bf!("{{{header},\"kind\":\"char\",\"value\":{value}}}")
         }

@@ -31,7 +31,7 @@ pub(super) fn build_owned(
 ) -> Result<BuiltProject, Vec<Diagnostic>> {
     let (mut sources, law_sources, law_source_facts) = partition_law_sources(manifest, sources)?;
     let path_set = prepare_workspace_sources(manifest, &mut sources)?;
-    let preflight = semantic_workspace::preflight_owned(&path_set, sources)?;
+    let preflight = semantic_workspace::preflight_owned_project(&path_set, sources)?;
     finish_build(manifest, preflight, None, law_sources, law_source_facts)
 }
 
@@ -279,6 +279,13 @@ fn finish_build(
         )]);
     }
     let source_agents = semantic_parts.entry_program.agents.clone();
+    // The projection holds every checked function until the state is made.
+    super::checked_modules::observe(
+        manifest,
+        files.iter().map(|file| (file.path(), file.source())),
+        semantic_parts.projection.modules(),
+    );
+    super::checked_modules::require_interfaces(manifest, semantic_parts.projection.modules())?;
     let semantic = semantic::ProjectSemanticState::new(
         semantic_parts.projection,
         manifest.schema(),

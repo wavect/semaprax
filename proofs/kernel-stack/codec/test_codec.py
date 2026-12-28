@@ -13,10 +13,14 @@ import codec_replay as cr  # noqa: E402
 r = cr.r
 
 
+def function(body):
+    return dict(params=[], ret="i64", body=body, requires=[], ensures=[])
+
+
 class Validator(unittest.TestCase):
     def test_pinned_v4_and_drift_before_reification(self):
         data = cr.reference()
-        self.assertEqual(len(data["cases"]), 18)
+        self.assertEqual(len(data["cases"]), len(r.CASES))
         original = r.read(cr.STACK / "receipt.json")
         with (
             patch.object(r, "read", return_value=original + b" "),
@@ -34,9 +38,7 @@ class Validator(unittest.TestCase):
                 cr.bind(row, *changed.values())
 
     def test_both_options_and_admission_are_required(self):
-        lean = cr.case(
-            0, [dict(params=[], ret="i64", body=("i", 12))], 0, b"\x01"
-        ).decode()
+        lean = cr.case(0, [function(("i", 12))], 0, b"\x01").decode()
         self.assertIn("Bridge.admit program 0 = true", lean)
         self.assertIn("(CoreBytes.Codec.sectionOf file).isSome = true", lean)
         self.assertIn(
@@ -54,7 +56,7 @@ class Validator(unittest.TestCase):
         self.assertNotIn("Bridge.Build.totalFile", lean)
 
     def test_recursive_case_has_bytes_but_no_rank_claim(self):
-        recursive = [dict(params=[], ret="i64", body=("call", 0, []))]
+        recursive = [function(("call", 0, []))]
         lean = cr.case(4, recursive, 0, b"example").decode()
         self.assertIn("CoreBytes.Codec.compileFile 256 program 0 = some file", lean)
         self.assertNotIn("theorem ranked", lean)
@@ -68,7 +70,7 @@ class Validator(unittest.TestCase):
             name for name, row in zip(r.CASES, rows, strict=True) if not row["ranked"]
         ]
         self.assertEqual(unranked, ["countdown"])
-        self.assertEqual(len(rows) - len(unranked), 17)
+        self.assertEqual(len(rows) - len(unranked), len(r.CASES) - 1)
 
     def test_skipped_and_local_edits_and_rejected_source(self):
         edits = dict(skipped=dict(edit=[209, 7, 6]), localCount=dict(edit=[185, 1, 2]))
@@ -83,9 +85,12 @@ class Validator(unittest.TestCase):
         self.assertIn(
             "sectionOf (file.set 185 2) ≠ CoreBytes.Codec.sectionOf file", lean
         )
-        self.assertIn("Bridge.admit [⟨[], .int, .boolLit true⟩] 0 = false", lean)
         self.assertIn(
-            "Bridge.Build.buildImage [⟨[], .int, .boolLit true⟩] 0).isNone = true", lean
+            "Bridge.admit [⟨[], .int, .boolLit true, [], []⟩] 0 = false", lean
+        )
+        self.assertIn(
+            "Bridge.Build.buildImage [⟨[], .int, .boolLit true, [], []⟩] 0).isNone = true",
+            lean,
         )
 
         for change in ("209 6", "185 2"):
@@ -94,7 +99,8 @@ class Validator(unittest.TestCase):
                 lean,
             )
         self.assertIn(
-            "CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true⟩] 0 = none", lean
+            "CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true, [], []⟩] 0 = none",
+            lean,
         )
 
     def test_rebuilt_skip_must_change_exactly_one_literal(self):

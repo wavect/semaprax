@@ -57,7 +57,7 @@ static void exercise(struct spx_context *ctx, bool v2, bool reverse) {
         REQUIRE(!spx_collection_new_v2(ctx, 1, 1, count, &typed));
     else
         REQUIRE(!spx_map_new_v1(ctx, count, &legacy));
-    size_t width = v2 ? sizeof(spx_map_entry_v2) : sizeof(spx_map_entry_v1);
+    size_t width = v2 ? sizeof(spx_map_text_entry_v2) : sizeof(spx_map_entry_v1);
     relocated = 0;
     for (unsigned i = 0; i < count; ++i)
         REQUIRE(!put_key(ctx, reverse ? count - 1 - i : i));

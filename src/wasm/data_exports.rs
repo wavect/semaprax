@@ -581,7 +581,13 @@ fn validate_function(
             ResolvedExprKind::Match {
                 scrutinee, arms, ..
             } => {
-                pending.push(scrutinee);
+                // Only this immediate value may cross the internal type gate.
+                // Keep both the arguments and every arm on the ordinary walk.
+                if let Some(args) = matched_word_args(program, expression, host_output) {
+                    pending.extend(args);
+                } else {
+                    pending.push(scrutinee);
+                }
                 for arm in arms {
                     if let Some(guard) = &arm.guard {
                         pending.push(guard);
@@ -612,6 +618,7 @@ fn validate_function(
             | ResolvedExprKind::BorrowPlace { .. }
             | ResolvedExprKind::Place(_) => {}
             ResolvedExprKind::Int32(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Float32(_)
             | ResolvedExprKind::Float64(_) => {
@@ -624,6 +631,94 @@ fn validate_function(
     }
     let _ = program;
     Ok(())
+}
+
+/// prepare_profile already validated the complete HIR. Recognize only the
+/// compiler operation and both exact prelude cases, never a general option
+/// value. Command profiles keep their original internal type inventory.
+fn matched_word_args<'a>(
+    program: &ResolvedProgram,
+    expression: &'a ResolvedExpr,
+    host_output: bool,
+) -> Option<&'a [ResolvedExpr]> {
+    use crate::prelude::{OPTION_ID, OPTION_NONE_ID, OPTION_SOME_ID, OPTION_SOME_VALUE_ID};
+    let ResolvedExprKind::Match {
+        mode: hir::ResolvedMatchMode::Value,
+        scrutinee,
+        arms,
+    } = &expression.kind
+    else {
+        return None;
+    };
+    if host_output
+        || arms.len() != 2
+        || !matches!(
+            expression.ty,
+            ResolvedType::Bool | ResolvedType::I64 | ResolvedType::U8 | ResolvedType::Usize
+        )
+    {
+        return None;
+    }
+    let ResolvedExprKind::Call {
+        callee,
+        instance: None,
+        type_arguments,
+        args,
+    } = &scrutinee.kind
+    else {
+        return None;
+    };
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = &scrutinee.ty
+    else {
+        return None;
+    };
+    if callee.as_str() != crate::byte_ops::READ_LE_ID
+        || !type_arguments.is_empty()
+        || args.len() != 3
+        || args[0].ty != ResolvedType::SliceU8
+        || args[1].ty != ResolvedType::Usize
+        || args[2].ty != ResolvedType::Usize
+        || scrutinee.ownership != OwnershipMode::Value
+        || declaration.as_str() != OPTION_ID
+        || arguments.as_slice() != [ResolvedType::Usize]
+        || program
+            .declarations
+            .declaration(declaration)?
+            .identity_origin
+            != IdentityOrigin::CompilerOwned
+    {
+        return None;
+    }
+    let mut some = false;
+    let mut none = false;
+    for arm in arms {
+        let hir::ResolvedMatchPattern::Variant {
+            variant,
+            case,
+            fields,
+        } = &arm.pattern
+        else {
+            return None;
+        };
+        if variant != declaration || arm.guard.is_some() || arm.value.ty != expression.ty {
+            return None;
+        }
+        match (case.as_str(), fields.as_slice()) {
+            (OPTION_NONE_ID, []) => none = true,
+            (OPTION_SOME_ID, [field])
+                if field.field.as_str() == OPTION_SOME_VALUE_ID
+                    && field.binding.ty == ResolvedType::Usize
+                    && field.binding.ownership == OwnershipMode::Value =>
+            {
+                some = true
+            }
+            _ => return None,
+        }
+    }
+    (some && none).then_some(args.as_slice())
 }
 
 fn validate_stdout_external_argument(

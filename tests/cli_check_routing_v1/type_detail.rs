@@ -263,13 +263,13 @@ fn type_detail_is_opt_in_and_keeps_the_ordinary_result() {
     for arguments in [
         &["detail.spx", "--type-detail", "--bogus"][..],
         &["detail.spx", "--type-detail", "--json", "more"][..],
-        &[".", "--type-detail"][..],
+        &[".", "--type-detail", "--json", "--lint"][..],
     ] {
         let refused = cli(&root, arguments);
         assert_eq!(refused.status.code(), Some(2), "{arguments:?}");
         let shown = text(&refused.stderr);
         assert!(
-            shown.starts_with("check requires <file> --type-detail [--json]\n"),
+            shown.starts_with("check requires <file|project> --type-detail [--json]\n"),
             "{arguments:?}: {shown}"
         );
     }
@@ -381,4 +381,43 @@ fn name_suggestion_names_a_binding_for_an_unknown_value_and_the_fields_of_a_case
         help_at(&rows, "SPX-M103", 20),
         "did you mean `Shape::Square { ... }`?\n    case Shape::Square { side: i64 }"
     );
+}
+
+/// In a Project the chain reaches the parameter of an imported function.
+#[test]
+fn type_detail_explains_a_mismatch_of_a_project() {
+    let parent = fixture();
+    let root = parent.canonicalize().unwrap().join("demo");
+    let made = tool(&parent, &["new", root.to_str().unwrap()]);
+    assert!(made.status.success(), "{made:?}");
+    let ordinary = tool(&root, &["check", "."]);
+    let detailed = tool(&root, &["check", ".", "--type-detail"]);
+    assert!(ordinary.status.success(), "{ordinary:?}");
+    same_result(&ordinary, &detailed);
+
+    let app = root.join("src/app.spx");
+    let source = fs::read_to_string(&app).unwrap();
+    assert!(source.contains("add(19, 23)"), "{source}");
+    fs::write(&app, source.replace("add(19, 23)", "add(19, true)")).unwrap();
+    let ordinary = text(&tool(&root, &["check", "."]).stderr);
+    assert!(ordinary.contains("error[SPX-T205]"), "{ordinary}");
+    assert!(!ordinary.contains("expectation chain"), "{ordinary}");
+    for path in [".", "semaprax.toml"] {
+        let output = tool(&root, &["check", path, "--type-detail"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let shown = text(&output.stderr);
+        assert!(
+            shown.contains(
+                "expectation chain:\n    1. argument 2 of `add` at 7:5, parameter `right: i64` \
+                 of `@id(\"demo.add\")`: expects `i64`\nexpected type: i64\n    \
+                 function add(left: i64, right: i64) -> i64\n"
+            ),
+            "{shown}"
+        );
+    }
+    let json = tool(&root, &["check", ".", "--type-detail", "--json"]);
+    let row: Value = serde_json::from_str(text(&json.stdout).lines().next().unwrap()).unwrap();
+    assert_eq!(row["code"], "SPX-T205");
+    let help = row["help"].as_str().unwrap();
+    assert!(help.contains("expectation chain:\n"), "{help}");
 }

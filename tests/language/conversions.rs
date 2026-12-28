@@ -525,6 +525,6 @@ fn core_wasm_refuses_string_from_str() {
     assert_eq!(error.code, "SPX-W116");
     assert_eq!(
         error.message,
-        "Conversions v1 operation `string_from_str` is not lowered to Core Wasm; run it on the reference interpreter or native C11"
+        "`string_from_str` is not part of this WebAssembly build"
     );
 }

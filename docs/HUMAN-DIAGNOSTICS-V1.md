@@ -35,7 +35,8 @@ the closest position the refusing stage knows: the expression for loop bodies,
 borrowed arguments, `str` names and string replacement, and otherwise the
 function body. The common ones add help naming a form that compiles;
 [the regressions](../tests/language/internal_refusals.rs) compile each form.
-Codes, messages and admission do not change. Forged HIR, module-wide checks and
+Codes, messages and admission do not change, except that a limit of loop
+bodies carries `SPX-T252`, as every other loop refusal does. Forged HIR, module-wide checks and
 exhausted compiler budgets may still have no position.
 
 ## Preservation and authority

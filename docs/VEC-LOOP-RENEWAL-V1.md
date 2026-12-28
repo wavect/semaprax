@@ -73,7 +73,10 @@ on that path only. The two paths then disagree exactly when another owner was
 initialized after the vector: declared or assigned later in an enclosing block,
 or bound by an enclosing consuming match arm. Text that a condition or an
 earlier statement read counts too, because its copy lives until the scope ends:
-`if word == "ab" { values[0] = 7; }`. Only such an update is selected; every
+`if word == "ab" { values[0] = 7; }`. So does the key that a map or a set reads.
+A renewed update and a whole replacement, `values = other;`, keep the vector's
+place, so an owner that was behind it stays behind it. Where every path puts the
+vector last, moves it away or leaves the function, no update is selected. Only such an update is selected; every
 other one keeps its earlier plan and Graph schema. An owner that exists only as
 an unnamed operand of an unfinished call is not counted; name it first.
 

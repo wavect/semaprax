@@ -195,8 +195,7 @@ fn main() -> i64 {
     );
 
     // Parameters are immutable, including class receivers.
-    let parameter_report = diagnostics(
-        r#"
+    let parameter = r#"
 module test.field_immutable_param;
 
 @id("fm.c")
@@ -213,19 +212,31 @@ fn m(c: C) -> i64 {
 
 @id("app.main")
 fn main() -> i64 { 0 }
-"#,
-    );
+"#;
+    let parameter_report = diagnostics(parameter);
     assert!(
         parameter_report.iter().any(|item| item.code == "SPX-U107"),
         "parameters reject field stores: {parameter_report:?}"
     );
 
-    // Method receivers stay closed: mutating through `self` is rejected by
-    // the resolver (source-level verification does not descend into method
-    // bodies in this slice, but resolution fails closed before any backend).
-    let self_report = hir::resolve(
-        &parse(
-            r#"
+    // The name alone does not make a free function's parameter a receiver.
+    let free = parameter
+        .replace("m(c: C)", "m(self: C)")
+        .replace("    c.v", "    self.v");
+    let free_report = hir::resolve(&parse(&free, Path::new("free.spx")).unwrap())
+        .expect_err("free parameters remain immutable");
+    let ordinary = free_report
+        .iter()
+        .find(|item| item.code == "SPX-U107")
+        .expect("free parameter field mutation must report SPX-U107");
+    let help = ordinary.help.as_deref().unwrap_or_default();
+    assert!(
+        !ordinary.message.contains("bare") && !help.contains("bare"),
+        "receiver advice does not apply to a free parameter: {ordinary}"
+    );
+
+    // A typed receiver is an immutable parameter, even when unused by main.
+    let typed = r#"
 module test.field_self;
 
 @id("fm.self_counter")
@@ -243,16 +254,59 @@ class SelfCounter {
 
 @id("app.main")
 fn main() -> i64 { 0 }
-"#,
-            Path::new("self.spx"),
-        )
-        .unwrap(),
-    )
-    .expect_err("self field mutation must be rejected");
-    assert!(
-        self_report.iter().any(|item| item.code == "SPX-U107"),
-        "`self` mutation stays closed: {self_report:?}"
+"#;
+    let self_report = hir::resolve(&parse(typed, Path::new("self.spx")).unwrap())
+        .expect_err("typed self field mutation must be rejected");
+    let receiver = self_report
+        .iter()
+        .find(|item| item.code == "SPX-U107")
+        .expect("typed self mutation must report SPX-U107");
+    let advice = format!(
+        "{} {}",
+        receiver.message,
+        receiver.help.as_deref().unwrap_or_default()
     );
+    assert!(
+        advice.contains("bare") && advice.contains("`self`") && advice.contains("let mut"),
+        "show both the receiver spelling and the caller binding: {advice}"
+    );
+
+    // A parent and its subclasses retain immutable receivers with either spelling.
+    for inherited in [
+        typed.replace(
+            "@id(\"app.main\")",
+            "@id(\"fm.child\") class Child : SelfCounter { @id(\"fm.tag\") tag: bool, }\n@id(\"app.main\")",
+        ),
+        typed.replace(
+            "@id(\"fm.self_counter\")\nclass SelfCounter {",
+            "@id(\"fm.base\") class Base { @id(\"fm.tag\") tag: bool, }\n@id(\"fm.self_counter\")\nclass SelfCounter : Base {",
+        ),
+    ] {
+        let errors = hir::resolve(&parse(&inherited, Path::new("inherited.spx")).unwrap())
+            .expect_err("receivers in an inheritance chain remain immutable");
+        let help = errors
+            .iter()
+            .find(|item| item.code == "SPX-U107")
+            .and_then(|item| item.help.as_deref())
+            .unwrap_or_default();
+        assert!(
+            help.contains("inheritance") && !help.contains("bare"),
+            "{errors:?}"
+        );
+    }
+
+    let corrected = typed.replace("self: SelfCounter", "self").replace(
+        "fn main() -> i64 { 0 }",
+        "fn main() -> i64 {
+    let mut counter = SelfCounter { ticks: 20 };
+    let after = counter.tick();
+    after + counter.ticks
+}",
+    );
+    semaprax::check(&corrected, "self.spx").unwrap();
+    let result = crate::probes::interpret_main(&corrected, "bare self");
+    assert_eq!(result["payload"]["outcome"]["kind"], "returned");
+    assert_eq!(result["payload"]["outcome"]["value"], "42");
 }
 
 #[test]

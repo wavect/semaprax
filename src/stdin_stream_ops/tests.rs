@@ -390,7 +390,6 @@ permit { process.args.read, process.stderr.write, process.stdin.read, process.st
 #[test]
 fn guard_calls_participate_in_effect_authority() {
     let parsed = ast(r#"module test.guard_authority;
-permit { process.stdin.read }
 @id("stream.run") fn run() -> bool {
     match true {
         true if { let reader = stdin_stream_open(); stdin_stream_eof(reader) } => true,
@@ -477,6 +476,6 @@ fn legacy_native_profile_refuses_forwarding_only_reader_signatures() {
     assert_eq!(refusal.code, "SPX-B103");
     assert_eq!(
         refusal.message,
-        "stdin reader requires the explicit native streaming-command profile"
+        "this native build has no runtime for a `StdinReader`"
     );
 }

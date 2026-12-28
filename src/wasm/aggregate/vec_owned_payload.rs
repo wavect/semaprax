@@ -122,6 +122,7 @@ impl Emitter<'_> {
             | VecOp::UniqueBy
             | VecOp::Cell
             | VecOp::RowLen
+            | VecOp::Pop
             | VecOp::UpdateField => {
                 return Err(error(
                     "owned Vec payload new operation requires an admitted leaf layout",

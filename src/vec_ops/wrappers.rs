@@ -53,6 +53,7 @@ pub(crate) fn wrapper_id(op: VecOp) -> Option<&'static str> {
         | VecOp::UniqueBy
         | VecOp::Cell
         | VecOp::RowLen
+        | VecOp::Pop
         | VecOp::UpdateField => return None,
     })
 }
@@ -77,6 +78,7 @@ pub(crate) fn wrapper_name(op: VecOp) -> Option<&'static str> {
         | VecOp::UniqueBy
         | VecOp::Cell
         | VecOp::RowLen
+        | VecOp::Pop
         | VecOp::UpdateField => return None,
     })
 }
@@ -129,6 +131,7 @@ fn parameter_names(op: VecOp) -> Option<&'static [&'static str]> {
         | VecOp::UniqueBy
         | VecOp::Cell
         | VecOp::RowLen
+        | VecOp::Pop
         | VecOp::UpdateField => return None,
     })
 }
@@ -432,6 +435,7 @@ pub(crate) fn template_ownership(
             | VecOp::UniqueBy
             | VecOp::Cell
             | VecOp::RowLen
+            | VecOp::Pop
             | VecOp::UpdateField => {
                 return None;
             }

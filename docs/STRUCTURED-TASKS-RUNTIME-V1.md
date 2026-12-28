@@ -4,7 +4,8 @@ Audience: maintainers, host integrators, and compiler contributors.
 
 Status: implemented Rust host runtime with invocation-owned HTTPS work;
 **HOSTED GREEN** under the [v0.4.0 release baseline](RELEASE-0.4.0-STATUS.md).
-Language syntax and backend lowering remain open.
+The [scoped pair](SCOPED-PAIR-V1.md) has a separate source and native
+execution contract. General task syntax and scheduling remain open.
 
 `semaprax::structured_tasks::task_scope` runs user closures in a lexical
 scoped-thread lifetime. It admits at most 64 tasks, rejects empty, NUL-bearing,

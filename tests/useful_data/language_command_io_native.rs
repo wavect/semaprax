@@ -176,6 +176,13 @@ fn native_o0_o2_process_adapter_round_trips_exact_binary_input() {
         assert_eq!(output.stdout, [0, 1, 2, 255]);
         assert_eq!(output.stderr, b"needle");
 
+        // An empty argument is an argument, as in the interpreter.
+        let (empty, written) = piped_command::run(binary.command().arg(""), &[7]);
+        written.unwrap();
+        assert_eq!(empty.status.code(), Some(0));
+        assert_eq!(empty.stdout, [7]);
+        assert!(empty.stderr.is_empty());
+
         let false_output = binary.command().output().unwrap();
         assert_eq!(false_output.status.code(), Some(1));
         assert!(false_output.stdout.is_empty());

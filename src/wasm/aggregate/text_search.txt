@@ -1,0 +1,119 @@
+;; Two-way byte search on [a,a+n) and [b,b+m). The enclosing function
+;; supplies these locals and validates both ranges. Compare unsigned bytes
+;; in place, without a prefix table or writes to public memory.
+fn search = i32 | last:i32 at:i32 i:i32 cut:i32 period:i32 order:i32 suffix:i32 rival:i32 equal:i32 step:i32 x:i32 y:i32 overlap:i32 known:i32
+  local.get m i32.eqz if - i32.const 1 return end
+  local.get m local.get n i32.gt_u if - i32.const 0 return end
+  local.get n local.get m i32.sub local.set last
+
+  ;; For short patterns a bounded scan costs at most eight comparisons
+  ;; per position. Avoid both the factorization and any wide overread.
+  local.get m i32.const 8 i32.le_u
+  if -
+    loop -
+      i32.const 0 local.set i
+      block -
+        loop -
+          local.get a local.get at i32.add local.get i i32.add i32.load8_u 0
+          local.get b local.get i i32.add i32.load8_u 0 i32.ne br_if 1
+          local.get i i32.const 1 i32.add local.tee i local.get m i32.eq
+          if - i32.const 1 return end
+          br 0
+        end
+      end
+      local.get at i32.const 1 i32.add local.tee at local.get last i32.le_u br_if 0
+    end
+    i32.const 0 return
+  end
+
+  ;; As in findBytes, take the later maximal suffix under the two
+  ;; byte orders. On a tie keep the period from the first order.
+  loop -
+    i32.const 0 local.set suffix
+    i32.const 1 local.set rival
+    i32.const 0 local.set equal
+    i32.const 1 local.set step
+    block -
+      loop -
+        local.get rival local.get equal i32.add local.get m i32.ge_u br_if 1
+        local.get b local.get suffix i32.add local.get equal i32.add i32.load8_u 0 local.tee x
+        local.get b local.get rival i32.add local.get equal i32.add i32.load8_u 0 local.tee y
+        i32.eq
+        if -
+          local.get equal i32.const 1 i32.add local.tee equal local.get step i32.eq
+          if -
+            local.get rival local.get step i32.add local.set rival
+            i32.const 0 local.set equal
+          end
+        else
+          local.get x local.get y i32.gt_u local.get order i32.xor
+          if -
+            local.get rival local.get equal i32.add i32.const 1 i32.add local.tee rival
+            local.get suffix i32.sub local.set step
+          else
+            local.get rival local.tee suffix i32.const 1 i32.add local.set rival
+            i32.const 1 local.set step
+          end
+          i32.const 0 local.set equal
+        end
+        br 0
+      end
+    end
+    local.get order i32.eqz local.get suffix local.get cut i32.gt_u i32.or
+    if - local.get suffix local.set cut local.get step local.set period end
+    local.get order i32.const 1 i32.add local.tee order i32.const 2 i32.lt_u br_if 0
+  end
+
+  ;; Test whether the period of the right half extends through the left.
+  ;; For nonperiodic patterns shift by max(cut, m-cut+1) after a right match.
+  local.get m local.get period i32.sub local.set overlap
+  block -
+    loop -
+      local.get i local.get cut i32.ge_u br_if 1
+      local.get b local.get i i32.add i32.load8_u 0
+      local.get b local.get i i32.add local.get period i32.add i32.load8_u 0 i32.ne
+      if -
+        local.get m local.get cut i32.sub i32.const 1 i32.add local.set step
+        local.get cut local.get step local.get cut local.get step i32.gt_u select local.set period
+        i32.const 0 local.set overlap
+        br 2
+      end
+      local.get i i32.const 1 i32.add local.set i
+      br 0
+    end
+  end
+
+  ;; Search rightward from max(cut,known), then backward to known.
+  ;; A periodic shift preserves overlap bytes of the previous match.
+  loop -
+    local.get cut local.get known local.get cut local.get known i32.gt_u select local.set i
+    block -
+      loop -
+        local.get i local.get m i32.ge_u br_if 1
+        local.get b local.get i i32.add i32.load8_u 0
+        local.get a local.get at i32.add local.get i i32.add i32.load8_u 0 i32.ne br_if 1
+        local.get i i32.const 1 i32.add local.set i
+        br 0
+      end
+    end
+    local.get i local.get m i32.lt_u
+    if -
+      local.get at local.get i local.get cut i32.sub i32.add i32.const 1 i32.add local.set at
+      i32.const 0 local.set known
+    else
+      local.get cut local.set i
+      block -
+        loop -
+          local.get i local.get known i32.le_u if - i32.const 1 return end
+          local.get i i32.const 1 i32.sub local.set i
+          local.get b local.get i i32.add i32.load8_u 0
+          local.get a local.get at i32.add local.get i i32.add i32.load8_u 0 i32.ne br_if 1
+          br 0
+        end
+      end
+      local.get at local.get period i32.add local.set at
+      local.get overlap local.set known
+    end
+    local.get at local.get last i32.le_u br_if 0
+  end
+  i32.const 0

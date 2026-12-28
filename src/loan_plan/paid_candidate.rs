@@ -8,6 +8,7 @@ pub(super) fn inspect(
     payer: &crate::bounded_output::cfg_reservation::CfgReservation,
     work: &mut WorkCounter<'_>,
 ) -> Result<bool, Diagnostic> {
+    use terminal_tests::previous as ultimate_root_is_own;
     // Complete discovery still precedes every alias/ownership diagnostic.
     // Retain its actual paid spill and replay the immutable borrowed traversal.
     let mut discovery = paid_cursor::Cursor::new(function, payer);
@@ -191,9 +192,23 @@ fn ultimate_root_is_own(
     if let Some(result) = memo.get(root) {
         return Ok(*result);
     }
-    let mut current = root.clone();
+    // Keep the insertion's owner check even for a terminal. The immutable
+    // alias lookup replaces the first loop lookup, before any cycle storage.
+    payer.reserve(0).map_err(|_| storage::marker())?;
+    #[cfg(test)]
+    let aliases = terminal_tests::Count(aliases);
+    let Some(parent) = aliases.get(root) else {
+        let result = ownership.get(root) == Some(&OwnershipMode::Own) || provisional == Some(root);
+        cfg_directory::map_insert(memo, root.clone(), result, Some(payer))?;
+        return Ok(result);
+    };
+    // First miss already checked above. Record this alias exactly once and
+    // use its borrowed parent. Later hops retain the old payment order.
     let mut chain = Vec::new();
     let mut seen = cfg_directory::Set::new(payer)?;
+    cfg_directory::set_insert(&mut seen, root.clone(), Some(payer))?;
+    storage::push(&mut chain, root.clone(), Some(payer))?;
+    let mut current = parent.root.clone();
     let result = loop {
         if let Some(result) = memo.get(&current) {
             break *result;
@@ -220,3 +235,6 @@ pub(super) use retained::{inspect as inspect_retained, Inventory};
 
 #[cfg(test)]
 pub(super) use retained::before_inventory_source;
+
+#[cfg(test)]
+mod terminal_tests;

@@ -90,7 +90,9 @@ fn curated_effect_and_dependency_fixes_compile() {
     let uses = "    uses { clock.read }\n";
     for (source, expected) in [
         (program("", uses), "SPX-E101"),
-        (program(permit, ""), "SPX-E102"),
+        (program("", ""), "SPX-E102"),
+        // The parser writes the `uses` line that a `permit` covers.
+        (program(permit, ""), "verified clock.spx"),
         (program(permit, uses), "verified clock.spx"),
     ] {
         std::fs::write(&file, source).unwrap();

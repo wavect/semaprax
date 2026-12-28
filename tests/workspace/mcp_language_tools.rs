@@ -220,6 +220,25 @@ fn sources_are_checked_and_run_without_effects_and_within_budgets() {
         .unwrap();
     assert_eq!(rows, String::from_utf8(cli.stderr).unwrap());
     std::fs::remove_file(&file).unwrap();
+    let detail = session.fails("check_source", json!({"source":bad,"type_detail":true}));
+    assert!(
+        detail.contains("expectation chain:\n    1. initializer of `let x: bool`"),
+        "{detail}"
+    );
+    assert_eq!(
+        session.fails("check_source", json!({"source":bad,"type_detail":1})),
+        "type_detail must be a boolean"
+    );
+    let core = root.join("src/core.spx");
+    let good = std::fs::read_to_string(&core).unwrap();
+    let wrong = "\n@id(\"demo.wrong\")\nfn wrong() -> i64\n{\n    let n: bool = 1;\n    0\n}\n";
+    std::fs::write(&core, good.clone() + wrong).unwrap();
+    let detail = session.fails("check_project", json!({"type_detail":true}));
+    assert!(
+        detail.contains("expectation chain:\n    1. initializer of `let n: bool`"),
+        "{detail}"
+    );
+    std::fs::write(&core, good).unwrap();
     let help = session.fails(
         "check_source",
         json!({"source":"module app;\nfn main() -> i64 { missing(1) }\n"}),
@@ -328,6 +347,7 @@ fn a_long_session_keeps_no_related_location_between_calls() {
         std::fs::write(&core, &bad).unwrap();
         let rows = session.fails("check_project", json!({}));
         assert_eq!(rows.matches("\n  related: ").count(), 1, "{rows}");
+        assert!(!rows.contains("expectation chain:"), "{rows}");
         assert!(rows.contains(" `n` is declared here\n"), "{rows}");
         std::fs::write(&core, &good).unwrap();
         session.succeeds("check_project", json!({}));
@@ -547,7 +567,7 @@ fn project_tools_follow_the_disk_and_never_leave_the_root() {
     ] {
         assert_eq!(
             session.fails("check_project", arguments.clone()),
-            "check_project takes no arguments"
+            "check_project accepts only type_detail"
         );
         assert_eq!(
             session.fails("test_project", arguments),

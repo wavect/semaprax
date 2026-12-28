@@ -136,11 +136,7 @@ fn require_profile(manifest: &ProjectManifest) -> Result<&str, Diagnostic> {
             "npm data facade requires the useful-data.v1 Project v3 profile",
         ));
     }
-    if manifest.web_exports().is_empty() {
-        return Err(package_error(
-            "private useful-data.v2 Project has no public npm artifact",
-        ));
-    }
+    super::validation::require_exports(manifest)?;
     manifest
         .package_version()
         .ok_or_else(|| package_error("npm data facade requires a package version"))

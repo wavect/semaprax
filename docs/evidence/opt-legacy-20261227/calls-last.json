@@ -1,0 +1,2499 @@
+{
+  "workflow_run": 52086352211,
+  "job_id": 161054603370,
+  "revision": "34f9c3f2c9914c115d4321b2990decd681f5309d",
+  "result_sha256": "65ce0f649193fb153b7de96335f76439593b0e6ad886bef7e80e0427b9572a39",
+  "paired_observation_complete": false,
+  "application_admission_proven": false,
+  "opt904_only_total_invoice_savings_proven": false,
+  "old": {
+    "base": "8446e3a1794ede157a336cbe1969cfab3aac30ab",
+    "patched_tree": "70bce409ade6df1af133c2e357132212aacf6f63",
+    "patch_sha256": "f542c9b64fe7b90f71ebc653ab7af3623d7d10bd9acf3c0af456f001851ee870",
+    "diagnostic_observer_sha256": "d37231960deb114da39e4aa6428af2da917341cb50b33ee2f57c0c1b583e20d4",
+    "status": 101,
+    "qualified": false,
+    "log_sha256": "45f7c646b4738480f15286768eece438d72fc3264f2e2dfc4600a7ac05d3cefe",
+    "calls64_refusal": {
+      "source": "module calls; @id(\"f\") fn f(x:i64)->i64 {x} @id(\"main\") fn main()->i64 {f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)}",
+      "source_sha256": "5c73ba5f6ff61f92bca916bf88899327b9bd86bf601ca481ef858447b62b2ace",
+      "diagnostics": [
+        {
+          "code": "SPX-H006",
+          "help": null,
+          "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan shared suffix pattern probe",
+          "path": null,
+          "severity": "error",
+          "span": null
+        }
+      ],
+      "paid": 67108842,
+      "limit": 67108864,
+      "floor": 0,
+      "refused": true,
+      "first_refusal": {
+        "requested": 48,
+        "remaining": 22,
+        "floor": 0,
+        "stage": "HirValidation"
+      }
+    },
+    "records": [
+      {
+        "source_sha256": "18337dbbbb47ded05578088e512e04256c04085b0600d12853f36ba748ae7a14",
+        "accepted_graph_sha256": "2865c26c8f30ad52fcb9b87ca4bb87fcd7d5c1fc5136ab26a96efcd1790b533f",
+        "source_bytes": 306,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 34360459,
+        "allocations": 20970,
+        "reallocations": 3580,
+        "allocated": 6755984,
+        "freed": 6755984,
+        "live": 0,
+        "highwater": 647844,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 34360459,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 34360459,
+            "paid": 34360459,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 34360458,
+            "paid": 34360338,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 34360459,
+            "paid": 34360338,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 17309830,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "f88b842ca83f13a7004e4212b780fc4207a548b3b334f05cf37272a23893f268",
+        "accepted_graph_sha256": "e2889eeda5da67bc76a53aba77a0a4ce1667c8508a708d9a1458b51b4c2a0684",
+        "source_bytes": 45,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 237428,
+        "allocations": 758,
+        "reallocations": 62,
+        "allocated": 76834,
+        "freed": 76834,
+        "live": 0,
+        "highwater": 14494,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 237428,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 237428,
+            "paid": 237428,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 237427,
+            "paid": 236658,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 769,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `t.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 237428,
+            "paid": 236658,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 770,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `t.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 126301,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:6:t.main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "d4cd699c6d062a45b38a866210ebd82adcdea3021a3d1c8401dac6899bd16c6d",
+        "accepted_graph_sha256": "3c89b67b8fcc47cde1e19fd2bcdf2dc6eea76cba61d086975411193e54fe5ce4",
+        "source_bytes": 103,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 869188,
+        "allocations": 2547,
+        "reallocations": 462,
+        "allocated": 279083,
+        "freed": 279083,
+        "live": 0,
+        "highwater": 25861,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 869188,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 869188,
+            "paid": 869188,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 869187,
+            "paid": 868418,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 769,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `w.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 869188,
+            "paid": 868418,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 770,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `w.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 456085,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:6:w.main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "f9e7a56a38026b8276100d19b2a1ff2b69eb9a6198c04993fa9c9833d3426c37",
+        "accepted_graph_sha256": "ddeed4cf23564414ac79d6ae8f960416543e4ca826351a48a0da96bedeea96f5",
+        "source_bytes": 74,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 627525,
+        "allocations": 1792,
+        "reallocations": 364,
+        "allocated": 200125,
+        "freed": 200125,
+        "live": 0,
+        "highwater": 22326,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 627525,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 627525,
+            "paid": 627525,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 627524,
+            "paid": 627404,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 627525,
+            "paid": 627404,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 325080,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "33fe529fa538d907e695941f518b6e32088b97c3ac0e71bc4b3260c97a9c527e",
+        "accepted_graph_sha256": "7b3611cd50bf3a82b7fd6a9e6b07175377c56f3c127453d1f4ed621e348d43c0",
+        "source_bytes": 84,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 495356,
+        "allocations": 1630,
+        "reallocations": 316,
+        "allocated": 171253,
+        "freed": 171253,
+        "live": 0,
+        "highwater": 21479,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 495356,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 495356,
+            "paid": 495356,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 495355,
+            "paid": 495235,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 495356,
+            "paid": 495235,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 258539,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "135f2b3de4cc7de27e06fa2b42c50c47f733617fcd40c0dc5c0b08cac1d16351",
+        "accepted_graph_sha256": "0f0a43a8121e23dac52cac7ccbb1a722927910c4a7bdb7e93446f4b94a154107",
+        "source_bytes": 66,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 481559,
+        "allocations": 1558,
+        "reallocations": 309,
+        "allocated": 161276,
+        "freed": 161276,
+        "live": 0,
+        "highwater": 20416,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 481559,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 481559,
+            "paid": 481559,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 481558,
+            "paid": 481438,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 481559,
+            "paid": 481438,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 251495,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "11eae702419fb3edb989643df67337ed677bbfd78b9a37857db80dcebb4c947c",
+        "accepted_graph_sha256": "2e7352d75ce2be6d7b5ea27fc1c3dd4b9e02fcc8b2b01a6d25c3258fd94264a7",
+        "source_bytes": 410,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 1850499,
+        "allocations": 11060,
+        "reallocations": 2415,
+        "allocated": 1020287,
+        "freed": 1020287,
+        "live": 0,
+        "highwater": 64108,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 1850499,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 1850499,
+            "paid": 1850499,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 1850498,
+            "paid": 1849729,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 769,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 1850499,
+            "paid": 1849729,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 770,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 1027844,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "c78122be72c105d91e535cd8fb3818832610a1c8a0c883c8db7cbdfd3f623d0f",
+        "accepted_graph_sha256": "400a857d5cbe2a388002c11daa12b59de95da426b3e1bc77783ac38b7bd4a7a3",
+        "source_bytes": 365,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 4037589,
+        "allocations": 9594,
+        "reallocations": 2058,
+        "allocated": 1799731,
+        "freed": 1799731,
+        "live": 0,
+        "highwater": 127205,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 4037589,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 4037589,
+            "paid": 4037589,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 4037588,
+            "paid": 4037468,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 4037589,
+            "paid": 4037468,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 2069762,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "7f96ef43fa30495aa3d6bee571ba375ac6003c3ee775c916729035b9b4877aed",
+        "accepted_graph_sha256": "7ac0e4e16114294a561fe526ddb992878c87ffc53d182d7fea484db3a7a7b9fb",
+        "source_bytes": 215,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 401895,
+        "allocations": 1691,
+        "reallocations": 326,
+        "allocated": 163962,
+        "freed": 163962,
+        "live": 0,
+        "highwater": 22758,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 401895,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 401895,
+            "paid": 401895,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 401894,
+            "paid": 401125,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 769,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 8,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 401895,
+            "paid": 401125,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 770,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 213012,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "8c1106c497c9a3a33620af1837feae5b38883298b49c3543e0dc6ae665fdcaa8",
+        "accepted_graph_sha256": "38b11cb98b7555bd6e4846ad6fb729fbfaa78c1a18dabfc5833ca632837fc575",
+        "source_bytes": 187,
+        "frame_size": 224,
+        "frame_align": 8,
+        "requested_capacities": [],
+        "full_frame_backing": 0,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 1606696,
+        "allocations": 4719,
+        "reallocations": 1022,
+        "allocated": 528251,
+        "freed": 528251,
+        "live": 0,
+        "highwater": 50011,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 1606696,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 1606696,
+            "paid": 1606696,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 1606695,
+            "paid": 1605926,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 769,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `identity` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 1606696,
+            "paid": 1605926,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 770,
+              "requested": 770,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `identity` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 831093,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "binary_sha256": "d417fc90664572aa62f3227e370afde43300127083d1b4fc28cd16a7ab7537ea"
+  },
+  "current": {
+    "base": "1fc1dc11f113b995ceaa971dcf3c9d2bcca1aeb5",
+    "patched_tree": "20872eba3d44107b712c4843a847cfd473d0448a",
+    "patch_sha256": "f9b2835d4ff22b665a2e8967783c659c6ab13be3b3d7eb12a52fb6129454a0d0",
+    "diagnostic_observer_sha256": "9a0dffe955b125f99824c3e5c3456545adc71e20dd8a9834ec1f498adfb9aed5",
+    "status": 101,
+    "qualified": false,
+    "log_sha256": "9b1dcb2f3c4d050d9edcc62de7f338509988724ef4501a4258f0d1d7d0594b19",
+    "calls64_refusal": {
+      "source": "module calls; @id(\"f\") fn f(x:i64)->i64 {x} @id(\"main\") fn main()->i64 {f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)+f(0)}",
+      "source_sha256": "5c73ba5f6ff61f92bca916bf88899327b9bd86bf601ca481ef858447b62b2ace",
+      "diagnostics": [
+        {
+          "code": "SPX-H006",
+          "help": null,
+          "message": "cleanup plan for function `main` failed independent replay: ordinary builder already failed",
+          "path": null,
+          "severity": "error",
+          "span": null
+        }
+      ],
+      "paid": 67108693,
+      "limit": 67108864,
+      "floor": 0,
+      "refused": true,
+      "first_refusal": {
+        "requested": 2536,
+        "remaining": 171,
+        "floor": 0,
+        "stage": "HirValidation"
+      }
+    },
+    "records": [
+      {
+        "source_sha256": "18337dbbbb47ded05578088e512e04256c04085b0600d12853f36ba748ae7a14",
+        "accepted_graph_sha256": "2865c26c8f30ad52fcb9b87ca4bb87fcd7d5c1fc5136ab26a96efcd1790b533f",
+        "source_bytes": 306,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          15,
+          31,
+          63,
+          127,
+          1,
+          3,
+          7,
+          15,
+          31,
+          63,
+          127
+        ],
+        "full_frame_backing": 71136,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 29534191,
+        "allocations": 20564,
+        "reallocations": 3580,
+        "allocated": 6704592,
+        "freed": 6704592,
+        "live": 0,
+        "highwater": 700612,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 29534191,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 29534191,
+            "paid": 29534191,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 29534190,
+            "paid": 29534070,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 29534191,
+            "paid": 29534070,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 14877448,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "f88b842ca83f13a7004e4212b780fc4207a548b3b334f05cf37272a23893f268",
+        "accepted_graph_sha256": "e2889eeda5da67bc76a53aba77a0a4ce1667c8508a708d9a1458b51b4c2a0684",
+        "source_bytes": 45,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          1,
+          3
+        ],
+        "full_frame_backing": 1152,
+        "replacement_bill": 0,
+        "joins": 0,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 0,
+        "paid": 367458,
+        "allocations": 756,
+        "reallocations": 62,
+        "allocated": 215810,
+        "freed": 215810,
+        "live": 0,
+        "highwater": 83580,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 367458,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 367458,
+            "paid": 367458,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 367457,
+            "paid": 366942,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 515,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `t.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 367458,
+            "paid": 366942,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 516,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `t.main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 191508,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:6:t.main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "d4cd699c6d062a45b38a866210ebd82adcdea3021a3d1c8401dac6899bd16c6d",
+        "accepted_graph_sha256": "3c89b67b8fcc47cde1e19fd2bcdf2dc6eea76cba61d086975411193e54fe5ce4",
+        "source_bytes": 103,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          1,
+          3,
+          7
+        ],
+        "full_frame_backing": 3168,
+        "replacement_bill": 7058,
+        "joins": 4,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 2,
+        "paid": 1515506,
+        "allocations": 2507,
+        "reallocations": 458,
+        "allocated": 404907,
+        "freed": 404907,
+        "live": 0,
+        "highwater": 95493,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 1515506,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 1515506,
+            "paid": 1515506,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 1515505,
+            "paid": 1515385,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `w.main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 1515506,
+            "paid": 1515385,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `w.main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 780309,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:6:w.main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "f9e7a56a38026b8276100d19b2a1ff2b69eb9a6198c04993fa9c9833d3426c37",
+        "accepted_graph_sha256": "ddeed4cf23564414ac79d6ae8f960416543e4ca826351a48a0da96bedeea96f5",
+        "source_bytes": 74,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          1,
+          3,
+          7
+        ],
+        "full_frame_backing": 3168,
+        "replacement_bill": 7058,
+        "joins": 4,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 2,
+        "paid": 1061063,
+        "allocations": 1758,
+        "reallocations": 364,
+        "allocated": 331533,
+        "freed": 331533,
+        "live": 0,
+        "highwater": 91958,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 1061063,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 1061063,
+            "paid": 1061063,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 1061062,
+            "paid": 1060942,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 1061063,
+            "paid": 1060942,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 545010,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "33fe529fa538d907e695941f518b6e32088b97c3ac0e71bc4b3260c97a9c527e",
+        "accepted_graph_sha256": "7b3611cd50bf3a82b7fd6a9e6b07175377c56f3c127453d1f4ed621e348d43c0",
+        "source_bytes": 84,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          1,
+          3,
+          7
+        ],
+        "full_frame_backing": 3168,
+        "replacement_bill": 7058,
+        "joins": 4,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 2,
+        "paid": 917234,
+        "allocations": 1588,
+        "reallocations": 316,
+        "allocated": 300901,
+        "freed": 300901,
+        "live": 0,
+        "highwater": 91111,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 917234,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 917234,
+            "paid": 917234,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 917233,
+            "paid": 917113,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 917234,
+            "paid": 917113,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 472639,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "135f2b3de4cc7de27e06fa2b42c50c47f733617fcd40c0dc5c0b08cac1d16351",
+        "accepted_graph_sha256": "0f0a43a8121e23dac52cac7ccbb1a722927910c4a7bdb7e93446f4b94a154107",
+        "source_bytes": 66,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          1,
+          3,
+          7
+        ],
+        "full_frame_backing": 3168,
+        "replacement_bill": 7058,
+        "joins": 4,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 2,
+        "paid": 889761,
+        "allocations": 1522,
+        "reallocations": 309,
+        "allocated": 291996,
+        "freed": 291996,
+        "live": 0,
+        "highwater": 90048,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 889761,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 889761,
+            "paid": 889761,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 889760,
+            "paid": 889640,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 889761,
+            "paid": 889640,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 458757,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "11eae702419fb3edb989643df67337ed677bbfd78b9a37857db80dcebb4c947c",
+        "accepted_graph_sha256": "2e7352d75ce2be6d7b5ea27fc1c3dd4b9e02fcc8b2b01a6d25c3258fd94264a7",
+        "source_bytes": 410,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          15,
+          1,
+          3,
+          7,
+          15
+        ],
+        "full_frame_backing": 7488,
+        "replacement_bill": 22116,
+        "joins": 8,
+        "variant_views": 12,
+        "arm_views": 8,
+        "finishes": 4,
+        "paid": 3901753,
+        "allocations": 9850,
+        "reallocations": 2111,
+        "allocated": 1020623,
+        "freed": 1020623,
+        "live": 0,
+        "highwater": 114262,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 3901753,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 3901753,
+            "paid": 3901753,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 3901752,
+            "paid": 3901237,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 515,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 3901753,
+            "paid": 3901237,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 516,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 2054236,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "c78122be72c105d91e535cd8fb3818832610a1c8a0c883c8db7cbdfd3f623d0f",
+        "accepted_graph_sha256": "400a857d5cbe2a388002c11daa12b59de95da426b3e1bc77783ac38b7bd4a7a3",
+        "source_bytes": 365,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          15,
+          31,
+          63,
+          1,
+          3,
+          7,
+          15,
+          31,
+          63
+        ],
+        "full_frame_backing": 34560,
+        "replacement_bill": 112928,
+        "joins": 64,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 32,
+        "paid": 51018309,
+        "allocations": 9938,
+        "reallocations": 2838,
+        "allocated": 1531707,
+        "freed": 1531707,
+        "live": 0,
+        "highwater": 125361,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 51018309,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 51018309,
+            "paid": 51018309,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 51018308,
+            "paid": 51018188,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 51018309,
+            "paid": 51018188,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 25607498,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "7f96ef43fa30495aa3d6bee571ba375ac6003c3ee775c916729035b9b4877aed",
+        "accepted_graph_sha256": "7ac0e4e16114294a561fe526ddb992878c87ffc53d182d7fea484db3a7a7b9fb",
+        "source_bytes": 215,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          7,
+          1,
+          3,
+          7
+        ],
+        "full_frame_backing": 3168,
+        "replacement_bill": 11058,
+        "joins": 4,
+        "variant_views": 6,
+        "arm_views": 4,
+        "finishes": 2,
+        "paid": 826523,
+        "allocations": 1661,
+        "reallocations": 322,
+        "allocated": 297762,
+        "freed": 297762,
+        "live": 0,
+        "highwater": 92390,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 826523,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 826523,
+            "paid": 826523,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 826522,
+            "paid": 826402,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 120,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 8,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 826523,
+            "paid": 826402,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 121,
+              "requested": 121,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `main` failed independent replay: cleanup replay physical reservation exhausted during ordinary plan retained final Zip next receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 430447,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      },
+      {
+        "source_sha256": "8c1106c497c9a3a33620af1837feae5b38883298b49c3543e0dc6ae665fdcaa8",
+        "accepted_graph_sha256": "38b11cb98b7555bd6e4846ad6fb729fbfaa78c1a18dabfc5833ca632837fc575",
+        "source_bytes": 187,
+        "frame_size": 144,
+        "frame_align": 8,
+        "requested_capacities": [
+          1,
+          3,
+          1,
+          3,
+          1,
+          3,
+          7,
+          1,
+          3,
+          1,
+          3,
+          1,
+          3,
+          1,
+          3,
+          7,
+          1,
+          3
+        ],
+        "full_frame_backing": 6624,
+        "replacement_bill": 14116,
+        "joins": 8,
+        "variant_views": 0,
+        "arm_views": 0,
+        "finishes": 4,
+        "paid": 3617998,
+        "allocations": 3869,
+        "reallocations": 818,
+        "allocated": 559267,
+        "freed": 559267,
+        "live": 0,
+        "highwater": 104071,
+        "cases": {
+          "full": {
+            "limit": 67108864,
+            "paid": 3617998,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "exact": {
+            "limit": 3617998,
+            "paid": 3617998,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": []
+          },
+          "short": {
+            "limit": 3617997,
+            "paid": 3617482,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 515,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `identity` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "zero": {
+            "limit": 0,
+            "paid": 0,
+            "floor": 0,
+            "first_refusal": {
+              "floor": 0,
+              "remaining": 0,
+              "requested": 12,
+              "stage": "HirLowering"
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "nested byte lowering ancestry storage refused",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "floor": {
+            "limit": 3617998,
+            "paid": 3617482,
+            "floor": 1,
+            "first_refusal": {
+              "floor": 1,
+              "remaining": 516,
+              "requested": 516,
+              "stage": null
+            },
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "cleanup plan for function `identity` failed independent replay: cleanup replay physical reservation exhausted during enumerated HIR flat representation probe receivers",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          },
+          "hostile": {
+            "limit": 67108864,
+            "paid": 1843354,
+            "floor": 0,
+            "first_refusal": null,
+            "diagnostics": [
+              {
+                "code": "SPX-H006",
+                "help": null,
+                "message": "expression `declaration:4:main:expression:4:body` has inconsistent ownership",
+                "path": null,
+                "severity": "error",
+                "span": null
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "binary_sha256": "3f8c2dd0de7f90d3250d97d8de7082a1494515a02f76b4125328d902a9f8a208"
+  },
+  "records_per_image": 60,
+  "diagnostic_observation_complete": true
+}

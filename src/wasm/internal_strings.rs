@@ -302,6 +302,7 @@ fn emit_selected(
             &resolved,
             &closure,
             literal_format,
+            toolkit,
         )
     } else {
         runtime::render(

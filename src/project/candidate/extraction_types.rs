@@ -203,6 +203,7 @@ fn charge(nodes: &mut usize, count: usize) -> Result<()> {
 fn scalar(ty: &ResolvedType) -> Option<Type> {
     match ty {
         ResolvedType::I64 => Some(Type::I64),
+        ResolvedType::U32 => Some(Type::U32),
         ResolvedType::I32 => Some(Type::I32),
         ResolvedType::U8 => Some(Type::U8),
         ResolvedType::Usize => Some(Type::Usize),

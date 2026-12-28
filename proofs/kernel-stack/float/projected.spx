@@ -1,0 +1,13 @@
+module geometry.projection;
+
+@id("geometry.main")
+fn main() -> i64
+{
+    42
+}
+
+@id("geometry.shift")
+fn shift(origin: f64, point: f64) -> f64
+{
+    point - origin
+}

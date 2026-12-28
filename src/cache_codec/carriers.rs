@@ -17,7 +17,7 @@ mod ast {
         5 => ArrayU8(length), 6 => F32, 7 => F64, 8 => Bool,
         9 => String, 10 => Bytes, 11 => Str, 12 => SliceU8,
         13 => Named { name, arguments }, 14 => Function { parameters, result }, 15 => OnceFunction, 16 => OnceFunctionI64, 17 => OnceFunctionI64Pair, 18 => MutFunctionI64,
-        19 => StringMap, 20 => Never
+        19 => StringMap, 20 => Never, 21 => U32
     });
     codec_enum!(LexicalExitKind { 0 => Break, 1 => Continue, 2 => Return });
     codec_enum!(ParamMode { 0 => Value, 1 => Own, 2 => Borrow, 3 => Shared });
@@ -233,11 +233,15 @@ mod ast {
     codec_enum!(TestInputKind {
         0 => GivenFile, 1 => GivenEnv, 2 => GivenStdin, 3 => GivenArgs,
         4 => ExpectStdout, 5 => ExpectStderr, 6 => ExpectFile,
-        7 => ExpectCalled, 8 => ExpectNotCalled, 9 => ExpectFollowedBy, 10 => ExpectCallCount
+        7 => ExpectCalled, 8 => ExpectNotCalled, 9 => ExpectFollowedBy, 10 => ExpectCallCount,
+        11 => GivenClock
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });
-    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law });
+    codec_enum!(FunctionAnnex {
+        0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law,
+        3 => Refinement, 4 => Refined { inputs, result }, 5 => ProtocolBound(name)
+    });
     codec_struct!(Param {
         name,
         mode,
@@ -264,7 +268,7 @@ mod ast {
         25 => Closure { params, return_type, body, owning, retained, mutable },
         26 => Yield { request },
         27 => LexicalExit { kind, value }, 28 => BorrowedUtf8Literal(value),
-        29 => VecConstructor { element, count, value }
+        29 => VecConstructor { element, count, value }, 30 => Uint32(value)
     });
     codec_struct!(MatchArm {
         pattern,
@@ -304,8 +308,10 @@ mod ast {
     codec_struct!(FieldTarget { name, span });
     codec_enum!(LetSyntax {
         0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
-        4 => RangeFor, 5 => Audited(audited), 6 => Decreases
+        4 => RangeFor, 5 => Audited(audited), 6 => Decreases,
+        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair)
     });
+    codec_struct!(ScopedPairSyntax { left, right });
     codec_struct!(AuditedCall { reason, discarded });
     codec_struct!(StatementIfSyntax {
         branches,
@@ -603,6 +609,36 @@ mod tests {
     }
 
     #[test]
+    fn scoped_pair_syntax_roundtrip_keeps_binding_and_rejects_unknown_tag() {
+        use crate::ast::{ExprKind, LetSyntax, Statement};
+        let program = crate::parse(
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/pair-binding-v1/bound.spx"),
+            "pricing.spx",
+        )
+        .unwrap();
+        let bytes = encode(&program).unwrap();
+        let restored: crate::ast::Program = decode(&bytes).unwrap();
+        assert_eq!(restored.functions, program.functions);
+        assert_eq!(encode(&restored).unwrap(), bytes);
+        assert!(crate::format::canonical(&restored).contains("let (goods, fee) = parallel("));
+        let ExprKind::Block { statements, .. } = &restored.functions.last().unwrap().body.kind
+        else {
+            panic!("main block")
+        };
+        let Statement::Let { syntax, .. } = &statements[1] else {
+            panic!("pair temporary")
+        };
+        assert!(matches!(syntax, LetSyntax::ScopedPair(_)));
+        roundtrip(syntax);
+        let mut wire = encode(syntax).unwrap();
+        assert_eq!(&wire[..2], &9u16.to_le_bytes());
+        for tag in [0u16, u16::MAX] {
+            wire[..2].copy_from_slice(&tag.to_le_bytes());
+            assert!(decode::<LetSyntax>(&wire).is_err());
+        }
+    }
+
+    #[test]
     fn statement_if_syntax_roundtrip_preserves_authored_and_normalized_branches() {
         use crate::ast::{BranchTail, LetSyntax, StatementIfSyntax};
         roundtrip(&LetSyntax::Authored);
@@ -610,6 +646,8 @@ mod tests {
         roundtrip(&LetSyntax::ExpressionStatement);
         roundtrip(&LetSyntax::RangeFor);
         roundtrip(&LetSyntax::Decreases);
+        roundtrip(&LetSyntax::InvariantEntry);
+        roundtrip(&LetSyntax::InvariantPass);
         roundtrip(&LetSyntax::Audited(Box::new(crate::ast::AuditedCall {
             reason: "shown on purpose".into(),
             discarded: true,

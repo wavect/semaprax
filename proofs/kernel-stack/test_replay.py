@@ -15,7 +15,7 @@ import replay as r  # noqa: E402
 
 class Evidence(unittest.TestCase):
     def test_graph_strings_never_become_lean_expressions(self):
-        for invalid in ['x")\n#eval "oops', "a b", "foo\\", "", None]:
+        for invalid in ['x")\n#eval "oops', "a b", "auto:a:b", "foo\\", "", None]:
             with self.assertRaises(ValueError):
                 r.spelling(invalid)
         with self.assertRaises(ValueError):
@@ -35,6 +35,8 @@ class Evidence(unittest.TestCase):
                 )
 
     def test_witness_rejects_bad_names_indices_and_hidden_terms(self):
+        function = dict(params=[], ret="i64", body=("i", 1), requires=[], ensures=[])
+        r.witness.witness([function], 0)
         for body in [
             ("i", "0) --"),
             ("i", False),
@@ -49,13 +51,18 @@ class Evidence(unittest.TestCase):
             ("letIn", ("i", 1), ("var", 1)),
         ]:
             with self.subTest(body=body), self.assertRaises(ValueError):
-                r.witness.witness([dict(params=[], ret="i64", body=body)], 0)
+                r.witness.witness([function | dict(body=body)], 0)
+        for clause in (("i", 1), ("var", 0), ("cmp", "gt", ("var", 0), ("i", 0))):
+            with self.subTest(clause=clause), self.assertRaises(ValueError):
+                # No parameters, and a precondition has no result to read.
+                r.witness.witness([function | dict(requires=[clause])], 0)
 
     def test_call_budget_uses_whole_table_and_syntactic_edges(self):
+        def fn(body, requires=(), ensures=()):
+            return dict(body=body, requires=requires, ensures=ensures)
+
         def chain(count):
-            return [dict(body=("i", 0))] + [
-                dict(body=("call", i - 1, [])) for i in range(1, count)
-            ]
+            return [fn(("i", 0))] + [fn(("call", i - 1, [])) for i in range(1, count)]
 
         self.assertIn("theorem ranked", r.ranks.witness(chain(256), 255))
         self.assertEqual(r.ranks.witness(chain(257), 256), "")
@@ -67,12 +74,15 @@ class Evidence(unittest.TestCase):
             ("and", ("b", False), ("call", 0, [])),
         ]:
             with self.subTest(expr=expr):
-                self.assertEqual(
-                    r.ranks.witness([dict(body=expr), dict(body=("i", 1))], 1), ""
-                )
+                for looped in (
+                    fn(expr),
+                    fn(("i", 0), requires=[expr]),
+                    fn(("i", 0), ensures=[expr]),
+                ):
+                    self.assertEqual(r.ranks.witness([looped, fn(("i", 1))], 1), "")
         for bad in [True, -1, 1, "0) --"]:
             with self.assertRaises(ValueError):
-                r.ranks.witness([dict(body=("call", bad, []))], 0)
+                r.ranks.witness([fn(("call", bad, []))], 0)
 
     def test_axiom_allowlist(self):
         names = [
@@ -96,6 +106,8 @@ class Evidence(unittest.TestCase):
             for n in [
                 "imported_binary",
                 "imported_unary",
+                "Inline.binary",
+                "Inline.unary",
                 "guard_result",
                 "restore",
                 "independent",
@@ -107,6 +119,8 @@ class Evidence(unittest.TestCase):
         names += [
             "Bridge." + n
             for n in [
+                "negateBlock",
+                "binaryBlock",
                 "Runs.chain",
                 "Runs.sticky",
                 "pushI",
@@ -124,6 +138,7 @@ class Evidence(unittest.TestCase):
                 "simulation",
                 "exported",
                 "program_sound",
+                "measured",
                 "certify",
                 "graphBudget",
                 "stableCall",
@@ -143,6 +158,7 @@ class Evidence(unittest.TestCase):
                 "exportedImage",
                 "rankedImage",
                 "Build.total",
+                "Build.boundFile",
                 "Build.totalFile",
             ]
         ]
@@ -158,6 +174,7 @@ class Evidence(unittest.TestCase):
                 "drift",
                 "badGuard",
                 "wrongLimit",
+                "plainCertified",
             ]
         ]
         text = b"".join(
@@ -412,6 +429,8 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         self.assertEqual(raw[-2:], bytes([8, 11]))
         changed = raw[:-2] + bytes([7, 11])
         self.assertEqual(r.artifacts.main_index(changed), 0)
+        plain = (self.work / "0/plain/app.wasm").read_bytes()
+        self.assertEqual(plain[-2:], bytes([8, 11]))
         module.write_bytes(changed)
         r.run(
             self.work,
@@ -423,7 +442,8 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         mutations = [
             (r.array(source), r.array(source.replace(b"other()", b"renamed()"))),
             (r.array(raw), r.array(changed)),
-            (".inr (.i (18))", ".inl 4"),
+            (r.array(plain), r.array(plain[:-2] + bytes([7, 11]))),
+            (".inr (.i (18))", ".inl (.arithmetic 4)"),
         ]
         for original, replacement in mutations:
             self.assertEqual(chunk.count(original.encode()), 1)
@@ -450,9 +470,13 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         )
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
-        self.assertEqual(log.count(b"\nis false\n"), 6, log[-1000:])
-        self.assertEqual(log.count(b": error:"), 8, log[-1000:])
+        self.assertEqual(log.count(b"\nis false\n"), 8, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 11, log[-1000:])
         self.assert_structural_failure(log, text, "Tampered")
+        number = text[: text.index(b"theorem plainGenerated")].count(b"\n") + 2
+        self.assertRegex(
+            log, rf"Tampered\.lean:{number}:\d+: error: Tactic .rfl. failed".encode()
+        )
         for theorem in (
             "printed",
             "emitted",

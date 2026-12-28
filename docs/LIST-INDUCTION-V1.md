@@ -25,7 +25,10 @@ Each constructed spine is limited to 8192 nodes; this is not a total
 allocation limit across several shared lists. One more item fails with
 `semaprax.runtime.v1` status 2 on every engine. Core Wasm uses private immutable
 16-byte cells, enforces the same per-list bound, and resets its heap at each
-root invocation. Public adapters, effects and mixed profiles retain the named
+root invocation. In a package of `semaprax build --target web` without `--export`,
+a list may stand beside texts, records, collections and the permits that such a
+package admits; its cells then share the module memory with those values. Public
+adapters and raw modules with anything beside lists and scalars retain the named
 `SPX-W130` refusal. The test modules of `semaprax test --target wasm` are the exception:
 their list heap starts behind the test's other memory.
 

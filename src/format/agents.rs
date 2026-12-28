@@ -30,7 +30,7 @@ pub(super) fn write_agents(
         writeln!(output, "    operations {{").unwrap();
         for operation in &agent.operations {
             if let Some(function) = agent.embedded_function(operation, &program.functions) {
-                write_function(function, output, placement, 2);
+                write_function(function, output, placement, 2, false);
                 continue;
             }
             placement.leading(output, operation.span.start, 2);

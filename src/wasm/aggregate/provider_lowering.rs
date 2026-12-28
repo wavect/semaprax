@@ -69,7 +69,7 @@ pub(in crate::wasm) fn lower_public_generic_provider_closure(
             crate::hir::ResolvedTypeDeclarationKind::Resource { .. }
         )
     }) {
-        return Err(resource_gate());
+        return Err(resource_gate(program));
     }
     if program
         .function_templates

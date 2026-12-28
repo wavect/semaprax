@@ -45,6 +45,16 @@ def _path(value):
     return Path(value)
 
 
+def _launch_directories(env, roots):
+    for key in ("PATH", "HOME", "TMPDIR"):
+        directory = _path(env[key])
+        # POSIX splits PATH even when the unsplit spelling names a real directory.
+        # An empty component also introduces the agent's working directory.
+        if key == "PATH":
+            _require(":" not in env[key], "PATH must name one directory")
+        _require(not any(_within(directory, root) for root in roots), "mutable launch environment")
+
+
 def _sha(value):
     _require(type(value) is str and _SHA.fullmatch(value) is not None, "SHA256 required")
     return value
@@ -205,9 +215,7 @@ def _parse(raw: bytes, digest: str):
     _require(all(type(v) is str and "\0" not in v for v in env.values()), "environment string")
     _require(env["LANG"] == "C" and env["LC_ALL"] == "C" and env["TZ"] == "UTC",
              "fixed locale required")
-    for key in ("PATH", "HOME", "TMPDIR"):
-        _path(env[key])  # PATH is one protected directory, never ambient search.
-        _require(not any(_within(Path(env[key]), root) for root in roots), "mutable launch environment")
+    _launch_directories(env, roots)
     overrides = value["command_env"]
     _keys(overrides, _ENV, "command environment")
     _require(overrides == env, "command must retain exact declared launch environment")

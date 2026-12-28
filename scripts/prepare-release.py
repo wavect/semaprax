@@ -45,6 +45,7 @@ MANUAL_VERSION_FILES = {"docs/INSTALL.md", "docs/index.md"}
 RUNTIME_CONTRACT_TEST = "tests/component_runtime_ci_contract.rs"
 LOCK_MANIFESTS = (
     "Cargo.toml",
+    "crates/semaprax-playground/Cargo.toml",
     "examples/calculator-rust/Cargo.toml",
     "examples/embedding-api/Cargo.toml",
     "examples/owned-data-rust/Cargo.toml",

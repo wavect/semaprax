@@ -124,7 +124,11 @@ fn ordinary_vec_renewal_settles_untouched_owners_on_every_engine() {
         (2, clear, 0),
         (3, failure("vec_push<i64>(values,i)"), 1),
         (4, failure("vec_set<i64>(values,1usize,i)"), 2),
-        (5, failure("vec_reserve_exact<i64>(values,8192usize)"), 3),
+        (
+            5,
+            failure("vec_reserve_exact<i64>(values,16777216usize)"),
+            3,
+        ),
     ] {
         let root = crate::temp_dir::TempDir::new(&format!("vec-loop-renewal-{index}"));
         let path = root.join("program.spx");
@@ -333,12 +337,12 @@ const read=(v,t)=>{const e=entries.get(key(v));if(!e||e.tag!==t)throw Error('car
 const alloc=(tag,capacity,values=[])=>{const token=next++;entries.set(key(token),{tag,capacity,values});return token};
 const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:a=>-a,
 spx_contract_fail:selector=>{const code=selector-12;if(selector<13||selector>15)throw Error('selector');throw Object.assign(Error('vec failure'),{domain_id:'semaprax.vec.v1',code})},
-spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=8192?alloc(tag,n):0n},
+spx_vec_with_capacity:(tag,c)=>{const n=Number(c);return n<=16777216?alloc(tag,n):0n},
 spx_vec_push:(v,t,b)=>{const e=read(v,t);if(e.values.length>=e.capacity)return 0n;entries.delete(key(v));return alloc(t,e.capacity,e.values.concat([b]))},
 spx_vec_len:(v,t)=>BigInt(read(v,t).values.length),spx_vec_capacity:(v,t)=>BigInt(read(v,t).capacity),
 spx_vec_get:(v,t,i)=>{const e=read(v,t),n=Number(i);if(n<0||n>=e.values.length)throw Error('get');return e.values[n]},
 spx_vec_drop:v=>{if(!entries.delete(key(v)))throw Error('drop')}};
-env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>8192)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
+env.spx_vec_reserve_exact=(v,t,a)=>{const e=read(v,t),n=Number(a),capacity=Math.max(e.capacity,e.values.length+n);if(!Number.isSafeInteger(n)||n<0||capacity>16777216)return 0n;entries.delete(key(v));return alloc(t,capacity,e.values.slice())};
 env.spx_vec_set=(v,t,i,b)=>{const e=read(v,t),n=Number(i);if(!Number.isSafeInteger(n)||n<0||n>=e.values.length)return 0n;const values=e.values.slice();values[n]=b;entries.delete(key(v));return alloc(t,e.capacity,values)};
 env.spx_vec_clear=(v,t)=>{const e=read(v,t);entries.delete(key(v));return alloc(t,e.capacity,[])};
 WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){let failed=false;try{const value=instance.exports.semaprax_main();if(expected!==0||value!==7n)throw Error('value')}catch(error){if(expected===0||error.domain_id!=='semaprax.vec.v1'||error.code!==expected)throw error;failed=true}if(failed!==(expected!==0)||entries.size!==0)throw Error(`settlement:${entries.size}`)}}).catch(error=>{console.error(error);process.exit(2)});

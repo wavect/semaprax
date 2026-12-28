@@ -270,7 +270,13 @@ fn authenticate_target<'a>(
         }
     }
     let module = provider.ok_or(Refused::MISMATCH)?;
-    let inventory = module.scalar_helpers.as_deref().ok_or(Refused::MISMATCH)?;
+    let inventory = match module.scalar_helpers.as_deref() {
+        Some(inventory) => inventory,
+        None if module.helper_work_exhausted => {
+            return Err(Refused::MISMATCH.at(super::super::HELPER_WORK))
+        }
+        None => return Err(Refused::MISMATCH),
+    };
     charge(
         resources,
         anchor,

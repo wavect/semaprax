@@ -236,11 +236,82 @@ fn casts_of_compiler_results_and_loop_binders_run() {
 #[test]
 fn casts_of_undeclared_binders_stay_refused() {
     for statements in [
-        "let o: Result<i64, i64> = Ok(1);\n    match o { Ok(v) => v as usize, Err(e) => 0usize, };\n    0",
         "let m = map_new<i64, string>(1usize);\n    map_get_or<i64, string>(m, 1, \"a\") as i64",
         "let names = vec_of<string>(\"a\");\n    let mut t = 0;\n    for name in names { t += name as i64; }\n    t",
     ] {
         let error = parse(&body(statements), Path::new("casts.spx")).unwrap_err();
         assert_eq!(error.code, "SPX-P106", "{statements}");
+    }
+}
+
+const FIELDS: &str = r#"module test.f;
+
+@id("f.at")
+record At { x: i64, y: f64, k: usize }
+
+@id("f.sale")
+record Sale { @id("f.sale.item") item: string, @id("f.sale.count") count: i64 }
+
+@id("main")
+fn main() -> i64
+{
+    let points: Vec<At> = [At { x: 2, y: 2.5, k: 1usize }, At { x: 0, y: 0.25, k: 2usize }];
+    let weights: Vec<i64> = [10, 20, 30];
+    let mut total = 0;
+    for p in points {
+        let part = p.x as f64 * p.y;
+        total += part as i64 + weights[p.x] + weights[p.k];
+    }
+    let sales: Vec<Sale> = [Sale { item: "pen", count: 1 }, Sale { item: "ink", count: 2 }];
+    let ranked = vec_sort_by<Sale>(sales, "count:desc");
+    for sale in ranked {
+        let half = sale.count as f64 / 2.0;
+        total += (half * 1000.0) as i64 + weights[sale.count];
+        let name = string_from_str(string_as_str(sale.item));
+        total += string_len(name) * 10000;
+    }
+    let one = Sale { item: "cup", count: 1 };
+    total + weights[one.count] * 1000000
+}
+"#;
+
+/// The records of a file declare the types of their fields (#3036).
+#[test]
+fn a_record_field_has_its_declared_type() {
+    let sugar = program(FIELDS);
+    let errors: Vec<_> = verify::verify(&sugar)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    for explicit in [
+        "f64_from_i64(p.x) * p.y",
+        "vec_get<i64>(weights, usize_from_i64(p.x))",
+        "vec_get<i64>(weights, p.k)",
+        "f64_from_i64(sale.count)",
+        "vec_get<i64>(weights, usize_from_i64(one.count))",
+        "string_from_str(sale.item)",
+    ] {
+        assert!(canonical.contains(explicit), "{explicit}\n{canonical}");
+    }
+    assert_eq!(format::canonical(&program(&canonical)), canonical);
+    // 5 + 30 + 20, 0 + 10 + 30, 1000 + 30, 500 + 20, two names of three bytes,
+    // and 20 million.
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = run(FIELDS, native);
+        assert!(
+            output.status.success(),
+            "native={native}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "20061645",
+            "native={native}"
+        );
     }
 }

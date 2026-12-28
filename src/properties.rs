@@ -1,4 +1,5 @@
 //! Deterministic, read-only Property-Test Generation v1.
+mod boundaries;
 mod carrier;
 mod data;
 mod laws;
@@ -214,7 +215,9 @@ fn option_error(message: String) -> Diagnostic {
 }
 
 /// The property report of one source that a Project check already admitted.
-/// A call into another module is unresolved here and defers its function.
+/// A call into another module is unresolved here and defers its function. A
+/// callee's postconditions are checked, as in a run, so that a sample which
+/// breaks one is not a counterexample to the caller's clause.
 pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String, Diagnostic> {
     let program = parse(source, path)?;
     let options = PropertyTestOptions::new(
@@ -223,7 +226,46 @@ pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String,
         graph::MAX_AGENT_CONTEXT_BYTES,
         DEFAULT_SEED,
     )?;
-    Ok(build_report(source, path, &program, &options))
+    Ok(build_report(source, path, &program, &options, true))
+}
+
+/// [`sample_checked_source`] of the functions that state an `ensures`, in at
+/// most `budget` steps, which it takes from `budget`. Each function gets an
+/// equal share of what is left, so none takes the share of a later one; a
+/// function that uses up its share has no row. The inputs are those of the
+/// full report.
+pub(crate) fn sample_within(
+    source: &str,
+    path: &Path,
+    budget: &mut usize,
+) -> Result<String, Diagnostic> {
+    let program = parse(source, path)?;
+    let options = PropertyTestOptions::new(
+        DEFAULT_MAX_CASES,
+        MAX_FUNCTIONS_LIMIT,
+        graph::MAX_AGENT_CONTEXT_BYTES,
+        DEFAULT_SEED,
+    )?;
+    let mut analyzer = Analyzer::new(&program);
+    analyzer.source = Some(source);
+    analyzer.strict_nested = true;
+    let allowed = (*budget).min(MAX_TOTAL_STEPS);
+    let functions = program.functions.iter().enumerate();
+    let stated: Vec<_> = functions
+        .filter(|(_, function)| !function.ensures.is_empty())
+        .collect();
+    let mut entries = Vec::new();
+    for (at, &(index, function)) in stated.iter().enumerate() {
+        let share = allowed.saturating_sub(analyzer.steps) / (stated.len() - at);
+        analyzer.limit = analyzer.steps + share;
+        if let FunctionOutcome::Analyzed(entry) =
+            analyzer.analyze_function(index, function, &options)
+        {
+            entries.push(entry.json);
+        }
+    }
+    *budget -= analyzer.steps.min(allowed);
+    Ok(format!("{{\"functions\":[{}]}}", entries.join(",")))
 }
 
 pub fn generate(
@@ -257,15 +299,14 @@ fn generate_with_hook(
             format!("property test hook failed: {error}"),
         )]
     })?;
-    let revision = graph::revision(&program);
-    let report = build_report(snapshot.source(), source_path, &program, options);
+    let report = build_report(snapshot.source(), source_path, &program, options, false);
     hook(HookPhase::BeforeFinalCheck, &canonical_source_path).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-I207",
             format!("property test final-check hook failed: {error}"),
         )]
     })?;
-    patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
+    patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(report)
 }
 
@@ -286,15 +327,21 @@ fn build_report<'a>(
     source_path: &Path,
     program: &'a Program,
     options: &PropertyTestOptions,
+    strict_nested: bool,
 ) -> String {
     let mut analyzer = Analyzer::new(program);
     analyzer.source = Some(source);
+    analyzer.strict_nested = strict_nested;
     let mut entries: Vec<String> = Vec::new();
     let mut summary = Summary::default();
     let mut used_cases = 0usize;
     let mut step_stop = false;
 
+    let authored = |function: &Function| !crate::ast::quantifiers::is_minted(function);
     for (index, function) in program.functions.iter().enumerate() {
+        if !authored(function) {
+            continue;
+        }
         if step_stop || entries.len() >= options.max_functions {
             break;
         }
@@ -319,8 +366,8 @@ fn build_report<'a>(
         }
     }
 
-    summary.functions_total = program.functions.len();
-    let omitted_functions = program.functions.len() - entries.len();
+    summary.functions_total = program.functions.iter().filter(|f| authored(f)).count();
+    let omitted_functions = summary.functions_total - entries.len();
     let mut reasons: Vec<&'static str> = Vec::new();
     if omitted_functions > 0 {
         reasons.push(if step_stop {
@@ -476,6 +523,7 @@ enum Value {
     Bool(bool),
     Text(std::sync::Arc<str>),
     List(std::sync::Arc<[i64]>),
+    TextList(std::sync::Arc<[String]>),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
 }
@@ -491,7 +539,7 @@ impl Value {
     ///   and NaN results stay distinguishable without relying on any
     ///   platform's decimal formatting;
     /// - text as the JSON string that `interpret --arg` takes, and a list as
-    ///   its literal.
+    ///   its literal. A text list uses compact JSON for witness replay only.
     fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
@@ -504,6 +552,9 @@ impl Value {
             Value::Bool(value) => value.to_string(),
             Value::Text(value) => data::render_text(value),
             Value::List(value) => data::render_list(value),
+            Value::TextList(value) => {
+                serde_json::to_string(value.as_ref()).expect("strings are JSON values")
+            }
             Value::Rendered(value) => value.to_string(),
         }
     }
@@ -517,6 +568,7 @@ enum RuntimeReason {
     NegationOverflow,
     CallDepthExceeded,
     CalleeRequiresViolated,
+    QuantifiedRequires(String),
     CalleeEnsuresViolated,
     CaseLimit,
     MeasureNotDecreasing,
@@ -532,7 +584,9 @@ impl RuntimeReason {
             RuntimeReason::RemainderByZero => RUNTIME_REMAINDER_BY_ZERO,
             RuntimeReason::NegationOverflow => RUNTIME_NEGATION_OVERFLOW,
             RuntimeReason::CallDepthExceeded => RUNTIME_CALL_DEPTH_EXCEEDED,
-            RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
+            RuntimeReason::CalleeRequiresViolated | RuntimeReason::QuantifiedRequires(_) => {
+                RUNTIME_CALLEE_REQUIRES_VIOLATED
+            }
             RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
             RuntimeReason::CaseLimit => "case_limit",
             RuntimeReason::MeasureNotDecreasing => "measure_not_decreasing",
@@ -578,6 +632,8 @@ struct Analyzer<'a> {
     admitted: BTreeMap<&'a str, &'a Function>,
     names: BTreeSet<&'a str>,
     steps: usize,
+    /// Evaluation stops when `steps` reaches this.
+    limit: usize,
     strict_nested: bool,
     nested_failure: Option<(String, usize)>,
     /// The last `decreases` measure that did not decrease.
@@ -604,6 +660,7 @@ impl<'a> Analyzer<'a> {
             admitted,
             names,
             steps: 0,
+            limit: MAX_TOTAL_STEPS,
             strict_nested: false,
             nested_failure: None,
             measure_failure: None,
@@ -641,12 +698,13 @@ impl<'a> Analyzer<'a> {
 
     fn scan(&mut self, expression: &Expr) -> Option<&'static str> {
         self.steps += 1;
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Some(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED);
         }
         match &expression.kind {
             ExprKind::Closure { .. } => Some(REASON_UNSUPPORTED_CALLEE),
             ExprKind::Int(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Int32(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)
@@ -731,7 +789,7 @@ impl<'a> Analyzer<'a> {
         depth: usize,
     ) -> Outcome {
         self.steps += 1;
-        if self.steps >= MAX_TOTAL_STEPS {
+        if self.steps >= self.limit {
             return Outcome::Exhausted;
         }
         match &expression.kind {
@@ -740,7 +798,9 @@ impl<'a> Analyzer<'a> {
             ExprKind::Int(value) => Outcome::Value(Value::Int(*value)),
             ExprKind::Int32(value) => Outcome::Value(Value::Int32(*value)),
             ExprKind::Uint8(value) => Outcome::Value(Value::Uint8(*value)),
-            ExprKind::Usize(_) => Outcome::Unsupported(REASON_UNSUPPORTED_PARAMETER_TYPE),
+            ExprKind::Uint32(_) | ExprKind::Usize(_) => {
+                Outcome::Unsupported(REASON_UNSUPPORTED_PARAMETER_TYPE)
+            }
             ExprKind::Char(value) => Outcome::Value(Value::Char(*value)),
             ExprKind::Float32(value) => Outcome::Value(Value::Float32(f32::from_bits(*value))),
             ExprKind::Float64(value) => Outcome::Value(Value::Float64(f64::from_bits(*value))),
@@ -850,7 +910,7 @@ impl<'a> Analyzer<'a> {
                     match self.evaluate(clause, &mut frame, depth + 1) {
                         Outcome::Value(Value::Bool(true)) => {}
                         Outcome::Value(Value::Bool(false)) => {
-                            return Outcome::Runtime(RuntimeReason::CalleeRequiresViolated);
+                            return Outcome::Runtime(data::refused_by(&callee.stable_id));
                         }
                         other => return other,
                     }
@@ -926,7 +986,7 @@ impl<'a> Analyzer<'a> {
                         Statement::While {
                             condition, body, ..
                         } => loop {
-                            if self.steps >= MAX_TOTAL_STEPS {
+                            if self.steps >= self.limit {
                                 interrupted = Some(Outcome::Exhausted);
                                 break;
                             }
@@ -1002,6 +1062,8 @@ impl<'a> Analyzer<'a> {
             .enumerate()
             .map(|(position, _)| parameter_stream_seed(options.seed, index, position))
             .collect();
+        let program = self.program;
+        let expanded = |text| crate::ast::quantifiers::expanded(program, text, |e| format::expr(e, 0));
         let requires_json: Vec<String> = function
             .requires
             .iter()
@@ -1010,7 +1072,7 @@ impl<'a> Analyzer<'a> {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&format::expr(clause, 0))
+                    quote_json(&expanded(format::expr(clause, 0)))
                 )
             })
             .collect();
@@ -1022,7 +1084,7 @@ impl<'a> Analyzer<'a> {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&function.ensures_text(index))
+                    quote_json(&expanded(function.ensures_text(index)))
                 )
             })
             .collect();
@@ -1035,18 +1097,34 @@ impl<'a> Analyzer<'a> {
         let mut counterexample: Option<String> = None;
         let mut measure_json = String::new();
 
-        for case_index in 0..options.max_cases {
-            if self.steps >= MAX_TOTAL_STEPS {
+        // A law is sampled at its constants too, after the seeded cases.
+        let extra = boundaries::cases(self.program, function);
+        let mut boundary_held = 0usize;
+        for case_index in 0..options.max_cases + extra.len() {
+            let fixed = case_index
+                .checked_sub(options.max_cases)
+                .map(|at| &extra[at]);
+            if self.steps >= self.limit {
+                // The seeded cases stand when the added ones find no room.
+                if fixed.is_some() {
+                    break;
+                }
                 return FunctionOutcome::Exhausted;
             }
-            cases_attempted += 1;
-            let environment: Environment = streams
+            cases_attempted += usize::from(fixed.is_none());
+            let mut environment: Environment = streams
                 .iter_mut()
                 .enumerate()
                 .map(|(position, stream)| data::input(function, position, stream, case_index))
                 .collect();
+            for (position, value) in fixed.into_iter().flatten() {
+                environment[*position].1 = value.clone();
+            }
 
             match self.classify(function, environment.clone()) {
+                Case::Passed if fixed.is_some() => boundary_held += 1,
+                Case::Filtered | Case::Runtime(_) if fixed.is_some() => self.measure_failure = None,
+                Case::Exhausted if fixed.is_some() => break,
                 Case::Filtered => filtered_cases += 1,
                 Case::Passed => discharged_cases += 1,
                 Case::Failed(clause_index, result_value) => {
@@ -1056,7 +1134,7 @@ impl<'a> Analyzer<'a> {
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
-                        quote_json(&function.ensures_text(clause_index)),
+                        quote_json(&expanded(function.ensures_text(clause_index))),
                         arguments_json,
                         quote_json(&result_value.render())
                     ));
@@ -1086,7 +1164,7 @@ impl<'a> Analyzer<'a> {
 \"signature\":{{\"params\":[{}],\"result\":\"{}\"}},\
 \"requires\":[{}],\"ensures\":[{}],\
 \"cases_attempted\":{},\"filtered_cases\":{},\"runtime_failures\":{},\
-\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}}}",
+\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}{}}}",
             quote_json(&function.stable_id),
             quote_json(&function.name),
             function
@@ -1111,6 +1189,7 @@ impl<'a> Analyzer<'a> {
             discharged_cases,
             counterexample_json,
             measure_json,
+            boundaries::json(extra.len(), boundary_held),
         );
         FunctionOutcome::Analyzed(AnalyzedEntry {
             json,
@@ -1183,6 +1262,7 @@ enum InputKind {
     Bool,
     Text,
     List,
+    TextList,
 }
 
 impl InputKind {
@@ -1196,7 +1276,7 @@ impl InputKind {
             Type::F32 => InputKind::Float32,
             Type::F64 => InputKind::Float64,
             Type::Bool => InputKind::Bool,
-            Type::Usize
+            Type::U32 | Type::Usize
             | Type::String
             | Type::Str
             | Type::SliceU8 | Type::StringMap
@@ -1226,10 +1306,12 @@ impl InputKind {
             InputKind::Bool => 2,
             InputKind::Text => data::text_lattice_len(),
             InputKind::List => data::list_lattice_len(),
+            InputKind::TextList => sampler::TEXT_LISTS.len(),
         }
     }
 }
 
+use data::{checked_int, checked_int32, checked_uint8};
 use sampler::{parameter_stream_seed, splitmix64};
 use scalar_types::{is_admitted_scalar, scalar_type_text};
 
@@ -1239,6 +1321,7 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
     match kind {
         InputKind::Text => return data::text_value(state, case_index),
         InputKind::List => return data::list_value(state, case_index),
+        InputKind::TextList => return Value::TextList(sampler::text_list(state, case_index)),
         InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }
@@ -1406,27 +1489,6 @@ fn float_ordered(op: BinaryOp, ordering: Option<std::cmp::Ordering>, equal: bool
         _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
     };
     Outcome::Value(Value::Bool(value))
-}
-
-fn checked_int(value: Option<i64>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Int(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
-}
-
-fn checked_int32(value: Option<i32>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Int32(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
-}
-
-fn checked_uint8(value: Option<u8>) -> Outcome {
-    match value {
-        Some(value) => Outcome::Value(Value::Uint8(value)),
-        None => Outcome::Runtime(RuntimeReason::ArithmeticOverflow),
-    }
 }
 
 #[cfg(test)]

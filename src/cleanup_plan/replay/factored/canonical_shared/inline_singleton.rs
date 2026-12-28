@@ -86,6 +86,16 @@ enum CanonicalFrame<'hir> {
     Exit(SharedWeighted, u64, Vec<(Label, SharedWeighted)>),
     ExitOne(SharedWeighted, u64, (&'hir Label, SharedWeighted)),
 }
+// On wasm32 the ordinary two-way frame can use a null niche. ExitOne
+// needs a separate tag, including padding to the frame's alignment.
+// Each reserve_vec call for frames pays for the actual inline element,
+// including that tag, on every replacement of the backing.
+#[cfg(target_arch = "wasm32")]
+const _: () = assert!(
+    std::mem::size_of::<CanonicalFrame<'static>>()
+        == std::mem::size_of::<(super::CanonicalFrame, u8)>()
+);
+#[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
     std::mem::size_of::<CanonicalFrame<'static>>() == std::mem::size_of::<super::CanonicalFrame>()
 );

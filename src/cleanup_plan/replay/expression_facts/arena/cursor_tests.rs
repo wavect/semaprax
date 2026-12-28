@@ -334,3 +334,290 @@ fn prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
         assert_eq!(arena.len(), 0);
     }
 }
+
+// #3244: isolate the backing decision. This does not price a new selector,
+// change the production dispatcher or measure a complete replay invoice.
+mod range_layout {
+    use super::*;
+    use crate::test_allocation_observer::{measure, Metrics};
+    use std::borrow::Cow;
+    use std::mem::{align_of, size_of};
+    use std::ptr;
+
+    #[derive(Clone, Copy)]
+    enum Arguments<'hir> {
+        Slice(&'hir [ResolvedExpr]),
+        Range(&'hir ResolvedExprKind),
+    }
+
+    impl<'hir> Arguments<'hir> {
+        fn range(kind: &'hir ResolvedExprKind) -> Option<Self> {
+            match kind {
+                ResolvedExprKind::ByteRange { .. } => Some(Self::Range(kind)),
+                _ => None,
+            }
+        }
+
+        fn len(self) -> usize {
+            match self {
+                Self::Slice(args) => args.len(),
+                Self::Range(_) => 3,
+            }
+        }
+
+        fn get(self, index: usize) -> Option<&'hir ExpressionId> {
+            match self {
+                Self::Slice(args) => args.get(index).map(|arg| &arg.id),
+                Self::Range(ResolvedExprKind::ByteRange {
+                    source, start, end, ..
+                }) => match index {
+                    0 => Some(&source.id),
+                    1 => Some(&start.id),
+                    2 => Some(&end.id),
+                    _ => None,
+                },
+                Self::Range(_) => None,
+            }
+        }
+
+        fn iter(self) -> Ids<'hir> {
+            Ids {
+                arguments: self,
+                index: 0,
+            }
+        }
+    }
+
+    struct Ids<'hir> {
+        arguments: Arguments<'hir>,
+        index: usize,
+    }
+
+    impl<'hir> Iterator for Ids<'hir> {
+        type Item = &'hir ExpressionId;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            let item = self.arguments.get(self.index)?;
+            self.index += 1;
+            Some(item)
+        }
+    }
+
+    // Mirror every other field, including the owned-or-borrowed callee.
+    struct Fact<'hir> {
+        callee: Cow<'hir, DeclarationId>,
+        instance: Option<&'hir FunctionInstanceId>,
+        arguments: Arguments<'hir>,
+        type_arguments: call_payload::Types<'hir>,
+    }
+
+    struct Candidate<'hir> {
+        key: ExpressionId,
+        fact: Option<Fact<'hir>>,
+        left: usize,
+        right: usize,
+        parent: usize,
+        next: usize,
+        height: u8,
+    }
+
+    fn candidate<'hir>(node: &Node<'hir>, range: &'hir ResolvedExpr) -> Candidate<'hir> {
+        Candidate {
+            key: node.key.clone(),
+            fact: node.fact.as_ref().map(|fact| Fact {
+                callee: fact.callee.clone(),
+                instance: fact.instance,
+                arguments: match fact.arguments {
+                    call_payload::Arguments::Slice(args) => Arguments::Slice(args),
+                    call_payload::Arguments::Range(_) => {
+                        assert_eq!(node.key, range.id);
+                        Arguments::range(&range.kind).unwrap()
+                    }
+                },
+                type_arguments: fact.type_arguments,
+            }),
+            left: node.left,
+            right: node.right,
+            parent: node.parent,
+            next: node.next,
+            height: node.height,
+        }
+    }
+
+    fn compare(rows: &[Node<'_>], held: &[Candidate<'_>], range: &ResolvedExpr) {
+        let mut seen = [false; 4];
+        assert_eq!(rows.len(), held.len());
+        for (old, new) in rows.iter().zip(held) {
+            assert_eq!(old.key, new.key);
+            assert_eq!(
+                (old.left, old.right, old.parent, old.next, old.height),
+                (new.left, new.right, new.parent, new.next, new.height)
+            );
+            let (before, after) = match (&old.fact, &new.fact) {
+                (Some(before), Some(after)) => (before, after),
+                (None, None) => {
+                    seen[0] = true;
+                    continue;
+                }
+                _ => panic!("changed fact presence"),
+            };
+            assert_eq!(before.callee, after.callee);
+            assert_eq!(before.instance, after.instance);
+            assert_eq!(before.type_arguments, after.type_arguments);
+            let args = after.arguments;
+            match (before.arguments, args) {
+                (call_payload::Arguments::Slice(old), Arguments::Slice(new)) => {
+                    assert!(ptr::eq(old, new));
+                    seen[if old.is_empty() { 1 } else { 2 }] = true;
+                }
+                (call_payload::Arguments::Range(_), Arguments::Range(kind)) => {
+                    assert!(ptr::eq(kind, &range.kind));
+                    let ResolvedExprKind::ByteRange {
+                        source, start, end, ..
+                    } = kind
+                    else {
+                        panic!("substituted range")
+                    };
+                    assert_eq!(args.len(), 3);
+                    for (i, child) in [source, start, end].into_iter().enumerate() {
+                        assert!(ptr::eq(args.get(i).unwrap(), &child.id));
+                    }
+                    seen[3] = true;
+                }
+                _ => panic!("changed argument kind"),
+            }
+            assert_eq!(before.arguments.len(), args.len());
+            let mut ids = args.iter();
+            for (i, original) in before.arguments.iter().enumerate() {
+                assert!(ptr::eq(original, args.get(i).unwrap()));
+                assert!(ptr::eq(original, ids.next().unwrap()));
+            }
+            assert!(args.get(args.len()).is_none());
+            assert!(args.get(usize::MAX).is_none());
+            assert!(ids.next().is_none() && ids.next().is_none());
+        }
+        assert_eq!(seen, [true; 4], "non-call, empty, nonempty and range");
+    }
+
+    // Same whole-vector replacement as Arena::reserve_next. Measure only
+    // the two backing alternatives over already resolved, identical inputs.
+    fn observe<T>(rows: impl ExactSizeIterator<Item = T>, inspect: impl FnOnce(&[T])) -> Metrics {
+        let last = rows.len().next_power_of_two();
+        let bytes = (2 * last - 1) * size_of::<T>();
+        let (((), metrics), refused, paid) = crate::bounded_output::with_limit_usage(bytes, || {
+            measure(|| {
+                let mut payer = physical_storage::PhysicalReservation::new(bytes);
+                let mut held = Vec::new();
+                for row in rows {
+                    if held.len() == held.capacity() {
+                        let target = physical_storage::replay_growth_capacity(
+                            held.capacity(),
+                            held.len() + 1,
+                        )
+                        .unwrap();
+                        payer.reserve_array::<T>(target).unwrap();
+                        let mut replacement = Vec::new();
+                        replacement.try_reserve_exact(target).unwrap();
+                        assert_eq!(replacement.capacity(), target);
+                        replacement.append(&mut held);
+                        held = replacement;
+                    }
+                    held.push(row);
+                }
+                assert_eq!(payer.charged(), bytes);
+                inspect(std::hint::black_box(&held));
+                drop(held);
+            })
+        });
+        assert!(!refused && !metrics.invalid);
+        assert_eq!(paid, bytes);
+        assert_eq!(metrics.allocations, last.ilog2() as usize + 1);
+        assert_eq!(metrics.reallocations, 0);
+        assert_eq!(metrics.allocated, bytes);
+        assert_eq!(metrics.highwater, (last + last / 2) * size_of::<T>());
+        assert_eq!(metrics.freed, bytes);
+        assert_eq!(metrics.live, 0);
+        metrics
+    }
+
+    fn layout<T>() -> (usize, usize) {
+        (size_of::<T>(), align_of::<T>())
+    }
+
+    #[test]
+    fn held_range_preserves_mixed_facts_and_measures_replacement_through_drop() {
+        let current = [
+            layout::<call_payload::Arguments<'_>>(),
+            layout::<call_payload::ArgumentIds<'_>>(),
+            layout::<Option<CallFact<'_>>>(),
+            layout::<Node<'_>>(),
+        ];
+        let alternate = [
+            layout::<Arguments<'_>>(),
+            layout::<Ids<'_>>(),
+            layout::<Option<Fact<'_>>>(),
+            layout::<Candidate<'_>>(),
+        ];
+        eprintln!(
+            "(bytes, alignment) arguments, iterator, optional fact, node: {current:?} -> {alternate:?}"
+        );
+        let checked = crate::check(
+            r#"module ranges;
+@id("ranges.one") fn one()->usize {1usize}
+@id("ranges.add") fn add(a:usize,b:usize)->usize {a+b}
+@id("ranges.read") fn read(input:borrow Bytes)->usize {
+ let view=bytes_as_slice(input);
+ let part=byte_range(view,0usize,1usize);
+ add(byte_len(part),one())
+}
+@id("ranges.main") fn main()->i64 {0}"#,
+            "ranges.spx",
+        )
+        .unwrap();
+        let program = crate::hir::resolve(&checked).unwrap();
+        let function = program
+            .functions
+            .iter()
+            .find(|f| f.id.as_str() == "ranges.read")
+            .unwrap();
+        let mut range = None;
+        crate::hir::function_value::walk(function, |expr| {
+            if matches!(expr.kind, ResolvedExprKind::ByteRange { .. }) {
+                assert!(range.replace(expr).is_none());
+            } else {
+                assert!(Arguments::range(&expr.kind).is_none());
+            }
+        });
+        let range = range.unwrap();
+        let (arena, refused, _) = crate::bounded_output::with_limit_usage(usize::MAX, || {
+            build(function, false).unwrap()
+        });
+        assert!(!refused && arena.balanced());
+        let rows = &arena.nodes;
+        let old = observe(
+            rows.iter().map(|n| Node {
+                key: n.key.clone(),
+                fact: n.fact.clone(),
+                left: n.left,
+                right: n.right,
+                parent: n.parent,
+                next: n.next,
+                height: n.height,
+            }),
+            |held| assert_eq!(held.len(), rows.len()),
+        );
+        let new = observe(
+            rows.iter().map(|node| candidate(node, range)),
+            |held| compare(rows, held, range),
+        );
+        assert_eq!(old.allocations, new.allocations);
+        eprintln!("mixed rows={} current={old:?} alternate={new:?}", rows.len());
+    }
+}
+
+// #3285: keep every complete historical collector on its original Node layout.
+#[path = "successor_tests.rs"]
+mod successor;
+
+#[path = "callee_tests.rs"]
+mod callee;

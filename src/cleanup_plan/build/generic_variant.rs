@@ -14,9 +14,16 @@ pub(super) fn destination(
     if expression.ownership != OwnershipMode::Own {
         return Ok(None);
     }
-    // An owned `string` arm result is one uniquely owned leaf whatever the
-    // scrutinee: each reached arm transfers it into this join slot.
-    if expression.ty == ResolvedType::String {
+    // An owned `string`, or another single owner handle, is one uniquely
+    // owned leaf whatever the scrutinee: each reached arm transfers it into
+    // this join slot.
+    if expression.ty == ResolvedType::String
+        || (mode == ResolvedMatchMode::Value
+            && crate::hir::collection_outcome::arm_owner_leaf(
+                &builder.program.declarations,
+                &expression.ty,
+            ))
+    {
         return builder.expression_slot(expression, region);
     }
     if crate::hir::collection_outcome::match_join(&builder.program.declarations, expression) {

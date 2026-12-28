@@ -145,7 +145,8 @@ fn prepare_native_rust_interop_from_input<'a>(
             .iter()
             .map(|export| export.stable_id.clone())
             .collect::<Vec<_>>();
-        let project_subject_digest = domain_digest(PROJECT_SUBJECT_DOMAIN, input_bytes);
+        let project_subject_digest =
+            domain_digest(project_subject_domain(input_bytes), input_bytes);
         let spec = Spec {
             module: subject.entry_module.clone(),
             source_revision: None,
@@ -1031,7 +1032,7 @@ fn prepare_native_rust_interop_from_input<'a>(
     );
     let spec_digest = domain_digest(
         if is_project {
-            PROJECT_SUBJECT_DOMAIN
+            project_subject_domain(canonical_spec.as_bytes())
         } else {
             SPEC_DIGEST_DOMAIN
         },
@@ -1231,6 +1232,7 @@ pub(super) fn validate_selected_scalar_closure(
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Usize(_)
             | ResolvedExprKind::Float32(_)
             | ResolvedExprKind::Float64(_)

@@ -14,15 +14,17 @@ The complete original Diagnostic production receiver remains cfg(test), includin
 
 ## Related locations
 
-A type error can come from a declaration elsewhere. These diagnostics name it:
+These diagnostics can point to an earlier token or declaration.
 
 | Code | Related location |
 | --- | --- |
+| `SPX-P106` | The opener of a single mismatched delimiter pair or the closing `)` of a call before a new-line negation |
 | `SPX-U102` | The `let mut` that fixed the type of the binding |
 | `SPX-T205` | The parameter of the called function or method, also in another file of the project |
 | `SPX-T232` | The binding with the declared type |
 
-A location on the reported line is left out, because it adds nothing there. A
+Delimiter help includes the expected closer and the opener’s line and column,
+even on the same line. Related locations on the reported line are omitted. A
 diagnostic shows at most two. The human form adds one line before the help, with
 the file only when it differs:
 
@@ -61,7 +63,10 @@ digits or hyphens, with at most 64 bytes overall. Put `--code` before
 `--after` and repeat it for every continuation of a filtered request.
 
 Each request reads the file again, parses it and, on parse success, runs
-the ordinary HIR analysis. Exit 0 means the whole source verified.
+the ordinary HIR analysis. On acceptance, pages and runs append the same
+`SPX-S114` warnings as `check --json` before hashing, filtering or counting.
+A verified revision can therefore carry a counterexample to a contract
+or a warning that execution will stop. Exit 0 means the whole source verified.
 Exit 1 includes a rejected source even if the selected set is empty.
 Usage errors return 2 on stderr. A report occupies one UTF-8 JSON line
 of at most 32,768 bytes including LF.
@@ -331,7 +336,7 @@ session modes are invalid. No frame observes another frame's AST.
 `["source text"]`; each later frame is `["sha256:<lowercase hex>", start,
 end, "replacement"]`, with the digest of the immediately previous raw UTF-8
 source and a half-open byte span on UTF-8 boundaries. The previous source
-advances even after a source diagnostic. Each accepted frame flushes exactly the
+advances even after a source diagnostic. By default, each accepted frame flushes exactly the
 corresponding `--brief-json` reply before the next frame is read; the caller
 retains source and associates replies by order. The digest is an edit precondition,
 not a semantic revision, evidence, approval, or filesystem authority.
@@ -346,7 +351,7 @@ source diagnostic does not end the stream.
 
 ### Several replacements in one frame
 
-`check --edits-json [--multi] [--full]` accepts optional flags in that
+`check --edits-json [--multi] [--full|--summary]` accepts optional flags in that
 order. The initial frame remains `["source"]`. With `--multi`, subsequent
 frames have the form below.
 
@@ -362,6 +367,23 @@ final size must validate before constructing the next buffer. The compiler
 checks that result once, so changing a function and its callers together
 produces no intermediate missing-name diagnostics. All interactive limits
 still apply. No source file is modified.
+
+### Summary edit replies
+
+For an agent retaining every local buffer, add `--summary` to either edit
+format. Each frame produces a single LF-terminated array. A clean source
+returns `[]`. Otherwise the fields are `[errors,warnings,code,span]` from
+[batch triage](#batch-triage), without its run length. Count every diagnostic.
+Select the first error in compiler order or, in its absence, the first warning.
+The span is a half-open UTF-8 byte pair or null. A warning alone leaves the
+frame status at zero.
+
+Each reply is flushed independently, including identical summaries. Associate
+them by order with the exact source you retained. A summary carries no digest
+or permission to apply a fix. Use the retained source with `check --brief-json`
+for messages. For full help or a revision choose `--full` instead of
+`--summary`. The two options are mutually exclusive. The frame, input,
+output, reconstructed source and exit rules above apply unchanged.
 
 ### Full edit replies
 

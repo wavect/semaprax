@@ -1,5 +1,6 @@
 //! Bytes and elements of vectors that a Web module reads from its own memory.
-//! Bytes come from a window that the host fills, elements from the vector itself.
+//! Bytes of the host come from a window that it fills. Those that the program
+//! makes, and elements, are in the module itself.
 //!
 //! Results, failures and values read after a change agree with the interpreter;
 //! the count of host reads shows that a sequence is not read one element per
@@ -220,7 +221,8 @@ fn sorted() -> i64
 
 "#;
 
-/// Bytes without text, and reads in no order across two windows.
+/// Bytes without text, reads in no order across two windows, and copies of which
+/// one changes.
 const BYTES: &str = r#"module test.byte_windows;
 
 @id("read.count")
@@ -280,21 +282,69 @@ fn random() -> i64
     pick(bytes_as_slice(data), 30000, 131071)
 }
 
+@id("read.change")
+fn change(own_data: own Bytes, value: u8) -> Bytes
+{
+    let mut data = own_data;
+    for i in 0..3 {
+        data = bytes_set(data, usize_from_i64(i * 3), value);
+        0
+    }
+    data
+}
+
+@id("read.copies")
+fn copies() -> i64
+{
+    let first = change(bytes_zeroed(9usize), 5u8);
+    let second = bytes_copy(bytes_as_slice(first));
+    let third = change(bytes_copy(bytes_as_slice(second)), 9u8);
+    let fourth = change(second, 7u8);
+    count(bytes_as_slice(first)) * 10000 + count(bytes_as_slice(third)) * 100 + count(bytes_as_slice(fourth))
+}
+
+// Copies of ranges of an array, of `Bytes` and of another range.
+@id("read.ranges")
+fn ranges() -> i64
+{
+    let table = [3u8, 1u8, 4u8, 1u8, 5u8, 9u8, 2u8, 6u8, 5u8, 3u8, 5u8, 8u8];
+    let whole = array_as_slice(table);
+    let first = bytes_copy(byte_range(whole, 1usize, 11usize));
+    let view = bytes_as_slice(first);
+    let outer = byte_range(view, 0usize, 9usize);
+    let second = change(bytes_copy(byte_range(outer, 0usize, 7usize)), 50u8);
+    let third = bytes_copy(byte_range(outer, 1usize, 5usize));
+    let none = bytes_copy(byte_range(view, 10usize, 10usize));
+    count(view) * 1000000 + count(bytes_as_slice(second)) * 1000 + count(bytes_as_slice(third)) * 10
+        + i64_from_usize(byte_len(bytes_as_slice(none)))
+}
+
 "#;
 
-/// Source, function, observation, and the most host reads one call may make.
+/// Source, function, observation, and the most host reads one call may make. In
+/// a module that holds the bytes, writes of them count too.
 const CASES: &[(&str, &str, &str, u32)] = &[
     (SOURCE, "text", "ok|900901", 60),
     (SOURCE, "vectors", "ok|82088772", 0),
-    // A write of one element keeps the window.
-    (SOURCE, "changed", "ok|-3792297196", 60),
+    (SOURCE, "changed", "ok|-3792297196", 0),
     (SOURCE, "outside", "semaprax.vec.v1|2", 0),
     (VECTORS, "sorted", "ok|835311", 0),
+    (BYTES, "flags", "ok|17692570", 0),
+    (BYTES, "random", "ok|3788838", 0),
+    (BYTES, "copies", "ok|152721", 0),
+    (BYTES, "ranges", "ok|41166190", 0),
+    (VECTORS, "captured", "ok|-5503495", 0),
+    (VECTORS, "records", "ok|224250", 0),
+];
+
+/// The same in a module whose memory may not grow, so the host holds the bytes.
+const HOST_HELD: &[(&str, &str, &str, u32)] = &[
+    // A write of one element keeps the window.
     (BYTES, "flags", "ok|17692570", 40),
     // 30,000 reads in no order: they pay for two whole windows first.
     (BYTES, "random", "ok|3788838", 17_000),
-    (VECTORS, "captured", "ok|-5503495", 0),
-    (VECTORS, "records", "ok|224250", 0),
+    (BYTES, "copies", "ok|152721", 0),
+    (BYTES, "ranges", "ok|41166190", 0),
 ];
 
 fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
@@ -336,7 +386,13 @@ fn web_modules_read_elements_from_windows() {
     if !command_available("node") {
         return;
     }
-    for (source, name, expected, reads) in CASES {
+    let module = CASES
+        .iter()
+        .map(|case| (case, "|bytes_set\\w*|bytes_zeroed", ""));
+    let host = HOST_HELD
+        .iter()
+        .map(|case| (case, "", ", { maxMemoryBytes: 1 }"));
+    for ((source, name, expected, reads), writes, options) in module.chain(host) {
         let (source, program) = program(source, name);
         let fixture = Fixture::new(&source);
         let root = fixture.root.join("web");
@@ -352,12 +408,12 @@ const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = {};
   for (const [name, call] of Object.entries(imports.env)) {
-    env[name] = /^spx_(bytes_get|vec_get\w*|vec_len\w*)$/.test(name)
+    env[name] = /^spx_(bytes_get|vec_get\w*|vec_len\w*@WRITES@)$/.test(name)
       ? (...values) => { reads++; return call(...values); } : call;
   }
   return instantiate.call(WebAssembly, source, { env });
 };
-const { instance } = await instantiateBytes(await readFile('./app.wasm'));
+const { instance } = await instantiateBytes(await readFile('./app.wasm')@OPTIONS@);
 for (let round = 0; round < 3; round++) {
   reads = 0;
   let seen;
@@ -369,7 +425,9 @@ for (let round = 0; round < 3; round++) {
   }
   console.log(`${seen} ${reads}`);
 }
-"#,
+"#
+            .replace("@WRITES@", writes)
+            .replace("@OPTIONS@", options),
         )
         .unwrap();
         let output = std::process::Command::new("node")

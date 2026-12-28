@@ -1,0 +1,37 @@
+module dispatch;
+
+@id("dispatch.low")
+fn low(n: i64) -> i64
+{
+    n / 2
+}
+
+@id("dispatch.high")
+fn high(n: i64) -> i64
+{
+    n - n / 2
+}
+
+@id("dispatch.step")
+fn step(n: i64, acc: i64, rare: bool) -> i64
+{
+    if rare { low(n) + high(n) } else { (acc * 31 + n) & 4294967295 }
+}
+
+@id("dispatch.walk")
+fn walk(count: i64, rare: bool) -> i64
+{
+    let mut acc = 1;
+    let mut remaining = count;
+    while remaining > 0 {
+        remaining = remaining - 1;
+        acc = step(remaining, acc, rare);
+    }
+    acc
+}
+
+@id("dispatch.main")
+fn main() -> i64
+{
+    walk(12000000, false)
+}

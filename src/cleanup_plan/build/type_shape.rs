@@ -70,6 +70,13 @@ impl PlanBuilder<'_> {
         if let Some(id) = self.leaf_lifecycle(ty) {
             return self.register_leaf(storage, projections, None, DeclarationId::compiler(id));
         }
+        // Below a projection this is a record field: a payload that is itself an
+        // outcome is refused before it gets here. The root keeps its cases.
+        if !projections.is_empty() {
+            if let Some(id) = crate::cleanup::sealed_outcome_lifecycle(ty) {
+                return self.register_leaf(storage, projections, None, DeclarationId::compiler(id));
+            }
+        }
         let ResolvedType::Nominal {
             declaration,
             arguments,

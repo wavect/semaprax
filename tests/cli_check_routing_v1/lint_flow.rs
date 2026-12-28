@@ -362,8 +362,11 @@ fn lint_flow_acceptance_covers_one_call_and_grants_nothing() {
     let pure = "module app.pure;\n@id(\"app.one\") fn one() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { @audit(\"shown\") one(); 0 }\n";
     let wasm = |text: &str| semaprax::wasm::emit_module(&parsed(text)).unwrap();
     assert_eq!(wasm(pure), wasm(&pure.replace("@audit(\"shown\") ", "")));
-    // No permit comes from a reason.
-    let denied = two.replacen("process.stdout.write, ", "", 1);
+    // No permit comes from a reason. The permit taken away is not the one
+    // of the accepted write: the parser writes an output permit that a file
+    // leaves out (#3029), with or without a reason.
+    let denied = two.replacen("process.environment.read, ", "", 1);
+    assert_ne!(denied, two);
     let program = semaprax::parse(&denied, Path::new("denied.spx")).unwrap();
     assert!(semaprax::hir::resolve(&program).is_err());
     for (statement, message) in [

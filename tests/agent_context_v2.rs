@@ -1,5 +1,7 @@
 #[path = "support/context_cli.rs"]
 mod context_cli;
+#[path = "agent_context_v2/indexed.rs"]
+mod indexed;
 use context_cli::CliFixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;

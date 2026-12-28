@@ -72,7 +72,44 @@ pub enum JournalStop {
     },
 }
 
+/// Only the operation identity is observed before the charge or scope check.
+/// A denied attempt is not an admitted call and has no recorded operands here.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Attempt {
+    ArgsLen,
+    ArgUtf8,
+    StdinRead,
+    StdoutWrite,
+    StdoutAppend,
+    StderrWrite,
+    StderrAppend,
+    FileRead,
+    FileReadText,
+    FileStatus,
+    FileStat,
+    FileList,
+}
+
+impl super::Evaluator<'_> {
+    /// Called after evaluating the arguments, before any provider response.
+    pub(super) fn note_attempt(&self, operation: Attempt) {
+        if let Some(journal) = self
+            .command_input
+            .as_ref()
+            .and_then(|input| input.hosted_budget.as_ref())
+            .and_then(super::hosted_budget::Meter::journal)
+        {
+            let mut state = journal.0.borrow_mut();
+            let position = state.next.unwrap_or(state.calls.len());
+            state.attempt = Some((position, operation));
+        }
+    }
+}
+
 struct State {
+    attempt: Option<(usize, Attempt)>,
+    denied: Option<(usize, Attempt)>,
     calls: Vec<JournalCall>,
     /// The next call to compare; `None` while recording.
     next: Option<usize>,
@@ -99,8 +136,23 @@ impl CommandJournal {
             calls,
             next,
             bytes: 0,
+            attempt: None,
+            denied: None,
             stop: None,
         })))
+    }
+
+    /// Latch the first refusal, including a provider denial after a journaled
+    /// read. The position was captured before that read.
+    pub(crate) fn deny_attempt(&self) {
+        let mut state = self.0.borrow_mut();
+        if state.denied.is_none() {
+            state.denied = state.attempt;
+        }
+    }
+
+    pub fn denied_attempt(&self) -> Option<(usize, Attempt)> {
+        self.0.borrow().denied
     }
 
     pub fn stop(&self) -> Option<JournalStop> {

@@ -97,6 +97,100 @@ backing, receivers and teardown keep their complete new invoice even when
 zero calls qualify. Cold losses and whole-caller deltas require actual owning
 measurements, not subtraction of a source-derived expression alone.
 
+### Modular signature ancestry (#3361)
+
+A modular local-call proof session delays its record ancestry array until the first
+nonprimitive result or parameter type (#3361). Its prepaid signature prefix
+covers the header, primitive discriminants, parameter iterator and terminal
+advance. Every result type still costs one logical visit. Each parameter
+still costs a separate advance and visit. The first nonprimitive type and
+the remaining iterator move to a separately prepaid record walk. That walk
+retains the complete earlier ancestry and recursive checks, including cycle,
+alias and provider checks. No type is visited twice. A record result can
+cost more because the prefix and transfer are additional charges. The
+signature proof alone grants no callee slot. Local binding, compiler-name
+exclusion, ownership of the source and arity checks remain independent.
+
+### Byte callees and temporary signatures (#3353)
+
+The original mode-six estimate charged the entire extra callee slot for
+`byte_len` and `byte_get`. The test-only observation starts with resolved,
+validated calls. A spelling alone cannot distinguish lexical bindings,
+imports, methods, generated calls or malformed inputs. No source selector or
+admission credit follows from these examples.
+
+| Consumer | Byte operations |
+| --- | --- |
+| HIR expression | `FinishByteOp` stores a compiler-static declaration ID. Cloning that ID requires zero text backing. |
+| Declaration index | The operation adds no authored declaration. |
+| Type index | The callee adds no type key. The `Option<u8>` result of `byte_get` and its prelude identities retain separate charges. |
+| Call index | The site and forward set clone the static ID. The owned expression key stays charged. |
+| Validation sets | Byte parameter validation and replay can consult the operation tag. They still check arguments and result types. |
+| Cleanup inventory | Argument traversal retains its own storage and expression identities. |
+| Cleanup plan | Neither operation propagates a failing call status. The #3353 baseline builder creates an owned temporary signature with the operation text in each parameter ID. |
+| Retained call edges | A compiler operation has no authored function import edge. Clones in call sets preserve the static ID. |
+
+In the baseline, `cleanup_plan/build.rs` calls `byte_ops::resolved_params`.
+Each temporary `ValueId::intrinsic_parameter` formats the 14-byte operation
+name, `.param.` and one digit. The active ledger charges 22 bytes for length
+and 44 for get. The temporary vector, names, string buffers and shared ID
+backings also occupy memory. The write debit alone does not establish a
+separate bound on that storage. Removing the whole sixteen-copy allowance
+would require proving a distinct payer or eliminating those temporaries
+while preserving each write and refusal.
+
+The `mode6_identity::byte_callee_tests` controls use the checked-in
+`at_in` and `skip_space` bodies and contract, with and without a separate
+provider. Increasing only the maximum ID width by one and subtracting the
+independent prelude increment isolates the occurrence charge in both the
+full and retained estimates, including the previous header calculation.
+The printed four-slot envelope is a gross comparison with zero credit.
+The controls also exercise exact and short payments and observe requested
+allocation through drop. They make no application fit or RSS claim.
+
+### Byte signatures in iterative cleanup (#3363)
+
+After the monomorphic and arity checks, the iterative builder now carries
+the operation tag for these two signatures in the existing call frame.
+It obtains types and ownership directly from the compiler table. The
+recursive oracle keeps the owned construction. The iterative path still
+charges each parameter ID write in order, including optional floor misses
+and sticky refusal. It changes neither the forecast nor the replay checks.
+
+The `call_parameter_tests::byte_frames` controls compare the old and new
+carriers through drop, the complete staged plans, and the ledger at every
+limit and floor through one byte above the signature debit. These measure
+requested allocations within the observation window. The full callee
+allowance remains in both estimates.
+
+### Direct byte reads in the final uncached estimate (#3353)
+
+After #3363, a direct compiler call on the unique first borrowed slice
+can omit its one static callee text slot. The original characterization
+still runs with this rule disabled. The proof uses the existing complete
+binding, owner and method checks. It requires an explicit monomorphic
+function, no imports, interfaces or declared types, at most 32 functions,
+no colliding name or operation ID, ordinary call spans and no type arguments.
+A get index must be a usize literal or a unique unshadowed usize value
+parameter among at most eight parameters. Uncertain calls retain the slot.
+The expression and operand identities, existing scalar result calculation,
+nominal Option result, shared carriers and live ID writes stay independent.
+
+Ordinary replay borrows the operation tag. Selected retained replay
+independently prepays parameter storage, the exact temporary string and
+shared ID backing, names and type clones in `typed_storage::static_params`.
+The recursive owned construction is a test oracle. Candidate descriptors
+are outside this uncached build.
+
+Both estimates pay `byte_reads::STEP` before each attempted proof, including
+misses. On a 64-bit host this is 208 bytes per attempt per estimate. The
+`byte_callees_reconcile_document_slots_scratch_and_real_hir` control requires
+26 of the 28 calls in the checked-in JSON document module to qualify. Two
+gets use local indices. At width 30 this would remove 12,480 bytes from
+each estimate and add 11,648 bytes of scratch across both. The invoices
+are separate. A miss can cost scratch without saving any retained bytes.
+This calculation establishes neither application admission nor an RSS change.
+
 ## Ordinary empty-renewal branch clone
 
 The ordinary ActiveBuilder path-state branch receiver has a separate empty-map
@@ -710,9 +804,30 @@ selection itself and establish no application-level budget change.
 ## Sort-key field identities
 
 Source and resolved descriptors use the same ordered selector and final
-reservation. The source lookup copies each selected stable ID directly
-into unfunded shared backing. Resolved lookup still clones the exact held
-field. Each path authenticates its own layout before binding the keys.
+reservation. The [source verifier](../src/source_verify/sort_keys.rs) and
+[workspace projection](../src/workspace_graph/expected_projection/sort_keys.rs)
+need only the encoded sort identity. They validate the entire selector,
+then replace each name in its bounded array with a borrow of the first
+matching source field's stable ID. Duplicate checks apply to selector
+names. Equal ID bytes on distinct fields in a detached declaration do not
+authorize a new rejection or a different lookup. The descriptor and output
+reservations still occur separately, in order, before encoding.
+
+Field uniqueness and scalar updates also borrow one source field ID after
+authenticating the single ascending selector. Uniqueness still checks the
+first field with that ID against the name and excludes the legacy two-Bytes
+carrier. Update validation pays the sort and update descriptor reservations
+only. Workspace replay also pays for encoding the update. Uniqueness pays
+for encoding in both consumers. The [single-key controls](../src/vec_ops/sort_keys/source_field_tests.rs)
+retain the owned constructors as test oracles, including their unfunded ID
+allocation, and compare complete reservations and heap requests through
+release. Resolved lookup continues to clone the held ID.
+
+The [comparison controls](../src/vec_ops/sort_keys/source_identity_tests.rs)
+observe derivation, encoding and release on one through eight keys and a
+ShiftSim record, with inputs and the comparison wire outside observation.
+They compare requested backing separately from logical reservations.
+The descriptor forecast and application limits are unchanged.
 
 A local comparison against `2a00377b9` selected one through eight fields
 of an eight-field record with IDs `sort.é0` through `sort.é7`. With all

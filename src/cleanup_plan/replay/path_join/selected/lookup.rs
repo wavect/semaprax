@@ -399,6 +399,7 @@ fn child<'a>(
         }
         K::Int(_)
         | K::Int32(_)
+        | K::Uint32(_)
         | K::Char(_)
         | K::Uint8(_)
         | K::Usize(_)

@@ -1,5 +1,6 @@
 //! `match` over text literals: parse-level spelling of a chain of `if value ==
-//! "text"` comparisons.
+//! "text"` comparisons. A `str` is compared with `str"text"`, and nothing is
+//! copied.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, MatchMode, Span, Statement};
 use crate::diagnostic::Diagnostic;
@@ -18,6 +19,14 @@ const CHAIN: usize = 32;
 /// Splitting repeats comparisons, and checking a function costs more than
 /// proportionally to the comparisons in it.
 const MAX_TEXTS: usize = 256;
+
+/// The name that every comparison reads.
+#[derive(Clone, Copy)]
+struct Matched<'a> {
+    name: &'a str,
+    /// It certainly is a `str`.
+    view: bool,
+}
 
 /// One comparison arm.
 struct TextArm {
@@ -52,6 +61,7 @@ impl Parser {
                 "a `match` over text literals takes a plain value",
             ));
         }
+        let view = self.is_str_text(&scrutinee);
         let (name, binding) = match &scrutinee.kind {
             ExprKind::Var(name) => (name.clone(), None),
             _ => (self.discard_name(), Some(scrutinee.span)),
@@ -131,7 +141,7 @@ impl Parser {
                 arms.len()
             },
         )?;
-        let chain = select(&name, arms, last);
+        let chain = select(Matched { name: &name, view }, arms, last);
         let ExprKind::Block { tail, .. } = chain.kind else {
             unreachable!("every link is a block");
         };
@@ -170,10 +180,10 @@ impl Parser {
 
 /// The first arm that matches, else `last`. A guard must run at most once, so
 /// only arms without guards are split.
-fn select(name: &str, mut arms: Vec<TextArm>, last: Expr) -> Expr {
+fn select(matched: Matched<'_>, mut arms: Vec<TextArm>, last: Expr) -> Expr {
     if arms.len() <= CHAIN || arms.iter().any(|arm| arm.guard.is_some()) {
         return arms.into_iter().rev().fold(last, |chain, arm| {
-            let mut condition = any_of(name, &arm.texts);
+            let mut condition = any_of(matched, &arm.texts);
             if let Some(guard) = arm.guard {
                 condition = binary(BinaryOp::And, condition, guard);
             }
@@ -186,18 +196,23 @@ fn select(name: &str, mut arms: Vec<TextArm>, last: Expr) -> Expr {
     // The condition already holds, so the first half needs no last test.
     let final_arm = arms.pop().expect("half of a long chain");
     choose(
-        any_of(name, &texts),
-        select(name, arms, final_arm.value),
-        select(name, rest, last),
+        any_of(matched, &texts),
+        select(matched, arms, final_arm.value),
+        select(matched, rest, last),
     )
 }
 
 /// `name == text || …`
-fn any_of(name: &str, texts: &[(String, Span)]) -> Expr {
+fn any_of(matched: Matched<'_>, texts: &[(String, Span)]) -> Expr {
     let terms = texts.iter().map(|(text, span)| {
         let side = |kind| Expr { kind, span: *span };
-        let value = side(ExprKind::Var(name.to_owned()));
-        let equal = binary(BinaryOp::Eq, value, side(ExprKind::String(text.clone())));
+        let value = side(ExprKind::Var(matched.name.to_owned()));
+        let literal = if matched.view {
+            ExprKind::BorrowedUtf8Literal
+        } else {
+            ExprKind::String
+        };
+        let equal = binary(BinaryOp::Eq, value, side(literal(text.clone())));
         (equal, 0)
     });
     join(terms.collect(), BinaryOp::Or, CHAIN).0

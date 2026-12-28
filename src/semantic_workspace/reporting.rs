@@ -75,7 +75,7 @@ fn preflight_typed(
     graph_builder_limit: Option<usize>,
     frontend: Option<&mut crate::project::incremental::FrontendPass>,
 ) -> Result<SemanticWorkspacePreflight, WorkspaceReportFailure> {
-    preflight_typed_with_report_controls(
+    preflight_typed_with_report_controls::<false>(
         path_set_source,
         sources,
         change_builder_limit,
@@ -86,7 +86,7 @@ fn preflight_typed(
     )
 }
 
-fn preflight_typed_with_report_controls(
+fn preflight_typed_with_report_controls<const PROJECT: bool>(
     path_set_source: &str,
     sources: Vec<SemanticWorkspaceSource>,
     change_builder_limit: Option<usize>,
@@ -171,16 +171,28 @@ fn preflight_typed_with_report_controls(
     // The exact sources this build consumed are the receiving authority.
     let mut schemas = graph.source_graph_schemas_receiving_typed(&recovered_sources)?;
     let mut files = Vec::with_capacity(recovered_sources.len());
-    for source in recovered_sources {
+    for (slot, source) in recovered_sources.into_iter().enumerate() {
         let schema = schemas.remove(&source.path).ok_or_else(|| {
             invariant("semantic workspace source Graph schema is absent from the resolved build")
         })?;
-        let source_revision = source_revision_with_frontend(
-            &source.path,
-            &source.source,
-            schema,
-            frontend.as_deref(),
-        )?;
+        // Only this construction pass can borrow the restored Project AST.
+        // Independent replay below still computes the revision from bytes.
+        let original = if PROJECT && frontend.is_none() && schema != "semaprax.native-law.v1" {
+            path_set.get(slot).and_then(|path| {
+                graph.original_project_program(slot, &source, path, &source.source)
+            })
+        } else {
+            None
+        };
+        let source_revision = match original {
+            Some(program) => graph::revision_from_canonical_program(&source.source, program),
+            None => source_revision_with_frontend(
+                &source.path,
+                &source.source,
+                schema,
+                frontend.as_deref(),
+            )?,
+        };
         files.push(SemanticWorkspaceFileFact {
             path: source.path.clone(),
             source_graph_schema: schema.to_owned(),
@@ -343,7 +355,19 @@ pub(crate) fn preflight_owned_project(
     report_controls: usize,
     builder_limit: usize,
 ) -> Result<SemanticWorkspacePreflight, WorkspaceReportFailure> {
-    preflight_typed_with_report_controls(
+    #[cfg(test)]
+    if revision_control::observe(report_controls) {
+        return preflight_typed_with_report_controls::<false>(
+            paths,
+            sources,
+            None,
+            false,
+            Some(builder_limit),
+            None,
+            report_controls,
+        );
+    }
+    preflight_typed_with_report_controls::<true>(
         paths,
         sources,
         None,
@@ -353,3 +377,6 @@ pub(crate) fn preflight_owned_project(
         report_controls,
     )
 }
+
+#[cfg(test)]
+pub(crate) mod revision_control;

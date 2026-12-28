@@ -225,11 +225,9 @@ impl Emitter<'_> {
         self.output.push(0x42);
         write_i64(self.output, position as i64);
         self.emit_pointer(scratch);
+        let read = self.leaf_read_function();
         self.output.push(0x10);
-        write_u32(
-            self.output,
-            vec_owned_leaf::import_base(self.program) + vec_owned_leaf::IMPORT_COUNT,
-        );
+        write_u32(self.output, read);
         self.output.extend([0x45, 0x45]); // any refusal breaks the frozen row
         self.trap_if();
         self.validate_record_scalar_bits(scratch, &stored)?;

@@ -1,0 +1,177 @@
+{
+  "checks": {
+    "check-boundary": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "check",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:20913eb00275bc81e9bc0ae45f4906c674832d45f8c1019ed05e2f9e724917e7",
+      "elapsed_ns": 22561884,
+      "exit_code": 0,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "check-boundary.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 222,
+        "path": "check-boundary.stdout",
+        "sha256": "sha256:681ece33b4f90b883ce06cb66581ec90430357829ccb947078a20627719ede68"
+      },
+      "timed_out": false
+    },
+    "check-overflow": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "check",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:77fdd753b0e5e335047c1a7108598ad6c4813803c8a15b81c38c1ed63bfb4db2",
+      "elapsed_ns": 21515726,
+      "exit_code": 0,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "check-overflow.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 222,
+        "path": "check-overflow.stdout",
+        "sha256": "sha256:075f3a39992167d47d1e643fe0d56116e8fce37a8da0c85c3567377950887f6b"
+      },
+      "timed_out": false
+    },
+    "check-success": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "check",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:342f868d07423198efe8c6f1bdfef607703b20f729993f281f1939abae5bd377",
+      "elapsed_ns": 20885169,
+      "exit_code": 0,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "check-success.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 221,
+        "path": "check-success.stdout",
+        "sha256": "sha256:d514d81c3d024a6b46817f27c0f71c3f2a10a8a7d8bb4c327747df680088f5fc"
+      },
+      "timed_out": false
+    },
+    "run-boundary": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "run",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:7b962fda8f394674238e95faa6282d4aceac7c5f3129da639c72fb31be135ad3",
+      "elapsed_ns": 25419914,
+      "exit_code": 0,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "run-boundary.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 891,
+        "path": "run-boundary.stdout",
+        "sha256": "sha256:b1cf7ac0c04555577ae2794f5579408cab513a9c94de0bb2a772829ab7fc8dd3"
+      },
+      "timed_out": false
+    },
+    "run-overflow": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "run",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:d5f9275751434838d8ff846a56ea7e656ab425f2f86c55e7cc044470d1edcedc",
+      "elapsed_ns": 20996525,
+      "exit_code": 1,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "run-overflow.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 980,
+        "path": "run-overflow.stdout",
+        "sha256": "sha256:95acaccb78e498050ddaafd245a2b70c4f79a9763a5c064c8c4369fc91cfd952"
+      },
+      "timed_out": false
+    },
+    "run-success": {
+      "argv": [
+        "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+        "run",
+        "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx",
+        "--json"
+      ],
+      "command_sha256": "sha256:9b725ab4cc19d5de328851541127592454ccfb788c4828da627afa0cd29f31dc",
+      "elapsed_ns": 20749840,
+      "exit_code": 0,
+      "matched": true,
+      "stderr": {
+        "bytes": 0,
+        "path": "run-success.stderr",
+        "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 879,
+        "path": "run-success.stdout",
+        "sha256": "sha256:ff599f034f08b528c32dea970d34a3fb0874522e897a345a79fa022992bcb7d9"
+      },
+      "timed_out": false
+    }
+  },
+  "nonclaims": [
+    "not a task proof or runtime benchmark",
+    "not an equal-spec control result",
+    "not evidence of SMT or Lean checked-u32 support",
+    "not evidence of all-u32 overflow behavior beyond the fixed probe"
+  ],
+  "numeric_domain": "u32 checked",
+  "raw_artifact_dir": "/home/runner/work/_temp/u32/raw",
+  "schema": "semaprax.bend2-law-benchmark.checked-u32-admission.v2",
+  "semaprax": {
+    "commit": "54da9584a18cf652cb66d702230c5ddbf300df91",
+    "executable": {
+      "bytes": 275674760,
+      "path": "/home/runner/work/semaprax/semaprax/target/debug/semaprax",
+      "sha256": "sha256:dac3959cd050be6722a1b51b7cd9041e4ca8dfafc29a5ee1c117668f93099e1b"
+    }
+  },
+  "sources": {
+    "boundary": {
+      "bytes": 411,
+      "path": "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-boundary-v2.spx",
+      "sha256": "sha256:4425fc6dbe957712ee578c5dcee6a8f0fb3dd8d7962c5d67302c0158b238396d"
+    },
+    "overflow": {
+      "bytes": 226,
+      "path": "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-overflow-v1.spx",
+      "sha256": "sha256:513e6e823f2a3f41dfd531a5f22741978a00ce35a483c8c1e8bf46104f83d427"
+    },
+    "success": {
+      "bytes": 267,
+      "path": "/home/runner/work/semaprax/semaprax/benchmarks/bend2-law-v1/fixtures/semaprax-checked-u32-success-v1.spx",
+      "sha256": "sha256:348dbde02c2f1956f982700ee0af57af577800800d2157230de1f4556f840a38"
+    }
+  },
+  "status": "admitted"
+}

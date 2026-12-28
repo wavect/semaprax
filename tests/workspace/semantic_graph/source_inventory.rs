@@ -392,7 +392,7 @@ macro_rules! semantic_graph_root_source_inventory {
     () => {
         format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-        audit_source_join!(include_str!("../../src/bounded_output/invocation_binding.rs"), include_str!("../../src/workspace_graph/before_private_roots.rs"), include_str!("../../src/workspace_graph/expected_projection/private_layout/authority_invocation/scratch.rs"), include_str!("../../src/workspace_graph/expected_projection/private_layout/authority_invocation/scratch/tests.rs"), include_str!("../../src/workspace_graph/validation/before_roots.rs"),
+        audit_source_join!(include_str!("../../src/bounded_output/invocation_binding.rs"), include_str!("../../src/workspace_graph/before_private_roots.rs"), include_str!("../../src/workspace_graph/expected_projection/private_layout/authority_invocation/scratch.rs"), include_str!("../../src/workspace_graph/expected_projection/private_layout/authority_invocation/scratch/tests.rs"), include_str!("../../src/workspace_graph/validation/before_roots.rs"), include_str!("../../src/workspace_graph/validation/before3345.rs"), include_str!("../../src/workspace_graph/validation/before3348.rs"),
             audit_source_join!(
                 audit_source_join!(
                     audit_source_join!(
@@ -409,7 +409,7 @@ include_str!("../../src/string_ops/replacement/funded.rs"),
 include_str!("../../src/byte_ops/funded.rs"),
 concat!(include_str!("../../src/cleanup_plan/renewal_profile/funded.rs"),include_str!("../../src/cleanup_plan/renewal_profile/funded_receiving.rs")),
 include_str!("../../src/loop_calls/byte_writer/resolved/funded.rs"),
-                    audit_source_join!(audit_source_join!(audit_source_join!(include_str!("../../src/workspace_graph.rs"), include_str!("../../src/workspace_graph/class_shapes.rs"), include_str!("../../src/workspace_graph/invariant_functions.rs"), include_str!("../../src/workspace_graph/related.rs"), include_str!("../../src/workspace_graph/initial_report.rs"), include_str!("../../src/workspace_graph/initial_report/before.rs"), include_str!("../../src/workspace_graph/initial_report/before_mappers.rs"), include_str!("../../src/workspace_graph/initial_report/build.rs"), include_str!("../../src/workspace_graph/initial_report/tests.rs"),
+                    audit_source_join!(audit_source_join!(audit_source_join!(include_str!("../../src/workspace_graph.rs"), include_str!("../../src/workspace_graph/class_shapes.rs"), include_str!("../../src/workspace_graph/retained_operation_facts.rs"), include_str!("../../src/workspace_graph/invariant_functions.rs"), include_str!("../../src/workspace_graph/related.rs"), include_str!("../../src/workspace_graph/initial_report.rs"), include_str!("../../src/workspace_graph/initial_report/before.rs"), include_str!("../../src/workspace_graph/initial_report/before_mappers.rs"), include_str!("../../src/workspace_graph/initial_report/build.rs"), include_str!("../../src/workspace_graph/initial_report/tests.rs"),
         include_str!("../../src/cleanup_plan/replay/live_oracle/source_custody/current_view.rs"),
         include_str!("../../src/cleanup_plan/replay/live_oracle/source_custody/presence.rs"),
         include_str!("../../src/cleanup_plan/replay/live_oracle/source_custody/presence_tests.rs"),

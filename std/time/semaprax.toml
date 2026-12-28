@@ -10,4 +10,4 @@ sources = ["src/examples.spx", "src/tests.spx", "src/time.spx"]
 tests = ["std.time.tests"]
 
 [exports]
-web = ["std.time.deadline_reached", "std.time.elapsed_milliseconds", "std.time.milliseconds", "std.time.remaining_milliseconds", "std.time.saturating_add_milliseconds", "std.time.seconds_ceil", "std.time.seconds_floor", "std.time.subsecond_milliseconds"]
+web = ["std.time.deadline_reached", "std.time.elapsed_milliseconds", "std.time.local_day_index", "std.time.milliseconds", "std.time.remaining_milliseconds", "std.time.saturating_add_milliseconds", "std.time.seconds_ceil", "std.time.seconds_floor", "std.time.subsecond_milliseconds", "std.time.unix_seconds", "std.time.utc_date", "std.time.utc_second_of_day", "std.time.utc_valid_date", "std.time.utc_weekday"]

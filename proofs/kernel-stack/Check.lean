@@ -11,7 +11,7 @@ local instance (op : CmpOp) : Decidable (BoolEquality op) := by
   cases op <;> unfold BoolEquality <;> infer_instance
 
 mutual
-def check (P : Program) (fuel : Nat) (ρ : Env) (e : Expr) :
+def check (P : Prog) (fuel : Nat) (ρ : Env) (e : Expr) :
     Option {r : Result // Eval P ρ e r} :=
   match fuel with
   | 0 => none
@@ -100,12 +100,20 @@ def check (P : Program) (fuel : Nat) (ρ : Env) (e : Expr) :
         | none => none
         | some fd =>
           if arity : vs.length = fd.params.length then
-            let ⟨r, body⟩ ← check P n vs fd.body
-            return ⟨r, .invoke lookup arity argv body⟩
+            match ← checkAll P n 1 vs fd.requires with
+            | ⟨.error c, pre⟩ => return ⟨.error c, .invoke lookup arity argv (.refused pre)⟩
+            | ⟨.ok (), pre⟩ =>
+              match ← check P n vs fd.body with
+              | ⟨.error c, body⟩ => return ⟨.error c, .invoke lookup arity argv (.failed pre body)⟩
+              | ⟨.ok v, body⟩ =>
+                match ← checkAll P n 2 (v :: vs) fd.ensures with
+                | ⟨.error c, post⟩ =>
+                  return ⟨.error c, .invoke lookup arity argv (.broke pre body post)⟩
+                | ⟨.ok (), post⟩ => return ⟨.ok v, .invoke lookup arity argv (.value pre body post)⟩
           else none
 termination_by structural fuel
 
-def checkArgs (P : Program) (fuel : Nat) (ρ : Env) (es : List Expr) :
+def checkArgs (P : Prog) (fuel : Nat) (ρ : Env) (es : List Expr) :
     Option {r : Results // Args P ρ es r} :=
   match fuel with
   | 0 => none
@@ -120,10 +128,27 @@ def checkArgs (P : Program) (fuel : Nat) (ρ : Env) (es : List Expr) :
         | ⟨.error c, t⟩ => return ⟨.error c, .tailErr h t⟩
         | ⟨.ok vs, t⟩ => return ⟨.ok (v :: vs), .cons h t⟩
 termination_by structural fuel
+
+def checkAll (P : Prog) (fuel k : Nat) (ρ : Env) (qs : List Expr) :
+    Option {r : Except Fault Unit // Checks P k ρ qs r} :=
+  match fuel with
+  | 0 => none
+  | n + 1 =>
+    match qs with
+    | [] => some ⟨.ok (), .done⟩
+    | q :: tail => do
+      match ← check P n ρ q with
+      | ⟨.error c, h⟩ => return ⟨.error c, .stop tail h⟩
+      | ⟨.ok (.b false), h⟩ => return ⟨.error (.contract k), .broken tail h⟩
+      | ⟨.ok (.b true), h⟩ =>
+        let ⟨r, t⟩ ← checkAll P n k ρ tail
+        return ⟨r, .holds h t⟩
+      | _ => none
+termination_by structural fuel
 end
 
 -- Kernel reduction checks argument order and the exact fuel boundary.
-private def subtract : Program := [⟨[.int, .int], .int, .arith .sub (.var 0) (.var 1)⟩]
+private def subtract : Prog := [⟨[.int, .int], .int, .arith .sub (.var 0) (.var 1), [], []⟩]
 private def difference : Expr := .call 0 [.intLit 7, .intLit 3]
 
 example : (check subtract 4 [] difference).map (fun v => v.val.toOption) =
@@ -136,8 +161,22 @@ example : (check [] 2 [] (.cmp .lt (.boolLit true) (.boolLit false))).isNone = t
 private def divZero : Expr := .arith .div (.intLit 1) (.intLit 0)
 private def remZero : Expr := .arith .mod (.intLit 1) (.intLit 0)
 example : (check subtract 5 [] (.call 0 [divZero, remZero])).map
-    (fun v => match v.val with | .error c => c | .ok _ => 0) = some 4 := by decide
+    (fun v => match v.val with | .error c => c | .ok _ => .contract 0) =
+    some (.arithmetic 4) := by decide
 example : (check [] 2 [] (.and (.boolLit false) (.cmp .eq divZero remZero))).map
     (fun v => v.val.toOption) = some (some (.b false)) := by decide
+
+-- The first false clause stops the call. A fault inside a clause keeps its
+-- own code, and `ensures` runs only after the body has a value.
+private def clauses : Prog := [⟨[.int], .int, .arith .div (.intLit 6) (.var 0),
+  [.cmp .ge (.var 0) (.intLit 0), .cmp .lt (.arith .div (.intLit 9) (.var 0)) (.intLit 9)],
+  [.cmp .ne (.var 0) (.var 1)]⟩]
+private def outcome (n : Int) : Option (Sum Fault Val) :=
+  (check clauses 8 [] (.call 0 [.intLit n])).map fun d =>
+    match d.val with | .error c => .inl c | .ok v => .inr v
+example : outcome 2 = some (.inr (.i 3)) := by decide
+example : outcome (-1) = some (.inl (.contract 1)) := by decide
+example : outcome 0 = some (.inl (.arithmetic 4)) := by decide
+example : outcome 1 = some (.inl (.contract 1)) := by decide
 
 end KernelStack

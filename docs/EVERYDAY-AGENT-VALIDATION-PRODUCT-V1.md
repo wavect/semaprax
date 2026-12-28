@@ -156,7 +156,9 @@ question against rather than a new one.
 
 Reference interpreter only (`semaprax check`/`semaprax test`, and the
 `cargo test` harness above, which runs on the host toolchain — no native
-C11 or Core Wasm Agent-stage execution is claimed by this product). Native
+C11 or Core Wasm Agent-stage execution is claimed by this product). The
+manifest review alone, without the Agent, also builds as a native executable
+([Project Manifest v19](PROJECT-MANIFEST-V19.md#native-executable)). Native
 and Wasm public-generic *provider* execution is explicitly out of scope
 (below).
 

@@ -5,7 +5,14 @@ The existing codex-exec campaign, source/proxy validator and labels are unchange
 
 `compiler_execution_broker.run_shared_trial(authority, configuration, arm, prompt,
 candidate, evidence)` is the explicit opt-in runner entry. `candidate` must be the
-fixed qualified workspace root. Both arms bind the same closed configuration:
+fixed qualified workspace root. Before evidence creation or runtime launch,
+both arms check their own contract digest, the exact absolute candidate path
+and the authority's working-directory decision. A spelling containing `..`
+cannot substitute for that root. The session still checks its arm at thread
+start and the compiler broker rechecks the workspace. These checks do not
+establish effective policy equivalence or grant execution.
+
+Both arms bind the same closed configuration:
 
 ```json
 {
@@ -44,6 +51,15 @@ installed schema, explicitly sets thread/turn/command policy, and refuses unknow
 fields or schema-valid authority widening. Policy admits one fixed writable root,
 no network, no implicit /tmp or TMPDIR writes; process/socket/loader/effective
 policy proof remains a separate required authority obligation.
+
+A turn uses one monotonic deadline from entry, including startup, deferred
+requests and nested compiler calls. A nested request can only shorten the
+active interval. A buffered reply or queued event must still be observed
+before expiry. The five-second command settlement allowance cannot extend
+the turn. Late command replies revoke their tickets. A late adoption attempt
+burns its token. These are checks at runner boundaries. They cannot interrupt
+synchronous handler code, undo already written bytes or establish enforcement
+by the runtime.
 
 Compiler requests accept only the existing retained-codec selector grammar.
 The runner injects a fresh nonce and invokes the protected compiler ONCE via

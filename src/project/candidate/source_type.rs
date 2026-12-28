@@ -35,6 +35,7 @@ pub(super) fn resolve(
             result: Box::new(child(result, work)?),
         },
         Type::I64 => ResolvedType::I64,
+        Type::U32 => ResolvedType::U32,
         Type::I32 => ResolvedType::I32,
         Type::Char => ResolvedType::Char,
         Type::U8 => ResolvedType::U8,

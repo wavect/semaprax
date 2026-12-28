@@ -26,8 +26,11 @@ fn body(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
                 return None;
             }
             TokenKind::LBrace if depth == 0 && open.is_none() => {
-                // `Some { value: x } = o` is a pattern with fields.
-                if (at..index).any(|before| tokens[before].kind == TokenKind::Eq) {
+                // `Some { value: x } = o` is a pattern with fields, and a `{`
+                // behind the `=` begins the value.
+                if tokens[index - 1].kind != TokenKind::Eq
+                    && (at..index).any(|before| tokens[before].kind == TokenKind::Eq)
+                {
                     open = Some(index);
                 }
                 depth += 1;
@@ -46,6 +49,18 @@ fn body(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
         }
     }
     None
+}
+
+/// A clause behind the value of the `while let` at `at`, before its `{`.
+fn clause(tokens: &[Token], at: usize, open: usize) -> Option<usize> {
+    let value = (at..open).find(|index| tokens[*index].kind == TokenKind::Eq)? + 1;
+    (value + 1..open).find(|index| {
+        matches!(word(tokens, *index), Some("invariant" | "decreases"))
+            && matches!(
+                tokens[index - 1].kind,
+                TokenKind::Ident(_) | TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace
+            )
+    })
 }
 
 pub(in crate::parser) fn normalize(
@@ -81,7 +96,15 @@ pub(in crate::parser) fn normalize(
         let span = token.span;
         let put = |output: &mut Vec<Token>, kind| output.push(Token { kind, span });
         let loops = at_let(index).then(|| body(&tokens, index)).flatten();
-        if let Some((_, close)) = loops {
+        if let Some((open, close)) = loops {
+            if let Some(clause) = clause(&tokens, index, open) {
+                let text = "a `while let` takes no `invariant` or `decreases`";
+                let error = Diagnostic::error("SPX-P106", text, tokens[clause].span);
+                return Err(error.at_path(path).with_help(
+                    "write the clause on a `loop` with the pattern inside, \
+                     `loop invariant total >= 0 { if let Some(x) = next { … } else { break; } }`",
+                ));
+            }
             closes.push(close);
             for kind in [ident("loop"), TokenKind::LBrace, ident("if")] {
                 put(&mut output, kind);

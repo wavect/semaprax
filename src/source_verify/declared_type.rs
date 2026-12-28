@@ -185,6 +185,15 @@ pub(super) fn check_declared_type(
             }
             continue;
         };
+        if arguments.contains(&Type::U32) {
+            diagnostics.push(error(
+                program,
+                "SPX-T223",
+                "u32 is not admitted as a type argument",
+                span,
+            ));
+            continue;
+        }
         if parameters.contains(name.as_str()) {
             if !arguments.is_empty() {
                 diagnostics.push(error(
@@ -292,7 +301,7 @@ pub(super) fn check_declared_type(
             || name == "Vec"
                 && arguments.len() == 1
                 && (crate::vec_ops::ast_vec_element_is_admitted(&arguments[0])
-                    || crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                    || crate::source_verify::declared_type::owned_leaf_collection::vec_element_admitted(
                         types,
                         &arguments[0],
                     )
@@ -412,6 +421,7 @@ pub(super) fn generic_function_signature_slot(ty: &Type, parameters: &HashSet<&s
         Type::Never => false,
         Type::I64 | Type::Bool | Type::String => true,
         Type::I32
+        | Type::U32
         | Type::Char
         | Type::U8
         | Type::Usize
@@ -482,7 +492,25 @@ pub(super) fn generic_function_has_owned_record_composition(
             .all(|parameter| generic_function_owned_record_slot(function, &parameter.ty, types))
 }
 
+/// An admitted scalar instance is noted for every profile, so that a call that
+/// it makes to a body with an operator on `T` is checked for the same scalar.
 pub(super) fn generic_function_arguments_are_admitted(
+    function: &Function,
+    arguments: &[Type],
+    types: &TypeTable<'_>,
+) -> bool {
+    let admitted = generic_function_arguments_fit(function, arguments, types);
+    if admitted
+        && arguments
+            .iter()
+            .all(crate::vec_ops::ast_element_is_admitted)
+    {
+        types.instances.request(function, arguments);
+    }
+    admitted
+}
+
+fn generic_function_arguments_fit(
     function: &Function,
     arguments: &[Type],
     types: &TypeTable<'_>,
@@ -491,7 +519,7 @@ pub(super) fn generic_function_arguments_are_admitted(
     // Step-bearing collection helper also satisfies the narrower generic
     // variant shape, so it must select its full ordered vector first.
     if generic_collection::profile(function) {
-        return generic_collection::arguments(function, arguments);
+        return generic_collection::arguments(function, arguments, types);
     }
     if generic_variant::profile(function, types) {
         return matches!(arguments,[ty] if crate::vec_ops::ast_element_is_admitted(ty));
@@ -600,6 +628,7 @@ pub(crate) fn substitute_function_type(
                 Type::Never => return None,
                 Type::I64 => resolved.push(Type::I64),
                 Type::I32 => resolved.push(Type::I32),
+                Type::U32 => resolved.push(Type::U32),
                 Type::Char => resolved.push(Type::Char),
                 Type::U8 => resolved.push(Type::U8),
                 Type::Usize => resolved.push(Type::Usize),
@@ -906,6 +935,7 @@ fn substitute_forwarded_call_arguments(
         }
         ExprKind::Int(_)
         | ExprKind::Int32(_)
+        | ExprKind::Uint32(_)
         | ExprKind::Char(_)
         | ExprKind::Uint8(_)
         | ExprKind::Usize(_)
@@ -1113,16 +1143,28 @@ pub(super) fn check_ownership_mode_ref(
                 param.name, param.name
             )),
         ),
-        (false, mode) if mode != ParamMode::Value => diagnostics.push(error(
-            program,
-            "SPX-O002",
-            format!(
-                "ownership mode `{}` is only valid for resource types; `{}` is a value type",
-                mode.text(),
-                shown()
-            ),
-            param.span,
-        )),
+        (false, mode) if mode != ParamMode::Value => {
+            let diagnostic = error(
+                program,
+                "SPX-O002",
+                format!(
+                    "ownership mode `{}` is only valid for resource types; `{}` is a value type",
+                    mode.text(),
+                    shown()
+                ),
+                param.span,
+            );
+            let named = matches!(param.ty, Type::Named { .. }) && !private();
+            diagnostics.push(if named {
+                diagnostic.with_help(format!(
+                    "write `{}: {}`: the call copies the value, and a recursive variant is a \
+                     reference to its node",
+                    param.name, param.ty
+                ))
+            } else {
+                diagnostic
+            });
+        }
         _ => {}
     }
 }
@@ -1277,6 +1319,7 @@ pub(super) fn check_record_pattern(
                 let field_ty = types
                     .record_field_type(&expected, declared)
                     .unwrap_or_else(|| declared.ty.clone());
+                let owner = expected.clone();
                 frames.push(Frame::Fields {
                     pattern_type,
                     fields,
@@ -1310,6 +1353,15 @@ pub(super) fn check_record_pattern(
                                 *span,
                             ));
                         } else {
+                            if mode == MatchMode::Borrow {
+                                diagnostics.extend(sealed_outcome::borrow_refusal(
+                                    program,
+                                    types,
+                                    &owner,
+                                    (declared.name.as_str(), &field_ty),
+                                    *span,
+                                ));
+                            }
                             variables.insert(
                                 name.clone(),
                                 Binding {
@@ -1386,6 +1438,7 @@ pub(super) mod generic_result;
 pub(super) mod collection_record;
 pub(crate) mod generic_plain;
 pub(super) mod generic_variant;
+pub(super) mod sealed_outcome;
 pub(super) mod string_record;
 
 pub(crate) mod collection_outcome;

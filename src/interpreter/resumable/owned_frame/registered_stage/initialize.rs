@@ -157,7 +157,7 @@ pub(crate) fn stage_owned_initialize_v2(
         };
         staged.state = Some(Value::Record(Arc::new(OwnedRecordValue {
             record: declaration.clone(),
-            fields: BTreeMap::new(),
+            fields: crate::interpreter::FieldMap::new(),
         })));
         for (index, field) in fields.iter().enumerate() {
             let target = if field.value.ty == ResolvedType::Bytes {

@@ -82,6 +82,8 @@ mod graph_projection;
 #[cfg(test)]
 mod lean_fixture;
 #[cfg(test)]
+mod rendered_tokens;
+#[cfg(test)]
 mod rung_two_renderer;
 
 mod rung_two_bootstrap;
@@ -105,22 +107,28 @@ pub(crate) fn reifies_into_kernel_zero(program: &ResolvedProgram, id: &Declarati
     function_reifies(program, id, &mut visiting)
 }
 
-/// Why the function `id` is outside the bounded Kernel-0 translation.
-pub(crate) fn refusal(program: &ResolvedProgram, id: &DeclarationId) -> Option<&'static str> {
+/// Why the function `id` is outside the profile of the Wasm proofs, and which of the
+/// functions that it can call is the cause. It can be `id` itself.
+pub(crate) fn refusal(
+    program: &ResolvedProgram,
+    id: &DeclarationId,
+) -> Option<(DeclarationId, &'static str)> {
     use reify::Refusal as R;
-    Some(match reify::translation_refusal(program, id)? {
+    let (refusal, cause) = reify::proof_refusal(program, id)?;
+    let reason = match refusal {
         R::Capacity => "is larger than the profile admits",
-        R::Effects => "declares effects",
+        R::Effects => "declares effects other than prints",
         R::Contracts => "has a contract",
         R::NonScalar => "uses a type other than `i64` and `bool`",
         R::Ownership => "owns or borrows a value",
         R::Recursion => "is recursive",
-        R::UnsupportedControlFlow => "uses an expression that Kernel-0 does not have",
+        R::UnsupportedControlFlow => "uses an expression that the proofs do not cover",
         R::GenericCall => "calls a generic function",
         R::InvalidSource | R::InvalidHir | R::MissingFunction | R::BindingMismatch => {
             "has no Kernel-0 translation"
         }
-    })
+    };
+    Some((cause, reason))
 }
 
 fn function_reifies(

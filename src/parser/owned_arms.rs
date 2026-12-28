@@ -23,13 +23,19 @@
 //! canonical text prints this form. Only a declared type supplies the payload
 //! types, exactly as for the constructor shorthand, so nothing is inferred and
 //! a `match` whose type carries no `string` is untouched. An arm that ends in
-//! anything but a constructor of the declared type keeps `SPX-T258`.
+//! anything but a constructor of the declared type keeps `SPX-T258`, unless
+//! the `match` takes an `Option` of a scalar apart (`paths`).
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, LetSyntax, MatchArm, MatchMode, MatchPattern, Span, Statement, Type,
 };
 
 use super::Parser;
+
+mod copy_try;
+mod paths;
+
+pub(super) use paths::unused;
 
 /// The payload type of a prelude case of `Option` or `Result`.
 fn payload_type<'a>(case_name: &str, arguments: &'a [Type]) -> Option<Option<&'a Type>> {
@@ -45,6 +51,7 @@ fn payload_type<'a>(case_name: &str, arguments: &'a [Type]) -> Option<Option<&'a
 fn zero(ty: &Type, span: Span) -> Option<Expr> {
     let kind = match ty {
         Type::I64 => ExprKind::Int(0),
+        Type::F64 => ExprKind::Float64(0f64.to_bits()),
         Type::Bool => ExprKind::Bool(false),
         Type::Usize => ExprKind::Usize(0),
         Type::U8 => ExprKind::Uint8(0),
@@ -129,6 +136,75 @@ fn has_statements(mut value: &Expr) -> bool {
     false
 }
 
+/// The `if` that is the whole value of an arm, below blocks without
+/// statements: `P => if c { Ok(a) } else { Err(b) }` (#3058).
+fn choice(mut value: &Expr) -> Option<(&Expr, &Expr)> {
+    while let ExprKind::Block { statements, tail } = &value.kind {
+        if !statements.is_empty() {
+            return None;
+        }
+        value = tail;
+    }
+    match &value.kind {
+        ExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => Some((then_branch, else_branch)),
+        _ => None,
+    }
+}
+
+/// Whether an arm value ends in what `built` admits: itself, or the branches
+/// of an `if` and of the `if`s in its `else`.
+fn ends_built(value: &Expr, built: &dyn Fn(&Expr) -> bool) -> bool {
+    match choice(value) {
+        Some((then, otherwise)) => built(then) && ends_built(otherwise, built),
+        None => built(value),
+    }
+}
+
+/// `P => if c { a } else { b }` as `P if c => a` and `P => b`, so the
+/// condition is read once, where the arm is selected. An arm with a guard of
+/// its own stays as it is.
+fn guarded(arm: MatchArm, arms: &mut Vec<MatchArm>) {
+    if arm.guard.is_some() || choice(&arm.value).is_none() {
+        arms.push(arm);
+        return;
+    }
+    let MatchArm {
+        pattern,
+        value,
+        span,
+        ..
+    } = arm;
+    let mut value = value;
+    while let ExprKind::Block { tail, .. } = value.kind {
+        value = *tail;
+    }
+    let ExprKind::If {
+        condition,
+        then_branch,
+        else_branch,
+    } = value.kind
+    else {
+        unreachable!("an `if` was found above");
+    };
+    arms.push(MatchArm {
+        pattern: pattern.clone(),
+        guard: Some(condition),
+        value: *then_branch,
+        span,
+    });
+    let rest = MatchArm {
+        pattern,
+        guard: None,
+        value: *else_branch,
+        span,
+    };
+    guarded(rest, arms);
+}
+
 fn block(statements: Vec<Statement>, tail: Expr, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Block {
@@ -155,30 +231,38 @@ impl Parser {
         type_name: &str,
         arguments: &[Type],
     ) {
-        if !matches!(type_name, "Option" | "Result")
-            || !arguments.contains(&Type::String)
-            || arguments
-                .iter()
-                .any(|argument| zero(argument, root.span).is_none())
-        {
+        let selects = matches!(type_name, "Option" | "Result")
+            && arguments.contains(&Type::String)
+            && (arguments.iter()).all(|argument| zero(argument, root.span).is_some());
+        if !selects && !paths::owns(type_name, arguments) {
             return;
         }
+        let outcome = matches!(type_name, "Option" | "Result");
+        let builds = |value: &Expr| selects && Self::builds_owned_arms(value, type_name, arguments);
         let mut pending = vec![root];
         while let Some(value) = pending.pop() {
-            if Self::builds_owned_arms(value, type_name, arguments) {
+            if builds(value) {
                 let span = value.span;
                 let (statements, built) = self.owned_arm_choice(value, arguments);
                 *value = block(statements, built, span);
                 continue;
             }
+            if let Some(statements) = self.choose_path(value, outcome) {
+                let span = value.span;
+                let built = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
+                *value = block(statements, Expr { kind: built, span }, span);
+            }
             match &mut value.kind {
                 ExprKind::Block { statements, tail } => {
-                    if Self::builds_owned_arms(tail, type_name, arguments) {
+                    if builds(tail) {
                         // The bindings join the block the `match` ends.
                         let (bindings, built) = self.owned_arm_choice(tail, arguments);
                         statements.extend(bindings);
                         **tail = built;
                     } else {
+                        if let Some(bindings) = self.choose_path(tail, outcome) {
+                            statements.extend(bindings);
+                        }
                         pending.push(tail);
                     }
                 }
@@ -209,27 +293,32 @@ impl Parser {
         else {
             return false;
         };
+        let built = |value: &Expr| {
+            let ExprKind::ConstructVariant {
+                type_name: name,
+                type_arguments,
+                case_name,
+                fields,
+                ..
+            } = &constructor(value).kind
+            else {
+                return false;
+            };
+            if name != type_name || type_arguments != arguments {
+                return false;
+            }
+            match payload_type(case_name, arguments) {
+                // A case without a payload has no arm to move statements to.
+                Some(None) => fields.is_empty() && !has_statements(value),
+                Some(Some(_)) => fields.len() == 1,
+                None => false,
+            }
+        };
         !arms.is_empty()
-            && arms.iter().all(|arm| {
-                let ExprKind::ConstructVariant {
-                    type_name: name,
-                    type_arguments,
-                    case_name,
-                    fields,
-                    ..
-                } = &constructor(&arm.value).kind
-                else {
-                    return false;
-                };
-                if name != type_name || type_arguments != arguments {
-                    return false;
-                }
-                match payload_type(case_name, arguments) {
-                    // A case without a payload has no arm to move statements to.
-                    Some(None) => fields.is_empty() && !has_statements(&arm.value),
-                    Some(Some(_)) => fields.len() == 1,
-                    None => false,
-                }
+            && arms.iter().all(|arm| match arm.guard {
+                Some(_) => built(&arm.value),
+                // `P => if c { Ok(a) } else { Err(b) }` is two guarded arms.
+                None => ends_built(&arm.value, &built),
             })
     }
 
@@ -271,6 +360,10 @@ impl Parser {
                 name
             }
         };
+        let arms = arms.into_iter().fold(Vec::new(), |mut arms, arm| {
+            guarded(arm, &mut arms);
+            arms
+        });
         let patterns: Vec<MatchPattern> = arms.iter().map(|arm| arm.pattern.clone()).collect();
         let mut selectors = Vec::with_capacity(arms.len());
         let mut built = Vec::with_capacity(arms.len());

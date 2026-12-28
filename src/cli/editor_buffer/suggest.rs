@@ -62,6 +62,11 @@ fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit>
     let decimal = part.bytes().all(|b| b.is_ascii_digit());
     let text = match code {
         "SPX-P001" => return comment_marker(source, start, end),
+        "SPX-P106" if part == "!" => {
+            start = row.call_separator(source)?;
+            end = start;
+            ";".to_owned()
+        }
         "SPX-P106"
             if message == "expected `{` before function body"
                 && part == "="
@@ -270,12 +275,22 @@ pub(super) fn project(source: &str, hash: &str, args: &[String]) -> Result<Value
         if round == MAX_ROUNDS {
             return blocked("limit");
         }
+        let calls = rows
+            .iter()
+            .any(|r| r.severity.is_error() && r.code == "SPX-T203")
+            .then(|| attach::LocalCalls::collect(&working))
+            .flatten();
         let mut batch = Vec::new();
         for row in rows.iter().filter(|r| r.severity.is_error()) {
             if edits.len() + batch.len() >= MAX_EDITS {
                 return blocked("limit");
             }
-            let Some(edit) = propose(&working, row).and_then(|e| original(e, &edits)) else {
+            let proposal = if row.code == "SPX-T203" {
+                calls.as_ref().and_then(|c| c.propose(&working, row))
+            } else {
+                propose(&working, row)
+            };
+            let Some(edit) = proposal.and_then(|e| original(e, &edits)) else {
                 return blocked("unsupported");
             };
             if row.code == "SPX-P001" && batch.is_empty() && edits.is_empty() {

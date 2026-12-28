@@ -1,10 +1,65 @@
 name: OPT source controls
 on:
   workflow_dispatch:
+    inputs:
+      native_web:
+        description: With checked_word, run only the native callback and browser projection
+        type: boolean
+        default: false
+      checked_word:
+        description: Run only checked u32 source, cache, backend and fixed admission probes
+        type: boolean
+        default: false
+      codec_pair:
+        description: Compare only one historical pair of external native codec fixtures
+        type: choice
+        options: [skip, '886', '888']
+        default: skip
+      registered_old:
+        description: Recover registered HIR frame requests in the pinned earlier image
+        type: boolean
+        default: false
+      carrier_checks:
+        description: Check source identities, clocks, loan events, forecasts and format staging
+        type: boolean
+        default: false
+      loop_guards:
+        description: With checked_word, also check pair syntax, scalar failures and byte exports. Or retry with indexed_context and resume_carriers
+        type: boolean
+        default: false
+      indexed_context:
+        description: With carrier_checks, check indexed Project context, byte scans and declarations
+        type: boolean
+        default: false
+      resume_carriers:
+        description: Resume carrier or checked_word controls, retry indexed_context or attribute Catalog23 with both original flags
+        type: boolean
+        default: false
+      pure_helpers:
+        description: Check numeric helpers, generated catalogs and selected workspace forecasts
+        type: boolean
+        default: false
+      catalog_sidecars:
+        description: Reconcile the original Catalog23 sidecar refusal in a pinned disposable checkout
+        type: boolean
+        default: false
+      original_cap:
+        description: Measure the three Project owners and Normalizer under the original 64 MiB limit
+        type: boolean
+        default: false
+      shipping_layout:
+        description: With original_cap, original_receivers and resume_carriers, distinguish both live layouts
+        type: boolean
+        default: false
+      original_receivers:
+        description: Measure Normalizer alone, or audit both forecast refusals when combined with original_cap
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   controls:
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -16,3 +71,1349 @@ jobs:
             /scripts/review_source_controls.py
             /scripts/test_review_source_controls.py
       - run: python3 -B scripts/test_review_source_controls.py -v
+
+  original-cap:
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && (inputs.original_cap || inputs.original_receivers) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Require both target engines and fetch locked dependencies
+        run: |
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Restore only the historical ceiling and matching fallback in the disposable checkout
+        id: ceiling
+        run: |
+          set -euo pipefail
+          patch=docs/evidence/opt903-loan-release-20261113/application-ownership/cap64.patch
+          git apply --include=src/workspace_graph.rs --include=src/workspace_graph/diagnostics.rs "$patch"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git diff --shortstat | xargs)" = '2 files changed, 3 insertions(+), 3 deletions(-)'
+          git diff
+      - name: Measure original limit on four owners with one build
+        if: inputs.original_cap
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --no-run -p semaprax --test project
+          harness=(target/debug/deps/project-*)
+          executable=()
+          for f in "${harness[@]}"; do
+            if [[ -f "$f" && -x "$f" ]]; then executable+=("$f"); fi
+          done
+          test "${#executable[@]}" = 1
+          log="$RUNNER_TEMP/measure.log"
+          python3 -IB scripts/measure_opt903.py "${executable[0]}" target/debug/semaprax | tee "$log"
+          # Only pay for the functional owner when the original manifest fits.
+          if grep -Fqx -- '- Normalizer — check passed' "$log"; then
+            name=catalog_normalizer_application::batch_boundaries_and_string_normalization_agree_across_backends
+            cargo test --offline --locked --color never -p semaprax --test useful_data -- --exact "$name" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/functional.log"
+            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/functional.log")" = 1
+          fi
+      - name: Measure only the unchanged Normalizer when the four-owner measurement is off
+        if: ${{ !cancelled() && inputs.original_receivers && !inputs.original_cap && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --offline --locked --features unstable-workflow-profiling -p semaprax --bin semaprax
+          python3 -IB - <<'PYTHON'
+          import runpy
+          observe = runpy.run_path("scripts/measure_opt903.py")["observe"]
+          result = observe(["target/debug/semaprax", "check", "examples/catalog-normalizer-project/semaprax.toml"])
+          print("Normalizer —", result)
+          if result not in ("check passed", "refused at 64 MiB (unqualified)"):
+              raise SystemExit(result)
+          PYTHON
+      - name: Compare ordinary owners with a settled production-layout observer
+        if: ${{ inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers }}
+        id: shipping
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3387_shipping.py
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3406.py
+          tap=(python3 -IB scripts/opt3406.py)
+          "${tap[@]}" apply "$GITHUB_SHA" "$D"
+          cargo test --offline --locked --no-run -p semaprax --test project
+          harness=()
+          for f in target/debug/deps/project-*; do
+            if [[ -f "$f" && -x "$f" ]]; then harness+=("$f"); fi
+          done
+          test "${#harness[@]}" = 1
+          "${tap[@]}" observe "$GITHUB_SHA" "$D" "${harness[0]}" target/debug/semaprax | tee "$D/shipping.log"
+          "${tap[@]}" settle "$GITHUB_SHA" "$D"
+          python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json"
+      - name: Capture the independent mode-six rows with one library build
+        if: steps.shipping.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          root=cleanup_plan::replay::physical_storage::representative_measurements::applications
+          for pair in original_cap_owner_outcomes:forecast original_cap_catalog_trace:catalog-trace; do
+            name="$root::${pair%:*}"
+            log="$D/${pair#*:}.log"
+            selected="$D/selected.log"
+            if [[ "$pair" == *:catalog-trace ]]; then selected="$D/catalog-selected.log"; fi
+            cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$log" | tee "$selected" || {
+              tail -c 2600 "$log"
+              exit 1
+            }
+            test "$(grep -Fxc "test $name ... ok" "$selected")" = 1
+          done
+          python3 -IB scripts/opt3387_image.py report "$GITHUB_SHA" "$D" | tee "$D/forecast.json"
+          python3 -IB scripts/opt3406.py report "$GITHUB_SHA" "$D" | tee "$D/attribution.json"
+      - name: Check parameter storage, borrowed caller peak and entry headers
+        if: ${{ !cancelled() && steps.shipping.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=workspace_graph::expected_projection::mode6_identity
+          cases=(
+            "$root::parameter_reads::tests::"
+            "$root::byte_reads::tests::"
+            "$root::header_tests::"
+            "$root::root_tests::"
+            "$root::entry_headers::tests::"
+            workspace_graph::expected_projection::uncached_peak::borrowed::tests::borrowed_peak_
+          )
+          log="$RUNNER_TEMP/parameter-reads.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq 'test result: ok. 18 passed; 0 failed; 0 ignored;' "$log"
+      - name: Reconcile ShiftSim and Normalizer forecasts against the exact owners
+        if: inputs.original_cap && inputs.original_receivers && !inputs.shipping_layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_owner_outcomes
+          cd "$GITHUB_WORKSPACE"
+          cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$RUNNER_TEMP/forecast.log" | tee "$RUNNER_TEMP/selected.log" || {
+            tail -c 2400 "$RUNNER_TEMP/forecast.log"
+            exit 1
+          }
+          test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/selected.log")" = 1
+          python3 -IB -m unittest discover -s scripts/tests -p test_opt3299_forecast.py
+          python3 -B scripts/opt3299_forecast.py "$RUNNER_TEMP/forecast.log" "$RUNNER_TEMP/measure.log" | tee "$RUNNER_TEMP/forecast.json"
+      - name: Check primitive signature traversal, borrowed preludes and byte frames
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          local=workspace_graph::expected_projection::shared_local_callees
+          session=$local::modular_session
+          prior=workspace_graph::validation::before3345
+          cases=(
+            literal_format::tests::helper_layout::generated::generated_worker_prepays_source_and_replays_against_authored_fields
+            literal_format::tests::helper_layout::ordinary::ordinary_worker_distinguishes_grouped_moves_from_cloned_reads
+            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
+            workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_reconcile_document_slots_scratch_and_real_hir
+            workspace_graph::expected_projection::mode6_identity::byte_reads::tests::byte_callees_authenticate_binding_owner_shape_and_refusal_frontier
+            workspace_graph::expected_projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::static_byte_calls_keep_both_mode_six_invoices_and_no_callee_backing
+            "$session::record_signatures::deferred_tests::deferred_signatures_recover_complete_predecessor_and_historical_controls"
+            "$session::record_signatures::deferred_tests::deferred_signatures_keep_work_boundaries_for_plain_mixed_and_invalid_inputs"
+            "$session::record_signatures::deferred_tests::deferred_signatures_price_both_arms_exact_short_sticky_and_through_drop"
+            "$session::record_signatures::tests::nested_local_record_project_calls_share_only_the_callee_identity_slot"
+            "$session::record_signatures::tests::recursive_generic_unknown_nonrecord_and_import_alias_signatures_remain_unproved"
+            "$session::record_signatures::tests::optional_cycle_walk_exhaustion_cannot_publish_a_partial_record_certificate"
+            "$session::record_signatures::tests::record_constructor_exact_short_zero_foreign_sticky_and_full_drop"
+            "$session::record_signatures::tests::full_old_forecasters_remain_independent_and_all_nonidentity_terms_match"
+            workspace_graph::validation::before3362::previous_receiver_emitter_and_measurements_remain_bound
+            workspace_graph::validation::before3362::complete_owned_and_borrowed_expected_receivers_through_drop
+            workspace_graph::validation::before3362::every_profile_and_malformed_compiler_rows_match_owned
+            workspace_graph::validation::before3362::borrowed_expected_rows_prepay_hits_misses_and_sticky_refusals
+            workspace_graph::validation::before3362::borrowed_expected_comparison_funds_the_terminal_miss
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_preserve_signatures_and_every_parameter_write_through_drop
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_real_plans_match_owned_recursive_and_independent_replay
+            cleanup_plan::build::call_parameter_tests::byte_frames::byte_frames_refuse_malformed_calls_before_publication
+            cleanup_plan::build::call_parameter_tests::literal_format_frame_borrows_mixed_fields_without_allocation
+            cleanup_plan::build::call_parameter_tests::literal_format_plan_matches_recursive_bytes_and_refuses_one_short
+            cleanup_plan::build::call_parameter_tests::borrowed_authored_calls_match_recursive_oracle_plan_and_bytes
+            cleanup_plan::build::capacity_observation::actual_attribution::tests::whole_original_sources_and_named_observer_projection_preserve_every_old_control
+            "$session::provider_tests::provider_position_cold_dense_and_complete_estimates"
+            "$session::provider_tests::provider_position_missing_copy_foreign_and_exhaustion_remain_closed"
+            "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
+            "$session::alias_tests::alias_filter_collisions_hits_partial_scans_and_work_refusal"
+            "$session::alias_tests::alias_filter_exact_work_boundary_and_excluded_session"
+            "$session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            "$session::tests::every_competing_alias_kind_closes_owner_or_target_even_without_provider"
+            "$session::tests::foreign_function_context_lender_and_optional_work_never_mint_modular_slots"
+            "$session::tests::actual_imported_module_proof_pays_exact_short_zero_and_drops_completely"
+            "$session::tests::all_old_source_entries_reconstruct_complete_558_without_reinterpreting_oracles"
+            "$local::modular_pair::tests::selector_and_real_modular_pair_keep_exact_short_zero_sticky_and_full_drop"
+            "$local::modular_pair::tests::full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms"
+            "workspace_graph::validation::before3348::previous_complete_receiver_and_3345_differential_stay_bound"
+            "workspace_graph::validation::before3348::borrowed_preludes_match_full_receivers_and_invoice_through_drop"
+            "workspace_graph::validation::before3348::malformed_compiler_rows_and_duplicate_before_deferred_mismatch"
+            "workspace_graph::validation::before3348::compiler_rows_short_and_sticky_refuse_before_insertion_and_final_step"
+            "workspace_graph::prelude_binding::tests::independent_stream_prelude_keeps_exact_v10_and_legacy_facts"
+            "workspace_graph::prelude_binding::tests::mixed_stream_workspace_authenticates_each_modules_selected_prelude"
+            "workspace_graph::invariant_functions::tests::every_validator_accepts_the_declared_invariant_functions"
+            "$prior::prior_receiver_reconstructs_complete_validation_source"
+            "$prior::differential::exact_five_fields_key_domain_and_delayed_error_order_match_prior_receiver"
+            "$prior::differential::lookup_slots_key_and_first_refusal_are_paid_before_use"
+            "$prior::differential::whole_receiver_invoice_exact_short_and_actual_backing_through_drop"
+            "workspace_graph::tests::static_protocol::compact_validation_index_preserves_cross_module_signature_and_identity_proof"
+            "workspace_graph::expected_projection::private_layout::authority::invocation::scratch::tests::all_four_complete_consumers_match_independent_previous_receivers_and_six_diagnostic_fields"
+            # Whole-source identity runs in indexed-context on unmodified sources.
+            "workspace_graph::shape_identity::tests::both_complete_callers_keep_original_results_all_six_diagnostic_fields_and_budget_order"
+          )
+          # Capturing an observation inside libtest can extend its lifetime.
+          log="$RUNNER_TEMP/declarations.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Check exact UTF-8 validation counts and text comparison behavior
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && !inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            printing_web::scoped_pair::reachable_pair_dispatches_only_on_taken_iterations
+            printing_web::scoped_pair::scoped_worker_exhaustion_preserves_serial_order_without_replaying_children
+            borrowed_text_byte_at::native_keyword_comparisons_reuse_checked_operands_but_validate_foreign_views
+            borrowed_text_byte_at::native_parameter_reads_validate_each_view_once
+            borrowed_str_equality::borrowed_str_equality_source_graph_and_hostile_modes
+            borrowed_str_equality::borrowed_str_equality_interpreter_native_bytes_and_late_failure
+            borrowed_str_equality::borrowed_str_equality_aggregate_wasm_authenticates_tagged_owners
+            borrowed_str_equality::borrowed_str_equality_public_text_validates_both_roots_before_entry
+            string_ordering::utf8_ordering_handles_prefix_nul_and_supplementary_scalars
+            string_ordering::string_ordering_requires_matching_operand_types_and_keeps_arithmetic_closed
+            string_ordering::texts_and_views_order_in_place_on_every_engine
+            string_ordering::a_text_with_a_live_view_may_be_ordered
+            string_ordering::a_mix_that_nothing_lends_says_what_to_write
+            printing_web::text_copies::branches_of_texts_need_no_declared_type
+          )
+          log="$RUNNER_TEMP/text.log"
+          cargo test --offline --locked --color never -p semaprax --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check signature paths and typed format workers before caller attribution
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          group=workspace_graph::expected_projection::call_absence_tests
+          cases=(
+            literal_format::tests::helper_layout::generated::generated_worker_prepays_source_and_replays_against_authored_fields
+            "$group::type_only_import_edges_match_the_original_call_walk_with_nested_local_calls"
+            "$group::signature_paths_preserve_imported_edges_and_only_charge_possible_references"
+          )
+          log="$RUNNER_TEMP/paths.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Forward diagnostic caller locations after measuring the uninstrumented owner
+        if: ${{ !cancelled() && !inputs.shipping_layout && inputs.original_cap && inputs.original_receivers && inputs.resume_carriers && steps.ceiling.outcome == 'success' }}
+        id: attribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/opt3372_catalog.py apply "$GITHUB_SHA" "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/catalog-patch.json"
+      - name: Reconcile the original Catalog owner and map the first refusal
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP"
+          name=cleanup_plan::replay::physical_storage::representative_measurements::applications::original_cap_catalog_trace
+          cargo test --offline --locked --color never -p semaprax --lib -- --ignored --exact "$name" --nocapture --test-threads=1 --format pretty 2>"$D/catalog-trace.log" | tee "$D/catalog-selected.log" || {
+            tail -c 2400 "$D/catalog-trace.log"
+            exit 1
+          }
+          python3 -IB scripts/opt3372_catalog.py report "$GITHUB_SHA" "$D/measure.log" "$D/catalog-patch.json" "$D/catalog-trace.log" "$D/catalog-selected.log" | tee "$D/catalog-report.json"
+      - name: Measure suffix filter costs and recover earlier alias controls
+        if: ${{ !cancelled() && !inputs.shipping_layout && steps.attribution.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          session=workspace_graph::expected_projection::shared_local_callees::modular_session
+          cases=(
+            "$session::suffix_tests::suffix_filter_exclusions_collisions_partial_work_and_foreign_lender"
+            "$session::suffix_tests::suffix_filter_cold_exact_short_and_through_drop"
+            "$session::suffix_tests::suffix_filter_normalizer_full_and_retained_through_drop"
+            "$session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            "$session::alias_tests::alias_filter_prices_cold_and_dense_both_complete_forecasts_through_drop"
+            "$session::alias_tests::alias_filter_collisions_hits_partial_scans_and_work_refusal"
+            "$session::alias_tests::alias_filter_exact_work_boundary_and_excluded_session"
+          )
+          log="$RUNNER_TEMP/suffix.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Keep the original refusal and the independently observed rows
+        if: ${{ !cancelled() && inputs.original_cap && inputs.original_receivers }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forecasts-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/measure.log
+            ${{ runner.temp }}/shipping*
+            ${{ runner.temp }}/forwarding-image.json
+            ${{ runner.temp }}/forwarding.log
+            ${{ runner.temp }}/attribution.json
+            ${{ runner.temp }}/parameter-reads.log
+            ${{ runner.temp }}/selected.log
+            ${{ runner.temp }}/forecast.log
+            ${{ runner.temp }}/forecast.json
+            ${{ runner.temp }}/catalog-*
+            ${{ runner.temp }}/suffix.log
+            ${{ runner.temp }}/paths.log
+          if-no-files-found: error
+          retention-days: 7
+
+  catalog-sidecars:
+    if: inputs.catalog_sidecars && !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/opt3270_catalog.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: 9cc96ec1a5d8adf0335c752cae7309af4f3d0df7
+          path: historical
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Observe the original Catalog sidecar subtotal through the first refusal
+        working-directory: historical
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C ../driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = 9cc96ec1a5d8adf0335c752cae7309af4f3d0df7
+          python3 -IB ../driver/scripts/opt3270_catalog.py apply .
+          git diff --stat
+          git diff | sha256sum
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --offline --locked --no-run -p semaprax --test project
+          mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
+          test "${#image[@]}" = 1
+          name=standard_library::application_json::owned::catalog_scoped_records::typed_catalog_derives_codecs_and_preserves_all_23_functional_cases
+          log="$RUNNER_TEMP/catalog.log"
+          status=0
+          "${image[0]}" --exact "$name" --test-threads=1 --format pretty --nocapture > "$log" 2>&1 || status=$?
+          cat "$log"
+          test "$status" = 101
+          grep -Fxq 'running 1 test' "$log"
+          grep -Fq '0 passed; 1 failed; 0 ignored;' "$log"
+          grep -Fq "test $name ..." "$log"
+          python3 -IB ../driver/scripts/opt3270_catalog.py report "$log"
+
+  registered-old:
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && !inputs.carrier_checks && inputs.registered_old
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Observe registered frame capacity only in the earlier image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/diagnostic"
+          python3 -B scripts/opt904-matched-observation.py \
+            --scratch-root "$RUNNER_TEMP/diagnostic" --output "$RUNNER_TEMP/results" \
+            --diagnostic-registered-old --fetch-missing --fetch-dependencies
+      - name: Retain the failed tests and the independent diagnostic record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opt904-registered-old-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          retention-days: 7
+
+  pure-helpers:
+    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && inputs.pure_helpers }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Build the Project harness under the shipping budget
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --offline --locked --no-run -p semaprax --test project
+          mapfile -t image < <(find target/debug/deps -name 'project-*' -type f -executable)
+          test "${#image[@]}" = 1
+          echo "runner=${image[0]}" >> "$GITHUB_OUTPUT"
+      - name: Compare both format packages with the recorded d6db67f76 bytes
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$PWD/target/debug/semaprax"
+          work="$RUNNER_TEMP/format"
+          mkdir "$work"
+          for name in fields aggregate; do
+            cp "docs/evidence/opt-legacy-20261227/format/$name.spx.txt" "$work/$name.spx"
+          done
+          cd "$work"
+          echo "e27ab280ab502f3c08191809b0586dbbfeee7c1ab9a92d4738c1484415e8f32e  fields.spx" | sha256sum --check
+          echo "5ab8fc2ff8b499153794027d3cd0d46b36df8a24c1bb7bec73f931f6e3af3dc8  aggregate.spx" | sha256sum --check
+          "$cli" build fields.spx --target web --profile internal-strings-v1 --export app.main -o old-internal
+          "$cli" build aggregate.spx --target web -o old-web
+          wc -c old-internal/app.wasm old-web/app.wasm
+          echo "97ac1f182c58712f3b238b56ffd4fa3690f1a085b4f4fdc18e3c26b2e7d81f7d  old-internal/app.wasm" | sha256sum --check
+          echo "e196844692f890f8f9c7e2c780e0dc7b8359e6cea2d20d1625783da6706dbc8a  old-web/app.wasm" | sha256sum --check
+      - name: Check both format workers through failure and reentry
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            checked_literal_format::checked_literal_format_wasm_repeats_success_and_after_commit_failure
+            checked_literal_format::checked_literal_format_aggregate_wasm_host_failure_reenters
+            checked_literal_format::checked_literal_format_standalone_counts_private_owners_and_admits_integer_widths
+          )
+          log="$RUNNER_TEMP/format-tests.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Format the numeric package and collect the owning catalog projections
+        id: catalog
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        env:
+          RUNNER: ${{ steps.project.outputs.runner }}
+        run: |
+          set -euo pipefail
+          target/debug/semaprax fmt std/num
+          "$RUNNER" --ignored --exact standard_library::regenerate_catalogs --test-threads=1 | tee "$RUNNER_TEMP/catalog.log"
+          grep -Fqx 'test standard_library::regenerate_catalogs ... ok' "$RUNNER_TEMP/catalog.log"
+          git diff --stat
+          git diff --exit-code -- std/num std/catalog.json docs/STANDARD-LIBRARY-CATALOG.md src/cli/help/authoring/tasks/catalog.json
+      - name: Check the numeric package and its consumer guards
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        env:
+          RUNNER: ${{ steps.project.outputs.runner }}
+        run: |
+          set -euo pipefail
+          cases=(
+            standard_library::committed_catalogs_match_the_sources
+            standard_library::core_num_backend_audit::std_num_lcm_examples_and_conformance_on_all_three_backends
+            standard_library::core_num_backend_audit::std_num_lcm_consumer_keeps_domain_and_fit_guards
+          )
+          "$RUNNER" --include-ignored --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/helpers.log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$RUNNER_TEMP/helpers.log")" = 1
+          done
+      - name: Check physical source history, corrected fixtures and workspace forecasts
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SEMAPRAX_BUILD_COMMIT
+          projection=workspace_graph::expected_projection
+          cases=(
+            "$projection::mode6_identity::locals::result_tests::scalar_results_preserve_complete_hir_and_both_estimates"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_require_both_branches_and_distinct_local_authority"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_keep_scratch_exact_short_floor_sticky_and_drop"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_cover_normalizer_document_branches_without_view_credit_overlap"
+            "$projection::mode6_identity::tests::whole_mode6_identity_pays_before_growing_and_matches_every_original_slot"
+            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
+            literal_format::tests::helper_layout::private_layout_reconstructs_and_prepays_each_site
+            source_verify::iterative_verifier_tests::direct_call_ties_keep_the_span_and_match_the_recursive_oracle
+            # Source identity tests need the physical tree, including the unmodified
+            # diagnostics.rs. The disposable 64 MiB overlay edits two decimal literals.
+            source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes
+            "$projection::call_carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
+            wasm::aggregate::literal_format::tests::literal_format_worker_cleanup_census_counts_all_failure_guards
+            wasm::aggregate::literal_format::tests::literal_format_staging_rejects_missing_or_mismatched_fields_and_epochs
+            wasm::aggregate::literal_format::tests::literal_format_staging_removes_the_second_buffer_through_drop
+            agent_skill_bundle::tests::regenerate_committed_bundle
+            hir::ids::declaration_backing_tests::qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier
+            hir::ids::declaration_backing_tests::sealed_field_identity_census_rejects_missing_duplicate_and_drifted_payers
+            hir::ids::declaration_tag::complete_backing_source_stage_refuses_drift_before_historical_assertions
+            "$projection::call_carriers::directory::tests::complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row"
+            "$projection::call_carriers::tests::complete_old_current_algorithm_delta_keeps_storage_children_and_cold_proof_fees"
+            "$projection::call_carriers::tests::hostile_target_binding_and_delegated_routes_fail_closed"
+            "$projection::call_carriers::tests::imported_target_requires_actual_unique_authenticated_monomorphic_header"
+            "$projection::call_carriers::tests::exact_one_short_zero_and_whole_allocation_drop_controls"
+            "$projection::call_carriers::tests::owned_result_keeps_every_cleanup_storage_and_scratch_failure_keeps_carriers"
+            "$projection::call_carriers::tests::identical_admitted_hir_and_six_field_diagnostics_at_matched_successful_budgets"
+            "$projection::call_carriers::tests::native_import_priority_and_malformed_or_runtime_censuses_keep_old_charges"
+            "$projection::cached_exact::tests::semantic_cache_charges_two_exact_hir_bundles_without_duplicating_arc_carriers"
+            "$projection::cached_exact::tests::cached_exact_preserves_old_fitting_receipts_and_never_selects_peak_or_filter"
+            "$projection::cached_exact::tests::absent_root_storage_is_exactly_four_footprints_and_bundle_keeps_every_other_term"
+            "$projection::cached_exact::tests::census_counts_only_literal_unary_and_binary_roots_and_keeps_owned_children"
+            "$projection::cached_exact::tests::resolved_inventory_and_plan_hold_no_storage_for_any_censused_root"
+          )
+          # Build once. Keep each receiver independent so a process abort
+          # cannot suppress results or panic diagnostics for later owners.
+          cargo test --offline --locked --no-run -p semaprax --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
+          image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
+          test -x "$image"
+          failed=0
+          log="$RUNNER_TEMP/receivers.log"
+          for name in "${cases[@]}"; do
+            # A receiver logs to stderr inside its allocation observation.
+            # libtest's retained capture buffer must stay outside that interval.
+            if ! "$image" --include-ignored --exact "$name" --test-threads=1 --format pretty --nocapture | tee "$log" ||
+               ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Retain the canonical sources and all four generated artifacts for review
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pure-helpers-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            std/num/src/*.spx
+            std/catalog.json
+            docs/STANDARD-LIBRARY-CATALOG.md
+            src/cli/help/authoring/tasks/catalog.json
+            docs/AGENT-SKILL-BUNDLE-V1.json
+          if-no-files-found: error
+          retention-days: 7
+
+  native-web:
+    if: inputs.native_web && inputs.checked_word
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_DEV_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Pin native tools and fetch locked dependencies
+        id: tools
+        run: |
+          set -eu
+          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
+          echo "CLANG=$(readlink -f "$(command -v clang)")" >> "$GITHUB_ENV"
+          echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Generate TeamDesk and Workboard from their SEMAPRAX modules
+        id: app
+        run: |
+          set -eu
+          cargo build --locked --offline -p semaprax --bin semaprax
+          mkdir "$RUNNER_TEMP/apps"
+          target/debug/semaprax webapp benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx -o "$RUNNER_TEMP/apps/teamdesk"
+          target/debug/semaprax webapp examples/webapp/workboard.spx -o "$RUNNER_TEMP/apps/workboard"
+          target/debug/semaprax webapp platform-tests/webapp-browser-v1/flags.spx -o "$RUNNER_TEMP/apps/flags"
+          for file in src/webapp/runtime/*; do
+            for app in teamdesk workboard flags; do cmp "$file" "$RUNNER_TEMP/apps/$app/${file##*/}"; done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.app.outcome == 'success'
+        with:
+          name: webapp-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apps/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Compare checked word spellings with both decoding grammars
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          set -eu
+          export SEMAPRAX_GRAMMAR_COMPILER="$PWD/target/debug/semaprax"
+          cd scripts/grammar
+          python3 -B -m unittest test_grammar.Grammar.test_gbnf_is_current test_grammar.Grammar.test_checked_u32_fixtures test_literals.Literals
+      - name: Verify the new source transport and original Project grammar
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/sdk.log"
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
+          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 1
+          grep -F 'test result: ok. 4 passed; 0 failed;' "$log"
+          grep -F 'direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures ... ok' "$log"
+          grep -F 'test result: ok. 7 passed; 0 failed;' "$log"
+          grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
+      - name: Run a locked standalone Rust consumer through the generated native callback
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")"
+          cp -R examples/calculator-rust/callback-consumer "$root/"
+          target/debug/semaprax-native-rust-sdk source --stdin --export calculator.callback.apply --import calculator.callback.adjust --output "$root/callback-sdk" < examples/calculator-rust/callback.spx
+          manifest="$root/callback-consumer/Cargo.toml"
+          cargo generate-lockfile --offline --manifest-path "$manifest"
+          cargo run --offline --locked --manifest-path "$manifest" > "$root/observed"
+          printf '42\n' | cmp - "$root/observed"
+          cat "$root/observed"
+          bash scripts/opt3413.sh "$root/callback-consumer/target/debug/deps" "$root/probes"
+      - name: Link ordinary Rust functions and reject a lost error channel
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d "$RUNNER_TEMP/functions.XXXXXXXX")"
+          src=examples/calculator-rust/functions
+          cp -R examples/calculator-rust/callback-consumer "$WORK/callback-consumer"
+          cp "$src/main.rs" "$WORK/callback-consumer/src/main.rs"
+          target/debug/semaprax-native-rust-sdk source --stdin --export calculator.apply \
+            --import host.double --import host.adjust --capability host.math \
+            --output "$WORK/callback-sdk" < "$src/math.spx"
+          manifest="$WORK/callback-consumer/Cargo.toml"
+          cargo generate-lockfile --offline --manifest-path "$manifest"
+          cargo run --offline --locked --manifest-path "$manifest" > "$WORK/observed"
+          printf '42\n' | cmp - "$WORK/observed"
+          deps="$WORK/callback-consumer/target/debug/deps"
+          libs=("$deps"/libsemaprax_generated_native_rust_sdk-*.rlib)
+          [[ ${#libs[@]} == 1 && -f ${libs[0]} ]]
+          probe=("$RUSTC" --edition=2021 --crate-name functions_probe --emit=metadata
+                 --error-format=short -L "dependency=$deps" -o "$WORK/probe.rmeta"
+                 --extern "semaprax_generated_native_rust_sdk=${libs[0]}")
+          "${probe[@]}" "$src/main.rs"
+          status=0
+          "${probe[@]}" "$src/wrong.rs" 2>"$WORK/wrong.log" || status=$?
+          cat "$WORK/wrong.log"
+          [[ $status == 1 ]]
+          grep -F 'error[E0271]' "$WORK/wrong.log"
+          for check in conflict:E0499 lifetime:E0597 receiver:E0631; do
+            status=0
+            "${probe[@]}" "$src/${check%:*}.rs" 2>"$WORK/$check.log" || status=$?
+            test "$status" = 1
+            grep -F "error[${check#*:}]" "$WORK/$check.log"
+          done
+
+      - name: Check row transformations, presentation and the unmodified Project inputs
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cases=(
+            webapp::tests::dashboard::
+            webapp::tests::actions::
+            webapp::tests::changes::
+            webapp::tests::forms::
+            webapp::tests::defaults::
+            webapp::tests::the_language_card_web_example_projects
+            preplan_census_
+            webapp::tests::views::
+            webapp::tests::projects_entities_rules_computed_and_helpers
+            ordinary_project_revision_
+            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
+            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
+            report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
+          )
+          log="$RUNNER_TEMP/recheck.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -F 'test result: ok. 34 passed; 0 failed;' "$log"
+
+  checked-word:
+    if: inputs.checked_word && !inputs.native_web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch the single locked dependency set
+        id: deps
+        run: |
+          set -eu
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check interpreter, both native levels and both Web emitters
+        if: ${{ !inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            integer_profiles::checked_u32_preserves_unsigned_order_carry_and_first_status
+            integer_profiles::integer_profiles_agree_on_scalar_and_aggregate_backends
+            integer_profiles::integer_profile_types_and_forged_results_fail_closed
+          )
+          log="$RUNNER_TEMP/word-backends.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Require positive checks and exact success, boundary and overflow outcomes
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x target/debug/semaprax
+          scratch="$RUNNER_TEMP/u32"
+          python3 -IB benchmarks/bend2-law-v1/law16_checked_u32_admission.py \
+            --semaprax-root "$PWD" --semaprax-commit "$GITHUB_SHA" --semaprax target/debug/semaprax \
+            --raw-artifact-dir "$scratch/raw" --output "$scratch/report.json"
+          python3 -IB - "$scratch/report.json" <<'PYTHON'
+          import json, pathlib, sys
+          report = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          rows = report["checks"]
+          assert report["status"] == "admitted"
+          assert set(rows) == {m + "-" + p for m in ("check", "run") for p in ("success", "boundary", "overflow")}
+          assert all(r["exit_code"] == int(k == "run-overflow") and r["matched"] and not r["timed_out"] for k, r in rows.items())
+          print(report["semaprax"], report["status"], sorted(rows))
+          PYTHON
+      - name: Check word validation, hostile cache and historical source inverses
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            flat_adjacency_and_borrowed_children_match_the_saved_original_at_every_point
+            saved_planner_refuses_new_discard_in_body_and_contracts_before_shared_helpers
+            source_verify::checked_u32::
+            checked_u32_suffix_preserves_magnitude_and_rejects_bad_boundaries
+            internal_u32_words_validate_in_both_emitters_and_stay_off_the_public_abi
+            interpreter::source_entry::checked_u32::
+            unsigned_word
+            generic_instances_bind_cache_digest_and_field_substitution_even_when_layouts_match
+            staged_u32_
+            every_registered_full_receiver_has_an_exact_inverse
+            complete_pre_component_entry_and_call_sources_remain_exact
+            complete_prior_program_drop_and_new_method_root_source_projection_remain_exact
+            entire_program_source_and_original_destructor_test_stay_exact_with_four_carrier_hooks
+            complete_static_error_source_and_independent_old_dispatch_preserve_all_original_bytes
+            complete_original_receiver_and_all_joined_source_inverses_remain_byte_exact
+            complete_current_value_owner_sources_restore_every_original_byte
+            complete_executable_predecessor_and_plain_module_receipts_remain_exact
+            complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved
+          )
+          log="$RUNNER_TEMP/word-validation.log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            grep -F "$name" "$log" | grep -Eq '^test .* \.\.\. ok$'
+          done
+      - name: Retry the two-channel policy and the native scalar template companions
+        if: ${{ !cancelled() && inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            command_policy_cli::command_policy_cli_early_stderr_and_late_stdout_settle_together
+            status_abi::loop_guards_match_complete_measured_translation_units
+            status_abi::native_scalar_status_out_abi_preserves_poison_and_exact_failures
+          )
+          log="$RUNNER_TEMP/opt-retry.log"
+          cargo test --offline --locked --color never -p semaprax --test useful_data --test native --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check transitive spans, staged transcripts, public byte exports and legacy ABI
+        if: ${{ !cancelled() && !inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_bytes.sh
+      - name: Check first failures, exact timed units and canonical pair projections
+        if: ${{ !cancelled() && !inputs.resume_carriers && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_runtime.sh
+      - name: Check the frozen scalar template, prior source receipts and validation reuse
+        if: ${{ !cancelled() && inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_controls.sh
+      - name: Preserve individual check and run receipts
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checked-word-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/u32/
+            ${{ runner.temp }}/word-*.log
+            ${{ runner.temp }}/opt-*.log
+          if-no-files-found: error
+          retention-days: 7
+
+  indexed-context:
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && inputs.carrier_checks && inputs.indexed_context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch the single locked dependency set
+        id: deps
+        run: |
+          set -eu
+          clang --version
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Check transitive spans, staged transcripts, public byte exports and legacy ABI
+        if: ${{ !cancelled() && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_bytes.sh
+      - name: Check portable ShiftSim and bounded byte scans
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            standard_library::application_json::owned::shiftsim_typed_records::portable::pure_shiftsim_decodes_schedules_and_encodes_on_three_backends
+            standard_library::byte_spans::single_delimiter_steps_match_the_previous_scans_on_the_same_inputs
+            standard_library::byte_spans::byte_spans_execute_on_all_three_backends
+            standard_library::byte_spans::byte_span_cursors_reject_a_start_beyond_the_view
+            standard_library::byte_spans::byte_span_graph_keeps_borrowed_views_out_of_every_owned_inventory
+            standard_library::committed_catalogs_match_the_sources
+            byte_slice_for_runtime::byte_class_prefix_matches_all_byte_values_bounds_and_stops_on_every_engine
+            byte_slice_for_runtime::byte_class_prefix_selects_one_bounded_native_search_per_eligible_window
+            standard_library::byte_spans::byte_and_position_conversion_work_is_constant_and_preserves_results
+            standard_library::byte_spans::byte_comparison_steps_and_selected_native_reads
+            printing_web::scoped_pair::scoped_worker_exhaustion_preserves_serial_order_without_replaying_children
+          )
+          log="$RUNNER_TEMP/opt-0.log"
+          cargo test --offline --locked --color never -p semaprax --test project --test useful_data --test language --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check first failures, exact timed units and canonical pair projections
+        if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_runtime.sh
+      - name: Check the frozen scalar template, prior source receipts and validation reuse
+        if: ${{ !cancelled() && inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: bash scripts/opt_guard_controls.sh
+      - name: Check reversible context, help and checked comma edits
+        if: ${{ !cancelled() && !inputs.loop_guards && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            cli_driver::cli::context::projection_tests::indexed_edges_keep_first_exact_pair_pathless_nodes_and_missing_endpoints
+            cli_driver::cli::context::projection_tests::indexed_projection_charges_exact_utf8_bytes_and_counts_after_overflow
+            cli_driver::cli::context::projection_tests::indexed_projection_refuses_malformed_nodes_and_late_edges
+            cli_driver::cli::context::projection_tests::authenticated_calculator_directory_and_manifest_match_previous_projection
+            cli_driver::cli::context::tests::rust_index_option_is_unique_and_leaves_graph_options_for_the_existing_parser
+            cli_driver::cli::context::tests::context_cli_projects_selected_import_setup_without_tools
+            indexed::indexed_calculator_directory_and_manifest_reconstruct_v1
+            indexed::indexed_shared_helper_fits_minimum_and_charges_the_exact_wire_before_newline
+            indexed::indexed_rejects_duplicate_file_rust_modes_filters_and_unknown_options
+            resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
+            diagnostic_edits::diagnostic_edits_literal_comma_rechecks_only_the_original_bytes
+            diagnostic_edits::diagnostic_edits_literal_comma_refuses_fragments_shadowing_and_second_fixes
+            diagnostic_edits::mismatched_closer_locates_the_real_opener_and_checks_the_exact_edit
+          )
+          log="$RUNNER_TEMP/opt-1.log"
+          cargo test --offline --locked --color never -p semaprax --bin semaprax --test agent_context_v2 --test offline_package --test cli_check_routing_v1 --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check literal formatter identity and public byte boundaries
+        if: ${{ !cancelled() && !inputs.loop_guards && inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            hir::validation::string_intrinsic::tests::every_string_operation_reserves_its_exact_authored_identity
+            hir::validation::string_intrinsic::tests::reserved_declaration_metadata_is_not_authority_after_cache_decode
+            hir::validation::string_intrinsic::tests::reserved_identity_with_a_matching_index_key_is_rejected_for_every_declaration_kind
+            hir::validation::string_intrinsic::tests::resource_and_interface_declarations_cannot_alias_string_operation_identities
+            hir::validation::string_intrinsic::tests::graph_replay_rejects_reserved_declaration_reminting_in_graph_or_source
+            hir::validation::string_intrinsic::tests::reserved_function_headers_templates_and_instances_cannot_impersonate_intrinsics
+            hir::validation::string_intrinsic::tests::ordinary_namespaced_identity_and_nonfunction_field_names_remain_admitted
+            hir::validation::string_intrinsic::tests::literal_format_reserves_exact_source_id_before_cleanup_replay
+            hir::validation::string_intrinsic::tests::literal_format_accepts_distinct_ids_and_rejects_cached_function_name_alias
+            source_verify::recovery_tests::source_guard_views::every_registered_full_receiver_has_an_exact_inverse
+            source_verify::declaration::functions::signature_refusal::tests::full_production_sources_and_complete_public_predecessors_keep_exact_inverses
+            wasm::data_exports::tests::exact_public_abi_is_sorted_and_stable
+            wasm::data_exports::tests::hostile_public_shapes_and_closed_programs_are_rejected
+            wasm::data_exports::tests::command_stdout_accepts_only_selected_external_slice_roots
+          )
+          log="$RUNNER_TEMP/opt-2.log"
+          cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Check byte callee invoices and declaration controls
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::static_byte_calls_keep_both_mode_six_invoices_and_no_callee_backing
+            workspace_graph::expected_projection::mode6_identity::byte_callee_tests::temporary_byte_signatures_retain_owned_operation_text_and_sticky_charges
+            workspace_graph::shape_identity::source_controls::complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserved
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::descriptor_attempts_keep_active_short_refusals_sticky_and_release_scratch
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::ambiguous_alias_foreign_index_and_ninth_site_keep_maximum_backing
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::compact_descriptor_recovers_both_original_sources
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::forecast_tests::compact_descriptor_pair_preserves_all_other_terms_and_pays_each_attempt
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_wire_widths_and_utf8_cutoffs
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_rejects_uncertain_or_ineligible_layouts
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::tests::descriptor_bound_replay_includes_fields_absent_from_the_selector
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::compact_tests::compact_descriptor_covers_only_bounded_names_fields_ids_and_selectors
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::shiftsim_descriptor_construction_decode_and_replay_through_drop
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::maximum_descriptor_inputs_round_trip_through_drop
+            workspace_graph::expected_projection::mode6_identity::descriptor_discount::descriptor_bound::physical_tests::compact_descriptor_maximum_and_stale_all_field_replay_through_drop
+          )
+          log="$RUNNER_TEMP/opt-2.log"
+          cargo test --offline --locked --color never -p semaprax --lib --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$log"
+      - name: Capture the directory and manifest context pairs
+        if: ${{ !cancelled() && !inputs.resume_carriers && steps.deps.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          driver=benchmarks/cross-language-v1/rattle/indexed_context.py
+          python3 -IB "$driver" --compiler "$GITHUB_WORKSPACE/target/debug/semaprax" --scratch "$RUNNER_TEMP" --revision "$GITHUB_SHA" --capture-only > "$RUNNER_TEMP/context.json"
+        id: capture
+      - name: Preserve exact compact outputs for offline token counts
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: context-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/context.json
+          if-no-files-found: error
+          retention-days: 7
+
+  carrier-checks:
+    if: inputs.checked_word == false && inputs.codec_pair == 'skip' && inputs.carrier_checks && !inputs.indexed_context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+          components: clippy
+      - name: Fetch the single locked dependency set
+        run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Exercise native staging and compare the emitted translation unit
+        id: native
+        if: ${{ !inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          clang --version
+          cases=(
+            checked_literal_format::checked_literal_format_interpreter_and_native_preserve_staged_scalar
+            checked_literal_format::checked_literal_format_native_join_failure_is_sticky_after_commit
+            checked_literal_format::checked_literal_format_same_c_o0_o2_preserves_success_precommit_failure_and_render_settlement
+          )
+          log="$RUNNER_TEMP/format-native.log"
+          cargo test --offline --locked --color never -p semaprax --test language -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+          # Capture the exact input of the real compiler, preserving argv and status.
+          export REAL_CLANG="$(command -v clang)"
+          export C_OUTPUT="$RUNNER_TEMP/format.c"
+          mkdir "$RUNNER_TEMP/capture"
+          cat > "$RUNNER_TEMP/capture/clang" <<'WRAPPER'
+          #!/bin/bash
+          set -eu
+          for input in "$@"; do
+            case "$input" in
+              */source.c) cp "$input" "$C_OUTPUT";;
+            esac
+          done
+          exec "$REAL_CLANG" "$@"
+          WRAPPER
+          chmod +x "$RUNNER_TEMP/capture/clang"
+          cp docs/evidence/opt-legacy-20261227/format/fields.spx.txt "$RUNNER_TEMP/fields.spx"
+          echo "e27ab280ab502f3c08191809b0586dbbfeee7c1ab9a92d4738c1484415e8f32e  $RUNNER_TEMP/fields.spx" | sha256sum --check
+          cli="$PWD/target/debug/semaprax"
+          cd "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/capture:$PATH" "$cli" build fields.spx --target native -o "$RUNNER_TEMP/typed-example"
+          wc -c "$C_OUTPUT"
+          sha256sum "$C_OUTPUT"
+          echo "b310ebb3e9cd4ae547b422d21e342bd551733d9fb2295a87e0d5bd1ac69db5e1  $C_OUTPUT" | sha256sum --check
+      - name: Check fixed clocks with the real test and recording commands
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli=target/debug/semaprax
+          "$cli" help language detail:test-inputs > "$RUNNER_TEMP/clock-help.md"
+          cmp "$RUNNER_TEMP/clock-help.md" tests/cli_help_surface_v1/language_details/test-inputs-current.md
+          test "$(wc -c < "$RUNNER_TEMP/clock-help.md")" -le 2048
+          clock=declared_inputs::given_clock
+          replay=command_policy_replay
+          cases=(
+            "$clock::declared_inputs_given_clock_is_per_test_and_stable_across_reads"
+            "$clock::declared_inputs_given_clock_requires_one_unambiguous_bounded_time"
+            "$clock::declared_inputs_given_clock_does_not_grant_project_authority"
+            declared_inputs::declared_inputs_are_checked_against_the_test_and_kept_by_fmt
+            declared_inputs::declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines
+            declared_inputs::declared_call_expectations_check_the_ordered_calls
+            declared_inputs::clock_calls::declared_clock_calls_count_only_evaluated_reads_in_order
+            declared_inputs::clock_calls::declared_clock_calls_require_an_unqualified_name_effect_and_time
+            declared_inputs::clock_calls::declared_clock_calls_generate_a_replayable_count_witness
+            command_policy_clock::command_policy_clock_is_recorded_and_replayed
+            "$replay::a_recording_becomes_a_test_on_declared_inputs"
+            "$replay::a_recording_beyond_the_attributes_gives_no_test"
+            "$replay::recorded_clock_converts_equal_reads_to_one_canonical_offline_test"
+            "$replay::recorded_clock_refuses_invalid_witnesses_and_changed_results_without_a_case"
+          )
+          log="$RUNNER_TEMP/clocks.log"
+          cargo test --offline --locked --color never -p semaprax --test project_cli_v1 --test useful_data --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check borrowed JSON, the diagnostic suffix and actual ShiftSim dispatch
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v node
+          command -v cc
+          cases=(
+            string_settlement::bulk_utf8::json_value_copies_only_scanned_tokens_from_borrowed_input
+            checked_literal_format::checked_literal_format_native_character_snapshots_and_refusals
+            checked_literal_format::checked_literal_format_native_join_failure_is_sticky_after_commit
+            printing_web::json_values::a_text_is_read_by_key_and_index
+            printing_web::json_values::every_text_has_one_answer
+            printing_web::json_values::fmt_leaves_out_the_type_and_the_functions
+            printing_web::json_values::a_value_is_built_and_written
+            printing_web::json_values::unwrap::unwrap_passes_the_final_diagnostic_byte_to_the_contract
+            printing_web::json_values::borrowed_json_tokens_keep_alternate_spellings_and_slice_boundaries
+            copy_record_vec::shiftsim_dispatch::shiftsim_dispatch_ties_prefixes_and_renewed_worker_ids
+            copy_record_vec::shiftsim_dispatch::shiftsim_dispatch_excess_count_refuses_on_both_scans
+          )
+          log="$RUNNER_TEMP/json-and-dispatch.log"
+          cargo test --offline --locked --color never -p semaprax --test language --test native --test owned_data --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Compare sparse UTF-16 batches with the original editor responses
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_rows() {
+            local kind=$1 target=$2 name
+            shift 2
+            local log="$RUNNER_TEMP/$target-editor.log"
+            cargo test --locked --offline --color never -p semaprax "$kind" "$target" -- --exact "$@" --test-threads=1 --format pretty 2>&1 | tee "$log"
+            for name in "$@"; do
+              test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+            done
+          }
+          cases=(
+            cli_driver::cli::lsp::text::batched_positions_match_single_ranges_for_unsorted_and_clamped_endpoints
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_match_all_byte_boundaries_and_first_extent
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_preserve_method_order_and_ownership
+            cli_driver::cli::lsp::features::outline_tests::outline_indexes_scan_each_prefix_once
+            cli_driver::cli::lsp::names::tests::checked_names_preserve_quoted_selection_order_and_versions
+            cli_driver::cli::lsp::names::tests::local_names_follow_current_utf16_text_and_declaration_filter
+            cli_driver::cli::lsp::names::tests::dense_names_scan_each_prefix_once_even_on_one_long_line
+            cli_driver::cli::lsp::hierarchy::tests::caller_spans_and_peer_items_use_their_own_files_and_order
+            cli_driver::cli::lsp::hierarchy::tests::dense_edges_items_and_references_scan_one_long_line_once_per_request
+            cli_driver::cli::lsp::hierarchy::tests::stale_ids_missing_files_and_unusual_offsets_keep_the_original_fallbacks
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_dense_unicode_single_pass_and_cap
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_related_share_the_target_and_follow_replacements
+            cli_driver::cli::lsp::diagnostic_ranges::diagnostic_ranges_checked_fixes_match_only_exact_rows_in_client_order
+          )
+          check_rows --bin semaprax "${cases[@]}"
+          cases=(
+            language_server::hierarchy::language_server_hierarchies_agree_with_the_editor_projections_on_a_project
+            language_server::names::language_server_renames_an_alias_alone_and_binds_edits_to_versions
+            language_server::lint::language_server_lints_a_project_like_the_command_line
+            language_server::language_server_keeps_no_related_location_between_checks
+          )
+          check_rows --test projections "${cases[@]}"
+      - name: Exercise resident summary frames and the exact help catalog
+        if: ${{ !cancelled() && !inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            diagnostic_pages::edit_summary::edit_summary_counts_every_row_and_flushes_every_reconstruction
+            diagnostic_pages::edit_summary::edit_summary_preserves_multi_recovery_and_stops_before_stale_or_invalid_frames
+            diagnostic_pages::check_edits_multi_and_full_match_single_source_projections
+            diagnostic_pages::triage::check_batch_triage_exact_bytes_counts_warning_and_unicode_positions
+          )
+          cargo test --offline --locked --color never -p semaprax --test projections -- --exact "${cases[@]}" --test-threads=1 --format pretty --nocapture | tee "$RUNNER_TEMP/summary.log"
+          grep -Fq "test result: ok. ${#cases[@]} passed; 0 failed; 0 ignored;" "$RUNNER_TEMP/summary.log"
+          name=resolver_cli::help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot
+          cargo test --offline --locked --color never -p semaprax --test offline_package -- --exact "$name" --test-threads=1 --format pretty | tee "$RUNNER_TEMP/help.log"
+          grep -Fxq "test $name ... ok" "$RUNNER_TEMP/help.log"
+      - name: Keep queued editor messages aligned across extension fields
+        if: ${{ !cancelled() && inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cases=(
+            cli_driver::cli::lsp::wire::extension_fields_and_split_lines_keep_the_original_frame
+            cli_driver::cli::lsp::wire::only_a_refused_frame_can_trigger_short_body_recovery
+            language_server::language_server_extension_headers_preserve_queued_messages
+            language_server::language_server_survives_malformed_and_oversized_input
+          )
+          log="$RUNNER_TEMP/frames.log"
+          cargo test --offline --locked --color never -p semaprax --bin semaprax --test projections --no-fail-fast -- --exact "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          for name in "${cases[@]}"; do
+            test "$(grep -Fxc "test $name ... ok" "$log")" = 1
+          done
+      - name: Check only the affected carrier receivers
+        if: ${{ !cancelled() }}
+        env:
+          RESUME: ${{ inputs.resume_carriers }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stream=hir::canonical_loan_storage::caller::stream::tests
+          successor=cleanup_plan::replay::expression_facts::arena::cursor_tests::successor
+          epoch=codegen::native_bytes::view::format_epoch::tests
+          sort=workspace_graph::expected_projection::sort_keys::tests
+          projection=workspace_graph::expected_projection
+          cases=(
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_restores_decimal_fields_before_paths_and_authenticates_the_logical_page
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_bounds_packed_bytes_and_never_interprets_the_binary_trailer
+            source_reflows_merge::main_e177_final_inputs::overlay_v2::compiled_successor_v19::tests::v28_rejects_malformed_markers_columns_and_delimiters
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_layout_old_invoice_and_selected_exact_short_sticky
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_noncall_neighbours_duplicates_and_foreign_owner
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_cold_and_reused_backing_through_drop
+            cleanup_plan::replay::expression_facts::arena::endpoint_tests::endpoint_previous_complete_producer_is_byte_bound
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::complete_original_capacity_entry_and_producer_are_byte_bound
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::whole_path_rotation_bound_pays_actual_insertion_and_preserves_complete_payloads
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_prior_builder_is_the_complete_predecessor
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_mixed_return_and_residual_edges_keep_every_work_frontier
+            loan_plan::paid_cfg::root_cursor_tests::root_cursor_exact_short_sticky_and_complete_drop
+            loan_plan::paid_cfg::tests::complete_cfg_child_scratch_reuse_pays_actual_acquisition_exact_short_sticky_and_drop
+            loan_plan::paid_cfg::tests::complete_cfg_fields_order_and_semantic_work_frontiers_match_both_originals
+            loan_plan::paid_cfg::tests::complete_cfg_duplicate_and_point_edge_bound_diagnostics_keep_old_priority
+            loan_plan::paid_cfg::tests::every_small_cfg_acquisition_frontier_preserves_sticky_first_refusal_and_complete_drop
+            loan_plan::paid_cfg::tests::whole_original_cfg_legacy_plan_and_child_projection_sources_remain_exact
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_preserves_complete_old_cfg_and_every_work_boundary
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_keeps_duplicate_identity_first_error_and_work_order
+            loan_plan::paid_cfg::rootmap_tests::rootmap_identity_membership_removes_one_actual_box_per_expression_and_funds_drop
+            loan_plan::cfg_directory::tests::full_phase_pair_directory_matches_complete_before_cfg_and_literal_actual_debits
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_restores_the_complete_prior_source
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_exact_alias_lookups_payment_and_drop
+            loan_plan::paid_candidate::terminal_tests::candidate_terminal_is_used_by_the_retained_receiver_with_unchanged_work
+            loan_plan::paid_candidate::retained::tests::complete_original_receivers_and_all_source_joins_are_byte_exact
+            loan_plan::paid_cursor::tests::complete_old_candidate_and_funded_receivers_are_exact_and_current_hooks_are_scoped
+            declared_inputs::witness::clock_witness_preserves_the_time_and_refuses_changed_inputs
+            agent_skill_bundle::tests::committed_bundle_is_pinned_and_regenerates_byte_identical
+            "source_reflows::ci_inputs::successor_fronts::constructor903_history_only_admits_physical_and_named_predecessor_bytes"
+            "$projection::call_carriers::closed_roots::tests::complete_sources_old_fields_and_new_child_remain_physically_bound"
+            "$projection::call_carriers::tests::census_scratch_all_four_complete_old_bodies_and_sources_remain_independent"
+            "$projection::call_carriers::joint::tests::all_current_source_entries_reconstruct_the_complete_immediate_predecessors"
+            "$projection::call_carriers::directory::tests::complete_pre898_forecast_comparison_discloses_every_cold_and_dense_row"
+            "$projection::call_carriers::directory::tests::same_query_header_borrow_keeps_both_warm_receivers_and_exact_invoice"
+            "$projection::call_carriers::directory::tests::warm_raw_position_rechecks_arity_multiplicity_and_live_provider_header"
+            "$projection::call_carriers::directory::tests::current_exact_short_zero_and_source_drift_keep_real_forecast_order_and_drop"
+            "$projection::call_carriers::directory::tests::full_cold_invoice_retains_short_losses_and_genuine_dense_net_gate"
+            "$projection::call_carriers::directory::tests::paid_empty_names_compare_complete_cold_and_balanced_forecasts"
+            "$projection::mode6_identity::locals::field_tests::direct_fields_keep_place_roots_complete_hir_and_both_estimates"
+            "$projection::mode6_identity::locals::field_tests::direct_fields_exclude_indirect_and_incomplete_witnesses"
+            "$projection::mode6_identity::locals::field_tests::direct_fields_prepaid_scratch_short_floor_sticky_and_drop"
+            "$projection::mode6_identity::locals::field_tests::direct_fields_count_the_generated_shiftsim_response_once"
+            "$projection::mode6_identity::locals::view_read_tests::view_local_reads_retain_place_ids_loans_and_both_forecasts"
+            "$projection::mode6_identity::locals::view_read_tests::view_local_reads_require_direct_unambiguous_scoped_initializers"
+            "$projection::mode6_identity::locals::view_read_tests::view_local_reads_preserve_exact_short_floor_sticky_and_drop"
+            "$projection::mode6_identity::locals::view_read_tests::view_local_reads_cover_normalizer_and_shiftsim_call_sites"
+            "$projection::mode6_identity::view_call_tests::view_calls_retain_three_identities_operands_and_cleanup"
+            "$projection::mode6_identity::view_call_tests::view_calls_exclude_collisions_incomplete_walks_and_indirect_roots"
+            "$projection::mode6_identity::view_call_tests::view_calls_keep_scratch_exact_short_floor_sticky_and_drop"
+            "$projection::mode6_identity::tests::whole_mode6_identity_pays_before_growing_and_matches_every_original_slot"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_cover_normalizer_document_branches_without_view_credit_overlap"
+            "$epoch::native_format_epoch_borrows_exact_value_and_flag_through_drop"
+            "$epoch::native_format_epoch_refuses_foreign_duplicate_or_projected_carriers"
+            codegen::native_emit::checked_allocation::tests::generated_native_format_null_sweep_settles_all_committed_fields_and_prefixes
+            vec_ops::sort_keys::source_identity_tests::borrowed_source_sort_exact_wire_charges_and_release
+            vec_ops::sort_keys::source_identity_tests::borrowed_source_sort_rejects_bad_names_and_preserves_detached_ids
+            vec_ops::sort_keys::tests::source_literal_descriptors_canonical_graph_cache_replay_and_selective_prelude
+            "$sort::independent_source_projection_binds_literal_keys_at_exact_call_identity"
+            "$sort::imported_nominal_authority_reconstructs_same_descriptor_and_rejects_prefix_import"
+            hir::resolve_expr::sort_keys::identity_tests::complete_old_preparation_and_all_three_serializer_sources_remain_authenticated
+            hir::ids::declaration_backing_tests::qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier
+            vec_ops::sort_keys::source_field_tests::borrowed_source_fields_preserve_each_payment_and_release
+            vec_ops::sort_keys::source_field_tests::borrowed_source_fields_keep_duplicate_and_legacy_rules
+            "$projection::field_unique::tests::independent_source_projection_binds_the_literal_field_at_exact_call_identity"
+            "$projection::field_unique::tests::scalar_updates_reject_missing_extra_and_swapped_retained_descriptors"
+            "$projection::mode6_identity::descriptor_discount::forecast_tests::three_descriptors_reduce_only_hir_strings_for_local_and_imported_rows"
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::actual_full_fact_owners_and_duplicate_error_match_the_complete_original_entry
+            cleanup_plan::replay::expression_facts::arena::cursor_tests::prepared_insertion_rejects_foreign_key_owners_and_cannot_revive_after_refusal
+            "$successor::successor_checks_publication_bound_and_distinct_nil"
+            "$successor::successor_order_payload_and_paid_replacement_through_drop"
+            loan_plan::canonical_sink::ordinal_tests::ordinal_events_keep_repeated_destinations_and_id_order
+            loan_plan::canonical_sink::ordinal_tests::ordinal_counters_cover_loan_and_edge_bounds_even_without_an_attachment
+            "$stream::ordinals::ordinal_missing_extra_duplicate_and_forged_ids_keep_dense_rows_and_outcomes"
+            "$stream::ordinals::ordinal_last_event_is_prepaid_and_refusal_prevents_handoff"
+            "$stream::complete_direct_rows_keep_every_attached_field_and_the_full_late_error_frontier"
+            "$stream::current_raw_and_shared_receiving_preserve_exact_short_zero_floor_sticky_and_full_drop"
+            "$stream::complete_direct_caller_has_honest_large_net_and_keeps_its_cold_loss_visible"
+            "$stream::direct_source_requires_actual_member_and_exact_live_affine_owner"
+            "$stream::independent_selected_capacity_covers_duplicate_branches_starts_kills_and_zero_edges"
+            "$stream::entire_immediate_sources_and_independent_old_receivers_are_authenticated"
+            "$stream::complete_immediate_empty_driver_receiver_and_invoice_are_preserved_verbatim"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_price_cold_closed_doc_and_imported_forecasts_through_drop"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_reset_after_overflow_shadowing_generic_and_contract_roots"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_keep_affine_exact_short_sticky_and_complete_release"
+            "$projection::call_carriers::joint::walker_tests::shared_walkers_bind_both_immediate_executable_receivers_and_physical_inverse"
+            "$projection::call_identity::tests::reused_name_stack_keeps_preorder_after_depth_and_callback_refusals"
+            "$projection::call_carriers::closed_roots::tests::all_four_complete_callers_keep_proofs_and_exact_actual_scratch_delta"
+            "$projection::call_carriers::closed_roots::tests::full_mode6_forecasts_preserve_all_storage_semantics_and_complete_drop"
+            "$projection::call_carriers::joint::deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls"
+            "$projection::shared_local_callees::modular_session::record_signatures::tests::complete_immediate_old_session_census_and_executable_constructor_are_exact"
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_exact_order_payment_and_release
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reject_foreign_owner_before_reading
+            loan_plan::paid_materialize::direct_tests::direct_endpoint_rows_reconcile_complete_funded_attachment
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_keeps_full_id_domain_duplicates_and_malformed_old_behavior
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_complete_old_materializer_plan_and_first_error_are_exact
+            loan_plan::paid_materialize::tests::ordered_endpoint_union_exact_short_zero_sticky_and_full_drop_are_physically_paid
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_match_complete_immediate_plan_work_and_real_allocation_through_drop
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_exact_short_zero_sticky_and_floor_keep_complete_drop
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_preserve_missing_end_before_malformed_liveness_and_index_panics
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_reject_foreign_owner_before_new_transport_without_foreign_debit
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_keep_entire_immediate_source_abi_helpers_and_typed_transport_map
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_malformed_unwind_releases_complete_inputs_and_partly_built_result
+            loan_plan::paid_materialize::owned_inputs_tests::owned_rows_complete_funded_caller_keeps_retained_capacity_and_allocation_drop
+            literal_format::tests::helper_layout::ordinary::ordinary_worker_distinguishes_grouped_moves_from_cloned_reads
+            cache_codec::bounded_tests::fixed_clock_appends_one_tag_and_round_trips_without_project_authority
+            "$projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates"
+            "$projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners"
+            "$projection::mode6_identity::root_tests::direct_roots_prepay_scratch_exact_short_floor_and_sticky_refusal"
+            "$projection::mode6_identity::view_tests::view_reads_keep_place_identities_cleanup_and_diagnostics"
+            "$projection::mode6_identity::locals::result_tests::scalar_results_preserve_complete_hir_and_both_estimates"
+            "$projection::shared_local_callees::paired::tests::paired_complete_estimates_retain_independent_equations_and_real_shipping_peak"
+            "$projection::shared_local_callees::paired::tests::whole416_entry_sources_and_complete_estimator_body_remain_reconstructible"
+            "$projection::shared_local_callees::modular_pair::tests::full_old_pre916_and_original916_equations_keep_all_remaining_identity_terms"
+          )
+          if [[ "$RESUME" == true ]]; then
+            callee=cleanup_plan::replay::expression_facts::arena::cursor_tests::callee
+            cases=(
+              "$projection::mode6_identity::header_tests::function_header_recovers_complete_predecessor_and_root_invoice"
+              "$projection::mode6_identity::header_tests::function_header_full_and_retained_price_authored_only_through_drop"
+              "$projection::mode6_identity::header_tests::function_header_keeps_empty_generic_foreign_and_malformed_owners_full"
+              "$projection::mode6_identity::header_tests::function_header_active_scratch_exact_short_floor_and_sticky_refusal"
+              "$projection::mode6_identity::root_tests::direct_roots_keep_complete_hir_and_both_module_estimates"
+              "$projection::mode6_identity::root_tests::direct_roots_exclude_children_synthetic_and_incomplete_owners"
+              "$projection::mode6_identity::root_tests::direct_roots_prepay_scratch_exact_short_floor_and_sticky_refusal"
+              loan_plan::paid_live::dense::tests::masks::paid_edge_masks_match_ordered_rows_work_and_drop
+              loan_plan::paid_live::dense::tests::masks::paid_edge_masks_reject_foreign_and_restored_payers
+              "$callee::every_command_borrows_a_distinct_fixed_identity_without_initialization"
+              "$callee::borrowed_callee_backing_and_dispatch_through_drop"
+              "$callee::command_dispatch_precedes_duplicate_without_replacing_either_kind"
+            )
+          fi
+          # Build once. Keep each receiver independent so a process abort
+          # cannot suppress results or panic diagnostics for later owners.
+          cargo test --offline --locked --no-run -p semaprax --lib --message-format=json-render-diagnostics > "$RUNNER_TEMP/images.jsonl"
+          image=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.kind==["lib"] and .target.name=="semaprax" and .executable!=null) | .executable' "$RUNNER_TEMP/images.jsonl")
+          test -x "$image"
+          failed=0
+          log="$RUNNER_TEMP/receivers.log"
+          for name in "${cases[@]}"; do
+            # A receiver logs to stderr inside its allocation observation.
+            # libtest's retained capture buffer must stay outside that interval.
+            if ! "$image" --include-ignored --exact "$name" --test-threads=1 --format pretty --nocapture | tee "$log" ||
+               ! grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$log"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Check production library lints for the historical PLAN and forecast issues
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --offline --no-deps -p semaprax --lib -- -D warnings
+
+  codec-pair:
+    if: inputs.checked_word == false && (inputs.codec_pair == '886' || inputs.codec_pair == '888')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Compare one corrected native codec pair at 64 MiB
+        shell: bash
+        env:
+          PAIR: ${{ inputs.codec_pair }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$PAIR" in 886|888) ;; *) exit 2 ;; esac
+          python3 -B scripts/opt886_pair.py --pair "$PAIR" --scratch-root "$RUNNER_TEMP" \
+            --output "$RUNNER_TEMP/results" --fetch-missing --fetch-dependencies
+      - name: Retain both native logs and source checkpoints
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opt${{ inputs.codec_pair }}-codec-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          retention-days: 7

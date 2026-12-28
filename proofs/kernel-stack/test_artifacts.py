@@ -36,6 +36,7 @@ class ArtifactTests(unittest.TestCase):
                 ret="i64",
                 locals=["i64", "bool"],
                 code=bytes.fromhex("42044100100821012001047e422a0542cd000b"),
+                checks=b"",
             ),
         )
         self.assertEqual(
@@ -47,6 +48,7 @@ class ArtifactTests(unittest.TestCase):
                 code=bytes.fromhex(
                     "20004200552103200145047f20030541000b047f41010520012003460b"
                 ),
+                checks=b"",
             ),
         )
 
@@ -85,6 +87,51 @@ class ArtifactTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     a.decode(MIXED.replace(old, bytes.fromhex(after), 1))
 
+    def test_inline_arithmetic_is_typed(self):
+        # A parameter (0), the result (1) and one scratch local (2).
+        def check(code):
+            code = bytes.fromhex(code + "21 01")
+            a.validate_code(code, bytes([a.I64]), bytes([a.I64] * 2), a.I64, [])
+
+        check("20 00 22 02 42 01 7c 42 00 7f")
+        check("20 00 50 20 00 42 01 58 71 04 7e 42 00 05 20 00 0b")
+        for code in (
+            "20 00 22 01",  # the result slot is reserved
+            "20 00 22 00",  # a parameter is read only
+            "20 00 50 22 02 1a",  # an i32 in an i64 local
+            "41 01 42 01 7c",  # an i32 operand
+            "20 00 42 01 58",  # a flag as the i64 result
+            "20 00 20 00 71",  # i64 operands of i32.and
+            "20 00 42 01 80",  # div_u is never emitted
+        ):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                check(code)
+
+    def test_contracts_surround_the_result(self):
+        # fn f(n: i64) -> i64 requires n > 0 ensures result < n { n }
+        def check(code):
+            code = bytes.fromhex(code)
+            return a.validate_code(code, bytes([a.I64]), bytes([a.I64]), a.I64, [])
+
+        before = "20 00 42 00 55 45 04 40 41 01 10 06 00 0b"
+        after = "20 01 20 00 53 45 04 40 41 02 10 06 00 0b"
+        body = "20 00 21 01"
+        self.assertEqual(check(before + body + after), (16, 18))
+        self.assertEqual(check(before * 2 + body), (30, 32))
+        for code in (
+            after + body,  # the result before it is written
+            body + before,  # the code of `requires` after the body
+            before.replace("41 01", "41 02") + body,
+            before.replace("41 01", "41 12") + body,
+            before.replace("00 0b", "0b") + body,  # goes on after the call
+            before.replace("10 06", "10 05") + body,  # another import
+            before,  # no result
+            body * 2,
+            body + "20 00",  # a value is left
+        ):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                check(code)
+
     def test_runtime_requires_exact_module_and_template(self):
         template = a.RUNTIME.read_bytes()
         runtime = a.expected_runtime(template, MIXED)
@@ -110,6 +157,10 @@ class ArtifactTests(unittest.TestCase):
     def test_observation_shape(self):
         status = b'{"status":{"schema":"semaprax.status.v1","domain_id":"semaprax.arithmetic.v1","code":4}}'
         self.assertEqual(a.outcome(status)["status"]["code"], 4)
+        clause = status.replace(b"arithmetic", b"contract")
+        for code in (1, 2):
+            row = a.outcome(clause.replace(b"4}", b"%d}" % code))
+            self.assertEqual(row["status"]["code"], code)
         self.assertEqual(a.outcome(b'{"value":"-7"}'), {"value": "-7"})
         for raw in (
             b'{"value":"9223372036854775808"}',
@@ -117,7 +168,9 @@ class ArtifactTests(unittest.TestCase):
             b'{"value":"07"}',
             b'{"value":"7","value":"7"}',
             status.replace(b"4}", b"true}"),
-            status.replace(b"arithmetic", b"contract"),
+            clause,
+            clause.replace(b"4}", b"0}"),
+            clause.replace(b"4}", b"18}"),
         ):
             with self.assertRaises(ValueError):
                 a.outcome(raw)

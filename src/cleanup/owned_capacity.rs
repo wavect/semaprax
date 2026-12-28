@@ -21,6 +21,7 @@ pub(super) fn resolved_type_owned_capacity(ty: &ResolvedType) -> usize {
         | ResolvedType::Never
         | ResolvedType::Unit
         | ResolvedType::I64
+        | ResolvedType::U32
         | ResolvedType::I32
         | ResolvedType::Char
         | ResolvedType::U8

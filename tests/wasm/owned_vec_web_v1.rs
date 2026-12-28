@@ -298,6 +298,47 @@ fn main() -> i64
     assert_eq!(web, interpreted);
 }
 
+/// A `Box` of one scalar through a branch, a borrow, a parameter and a drop.
+const BOXED: &str = "module web.boxed;
+
+@id(\"web.boxed.open\")
+fn open(value: own Box<i64>) -> i64
+{
+    box_into_inner<i64>(value)
+}
+
+@id(\"web.boxed.pick\")
+fn pick(n: i64) -> Box<i64>
+{
+    if n > 2 {
+        box_new<i64>(n * 3)
+    } else {
+        box_new<i64>(n)
+    }
+}
+
+@id(\"web.boxed.main\")
+fn main() -> i64
+{
+    let held = pick(5);
+    let seen = box_get<i64>(held);
+    let flag = box_new<bool>(seen == 15);
+    let unused = box_new<i64>(9);
+    if box_into_inner<bool>(flag) {
+        open(held) * 100 + open(pick(1)) + seen
+    } else {
+        open(held)
+    }
+}
+";
+
+#[test]
+fn a_box_of_one_scalar_runs_in_a_generated_web_package() {
+    let (interpreted, web) = run_both(BOXED);
+    assert_eq!(interpreted, "1516\n");
+    assert_eq!(web, interpreted);
+}
+
 #[test]
 fn packages_without_an_owned_vector_keep_their_runtime_text() {
     let root = temporary();
@@ -309,6 +350,7 @@ fn packages_without_an_owned_vector_keep_their_runtime_text() {
     semaprax::wasm::build_web(&program, &root.join("package")).unwrap();
     let runtime = fs::read_to_string(root.join("package/semaprax.js")).unwrap();
     assert!(!runtime.contains("createOwnedVecImports"));
+    assert!(!runtime.contains("spx_box_new"));
     fs::remove_dir_all(Path::new(&root)).unwrap();
 }
 

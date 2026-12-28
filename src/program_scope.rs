@@ -64,6 +64,7 @@ pub(crate) enum Fact {
     CopyRecordCollection,
     FileListScan,
     ByteRange,
+    Nodes,
 }
 
 /// A question about the body of one generic template. Each needs a walk of the
@@ -90,7 +91,7 @@ struct Index {
     templates: Order,
     bodies: OnceCell<Vec<[OnceCell<bool>; 2]>>,
     origins: OnceCell<Vec<[OnceCell<Option<usize>>; 2]>>,
-    facts: [OnceCell<bool>; 4],
+    facts: [OnceCell<bool>; 5],
     lent: OnceCell<Rc<LentParameters>>,
     record: OnceCell<Option<usize>>,
     /// A second index of the same program that only [`check`] uses.

@@ -2,6 +2,8 @@
 
 #[path = "semaprax-native-rust-sdk/indexed_project_cli.rs"]
 mod indexed_project_cli;
+#[path = "semaprax-native-rust-sdk/source_cli.rs"]
+mod source_cli;
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -117,7 +119,12 @@ fn run(command: ProjectCommand) -> Result<String, ExitCode> {
     let bundle = build_project_native_rust_sdk(&command.manifest_path, &command.output).map_err(
         |diagnostics| {
             for diagnostic in diagnostics {
-                eprintln!("{}: Project Native Rust SDK build failed", diagnostic.code);
+                // This refusal names only a profile of the closed catalog.
+                if diagnostic.code == "SPX-J114" {
+                    eprintln!("{}: {}", diagnostic.code, diagnostic.message);
+                } else {
+                    eprintln!("{}: Project Native Rust SDK build failed", diagnostic.code);
+                }
             }
             ExitCode::FAILURE
         },
@@ -144,11 +151,21 @@ fn main() -> ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("indexed-prepare")) {
         return indexed_project_cli::run_prepare(std::env::args_os().skip(2));
     }
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("source")) {
+        return publish(source_cli::run(std::env::args_os().skip(2), false));
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("preview")) {
+        return publish(source_cli::run(std::env::args_os().skip(2), true));
+    }
     let command = match parse(std::env::args_os().skip(1)) {
         Ok(command) => command,
         Err(error) => return error.report(),
     };
-    let result = match run(command) {
+    publish(run(command))
+}
+
+fn publish(result: Result<String, ExitCode>) -> ExitCode {
+    let result = match result {
         Ok(result) => result,
         Err(code) => return code,
     };

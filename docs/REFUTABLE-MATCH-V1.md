@@ -50,6 +50,10 @@ New pattern forms, all parsed only in match-arm position:
   expression resolved under the arm's pattern bindings plus outer locals. It
   evaluates once, after its pattern matched and before any part of the arm
   value; a false guard falls through to the following arms.
+  A guard may read anything but may not give a binding away or move a part
+  out of one (`SPX-T254`, "match guard changes surrounding ownership"): the
+  arms after a failed guard start from the state before the match. Bind the
+  result first, `let found = f(text);`, and test `found` in the guard.
 
 The canonical formatter renders match arms inline exactly as pre-feature
 output did for aggregate matches; guarded arms render `pattern if guard =>

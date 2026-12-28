@@ -3,6 +3,11 @@ use crate::temp_dir::TempDir;
 use serde_json::Value;
 use std::process::{Command, Output};
 
+#[path = "diagnostic_pages/refutations.rs"]
+mod refutations;
+#[path = "diagnostic_pages/edit_summary.rs"]
+mod edit_summary;
+
 fn cli(args: &[&str], expected: i32) -> Output {
     let result = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .args(args)

@@ -13,7 +13,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{
     DeclarationIndex, ResolvedType, ResolvedTypeDeclaration, ResolvedTypeDeclarationKind, TypeFacts,
 };
-use crate::project::{ProjectRevision, MAX_TOTAL_SOURCE_BYTES};
+use crate::project::ProjectRevision;
 
 use super::{intent, parse_revision};
 
@@ -310,19 +310,10 @@ pub(super) fn validate(
             "variant case change altered source inventory",
         ));
     }
-    for (program, source) in expected.iter().zip(after.sources()) {
-        let (canonical, overflow) =
-            crate::bounded_output::with_limit(MAX_TOTAL_SOURCE_BYTES, || {
-                crate::format::canonical(program)
-            });
-        if overflow {
-            return Err(capacity("variant case replay exceeds source bounds"));
-        }
-        if program.path != source.path() || canonical != source.source() {
-            return Err(authentication(
-                "variant case change differs from independent reconstruction",
-            ));
-        }
+    if !super::source_comments::reconstructs(before, &expected, after)? {
+        return Err(authentication(
+            "variant case change differs from independent reconstruction",
+        ));
     }
     validate_checked_cases(before, after, &addition)
 }

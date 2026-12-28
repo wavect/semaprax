@@ -103,6 +103,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize
@@ -168,6 +169,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             // These leaves/operators carry no hidden callable/type relation.
             K::Int(_)
             | K::Int32(_)
+            | K::Uint32(_)
             | K::Char(_)
             | K::Uint8(_)
             | K::Usize(_)

@@ -15,7 +15,7 @@ pub(super) fn malformed_help(digits: &str, next: Option<char>) -> &'static str {
         ("0", Some('b' | 'o' | 'x')) => {
             "`0b` takes the digits 0 and 1, `0o` 0 to 7 and `0x` 0 to 9 and a to f, as in `0b10`"
         }
-        _ => "an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`",
+        _ => "an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u32`, `u8`, and `usize`",
     }
 }
 
@@ -75,14 +75,14 @@ impl Lexer<'_> {
         Some(self.finish_integer(value, start, line, column))
     }
 
-    fn finish_integer(
+    pub(super) fn finish_integer(
         &mut self,
         value: Option<u128>,
         start: usize,
         line: usize,
         column: usize,
     ) -> Result<Token, Diagnostic> {
-        let suffix = ["i32", "u8", "usize"]
+        let suffix = ["i32", "u32", "u8", "usize"]
             .into_iter()
             .find(|suffix| self.starts_with(suffix))
             .unwrap_or("");
@@ -93,7 +93,7 @@ impl Lexer<'_> {
             return Err(self
                 .error(
                     "SPX-P003",
-                    "integer literals accept only an `i32`, `u8`, or `usize` suffix",
+                    "integer literals accept only an `i32`, `u32`, `u8`, or `usize` suffix",
                     self.span_from(start, line, column),
                 )
                 .with_help(
@@ -106,6 +106,7 @@ impl Lexer<'_> {
                 Err(_) if value == 1 << 31 => Some(TokenKind::Int32MinMagnitude),
                 Err(_) => None,
             },
+            "u32" => u32::try_from(value).ok().map(TokenKind::Uint32),
             "u8" => u8::try_from(value).ok().map(TokenKind::Uint8),
             "usize" => u64::try_from(value).ok().map(TokenKind::Usize),
             _ => match i64::try_from(value) {

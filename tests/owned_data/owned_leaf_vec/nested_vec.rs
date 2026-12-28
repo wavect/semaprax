@@ -1,4 +1,5 @@
 //! `Vec<Vec<T>>`: one row is one owned leaf, with equal engines and cleanup.
+use semaprax::interpreter::internal_strings;
 use semaprax::{codegen, interpreter, wasm};
 use std::process::Command;
 
@@ -10,13 +11,30 @@ fn run(source: &str, failure: Option<(u32, &str)>, mode: &str) {
 }
 
 /// `allocations` also fixes the number of native allocations of one call.
-fn run_counted(source: &str, failure: Option<(u32, &str)>, mode: &str, allocations: Option<u64>) {
+pub(super) fn run_counted(
+    source: &str,
+    failure: Option<(u32, &str)>,
+    mode: &str,
+    allocations: Option<u64>,
+) {
     let root = crate::temp_dir::TempDir::new("nested-vec");
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
     let program = semaprax::check(source, &path).expect("checked nested Vec source");
-    let result = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    interpreter::verify_envelope(&result.envelope).unwrap();
+    // As `run` does: the second profile also admits calls that pass a text.
+    let options = Default::default();
+    let result = match interpreter::interpret(&path, "app.main", &[], &options) {
+        Ok(result) => {
+            interpreter::verify_envelope(&result.envelope).unwrap();
+            result
+        }
+        Err(refused) => {
+            assert_eq!(refused[0].code, "SPX-F102", "{refused:?}");
+            let result = internal_strings::interpret(&path, "app.main", &[], &options).unwrap();
+            internal_strings::verify_envelope(&result.envelope).unwrap();
+            result
+        }
+    };
     let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &wire["payload"]["outcome"];
     if let Some((code, _)) = failure {

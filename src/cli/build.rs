@@ -46,7 +46,8 @@ pub(crate) struct ProjectOutputParent {
     retain: bool,
 }
 
-/// Create-new reservation for one single-file native artifact.
+/// Create-new reservation for the native artifact of one program, a single
+/// file or a Project that runs as one program.
 ///
 /// Holding the exact destination file from before compilation through final
 /// publication prevents both accidental overwrite and two concurrent builds
@@ -56,6 +57,8 @@ pub(crate) struct ProjectOutputParent {
     reason = "the quickstart parser harness includes this module without build execution"
 )]
 pub(crate) struct SourceNativeOutput {
+    /// What a refusal calls the program: `single-file` or `project`.
+    subject: &'static str,
     parent: PathBuf,
     parent_identity: Handle,
     path: PathBuf,
@@ -70,8 +73,14 @@ pub(crate) struct SourceNativeOutput {
 )]
 impl SourceNativeOutput {
     pub(crate) fn prepare(path: &Path) -> Result<Self, Diagnostic> {
+        Self::prepare_for("single-file", path)
+    }
+
+    pub(crate) fn prepare_for(subject: &'static str, path: &Path) -> Result<Self, Diagnostic> {
         path.file_name().ok_or_else(|| {
-            parent_error("single-file native output must name one destination file")
+            parent_error(format!(
+                "{subject} native output must name one destination file"
+            ))
         })?;
         let parent = path
             .parent()
@@ -80,7 +89,7 @@ impl SourceNativeOutput {
         let parent_metadata = fs::symlink_metadata(parent).map_err(|error| {
             with_optional_help(
                 parent_error(format!(
-                    "cannot inspect single-file native output parent {}: {error}",
+                    "cannot inspect {subject} native output parent {}: {error}",
                     shown(parent)
                 )),
                 missing_directory_help(parent, &error),
@@ -88,7 +97,7 @@ impl SourceNativeOutput {
         })?;
         if !is_plain_directory(&parent_metadata) {
             return Err(rejected_directory(
-                "single-file native output parent",
+                &format!("{subject} native output parent"),
                 parent,
                 path,
                 &parent_metadata,
@@ -96,7 +105,7 @@ impl SourceNativeOutput {
         }
         let parent_identity = Handle::from_path(parent).map_err(|error| {
             parent_error(format!(
-                "cannot identify single-file native output parent: {error}"
+                "cannot identify {subject} native output parent: {error}"
             ))
         })?;
         let file = OpenOptions::new()
@@ -118,20 +127,21 @@ impl SourceNativeOutput {
                 Diagnostic::io(
                     code,
                     format!(
-                        "cannot reserve fresh single-file native destination {}: {error}{recovery}",
+                        "cannot reserve fresh {subject} native destination {}: {error}{recovery}",
                         path.display()
                     ),
                 )
             })?;
         let identity = Handle::from_file(file).map_err(|error| {
             parent_error(format!(
-                "cannot identify reserved single-file native destination: {error}"
+                "cannot identify reserved {subject} native destination: {error}"
             ))
         })?;
         let file = identity.as_file().try_clone().map_err(|error| {
             parent_error(format!("cannot retain native destination handle: {error}"))
         })?;
         Ok(Self {
+            subject,
             parent: parent.to_path_buf(),
             parent_identity,
             path: path.to_path_buf(),
@@ -145,9 +155,10 @@ impl SourceNativeOutput {
         if !same_plain_directory(&self.parent, &self.parent_identity)
             || Handle::from_path(&self.path).ok().as_ref() != self.identity.as_ref()
         {
-            return Err(parent_error(
-                "single-file native destination changed during compilation",
-            ));
+            return Err(parent_error(format!(
+                "{} native destination changed during compilation",
+                self.subject
+            )));
         }
         let mut compiled_file = File::open(compiled).map_err(|error| {
             parent_error(format!("cannot open compiled native artifact: {error}"))
@@ -161,7 +172,7 @@ impl SourceNativeOutput {
         let file = self
             .file
             .as_mut()
-            .ok_or_else(|| parent_error("single-file native destination handle is unavailable"))?;
+            .ok_or_else(|| parent_error("native destination handle is unavailable"))?;
         io::copy(&mut compiled_file, file).map_err(|error| {
             parent_error(format!("cannot publish native artifact bytes: {error}"))
         })?;
@@ -175,9 +186,10 @@ impl SourceNativeOutput {
             parent_error(format!("cannot flush native artifact publication: {error}"))
         })?;
         if Handle::from_path(&self.path).ok().as_ref() != self.identity.as_ref() {
-            return Err(parent_error(
-                "single-file native destination changed during publication",
-            ));
+            return Err(parent_error(format!(
+                "{} native destination changed during publication",
+                self.subject
+            )));
         }
         self.retained = true;
         Ok(())

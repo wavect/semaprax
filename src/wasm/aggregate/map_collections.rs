@@ -273,6 +273,10 @@ impl Emitter<'_> {
         {
             statuses.push(11);
         }
+        // Any operation can move a map of the module to the host.
+        if self.checks_host_memory() {
+            statuses.push(i64::from(host_memory::STATUS));
+        }
         for (i, status) in statuses.into_iter().enumerate() {
             self.output.push(0x20);
             write_u32(self.output, self.plan.status);

@@ -207,6 +207,21 @@ impl ProjectProfile {
     pub(crate) const fn uses_useful_data_exports(self) -> bool {
         matches!(self, Self::UsefulDataV1 | Self::UsefulDataV2)
     }
+    /// Profiles without a command or a host: their entry `main` and their tests
+    /// are pure functions of the linked program.
+    pub(crate) const fn is_library(self) -> bool {
+        matches!(
+            self,
+            Self::ScalarV1
+                | Self::UsefulTextConsumerV1
+                | Self::UsefulDataV1
+                | Self::UsefulDataV2
+                | Self::OwnedDataApiV1
+                | Self::FlatOwnedRecordApiV1
+                | Self::OwnedUtf8ApiV1
+                | Self::NestedOwnedRecordApiV1
+        )
+    }
     pub(crate) const fn is_owned_api(self) -> bool {
         matches!(
             self,

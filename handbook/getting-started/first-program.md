@@ -58,7 +58,7 @@ block's result. This example returns through its tail expression.
 Printing is an effect, so the module must `permit` it and the function must
 declare `uses`. Save this as `hello-print.spx`:
 
-<!-- handbook-smoke: {"stdout":"Hello, Semaprax!\n0\n"} -->
+<!-- handbook-smoke: {"stdout":"Hello, Semaprax!\n"} -->
 ```semaprax
 module app.print_greeting;
 
@@ -81,11 +81,11 @@ semaprax run hello-print.spx
 
 ```text
 Hello, Semaprax!
-0
 ```
 
 `stdout_write` prints the text and returns the byte count (17, including the
-newline). The runner then prints the return value, `0`. `string_as_str` and
+newline). A file with an effect is a command: the return value, `0`, is its
+exit status and is not printed. `string_as_str` and
 `str_as_bytes` borrow the text; [Ownership](../language/ownership.md) explains
 them.
 
@@ -115,9 +115,9 @@ what works instead:
   variant with one case per outcome (`SPX-T223`).
 - A single file may read standard input with `stdin_read()` under
   `permit { process.stdin.read }`. A test declares it: `@given_stdin("text")`.
-- `run` prints the value of `main` for a file without `permit` or with only
-  `process.stdout.write`. With any other permit the value is the exit status
-  and must lie in `0..=255`.
+- `run` prints the value of `main` for a file without `permit`. With any
+  permit, also the one a `println` implies, the value is the exit status,
+  must lie in `0..=255` and is not printed: end such a `main` with `0`.
 - In a project, run `semaprax fmt <project-dir>` before `check`: project
   sources must be in canonical form (`SPX-G170`).
 - `?name` in place of an expression is a hole. `check` reports the type it

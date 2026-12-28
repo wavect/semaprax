@@ -42,7 +42,7 @@ impl PlanBuilder<'_> {
             evaluated_condition.block = block;
             evaluated_condition.state = state;
         }
-        if evaluated_condition.state != entry_state {
+        if !evaluated_condition.state.owns_same(&entry_state) {
             return Err(self.while_error(
                 condition,
                 body,
@@ -77,18 +77,24 @@ impl PlanBuilder<'_> {
         )?;
         let evaluated_body =
             self.lower_expr(body, body_entry, evaluated_condition.state.clone(), region)?;
-        if evaluated_body.state != evaluated_condition.state
+        if !evaluated_body.state.owns_same(&evaluated_condition.state)
             || evaluated_body.owned_source.is_some()
         {
             return Err(self.while_error(condition, body,
                 "while loop body changes owned liveness, which the Bounded While-Loops v1 admission profile forbids",
             ));
         }
+        // The false condition and the finished body join after the loop.
+        let after_state = if evaluated_body.state == evaluated_condition.state {
+            evaluated_condition.state
+        } else {
+            self.merge_states(&evaluated_condition.state, &evaluated_body.state)?
+        };
         let join_edge = self.new_edge(evaluated_body.block, after, EdgeCondition::Always)?;
         self.terminate(evaluated_body.block, CleanupTerminator::Goto(join_edge))?;
         Ok(EvalResult {
             block: after,
-            state: entry_state,
+            state: after_state,
             owned_source: None,
         })
     }

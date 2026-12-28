@@ -69,18 +69,21 @@ pub(in crate::source_verify) fn is_owner_renewal_record(types: &TypeTable<'_>, t
     };
     declaration.explicit_id
         && declaration.type_parameters.is_empty()
-        && fields.len() == 2
+        && (1..=8).contains(&fields.len())
         && fields.iter().all(|field| field.explicit_id)
-        && fields
-            .iter()
-            .filter(|field| field.ty == Type::Bytes)
-            .count()
-            == 1
-        && fields
-            .iter()
-            .filter(|field| field.ty == Type::Usize)
-            .count()
-            == 1
+        && ((fields.len() == 2
+            && fields.iter().any(|field| field.ty == Type::Bytes)
+            && fields.iter().any(|field| field.ty == Type::Usize))
+            || {
+                // One reserved cleanup position can hold only one owner.
+                let mut owners = fields
+                    .iter()
+                    .filter(|field| !crate::vec_ops::ast_element_is_admitted(&field.ty));
+                owners
+                    .next()
+                    .is_some_and(|field| crate::vec_ops::ast_copy_vec(&field.ty))
+                    && owners.next().is_none()
+            })
 }
 
 /// The exact structural rule shared by the source and resolved classifiers:

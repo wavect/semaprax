@@ -1,4 +1,4 @@
-//! Tests that declare the files, environment, stdin and arguments they read
+//! Tests that declare the files, environment, stdin, arguments and time they read
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 //!
 //! The declared answers are the whole world of the test. No provider here, and
@@ -18,15 +18,18 @@ use crate::hir::{
     ResolvedProgram,
 };
 use crate::interpreter::effect_trace::{self, EffectTrace};
+pub use crate::interpreter::source_command::CommandSteps;
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
 pub mod boundary;
 mod calls;
 mod recorded;
+mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
-pub use recorded::{case_from_recording, RecordedRun};
+pub use recorded::{case_from_recording, case_from_recording_with_clock_reads, RecordedRun};
+pub use witness::{case_from_difference, WitnessCase};
 pub mod effects;
 
 /// The most files one test declares.
@@ -74,18 +77,21 @@ pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("SPX-P131", message, span)
 }
 
+/// Only single-file tests can have a fixed clock. A runner and an
+/// attribute cannot both select a time, even when their answers agree.
+#[derive(Clone, Copy)]
+pub(crate) enum TestClock {
+    Declared,
+    Runner(i64),
+    Project,
+}
+
 impl DeclaredInputs {
     /// Check the attributes of `function` against its shape and its `uses`
     /// set. A function without attributes declares nothing, which is only
-    /// sound while it reads nothing. `clock_ms` is the runner's time for a
-    /// test that uses `clock.read`; without one, such a test is refused.
-    pub(crate) fn of(function: &Function, clock_ms: Option<i64>) -> Result<Self, Diagnostic> {
+    /// sound while it reads nothing or the runner supplies its only input.
+    pub(crate) fn of(function: &Function, clock: TestClock) -> Result<Self, Diagnostic> {
         let mut inputs = Self::default();
-        if let Some(time) = clock_ms.filter(|_| function.effects.iter().any(|used| used == CLOCK)) {
-            inputs
-                .supply_clock(time)
-                .map_err(|message| rule_error(function.name_span, message))?;
-        }
         let items = function
             .test_inputs()
             .map_or(&[][..], |declared| &declared.items);
@@ -97,6 +103,13 @@ impl DeclaredInputs {
             .with_help("a test is `fn test_<name>() -> i64` with an explicit `@id`"));
         }
         let uses = |effect: &str| function.effects.iter().any(|used| used == effect);
+        if let TestClock::Runner(time) = clock {
+            if uses(CLOCK) {
+                inputs
+                    .supply_clock(time)
+                    .map_err(|message| rule_error(function.name_span, message))?;
+            }
+        }
         let mut given: Vec<Vec<TestInput>> = Vec::new();
         for item in items {
             let refuse = |message: String| Err(rule_error(item.span, message));
@@ -110,6 +123,7 @@ impl DeclaredInputs {
                 TestInputKind::GivenEnv => &[ENVIRONMENT],
                 TestInputKind::GivenStdin => &[STDIN],
                 TestInputKind::GivenArgs => &[ARGUMENTS],
+                TestInputKind::GivenClock => &[CLOCK],
                 TestInputKind::ExpectStdout => &[STDOUT],
                 TestInputKind::ExpectStderr => &[STDERR],
                 TestInputKind::ExpectFile => &[FILE_WRITE],
@@ -143,6 +157,13 @@ impl DeclaredInputs {
                     format!("`@{name}` needs `{}` in the test's `uses`", needed[0]),
                 )
                 .with_help("a declared input answers an effect the test names; it grants none"));
+            }
+            // The time is fixed across all combinations of other answers.
+            if item.kind == TestInputKind::GivenClock {
+                inputs
+                    .declare_clock(clock, &item.values[0])
+                    .map_err(|message| rule_error(item.span, message))?;
+                continue;
             }
             let first = item.values.first().cloned().unwrap_or_default();
             let second = item.values.get(1).cloned().unwrap_or_default();
@@ -183,7 +204,8 @@ impl DeclaredInputs {
                 TestInputKind::GivenStdin => false,
                 TestInputKind::ExpectStdout => inputs.stdout.replace(first).is_some(),
                 TestInputKind::ExpectStderr => inputs.stderr.replace(first).is_some(),
-                TestInputKind::ExpectCalled
+                TestInputKind::GivenClock
+                | TestInputKind::ExpectCalled
                 | TestInputKind::ExpectNotCalled
                 | TestInputKind::ExpectFollowedBy
                 | TestInputKind::ExpectCallCount => unreachable!("handled above"),
@@ -235,7 +257,13 @@ impl DeclaredInputs {
                 !inputs.environment.is_empty(),
                 TestInputKind::GivenEnv,
             ),
+            (CLOCK, inputs.clock_ms.is_some(), TestInputKind::GivenClock),
         ] {
+            // A Project or main cannot resolve this by adding an attribute.
+            // Keep the existing unsupported-effect diagnostic below.
+            if effect == CLOCK && (matches!(clock, TestClock::Project) || !is_case(function)) {
+                continue;
+            }
             if uses(effect) && !declared {
                 return Err(rule_error(
                     function.name_span,
@@ -245,7 +273,9 @@ impl DeclaredInputs {
                         shape.name()
                     ),
                 )
-                .with_help(if is_case(function) {
+                .with_help(if is_case(function) && !function.explicit_id {
+                    format!("write `@id(\"..\") {}` before `fn`", shape.shape())
+                } else if is_case(function) {
                     format!("add `{}` below the test's `@id`", shape.shape())
                 } else {
                     "only a `test_` function can declare inputs; move the check into one".to_owned()
@@ -279,6 +309,37 @@ impl DeclaredInputs {
             (TestInputKind::GivenArgs, values) => self.arguments = Some(values.to_vec()),
             _ => unreachable!("a checked attribute gives one answer"),
         }
+    }
+
+    fn declare_clock(&mut self, clock: TestClock, text: &str) -> Result<(), String> {
+        match clock {
+            TestClock::Project => {
+                return Err("`@given_clock` is only for single-file tests".to_owned())
+            }
+            TestClock::Runner(_) => {
+                return Err("`@given_clock` conflicts with the runner's fixed time".to_owned())
+            }
+            TestClock::Declared if self.clock_ms.is_some() => {
+                return Err("`@given_clock` may appear only once".to_owned())
+            }
+            TestClock::Declared => {}
+        }
+        if text.is_empty()
+            || (text.starts_with('0') && text.len() != 1)
+            || !text.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(
+                "`@given_clock` takes decimal milliseconds without a sign or leading zeros"
+                    .to_owned(),
+            );
+        }
+        let time = text.parse::<i64>().map_err(|_| {
+            format!(
+                "the supplied time must be between 0 and {} milliseconds",
+                crate::clock_ops::MAX_MS
+            )
+        })?;
+        self.supply_clock(time)
     }
 
     /// Fix the time that `clock_read` returns in this test, in milliseconds
@@ -324,9 +385,8 @@ impl DeclaredInputs {
 }
 
 /// The shape of a named test case.
-fn is_case(function: &Function) -> bool {
+pub(crate) fn is_case(function: &Function) -> bool {
     function.name.starts_with(crate::project::TEST_CASE_PREFIX)
-        && function.explicit_id
         && function.params.is_empty()
         && function.type_parameters.is_empty()
         && function.return_type == Type::I64
@@ -350,6 +410,12 @@ impl DeclaredTest {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The same test, reported as `name`.
+    pub(crate) fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
     }
 
     /// The answers of this run, as attributes, for the inputs that have
@@ -470,6 +536,8 @@ pub struct TestRun {
     pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
+    /// What a test that failed before its end had printed, as one line.
+    pub unpublished: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -525,36 +593,45 @@ pub fn declares(program: &Program) -> bool {
 
 /// The `test_` cases of `program`, after its `main` when `with_main`.
 ///
-/// A test that uses `clock.read` is refused, because nothing supplies a time.
+/// A test that uses `clock.read` must declare one fixed `@given_clock`.
 pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
-    select(program, with_main, None)
+    select(program, with_main, TestClock::Declared)
 }
 
 /// [`tests`] at a fixed time: `clock_read` returns `clock_ms`, milliseconds
 /// since 1970, in every test that uses `clock.read`, on both engines. The
-/// real clock is never read.
+/// real clock is never read. An explicit `@given_clock` conflicts with this input.
 pub fn tests_at(
     program: &Program,
     with_main: bool,
     clock_ms: i64,
 ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
-    select(program, with_main, Some(clock_ms))
+    select(program, with_main, TestClock::Runner(clock_ms))
 }
 
-fn select(
+pub(crate) fn select(
     program: &Program,
     with_main: bool,
-    clock_ms: Option<i64>,
+    clock: TestClock,
 ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let main = program
         .functions
         .iter()
         .filter(|function| with_main && function.name == "main");
     let cases = program.functions.iter().filter(|item| is_case(item));
+    tests_of(main.chain(cases), &program.path, clock)
+}
+
+/// The runs of `functions`, each a case or a `main`, of the file `path`.
+pub(crate) fn tests_of<'a>(
+    functions: impl Iterator<Item = &'a Function>,
+    path: &str,
+    clock: TestClock,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut tests = Vec::new();
-    for function in main.chain(cases) {
-        match DeclaredInputs::of(function, clock_ms) {
+    for function in functions {
+        match DeclaredInputs::of(function, clock) {
             Ok(inputs) => {
                 let (runs, combinations) = answers::runs(inputs);
                 tests.extend(runs.into_iter().map(|run| DeclaredTest {
@@ -565,7 +642,7 @@ fn select(
                     combinations,
                 }));
             }
-            Err(error) => errors.push(error.at_path(&program.path)),
+            Err(error) => errors.push(error.at_path(path)),
         }
     }
     if errors.is_empty() {
@@ -680,31 +757,61 @@ impl FileProvider for DeclaredFiles {
 pub fn interpret(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
 ) -> Result<TestRun, Vec<Diagnostic>> {
-    interpret_with(program, test, max_steps, false).map(|(run, _)| run)
+    interpret_with(program, test, steps, false).map(|(run, _)| run)
+}
+
+/// What the interpreter counted in one run, and the status of its failure.
+pub(crate) struct Measured {
+    pub(crate) steps_used: usize,
+    pub(crate) max_steps: usize,
+    pub(crate) status: Option<crate::conformance::NormalizedStatus>,
+}
+
+/// [`interpret`], also returning what a report of selected cases states.
+pub(crate) fn interpret_measured(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+) -> Result<(TestRun, Measured), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, false).map(|(run, _, measured)| (run, measured))
 }
 
 /// [`interpret`], also returning the effect calls when `traced`.
 fn interpret_with(
     program: &ResolvedProgram,
     test: &DeclaredTest,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    interpret_all(program, test, steps, traced).map(|(run, trace, _)| (run, trace))
+}
+
+fn interpret_all(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     let expects = test.expects_calls();
-    let (mut run, trace) = evaluate(
+    let (mut run, trace, measured) = evaluate_measured(
         program,
         &test.stable_id,
         Answers::of(&test.inputs),
-        max_steps,
+        steps,
         traced || expects,
     )?;
     if expects {
-        run.calls = trace.calls.iter().map(calls::made).collect();
+        run.calls = trace
+            .calls
+            .iter()
+            .enumerate()
+            .map(|(index, call)| calls::describe(call, trace.read_empty(index), &test.inputs.calls))
+            .collect();
         run.more_calls = trace.truncated;
     }
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 /// The answers of one run as the bytes a host gives. Unlike the attributes,
@@ -743,9 +850,20 @@ fn evaluate(
     program: &ResolvedProgram,
     stable_id: &str,
     answers: Answers,
-    max_steps: usize,
+    steps: CommandSteps,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    evaluate_measured(program, stable_id, answers, steps, traced)
+        .map(|(run, trace, _)| (run, trace))
+}
+
+fn evaluate_measured(
+    program: &ResolvedProgram,
+    stable_id: &str,
+    answers: Answers,
+    steps: CommandSteps,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace, Measured), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
     let environment = answers.environment.into_iter().collect();
     let environment = crate::environment_snapshot::EnvironmentSnapshot::from_entries(environment)
@@ -756,11 +874,14 @@ fn evaluate(
         missing: answers.missing,
         undeclared: None,
     };
+    // The record of an observing caller is per thread.
+    let observed = crate::interpreter::observation::current();
     let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
+                crate::interpreter::observation::adopt(observed);
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,
@@ -770,7 +891,7 @@ fn evaluate(
                         Some(environment),
                         &mut files,
                         answers.clock_ms,
-                        max_steps,
+                        steps,
                     )
                 };
                 let (settled, trace) = if traced {
@@ -784,6 +905,14 @@ fn evaluate(
             .join()
             .map_err(|_| vec![guard("the test thread panicked".to_owned())])?
     })?;
+    let measured = Measured {
+        steps_used: settled.evaluation.steps_used,
+        max_steps: settled.evaluation.max_steps,
+        status: match &settled.evaluation.outcome {
+            ResolvedEvaluationOutcome::LanguageFailure(status) => Some(status.clone()),
+            _ => None,
+        },
+    };
     let outcome = match settled.evaluation.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => TestOutcome::Returned(value),
         ResolvedEvaluationOutcome::LanguageFailure(status) => match &files.undeclared {
@@ -810,8 +939,9 @@ fn evaluate(
         calls: Vec::new(),
         more_calls: false,
         detail: settled.evaluation.failure,
+        unpublished: settled.output_note,
     };
-    Ok((run, trace))
+    Ok((run, trace, measured))
 }
 
 fn guard(message: String) -> Diagnostic {
@@ -893,6 +1023,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished: None,
     })
 }
 
@@ -951,14 +1082,22 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
     if !ended {
         return None;
     }
+    let outcome = outcome?;
+    let mut unpublished = None;
+    if !matches!(outcome, TestOutcome::Returned(_)) {
+        unpublished = crate::source_command::unpublished_output(&stdout, &stderr);
+        stdout.clear();
+        stderr.clear();
+    }
     Some(TestRun {
-        outcome: outcome?,
+        outcome,
         stdout,
         stderr,
         files,
         calls: Vec::new(),
         more_calls: false,
         detail: None,
+        unpublished,
     })
 }
 

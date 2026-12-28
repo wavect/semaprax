@@ -596,3 +596,38 @@ fn contracts_are_opt_in_and_track_exact_clause_ranges_on_both_transports() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A law source is shown and its subjects are rows, but no request replaces it.
+#[test]
+fn laws_are_part_of_the_snapshot_and_cannot_be_replaced() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/native-law-project");
+    let base = disk(&root);
+    let paths = base["sources"].as_array().unwrap().iter();
+    let paths: Vec<_> = paths.map(|row| row["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        paths,
+        [
+            "src/LAWS.spx",
+            "src/app.spx",
+            "src/core.spx",
+            "src/tests.spx"
+        ]
+    );
+    let projection = &base["projection"];
+    assert_eq!(projection["records"], json!([]));
+    let subject = &projection["identities"][0];
+    assert_eq!(subject["kind"], "law_subject");
+    assert_eq!(subject["target"], "native-law.add");
+    assert_eq!(subject["doc"], 0);
+    let request = |slot: usize, from: &str, to: &str| {
+        let source = base["sources"][slot]["source"].as_str().unwrap();
+        assert!(source.contains(from));
+        json!({"schema":"semaprax.project-overlay.v1","base_revision":base["base_revision"],
+            "overlays":[{"path":paths[slot],"source":source.replace(from, to)}]})
+    };
+    let edited = report(overlay(&root, &request(1, "add(1, 2)", "add(2, 2)")), 0);
+    assert_eq!(edited["status"], "verified");
+    refused(overlay(&root, &request(0, "right >= 0", "right >= 1")), 1);
+    let plain = disk(&overlay_project());
+    assert!(plain["projection"].get("records").is_none());
+}

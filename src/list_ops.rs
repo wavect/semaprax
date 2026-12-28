@@ -16,6 +16,12 @@ pub(crate) const TAIL_ID: &str = "core.list-step.cons.tail";
 pub(crate) const NIL_ID: &str = "core.list.nil";
 pub(crate) const CONS_ID: &str = "core.list.cons";
 pub(crate) const UNCONS_ID: &str = "core.list.uncons";
+/// Makes the node that a field of a recursive variant refers to. Only the
+/// resolver writes this call; no source name selects it.
+pub(crate) const NODE_ID: &str = "core.list.node";
+/// Copies the `string` of a text field of such a variant into the node store.
+/// Only the resolver writes this call; no source name selects it.
+pub(crate) const TEXT_ID: &str = "core.list.text";
 
 /// A list over its length limit, or without memory for a cell.
 pub(crate) const STATUS_DOMAIN: &str = "semaprax.runtime.v1";
@@ -26,8 +32,13 @@ pub(crate) enum ListOp {
     Nil,
     Cons,
     Uncons,
+    /// `recursive_variants`: one type argument, which is also its result.
+    Node,
+    /// `recursive_variants`: reads a `string` and gives a `str` of the store.
+    Text,
 }
 
+/// The operations that a program can name.
 pub(crate) const ALL: [ListOp; 3] = [ListOp::Nil, ListOp::Cons, ListOp::Uncons];
 
 impl ListOp {
@@ -36,6 +47,8 @@ impl ListOp {
             Self::Nil => "list_nil",
             Self::Cons => "list_cons",
             Self::Uncons => "list_uncons",
+            Self::Node => "recursive variant node",
+            Self::Text => "recursive variant text",
         }
     }
 
@@ -44,6 +57,8 @@ impl ListOp {
             Self::Nil => NIL_ID,
             Self::Cons => CONS_ID,
             Self::Uncons => UNCONS_ID,
+            Self::Node => NODE_ID,
+            Self::Text => TEXT_ID,
         }
     }
 
@@ -51,7 +66,7 @@ impl ListOp {
         match self {
             Self::Nil => 0,
             Self::Cons => 2,
-            Self::Uncons => 1,
+            Self::Uncons | Self::Node | Self::Text => 1,
         }
     }
 
@@ -64,7 +79,7 @@ impl ListOp {
             span: Span::default(),
         };
         match self {
-            Self::Nil => vec![],
+            Self::Nil | Self::Node | Self::Text => vec![],
             Self::Cons => vec![
                 make("head", ParamMode::Value, Type::I64),
                 make("tail", ParamMode::Value, list),
@@ -89,6 +104,37 @@ impl ListOp {
                 span: Span::default(),
             })
             .collect()
+    }
+
+    /// The parameters and the result of a call with these type arguments.
+    pub(crate) fn resolved_signature(
+        self,
+        type_arguments: &[ResolvedType],
+    ) -> Option<(Vec<ResolvedParam>, ResolvedType)> {
+        match (self, type_arguments) {
+            (Self::Node, [node]) => Some((
+                vec![ResolvedParam {
+                    id: ValueId::intrinsic_parameter(self.id(), 0),
+                    name: "value".into(),
+                    ownership: OwnershipMode::Value,
+                    ty: node.clone(),
+                    span: Span::default(),
+                }],
+                node.clone(),
+            )),
+            (Self::Text, []) => Some((
+                vec![ResolvedParam {
+                    id: ValueId::intrinsic_parameter(self.id(), 0),
+                    name: "text".into(),
+                    ownership: OwnershipMode::Borrow,
+                    ty: ResolvedType::String,
+                    span: Span::default(),
+                }],
+                ResolvedType::Str,
+            )),
+            (Self::Node, _) | (_, [_, ..]) => None,
+            (_, []) => Some((self.resolved_params(), self.resolved_return_type())),
+        }
     }
 
     pub(crate) fn ast_return_type(self) -> Type {
@@ -116,7 +162,9 @@ pub(crate) fn by_id(id: &str) -> Option<ListOp> {
     if !id.starts_with("core.list.") {
         return None;
     }
-    ALL.into_iter().find(|op| op.id() == id)
+    ALL.into_iter()
+        .chain([ListOp::Node, ListOp::Text])
+        .find(|op| op.id() == id)
 }
 
 pub(crate) fn ast_list() -> Type {
@@ -322,7 +370,8 @@ pub(crate) fn resolved_program_uses_list(program: &crate::hir::ResolvedProgram) 
                         callee,
                         type_arguments,
                         ..
-                    } if by_id(callee.as_str()).is_some()
+                    } if by_id(callee.as_str())
+                        .is_some_and(|op| !matches!(op, ListOp::Node | ListOp::Text))
                         || type_arguments.iter().any(type_uses) =>
                     {
                         return true;

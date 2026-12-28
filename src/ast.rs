@@ -17,8 +17,14 @@ mod drop_original;
 #[doc(hidden)]
 pub mod expression_statement;
 #[doc(hidden)]
+#[path = "ast/loop_invariants.rs"]
+pub mod loop_invariants;
+#[doc(hidden)]
 #[path = "ast/measure.rs"]
 pub mod measure;
+#[doc(hidden)]
+#[path = "ast/quantifiers.rs"]
+pub mod quantifiers;
 #[path = "ast/session_protocol.rs"]
 mod session_protocol;
 #[path = "ast/statement_if.rs"]
@@ -30,11 +36,14 @@ mod test_inputs;
 pub mod text_for;
 #[doc(hidden)]
 pub mod vec_constructor;
+
+/// Internal record introduced by the scoped pair syntax.
+pub const SCOPED_PAIR: &str = "SpxScopedPair";
 pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
 };
-pub use statement_if::{AuditedCall, BranchTail, LetSyntax, StatementIfSyntax};
+pub use statement_if::{AuditedCall, BranchTail, LetSyntax, ScopedPairSyntax, StatementIfSyntax};
 pub use test_inputs::{FunctionAnnex, TestInput, TestInputKind, TestInputs};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -62,6 +71,7 @@ pub enum Type {
     Never,
     I64,
     I32,
+    U32,
     Char,
     U8,
     /// A target-independent checked unsigned 64-bit semantic integer.
@@ -353,6 +363,7 @@ impl Drop for Program {
                 }
                 ExprKind::Int(_)
                 | ExprKind::Int32(_)
+                | ExprKind::Uint32(_)
                 | ExprKind::Char(_)
                 | ExprKind::Uint8(_)
                 | ExprKind::Usize(_)
@@ -411,6 +422,7 @@ impl Drop for Program {
                 | Type::MutFunctionI64
                 | Type::I64
                 | Type::I32
+                | Type::U32
                 | Type::Char
                 | Type::U8
                 | Type::Usize
@@ -937,6 +949,8 @@ pub enum ExprKind {
     Int(i64),
     /// An `i32` literal stored as its exact value.
     Int32(i32),
+    /// A checked unsigned 32-bit literal with an explicit suffix.
+    Uint32(u32),
     /// A `char` literal stored as its exact Unicode scalar value.
     Char(u32),
     /// A `u8` literal stored as its exact value.
@@ -1199,6 +1213,7 @@ pub struct FieldTarget {
 }
 
 mod lexical_exit;
+mod name_uses;
 pub(crate) use lexical_exit::returns_only;
 pub use lexical_exit::{has_no_normal_completion, LexicalExitKind};
 mod statement;
@@ -1425,6 +1440,7 @@ impl Expr {
                 .or_else(|| fields.get(index - 1).map(|field| &field.value)),
             ExprKind::Int(_)
             | ExprKind::Int32(_)
+            | ExprKind::Uint32(_)
             | ExprKind::Char(_)
             | ExprKind::Uint8(_)
             | ExprKind::Usize(_)

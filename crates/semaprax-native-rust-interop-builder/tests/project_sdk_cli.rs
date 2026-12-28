@@ -11,6 +11,10 @@ mod fixture_lock;
 mod indexed_diagnostics;
 #[path = "project_sdk_cli/indexed_prepare.rs"]
 mod indexed_prepare;
+#[path = "project_sdk_cli/preview_cli.rs"]
+mod preview_cli;
+#[path = "project_sdk_cli/source_cli.rs"]
+mod source_cli;
 
 struct TestRoot(PathBuf);
 
@@ -229,10 +233,36 @@ fn valid_grammar_reaches_project_authentication_without_tool_activity() {
 }
 
 #[test]
+fn a_project_with_a_profile_is_refused_by_name_and_pointed_to_the_build_command() {
+    let (root, output) = absolute_missing("fresh-output");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/collection-record-order/semaprax.toml");
+    let result = binary()
+        .arg("project")
+        .arg("--manifest-path")
+        .arg(fs::canonicalize(example).unwrap())
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap();
+    drop(root);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        stderr(&result),
+        "SPX-J114: a Project with profile `language-command-io.collection-record.v1` has no standalone Native Rust SDK; use `semaprax build --target rust`\n"
+    );
+    assert!(!output.exists());
+}
+
+#[test]
 fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() {
     let root_source = include_str!("../src/bin/semaprax-native-rust-sdk.rs");
     let indexed_source = include_str!("../src/bin/semaprax-native-rust-sdk/indexed_project_cli.rs");
-    let source = format!("{root_source}{indexed_source}");
+    let source_cli = include_str!("../src/bin/semaprax-native-rust-sdk/source_cli.rs");
+    let source = format!("{root_source}{indexed_source}{source_cli}");
+    assert_eq!(source.matches("build_native_rust_sdk(").count(), 1);
+    assert_eq!(source.matches("preview_native_rust_sdk(").count(), 1);
     assert_eq!(source.matches("build_project_native_rust_sdk(").count(), 1);
     for required in [
         "semaprax.project-native-rust-sdk-result.v1",
@@ -260,6 +290,12 @@ fn command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults() 
         "CLANG",
         "SEMAPRAX_ARCHIVER",
     ] {
+        if forbidden != "build_native_rust_sdk(" {
+            assert!(
+                !source_cli.contains(forbidden),
+                "source CLI added {forbidden}"
+            );
+        }
         assert!(
             !root_source.contains(forbidden),
             "CLI surface admitted forbidden authority/default `{forbidden}`"

@@ -29,7 +29,6 @@ pub(in crate::cleanup_plan::replay) struct Arena<'hir> {
 struct PreparedInsertion {
     key: ExpressionId,
     len: usize,
-    parent: usize,
     before: usize,
     after: usize,
     side: Ordering,
@@ -395,7 +394,7 @@ impl<'hir> Arena<'hir> {
         }
         let work = ancestors
             .checked_mul(19)
-            .and_then(|n| n.checked_add(53))
+            .and_then(|n| n.checked_add(54)) // includes one endpoint selection
             .ok_or_else(|| {
                 budget.budget_refusal(function, "expression-fact insertion work overflow", "")
             })?;
@@ -403,7 +402,6 @@ impl<'hir> Arena<'hir> {
         self.pending.replace(Some(PreparedInsertion {
             key: key.clone(),
             len: self.nodes.len(),
-            parent,
             before,
             after,
             side,
@@ -533,7 +531,7 @@ impl<'hir> Arena<'hir> {
         }
         let work = ancestors
             .checked_mul(19)
-            .and_then(|n| n.checked_add(53))
+            .and_then(|n| n.checked_add(54)) // includes one endpoint selection
             .ok_or_else(|| {
                 budget.budget_refusal(function, "expression-fact insertion work overflow", "")
             })?;
@@ -541,7 +539,6 @@ impl<'hir> Arena<'hir> {
         self.pending.replace(Some(PreparedInsertion {
             key: key.clone(),
             len: self.nodes.len(),
-            parent,
             before,
             after,
             side,
@@ -603,13 +600,15 @@ impl<'hir> Arena<'hir> {
             self.insertion_failed.set(false);
             return Ok(false);
         }
-        let (parent, before, after, side) = (
-            prepared.parent,
-            prepared.before,
-            prepared.after,
-            prepared.side,
-        );
-        capacity.arena_work(3)?;
+        // The last descent set after on Less and before on Greater.
+        // Equal here means an empty tree, with both endpoints NIL. Pay
+        // one selection plus the original three append/link visits. The
+        // bool replaces the old local Ordering in the prepaid frame.
+        capacity.arena_work(4)?;
+        let before = prepared.before;
+        let after = prepared.after;
+        let on_left = prepared.side == Ordering::Less;
+        let parent = if on_left { after } else { before };
         let index = self.nodes.len();
         self.nodes.push(Node {
             key,
@@ -627,7 +626,7 @@ impl<'hir> Arena<'hir> {
         }
         if parent == NIL {
             self.root = index;
-        } else if side == Ordering::Less {
+        } else if on_left {
             self.nodes[parent].left = index;
         } else {
             self.nodes[parent].right = index;
@@ -884,3 +883,6 @@ mod producer_before_cursor;
 #[cfg(test)]
 #[path = "arena/before_cursor.rs"]
 mod before_cursor;
+
+#[cfg(test)]
+mod endpoint_tests;

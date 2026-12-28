@@ -206,3 +206,80 @@ fn test_assertions_leave_a_declared_function_alone() {
     assert!(verify::verify(&program).is_empty());
     assert!(format::canonical(&program).contains("assert(false)"));
 }
+
+#[test]
+fn test_assertions_split_comparisons_and_keep_generic_calls() {
+    let source = r#"module test.bounds;
+@id("order.zero") fn zero() -> i64 { 0 }
+@id("order.first") fn first<T, U>(left: T, right: U) -> T { left }
+@id("order.case")
+fn test_order() -> i64 {
+    let A = 1;
+    let B = 0;
+    let rows: Vec<Vec<i64>> = [[1]];
+    assert_eq(0 < A, A > (0));
+    assert_eq((0) < A, A > (0));
+    assert_eq(zero() < A, A > (0));
+    assert_eq((first)<i64, bool>(1, true), 1);
+    assert_eq(vec_len<Vec<i64>>(rows), 1usize);
+    assert_eq(zero() < A, B > (0));
+    0
+}
+@id("app.main") fn main() -> i64 { test_order() }
+"#;
+    let sugar = program(source);
+    let diagnostics = verify::verify(&sugar);
+    assert!(
+        diagnostics.iter().all(|d| !d.severity.is_error()),
+        "{diagnostics:?}"
+    );
+    let canonical = format::canonical(&sugar);
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    let output = crate::probes::run_cli(source, "assert_order", false);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "6");
+
+    let extra = source.replace("0 < A, A > (0)", "0 < A, A > (0), false");
+    let diagnostic = parse(&extra, Path::new("assertions.spx")).unwrap_err();
+    assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");
+    assert!(diagnostic.message.contains("takes two values"));
+}
+
+#[test]
+fn test_assertions_keep_the_comma_after_a_nested_type() {
+    // The parser must forward both types to the verifier, even when the
+    // generic profile refuses the first type as a substitution (SPX-T225).
+    let source = r#"module test.types;
+@id("order.second") fn second<T, U>(x: T, y: U) -> U { y }
+@id("order.case")
+fn test_types() -> i64 {
+    let x = Option<i64>::Some { value: 1 };
+    assert_eq(second<Option<i64>, bool>(x, true), true);
+    0
+}
+@id("app.main") fn main() -> i64 { test_types() }
+"#;
+    let written = source.replace(
+        "assert_eq(second<Option<i64>, bool>(x, true), true);",
+        "if second<Option<i64>, bool>(x, true) != true { return 1; }",
+    );
+    let sugar = program(source);
+    assert_eq!(
+        format::canonical(&sugar),
+        format::canonical(&program(&written))
+    );
+    let diagnostics = verify::verify(&sugar);
+    assert!(
+        diagnostics.iter().any(|d| d.code == "SPX-T225"),
+        "{diagnostics:?}"
+    );
+}

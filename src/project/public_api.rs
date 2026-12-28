@@ -745,6 +745,7 @@ fn expression_reaches_import(root: &ResolvedExpr) -> Result<bool, Diagnostic> {
                 pending.extend(fields.iter().map(|field| &field.value));
             }
             ResolvedExprKind::Int(_)
+            | ResolvedExprKind::Uint32(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
             | ResolvedExprKind::Uint8(_)

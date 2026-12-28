@@ -77,6 +77,31 @@ fn match_and_carrier_results_are_analyzed() {
     assert!(half["counterexample"].is_null());
 }
 
+/// #3071: an input that meets `requires` and stops the function is a witness.
+#[test]
+fn strict_names_a_function_that_an_admitted_input_stops() {
+    let source = |guard: &str| {
+        format!(
+            "module test.probe;\n\n@id(\"probe.avg\")\nfn avg(total: i64, count: i64) -> i64\n{guard}{{\n    total / count\n}}\n\n@id(\"app.main\")\nfn main() -> i64 {{ 0 }}\n"
+        )
+    };
+    let failures = |guard: &str| {
+        let path = temp_source::write_temp(&source(guard));
+        let report = properties::generate(&path, &PropertyTestOptions::default()).unwrap();
+        properties::strict_failures(&report)
+    };
+    assert_eq!(
+        failures(""),
+        [
+            "`avg` stops for an input that meets its `requires` (division_by_zero); state the \
+          condition in `requires` or handle the case"
+        ]
+    );
+    // No sampled input that meets the guard stops it: nothing is claimed.
+    let guard = "    requires -1000 <= total && total <= 1000 && 0 < count && count <= 1000\n";
+    assert!(failures(guard).is_empty());
+}
+
 #[test]
 fn strict_names_deferred_functions_and_exceeded_call_depth() {
     let path = temp_source::write_temp(CARRIERS);

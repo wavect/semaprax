@@ -105,11 +105,11 @@ fn vec_profile_rejects_inference_owned_elements_and_oversized_capacity() {
             .contains(&"SPX-T281")
     );
     assert!(error_codes(&SOURCE.replace("<i64>", "<Bytes>")).contains(&"SPX-T281"));
-    assert!(error_codes(&SOURCE.replace("4usize", "8193usize")).contains(&"SPX-T282"));
+    assert!(error_codes(&SOURCE.replace("4usize", "16777217usize")).contains(&"SPX-T282"));
 
     let dynamic_capacity = SOURCE.replace(
         "let mut values = vec_with_capacity<i64>(4usize);",
-        "let requested = 8193usize;\n    let mut values = vec_with_capacity<i64>(requested);",
+        "let requested = 16777217usize;\n    let mut values = vec_with_capacity<i64>(requested);",
     );
     assert!(error_codes(&dynamic_capacity).is_empty());
     hir::resolve(&parse_source(&dynamic_capacity)).unwrap();

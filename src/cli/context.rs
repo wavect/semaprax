@@ -6,28 +6,45 @@ use std::path::Path;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::{project, workspace_analysis};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::options::{project_context_options, ParsedContextOptions};
 use super::project::is_project_manifest;
 
 const SCHEMA_V1: &str = "semaprax.project-agent-context.v1";
 
-pub(crate) fn split_rust_index_option(
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Projection {
+    #[default]
+    Standard,
+    Candidates,
+    Indexed,
+}
+
+pub(crate) fn split_context_options(
     args: &[String],
-) -> Result<(Vec<String>, Option<String>, bool), u8> {
+) -> Result<(Vec<String>, Option<String>, Projection), u8> {
     let mut plain = args.get(..3).unwrap_or(args).to_vec();
     let mut index_path = None;
-    let mut candidates = false;
+    let mut projection = Projection::Standard;
     let mut cursor = 3;
     while cursor < args.len() {
         let option = &args[cursor];
-        if option == "--candidates" {
-            if candidates {
-                eprintln!("context --candidates may be supplied only once");
+        if matches!(option.as_str(), "--candidates" | "--indexed") {
+            let selected = if option == "--candidates" {
+                Projection::Candidates
+            } else {
+                Projection::Indexed
+            };
+            if projection == selected {
+                eprintln!("context {option} may be supplied only once");
                 return Err(2);
             }
-            candidates = true;
+            if projection != Projection::Standard {
+                eprintln!("context --indexed cannot be combined with --candidates");
+                return Err(2);
+            }
+            projection = selected;
             cursor += 1;
             continue;
         }
@@ -48,11 +65,15 @@ pub(crate) fn split_rust_index_option(
         }
         cursor += 2;
     }
-    if candidates && index_path.is_none() {
+    if projection == Projection::Candidates && index_path.is_none() {
         eprintln!("context --candidates requires --rust-index");
         return Err(2);
     }
-    Ok((plain, index_path, candidates))
+    if projection == Projection::Indexed && index_path.is_some() {
+        eprintln!("context --indexed cannot be combined with --rust-index");
+        return Err(2);
+    }
+    Ok((plain, index_path, projection))
 }
 
 fn read_index(path: &Path) -> Result<Vec<u8>, Vec<Diagnostic>> {
@@ -131,88 +152,184 @@ fn member<'a>(value: &'a Value, name: &str) -> Result<&'a Value, Vec<Diagnostic>
         .ok_or_else(invalid_projection)
 }
 
-fn compact(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
-    let full: Value = serde_json::from_str(full).map_err(|_| invalid_projection())?;
-    if member(&full, "schema")? != "semaprax.project-semantic-context.v1" {
+mod indexed;
+#[cfg(test)]
+mod projection_tests;
+
+// Value's compact Display writes escaped fragments directly into this sink.
+// After the first excess byte, discard the prefix but finish all validation
+// and count the entire projection for the exact SPX-G004 diagnostic.
+#[derive(Default)]
+struct Output {
+    limit: usize,
+    required: usize,
+    text: String,
+    #[cfg(test)]
+    peak_capacity: usize,
+}
+
+impl std::fmt::Write for Output {
+    fn write_str(&mut self, fragment: &str) -> std::fmt::Result {
+        self.required = self
+            .required
+            .checked_add(fragment.len())
+            .ok_or(std::fmt::Error)?;
+        if self.required > self.limit {
+            if self.text.capacity() != 0 {
+                self.text = String::new();
+            }
+            return Ok(());
+        }
+        if self.required > self.text.capacity() {
+            let capacity = self
+                .text
+                .capacity()
+                .saturating_mul(2)
+                .max(256)
+                .max(self.required)
+                .min(self.limit);
+            self.text
+                .try_reserve_exact(capacity - self.text.len())
+                .map_err(|_| std::fmt::Error)?;
+            #[cfg(test)]
+            {
+                self.peak_capacity = self.peak_capacity.max(self.text.capacity());
+            }
+        }
+        self.text.push_str(fragment);
+        Ok(())
+    }
+}
+
+fn rows(out: &mut Output, values: &Value, fields: &[&str]) -> Result<(), Vec<Diagnostic>> {
+    for (i, row) in values
+        .as_array()
+        .ok_or_else(invalid_projection)?
+        .iter()
+        .enumerate()
+    {
+        out.write_str(if i == 0 { "[" } else { ",[" })
+            .map_err(|_| invalid_projection())?;
+        for (index, field) in fields.iter().enumerate() {
+            let separator = if index == 0 { "" } else { "," };
+            write!(out, "{separator}{}", member(row, field)?).map_err(|_| invalid_projection())?;
+        }
+        out.write_char(']').map_err(|_| invalid_projection())?;
+    }
+    Ok(())
+}
+
+fn render(full: &Value, out: &mut Output) -> Result<(), Vec<Diagnostic>> {
+    render_with(full, out, SCHEMA_V1, |out, _, edges| {
+        rows(
+            out,
+            edges,
+            &[
+                "kind",
+                "caller",
+                "target",
+                "caller_path",
+                "target_path",
+                "site",
+                "expression",
+            ],
+        )
+    })
+}
+
+fn render_with(
+    full: &Value,
+    out: &mut Output,
+    schema: &str,
+    edges: impl FnOnce(&mut Output, &Value, &Value) -> Result<(), Vec<Diagnostic>>,
+) -> Result<(), Vec<Diagnostic>> {
+    if member(full, "schema")? != "semaprax.project-semantic-context.v1" {
         return Err(invalid_projection());
     }
-    let target = member(&full, "target")?;
-    let target = json!([
+    let target = member(full, "target")?;
+    let query = member(full, "query")?;
+    let max_bytes = out.limit;
+    write!(
+        out,
+        r#"{{"schema":"{schema}","project_revision":{},"graph_revision":{},"context_revision":{},"target":[{},{},{},{}],"query":[{},{},{max_bytes},{},{}],"nodes":["#,
+        member(full, "project_revision")?,
+        member(full, "project_graph_digest")?,
+        member(full, "artifact_digest")?,
         member(target, "id")?,
         member(target, "declaration_kind")?,
         member(target, "path")?,
-        member(target, "module")?
-    ]);
-    let query = member(&full, "query")?;
-    let query = json!([
+        member(target, "module")?,
         member(query, "direction")?,
         member(query, "depth")?,
-        max_bytes,
         member(query, "max_nodes")?,
-        member(query, "max_bytes")?
-    ]);
-    let nodes = member(&full, "nodes")?
-        .as_array()
-        .ok_or_else(invalid_projection)?
-        .iter()
-        .map(|node| {
-            Ok(json!([
-                member(node, "id")?,
-                member(node, "kind")?,
-                member(node, "declaration_kind")?,
-                member(node, "path")?,
-                member(node, "module")?,
-                member(node, "minimum_depth")?,
-                member(node, "reached_by")?
-            ]))
-        })
-        .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?;
-    let edges = member(&full, "edges")?
-        .as_array()
-        .ok_or_else(invalid_projection)?
-        .iter()
-        .map(|edge| {
-            Ok(json!([
-                member(edge, "kind")?,
-                member(edge, "caller")?,
-                member(edge, "target")?,
-                member(edge, "caller_path")?,
-                member(edge, "target_path")?,
-                member(edge, "site")?,
-                member(edge, "expression")?
-            ]))
-        })
-        .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?;
-    let budget = member(&full, "budget")?;
-    let budget = json!([
+        member(query, "max_bytes")?,
+    ).map_err(|_| invalid_projection())?;
+    let nodes = member(full, "nodes")?;
+    rows(
+        out,
+        nodes,
+        &[
+            "id",
+            "kind",
+            "declaration_kind",
+            "path",
+            "module",
+            "minimum_depth",
+            "reached_by",
+        ],
+    )?;
+    out.write_str(r#"],"edges":["#)
+        .map_err(|_| invalid_projection())?;
+    edges(out, nodes, member(full, "edges")?)?;
+    let budget = member(full, "budget")?;
+    write!(
+        out,
+        r#"],"truncation":{},"frontier":{},"budget":[{},{},{}],"authority":false}}"#,
+        member(full, "truncation")?,
+        member(full, "frontier")?,
         member(budget, "used_nodes")?,
         member(budget, "used_edges")?,
-        member(budget, "used_depth")?
-    ]);
-    let mut compact = String::new();
-    write!(
-        compact,
-        "{{\"schema\":{},\"project_revision\":{},\"graph_revision\":{},\"context_revision\":{},\"target\":{target},\"query\":{query},\"nodes\":{},\"edges\":{},\"truncation\":{},\"frontier\":{},\"budget\":{budget},\"authority\":false}}",
-        json!(SCHEMA_V1),
-        member(&full, "project_revision")?,
-        member(&full, "project_graph_digest")?,
-        member(&full, "artifact_digest")?,
-        Value::Array(nodes),
-        Value::Array(edges),
-        member(&full, "truncation")?,
-        member(&full, "frontier")?,
+        member(budget, "used_depth")?,
     )
-    .expect("writing to a string cannot fail");
-    if compact.len() > max_bytes {
+    .map_err(|_| invalid_projection())
+}
+
+fn compact(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+    compact_with(full, max_bytes, render)
+}
+
+fn compact_indexed(full: &str, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+    compact_with(full, max_bytes, |full, out| {
+        render_with(
+            full,
+            out,
+            "semaprax.project-agent-context.v2",
+            indexed::edges,
+        )
+    })
+}
+
+fn compact_with(
+    full: &str,
+    max_bytes: usize,
+    renderer: impl FnOnce(&Value, &mut Output) -> Result<(), Vec<Diagnostic>>,
+) -> Result<String, Vec<Diagnostic>> {
+    let full: Value = serde_json::from_str(full).map_err(|_| invalid_projection())?;
+    let mut out = Output {
+        limit: max_bytes,
+        ..Output::default()
+    };
+    renderer(&full, &mut out)?;
+    if out.required > max_bytes {
         return Err(vec![Diagnostic::io(
             "SPX-G004",
             format!(
                 "Project context requires {} output bytes but max_bytes is {max_bytes}",
-                compact.len()
+                out.required
             ),
         )]);
     }
-    Ok(compact)
+    Ok(out.text)
 }
 
 /// Render Project context or selected Rust import status, returning `None` for
@@ -223,9 +340,14 @@ pub(crate) fn project(
     arguments: &[String],
     options: &ParsedContextOptions,
     rust_index: Option<&Path>,
+    projection: Projection,
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<Option<String>, u8> {
     if !is_project_manifest(path) {
+        if projection == Projection::Indexed {
+            eprintln!("context --indexed requires a Project directory or manifest");
+            return Err(2);
+        }
         let source = match std::fs::read_to_string(path) {
             Ok(source) => source,
             Err(error) => {
@@ -296,9 +418,12 @@ pub(crate) fn project(
         )
     })
     .map_err(|errors| report(&errors))?;
-    compact(&full, max_bytes)
-        .map(Some)
-        .map_err(|errors| report(&errors))
+    let output = if projection == Projection::Indexed {
+        compact_indexed(&full, max_bytes)
+    } else {
+        compact(&full, max_bytes)
+    };
+    output.map(Some).map_err(|errors| report(&errors))
 }
 
 #[cfg(test)]
@@ -331,9 +456,17 @@ interface RustHost permits { regex.read } {
         )
         .unwrap();
         let options = ParsedContextOptions::V1(semaprax::graph::AgentContextOptions::default());
-        let output = project(&path, "rust.host.is_match", &[], &options, None, |_| 1)
-            .unwrap()
-            .expect("selected import gets setup status before ordinary verification");
+        let output = project(
+            &path,
+            "rust.host.is_match",
+            &[],
+            &options,
+            None,
+            Projection::Standard,
+            |_| 1,
+        )
+        .unwrap()
+        .expect("selected import gets setup status before ordinary verification");
         let value: Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["index"]["status"], "index_unprepared");
         assert_eq!(value["authority"]["tool_invocation"], false);
@@ -350,6 +483,7 @@ interface RustHost permits { regex.read } {
             &[],
             &options,
             Some(&index_path),
+            Projection::Standard,
             |_| 1,
         )
         .unwrap()
@@ -378,6 +512,7 @@ interface RustHost permits { regex.read } {
                 &[],
                 &options,
                 Some(&index_path),
+                Projection::Standard,
                 |_| 1
             )
             .unwrap_err(),
@@ -399,7 +534,7 @@ interface RustHost permits { regex.read } {
             "index.json",
         ]
         .map(str::to_owned);
-        let (plain, index, candidates) = split_rust_index_option(&args).unwrap();
+        let (plain, index, projection) = split_context_options(&args).unwrap();
         assert_eq!(
             plain,
             [
@@ -411,7 +546,7 @@ interface RustHost permits { regex.read } {
             ]
         );
         assert_eq!(index.as_deref(), Some("index.json"));
-        assert!(!candidates);
+        assert_eq!(projection, Projection::Standard);
         let with_candidates = [
             "context",
             "file.spx",
@@ -421,7 +556,10 @@ interface RustHost permits { regex.read } {
             "--candidates",
         ]
         .map(str::to_owned);
-        assert!(split_rust_index_option(&with_candidates).unwrap().2);
+        assert_eq!(
+            split_context_options(&with_candidates).unwrap().2,
+            Projection::Candidates
+        );
         let duplicate = [
             "context",
             "file.spx",
@@ -432,6 +570,6 @@ interface RustHost permits { regex.read } {
             "two",
         ]
         .map(str::to_owned);
-        assert_eq!(split_rust_index_option(&duplicate).unwrap_err(), 2);
+        assert_eq!(split_context_options(&duplicate).unwrap_err(), 2);
     }
 }

@@ -315,7 +315,7 @@ fn core_wasm_refuses_text_toolkit_with_one_stable_diagnostic() {
     assert_eq!(error.code, "SPX-W116");
     assert_eq!(
         error.message,
-        "Text Toolkit v1 operation `string_trim` is not lowered to Core Wasm; run it on the reference interpreter or native C11"
+        "`string_trim` is not part of this WebAssembly build"
     );
 }
 
@@ -500,10 +500,12 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
             ("binary.txt", "text", 3, "file text is not valid UTF-8"),
         ] {
             let failure = if native {
-                format!("SEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n")
+                format!(
+                    "error: {reason}\nSEMAPRAX operation failure: semaprax.{domain}.v1/{code}\n  help: `semaprax run <file>` with the same arguments and input reports where it failed; that performs the effects of the program again\n"
+                )
             } else {
                 format!(
-                    "single-file execution failed with language status {{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.{domain}.v1\",\"code\":{code},\"class\":\"adapter\",\"retryable\":false}} ({reason})\n  fault: file_read_text(path) in app.report\n  operands: <str {} bytes>\n  source: source.spx:20:16\n",
+                    "error: {reason} at source.spx:20:16\nsingle-file execution failed with language status {{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.{domain}.v1\",\"code\":{code},\"class\":\"adapter\",\"retryable\":false}} ({reason})\n  fault: file_read_text(path) in app.report\n  operands: <str {} bytes>\n  source: source.spx:20:16\n",
                     file.len()
                 )
             };
@@ -597,7 +599,7 @@ fn command_line_profile_admits_only_its_closed_authority() {
             .contains("file_read_text requires the native single-file command profile")
             || error
                 .message
-                .contains("command I/O operation requires the native language-command profile"),
+                .contains("needs a host that this native build does not have"),
         "{error:?}"
     );
 }

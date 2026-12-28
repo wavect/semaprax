@@ -69,15 +69,111 @@ def _bindings(node):
     return result
 
 
-def _calls(value):
+def _calls(value, charge=None, depth=0):
+    if charge is not None:
+        charge(depth)
     if isinstance(value, dict):
-        if value.get("kind") in {"call", "call_instance"}:
+        if value.get("kind") in ("call", "call_instance"):
             yield value
         for child in value.values():
-            yield from _calls(child)
+            yield from _calls(child, charge, depth + 1)
     elif isinstance(value, list):
         for child in value:
-            yield from _calls(child)
+            yield from _calls(child, charge, depth + 1)
+
+
+def _induction_sites(nodes, rows):
+    """Check induction.inventory and plan order without loading the solver."""
+    _require(
+        all(
+            node.get("kind") not in ("function_template", "function_instance")
+            for node in nodes.values()
+        ),
+        "ordinary scalar module required",
+    )
+    functions = {k: v for k, v in nodes.items() if v.get("kind") == "function"}
+    _require(0 < len(functions) <= 32, "callable count")
+    _require(
+        len(rows) == len(functions)
+        and all(isinstance(row, dict) for row in rows)
+        and [row.get("id") for row in rows] == sorted(functions),
+        "induction owner order",
+    )
+    visits = 0
+
+    def charge(depth):
+        nonlocal visits
+        visits += 1
+        _require(visits <= 200000 and depth <= 100, "graph limit")
+
+    # As in call_inventory, traverse only callable bodies and contracts.
+    # Preserve dictionary insertion order, including calls inside arguments.
+    budget = 0
+    reach = {owner: {owner} for owner in functions}
+    sites = {}
+    seen = set()
+    for owner in sorted(functions):
+        node = functions[owner]
+        _require(owner and isinstance(node.get("body"), dict), "invalid function")
+        budget += 2
+        for key in ("requires_graph", "ensures_graph"):
+            clauses = node.get(key)
+            _require(isinstance(clauses, list), "missing clause inventory")
+            budget += len(clauses)
+            _require(budget <= 128, "obligation limit")
+            _require(next(_calls(clauses, charge), None) is None, "calls in contracts")
+        sites[owner] = {}
+        for call in _calls(node["body"], charge):
+            budget += 1
+            _require(budget <= 128, "obligation limit")
+            site, target = call.get("id"), call.get("callee")
+            _require(
+                call["kind"] == "call"
+                and type(site) is str
+                and site
+                and site not in seen
+                and type(target) is str
+                and target in functions,
+                "invalid call identity",
+            )
+            seen.add(site)
+            sites[owner][site] = call
+            reach[owner].add(target)
+
+    for via in sorted(functions):
+        for group in reach.values():
+            if via in group:
+                group.update(reach[via])
+    for row in rows:
+        owner = row["id"]
+        node = functions[owner]
+        component = sorted(k for k in reach[owner] if owner in reach[k])
+        if "component" in row:
+            _require(row["component"] == component, "invalid induction component")
+        # Match the complete slot sequence from induction.plan. Edges
+        # share one ordinal space immediately after the body.
+        expected = [("requires", i) for i in range(len(node["requires_graph"]))]
+        expected.extend([("domain", 0), ("body", 0)])
+        start = len(expected)
+        for i, call in enumerate(sites[owner].values()):
+            phase = "decrease" if call["callee"] in component else "dependency"
+            expected.append((phase, i))
+        expected.extend(("ensures", i) for i in range(len(node["ensures_graph"])))
+        obligations = row.get("obligations")
+        _require(
+            isinstance(obligations, list)
+            and len(obligations) == len(expected)
+            and all(isinstance(ob, dict) for ob in obligations)
+            and [(ob.get("phase"), ob.get("index")) for ob in obligations] == expected,
+            "induction obligation order",
+        )
+        for i, (site, call) in enumerate(sites[owner].items()):
+            ob = obligations[start + i]
+            _require(
+                ob.get("clause") == site and ob.get("target") == call["callee"],
+                "induction edge mismatch",
+            )
+    return sites
 
 
 def _inventory(profile, report, graph):
@@ -91,6 +187,8 @@ def _inventory(profile, report, graph):
         "invalid graph",
     )
     _require(isinstance(report.get(field), list), "missing report rows")
+    if profile == "induction":
+        _require(len(graph["nodes"]) <= 10000, "invalid node inventory")
     nodes = {}
     for node in graph["nodes"]:
         _require(
@@ -98,6 +196,7 @@ def _inventory(profile, report, graph):
         )
         _require(node["id"] not in nodes, "duplicate node")
         nodes[node["id"]] = node
+    induction = _induction_sites(nodes, report[field]) if profile == "induction" else None
     result = {}
     owners = set()
     reported_ids = set()
@@ -129,7 +228,11 @@ def _inventory(profile, report, graph):
         if profile == "templates" and row.get("reason") == "unsupported_template":
             raise ValueError("unsupported template has no obligation inventory")
         bindings = _bindings(node)
-        sites = {x.get("id"): x for x in _calls(node.get("body")) if x.get("id")}
+        sites = (
+            induction[row["id"]]
+            if induction is not None
+            else {x.get("id"): x for x in _calls(node.get("body")) if x.get("id")}
+        )
         seen = set()
         for ob in obligations:
             _require(isinstance(ob, dict), "invalid obligation")
@@ -171,16 +274,6 @@ def _inventory(profile, report, graph):
             _require(
                 {("domain", 0), ("body", 0)} <= seen, "partial structural inventory"
             )
-        if profile == "induction":
-            edges = [
-                o.get("clause")
-                for o in obligations
-                if o.get("phase") in {"decrease", "dependency"}
-            ]
-            _require(
-                len(edges) == len(set(edges)) and set(edges) == set(sites),
-                "partial call inventory",
-            )
     expected_kinds = (
         {"function_template"}
         if profile == "templates"
@@ -195,13 +288,15 @@ def _inventory(profile, report, graph):
     return result
 
 
-def _detail(entry):
+def _detail(profile, entry):
     index, ob, row = entry
     result = {"index": index, "status": ob["status"]}
     for name in ("reason", "args", "countermodel", "replay", "core", "target"):
         if name in ob:
             result[name] = ob[name]
-    if "replay" not in result and "replay" in row:
+    # Induction replays belong to the function. Its failing frame may even
+    # be in a different function. Keep that evidence in the full receipt.
+    if profile != "induction" and "replay" not in result and "replay" in row:
         result["replay"] = row["replay"]
     return result
 
@@ -227,7 +322,8 @@ def compare(profile, before_report, before_graph, after_report, after_graph):
             for i in range(max(len(old), len(new)))
         ]
         for left, right in pairs:
-            a, b = _detail(left) if left else None, _detail(right) if right else None
+            a = _detail(profile, left) if left else None
+            b = _detail(profile, right) if right else None
             if a is None:
                 kind = "added"
             elif b is None:

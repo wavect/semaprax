@@ -63,9 +63,7 @@ pub(super) fn emit_hir_c_with_receiving(
     };
     if !output_profile.is_stdin_stream() && crate::stdin_stream_ops::resolved_program_uses(program)
     {
-        return Err(backend_error(
-            "stdin reader requires the explicit native streaming-command profile",
-        ));
+        return Err(crate::build_refusal::no_stdin_reader(program));
     }
     if program.types.iter().any(|declaration| {
         matches!(
@@ -73,7 +71,7 @@ pub(super) fn emit_hir_c_with_receiving(
             ResolvedTypeDeclarationKind::Resource { .. }
         )
     }) {
-        return Err(resource_lowering_gate());
+        return Err(resource_lowering_gate(program));
     }
     let resource_abi = if let Some(projection) = allocation {
         native_resource::build_checked_allocation_resource_abi(projection.owner())?

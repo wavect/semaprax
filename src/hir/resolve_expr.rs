@@ -29,6 +29,7 @@ mod capacity;
 mod finish;
 pub(super) mod lexical_exit;
 mod literal_format;
+mod node_field;
 pub(super) mod path_arena;
 mod sort_keys;
 mod super_method;
@@ -166,6 +167,13 @@ impl Resolver<'_, '_> {
                             span: expr.span,
                         });
                     }
+                    ExprKind::Uint32(value) => results.push(ResolvedExpr {
+                        id: paths.at(path).expression_id(function),
+                        ty: ResolvedType::U32,
+                        ownership: OwnershipMode::Value,
+                        kind: ResolvedExprKind::Uint32(*value),
+                        span: expr.span,
+                    }),
                     ExprKind::Int32(value) => results.push(ResolvedExpr {
                         id: paths.at(path).expression_id(function),
                         ty: ResolvedType::I32,
@@ -734,12 +742,8 @@ impl Resolver<'_, '_> {
                             path: paths.child(&frames, path, Seg::Operand),
                         });
                     }
-                    // Resumable Effects v1 (issue #204): the request
-                    // resolves as an ordinary sub-expression; the whole
-                    // node's placeholder type (the request's own type) is
-                    // fixed up to the declared response type once the
-                    // enclosing function's `yields` clause is known --
-                    // `hir::resolve_yield::finish_yields_admission`.
+                    // #204 resolves the request normally. finish_yields_admission
+                    // replaces its placeholder type with the declared response.
                     ExprKind::Yield { request } => {
                         frames.push(Frame::FinishYield {
                             span: expr.span,
@@ -1297,6 +1301,7 @@ impl Resolver<'_, '_> {
                 Frame::FinishBinary { span, path, op } => {
                     let (left, right) = take_pair(&mut results);
                     let ty = match (&op, &left.ty) {
+                        (BinaryOp::Add, ResolvedType::U32) => ResolvedType::U32,
                         (
                             BinaryOp::Add
                             | BinaryOp::Sub
@@ -1699,13 +1704,9 @@ impl Resolver<'_, '_> {
                             }
                         }
                         None => {
-                            // A direct `yield` is initially resolved with its
-                            // request type. `finish_yields_admission` retags
-                            // it to the enclosing clause's response type and
-                            // checks this exact target afterwards. Validating
-                            // the placeholder here would incorrectly reject
-                            // `yields Request -> Response` assignments when
-                            // the two admitted scalar types differ.
+                            // finish_yields_admission checks this assignment after
+                            // replacing the request type, which may differ from
+                            // the declared response type of a direct yield.
                             if !matches!(&value.kind, ResolvedExprKind::Yield { .. }) {
                                 super::resolve_vec_call::validate_whole_assignment(
                                     self, function, &target, &value,
@@ -2065,6 +2066,14 @@ impl Resolver<'_, '_> {
                                     initializer.name_span,
                                 )
                             })?;
+                        // The value of a node field is the argument of its node call.
+                        let known = |name: &str| bindings.get(name).map(|binding| &binding.ty);
+                        let value = if self.stores_a_copy(&case, &field, &initializer.value, known)
+                        {
+                            Seg::ValueArgZero
+                        } else {
+                            Seg::Value
+                        };
                         frames.push(Frame::VariantAfterField {
                             span,
                             path,
@@ -2082,7 +2091,7 @@ impl Resolver<'_, '_> {
                         frames.push(Frame::Enter {
                             expr: &initializer.value,
                             bindings,
-                            path: paths.child(&frames, path, Seg::Field.at(index).then(Seg::Value)),
+                            path: paths.child(&frames, path, Seg::Field.at(index).then(value)),
                         });
                     }
                 }
@@ -2100,7 +2109,13 @@ impl Resolver<'_, '_> {
                     mut resolved,
                     field,
                 } => {
-                    let value = results.pop().expect("variant field result retained");
+                    let mut value = results.pop().expect("variant field result retained");
+                    if let Some(ty) = self.referring_field(&case, &field) {
+                        let id = paths
+                            .at(path)
+                            .expression_id_with(function, &[Seg::Field.at(index).then(Seg::Value)]);
+                        value = crate::recursive_variants::field_call(id, ty, value);
+                    }
                     resolved.push(ResolvedFieldInitializer { field, value });
                     frames.push(Frame::VariantNext {
                         span,
@@ -2309,16 +2324,20 @@ impl Resolver<'_, '_> {
                                         &matched_type,
                                         &instance_arguments,
                                     )?;
-                                    let ownership = self.function_expression_ownership(
-                                        function,
-                                        &field_ty,
-                                        match mode {
-                                            ResolvedMatchMode::Own => OwnershipMode::Own,
-                                            ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
-                                            ResolvedMatchMode::Value => OwnershipMode::Value,
-                                        },
-                                        field.span,
-                                    )?;
+                                    let ownership = if field_ty == ResolvedType::Str {
+                                        OwnershipMode::Borrow
+                                    } else {
+                                        self.function_expression_ownership(
+                                            function,
+                                            &field_ty,
+                                            match mode {
+                                                ResolvedMatchMode::Own => OwnershipMode::Own,
+                                                ResolvedMatchMode::Borrow => OwnershipMode::Borrow,
+                                                ResolvedMatchMode::Value => OwnershipMode::Value,
+                                            },
+                                            field.span,
+                                        )?
+                                    };
                                     let suffix = [
                                         Seg::Arm.at(index).then(Seg::BindingField),
                                         Step::index(field_index),

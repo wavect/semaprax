@@ -8,6 +8,7 @@ impl Emitter<'_> {
         left: &ResolvedExpr,
         right: &ResolvedExpr,
     ) -> Result<Value, Diagnostic> {
+        crate::wasm::arithmetic::check_u32_binary(op, &left.ty, &right.ty, &expr.ty)?;
         let left = self.emit_expr(left)?;
         let destination = self.plan.expr_scalar(expr)?;
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
@@ -43,7 +44,7 @@ impl Emitter<'_> {
         }
 
         let right = self.emit_expr(right)?;
-        if value_type(&left) == &ResolvedType::String
+        if matches!(value_type(&left), ResolvedType::String | ResolvedType::Str)
             && matches!(
                 op,
                 BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
@@ -82,6 +83,18 @@ impl Emitter<'_> {
         {
             return self.emit_float_binary(expr, op, &left, &right, destination);
         }
+        let unchecked = crate::wasm::ranges::opcode(op, value_type(&left))
+            .filter(|_| self.cannot_fail.contains(&expr.id));
+        if let Some(opcode) = unchecked {
+            self.get_scalar(&left);
+            self.get_scalar(&right);
+            self.output.extend([opcode, 0x21]);
+            write_u32(self.output, destination);
+            return Ok(Value::Scalar {
+                local: destination,
+                ty: expr.ty.clone(),
+            });
+        }
         let int32_operands = matches!(value_type(&left), ResolvedType::I32);
         if matches!(value_type(&left), ResolvedType::U8)
             && matches!(
@@ -107,6 +120,17 @@ impl Emitter<'_> {
         }
         let saved_failure = self.failure_expression.replace(expr.id.clone());
         match op {
+            BinaryOp::Add if value_type(&left) == &ResolvedType::U32 => {
+                // Both operands are staged. For unsigned addition a carry
+                // occurs exactly when the low word is below the left word.
+                self.get_scalar(&left);
+                self.get_scalar(&right);
+                self.output.extend([0x6a, 0x22]);
+                write_u32(self.output, destination);
+                self.get_scalar(&left);
+                self.output.push(0x49); // i32.lt_u
+                self.fail_if(STATUS_ADD_OVERFLOW)?;
+            }
             BinaryOp::Add if int32_operands => {
                 self.emit_checked_i32_add(&left, &right, destination)?
             }
@@ -163,6 +187,7 @@ impl Emitter<'_> {
                         | ResolvedType::I32
                         | ResolvedType::Char
                         | ResolvedType::U8
+                        | ResolvedType::U32
                         | ResolvedType::Usize
                         | ResolvedType::F32
                         | ResolvedType::F64
@@ -184,10 +209,10 @@ impl Emitter<'_> {
                     (ResolvedType::Char, BinaryOp::Gt) => 0x4b,
                     (ResolvedType::Char, BinaryOp::Le) => 0x4d,
                     (ResolvedType::Char, BinaryOp::Ge) => 0x4f,
-                    (ResolvedType::U8, BinaryOp::Lt) => 0x49,
-                    (ResolvedType::U8, BinaryOp::Gt) => 0x4b,
-                    (ResolvedType::U8, BinaryOp::Le) => 0x4d,
-                    (ResolvedType::U8, BinaryOp::Ge) => 0x4f,
+                    (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Lt) => 0x49,
+                    (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Gt) => 0x4b,
+                    (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Le) => 0x4d,
+                    (ResolvedType::U8 | ResolvedType::U32, BinaryOp::Ge) => 0x4f,
                     (ResolvedType::Usize, BinaryOp::Lt) => 0x54,
                     (ResolvedType::Usize, BinaryOp::Gt) => 0x56,
                     (ResolvedType::Usize, BinaryOp::Le) => 0x58,

@@ -138,6 +138,20 @@ fn exact_short_zero_and_sticky_preserve_full_primary_and_expose_legacy_vector_re
     assert!(!actual.invalid && actual.live == 0 && actual.allocated == actual.freed);
 }
 
+// This type did not exist in the archived receiver. Require the exact
+// refusal in its executable copy, then recover every earlier byte.
+pub(super) fn before_u32(saved: &str) -> String {
+    let refusal = r#"        Type::U32 => {
+            return Err(vec![graph_error(
+                "SPX-G173",
+                "u32 has no synthesizable workspace default",
+            )]);
+        }
+"#;
+    assert_eq!(saved.matches(refusal).count(), 1);
+    saved.replacen(refusal, "", 1)
+}
+
 #[test]
 fn complete_static_error_source_and_independent_old_dispatch_preserve_all_original_bytes() {
     use sha2::{Digest, Sha256};
@@ -223,7 +237,7 @@ fn complete_static_error_source_and_independent_old_dispatch_preserve_all_origin
         "/docs/evidence/composed-next-source-unions-a1edab/default-original-import-inverse.json"
     )))
     .unwrap();
-    let mut restored = saved.to_owned();
+    let mut restored = before_u32(saved);
     for hook in adapter["inverse"].as_array().unwrap() {
         let current = hook["current"].as_str().unwrap();
         assert_eq!(restored.matches(current).count(), 1);

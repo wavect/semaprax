@@ -76,7 +76,121 @@ pub(super) fn worker_cleanup_actions(function: &ResolvedFunction) -> Result<usiz
     Ok(total)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Kind {
+    Owned,
+    Signed,
+    Byte,
+    Unsigned,
+    Boolean,
+}
+
+impl Kind {
+    fn of(arg: &ResolvedExpr) -> Result<Self, Diagnostic> {
+        use crate::hir::OwnershipMode::{Own, Value};
+        match (&arg.ty, arg.ownership) {
+            (ResolvedType::String, Own) => Ok(Self::Owned),
+            (ResolvedType::I64, Value) => Ok(Self::Signed),
+            (ResolvedType::U8, Value) => Ok(Self::Byte),
+            (ResolvedType::Usize, Value) => Ok(Self::Unsigned),
+            (ResolvedType::Bool, Value) => Ok(Self::Boolean),
+            _ => Err(error("literal format argument type changed after validation")),
+        }
+    }
+}
+
+// One row per authored field. Owned rows reference existing epoch carriers;
+// only scalar snapshots allocate locals, consecutively just before scratch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Field {
+    kind: Kind,
+    index: u8,
+    local: u32,
+}
+
+const _: () = assert!(size_of::<Field>() <= size_of::<Option<u32>>());
+
+fn plan_fields(
+    args: &[ResolvedExpr],
+    mut local: impl FnMut(usize, &ResolvedExpr) -> Result<u32, Diagnostic>,
+) -> Result<Vec<Field>, Diagnostic> {
+    if args.len() > crate::literal_format::MAX_FIELDS {
+        return Err(error("literal format exceeds the field limit"));
+    }
+    let mut fields = Vec::with_capacity(args.len());
+    for (index, arg) in args.iter().enumerate() {
+        fields.push(Field {
+            kind: Kind::of(arg)?,
+            index: u8::try_from(index).map_err(|_| error("literal format index exceeds u8"))?,
+            local: local(index, arg)?,
+        });
+    }
+    Ok(fields)
+}
+
 impl FunctionPlan {
+    fn format_owner(
+        &self,
+        call: &ExpressionId,
+        index: usize,
+        argument: &ResolvedExpr,
+    ) -> Result<u32, Diagnostic> {
+        let epoch = crate::cleanup_plan::StorageId::CallArgument {
+            call: call.clone(),
+            parameter_index: u32::try_from(index)
+                .map_err(|_| error("literal format argument index overflows u32"))?,
+            value_expression: argument.id.clone(),
+        };
+        self.cleanup_call_argument_carriers
+            .get(&epoch)
+            .copied()
+            .ok_or_else(|| error("literal format owned argument has no canonical epoch"))
+    }
+
+    fn check_format_owner(
+        &self,
+        call: &ExpressionId,
+        index: usize,
+        argument: &ResolvedExpr,
+        field: &Field,
+    ) -> Result<(), Diagnostic> {
+        if self.format_owner(call, index, argument)? != field.local {
+            return Err(error("literal format owned carrier changed before commit"));
+        }
+        Ok(())
+    }
+
+    fn format_fields(
+        &self,
+        call: &ExpressionId,
+        args: &[ResolvedExpr],
+    ) -> Result<(&[Field], [u32; 3]), Diagnostic> {
+        let fields = self
+            .literal_format_args
+            .get(call)
+            .ok_or_else(|| error("literal format argument snapshots are missing"))?;
+        if fields.len() != args.len() {
+            return Err(error("literal format plan has the wrong arity"));
+        }
+        let scratch = *self
+            .literal_format_scratch
+            .get(call)
+            .ok_or_else(|| error("literal format scratch is missing"))?;
+        let mut next = scratch[0];
+        for (index, (field, arg)) in fields.iter().zip(args).enumerate().rev() {
+            if usize::from(field.index) != index || field.kind != Kind::of(arg)? {
+                return Err(error("literal format field does not match argument"));
+            }
+            if field.kind != Kind::Owned {
+                if next.checked_sub(1) != Some(field.local) {
+                    return Err(error("literal format scalar snapshot is missing"));
+                }
+                next = field.local;
+            }
+        }
+        Ok((fields, scratch))
+    }
+
     pub(super) fn collect_literal_format(
         &mut self,
         program: &ResolvedProgram,
@@ -87,20 +201,16 @@ impl FunctionPlan {
         frame: &mut FrameAllocator,
     ) -> Result<(), Diagnostic> {
         self.collect_exprs(program, variant_layouts, args, parameter_count, frame)?;
-        let scalar_args = args
-            .iter()
-            .map(|argument| {
-                if argument.ty == ResolvedType::String {
-                    Ok(None)
-                } else {
-                    self.add_local(parameter_count, scalar_wasm_type(program, &argument.ty)?)
-                        .map(Some)
-                }
-            })
-            .collect::<Result<Vec<_>, Diagnostic>>()?;
+        let fields = plan_fields(args, |index, arg| {
+            if arg.ty == ResolvedType::String {
+                self.format_owner(&expression.id, index, arg)
+            } else {
+                self.add_local(parameter_count, scalar_wasm_type(program, &arg.ty)?)
+            }
+        })?;
         if self
             .literal_format_args
-            .insert(expression.id.clone(), scalar_args)
+            .insert(expression.id.clone(), fields)
             .is_some()
         {
             return Err(error("literal-format staged argument locals repeat"));
@@ -133,52 +243,27 @@ impl Emitter<'_> {
             &ResolvedType::String,
             "literal format result",
         )?;
-        let (pieces, fields) = crate::literal_format::scan_for_rendering(template)
+        let rendering = crate::literal_format::Rendering::new(template)
             .map_err(|failure| error(failure.message()))?;
-        if fields != args.len() {
+        if rendering.fields() != args.len() {
             return Err(error("literal format field count changed after validation"));
         }
-        let mut staged = Vec::with_capacity(args.len());
-        let scalar_snapshots = self
-            .plan
-            .literal_format_args
-            .get(&expression.id)
-            .ok_or_else(|| error("literal format argument snapshots are missing"))?;
-        for (index, argument) in args.iter().enumerate() {
-            if !crate::literal_format::accepts_hir_type(&argument.ty) {
-                return Err(error(
-                    "literal format argument type changed after validation",
-                ));
-            }
+        let (staged, scratch) = self.plan.format_fields(&expression.id, args)?;
+        for (index, (argument, field)) in args.iter().zip(staged).enumerate() {
             let value = self.emit_expr(argument)?;
             require_type(value_type(&value), &argument.ty, "literal format argument")?;
-            let local = if argument.ty == ResolvedType::String {
-                let epoch = crate::cleanup_plan::StorageId::CallArgument {
-                    call: expression.id.clone(),
-                    parameter_index: u32::try_from(index)
-                        .map_err(|_| error("literal format argument index overflows u32"))?,
-                    value_expression: argument.id.clone(),
-                };
+            if field.kind == Kind::Owned {
                 self.plan
-                    .cleanup_call_argument_carriers
-                    .get(&epoch)
-                    .copied()
-                    .ok_or_else(|| error("literal format owned argument has no canonical epoch"))?
+                    .check_format_owner(&expression.id, index, argument, field)?;
             } else {
-                match value {
-                    Value::Scalar { local, .. } => {
-                        let snapshot = scalar_snapshots[index]
-                            .ok_or_else(|| error("literal format scalar snapshot is missing"))?;
-                        self.output.push(0x20);
-                        write_u32(self.output, local);
-                        self.output.push(0x21);
-                        write_u32(self.output, snapshot);
-                        snapshot
-                    }
-                    _ => return Err(error("literal format scalar argument lacks a local")),
-                }
-            };
-            staged.push(local);
+                let Value::Scalar { local, .. } = value else {
+                    return Err(error("literal format scalar argument lacks a local"));
+                };
+                self.output.push(0x20);
+                write_u32(self.output, local);
+                self.output.push(0x21);
+                write_u32(self.output, field.local);
+            }
         }
         let transitions = self
             .cleanup_plan
@@ -197,41 +282,38 @@ impl Emitter<'_> {
         .map_err(error)?;
         self.apply_call_commit(&expression.id)?;
         let previous_failure = self.failure_expression.replace(expression.id.clone());
-        let scratch = *self
-            .plan
-            .literal_format_scratch
-            .get(&expression.id)
-            .ok_or_else(|| error("literal format scratch is missing"))?;
         let [accumulator, part, next] = scratch;
         let destination = self.plan.expr_scalar(expression)?;
         for local in [accumulator, part, next] {
             owned_strings::emit_clear(self.output, local);
         }
         self.format_literal_into("", accumulator)?;
-        self.format_guard(accumulator, &staged, args, scratch)?;
-        let mut field = 0;
-        for piece in pieces {
+        self.format_guard(accumulator, staged, scratch)?;
+        let mut fields = staged.iter();
+        let emit_piece = |piece: crate::literal_format::Piece<'_>| {
             match piece {
                 crate::literal_format::Piece::Literal(value) => {
                     self.format_literal_into(&value, part)?;
                 }
                 crate::literal_format::Piece::Field => {
-                    let argument = &args[field];
-                    let source = staged[field];
-                    match argument.ty {
-                        ResolvedType::String => {
+                    let field = fields
+                        .next()
+                        .ok_or_else(|| error("literal format field is missing"))?;
+                    let source = field.local;
+                    match field.kind {
+                        Kind::Owned => {
                             self.output.push(0x20);
                             write_u32(self.output, source);
                             self.output.push(0x21);
                             write_u32(self.output, part);
                             owned_strings::emit_clear(self.output, source);
                         }
-                        ResolvedType::I64 | ResolvedType::U8 | ResolvedType::Usize => {
+                        Kind::Signed | Kind::Byte | Kind::Unsigned => {
                             if !self.standalone_strings {
                                 self.output.push(0x41); // i32.const operation
                                 write_i64(
                                     self.output,
-                                    if argument.ty == ResolvedType::Usize {
+                                    if field.kind == Kind::Unsigned {
                                         3
                                     } else {
                                         2
@@ -240,10 +322,10 @@ impl Emitter<'_> {
                             }
                             self.output.push(0x20);
                             write_u32(self.output, source);
-                            if argument.ty == ResolvedType::U8 {
+                            if field.kind == Kind::Byte {
                                 self.output.push(0xad); // i64.extend_i32_u
                             }
-                            let operation = if argument.ty == ResolvedType::Usize {
+                            let operation = if field.kind == Kind::Unsigned {
                                 crate::string_ops::StringOp::FromUsize
                             } else {
                                 crate::string_ops::StringOp::FromI64
@@ -267,7 +349,7 @@ impl Emitter<'_> {
                             self.output.push(0x21);
                             write_u32(self.output, part);
                         }
-                        ResolvedType::Bool => {
+                        Kind::Boolean => {
                             self.output.push(0x20);
                             write_u32(self.output, source);
                             self.output.extend([0x04, 0x40]); // if
@@ -276,16 +358,10 @@ impl Emitter<'_> {
                             self.format_literal_into("false", part)?;
                             self.output.push(0x0b);
                         }
-                        _ => {
-                            return Err(error(
-                                "literal format argument type is outside the closed set",
-                            ))
-                        }
                     }
-                    field += 1;
                 }
             }
-            self.format_guard(part, &staged, args, scratch)?;
+            self.format_guard(part, staged, scratch)?;
             if !self.standalone_strings {
                 self.output.push(0x41); // i32.const join operation
                 write_i64(self.output, 1);
@@ -303,7 +379,7 @@ impl Emitter<'_> {
             write_u32(self.output, concat);
             self.output.push(0x21);
             write_u32(self.output, next);
-            self.format_guard(next, &staged, args, scratch)?;
+            self.format_guard(next, staged, scratch)?;
             let drop = self.text_drop_function();
             owned_strings::emit_drop(self.output, drop, accumulator);
             owned_strings::emit_drop(self.output, drop, part);
@@ -312,7 +388,9 @@ impl Emitter<'_> {
             self.output.push(0x21);
             write_u32(self.output, accumulator);
             owned_strings::emit_clear(self.output, next);
-        }
+            Ok(())
+        };
+        rendering.emit(|failure| error(failure.message()), emit_piece)?;
         self.output.push(0x20);
         write_u32(self.output, accumulator);
         self.output.push(0x21);
@@ -365,8 +443,7 @@ impl Emitter<'_> {
     fn format_guard(
         &mut self,
         local: u32,
-        staged: &[u32],
-        args: &[ResolvedExpr],
+        staged: &[Field],
         scratch: [u32; 3],
     ) -> Result<(), Diagnostic> {
         self.output.push(0x20);
@@ -377,9 +454,9 @@ impl Emitter<'_> {
         for owner in scratch {
             owned_strings::emit_drop(self.output, drop, owner);
         }
-        for (index, argument) in args.iter().enumerate() {
-            if argument.ty == ResolvedType::String {
-                owned_strings::emit_drop(self.output, drop, staged[index]);
+        for field in staged {
+            if field.kind == Kind::Owned {
+                owned_strings::emit_drop(self.output, drop, field.local);
             }
         }
         self.output.push(0x41);
@@ -398,6 +475,147 @@ impl Emitter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn with_site(count: usize, inspect: impl FnOnce(FunctionPlan, &ExpressionId, &[ResolvedExpr])) {
+        let template = "é{{x}}".to_owned() + &"{}!".repeat(count);
+        let operands: String = [", \"owned\"", ", 4", ", 5u8", ", 6usize", ", true"]
+            .into_iter()
+            .cycle()
+            .take(count)
+            .collect();
+        let source = format!(
+            r#"module format.staging;
+@id("main") fn main() -> i64 {{ string_len(string_format("{template}"{operands})) }}
+"#
+        );
+        let program = crate::hir::resolve(&crate::check(&source, "staging.spx").unwrap()).unwrap();
+        let layouts = VariantLayoutCache::build(&program, VariantTarget::Wasm32).unwrap();
+        let function = &program.functions[0];
+        let plan = FunctionPlan::build(&program, function, &layouts).unwrap();
+        let mut site = None;
+        crate::hir::function_value::walk(function, |expr| {
+            if let ResolvedExprKind::LiteralFormat { args, .. } = &expr.kind {
+                assert!(site.replace((&expr.id, args.as_slice())).is_none());
+            }
+        });
+        let (call, args) = site.unwrap();
+        assert_eq!(args.len(), count);
+        inspect(plan, call, args);
+    }
+
+    #[test]
+    fn literal_format_staging_rejects_missing_or_mismatched_fields_and_epochs() {
+        with_site(6, |mut plan, call, args| {
+            let fields = plan.format_fields(call, args).unwrap().0.to_vec();
+            plan.literal_format_args.remove(call);
+            assert!(plan.format_fields(call, args).is_err());
+            for change in 0..4 {
+                let mut wrong = fields.clone();
+                match change {
+                    0 => wrong.truncate(5),
+                    1 => wrong.swap(0, 5),
+                    2 => wrong[1].kind = Kind::Unsigned,
+                    _ => wrong[1].local = wrong[2].local,
+                }
+                plan.literal_format_args.insert(call.clone(), wrong);
+                assert!(plan.format_fields(call, args).is_err());
+            }
+            plan.literal_format_args.insert(call.clone(), fields.clone());
+            let mut borrowed = args.to_vec();
+            borrowed[0].ownership = crate::hir::OwnershipMode::Borrow;
+            assert!(plan.format_fields(call, &borrowed).is_err());
+            assert!(plan.check_format_owner(call, 0, &args[0], &fields[5]).is_err());
+            assert!(plan.check_format_owner(call, 0, &args[5], &fields[0]).is_err());
+            plan.cleanup_call_argument_carriers.clear();
+            assert!(plan.check_format_owner(call, 0, &args[0], &fields[0]).is_err());
+        });
+    }
+
+    #[test]
+    fn literal_format_staging_removes_the_second_buffer_through_drop() {
+        use crate::test_allocation_observer::{current_metrics, measure};
+        use std::hint::black_box;
+
+        // Isolate both staging buffers. The same validated expression, carrier
+        // map, scalar local numbers and function plan live outside both windows.
+        for count in [0, 5, 32] {
+            with_site(count, |plan, call, args| {
+                let (expected, scratch) = plan.format_fields(call, args).unwrap();
+                let kinds = [
+                    Kind::Owned,
+                    Kind::Signed,
+                    Kind::Byte,
+                    Kind::Unsigned,
+                    Kind::Boolean,
+                ];
+                for (i, field) in expected.iter().enumerate() {
+                    assert_eq!(field.kind, kinds[i % kinds.len()]);
+                    assert_eq!(usize::from(field.index), i);
+                }
+                let scalars = args.iter().filter(|a| a.ty != ResolvedType::String).count();
+                let first = scratch[0] - scalars as u32;
+                let (extra, old) = measure(|| {
+                    let mut next = first;
+                    let snapshots = args
+                        .iter()
+                        .map(|arg| {
+                            if arg.ty == ResolvedType::String {
+                                Ok(None)
+                            } else {
+                                next += 1;
+                                Ok(Some(next - 1))
+                            }
+                        })
+                        .collect::<Result<Vec<_>, Diagnostic>>()
+                        .unwrap();
+                    let before = current_metrics();
+                    let mut staged = Vec::with_capacity(args.len());
+                    for (i, arg) in args.iter().enumerate() {
+                        staged.push(if arg.ty == ResolvedType::String {
+                            plan.format_owner(call, i, arg).unwrap()
+                        } else {
+                            snapshots[i].unwrap()
+                        });
+                    }
+                    assert!(staged.iter().copied().eq(expected.iter().map(|f| f.local)));
+                    let extra = current_metrics().allocated - before.allocated;
+                    drop(black_box(staged));
+                    drop(black_box(snapshots));
+                    extra
+                });
+                let ((), new) = measure(|| {
+                    let mut next = first;
+                    let staged = plan_fields(args, |i, arg| {
+                        if arg.ty == ResolvedType::String {
+                            plan.format_owner(call, i, arg)
+                        } else {
+                            next += 1;
+                            Ok(next - 1)
+                        }
+                    })
+                    .unwrap();
+                    assert_eq!(staged.as_slice(), expected);
+                    for (i, (field, arg)) in staged.iter().zip(args).enumerate() {
+                        if field.kind == Kind::Owned {
+                            plan.check_format_owner(call, i, arg, field).unwrap();
+                        }
+                    }
+                    drop(black_box(staged));
+                });
+                for stats in [old, new] {
+                    assert!(!stats.invalid);
+                    assert_eq!(stats.live, 0);
+                    assert_eq!(stats.allocated, stats.freed);
+                }
+                assert_eq!(extra, count * size_of::<u32>());
+                assert_eq!(new.allocated, count * size_of::<Field>());
+                assert_eq!(new.allocations, usize::from(count != 0));
+                assert_eq!(new.reallocations, 0);
+                assert!(old.allocated >= new.allocated + extra);
+                eprintln!("OPT3282 fields={count} staging={extra} old={old:?} new={new:?}");
+            });
+        }
+    }
+
     #[test]
     fn literal_format_worker_cleanup_census_counts_all_failure_guards() {
         let ast = crate::check(

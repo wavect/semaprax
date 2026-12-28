@@ -1,29 +1,20 @@
 module stream.app;
 use function @id("stream.read") from stream.input as read_stream;
+
 permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
 @id("stream.command")
-fn command() -> i64 uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write } {
+fn command() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
     let read = read_stream();
     let count = args_len();
-    let written = if count == 2usize {
-        let message = "request rejected\n";
-        let view = string_as_str(message);
-        let diagnostic = stderr_write(str_as_bytes(view));
-        0
-    } else {
-        let message = "complete\n";
-        let view = string_as_str(message);
-        let output = stdout_write(str_as_bytes(view));
-        0
-    };
-    if count == 0usize { 0 } else {
-        if count == 1usize { 1 } else {
-            if count == 2usize { 2 } else {
-                if count == 3usize { 255 } else {
-                    if count == 4usize { -1 } else { 256 }
-                }
-            }
-        }
-    }
+    let written = if count == 2usize { let message = "request rejected\n"; let view = string_as_str(message); let diagnostic = stderr_write(str_as_bytes(view)); 0 } else { let message = "complete\n"; let view = string_as_str(message); let output = stdout_write(str_as_bytes(view)); 0 };
+    if count == 0usize { 0 } else { if count == 1usize { 1 } else { if count == 2usize { 2 } else { if count == 3usize { 255 } else { if count == 4usize { -1 } else { 256 } } } } }
 }
-@id("stream.app.main") fn main() -> i64 { 0 }
+
+@id("stream.app.main")
+fn main() -> i64
+{
+    0
+}

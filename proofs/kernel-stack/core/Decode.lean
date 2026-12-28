@@ -145,7 +145,14 @@ private def inlineSig (op : Nat) : Option (List Nat × Nat) :=
 
 -- Stack top is first. Both arms are checked above a fresh empty frame,
 -- so neither may consume values from the surrounding operand stack.
-private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
+-- Phase 1 is the code before the write of the result slot and phase 2 the
+-- code after it, which may read that slot. A void branch only reports a
+-- false clause of its own phase.
+private def refuses (phase : Nat) : List Op → List Op → Bool
+  | [.c32 clause, .call 6, .simple 0], [] => clause == Int.ofNat phase
+  | _, _ => false
+
+private def stackTypes (phase : Nat) (targets : List Sig) (arity : Nat) (slots : List Nat) :
     Nat → List Op → List Nat → Option (List Nat)
   | _, [], s => some s
   | 0, _ :: _, _ => none
@@ -156,7 +163,7 @@ private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
         guard (n == 0 || n == 1)
         pure (127 :: s)
       | .get i => do
-        guard (i != arity)
+        guard (phase == 2 || i != arity)
         let t ← slots[i]?
         pure (t :: s)
       | .setLocal i => do
@@ -186,22 +193,34 @@ private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
         pure (127 :: tail)
       | .branch (some t) yes no => do
         let tail ← popTypes [127] s
-        let left ← stackTypes targets arity slots fuel yes []
-        let right ← stackTypes targets arity slots fuel no []
+        let left ← stackTypes phase targets arity slots fuel yes []
+        let right ← stackTypes phase targets arity slots fuel no []
         guard (left == [t] && right == [t])
         pure (t :: tail)
+      | .branch none yes no => do
+        guard (refuses phase yes no)
+        popTypes [127] s
       | _ => none
-    stackTypes targets arity slots fuel rest next
+    stackTypes phase targets arity slots fuel rest next
+
+-- The first write of the result slot ends the body.
+private def splitResult (arity : Nat) : List Op → Option (List Op × List Op)
+  | [] => none
+  | .setLocal i :: rest =>
+    if i == arity then some ([], rest)
+    else (splitResult arity rest).map fun p => (.setLocal i :: p.1, p.2)
+  | op :: rest => (splitResult arity rest).map fun p => (op :: p.1, p.2)
 
 -- Check the read and write sites for the reserved result slot. Retain the
 -- full decoded instruction stream in the image, including this envelope.
-private def payload (arity : Nat) (code : List Op) : Option (List Op) := do
+private def payload (arity : Nat) (code : List Op) :
+    Option (List Op × List Op) := do
   let .globalGet :: .c32 1 :: .simple 106 :: .globalSet :: .globalGet :: .c32 256 ::
       .simple 75 :: .branch none [.c32 18, .call 6, .simple 0] [] :: rest := code | none
-  let .get src :: .globalSet :: .simple 107 :: .c32 1 :: .globalGet ::
-      .setLocal dst :: revBody := rest.reverse | none
-  guard (src == arity && dst == arity)
-  return revBody.reverse
+  let .get src :: .globalSet :: .simple 107 :: .c32 1 :: .globalGet :: inner :=
+      rest.reverse | none
+  guard (src == arity)
+  splitResult arity inner.reverse
 
 private def mainSig : Sig := ([], some 126)
 
@@ -216,9 +235,11 @@ private def functionBody (targets : List Sig) (wrapper : Bool) (sig : Sig) (raw 
     guard (7 ≤ f && targets[f]? == some mainSig)
   else
     guard (locals.head? == some ret)
-    let ops ← payload params.length code
-    let final ← stackTypes targets params.length (params ++ locals) bytes.length ops []
+    let (ops, checks) ← payload params.length code
+    let final ← stackTypes 1 targets params.length (params ++ locals) bytes.length ops []
     guard (final == [ret])
+    let after ← stackTypes 2 targets params.length (params ++ locals) bytes.length checks []
+    guard (after == [])
   return ⟨params, ret, locals, code⟩
 
 private def hostSigs : List Sig :=
@@ -263,15 +284,22 @@ example : signedConst true [255, 127] = none := by decide
 example : signedConst false [128, 128, 128, 128, 8] = none := by decide
 example : (instructions 8 11 [4, 126, 66, 0, 11, 11]).isNone = true := by decide
 example : (instructions 8 11 [4, 64, 0, 5, 11, 11]).isNone = true := by decide
-example : stackTypes [] 0 [] 4 [.c32 1, .branch (some 126) [.c64 0] [.c32 0]] [] =
+example : stackTypes 1 [] 0 [] 4 [.c32 1, .branch (some 126) [.c64 0] [.c32 0]] [] =
     none := by decide
 example : instructions 8 11 [34, 3, 124, 129, 11] =
     some ([.tee 3, .simple 124, .simple 129], []) := rfl
 example : plain 128 [] = none ∧ plain 130 [] = none := by decide
-example : stackTypes [] 0 [126, 126] 4 [.c64 1, .tee 1, .get 1, .simple 88] [] =
+example : stackTypes 1 [] 0 [126, 126] 4 [.c64 1, .tee 1, .get 1, .simple 88] [] =
     some [127] := by decide
-example : stackTypes [] 0 [126, 126] 4 [.c64 1, .tee 0] [] = none := by decide
-example : stackTypes [] 0 [] 4 [.c64 1, .c32 1, .simple 124] [] = none := by decide
+example : stackTypes 1 [] 0 [126, 126] 4 [.c64 1, .tee 0] [] = none := by decide
+example : stackTypes 1 [] 0 [] 4 [.c64 1, .c32 1, .simple 124] [] = none := by decide
+example : stackTypes 1 [] 0 [126] 4 [.get 0] [] = none ∧
+    stackTypes 2 [] 0 [126] 4 [.get 0] [] = some [126] := by decide
+example : stackTypes 1 [] 0 [] 4 [.c32 1, .branch none [.c32 1, .call 6, .simple 0] []] [] =
+    some [] := by decide
+example : stackTypes 2 [] 0 [] 4 [.c32 1, .branch none [.c32 1, .call 6, .simple 0] []] [] =
+    none := by decide
+example : stackTypes 1 [] 0 [] 4 [.c32 1, .branch none [.simple 0] []] [] = none := by decide
 example : (decode [0, 97, 115, 109, 1, 0, 0, 0]).isNone = true := by decide
 
 end CoreBytes

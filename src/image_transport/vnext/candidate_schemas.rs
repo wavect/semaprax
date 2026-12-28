@@ -1012,8 +1012,7 @@ fn operation() -> Value {
         if kind == "rename_declaration" {
             // Optional for legacy function and nominal-owner descriptors;
             // present only for the source-authenticated member route.
-            shape["properties"]["member_kind"] =
-                json!({"enum":["record_field","variant_case","variant_field"]});
+            shape["properties"]["member_kind"] = json!({"enum":["record_field","variant_case","variant_field","class_field","method"]});
         }
         if kind == "add_declaration" {
             shape["properties"]["type_declaration_forms"] = json!({"const":[

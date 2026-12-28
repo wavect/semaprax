@@ -144,6 +144,128 @@ fn count(rows: &[Diagnostic], errors_only: bool) -> BTreeMap<Key<'_>, usize> {
     counts
 }
 
+// A comma is a single checked repair, never the start of a chain. A
+// positional record or a callback can have exactly the same token prefix.
+fn literal_comma(source: &str, path: &Path, row: &Diagnostic, checks: &mut usize) -> Option<Fix> {
+    use semaprax::ast::ExprKind;
+    let span = row.span?;
+    let tokens = lex(source, super::super::LABEL).ok()?;
+    let at = tokens
+        .binary_search_by_key(&span.start, |t| t.span.start)
+        .ok()?;
+    let left = tokens.get(at.checked_sub(1)?)?;
+    let right = tokens.get(at)?;
+    if right.span != span
+        || left.span.end >= span.start
+        || !matches!(
+            tokens.get(at.checked_sub(2)?)?.kind,
+            TokenKind::LParen | TokenKind::Comma
+        )
+        || !matches!(
+            tokens.get(at + 1)?.kind,
+            TokenKind::Comma | TokenKind::RParen
+        )
+    {
+        return None;
+    }
+    for token in [left, right] {
+        let raw = source.get(token.span.start..token.span.end)?;
+        if !matches!(token.kind, TokenKind::Int(_))
+            || raw.is_empty()
+            || !raw.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+    }
+
+    *checks = checks.checked_sub(1)?;
+    let mut edits = vec![Edit {
+        start: left.span.end,
+        end: left.span.end,
+        text: ",".into(),
+        code: row.code.into(),
+    }];
+    let candidate = apply(source, &mut edits)?;
+    let program = semaprax::parse(&candidate, path).ok()?;
+    // The comma moves the second span by one UTF-8 byte. Both complete
+    // arguments must still be the original literals, in this exact order.
+    let mut call = None;
+    let mut ambiguous = false;
+    for owner in &program.functions {
+        for root in owner
+            .requires
+            .iter()
+            .chain(&owner.ensures)
+            .chain([&owner.body])
+        {
+            root.visit_all_nodes(&mut |expr| {
+                let ExprKind::Call {
+                    name,
+                    args,
+                    type_arguments,
+                } = &expr.kind
+                else {
+                    return;
+                };
+                if type_arguments.is_empty()
+                    && args.windows(2).any(|pair| {
+                        pair[0].span == left.span
+                            && pair[1].span.start == span.start + 1
+                            && pair[1].span.end == span.end + 1
+                            && matches!(pair[0].kind, ExprKind::Int(_))
+                            && matches!(pair[1].kind, ExprKind::Int(_))
+                    })
+                {
+                    ambiguous |= call.is_some();
+                    call = Some((owner.span.start, expr.span.start, name.clone(), args.len()));
+                }
+            });
+        }
+    }
+    let (owner_start, start, name, arity) = call?;
+    let callee = tokens.binary_search_by_key(&start, |t| t.span.start).ok()?;
+    if ambiguous
+        || ident(tokens.get(callee)?)? != name
+        || !matches!(tokens.get(callee + 1)?.kind, TokenKind::LParen)
+        || matches!(
+            tokens.get(callee.checked_sub(1)?)?.kind,
+            TokenKind::Dot | TokenKind::ColonColon
+        )
+    {
+        return None;
+    }
+    // A previous non-call use in this function could be a parameter or
+    // a local binding to a function value with exactly the same signature.
+    if tokens[..=callee].windows(2).any(|pair| {
+        pair[0].span.start >= owner_start
+            && ident(&pair[0]) == Some(name.as_str())
+            && pair[1].kind != TokenKind::LParen
+    }) {
+        return None;
+    }
+    let declared = program.functions.iter().any(|f| {
+        f.name == name
+            && f.params.len() == arity
+            && f.type_parameters.is_empty()
+            && f.yields.is_none()
+            && f.follows.is_none()
+            && candidate.get(f.name_span.start..f.name_span.end) == Some(name.as_str())
+    });
+    if !declared
+        || semaprax::verify::analyze(&program)
+            .diagnostics
+            .iter()
+            .any(|d| d.severity.is_error())
+    {
+        return None;
+    }
+    Some(Fix {
+        review: None,
+        edits,
+        candidate,
+    })
+}
+
 /// Grow one diagnostic's edits until the checked text has no added error. An
 /// error the edit exposes, such as a caller that now lacks the effect, must
 /// itself have a certain edit; otherwise the whole fix is withheld.
@@ -156,6 +278,36 @@ fn derive(
 ) -> Option<Fix> {
     if source.len() > MAX_BUFFER {
         return None;
+    }
+    // A delimiter fix stands alone. Do not follow it with a name,
+    // permission or identity change to make a broken candidate pass.
+    if let Some(close) = row.delimiter_replacement(source) {
+        let span = row.span?;
+        *checks = checks.checked_sub(1)?;
+        let mut edits = vec![Edit {
+            start: span.start,
+            end: span.end,
+            text: close.to_string(),
+            code: row.code.to_owned(),
+        }];
+        let candidate = apply(source, &mut edits)?;
+        return (!diagnose(&candidate, path)
+            .iter()
+            .any(|d| d.severity.is_error()))
+        .then_some(Fix {
+            review: None,
+            edits,
+            candidate,
+        });
+    }
+    if row.code == "SPX-P106"
+        && row.message == "expected `)` after call arguments"
+        && source
+            .as_bytes()
+            .get(row.span?.start)
+            .is_some_and(u8::is_ascii_digit)
+    {
+        return literal_comma(source, path, row, checks);
     }
     let key = (row.code, row.message.as_ref());
     let known = count(before, true);
@@ -191,6 +343,88 @@ fn derive(
     None
 }
 
+// Use only the verifier's unique candidate. The original source must
+// have the diagnosed name at the start of the call span.
+fn call_spelling(row: &Diagnostic, part: &str) -> Option<Edit> {
+    let name = row
+        .message
+        .strip_prefix("unknown function `")?
+        .strip_suffix('`')?;
+    let new = row
+        .help
+        .as_deref()?
+        .lines()
+        .next()?
+        .strip_prefix("did you mean `")?
+        .strip_suffix("`?")?;
+    let rest = part.strip_prefix(name)?;
+    if new == "main" || rest.starts_with(word) || !misspelled(name, new) {
+        return None;
+    }
+    let start = row.span?.start;
+    Some(Edit {
+        start,
+        end: start + name.len(),
+        text: new.to_owned(),
+        code: row.code.into(),
+    })
+}
+
+// Index the current buffer once per diagnostic round. Unlike a file fix,
+// an editor batch must target a direct call to a local, ordinary, pure
+// declaration, even when the caller already has an effect permit.
+pub(super) struct LocalCalls {
+    names: std::collections::BTreeSet<String>,
+    tokens: Vec<Token>,
+}
+
+impl LocalCalls {
+    pub(super) fn collect(source: &str) -> Option<Self> {
+        let program = semaprax::parse(source, super::super::LABEL).ok()?;
+        let names = program
+            .functions
+            .iter()
+            .filter(|f| {
+                f.effects.is_empty()
+                    && f.yields.is_none()
+                    && f.follows.is_none()
+                    && f.type_parameters.is_empty()
+                    && source.get(f.name_span.start..f.name_span.end) == Some(f.name.as_str())
+            })
+            .map(|f| f.name.clone())
+            .collect();
+        let tokens = lex(source, super::super::LABEL).ok()?;
+        Some(Self { names, tokens })
+    }
+
+    pub(super) fn propose(&self, source: &str, row: &Diagnostic) -> Option<Edit> {
+        let span = row.span?;
+        let part = source.get(span.start..span.end)?;
+        if part.len() > 4096 {
+            return None;
+        }
+        let edit = call_spelling(row, part)?;
+        let at = self
+            .tokens
+            .binary_search_by_key(&span.start, |t| t.span.start)
+            .ok()?;
+        let token = self.tokens.get(at)?;
+        if !self.names.contains(&edit.text)
+            || token.span.end != edit.end
+            || ident(token)? != source.get(edit.start..edit.end)?
+            || !matches!(self.tokens.get(at + 1)?.kind, TokenKind::LParen)
+            || at > 0
+                && matches!(
+                    self.tokens[at - 1].kind,
+                    TokenKind::Dot | TokenKind::ColonColon
+                )
+        {
+            return None;
+        }
+        Some(edit)
+    }
+}
+
 fn certain(source: &str, path: &Path, row: &Diagnostic) -> Option<(Edit, Option<Review>)> {
     let span = row.span?;
     let message = row.message.as_ref();
@@ -216,26 +450,7 @@ fn certain(source: &str, path: &Path, row: &Diagnostic) -> Option<(Edit, Option<
             let new = nearest_value(source, path, span.start, name)?;
             Some((edit(span.start, span.end, new), None))
         }
-        "SPX-T203" => {
-            let name = message
-                .strip_prefix("unknown function `")?
-                .strip_suffix('`')?;
-            let new = row
-                .help
-                .as_deref()?
-                .lines()
-                .next()?
-                .strip_prefix("did you mean `")?
-                .strip_suffix("`?")?;
-            let rest = part.strip_prefix(name)?;
-            if new == "main" || rest.starts_with(word) || !misspelled(name, new) {
-                return None;
-            }
-            Some((
-                edit(span.start, span.start + name.len(), new.to_owned()),
-                None,
-            ))
-        }
+        "SPX-T203" => Some((call_spelling(row, part)?, None)),
         "SPX-U101" => {
             let (_, rest) = message.split_once("immutable binding `")?;
             let (name, _) = rest.split_once('`')?;

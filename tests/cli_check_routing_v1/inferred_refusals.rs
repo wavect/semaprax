@@ -130,22 +130,25 @@ fn inferred_refusal_println_admits_a_method_that_returns_text() {
         );
     }
 
-    // Where the file does not spell a text, the row says so and no longer
-    // calls `println` unknown.
-    let number = ACCOUNT.replace("println(account.describe());", "println(account.count);");
+    // Several values need a template: the row says so and does not call
+    // `println` unknown.
+    let number = ACCOUNT.replace(
+        "println(account.describe());",
+        "println(account.count, account.count);",
+    );
     fs::write(root.join("number.spx"), number).unwrap();
     let rows = rows(&root, "number.spx");
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["code"], "SPX-T203");
     assert_eq!(
         rows[0]["message"],
-        "`println` takes one `string` or `str` whose type this file spells"
+        "`println` takes one value, or a template and its values"
     );
     assert!(
         rows[0]["help"]
             .as_str()
             .unwrap()
-            .contains("println(string_from_i64(n));"),
+            .contains("println(\"{} of {}\", a, b);"),
         "{rows:?}"
     );
 }

@@ -317,7 +317,8 @@ impl PlanBuilder<'_> {
         {
             return Err(plan_error(
                 "postfix `?` has inconsistent source, value, residual, or function types",
-            ));
+            )
+            .with_help(super::TRY_SHAPE_HELP));
         }
         for ty in [&operand.ty, residual_type] {
             let facts = self

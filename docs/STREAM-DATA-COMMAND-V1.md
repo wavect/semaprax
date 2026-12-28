@@ -18,8 +18,8 @@ This profile inherits the Project v25 [Stream Text Command v1](STREAM-TEXT-COMMA
 runtime, quotas, ownership and cleanup rules, stream epochs, command operation
 inventory, length-delimited String representation, local Map/Reader helper
 rules, and native process adapter. Project v23, v24, and v25 remain frozen.
-Web, Wasm, and npm refuse v27 with `SPX-W120` before producing artifacts.
-Native-only describes the selected command target and streaming runtime. The
+Web, Wasm, and npm builds write the
+[Web package of the stream](BOUNDED-STDIN-STREAM-V1.md#web-package). The
 inherited authority-free Project interpreter may still evaluate the ordinary
 pure `main` and test closures; it supplies no stdin provider or command adapter.
 Their canonical `semaprax.project-execution.v1` reports retain the exact
@@ -89,7 +89,7 @@ cargo test --locked -p semaprax --lib \
 It covers a private borrowed Copy-scalar Vec helper called from a bounded loop,
 native execution/output, exact command export and capability inventory,
 v24/v25 refusal, owned and non-Copy Vec refusal, exact public-root ABI refusal,
-and pre-artifact Web/npm refusal.
+and refusal of inline Web/npm builds.
 
 The generic workspace import gate admits owned Copy-scalar Vec imports for
 owned-data profiles; the v27 private-helper profile still refuses an owned or

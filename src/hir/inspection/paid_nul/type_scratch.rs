@@ -91,6 +91,7 @@ impl<'hir> Storage<'hir> {
                 | ResolvedType::Unit
                 | ResolvedType::I64
                 | ResolvedType::I32
+                | ResolvedType::U32
                 | ResolvedType::Char
                 | ResolvedType::U8
                 | ResolvedType::Usize
@@ -134,6 +135,7 @@ macro_rules! audit {
             | ResolvedType::Unit
             | ResolvedType::I64
             | ResolvedType::I32
+            | ResolvedType::U32
             | ResolvedType::Char
             | ResolvedType::U8
             | ResolvedType::Usize

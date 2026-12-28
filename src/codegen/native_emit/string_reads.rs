@@ -109,11 +109,7 @@ pub(super) const RUNTIME_C: &str = r#"static __attribute__((unused)) bool spx_te
 static __attribute__((unused)) bool spx_text_contains_v1(
     const char *value, uint64_t value_len, const char *needle, uint64_t needle_len
 ) {
-    if (needle_len == UINT64_C(0)) return true;
-    if (needle_len > value_len) return false;
-    for (uint64_t offset = UINT64_C(0); offset <= value_len - needle_len; ++offset)
-        if (memcmp(value + offset, needle, (size_t)needle_len) == 0) return true;
-    return false;
+    return spx_text_search_v1(value, value_len, needle, needle_len, 0) != UINT64_MAX;
 }
 static __attribute__((unused)) int64_t spx_text_len_chars_v1(const char *value, uint64_t length) {
     uint64_t count = UINT64_C(0);

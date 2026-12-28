@@ -138,7 +138,7 @@ fixture teardown during an unchanged synthetic panic; it does not intercept an
 actual application producer. Missing or truncated report output grants no
 measurement or qualification claim. Execution remains pending.
 
-## Inline singleton Exit candidate (#889)
+## Inline singleton Exit (#889)
 
 The separate `canonical_shared::inline_singleton::Canonicalizer` keeps a
 completed one-label group inline until its Exit frame. Empty and multiple-label
@@ -147,10 +147,12 @@ complete immediate Canonicalizer, its helper implementations, tests and tariff
 constants remain compiled independently; a whole immediate comparison caller
 also retains both original HIR and PLAN traversals.
 
-The candidate requires exact equality of the actual old and current Frame
-widths, alignment and constructor invoice. Capacity growth still uses the
-actual Frame type and original push order. It does not buy smaller singleton
-backing by increasing every frame slot. The one-label result is a narrow
+The [frame layout assertions](../src/cleanup_plan/replay/factored/canonical_shared/inline_singleton.rs)
+require equal frame widths outside wasm32. On wasm32 the extra variant needs
+a tag. The new width must equal the size of the original frame paired with a
+`u8`, including alignment padding. Each replacement pays for its whole
+capacity at the actual element width. The original push order, alignment
+and constructor charge stay fixed. The one-label result is a narrow
 `(u64, &Label, Rc<SmallWeighted>)`. Its label borrow points into the immutable
 automaton held for the complete Canonicalizer lifetime. A miss alone clones the
 label into the final owned signature; the original automaton-owned Rc backing
@@ -176,9 +178,15 @@ vector Drop sites. It grants no authority. Empty, cold and multiple-label
 inputs can cost more; their old invoices must not be padded to report savings.
 The long-singleton owner asserts its full old-minus-current typed equation,
 positive net debit and fewer physical allocations at the unchanged 64 MiB cap.
-That gate is authored and unrun: no layout, gain, application-fit or performance
-claim follows from this source checkpoint. An unsuccessful gate rejects the
-shipping replacement rather than changing the cap or its old baseline.
+The [focused controls](../src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests.rs)
+enter the same chain with fresh owners at depths 0, 1, 2, 4, 8, 16, 32 and 64.
+At depth `d` the last Enter above `d` pending Exits needs `d + 1` slots.
+Each push reserves one slot and [growth doubles the backing](../src/cleanup_plan/replay/physical_storage.rs).
+Reading both capacities before Drop at each crossing gives separate replacement
+totals for the two arms. The existing four-to-eight-slot refusal test checks
+the exact debit and one byte short. A separate acyclic case groups two
+different children under one label in reverse insertion order and checks
+the retained weighted state, signatures, work, arities and teardown.
 
 Focused owners additionally compare every signature/state and real frame
 capacity, distinct equal observations, cycles and arithmetic overflow, all
@@ -188,3 +196,22 @@ comparison pays production skeleton preflight inside the same measured payer
 on both sides. Source custody joins and actual qualification belong to the
 combined batch; older source controls and generation-specific equations remain
 required.
+
+### Historical scope
+
+The [24 controls at `fcc9ae0ad`](evidence/opt903-loan-release-20261113/README.md#opt-889-current-singleton-controls)
+measured 40-byte frames in both arms on macOS arm64. The 64-link chain
+reserved 814 fewer bytes with the same peak requested heap. The cached empty
+case reserved 1,440 more bytes and multiple-label cases also cost more.
+That run predates the additional capacity and two-child checks. The wasm32
+build in [#3092](https://github.com/wavect/semaprax/issues/3092) establishes
+layout admission on that target. The native saving cannot be carried over.
+
+Both [native codec tests](evidence/opt903-loan-release-20261113/README.md#external-application-checks-for-opt-886)
+passed at `a9cec46db` with the 64 MiB limit restored and separate replay
+accounting. The [application checks](ORDINARY-LEXICAL-PLAN-CURSOR-V1.md#current-application-and-predecessor-controls-at-64-mib)
+at `540d5ee48` passed the declared Catalog and ShiftSim tests and all 49
+LogLens checks. Stronger Catalog23 and ShiftSim15 derivations and the
+Normalizer still refused. Scoped production Clippy passed on the shipping
+build. These later runs include other changes and cannot isolate a singleton
+effect on application admission.

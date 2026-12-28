@@ -13,6 +13,10 @@ inductive Instr where
   | branch (yes no : List Instr)
   | bind (body : List Instr)
   | call (f arity : Nat)
+  -- Stop with the given clause unless the top value is true.
+  | demand (clause : Nat)
+  -- Keep the result while the clauses of `ensures` run on an empty stack.
+  | result (checks : List Instr)
   deriving Repr
 
 mutual
@@ -37,10 +41,19 @@ end
 
 abbrev Table := List (Nat × List Instr)
 
-def compileProgram (P : Program) : Table :=
-  P.map fun fd => (fd.params.length, compile fd.body)
+def compileChecks (clause : Nat) : List Expr → List Instr
+  | [] => []
+  | q :: qs => compile q ++ ([.demand clause] ++ compileChecks clause qs)
+
+def compileFun (fd : Fun) : List Instr :=
+  compileChecks 1 fd.requires ++ (compile fd.body ++ [.result (compileChecks 2 fd.ensures)])
+
+def compileProgram (P : Prog) : Table :=
+  P.map fun fd => (fd.params.length, compileFun fd)
 
 def place (r : Result) (s : List Val) : Results := r.map fun v => v :: s
+
+def keep (r : Except Fault Unit) (s : List Val) : Results := r.map fun _ => s
 
 -- The first argument is evaluated first and ends up deepest on the stack.
 def placeArgs (r : Results) (s : List Val) : Results := r.map fun vs => vs.reverse ++ s
@@ -73,6 +86,10 @@ inductive Run (T : Table) : Env → List Instr → List Val → Results → Prop
   | call {ρ s f vs body r} (lookup : T[f]? = some (vs.length, body))
       (inner : Run T vs body [] (place r [])) :
       Run T ρ [.call f vs.length] (vs.reverse ++ s) (place r s)
+  | demand {ρ s k} : Run T ρ [.demand k] (.b true :: s) (.ok s)
+  | broken {ρ s k} : Run T ρ [.demand k] (.b false :: s) (.error (.contract k))
+  | result {ρ s v checks r} (inner : Run T (v :: ρ) checks [] (keep r [])) :
+      Run T ρ [.result checks] (v :: s) (keep r (v :: s))
 
 private theorem arg_count {P ρ es vs} (h : Args P ρ es (.ok vs)) : es.length = vs.length := by
   induction es generalizing vs with
@@ -81,11 +98,13 @@ private theorem arg_count {P ρ es vs} (h : Args P ρ es (.ok vs)) : es.length =
 
 /-- Every finite evaluation runs on any caller stack. Success pushes one
     value above the unchanged stack. Failure preserves the selected code. -/
-theorem simulate {P : Program} {ρ : Env} {e : Expr} {r : Result}
+theorem simulate {P : Prog} {ρ : Env} {e : Expr} {r : Result}
     (h : Eval P ρ e r) (s : List Val) :
     Run (compileProgram P) ρ (compile e) s (place r s) := by
   induction h using Eval.rec
       (motive_2 := fun ρ es r _ => ∀ s, Run (compileProgram P) ρ (compileArgs es) s (placeArgs r s))
+      (motive_3 := fun k ρ qs r _ => ∀ s, Run (compileProgram P) ρ (compileChecks k qs) s (keep r s))
+      (motive_4 := fun vs fd r _ => ∀ s, Run (compileProgram P) vs (compileFun fd) s (place r s))
       generalizing s with
   | int n hn => exact .push
   | bool b => exact .push
@@ -123,8 +142,16 @@ theorem simulate {P : Program} {ρ : Env} {e : Expr} {r : Result}
     exact .seq (head _) (tail _)
   | headErr _ _ head => exact .stop (head _)
   | tailErr _ _ head tail => exact .seq (head _) (tail _)
+  | done => exact .empty
+  | holds _ _ now rest => exact .seq (now _) (.seq .demand (rest _))
+  | broken _ _ now => exact .seq (now _) (.stop .broken)
+  | stop _ _ now => exact .stop (now _)
+  | value _ _ _ pre body post => exact .seq (pre _) (.seq (body _) (.result (post [])))
+  | refused _ pre => exact .stop (pre _)
+  | failed _ _ pre body => exact .seq (pre _) (.stop (body _))
+  | broke _ _ _ pre body post => exact .seq (pre _) (.seq (body _) (.result (post [])))
 
-theorem simulateArgs {P : Program} {ρ : Env} {es : List Expr} {r : Results}
+theorem simulateArgs {P : Prog} {ρ : Env} {es : List Expr} {r : Results}
     (h : Args P ρ es r) (s : List Val) :
     Run (compileProgram P) ρ (compileArgs es) s (placeArgs r s) := by
   induction es generalizing r s with

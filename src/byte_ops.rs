@@ -448,7 +448,7 @@ impl ByteOp {
     /// `bytes_set` admits a computed element index, so the store is checked
     /// against the transferred buffer's length before the owner is committed.
     /// Bounded allocation checks its request before reserving any payload;
-    /// physical allocation failure stays invariant fail-stop.
+    /// a host without memory is no failure of the language.
     pub(crate) const fn is_fallible(self) -> bool {
         matches!(
             self,

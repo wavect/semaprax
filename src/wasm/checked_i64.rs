@@ -82,6 +82,11 @@ pub(super) fn contains(expression: &ResolvedExpr) -> bool {
     false
 }
 
+/// Whether operations are calls of their host imports.
+pub(super) fn calls_host() -> bool {
+    THROUGH_HOST.get()
+}
+
 struct Code<'a, O> {
     output: &'a mut O,
     scratch: Scratch,

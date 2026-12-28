@@ -14,7 +14,7 @@ STACK = HERE.parent
 sys.path.insert(0, str(STACK))
 import replay as r  # noqa: E402
 
-V4 = "b517f389e6e479d561ca706156c7a95cf6a63782831707535ab7bdc3ddbd8bc1"
+V4 = "0e5e89eabd4ad38f5e028b95211c050ceae87f89ede5408191d1dbddebe49e6f"
 PARTS = [
     HERE / (name + ".lean")
     for name in (
@@ -39,8 +39,8 @@ def reference():
     need(r.sha(raw) == V4, "v4 receipt drift")
     data = json.loads(raw, object_pairs_hook=r.unique)
     need(
-        data["schema"] == "semaprax.kernel-stack.v4"
-        and len(data["cases"]) == len(r.CASES) == 18,
+        data["schema"] == "semaprax.kernel-stack.v5"
+        and len(data["cases"]) == len(r.CASES) == 21,
         "v4 inventory",
     )
     return data
@@ -105,11 +105,14 @@ def bind(row, source, graph, raw, runtime):
     )
     for key, value in hashes.items():
         need(row[key] == value, f"v4 {key} mismatch")
-    program = r.reify(json.loads(graph, object_pairs_hook=r.unique))
+    parsed = json.loads(graph, object_pairs_hook=r.unique)
+    program = r.reify(parsed)
     functions, main = r.artifacts.parse(raw)
     ids = [f["id"] for f in program]
     need(
-        ids == row["functions"] and main == row["entry"] and ids[main] == "app.main",
+        ids == row["functions"]
+        and main == row["entry"]
+        and ids[main] == parsed["entrypoint"],
         "v4 entry or table mismatch",
     )
     for fn, body in zip(program, functions, strict=True):
@@ -180,9 +183,9 @@ theorem localCount :
   rw [exactFile]
   decide
 theorem notAdmitted :
-    Bridge.admit [⟨[], .int, .boolLit true⟩] 0 = false ∧
-    (Bridge.Build.buildImage [⟨[], .int, .boolLit true⟩] 0).isNone = true ∧
-    CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true⟩] 0 = none := by decide
+    Bridge.admit [⟨[], .int, .boolLit true, [], []⟩] 0 = false ∧
+    (Bridge.Build.buildImage [⟨[], .int, .boolLit true, [], []⟩] 0).isNone = true ∧
+    CoreBytes.Codec.compileFile 256 [⟨[], .int, .boolLit true, [], []⟩] 0 = none := by decide
 #print axioms skipped
 #print axioms localCount
 #print axioms notAdmitted
@@ -211,7 +214,7 @@ namespace StackCase{i}
 open Kernel0 KernelStack
 set_option maxRecDepth 8192
 set_option maxHeartbeats 5000000
-def program : Program := {r.array(map(r.function, program))}
+def program : Prog := {r.array(map(r.function, program))}
 def file : Bytes := {r.array(raw)}
 theorem codec :
     Bridge.admit program {main} = true ∧

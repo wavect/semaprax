@@ -1,6 +1,8 @@
 namespace CoreBytes.StackProof
 open Kernel0 KernelStack Bridge Bridge.Build CoreBytes.Codec
 
+variable {inline : Bool}
+
 -- Numeric sufficient conditions only. The projection is a total size
 -- computation. No reader, static checker or successful write is a field.
 structure Capacity (fuel : Nat) (m : Image) : Prop where
@@ -34,17 +36,17 @@ private theorem validTags (ts : List Ty) : (ts.map tag).all lane = true := by
   rintro _ ⟨t,_,rfl⟩
   cases t <;> rfl
 
-theorem lanes {P main} (f : Func) (mem : f ∈ (image P main).funcs) :
+theorem lanes {P main} (f : Func) (mem : f ∈ (image P main inline).funcs) :
     f.params.all lane = true ∧ lane f.ret = true ∧ f.locals.all lane = true := by
-  change f ∈ P.map (function P) ++ [lastFunc main] at mem
+  change f ∈ P.map (function P · inline) ++ [lastFunc main] at mem
   rcases List.mem_append.mp mem with ordinary | last
   · obtain ⟨fd, _, rfl⟩ := List.mem_map.mp ordinary
     exact ⟨validTags _, by change lane (tag fd.ret) = true; cases fd.ret <;> rfl, validTags _⟩
   · cases List.mem_singleton.mp last
     exact ⟨rfl,rfl,rfl⟩
 
-theorem signatures {P main fuel} (fits : Capacity fuel (image P main)) :
-    ∀ s ∈ (image P main).funcs.map sigOf, validSig s = true := by
+theorem signatures {P main fuel} (fits : Capacity fuel (image P main inline)) :
+    ∀ s ∈ (image P main inline).funcs.map sigOf, validSig s = true := by
   intro s mem
   obtain ⟨f, member, rfl⟩ := List.mem_map.mp mem
   obtain ⟨params, ret, _⟩ := lanes f member
@@ -52,8 +54,8 @@ theorem signatures {P main fuel} (fits : Capacity fuel (image P main)) :
   have len : f.params.length < 4294967296 := by omega
   simp [validSig, sigOf, len, params, ret]
 
-theorem supportedImage {P main fuel} (fits : Capacity fuel (image P main)) (entry : Entry P main) :
-    supported ((image P main).funcs.map sigOf) (image P main).entry = true := by
+theorem supportedImage {P main fuel} (fits : Capacity fuel (image P main inline)) (entry : Entry P main) :
+    supported ((image P main inline).funcs.map sigOf) (image P main inline).entry = true := by
   obtain ⟨fd, atIndex, _⟩ := entry
   have index := List.getElem?_eq_some_iff.mp atIndex
   have positive : 0 < P.length := Nat.lt_of_le_of_lt (Nat.zero_le main) index.choose

@@ -1862,6 +1862,7 @@ dependencies = [
  "ed25519-dalek",
  "fs2",
  "getrandom 0.4.3",
+ "reqwest",
  "rustix",
  "same-file",
  "semaprax",

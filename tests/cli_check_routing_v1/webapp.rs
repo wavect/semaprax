@@ -573,3 +573,43 @@ fn rust_api_names_match_client_escapes_in_fields_actions_and_filters() {
     )));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
+    let root = fixture();
+    let source = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
+    fs::write(root.join("app.spx"), source).unwrap();
+    let switches = [
+        "--title", "--output", "-o", "--api", "--json", "--entity", "--rust-client", "--rust-api",
+    ];
+    for option in ["--title", "--output", "-o"] {
+        for next in switches.into_iter().map(Some).chain([None]) {
+            let mut args = vec!["app.spx", option];
+            args.extend(next);
+            let out = webapp(&root, &args);
+            assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+            assert!(out.stdout.is_empty(), "{args:?} {out:?}");
+            assert!(
+                out.stderr.starts_with(b"usage: semaprax webapp "),
+                "{args:?} {out:?}"
+            );
+            unchanged(&root, source);
+        }
+    }
+
+    let report = stable(
+        &root,
+        &["app.spx", "--title", "--api-notes", "--api"],
+        &["app.spx", "--api"],
+    );
+    assert!(report.contains("GET|POST /api/<entity>"));
+    unchanged(&root, source);
+    let out = webapp(
+        &root,
+        &["app.spx", "--title", "--api-notes", "--output", "-out"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let schema = fs::read_to_string(root.join("-out/schema.js")).unwrap();
+    assert!(schema.contains(r#"title: "--api-notes""#));
+    fs::remove_dir_all(root).unwrap();
+}

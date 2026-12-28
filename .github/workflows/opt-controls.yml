@@ -645,9 +645,17 @@ jobs:
         id: tools
         run: |
           set -eu
-          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
-          echo "CLANG=$(readlink -f "$(command -v clang)")" >> "$GITHUB_ENV"
-          echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
+          rustc_path=$(rustup which rustc)
+          clang_path=$(readlink -f "$(command -v clang)")
+          archiver_path=$(readlink -f /usr/bin/ar)
+          for tool in "$rustc_path" "$clang_path" "$archiver_path"; do
+            test -f "$tool" && test -x "$tool" || exit 1
+          done
+          {
+            echo "RUSTC=$rustc_path"
+            echo "CLANG=$clang_path"
+            echo "SEMAPRAX_ARCHIVER=$archiver_path"
+          } >> "$GITHUB_ENV"
           cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Generate TeamDesk and Workboard from their SEMAPRAX modules
         id: app
@@ -790,6 +798,9 @@ jobs:
         run: |
           set -euo pipefail
           cases=(
+            webapp::tests::tables::
+            webapp::tests::schema_body_requires_both_exact_source_digests
+            webapp::tests::rust_api_does_not_publish_when_source_changes_during_rendering
             webapp::tests::dashboard::
             webapp::tests::actions::
             webapp::tests::changes::
@@ -805,8 +816,56 @@ jobs:
             report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
           )
           log="$RUNNER_TEMP/recheck.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 34 passed; 0 failed;' "$log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          required=(
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_binds_the_entire_fresh_module_before_any_attachments
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_is_paid_without_heap_or_a_short_success
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_limits_the_inventory_and_parameters_before_traversal
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_rejects_nested_duplicate_contract_and_unsupported_sites
+            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
+            project::build::tests::revision_construction::ordinary_project_revision_preserves_changed_source_refusals
+            project::build::tests::revision_construction::ordinary_project_revision_requires_same_restored_owner_slot_path_and_bytes
+            project::build::tests::revision_construction::ordinary_project_revision_reuses_construction_only_and_preserves_replay
+            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
+            semantic_workspace::tests::ordinary_project_revision_replay_refuses_resealed_stale_facts
+            source_reflows_merge::constructor_stage::report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
+            webapp::tests::actions::action_inputs_follow_parameter_order_and_never_replace_stored_bindings
+            webapp::tests::actions::action_inputs_refuse_mistyped_fields_noncanonical_names_and_authority
+            webapp::tests::actions::actions_bind_row_fields_check_preconditions_and_keep_scalar_contracts
+            webapp::tests::actions::actions_keep_prototype_names_as_own_keys_and_can_end_in_view
+            webapp::tests::actions::actions_refuse_account_mutations_shadowing_and_unsupported_shapes
+            webapp::tests::changes::changes_match_the_declared_variant_and_canonical_owner
+            webapp::tests::changes::changes_refuse_incompatible_fields_hidden_dependencies_and_ambiguous_routes
+            webapp::tests::changes::changes_require_a_named_action_and_preserve_the_storage_projection
+            webapp::tests::changes::shared_changes_run_once_in_literal_order_then_keep_current_fields
+            webapp::tests::dashboard::dashboard_allows_constants_and_leaves_scalar_summary_unchanged
+            webapp::tests::dashboard::dashboard_binds_only_aggregate_inputs_and_preserves_every_stored_descriptor
+            webapp::tests::dashboard::dashboard_rejects_ambiguous_or_unavailable_values
+            webapp::tests::dashboard::dashboard_rejects_presentation_leaks_and_nonliteral_bodies
+            webapp::tests::defaults::defaults_cannot_select_references_workflow_states_or_floats
+            webapp::tests::defaults::defaults_preserve_exact_signed_literals_and_data_keys
+            webapp::tests::defaults::defaults_refuse_unsupported_literals_roles_and_dependencies
+            webapp::tests::defaults::editable_defaults_are_only_create_form_metadata
+            webapp::tests::forms::a_scalar_form_is_still_computed_and_a_record_alone_is_stored
+            webapp::tests::forms::forms_refuse_ambiguous_names_accounts_and_dynamic_labels
+            webapp::tests::forms::labels_follow_the_record_while_storage_keeps_its_order
+            webapp::tests::projects_entities_rules_computed_and_helpers
+            webapp::tests::rust_api_does_not_publish_when_source_changes_during_rendering
+            webapp::tests::schema_body_requires_both_exact_source_digests
+            webapp::tests::tables::table_order_and_subset_leave_storage_actions_and_clients_unchanged
+            webapp::tests::tables::table_refuses_invalid_labels_fields_owners_and_indirect_construction
+            webapp::tests::tables::table_scalar_and_unpaired_record_keep_their_ordinary_meanings
+            webapp::tests::the_language_card_web_example_projects
+            webapp::tests::views::typed_view_evaluates_once_in_authored_order_and_stays_out_of_storage
+            webapp::tests::views::view_is_opt_in_even_for_a_record_and_computed_field_with_those_names
+            webapp::tests::views::view_refuses_ambiguous_relationships_and_unsupported_shapes
+          )
+          for name in "${required[@]}"; do
+            if [[ $(grep -Fxc "test $name ... ok" "$log") != 1 ]]; then
+              echo "Expected exactly one passing result for $name" >&2
+              exit 1
+            fi
+          done
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web
@@ -1126,7 +1185,8 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
           # Capture the exact input of the real compiler, preserving argv and status.
-          export REAL_CLANG="$(command -v clang)"
+          REAL_CLANG="$(command -v clang)"
+          export REAL_CLANG
           export C_OUTPUT="$RUNNER_TEMP/format.c"
           mkdir "$RUNNER_TEMP/capture"
           cat > "$RUNNER_TEMP/capture/clang" <<'WRAPPER'

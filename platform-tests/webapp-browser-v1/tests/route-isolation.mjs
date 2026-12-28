@@ -83,7 +83,7 @@ export async function routeIsolation(page, baseURL) {
       await expect(task).toBeVisible();
     }
 
-    await routeReads(page, baseURL, "team/1", ["team/1", "member", "project", "asset", "team/1/history"], async () => {
+    await routeReads(page, baseURL, "team/1", ["team/1", "team/1/links", "~labels?entity=member", "team/1/history"], async () => {
       await expect(page.locator(".hist")).toBeVisible();
       await expect(page.locator('#main a[href="#/member/1"]')).toHaveText("Browser Smoke Admin");
       await expect(page.locator('#main a[href="#/project/1"]')).toHaveText("Browser Smoke Project");

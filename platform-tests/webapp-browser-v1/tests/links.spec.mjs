@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+import { start, stop } from "./fixture.mjs";
+import { routeReads } from "./route-reads.mjs";
+
+test("detail links isolate readable children, reject malformed groups and discard late replies", async ({ page }) => {
+  const root = process.env.SEMAPRAX_WEBAPP_ROOT;
+  test.skip(!root, "set SEMAPRAX_WEBAPP_ROOT to the TeamDesk projection");
+  const fixture = await start(root);
+  const { baseURL } = fixture;
+  const api = path => new URL("api/" + path, baseURL).href;
+  const post = async (path, data, status = 201) => {
+    const csrf = await page.request.get(api("session/csrf"));
+    const response = await page.request.post(api(path), {
+      headers: { "x-csrf-token": (await csrf.json()).token }, data,
+    });
+    expect(response.status()).toBe(status);
+  };
+  try {
+    await post("team", { name: "Accounts", description: "Customer support" });
+    for (const [id, company] of [[1, "North"], [2, "South"]]) {
+      const email = id + "@example.test";
+      await post("customer", { company, contact: "Support", email, phone: "555", tier: "Free", seats: 1 });
+      await post("contact", { customer_id: id, name: company + " contact", email, phone: "555" });
+    }
+    await post("invoice", { customer_id: 1, number: "INV-private", amount: 5, paid: false });
+    const path = "customer/1/links", endpoint = api(path);
+    const groups = ["contact", "project", "ticket", "invoice"].map(entity => ({
+      entity, field: "customer_id", labels: [],
+    }));
+    const item = { id: 1, label: "North contact" };
+    groups[0].labels.push(item);
+    const unrestricted = await page.request.get(endpoint);
+    expect(await unrestricted.json()).toEqual([...groups.slice(0, 3),
+      { ...groups[3], labels: [{ id: 1, label: "INV-private" }] }]);
+
+    const email = "viewer@example.test", password = "browser-viewer-passphrase";
+    await post("member", { team_id: 1, name: "Reader", email, password, role: "Viewer", active: true });
+    await post("session", { login: email, password }, 200);
+    const pin = (await page.request.get(api("session"))).headers()["x-semaprax-session"];
+    expect(pin).toMatch(/^[a-f0-9]{64}$/);
+    const incoming = page.waitForResponse(endpoint);
+    const north = page.locator('#main a[href="#/contact/1"]');
+    const history = page.locator(".hist");
+    await routeReads(page, baseURL, "customer/1", ["customer/1", path, "~labels?entity=member", "customer/1/history"], async () => {
+      await expect(history).toBeVisible();
+      await expect(north).toHaveText("North contact");
+      await expect(page.getByRole("heading", { name: "Invoice (via customer_id) · 0" })).toBeVisible();
+      await expect(page.locator("#main")).not.toContainText("South contact");
+    });
+    const response = await incoming;
+    expect(response.request().headers()["x-semaprax-session"]).toBe(pin);
+    expect(response.request().headers()["x-semaprax-source"]).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(await response.json()).toEqual(groups);
+    await north.click();
+    await expect(page.getByRole("heading", { name: "Contact North contact" })).toBeVisible();
+    await expect(page.locator('dd a[href="#/customer/1"]')).toHaveText("North");
+    await expect(history).toBeVisible();
+
+    const visit = id => page.goto(new URL("#/customer/" + id, baseURL).href);
+    const invalid = [
+      groups.slice(0, 3), [groups[1], groups[0], ...groups.slice(2)],
+      [...groups.slice(0, 3), { ...groups[3], field: "team_id" }],
+      ...[[item, item], [{ ...item, id: "1" }], [{ ...item, id: 0 }], [{ ...item, label: false }]]
+        .map(labels => [{ ...groups[0], labels }, ...groups.slice(1)]),
+    ];
+    const retry = page.getByRole("button", { name: "Retry" });
+    for (const json of invalid) {
+      await page.route(endpoint, route => route.fulfill({ json }), { times: 1 });
+      if (json === invalid[0]) await visit(1);
+      else {
+        const previous = await retry.elementHandle();
+        await retry.click();
+        await previous.waitForElementState("hidden");
+        await previous.dispose();
+      }
+      await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
+      await expect(retry).toBeVisible();
+      await expect(page.locator(".hist, #main dl")).toHaveCount(0);
+      await expect(north).toHaveCount(0);
+    }
+    const hostile = "<img src=x onerror=alert(1)> & Co";
+    const body = JSON.stringify(groups).replace(JSON.stringify(item),
+      '{"id":9007199254740992,"label":"Other"},{"id":9007199254740993,"label":' + JSON.stringify(hostile) + '}');
+    await page.route(endpoint, route => route.fulfill({ contentType: "application/json", body }), { times: 1 });
+    await retry.click();
+    await expect(page.locator('#main a[href="#/contact/9007199254740993"]')).toHaveText(hostile);
+    await expect(page.locator('#main a[href="#/contact/9007199254740992"]')).toHaveText("Other");
+    await expect(page.locator("#main img")).toHaveCount(0);
+    await expect(history).toBeVisible();
+    await page.reload();
+    await expect(north).toBeVisible();
+    await expect(history).toBeVisible();
+
+    // Hold the real response after its bytes arrive. A later navigation
+    // must keep its own links and history when the old read finishes.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = async (url, opts) => {
+        const response = await original(url, opts);
+        if (url !== "/api/customer/2/links") return response;
+        const text = await response.text();
+        await new Promise(resolve => { window.releaseLinks = resolve; });
+        return { status: response.status, headers: response.headers, text: async () => text };
+      };
+    });
+    const old = await north.elementHandle();
+    await visit(2);
+    await page.waitForFunction(() => !!window.releaseLinks);
+    await visit(1);
+    await old.waitForElementState("hidden");
+    await old.dispose();
+    await expect(history).toBeVisible();
+    await page.evaluate(() => window.releaseLinks());
+    await expect(north).toHaveText("North contact");
+    await expect(page.locator('#main a[href="#/contact/2"]')).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  } finally { await stop(fixture); }
+});

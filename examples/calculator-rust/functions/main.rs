@@ -1,6 +1,6 @@
 use core::num::NonZeroU32;
 use semaprax_generated_native_rust_sdk::{
-    bind_host, preflight, Callbacks, Functions, ImportError, NativeRustSdk,
+    bind_host, named, preflight, Callbacks, Functions, ImportError, NativeRustSdk,
     NativeRustSdkAdmissionError, NativeRustSdkCallError, NativeRustSdkImportResult,
     NativeRustSdkImports, NativeRustSdkStatusClass, RustHost,
 };
@@ -273,6 +273,15 @@ fn crossing_budget() -> Result<(), Error> {
         ));
         assert_eq!(remaining_crossings(&sdk), 2);
         assert_eq!(effects.get(), before);
+        assert_eq!(
+            named::apply { value: 20 }.call(&mut sdk),
+            Err(preflight::PreflightError::Insufficient {
+                required: 3,
+                remaining: 2,
+            })
+        );
+        assert_eq!(remaining_crossings(&sdk), 2);
+        assert_eq!(effects.get(), before);
         assert_eq!(sdk.apply(7), Err(NativeRustSdkCallError::AdapterRejected));
         assert_eq!(effects.get(), before + 1);
         assert_eq!(remaining_crossings(&sdk), 0);
@@ -283,6 +292,12 @@ fn crossing_budget() -> Result<(), Error> {
     assert_eq!(remaining_crossings(&independent), 4096);
     assert_eq!(independent.apply(20)?, 42);
     assert_eq!(remaining_crossings(&independent), 4093);
+    {
+        let mut sdk = independent;
+        assert_eq!(named::apply { value: 20 }.call(&mut sdk)?, 42);
+        assert_eq!(remaining_crossings(&sdk), 4090);
+    }
+    assert_eq!(&other.events[2..other.count], &[("double", 20), ("adjust", 40)]);
     Ok(())
 }
 

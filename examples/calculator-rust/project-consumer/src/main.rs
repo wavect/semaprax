@@ -2,7 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    exports, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
+    exports, named, preflight, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports,
+    NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -32,6 +33,12 @@ fn main() -> Result<(), exports::Error> {
             .and_then(|error| error.downcast_ref::<NativeRustSdkCallError>()),
         Some(&status)
     );
+    let mut sdk = NativeRustSdk::new(Host, &[]).expect("admit named calculator calls");
+    assert!(matches!(
+        named::divide { right: 0, left: 84 }.call(&mut sdk),
+        Err(preflight::PreflightError::Call(error)) if error == status
+    ));
+    assert_eq!(named::divide { right: 2, left: 84 }.call(&mut sdk), Ok(42));
     assert_eq!(failure, exports::Error::Call(status));
     assert_eq!(exports::divide(84, 2)?, 42);
 

@@ -46,7 +46,9 @@ fn example() -> Result<(), exports::Error> {
 ```
 
 Each call admits a fresh empty host. Reuse the explicit SDK for repeated
-calls when admission cost matters. The [consumer](consumer/src/main.rs)
+calls when admission cost matters. The [paired Rust measurements](admission/README.md)
+show how to bound a batch within the 4,096 crossings per SDK, including
+callbacks. The [consumer](consumer/src/main.rs)
 and [Project consumer](project-consumer/src/main.rs) distinguish a division
 contract failure inside `exports::Error::Call` from host admission failure
 and then divide successfully. Only non-indexed scalar packages without

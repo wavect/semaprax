@@ -106,6 +106,11 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     let full = web::task::snapshot(5, 200, row.as_bytes(), Some(&tag)).unwrap();
     let single_write = single.replace(&single.fields())?;
     let full_write = full.replace(&full.fields()).unwrap();
+    let pin = ("X-Semaprax-Source", web::SOURCE_DIGEST);
+    assert_eq!(task::list().source_header(), pin);
+    assert_eq!(web::task::list().source_header(), pin);
+    assert_eq!(single_write.source_header(), pin);
+    assert_eq!(full_write.source_header(), pin);
     assert_eq!(single_write.path(), full_write.path());
     assert_eq!(single_write.body(), full_write.body());
     assert_eq!(single_write.header(), ("X-Semaprax-If-Row", tag.as_str()));

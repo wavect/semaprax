@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod other;
 mod pages;
 mod web;
 
@@ -15,12 +16,14 @@ fn exchange(
     path: &str,
     body: Option<&[u8]>,
     header: Option<(&str, &str)>,
+    source: (&str, &str),
 ) -> (u16, String, Option<String>) {
     let frame = (
         method,
         path,
         body.map(|b| std::str::from_utf8(b).unwrap()),
         header,
+        source,
     );
     println!("{}", serde_json::to_string(&frame).unwrap());
     io::stdout().flush().unwrap();
@@ -30,7 +33,13 @@ fn exchange(
 }
 
 fn send<T>(request: Request<T>) -> Result<T, Error> {
-    let (status, text, _) = exchange(request.method(), request.path(), request.body(), None);
+    let (status, text, _) = exchange(
+        request.method(),
+        request.path(),
+        request.body(),
+        None,
+        request.source_header(),
+    );
     request.decode(status, text.as_bytes())
 }
 
@@ -40,13 +49,20 @@ fn guarded<T>(request: Guarded<T>) -> Result<T, Error> {
         request.path(),
         request.body(),
         Some(request.header()),
+        request.source_header(),
     );
     request.decode(status, text.as_bytes())
 }
 
 fn snapshot(id: i64) -> Result<Snapshot<task::Row>, Error> {
     let get = task::get(id)?;
-    let (status, text, header) = exchange(get.method(), get.path(), get.body(), None);
+    let (status, text, header) = exchange(
+        get.method(),
+        get.path(),
+        get.body(),
+        None,
+        get.source_header(),
+    );
     task::snapshot(id, status, text.as_bytes(), header.as_deref())
 }
 
@@ -160,8 +176,33 @@ fn main() -> Result<(), Error> {
     };
     // The transport dispatches the same request as a viewer, then the owner.
     assert!(matches!(send(increase()?), Err(Error::Status(403))));
+    // Two independently generated clients agree on the wire call, but their
+    // action implementations differ. Only the deployed source should run.
+    use other::task::actions::add_points as stale;
+    let old = stale::request(
+        1,
+        &stale::Input {
+            input_amount: 9_007_199_254_740_993,
+        },
+    )
+    .unwrap();
+    let current = increase()?;
+    assert_eq!(old.body(), current.body());
+    assert_eq!(old.path(), current.path());
+    assert_ne!(old.source_header(), current.source_header());
+    let (status, text, _) = exchange(
+        old.method(),
+        old.path(),
+        old.body(),
+        None,
+        old.source_header(),
+    );
+    assert!(matches!(
+        old.decode(status, text.as_bytes()),
+        Err(other::client::Error::Status(412))
+    ));
     let total = 9_007_199_254_740_995;
-    assert_eq!(send(increase()?)?.points, total);
+    assert_eq!(send(current)?.points, total);
     let list = send(task::list())?;
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].id, list[0].points), (1, total));

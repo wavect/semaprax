@@ -11,6 +11,9 @@ pub struct Request<T> {
 }
 
 impl<T> Request<T> {
+    pub fn source_header(&self) -> (&'static str, &'static str) {
+        ("X-Semaprax-Source", super::SOURCE_DIGEST)
+    }
     pub fn method(&self) -> &'static str {
         self.method
     }
@@ -81,6 +84,9 @@ pub struct Guarded<T> {
 }
 
 impl<T> Guarded<T> {
+    pub fn source_header(&self) -> (&'static str, &'static str) {
+        self.request.source_header()
+    }
     pub fn header(&self) -> (&'static str, &str) {
         ("X-Semaprax-If-Row", &self.digest)
     }

@@ -1,14 +1,19 @@
-// node workboard.mjs /absolute/generated/workboard /absolute/workboard-client
+// node workboard.mjs /absolute/generated/workboard /absolute/workboard-client /absolute/workboard.spx /absolute/other.spx
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import { start, stop } from "../tests/fixture.mjs";
 
-const [, , root, binary] = process.argv;
-assert.ok(isAbsolute(root) && isAbsolute(binary));
+const [, , root, binary, source, other] = process.argv;
+assert.ok([root, binary, source, other].every(isAbsolute));
+const sourceHeader = "X-Semaprax-Source";
+const revision = (path) => "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex");
+const current = revision(source), stale = revision(other);
+assert.notEqual(current, stale);
 const fixture = await start(root);
 const pin = "x-semaprax-session";
 const rowHeader = "X-Semaprax-Row", guardHeader = "X-Semaprax-If-Row";
@@ -67,7 +72,8 @@ try {
     ["GET", list + "?format=csv" + suffix, 200, viewer],
   ];
   const sequence = [
-    ["POST", list, 201], ["POST", add, 403, viewer], ["POST", add, 200],
+    ["POST", list, 201], ["POST", add, 403, viewer],
+    ["POST", add, 412, owner, undefined, stale], ["POST", add, 200],
     ["GET", list, 200], ["GET", row, 200], ["GET", row, 404, viewer], ["POST", done, 200], ["POST", done, 400],
     ["PUT", row, 200], ["DELETE", row, 204], ["GET", row, 404], ["GET", list, 200],
     ...[2, 3, 4, 5].map(() => ["POST", list, 201]),
@@ -85,13 +91,14 @@ try {
   const exit = once(child, "close");
   let index = 0;
   for await (const line of createInterface({ input: child.stdout })) {
-    const [method, path, body, guard] = JSON.parse(line);
-    const [verb, endpoint, status, actor = owner, version] = sequence[index++];
+    const [method, path, body, guard, sourcePin] = JSON.parse(line);
+    const [verb, endpoint, status, actor = owner, version, expected = current] = sequence[index++];
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === done) assert.equal(body, "{}");
-    const auth = { ...actor };
+    assert.deepEqual(sourcePin, [sourceHeader, expected]);
+    const auth = { ...actor, [sourceHeader]: expected };
     if (version !== undefined) {
       assert.ok(versions.has(version));
       assert.deepEqual(guard, [guardHeader, versions.get(version)]);

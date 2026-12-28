@@ -118,12 +118,7 @@ fn product(mono: &Mono, bounds: &Bounds) -> Interval {
         let Interval { low, high } = bounds.get(&name).copied().unwrap_or_default();
         // `DEGREE` bounds the exponent.
         let exponent = exponent as u32;
-        let factor = if exponent % 2 == 1 {
-            Interval {
-                low: power(low, exponent),
-                high: power(high, exponent),
-            }
-        } else if low.is_some_and(|low| low >= 0) {
+        let factor = if exponent % 2 == 1 || low.is_some_and(|low| low >= 0) {
             Interval {
                 low: power(low, exponent),
                 high: power(high, exponent),

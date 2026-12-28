@@ -435,6 +435,6 @@ mod tests {
         assert_eq!(steps_after_input(23_107_200, 10), 23_109_200);
         assert_eq!(steps_after_input(23_109_200, 1 << 20), MAX_STEPS_FOR_INPUT);
         assert_eq!(steps_after_input(1, usize::MAX), MAX_STEPS_FOR_INPUT);
-        assert!(MAX_STEPS_FOR_INPUT < MAX_STEPS_LIMIT);
+        const { assert!(MAX_STEPS_FOR_INPUT < MAX_STEPS_LIMIT) };
     }
 }

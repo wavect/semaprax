@@ -211,7 +211,7 @@ fn type_name(ty: &T) -> &'static str {
 
 fn know(state: &mut State, fact: Option<Poly>) {
     if let Some(fact) = fact {
-        if fact.value().map_or(true, |value| value < 0) && !state.facts.contains(&fact) {
+        if fact.value().is_none_or(|value| value < 0) && !state.facts.contains(&fact) {
             state.facts.push(fact);
         }
     }

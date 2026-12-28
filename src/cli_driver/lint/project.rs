@@ -144,7 +144,7 @@ pub(in super::super) fn prove_laws(modules: Vec<CheckedModule<'_>>, laws: &mut [
     let proofs = law_proofs(modules);
     for law in laws {
         if let Some(reasoning) = proofs.get(law.stable_id()) {
-            law.prove(*reasoning);
+            law.prove(reasoning);
         }
     }
 }

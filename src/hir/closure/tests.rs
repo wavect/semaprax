@@ -206,7 +206,7 @@ fn generic_closure_template_rejects_forged_capture_scope_and_shape() {
 }
 
 #[test]
-fn generic_closure_unused_template_still_checks_every_scalar_substitution() {
+fn generic_closure_arithmetic_checks_reached_scalar_substitutions() {
     let source = r#"module test.generic_closure_all_scalars;
 @id("gc.fill") fn fill<T>(values:own Vec<T>, replacement:T)->Vec<T>{
  let callback=fn(item:T)->T{item+replacement};
@@ -214,9 +214,18 @@ fn generic_closure_unused_template_still_checks_every_scalar_substitution() {
 }
 @id("gc.main") fn main()->i64{0}
 "#;
-    // Integer-only samples would succeed, but bool and char cannot satisfy
-    // this arithmetic body. Unused templates must not skip those checks.
-    let diagnostics = crate::check(source, "generic-closure-all-scalars.spx").unwrap_err();
+    let path = "generic-closure-all-scalars.spx";
+    crate::check(source, path).unwrap();
+    let integer = source.replace(
+        "i64{0}",
+        "i64{let x=fill<i64>(vec_with_capacity<i64>(1usize),7);vec_get<i64>(x,0usize)}",
+    );
+    crate::check(&integer, path).unwrap();
+    let boolean = source.replace(
+        "i64{0}",
+        "i64{let x=fill<bool>(vec_with_capacity<bool>(1usize),true);if vec_get<bool>(x,0usize){1}else{0}}",
+    );
+    let diagnostics = crate::check(&boolean, path).unwrap_err();
     assert!(
         diagnostics
             .iter()

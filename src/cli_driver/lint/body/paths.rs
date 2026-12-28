@@ -163,7 +163,7 @@ impl Walk<'_, '_> {
             for &(left, right, most) in &path.facts {
                 if let Some(at) = distance[right] {
                     let through = at.saturating_add(most);
-                    if distance[left].map_or(true, |known| through < known) {
+                    if distance[left].is_none_or(|known| through < known) {
                         distance[left] = Some(through);
                         changed = true;
                     }

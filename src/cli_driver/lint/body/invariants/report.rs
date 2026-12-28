@@ -88,7 +88,7 @@ pub(in super::super) fn decide(function: &ResolvedFunction, callees: &Callees) -
         return Some(undecided(text));
     };
     let first = |wanted: &dyn Fn(&Open) -> bool| {
-        let found = proof.open.iter().find(|open| wanted(*open));
+        let found = proof.open.iter().find(|open| wanted(open));
         found.map(|open| open.text.clone())
     };
     let ensures = |open: &Open| matches!(open.step, Shown::Ensures(_));

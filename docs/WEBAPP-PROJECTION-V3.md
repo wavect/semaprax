@@ -73,12 +73,12 @@ reads from the route and schema, without reusing rows from a previous view.
 
 | Destination | Data requested |
 | --- | --- |
-| Dashboard | All collections for counts and summaries |
-| List | The entity collection and reference targets for labels |
-| New | Reference targets for options, plus the entity collection when checking uniqueness |
-| Edit | The requested row and reference targets for options. Use the entity collection for lookup if a key check or self-reference already requires it |
-| Detail | The requested row, reference targets, collections that link back to the row, the account collection for actor names and the row's history |
-| Permitted audit | The audit log, account collection and reference targets for change labels |
+| Dashboard | One [summary request](WEBAPP-VIEWS-V1.md#dashboard-response) for readable totals and summary inputs |
+| List | The entity collection and display labels for reference targets |
+| New | Reference labels for options, plus the entity collection when checking uniqueness |
+| Edit | The requested row and reference labels for options. Use the entity collection for lookup if a key check or self-reference already requires it |
+| Detail | The requested row, reference and actor labels, collections that link back to the row and the row's history |
+| Permitted audit | The audit log, actor labels and reference labels for changes |
 | Unknown route, invalid ID or denied audit | No collections or history |
 
 The account login field counts as a unique key even without a declared
@@ -106,6 +106,38 @@ refusal, changing account or setup identity, or clearing a failed load. Signing
 back in starts with fresh list state even for the same account. This is local
 to the current page. Independent HTTP reads do not constitute an atomic server
 snapshot, and the server checks permissions on every request.
+
+### Display labels
+
+For example, `GET /api/~labels?entity=project&entity=member` returns the
+labels a task form needs for two selectors. The client sends the same
+session precondition as for a collection read. The server checks every
+selector before reading rows. Supply at least one `entity`. Unknown query
+keys, malformed UTF-8 or escapes, missing or unknown paths, and repeated
+paths after decoding produce HTTP 400. Each selected path appears once,
+in request order. The server checks read permission for each row and
+retains collection order.
+
+```json
+[{"entity":"project","labels":[{"id":7,"label":"Roadmap"}]},{"entity":"member","labels":[]}]
+```
+
+Each entry contains a positive signed 64-bit JSON integer and the exact
+first stored string field, including an empty string. With no stored
+string the label is `#` followed by the decimal ID. Hidden rows contribute
+no label. Links to unavailable targets show an ID without a link.
+No other stored fields, computed fields or rollups appear. The request
+still scans each selected collection and returns every readable label.
+
+The browser groups paths in schema order and starts another request
+when adding a path would exceed 4,096 encoded query characters. It
+keeps individual paths intact. A collection already needed for another
+purpose supplies its own labels. The browser checks the group order,
+shape, types, positive IDs and uniqueness before displaying the view.
+A failed batch discards the whole view. Separate HTTP requests can
+observe different server states.
+
+### Pending operations
 
 A view allows one pending create, save or delete. Navigation or a session
 change invalidates its outstanding callbacks. The client checks again after

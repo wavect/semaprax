@@ -16,6 +16,11 @@ test("export enum fields named q and format without overwriting CSV controls", a
   const header = "id,search,spx_736561726368,q,format\r\n";
   const first = "1,Open,Closed,Open,Closed\r\n";
   try {
+    const labels = await page.request.get(url("api/~labels?entity=probe"));
+    expect(labels.status()).toBe(200);
+    expect(await labels.json()).toEqual([{
+      entity: "probe", labels: [1, 2, 3].map(id => ({ id, label: "#" + id })),
+    }]);
     const all = await get("format=csv");
     expect(all.status()).toBe(200);
     expect(await all.text()).toBe(header + first + "2,Open,Closed,Closed,Closed\r\n3,Open,Closed,Open,Open\r\n");

@@ -55,6 +55,23 @@ try {
   const headers = { "x-semaprax-session": pin, "x-csrf-token": (await csrf.json()).token,
     cookie: csrf.headers.get("set-cookie").split(";")[0] };
   await page("limit=1", 405, { method: "DELETE", headers });
+  // The label projection preserves stored order and exact IDs even though
+  // pages explicitly sort by ID. Do not parse the wire integers as doubles.
+  const groups = "~labels?entity=task&entity=member";
+  const labels = task.map(({ id, title }) => '{"id":' + id + ',"label":' + JSON.stringify(title) + '}');
+  const expectedLabels = '[{"entity":"task","labels":[' + labels.join(",") + ']},{"entity":"member","labels":[]}]';
+  assert.equal(await read(groups, 200, { headers: { "x-semaprax-session": pin } }), expectedLabels);
+  assert.equal(await read("~labels?%65ntity=ta%73k&entity=member"), expectedLabels);
+  for (const bad of [
+    "", "?", "?entity", "?entity=", "?entity=task&", "?entity=task&%65ntity=ta%73k",
+    "?entity=task&entity=unknown", "?entity=task&entity=%FF", "?entity=task&entity=%",
+    "?entity=task&q=Tea", "?entity=Task", "?entity=__proto__", "?entity=task%00",
+  ]) {
+    assert.equal(await read("~labels" + bad, 400), '{"error":"invalid label query"}');
+  }
+  await read(groups, 401, { headers: { "x-semaprax-session": "invalid" } });
+  await read(groups, 403, { method: "DELETE" });
+  await read(groups, 405, { method: "DELETE", headers });
   assert.equal(await read("task"), full);
   assert.equal(await read("audit"), "[]");
   console.log("Workboard 101 rows and first 25 response bytes", Buffer.byteLength(full), Buffer.byteLength(first));

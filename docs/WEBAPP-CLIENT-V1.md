@@ -85,6 +85,7 @@ source and compiler when the contract changes.
 | List readable rows | `GET /api/{entity}` | 200, array | `list()` or `filtered(&filters)` |
 | Export filtered rows | `GET /api/{entity}?format=csv` | 200, CSV text | `csv(&filters)` |
 | Dashboard totals | `GET /api/~dashboard` | 200, [all entity tiles](WEBAPP-VIEWS-V1.md#dashboard-response) | HTTP only |
+| Display labels | `GET /api/~labels?entity={entity}` | 200, [one label group](WEBAPP-PROJECTION-V3.md#display-labels) | `labels()` |
 | Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
@@ -159,6 +160,28 @@ conversion. A float input must be finite. Booleans map to `bool`, text to
 A computed output is `client::Computed<T>`, either `Value(T)` or
 `Error { error: String }`. A computed error can accompany a successful
 row read. Computed fields are absent from `Fields`.
+
+## Read display labels from Rust
+
+Use `web::task::labels()` to populate a selector. The request works in
+the full module and a `--entity task` client. The transport supplies the
+cookie, session precondition and response size limit, just as for
+`task::list()`. The response contains only readable IDs and display text.
+
+```rust
+fn choices(status: u16, body: &[u8]) -> Result<Vec<web::client::Label>, web::client::Error> {
+    let request = web::task::labels();
+    assert_eq!(request.path(), "/api/~labels?entity=task");
+    request.decode(status, body)
+}
+```
+
+Each `Label` exposes `id: i64` and `label: String`. Use the ID as the
+selection key. Display strings can repeat and must be treated as text.
+The decoder requires exactly the requested group with unique positive
+IDs and rejects extra fields. Entities without a stored string field
+require the exact `#<id>` fallback. HTTP callers can request
+[multiple groups](WEBAPP-PROJECTION-V3.md#display-labels) in one read.
 
 ## Filter and export from Rust
 

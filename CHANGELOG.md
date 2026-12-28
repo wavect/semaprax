@@ -1,3 +1,9 @@
+## Rust Web request memory
+
+- [Limit the JSON buffer](platform-tests/webapp-browser-v1/README.md#rust-request-buffer)
+  while building requests. Oversized bodies still report an invalid field
+  if one occurs later in the input (#3471).
+
 ## Web list pages
 
 - Tables, cards and boards now load [up to 25 rows](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)

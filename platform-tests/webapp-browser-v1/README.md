@@ -353,3 +353,45 @@ the digest. A fresh guarded deletion succeeds. TeamDesk compiles both
 the full and task-only modules. The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
+
+## Rust request buffer
+
+The [capacity probe](measure-body-buffer.rs) compares the original
+`serde_json::to_vec` call at `e44224327` with the generated client's
+writer at `c3a562fca` on identical single-field inputs. Both vectors
+only grow, so their final capacities give the largest capacity in bytes.
+All three requests exceed the limit. The probe also checks rejection
+through the action builder.
+
+| Label | Input bytes | JSON bytes | Previous capacity | Bounded capacity |
+| --- | ---: | ---: | ---: | ---: |
+| Plain ASCII | 4,194,304 | 4,194,316 | 8,388,628 | 128 |
+| NUL characters | 1,048,576 | 6,291,468 | 8,388,608 | 1,048,576 |
+| Two runs separated by LF | 1,400,001 | 1,400,014 | 1,400,020 | 1,048,576 |
+
+The plain label arrives as one large chunk. The writer discards it after
+buffering only the prefix. Escaped text arrives in small chunks. The
+writer requests at most 1 MiB of vector capacity. Allocator overhead,
+transient reallocations, input storage and process memory are outside
+this measurement. Serialization continues to validate the input.
+
+Run from the repository root with the locked Rust dependencies cached
+and `TMPDIR` set to the scratch volume.
+
+```sh
+here=platform-tests/webapp-browser-v1
+out=$(mktemp -d "$TMPDIR/body-buffer.XXXXXXXX")
+mkdir "$out/src"
+cp "$here/rust-client/Cargo.toml" "$here/rust-client/Cargo.lock" "$out/"
+cp "$here/measure-body-buffer.rs" "$out/src/main.rs"
+cp src/webapp/rust_client_support.rs.in "$out/src/"
+CARGO_TARGET_DIR="$out/target" cargo run --offline --locked --jobs 1 --manifest-path "$out/Cargo.toml"
+```
+
+The [edge client](rust-client/src/bin/edge.rs) checks the exact byte
+boundary, one extra byte and invalid float precedence for plain and
+guarded writes. The shared writer adds 915 source bytes, 213 o200k_base
+tokens and 211 cl100k_base tokens per generated module on Workboard,
+TeamDesk, task-only TeamDesk and the edge fixture. Both renderers used
+the same checked inputs with the local `53471376b` compiler library and
+`tiktoken` 0.12.0 `encode_ordinary`.

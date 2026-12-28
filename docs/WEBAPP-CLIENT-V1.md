@@ -334,8 +334,16 @@ example, `type` becomes `spx_74797065`. Wire names remain unchanged.
 `csv` returns a `Request<String>`. Other builders return
 `Result<Request<T>, client::Error>`, with `T` equal to `Row` or `()` for
 delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
-as nonfinite floats and nonpositive references give `InvalidBody`. An encoded request body over
-1,048,576 bytes gives `BodyTooLarge`. The size check runs after serialization.
+as nonfinite floats and nonpositive references give `InvalidBody`.
+
+The request builder accepts up to 1,048,576 encoded JSON bytes, including
+quotes, escapes and UTF-8. Create, replace, guarded replace and action
+requests use the same [bounded buffer](../platform-tests/webapp-browser-v1/README.md#rust-request-buffer).
+If a chunk would exceed the limit, the encoder discards it and all later
+chunks. It still validates later fields. An invalid field therefore gives
+`InvalidBody` even after overflow. Otherwise an oversized body gives
+`BodyTooLarge`. Neither failure produces a request. Caller-owned strings
+and time spent encoding them remain the caller's responsibility.
 
 Send `method()`, `path()` and the optional JSON bytes from `body()` without
 re-encoding them. Cap response bytes in the transport before calling

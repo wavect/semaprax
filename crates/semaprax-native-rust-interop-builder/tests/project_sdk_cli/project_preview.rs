@@ -69,9 +69,7 @@ pub(super) fn assert_published(manifest: &Path, output: &Path, result: &Output) 
     }
 }
 
-#[test]
-fn project_preview_authenticates_the_linked_calculator_without_tools() {
-    let root = TestRoot::new();
+fn calculator(root: &TestRoot) -> std::path::PathBuf {
     let src = root.0.join("src");
     fs::create_dir(&src).unwrap();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/calculator-project");
@@ -81,6 +79,14 @@ fn project_preview_authenticates_the_linked_calculator_without_tools() {
         fs::copy(example.join("src").join(file), src.join(file)).unwrap();
     }
 
+    manifest
+}
+
+#[test]
+fn project_preview_authenticates_the_linked_calculator_without_tools() {
+    let root = TestRoot::new();
+    let manifest = calculator(&root);
+    let src = root.0.join("src");
     let bytes = success(&manifest, &["--json"]);
     assert_eq!(bytes, success(&manifest, &["--json"]));
     let api: Value = serde_json::from_str(&bytes).unwrap();
@@ -203,4 +209,139 @@ fn project_preview_rejects_bad_manifests_profiles_and_modes_before_output() {
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
     }
+}
+
+fn call_plan(manifest: &Path) -> Value {
+    let bytes = success(manifest, &["--call-plan"]);
+    assert_eq!(bytes, success(manifest, &["--call-plan"]));
+    let plan: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(bytes, format!("{plan}\n"));
+    assert_eq!(plan["schema"], "semaprax.native-rust-sdk-call-plan.v1");
+    assert_eq!(plan["crossing_limit"], 4096);
+    let preview: Value = serde_json::from_str(&success(manifest, &["--json"])).unwrap();
+    for key in [
+        "module",
+        "project_revision",
+        "workspace_revision",
+        "subject_digest",
+        "descriptor_digest",
+        "target_triple",
+        "capabilities",
+    ] {
+        assert!(!preview[key].is_null(), "{key}");
+        assert_eq!(plan[key], preview[key], "{key}");
+    }
+    for key in ["exports", "imports"] {
+        let expected = preview[key].as_array().unwrap();
+        let actual = plan[key].as_array().unwrap();
+        assert_eq!(actual.len(), expected.len());
+        for (row, signature) in actual.iter().zip(expected) {
+            assert_eq!(row["id"], signature["id"]);
+        }
+    }
+    plan
+}
+
+#[test]
+fn project_call_plan_binds_linked_names_positions_and_crossings_without_tools() {
+    let root = TestRoot::new();
+    let manifest = calculator(&root);
+    let plan = call_plan(&manifest);
+    assert_eq!(plan["imports"], json!([]));
+    let exports = plan["exports"].as_array().unwrap();
+    assert_eq!(exports.len(), 6);
+    assert!(exports.iter().all(|row| row["crossings_upper"] == 1));
+    let divide = &exports[1];
+    assert_eq!(divide["id"], "calculator.divide");
+    assert_eq!(divide["result"], "i64");
+    let pair = |first: &str, second: &str| {
+        json!([
+            {"rust":"arg_0", "source":first, "type":"i64"},
+            {"rust":"arg_1", "source":second, "type":"i64"},
+        ])
+    };
+    assert_eq!(divide["parameters"], pair("left", "right"));
+
+    let core = root.0.join("src/core.spx");
+    let original = fs::read_to_string(&core).unwrap();
+    let swapped = original.replace(
+        "fn divide(left: i64, right: i64)",
+        "fn divide(right: i64, left: i64)",
+    );
+    assert_ne!(swapped, original);
+    fs::write(&core, swapped).unwrap();
+    let revised = call_plan(&manifest);
+    assert_eq!(revised["exports"][1]["parameters"], pair("right", "left"));
+    assert_ne!(revised["project_revision"], plan["project_revision"]);
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(root.0.join("src")).unwrap().count(), 3);
+
+    let callback = TestRoot::new();
+    let manifest = callback.0.join("semaprax.toml");
+    fs::create_dir(callback.0.join("src")).unwrap();
+    fs::write(&manifest, super::CALLBACK_MANIFEST).unwrap();
+    for (name, source) in [
+        ("src/app.spx", super::CALLBACK_APP),
+        ("src/tests.spx", super::CALLBACK_TESTS),
+    ] {
+        let program = semaprax::parse(source, Path::new(name)).unwrap();
+        fs::write(callback.0.join(name), semaprax::format::canonical(&program)).unwrap();
+    }
+    let effectful = call_plan(&manifest);
+    assert_eq!(effectful["capabilities"], json!(["host.adjust"]));
+    let apply = &effectful["exports"][0];
+    assert_eq!(apply["id"], "callback.apply");
+    assert_eq!(apply["parameters"], pair("left", "right"));
+    assert_eq!(apply["crossings_upper"], 2);
+    let import = &effectful["imports"][0];
+    assert_eq!(import["id"], "callback.host.adjust");
+    assert_eq!(
+        import["parameters"],
+        json!([{"rust":"arg_0","source":"value","type":"i64"}])
+    );
+    assert_eq!(import["result"], "i64");
+    assert_eq!(import["failure_domain"], "callback.host.v1");
+    assert_eq!(fs::read_dir(&callback.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(callback.0.join("src")).unwrap().count(), 2);
+}
+
+#[test]
+fn project_call_plan_rejects_conflicting_modes_builds_and_unsupported_profiles() {
+    let root = TestRoot::new();
+    let manifest = root.0.join("semaprax.toml");
+    for flags in [
+        ["--call-plan", "--call-plan"],
+        ["--call-plan", "--json"],
+        ["--json", "--call-plan"],
+        ["--rust-host", "--call-plan"],
+        ["--call-plan", "--rust-host"],
+    ] {
+        let output = preview(&manifest, &flags);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            stderr(&output),
+            "SPX-B112: invalid Native Rust SDK preview-project options\n"
+        );
+    }
+    let output = binary()
+        .args(["project", "--manifest-path"])
+        .arg(&manifest)
+        .arg("--output")
+        .arg(root.0.join("out"))
+        .arg("--call-plan")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(stderr(&output).starts_with("SPX-B112:"));
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/collection-record-order/semaprax.toml");
+    let output = preview(&fs::canonicalize(example).unwrap(), &["--call-plan"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(stderr(&output),
+        "SPX-J114: a Project with profile `language-command-io.collection-record.v1` has no standalone Native Rust SDK; use `semaprax build --target rust`\n");
 }

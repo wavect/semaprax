@@ -1,7 +1,9 @@
 //! Single-source transport and read-only previews. The public builder owns all tool and output authority.
 use super::{option_value, BTreeMap, CliError, ExitCode, OsString, PathBuf};
+use semaprax::diagnostic::Diagnostic;
 use semaprax_native_rust_interop::{
-    build_native_rust_sdk, preview_native_rust_sdk, preview_project_native_rust_sdk,
+    build_native_rust_sdk, preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
+    preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
     NativeRustSdkExport, NativeRustSdkImport, NativeRustSdkOptions, NativeRustSdkPreview,
 };
 use serde_json::json;
@@ -32,9 +34,23 @@ enum Preview {
     RustHost,
 }
 
+enum Report {
+    Signatures(Preview),
+    CallPlan,
+}
+
+fn report_format(flag: &str) -> Option<Report> {
+    match flag {
+        "--json" => Some(Report::Signatures(Preview::Json)),
+        "--rust-host" => Some(Report::Signatures(Preview::RustHost)),
+        "--call-plan" => Some(Report::CallPlan),
+        _ => None,
+    }
+}
+
 enum Destination {
     Build(PathBuf),
-    Preview(Preview),
+    Preview(Report),
 }
 
 fn parse(
@@ -55,8 +71,7 @@ fn parse(
             "--export" => select(&mut options.exports, 32, option_value(&mut args).ok()?)?,
             "--import" => select(&mut options.imports, 32, option_value(&mut args).ok()?)?,
             "--capability" => select(&mut options.capabilities, 64, option_value(&mut args).ok()?)?,
-            "--json" if preview && format.is_none() => format = Some(Preview::Json),
-            "--rust-host" if preview && format.is_none() => format = Some(Preview::RustHost),
+            flag if preview && format.is_none() => format = Some(report_format(flag)?),
             "--output" if !preview && output.is_none() => {
                 output = Some(PathBuf::from(option_value(&mut args).ok()?));
             }
@@ -73,7 +88,7 @@ fn parse(
         return None;
     }
     let destination = if preview {
-        Destination::Preview(format.unwrap_or(Preview::Text))
+        Destination::Preview(format.unwrap_or(Report::Signatures(Preview::Text)))
     } else {
         Destination::Build(output.filter(|path| path.is_absolute())?)
     };
@@ -198,7 +213,7 @@ fn rust_host(imports: &[NativeRustSdkImport]) -> Option<String> {
     Some(output)
 }
 
-fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, Preview)> {
+fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, Report)> {
     let mut manifest = None;
     let mut format = None;
     while let Some(flag) = args.next() {
@@ -206,12 +221,14 @@ fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf,
             "--manifest-path" if manifest.is_none() => {
                 manifest = Some(PathBuf::from(option_value(&mut args).ok()?));
             }
-            "--json" if format.is_none() => format = Some(Preview::Json),
-            "--rust-host" if format.is_none() => format = Some(Preview::RustHost),
+            flag if format.is_none() => format = Some(report_format(flag)?),
             _ => return None,
         }
     }
-    Some((manifest?, format.unwrap_or(Preview::Text)))
+    Some((
+        manifest?,
+        format.unwrap_or(Report::Signatures(Preview::Text)),
+    ))
 }
 
 pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<String, ExitCode> {
@@ -219,7 +236,7 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
         eprintln!("SPX-B112: invalid Native Rust SDK preview-project options");
         ExitCode::from(2)
     })?;
-    let api = preview_project_native_rust_sdk(&manifest).map_err(|diagnostics| {
+    let failed = |diagnostics: Vec<Diagnostic>| {
         for diagnostic in diagnostics {
             if diagnostic.code == "SPX-J114" {
                 eprintln!("{}: {}", diagnostic.code, diagnostic.message);
@@ -231,7 +248,11 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
             }
         }
         ExitCode::FAILURE
-    })?;
+    };
+    let Report::Signatures(format) = format else {
+        return preview_project_native_rust_sdk_call_plan_json(&manifest).map_err(failed);
+    };
+    let api = preview_project_native_rust_sdk(&manifest).map_err(failed)?;
     match format {
         Preview::Text => Ok(format!(
             "{}\nproject_revision {}\nworkspace_revision {}\nsubject_digest {}\ndescriptor_digest {}",
@@ -269,13 +290,17 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
     })?;
     let output = match destination {
         Destination::Preview(format) => {
-            let api = preview_native_rust_sdk(&text, Path::new("stdin.spx"), options).map_err(
-                |diagnostics| {
-                    let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
-                    eprintln!("{code}: Native Rust SDK preview failed");
-                    ExitCode::FAILURE
-                },
-            )?;
+            let failed = |diagnostics: Vec<Diagnostic>| {
+                let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
+                eprintln!("{code}: Native Rust SDK preview failed");
+                ExitCode::FAILURE
+            };
+            let path = Path::new("stdin.spx");
+            let Report::Signatures(format) = format else {
+                return preview_native_rust_sdk_call_plan_json(&text, path, options)
+                    .map_err(failed);
+            };
+            let api = preview_native_rust_sdk(&text, path, options).map_err(failed)?;
             return match format {
                 Preview::Text => Ok(preview_text(
                     &api.module,

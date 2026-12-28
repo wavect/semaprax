@@ -632,6 +632,7 @@ fn configured_effectful_project_build_emits_one_canonical_result() {
         assert!(value[field].as_str().unwrap().starts_with("sha256:"));
     }
     assert!(output.join("semaprax.native-rust-sdk.json").is_file());
+    project_preview::assert_published(&manifest, &output, &result);
 }
 
 #[test]
@@ -880,6 +881,8 @@ fn configured_effectful_project_build_publishes_both_call_directions() {
         .output()
         .unwrap();
     assert!(result.status.success(), "{}", stderr(&result));
+
+    project_preview::assert_published(&project.join("semaprax.toml"), &output, &result);
 
     // Both directions reach the published package.
     let manifest: serde_json::Value =

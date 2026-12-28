@@ -32,6 +32,43 @@ fn success(manifest: &Path, flags: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+// Compare independently prepared previews with real Phase C output. Exercise
+// this for both the linked, export-only calculator and a callback Project.
+pub(super) fn assert_published(manifest: &Path, output: &Path, result: &Output) {
+    let api: Value = serde_json::from_str(&success(manifest, &["--json"])).unwrap();
+    let published: Value = serde_json::from_slice(&result.stdout).unwrap();
+    for key in [
+        "project_revision",
+        "workspace_revision",
+        "subject_digest",
+        "target_triple",
+    ] {
+        assert_eq!(api[key], published[key], "{key}");
+    }
+    let package: Value =
+        serde_json::from_slice(&fs::read(output.join("semaprax.native-rust-sdk.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        api["descriptor_digest"],
+        package["inner"]["descriptor_digest"]
+    );
+    let facade = fs::read_to_string(output.join("src/lib.rs")).unwrap();
+    for direction in ["exports", "imports"] {
+        let signatures = api[direction].as_array().unwrap();
+        let declarations = package[direction].as_array().unwrap();
+        assert_eq!(signatures.len(), declarations.len());
+        for (signature, declaration) in signatures.iter().zip(declarations) {
+            assert_eq!(signature["id"], declaration["id"]);
+            assert!(facade.contains(signature["encoded"].as_str().unwrap()));
+            for key in ["direct", "callback"] {
+                if let Some(method) = signature[key].as_str() {
+                    assert!(facade.contains(method), "{method}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn project_preview_authenticates_the_linked_calculator_without_tools() {
     let root = TestRoot::new();

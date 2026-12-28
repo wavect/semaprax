@@ -52,7 +52,7 @@ fn snapshot(id: i64) -> Result<Snapshot<task::Row>, Error> {
 
 fn concurrent_edits() -> Result<(), Error> {
     assert_eq!(ROW_HEADER, "X-Semaprax-Row");
-    let mut fields = task::Fields {
+    let fields = task::Fields {
         title: "Shared".into(),
         points: 2,
         stage: Stage::Open,
@@ -62,6 +62,7 @@ fn concurrent_edits() -> Result<(), Error> {
     let first = snapshot(id)?;
     let second = snapshot(id)?;
     assert_eq!(first.row().points, 2);
+    let mut fields = first.fields();
     fields.points = 3;
     // The viewer may read this row but never replace it, even with its digest.
     assert!(matches!(

@@ -268,6 +268,20 @@ pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
     client::snapshot(get(id)?, status, body, row_header)
 }
 impl client::Snapshot<Row> {
+    pub fn fields(&self) -> Fields {
+        Fields {
+"#,
+        );
+        // Start a draft from the exact stored values. Synthetic id, computed
+        // fields and rollups must never enter a replacement request.
+        for stored in &entity.fields {
+            let name = ident(&stored.name);
+            let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
+            writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+        }
+        out.push_str(
+            r#"        }
+    }
     pub fn replace(&self, fields: &Fields) -> Result<client::Guarded<Row>, client::Error> {
         Ok(self.guard(replace(self.row().id, fields)?))
     }

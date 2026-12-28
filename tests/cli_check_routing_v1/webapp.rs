@@ -95,6 +95,11 @@ fn inventory(example: &str, module: &str) -> Value {
         &["--rust-client", "app.spx"],
     );
     assert!(rust.contains(&format!("pub const SOURCE_DIGEST: &str = \"{digest}\";")));
+    let member = rust.split_once("pub mod member {").unwrap().1;
+    let member = member.split_once("pub mod ").unwrap().0;
+    assert!(member.contains("pub fn get("));
+    assert!(!member.contains("pub fn snapshot("));
+    assert!(!member.contains("pub struct Fields"));
     for private in [
         "TaskView",
         "TaskChanges",

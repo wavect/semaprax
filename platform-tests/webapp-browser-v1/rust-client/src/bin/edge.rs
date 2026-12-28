@@ -41,6 +41,13 @@ fn main() -> Result<(), web::client::Error> {
     let get = client::get(1)?;
     let json = format!(r#"{{"id":1,"double":18014398509481986,{}"#, &wire[1..]);
     let row = get.decode(200, json.as_bytes())?;
+    let tag = "d".repeat(64);
+    let original = client::snapshot(1, 200, json.as_bytes(), Some(&tag))?;
+    let mut draft = original.fields();
+    assert_eq!(draft, fields);
+    assert_eq!(original.replace(&draft)?.body(), Some(wire.as_bytes()));
+    draft.label.push('!');
+    assert_eq!(original.row().label, "雪");
     assert_eq!(row.spx_64796e, fields.spx_64796e);
     assert!(row.spx_7370785f363437393665);
     assert_eq!(

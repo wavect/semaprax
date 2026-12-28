@@ -40,6 +40,54 @@ fn escaped_cases() {
     }
 }
 
+fn window_columns(row: &str) {
+    use client::Column;
+    use web::client::{Error, Sort};
+    let other = row.replace(r#""id":1"#, r#""id":2"#);
+    let pair = |a: &str, b: &str| format!(r#"{{"page":1,"total":2,"rows":[{a},{b}]}}"#);
+    // U+1F642 precedes U+E000 by UTF-16 units. Closed precedes Open on
+    // the wire, though Mode declares Open first. Never round through f64.
+    let astral = row.replace('雪', "🙂");
+    let bmp = other.replace('雪', "\u{e000}");
+    let lower = other.replace("9007199254740993", "9007199254740992");
+    let computed = other.replace("18014398509481986", "18014398509481985");
+    let inactive = other.replace("true", "false");
+    let closed = other.replace("Open", "Closed");
+    let marker = other.replace('🙂', "\u{e000}");
+    let cases: [(Column, &str, &str, &str); 7] = [
+        (Column::id, "id", row, &other),
+        (Column::spx_64796e, "dyn", &lower, row),
+        (
+            Column::spx_7370785f363437393665,
+            "spx_64796e",
+            &inactive,
+            row,
+        ),
+        (Column::double, "double", &computed, row),
+        (Column::mode, "mode", &closed, row),
+        (Column::label, "label", &astral, &bmp),
+        (Column::marker, "marker", row, &marker),
+    ];
+    for (column, field, first, second) in cases {
+        let request = client::window(1, &Default::default(), Some(Sort::Asc(column))).unwrap();
+        assert_eq!(
+            request.path(),
+            format!("/api/client/window?page=1&sort={field}&dir=asc")
+        );
+        assert!(
+            request.decode(200, pair(first, second).as_bytes()).is_ok(),
+            "{field}"
+        );
+        assert!(
+            matches!(
+                request.decode(200, pair(second, first).as_bytes()),
+                Err(Error::InvalidResponse)
+            ),
+            "{field}"
+        );
+    }
+}
+
 fn main() -> Result<(), web::client::Error> {
     escaped_cases();
     // The source field named like the escaped keyword must stay distinct.
@@ -124,6 +172,7 @@ fn main() -> Result<(), web::client::Error> {
 
     let get = client::get(1)?;
     let json = format!(r#"{{"id":1,"double":18014398509481986,{}"#, &wire[1..]);
+    window_columns(&json);
     let row = get.decode(200, json.as_bytes())?;
     let tag = "d".repeat(64);
     let original = client::snapshot(1, 200, json.as_bytes(), Some(&tag))?;

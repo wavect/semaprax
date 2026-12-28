@@ -170,6 +170,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
         task::filtered(&filters).path(),
         web::task::filtered(&all).path()
     );
+    compare_windows(row, &filters, &all);
     assert_eq!(task::csv(&filters).path(), web::task::csv(&all).path());
     let tag = "b".repeat(64);
     let single = task::snapshot(5, 200, row.as_bytes(), Some(&tag))?;
@@ -251,6 +252,96 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
         );
     }
     Ok(())
+}
+
+fn compare_windows(row: &str, filters: &selected::task::Filters, all: &web::task::Filters) {
+    use selected::{
+        client::{Error, Sort},
+        task::{window, Column},
+    };
+    let sorted = window(1, filters, Some(Sort::Desc(Column::remaining))).unwrap();
+    let full = web::task::window(
+        1,
+        all,
+        Some(web::client::Sort::Desc(web::task::Column::remaining)),
+    )
+    .unwrap();
+    assert_eq!(sorted.path(), "/api/task/window?page=1&q=Verify%20references&filter.priority=High&filter.status=Todo&sort=remaining&dir=desc");
+    assert_eq!(full.path(), sorted.path());
+    assert_eq!(sorted.method(), "GET");
+    assert!(sorted.body().is_none());
+    let other = row.replace(r#""id":5"#, r#""id":6"#);
+    let low = other.replace(r#""remaining":3"#, r#""remaining":1"#);
+    let failed = other.replace(r#""remaining":3"#, r#""remaining":{"error":"overflow"}"#);
+    let pair = |a: &str, b: &str| format!(r#"{{"page":1,"total":2,"rows":[{a},{b}]}}"#);
+    for (body, ids) in [
+        (pair(row, &low), [5, 6]),
+        (pair(&failed, row), [6, 5]),
+        (pair(&other, row), [6, 5]),
+    ] {
+        let single = sorted.decode(200, body.as_bytes()).unwrap();
+        let both = full.decode(200, body.as_bytes()).unwrap();
+        assert_eq!((single.page, single.total, single.rows.len()), (1, 2, 2));
+        assert_eq!((both.page, both.total), (1, 2));
+        assert_eq!(single.rows.iter().map(|r| r.id).collect::<Vec<_>>(), ids);
+        assert_eq!(both.rows.iter().map(|r| r.id).collect::<Vec<_>>(), ids);
+    }
+    for body in [pair(&low, row), pair(row, &failed), pair(row, row)] {
+        assert!(matches!(
+            sorted.decode(200, body.as_bytes()),
+            Err(Error::InvalidResponse)
+        ));
+        assert!(matches!(
+            full.decode(200, body.as_bytes()),
+            Err(web::client::Error::InvalidResponse)
+        ));
+    }
+
+    let plain = |page| window(page, &Default::default(), None);
+    let max = i32::MAX as u32;
+    assert!(plain(0).is_err() && plain(max + 1).is_err());
+    let last = plain(max).unwrap();
+    assert_eq!(last.path(), "/api/task/window?page=2147483647");
+    let reply = |page: u32, total: u64, rows: &str| {
+        format!(r#"{{"page":{page},"total":{total},"rows":[{rows}]}}"#)
+    };
+    let clamped = reply(2, 26, row);
+    let result = last.decode(200, clamped.as_bytes()).unwrap();
+    assert_eq!((result.page, result.total, result.rows[0].id), (2, 26, 5));
+    assert!(last
+        .decode(200, reply(1, 0, "").as_bytes())
+        .unwrap()
+        .rows
+        .is_empty());
+    assert!(plain(1).unwrap().decode(200, clamped.as_bytes()).is_err());
+    let rows = (1..=25)
+        .map(|id| row.replace(r#""id":5"#, &format!(r#""id":{id}"#)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let limit = u64::from(max) * 25;
+    assert_eq!(
+        last.decode(200, reply(max, limit, &rows).as_bytes())
+            .unwrap()
+            .total,
+        limit
+    );
+    for bad in [
+        reply(max, limit + 1, &rows),
+        reply(1, 26, &rows),
+        reply(2, 26, ""),
+        reply(1, 2, row),
+        reply(1, 0, row),
+        reply(0, 0, ""),
+        clamped.replace("26", r#""26""#),
+        clamped.replacen('{', r#"{"page":2,"#, 1),
+        clamped.replacen('{', r#"{"extra":true,"#, 1),
+        format!("[2,26,[{row}]]"),
+    ] {
+        assert!(matches!(
+            last.decode(200, bad.as_bytes()),
+            Err(Error::InvalidResponse)
+        ));
+    }
 }
 
 fn compare_labels() -> Result<(), selected::client::Error> {

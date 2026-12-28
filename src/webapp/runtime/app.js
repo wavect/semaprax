@@ -31,19 +31,30 @@ function boundHeaders(pin) {
   if (!validPin(pin)) throw new Error("invalid session precondition");
   return { [sessionHeader]: pin };
 }
+// The source pin applies even before a session exists and before CSRF
+// issuance. Report mismatches only at the still-current view's boundary.
+class SourceMismatch extends Error {}
+async function sourceFetch(url, options = {}) {
+  if (!/^sha256:[0-9a-f]{64}$/.test(S.sourceDigest)) throw new SourceMismatch();
+  const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest };
+  const response = await fetch(url, { ...options, headers, redirect: "error" });
+  if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1")
+    throw new SourceMismatch();
+  return response;
+}
 async function api(method, url, pin, body, current, match) {
   // Only session discovery and explicit sign-in start outside a view.
   const unbound = url === "/api/session" && (method === "GET" || method === "POST");
   const headers = unbound ? {} : boundHeaders(pin);
   if (body) headers["content-type"] = "application/json";
   if (!["GET", "HEAD"].includes(method)) {
-    const csrf = await fetch("/api/session/csrf");
+    const csrf = await sourceFetch("/api/session/csrf");
     if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
     headers["x-csrf-token"] = (await csrf.json()).token;
     if (current && !current()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
-  const r = await fetch(url, { method, headers, body, redirect: "error" });
+  const r = await sourceFetch(url, { method, headers, body });
   const text = await r.text();
   let data = null;
   if (text) try { data = rt.parseJSON(text); } catch { /* non-JSON body */ }
@@ -320,23 +331,25 @@ function workflowBoard(e, field, rows) {
       group.length ? h("ul", {}, group.map(card)) : h("p", { class: "empty" }, "No rows on this page"))));
 }
 
-// A plain navigation cannot send a session precondition. Fetch the exact
+// A plain navigation cannot send source or session preconditions. Fetch the exact
 // CSV bytes for this view and keep the download URL local and short lived.
 async function exportCsv(url, filename) {
   const view = visible, pin = PIN;
   if (!view.current()) return;
   try {
-    const res = await fetch(url, { headers: boundHeaders(pin), redirect: "error" });
+    const res = await sourceFetch(url, { headers: boundHeaders(pin) });
     if (!view.current()) return;
-    if (res.status === 401) return signIn();
+    if (ACC && res.status === 401) return signIn();
     if (res.status !== 200) throw new Error("CSV unavailable");
     const file = await res.blob();
     if (!view.current()) return;
     const href = URL.createObjectURL(file);
     try { h("a", { href, download: filename }).click(); }
     finally { setTimeout(() => URL.revokeObjectURL(href), 0); }
-  } catch {
-    if (view.current()) flash("CSV download failed.");
+  } catch (err) {
+    if (!view.current()) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    flash("CSV download failed.");
   }
 }
 
@@ -380,7 +393,7 @@ function listView(e) {
     }
     const url = `/api/${e.path}?${qs}`;
     csv.href = url;
-    if (ACC) csv.onclick = (event) => {
+    csv.onclick = (event) => {
       event.preventDefault();
       if (csv.isConnected) void exportCsv(url, csv.download);
     };
@@ -437,7 +450,11 @@ function historyBox(url, withRow) {
     box.replaceChildren(Array.isArray(res.data) && res.data.length
       ? h("ul", { class: "hist" }, [...res.data].reverse().map((en) => entryView(en, withRow)))
       : h("p", { class: "mut" }, Array.isArray(res.data) ? "No history." : (res.data && res.data.error) || "history unavailable"));
-  }).catch(() => { if (current()) box.textContent = "history unavailable"; });
+  }).catch((err) => {
+    if (!current()) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    box.textContent = "history unavailable";
+  });
   return box;
 }
 
@@ -575,8 +592,10 @@ async function mutate(method, url, body, finish, original) {
     if (ACC && sessionRejected(res)) return signIn();
     if (res.status === 401) return void route();
     await finish(res);
-  } catch {
-    if (view.current()) flash("Request failed. Check the current data before trying again.");
+  } catch (err) {
+    if (!view.current()) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    flash("Request failed. Check the current data before trying again.");
   } finally { view.busy = false; }
 }
 
@@ -734,7 +753,8 @@ function signIn() {
         err.textContent = res.data?.error || "sign-in failed (" + res.status + ")";
         return;
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SourceMismatch) return requireReload();
       err.textContent = "Cannot reach the server";
       return;
     } finally { changingSession = false; }
@@ -769,14 +789,22 @@ function drawNav(cur) {
     ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []));
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
-let seq = 0;
+let seq = 0, reloadRequired = false;
+function requireReload() {
+  ++seq;
+  reloadRequired = true;
+  clearSession();
+  $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Application changed. Reload this page.",
+    " ", h("button", { onclick: () => location.reload() }, "Reload page")));
+}
 function unavailable(err) {
+  if (err instanceof SourceMismatch) return requireReload();
   clearSession();
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
     " ", h("button", { onclick: route }, "Retry")));
 }
 async function route() {
-  if (changingSession) return;
+  if (changingSession || reloadRequired) return;
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);

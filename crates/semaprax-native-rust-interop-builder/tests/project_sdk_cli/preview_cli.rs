@@ -30,6 +30,7 @@ fn preview(args: &[&str], input: &[u8]) -> Output {
     }
     let mut child = command
         .current_dir(&dir.0)
+        .env("PATH", "")
         .arg("preview")
         .args(args)
         .stdin(Stdio::piped())
@@ -163,6 +164,94 @@ impl NativeRustSdkImports for Host {
         .unwrap()
         .iter()
         .all(|i| i.get("host") == Some(&Value::Null) && i["encoded"].is_string()));
+}
+
+#[test]
+fn preview_cli_rust_callbacks_use_only_complete_checked_fields_without_tools() {
+    let mut args = [ARGS, &["--rust-callbacks"]].concat();
+    let callbacks = success(&args, MIXED);
+    assert_eq!(
+        callbacks,
+        r#"use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdkImportResult, NativeRustSdkImports};
+
+pub fn callbacks() -> impl NativeRustSdkImports {
+    Callbacks {
+        adjust: |arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+        double: |arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+    }
+}
+"#
+    );
+    args.swap(4, 6);
+    assert_eq!(callbacks, success(&args, MIXED));
+    let varied = MIXED
+        .replace("twice(value: i64)", "twice()")
+        .replace("adjust(value: i64)", "adjust(value: i64, positive: bool)")
+        .replace("adjust(twice(value))", "adjust(twice(), value > 0)");
+    let fields = success(&args, &varied);
+    assert!(fields.contains("double: || -> NativeRustSdkImportResult<i64> {\n            NativeRustSdkImportResult::HostFailure"));
+    assert!(fields.contains("adjust: |arg_0: i64, arg_1: bool| -> NativeRustSdkImportResult<i64> {\n            let _ = arg_0;\n            let _ = arg_1;"));
+
+    for id in ["other.adjust", "host.apply", "host.new"] {
+        args[6] = id;
+        let input = MIXED.replace("host.double", id);
+        let refused = preview(&args, input.as_bytes());
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(refused.stdout.is_empty());
+        assert_eq!(stderr(&refused), "SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host\n");
+        assert!(
+            success(&[&args[..ARGS.len()], &["--rust-host"]].concat(), &input)
+                .contains("impl NativeRustSdkImports for Host")
+        );
+    }
+    let missing = preview(
+        &[&ARGS[..7], &["--rust-callbacks"]].concat(),
+        MIXED.as_bytes(),
+    );
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(
+        stderr(&missing),
+        "SPX-B107: Native Rust SDK preview failed\n"
+    );
+}
+
+#[test]
+fn preview_cli_rust_callbacks_refuse_other_modes_and_builds() {
+    for mode in ["--rust-callbacks", "--rust-host", "--json", "--call-plan"] {
+        for flags in [[mode, "--rust-callbacks"], ["--rust-callbacks", mode]] {
+            let result = preview(&[ARGS, &flags].concat(), b"");
+            assert_eq!(result.status.code(), Some(2));
+            assert!(result.stdout.is_empty());
+            assert_eq!(
+                stderr(&result),
+                "SPX-B112: invalid Native Rust SDK preview options\n"
+            );
+        }
+    }
+    let root = TestRoot::new();
+    let result = binary()
+        .arg("source")
+        .args(ARGS)
+        .arg("--output")
+        .arg(root.0.join("out"))
+        .arg("--rust-callbacks")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        stderr(&result),
+        "SPX-B112: invalid Native Rust SDK source options\n"
+    );
+    assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 0);
 }
 
 #[test]

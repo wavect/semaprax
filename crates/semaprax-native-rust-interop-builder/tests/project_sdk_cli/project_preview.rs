@@ -277,16 +277,7 @@ fn project_call_plan_binds_linked_names_positions_and_crossings_without_tools() 
     assert_eq!(fs::read_dir(root.0.join("src")).unwrap().count(), 3);
 
     let callback = TestRoot::new();
-    let manifest = callback.0.join("semaprax.toml");
-    fs::create_dir(callback.0.join("src")).unwrap();
-    fs::write(&manifest, super::CALLBACK_MANIFEST).unwrap();
-    for (name, source) in [
-        ("src/app.spx", super::CALLBACK_APP),
-        ("src/tests.spx", super::CALLBACK_TESTS),
-    ] {
-        let program = semaprax::parse(source, Path::new(name)).unwrap();
-        fs::write(callback.0.join(name), semaprax::format::canonical(&program)).unwrap();
-    }
+    let manifest = callback_project(&callback);
     let effectful = call_plan(&manifest);
     assert_eq!(effectful["capabilities"], json!(["host.adjust"]));
     let apply = &effectful["exports"][0];
@@ -344,4 +335,68 @@ fn project_call_plan_rejects_conflicting_modes_builds_and_unsupported_profiles()
     assert!(output.stdout.is_empty());
     assert_eq!(stderr(&output),
         "SPX-J114: a Project with profile `language-command-io.collection-record.v1` has no standalone Native Rust SDK; use `semaprax build --target rust`\n");
+}
+
+fn callback_project(callback: &TestRoot) -> std::path::PathBuf {
+    let manifest = callback.0.join("semaprax.toml");
+    fs::create_dir(callback.0.join("src")).unwrap();
+    fs::write(&manifest, super::CALLBACK_MANIFEST).unwrap();
+    for (name, source) in [
+        ("src/app.spx", super::CALLBACK_APP),
+        ("src/tests.spx", super::CALLBACK_TESTS),
+    ] {
+        let program = semaprax::parse(source, Path::new(name)).unwrap();
+        fs::write(callback.0.join(name), semaprax::format::canonical(&program)).unwrap();
+    }
+    manifest
+}
+
+#[test]
+fn project_preview_rust_callbacks_require_friendly_imports_without_tools() {
+    let callback = TestRoot::new();
+    let manifest = callback_project(&callback);
+    let bytes = success(&manifest, &["--rust-callbacks"]);
+    assert_eq!(bytes, success(&manifest, &["--rust-callbacks"]));
+    assert_eq!(
+        bytes,
+        r#"use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdkImportResult, NativeRustSdkImports};
+
+pub fn callbacks() -> impl NativeRustSdkImports {
+    Callbacks {
+        adjust: |arg_0: i64| -> NativeRustSdkImportResult<i64> {
+            let _ = arg_0;
+            NativeRustSdkImportResult::HostFailure
+        },
+    }
+}
+"#
+    );
+    for mode in ["--rust-callbacks", "--rust-host", "--json", "--call-plan"] {
+        let output = preview(&manifest, &["--rust-callbacks", mode]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            stderr(&output),
+            "SPX-B112: invalid Native Rust SDK preview-project options\n"
+        );
+    }
+    let build = binary()
+        .args(["project", "--manifest-path"])
+        .arg(&manifest)
+        .arg("--output")
+        .arg(callback.0.join("out"))
+        .arg("--rust-callbacks")
+        .output()
+        .unwrap();
+    assert_eq!(build.status.code(), Some(2));
+    assert!(build.stdout.is_empty());
+    assert!(stderr(&build).starts_with("SPX-B112:"));
+    assert_eq!(fs::read_dir(&callback.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(callback.0.join("src")).unwrap().count(), 2);
+
+    let pure = TestRoot::new();
+    let unavailable = preview(&calculator(&pure), &["--rust-callbacks"]);
+    assert_eq!(unavailable.status.code(), Some(1));
+    assert!(unavailable.stdout.is_empty());
+    assert_eq!(stderr(&unavailable), "SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host\n");
 }

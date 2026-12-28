@@ -32,6 +32,7 @@ enum Preview {
     Text,
     Json,
     RustHost,
+    RustCallbacks,
 }
 
 enum Report {
@@ -43,6 +44,7 @@ fn report_format(flag: &str) -> Option<Report> {
     match flag {
         "--json" => Some(Report::Signatures(Preview::Json)),
         "--rust-host" => Some(Report::Signatures(Preview::RustHost)),
+        "--rust-callbacks" => Some(Report::Signatures(Preview::RustCallbacks)),
         "--call-plan" => Some(Report::CallPlan),
         _ => None,
     }
@@ -213,6 +215,50 @@ fn rust_host(imports: &[NativeRustSdkImport]) -> Option<String> {
     Some(output)
 }
 
+// The SDK preview has already resolved field names across both directions.
+// Use only its FnMut scalar bounds, never a tail recovered from an ID.
+fn rust_callbacks(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
+    use std::fmt::Write as _;
+
+    let unavailable = || {
+        eprintln!("SPX-B112: --rust-callbacks requires at least one import and unique Rust field names; use --rust-host");
+        ExitCode::FAILURE
+    };
+    if imports.is_empty() {
+        return Err(unavailable());
+    }
+    let mut output = String::from(
+        "use semaprax_generated_native_rust_sdk::{Callbacks, NativeRustSdkImportResult, NativeRustSdkImports};\n\npub fn callbacks() -> impl NativeRustSdkImports {\n    Callbacks {\n",
+    );
+    for import in imports {
+        let host = import.host.as_ref().ok_or_else(unavailable)?;
+        let (types, result) = host
+            .callbacks
+            .strip_prefix("FnMut(")
+            .and_then(|bound| bound.split_once(")->"))
+            .ok_or_else(|| CliError::ResultOutput.report())?;
+        let args = types
+            .split_terminator(',')
+            .enumerate()
+            .map(|(i, ty)| format!("arg_{i}: {ty}"))
+            .collect::<Vec<_>>();
+        let failed = |_| CliError::ResultOutput.report();
+        writeln!(
+            output,
+            "        {}: |{}| -> {result} {{",
+            host.name,
+            args.join(", ")
+        )
+        .map_err(failed)?;
+        for i in 0..args.len() {
+            writeln!(output, "            let _ = arg_{i};").map_err(failed)?;
+        }
+        output.push_str("            NativeRustSdkImportResult::HostFailure\n        },\n");
+    }
+    output.push_str("    }\n}");
+    Ok(output)
+}
+
 fn project_options(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, Report)> {
     let mut manifest = None;
     let mut format = None;
@@ -274,6 +320,7 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
                 "workspace_revision": api.workspace_revision,
             }).to_string())
         }
+        Preview::RustCallbacks => rust_callbacks(&api.imports),
         Preview::RustHost => rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report()),
     }
 }
@@ -310,6 +357,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                     &api.imports,
                 )),
                 Preview::Json => Ok(preview_json(&api)),
+                Preview::RustCallbacks => rust_callbacks(&api.imports),
                 Preview::RustHost => {
                     rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report())
                 }

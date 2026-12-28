@@ -1289,3 +1289,5 @@ mod source_packet;
 mod type_detail;
 #[path = "cli_check_routing_v1/typed_holes.rs"]
 mod typed_holes;
+#[path = "cli_check_routing_v1/webapp.rs"]
+mod webapp;

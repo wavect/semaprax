@@ -1,0 +1,192 @@
+//! Read-only client projections through the actual binary.
+use super::*;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn webapp(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("webapp")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+fn stable(root: &Path, first: &[&str], second: &[&str]) -> String {
+    let a = webapp(root, first);
+    same_result(&a, &webapp(root, second));
+    assert!(a.status.success() && a.stderr.is_empty(), "{a:?}");
+    let text = String::from_utf8(a.stdout).unwrap();
+    assert!(text.ends_with('\n'));
+    text
+}
+
+fn unchanged(root: &Path, source: &[u8]) {
+    assert_eq!(fs::read(root.join("app.spx")).unwrap(), source);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+fn inventory(example: &str, module: &str) -> Value {
+    let root = fixture();
+    let source = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(example)).unwrap();
+    fs::write(root.join("app.spx"), &source).unwrap();
+    let hex: String = Sha256::digest(&source)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let digest = format!("sha256:{hex}");
+    let text = stable(
+        &root,
+        &["app.spx", "--api", "--json"],
+        &["--json", "--api", "app.spx"],
+    );
+    let doc: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(text, format!("{doc}\n"));
+    assert_eq!(doc["schema"], "semaprax.webapp-api.v1");
+    assert_eq!(doc["source_digest"], digest);
+    assert_eq!(doc["module"], module);
+    assert_eq!(doc["account"], json!({"entity":"member","login":"email"}));
+    let routes = &doc["routes"];
+    for (name, method, path, status) in [
+        ("list", "GET", "/api/{entity}", 200),
+        ("detail", "GET", "/api/{entity}/{id}", 200),
+        ("create", "POST", "/api/{entity}", 201),
+        ("update", "PUT", "/api/{entity}/{id}", 200),
+        ("delete", "DELETE", "/api/{entity}/{id}", 204),
+        ("history", "GET", "/api/{entity}/{id}/history", 200),
+        ("audit", "GET", "/api/audit", 200),
+        ("csrf", "GET", "/api/session/csrf", 200),
+        ("session", "GET", "/api/session", 200),
+        ("login", "POST", "/api/session", 200),
+        ("logout", "DELETE", "/api/session", 204),
+    ] {
+        assert_eq!(routes[name]["method"], method);
+        assert_eq!(routes[name]["path"], path);
+        assert_eq!(routes[name]["status"], status);
+    }
+    let pre = &doc["preconditions"];
+    assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
+    assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
+    assert_eq!(pre["row_match"]["header"], "X-Semaprax-If-Row");
+    unchanged(&root, &source);
+    let rust = stable(
+        &root,
+        &["app.spx", "--rust-client"],
+        &["--rust-client", "app.spx"],
+    );
+    assert!(rust.contains(&format!("pub const SOURCE_DIGEST: &str = \"{digest}\";")));
+    for private in [
+        "TaskView",
+        "TaskChanges",
+        "TaskSummary",
+        "TaskDefaults",
+        "TaskForm",
+        "f_manager",
+        "can_write_own",
+        "rt.precondition",
+        "Open tasks",
+    ] {
+        assert!(!text.contains(private), "{private}");
+        assert!(!rust.contains(private), "{private}");
+    }
+    unchanged(&root, &source);
+    fs::remove_dir_all(root).unwrap();
+    doc
+}
+
+fn entity<'a>(doc: &'a Value, path: &str) -> &'a Value {
+    doc["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == path)
+        .unwrap()
+}
+
+#[test]
+fn webapp_client_projections_bind_workboard_actions_and_teamdesk_fields() {
+    let board = inventory("examples/webapp/workboard.spx", "workboard");
+    assert_eq!(board["entities"].as_array().unwrap().len(), 2);
+    assert_eq!(board["enums"], json!({"Stage":["Open","Done"]}));
+    let task = entity(&board, "task");
+    assert_eq!(task["read_policy"], true);
+    assert_eq!(task["write_policy"], true);
+    assert!(task["fields"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"name":"review","type":"enum","enum":"Stage"})));
+    let actions = task["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 3);
+    for (action, name) in actions.iter().zip(["complete", "add_point", "add_points"]) {
+        let inputs = if name == "add_points" {
+            json!([{"name":"input_amount","type":"int"}])
+        } else {
+            json!([])
+        };
+        assert_eq!(
+            action,
+            &json!({"name":name, "method":"POST", "status":200,
+            "path":format!("/api/task/{{id}}/actions/{name}"), "inputs": inputs})
+        );
+    }
+    let desk = inventory(
+        "benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx",
+        "teamdesk",
+    );
+    assert_eq!(desk["entities"].as_array().unwrap().len(), 20);
+    assert_eq!(
+        desk["enums"]["TaskStatus"],
+        json!(["Todo", "Doing", "Review", "Done"])
+    );
+    let task = entity(&desk, "task");
+    assert_eq!(task["actions"], json!([]));
+    assert!(task["fields"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"name":"project_id","type":"ref","ref":"project"})));
+    assert!(task["computed"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"name":"open","type":"bool"})));
+    assert!(entity(&desk, "project")["computed"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"name":"expenses","type":"float"})));
+}
+
+#[test]
+fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_without_writes() {
+    let root = fixture();
+    let bad = b"module desk; record Job { id: i64, }\n";
+    fs::write(root.join("app.spx"), bad).unwrap();
+    for args in [
+        &["app.spx", "--api", "--json"][..],
+        &["app.spx", "--rust-client"],
+    ] {
+        let out = webapp(&root, args);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("SPX-WA102"),
+            "{out:?}"
+        );
+        unchanged(&root, bad);
+    }
+    let good = b"module desk; record Job { points: i64, }\n";
+    fs::write(root.join("app.spx"), good).unwrap();
+    for args in [
+        &["app.spx", "--json"][..],
+        &["app.spx", "--json", "--api", "--json"],
+        &["app.spx", "--api", "--api"],
+        &["app.spx", "--rust-client", "--rust-client"],
+        &["app.spx", "--api", "--rust-client"],
+        &["app.spx", "--rust-client", "-o", "out"],
+        &["app.spx", "--api", "--json", "--title", "Desk"],
+    ] {
+        let out = webapp(&root, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{args:?}");
+        unchanged(&root, good);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

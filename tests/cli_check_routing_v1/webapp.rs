@@ -57,6 +57,7 @@ fn inventory(example: &str, module: &str) -> Value {
     let routes = &doc["routes"];
     for (name, method, path, status) in [
         ("list", "GET", "/api/{entity}", 200),
+        ("dashboard", "GET", "/api/~dashboard", 200),
         ("page", "GET", "/api/{entity}/page", 200),
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
@@ -77,6 +78,16 @@ fn inventory(example: &str, module: &str) -> Value {
         routes["page"]["query"],
         json!({"limit":{"required":true,"min":1,"max":100},"after":"exclusive_positive_i64",
             "q":"string","filter.{enum_field}":"case"})
+    );
+    assert_eq!(routes["list"]["query"]["filter.{enum_field}"], "case");
+    assert_eq!(routes["list"]["reserved"], json!(["q", "format"]));
+    assert_eq!(routes["list"]["invalid_query"], 400);
+    assert_eq!(
+        doc["wire"]["dashboard"],
+        json!({
+            "keys":"all_entity_paths","integers":"decimal_i64_strings",
+            "default":["count","enums"],"summary":"inputs","error":"overflow"
+        })
     );
     assert_eq!(routes["page"]["invalid_query"], 400);
     assert_eq!(

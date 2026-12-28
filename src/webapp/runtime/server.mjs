@@ -356,6 +356,12 @@ function queryPairs(url) {
   return pairs;
 }
 
+function labelPair(t, row) {
+  const field = t.ent.label, label = field === "id" ? "#" + row.id : row[field];
+  // Only the checked i64 id enters the JSON directly.
+  return '{"id":' + row.id + ',"label":' + JSON.stringify(label) + '}';
+}
+
 // Validate the complete request before scanning any collection. Selectors
 // and actor links need no computed fields, rollups or other stored values.
 function labels(req, res, c) {
@@ -369,15 +375,30 @@ function labels(req, res, c) {
   }
   const groups = [];
   for (const path of selected) {
-    const t = tables.get(path), field = t.ent.label;
-    const rows = [];
+    const t = tables.get(path), rows = [];
+    for (const row of t.rows.values()) if (canR(c, t, row)) rows.push(labelPair(t, row));
+    groups.push('{"entity":' + JSON.stringify(path) + ',"labels":[' + rows.join(",") + ']}');
+  }
+  return send(res, 200, "[" + groups.join(",") + "]");
+}
+
+// One pass per referencing table, including the parent table itself.
+// Keep a group for every field even when no readable child matches.
+function reverseLinks(res, parent, id, c) {
+  const groups = [];
+  for (const [path, t] of tables) {
+    const fields = t.ent.fields.filter((f) => f.type === "ref" && f.ref === parent.ent.path)
+      .map((f) => ({ name: f.name, labels: [] }));
+    if (!fields.length) continue;
     for (const row of t.rows.values()) {
       if (!canR(c, t, row)) continue;
-      const label = field === "id" ? "#" + row.id : row[field];
-      // Only the checked i64 id enters the JSON directly.
-      rows.push('{"id":' + row.id + ',"label":' + JSON.stringify(label) + '}');
+      let pair;
+      for (const { name, labels } of fields) {
+        if (row[name] === id) labels.push(pair ??= labelPair(t, row));
+      }
     }
-    groups.push('{"entity":' + JSON.stringify(path) + ',"labels":[' + rows.join(",") + ']}');
+    for (const { name, labels } of fields)
+      groups.push('{"entity":' + JSON.stringify(path) + ',"field":' + JSON.stringify(name) + ',"labels":[' + labels.join(",") + ']}');
   }
   return send(res, 200, "[" + groups.join(",") + "]");
 }
@@ -487,12 +508,18 @@ async function api(req, res, parts, c) {
   if (!t) return fail(res, 404, "unknown entity");
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
   const m = req.method, hasId = parts.length >= 2, hist = parts[2] === "history";
+  const links = parts.length === 3 && parts[2] === "links";
   // Only a declared verb at the canonical endpoint is a mutation. Never
   // route an unknown action through the ordinary update or delete handlers.
   const action = parts.length === 4 && parts[2] === "actions" && t !== accT &&
     req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
-  if ((parts.length > 3 && !action) || (parts.length === 3 && !hist) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
+  if ((parts.length > 3 && !action) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
+  if (links) {
+    const path = "/api/" + parts.join("/");
+    if (id > 9223372036854775807n || req.url.split("?", 1)[0] !== path) return fail(res, 404, "not found");
+    if (req.url !== path) return fail(res, 400, "invalid links query");
+  }
   let cur = hasId ? t.rows.get(id) : null;
   if (cur && !canR(c, t, cur)) cur = undefined; // unreadable rows are absent
   if (!hasId) {
@@ -500,8 +527,9 @@ async function api(req, res, parts, c) {
     if (m !== "POST") return fail(res, 405, "method not allowed");
     if (!canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
   } else {
-    if (action ? m !== "POST" : m !== "GET" && (hist || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
+    if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
+    if (links) return reverseLinks(res, t, id, c);
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);

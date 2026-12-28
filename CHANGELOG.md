@@ -1,3 +1,10 @@
+## Review conflicting Web edits
+
+- After a stale save on a non-account form, choose
+  [Compare changes](docs/WEBAPP-PROJECTION-V1.md#output) to see which
+  stored values changed since you opened the row. The comparison keeps
+  your draft and never retries the save (#3482).
+
 ## Web command option handling
 
 - A missing title or output path before a Web option now exits with

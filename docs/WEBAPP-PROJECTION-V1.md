@@ -127,8 +127,15 @@ The basename, output directory and title override do not enter it.
 - After checking current access and reading the PUT body, the server compares
   the supplied value to the live row before mutation. DELETE does the same
   after checking access. A mismatch or malformed value returns 412 with no
-  row or audit change. The edit form keeps the draft. Copy any text you want
-  to keep before reloading the current row. The client never retries a write.
+  row or audit change. The edit form keeps the draft.
+- After a stale PUT on a non-account form, choose **Compare changes** to
+  read just that row with the current source and session headers. **Stored
+  changes** shows only stored fields that differ between the row you opened
+  and the latest read. Integers stay exact, strings appear in quotes and
+  references show their IDs. Your draft and its original row guard stay
+  in place. Comparing never merges edits, writes data or retries the save.
+  Copy what you need before reloading. A source or session mismatch still
+  clears the view.
 - This optional check detects differences in stored row values. Reverting to
   the same values matches again. Password-only changes and changes to other
   rows are outside this comparison. The header grants no permissions.

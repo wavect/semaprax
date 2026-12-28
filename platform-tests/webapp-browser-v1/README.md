@@ -63,6 +63,10 @@ The edit tests preserve stored CR, CRLF and LF through a points change,
 then deliberately edit the title. Two tabs exercise conflicting updates
 across adjacent integers above the safe JavaScript range, stale deletes,
 malformed preconditions, unchanged history and retries after a reload.
+After a stale save, use **Compare changes** to inspect **Stored changes**.
+Check that the two integers remain distinct, the draft survives a failed
+comparison read and saving again with the original guard still fails
+without adding history.
 With only the Workboard projection, run the focused cases from this directory.
 
 ```sh

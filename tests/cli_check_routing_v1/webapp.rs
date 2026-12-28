@@ -240,3 +240,155 @@ fn webapp_source_header_is_one_line_for_unusual_basenames() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_order() {
+    let root = fixture();
+    let source = include_bytes!("../../benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx");
+    fs::write(root.join("app.spx"), source).unwrap();
+    let run = |args: &[&str]| {
+        let out = webapp(&root, args);
+        assert!(
+            out.status.success() && out.stderr.is_empty(),
+            "{args:?} {out:?}"
+        );
+        unchanged(&root, source);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let full: Value = serde_json::from_str(&run(&["app.spx", "--api", "--json"])).unwrap();
+    assert!(full.get("selection").is_none());
+    assert_eq!(full["source_digest"], source_digest(source));
+    assert_eq!(full["account"]["entity"], "member");
+    assert_eq!(full["entities"].as_array().unwrap().len(), 20);
+    let plain = run(&["app.spx", "--api"]);
+    assert!(plain.contains("<member.email>"));
+    assert!(plain.contains("task project_id->project"));
+
+    // Comment sorts before Task alphabetically but follows it in the source.
+    for selected in [&["task"][..], &["project", "task", "comment"]] {
+        let scoped = |mode: &[&str]| {
+            let mut args = vec!["app.spx"];
+            args.extend_from_slice(mode);
+            for &path in selected {
+                args.extend(["--entity", path]);
+            }
+            let text = run(&args);
+            if selected.len() > 1 {
+                let mut reversed = Vec::new();
+                for &path in selected.iter().rev() {
+                    reversed.extend(["--entity", path]);
+                }
+                reversed.extend_from_slice(mode);
+                reversed.push("app.spx");
+                assert_eq!(text, run(&reversed));
+            }
+            text
+        };
+        let mut expected = full.clone();
+        expected["selection"] = json!(selected);
+        expected["entities"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|e| selected.contains(&e["path"].as_str().unwrap()));
+        expected["enums"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|name, _| {
+                matches!(name.as_str(), "TaskStatus" | "Priority")
+                    || (name == "ProjectStatus" && selected.contains(&"project"))
+            });
+        let text = scoped(&["--api", "--json"]);
+        assert_eq!(text, format!("{expected}\n"));
+        let lines: Vec<_> = plain
+            .lines()
+            .filter(|line| {
+                let first = line.split_whitespace().next().unwrap();
+                matches!(first, "auth:" | "routes:") || selected.contains(&first)
+            })
+            .collect();
+        assert_eq!(scoped(&["--api"]), format!("{}\n", lines.join("\n")));
+
+        let rust = scoped(&["--rust-client"]);
+        assert!(rust.contains(&format!(
+            "pub const SOURCE_DIGEST: &str = \"{}\";",
+            source_digest(source)
+        )));
+        assert!(rust.contains("pub mod client {"));
+        assert!(rust.contains("pub project_id: i64,"));
+        let modules: Vec<_> = rust
+            .lines()
+            .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(" {"))
+            .filter(|name| !matches!(*name, "client" | "enums" | "actions"))
+            .collect();
+        assert_eq!(modules, selected);
+        for name in full["enums"].as_object().unwrap().keys() {
+            assert_eq!(
+                rust.contains(&format!("pub enum {name} {{")),
+                expected["enums"].get(name).is_some(),
+                "{name}"
+            );
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() {
+    let root = fixture();
+    let good = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
+    let bad = b"module desk; record Job { points: i64, } record Other { id: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
+    let refused = |source: &[u8], args: &[&str], code: i32, diagnostic: &str| {
+        let out = webapp(&root, args);
+        assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
+        assert!(
+            out.stdout.is_empty() && !out.stderr.is_empty(),
+            "{args:?} {out:?}"
+        );
+        if code == 1 {
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(diagnostic),
+                "{args:?} {out:?}"
+            );
+        }
+        unchanged(&root, source);
+    };
+    fs::write(root.join("app.spx"), bad).unwrap();
+    for mode in ["--api", "--rust-client"] {
+        refused(bad, &["app.spx", mode, "--entity", "job"], 1, "SPX-WA102");
+    }
+    fs::write(root.join("app.spx"), good).unwrap();
+    refused(
+        good,
+        &["app.spx", "--api", "--json", "--entity", "Job"],
+        1,
+        "SPX-WA107",
+    );
+    for mode in ["--api", "--rust-client"] {
+        for path in ["job", "Job", "/api/job", "missing"] {
+            refused(
+                good,
+                &["app.spx", mode, "--entity", "job", "--entity", path],
+                1,
+                "SPX-WA107",
+            );
+        }
+        for options in [
+            &[][..],
+            &["--json"],
+            &["job", "-o", "out"],
+            &["job", "--title", "Desk"],
+        ] {
+            let mut args = vec!["app.spx", mode, "--entity"];
+            args.extend_from_slice(options);
+            refused(good, &args, 2, "");
+        }
+    }
+    for args in [
+        &["app.spx", "--entity", "job"][..],
+        &["app.spx", "--entity", "job", "--api", "--rust-client"],
+        &["app.spx", "--entity", "job", "--json", "--rust-client"],
+    ] {
+        refused(good, args, 2, "");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

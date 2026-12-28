@@ -279,3 +279,106 @@ test("read only the signed-in route data and reject invalid detail responses", a
     await expect(page.locator("#nav")).toBeEmpty();
   } finally { await stop(fixture); }
 });
+
+test("pin reads, actions and sign-out to the session displayed in each tab", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  try {
+    await createTask(page, url, "Shared", 3);
+    const owner = "owner@example.test", second = "second@example.test", password = "workboard-passphrase";
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const created = await page.request.post(url("api/member"), {
+      headers: { "x-csrf-token": (await csrf.json()).token },
+      data: { email: second, active: true, viewer: false, password },
+    });
+    expect(created.status()).toBe(201);
+
+    const other = await page.context().newPage();
+    const pin = "x-semaprax-session", session = url("api/session"), task = url("api/task/1");
+    const add = page.getByRole("button", { name: "Add point", exact: true });
+    const signOut = (tab) => tab.getByRole("button", { name: "Sign out" });
+    const current = async (email) => {
+      const response = await page.request.get(session);
+      expect(response.status()).toBe(200);
+      expect((await response.json()).email).toBe(email);
+      return response.headers()[pin];
+    };
+    const replace = async (email) => {
+      await signOut(other).click();
+      await other.getByLabel("email").fill(email);
+      await other.getByLabel("password").fill(password);
+      await other.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(other.locator("#who")).toContainText(email);
+      return current(email);
+    };
+    const stored = async () => {
+      const row = await page.request.get(task);
+      const history = await page.request.get(task + "/history");
+      expect([row.status(), history.status()]).toEqual([200, 200]);
+      return [await row.text(), await history.text()];
+    };
+    const before = await stored();
+    const observe = (method, endpoint) => page.waitForResponse((response) =>
+      response.url() === endpoint && response.request().method() === method);
+    const refused = async (response, stale, email, live) => {
+      expect(response.status()).toBe(401);
+      expect(stale).toMatch(/^[a-f0-9]{64}$/);
+      expect(response.request().headers()[pin]).toBe(stale);
+      expect(live).not.toBe(stale);
+      await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+      await expect(page.locator("#who")).toBeEmpty();
+      await expect(page.locator("#nav")).toBeEmpty();
+      await expect(page.locator(".view-title")).toHaveCount(0);
+      expect(await current(email)).toBe(live);
+      expect(await stored()).toEqual(before);
+    };
+
+    await other.goto(url("#/task/1"));
+    await expect(other.locator("#who")).toContainText(owner);
+    await page.goto(url("#/task/1"));
+    await expect(add).toBeEnabled();
+    await expect(page.locator(".hist > li")).toHaveCount(1);
+    const first = await current(owner);
+    const next = await replace(second);
+    const action = task + "/actions/add_point";
+    const [write] = await Promise.all([observe("POST", action), add.click()]);
+    await refused(write, first, second, next);
+
+    await page.reload();
+    await expect(page.locator("#who")).toContainText(second);
+    await expect(page.locator(".hist > li")).toHaveCount(1);
+    const again = await replace(owner);
+    const [logout] = await Promise.all([observe("DELETE", session), signOut(page).click()]);
+    await refused(logout, next, owner, again);
+
+    // Hold the real response before the route can request its collection.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (new URL(response.url).pathname === "/api/session") {
+          window.fetch = original;
+          await new Promise((resolve) => { window.releaseSession = resolve; });
+        }
+        return response;
+      };
+      location.hash = "#/task";
+    });
+    await page.waitForFunction(() => !!window.releaseSession);
+    const last = await replace(second);
+    const [read] = await Promise.all([observe("GET", url("api/task")), page.evaluate(() => window.releaseSession())]);
+    await refused(read, again, second, last);
+
+    const [history] = await Promise.all([observe("GET", task + "/history"), page.goto(url("#/task/1"))]);
+    expect(history.request().headers()[pin]).toBe(last);
+    await expect(page.locator("#who")).toContainText(second);
+    const [saved] = await Promise.all([observe("POST", action), add.click()]);
+    expect(saved.status()).toBe(200);
+    expect(saved.request().headers()[pin]).toBe(last);
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 4");
+    const [row, audit] = await stored();
+    expect(JSON.parse(row).points).toBe(4);
+    expect(JSON.parse(audit).map(({ action, by }) => [action, by])).toEqual([["create", 1], ["update", 2]]);
+  } finally { await stop(fixture); }
+});

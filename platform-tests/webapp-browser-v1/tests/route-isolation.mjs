@@ -37,7 +37,7 @@ export async function routeIsolation(page, baseURL) {
       const response = await original(url, opts);
       const text = await response.text();
       probe.pending--;
-      return { status: response.status, text: async () => text };
+      return { status: response.status, headers: response.headers, text: async () => text };
     };
   });
   const arm = (mode) => page.evaluate((mode) => {

@@ -561,6 +561,16 @@ return access to the caller's state, including effects that preceded a
 failure. Preview v1 continues to show the ordinary `Functions` bounds.
 Prepend the mutable receiver to each of those bounds for this adapter.
 
+`Callbacks::with_state` provides the same exclusive borrow for the full
+callback interface whenever the host fields are eligible and nonempty.
+The returned `StatefulCallbacks` takes the preview's `Callbacks` bounds
+with `&mut S` prepended to each argument list. Each method returns
+`NativeRustSdkImportResult<T>` directly. A `HostFailure` stops the call even
+for an infallible import. A status requires a declared failure domain and
+the `Import` class. The bridge supplies the domain and rejects other
+classes. A panic or failure skips later calls in the expression. Earlier
+host mutations remain visible when the SDK releases the borrow.
+
 The generated admission and call errors, and `ImportError` when present,
 implement `Display` and `std::error::Error`. A Rust caller can use `?`
 with a boxed standard error and downcast it to recover the exact failure.

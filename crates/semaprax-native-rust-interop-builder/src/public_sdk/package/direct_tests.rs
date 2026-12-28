@@ -44,6 +44,7 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     assert!(lib.contains("impl std::error::Error for NativeRustSdkCallError{}"));
     assert!(!lib.contains("for ImportError"));
     assert!(!lib.contains("StatefulFunctions"));
+    assert!(!lib.contains("StatefulCallbacks"));
     assert!(lib.contains("pub struct Functions{}impl NativeRustSdkImports for Functions{}"));
     assert!(lib.contains("pub struct Callbacks{}impl NativeRustSdkImports for Callbacks{}"));
     assert!(lib.contains(
@@ -69,10 +70,15 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     );
     assert!(fields.contains("pub struct Functions<F0,F1>{pub state:F0,pub with_state:F1,}"));
     assert!(fields.contains("(self.1.with_state)(&mut *self.0,arg_0)"));
+    assert!(fields.contains("pub struct Callbacks<F0,F1>{pub state:F0,pub with_state:F1,}"));
+    assert!(
+        fields.contains("NativeRustSdkImportResult<i64>{(self.1.with_state)(&mut *self.0,arg_0)}")
+    );
     assert!(lib.contains("NativeRustSdkImportResult::Success((self.adjust)(arg_0))"));
     assert!(!lib.contains("pub struct ImportError"));
     assert!(!lib.contains("for ImportError"));
     assert!(lib.contains("pub struct Callbacks<F0>{pub adjust:F0,}"));
+    assert!(lib.contains("impl<F0> Callbacks<F0>{pub fn with_state<S>(self,state:&mut S)->StatefulCallbacks<'_,S,F0>{StatefulCallbacks(state,self)}}"));
     assert!(lib.contains("F0:FnMut(i64,)->NativeRustSdkImportResult<i64>"));
     assert!(lib.contains("fn spx_host_dot_adjust(&mut self,arg_0: i64)->NativeRustSdkImportResult<i64>{(self.adjust)(arg_0)}"));
 
@@ -106,6 +112,12 @@ fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     assert!(lib.contains("pub struct ImportError{pub code:NonZeroU32,pub retryable:bool}"));
     assert!(lib.contains("match (self.test_2)(arg_0, arg_1){Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}"));
     assert!(lib.contains("pub struct Callbacks<F0,F1>{pub notify:F0,pub test_2:F1,}"));
+    assert!(lib.contains("pub struct StatefulCallbacks<'a,S,F0,F1>(&'a mut S,Callbacks<F0,F1>);"));
+    assert!(lib.contains("impl<S,F0,F1> NativeRustSdkImports for StatefulCallbacks<'_,S,F0,F1> where F0:FnMut(&mut S,)->NativeRustSdkImportResult<()>,F1:FnMut(&mut S,i64,bool,)->NativeRustSdkImportResult<bool>,"));
+    assert!(lib.contains("NativeRustSdkImportResult<()>{(self.1.notify)(&mut *self.0,)}"));
+    assert!(
+        lib.contains("NativeRustSdkImportResult<bool>{(self.1.test_2)(&mut *self.0,arg_0, arg_1)}")
+    );
     assert!(lib.contains("F0:FnMut()->NativeRustSdkImportResult<()>,F1:FnMut(i64,bool,)->NativeRustSdkImportResult<bool>"));
     assert!(lib.contains("pub fn apply_callback(&mut self)->impl FnMut(i64,bool,)->Result<(),NativeRustSdkCallError> + '_{move |arg_0, arg_1|self.apply(arg_0, arg_1)}"));
     assert!(lib.contains("(self.notify)()"));
@@ -179,6 +191,7 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
         assert!(!lib.contains("pub struct Callbacks"), "{id}");
         assert!(!lib.contains("pub struct Functions"), "{id}");
         assert!(!lib.contains("StatefulFunctions"), "{id}");
+        assert!(!lib.contains("StatefulCallbacks"), "{id}");
         assert!(lib.contains("fn spx_host_dot_adjust("));
         assert!(lib.contains("pub fn apply("));
     }
@@ -191,6 +204,10 @@ fn direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only() {
         let lib = render_lib(&selection, &[], &[], None);
         assert_eq!(
             lib.contains("pub struct Functions"),
+            lib.contains("pub struct Callbacks")
+        );
+        assert_eq!(
+            lib.contains("pub struct StatefulCallbacks"),
             lib.contains("pub struct Callbacks")
         );
         assert!(!lib.contains("pub fn call("));

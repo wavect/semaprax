@@ -1,7 +1,7 @@
 use core::num::NonZeroU32;
 use semaprax_generated_native_rust_sdk::{
-    Functions, ImportError, NativeRustSdk, NativeRustSdkAdmissionError, NativeRustSdkCallError,
-    NativeRustSdkStatusClass,
+    Callbacks, Functions, ImportError, NativeRustSdk, NativeRustSdkAdmissionError,
+    NativeRustSdkCallError, NativeRustSdkImportResult, NativeRustSdkStatusClass,
 };
 use std::io::Write as _;
 
@@ -57,6 +57,86 @@ impl Host {
         self.record("adjust", value);
         adjust(value)
     }
+
+    fn callback_double(&mut self, value: i64) -> NativeRustSdkImportResult<i64> {
+        self.record("double", value);
+        if value == 0 {
+            return NativeRustSdkImportResult::HostFailure;
+        }
+        NativeRustSdkImportResult::Success(double(value))
+    }
+
+    fn callback_adjust(&mut self, value: i64) -> NativeRustSdkImportResult<i64> {
+        self.record("adjust", value);
+        if value < 0 {
+            return NativeRustSdkImportResult::Status {
+                code: NonZeroU32::new(23).unwrap(),
+                class: if value == -2 {
+                    NativeRustSdkStatusClass::Import
+                } else {
+                    // The bridge must reject a status outside the declared class.
+                    NativeRustSdkStatusClass::Semantic
+                },
+                retryable: true,
+            };
+        }
+        match value.checked_add(2) {
+            Some(result) => NativeRustSdkImportResult::Success(result),
+            None => NativeRustSdkImportResult::HostFailure,
+        }
+    }
+}
+
+fn shared_callbacks() -> Result<(), Error> {
+    let mut host = Host::default();
+    let callbacks = || Callbacks {
+        double: Host::callback_double,
+        adjust: Host::callback_adjust,
+    };
+    assert!(matches!(
+        NativeRustSdk::new(callbacks().with_state(&mut host), &[]),
+        Err(NativeRustSdkAdmissionError)
+    ));
+    assert_eq!(host.count, 0);
+    {
+        let mut sdk = NativeRustSdk::new(callbacks().with_state(&mut host), &["host.math"])?;
+        assert_eq!(sdk.apply(0), Err(NativeRustSdkCallError::HostFailed));
+        assert_eq!(
+            sdk.apply(-1),
+            Err(NativeRustSdkCallError::Semantic {
+                domain_id: "host.math.v1",
+                code: NonZeroU32::new(23).unwrap(),
+                class: NativeRustSdkStatusClass::Import,
+                retryable: true,
+            })
+        );
+        assert_eq!(sdk.apply(-2), Err(NativeRustSdkCallError::AdapterRejected));
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let result = sdk.apply(i64::MAX);
+        std::panic::set_hook(hook);
+        assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
+        assert_eq!(sdk.apply(20)?, 42);
+    }
+    assert_eq!(
+        &host.events[..host.count],
+        &[
+            ("double", 0),
+            ("double", -1),
+            ("adjust", -2),
+            ("double", -2),
+            ("adjust", -4),
+            ("double", i64::MAX),
+            ("double", 20),
+            ("adjust", 40),
+        ]
+    );
+    {
+        let mut next = NativeRustSdk::new(callbacks().with_state(&mut host), &["host.math"])?;
+        assert_eq!(next.apply(0), Err(NativeRustSdkCallError::HostFailed));
+    }
+    assert_eq!(&host.events[8..host.count], &[("double", 0)]);
+    Ok(())
 }
 
 fn shared_methods() -> Result<(), Error> {
@@ -188,6 +268,7 @@ fn main() -> Result<(), Error> {
     }
     assert_eq!(calls, 5);
     shared_methods()?;
+    shared_callbacks()?;
     std::io::stdout().lock().write_all(b"42\n")?;
     Ok(())
 }

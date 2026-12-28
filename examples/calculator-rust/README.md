@@ -244,6 +244,27 @@ in `double` skips `adjust` and leaves the first log entry observable.
 The example checks the typed failure, calls the SDK again and then lends
 the same host to a second SDK.
 
+For explicit host failures, use `Callbacks` with methods returning
+`NativeRustSdkImportResult<i64>`. Both methods borrow the same log.
+
+```rust
+let mut host = Host::default();
+{
+    let callbacks = Callbacks {
+        double: Host::callback_double,
+        adjust: Host::callback_adjust,
+    };
+    let mut sdk = NativeRustSdk::new(callbacks.with_state(&mut host), &["host.math"])?;
+    assert_eq!(sdk.apply(0), Err(NativeRustSdkCallError::HostFailed));
+}
+assert_eq!(&host.events[..host.count], &[("double", 0)]);
+```
+
+Here `double` returns `HostFailure` on zero, so `adjust` never runs.
+For negative inputs, the example also checks that a valid import status
+keeps its code, retryability and declared domain, and that an invalid
+status class is rejected. The same locked consumer exercises both hosts.
+
 ### Preview and run the mixed example
 
 Preview both directions before configuring native tools. Add `--json`

@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { start, stop } from "./tests/fixture.mjs";
 
-assert.equal(process.argv.length, 3);
+const forms = process.argv[3] === "--forms";
+assert.equal(process.argv.length, forms ? 4 : 3);
 const fixture = await start(resolve(process.argv[2]));
 const url = (path) => new URL(path, fixture.baseURL).href;
 let browser;
@@ -55,13 +56,26 @@ try {
     assert.ok(reads.some((read) => read.path === "/api/session"));
     console.log(JSON.stringify({ path, requests: reads.length, bodyBytes: reads.reduce((n, r) => n + r.bytes, 0), reads }));
   }
-  await measure("team", (page) => page.getByText("Route team", { exact: true }).waitFor());
-  await measure("task", (page) => page.getByText("Page 1 of 2 · 26 rows", { exact: true }).waitFor());
-  await measure("task/1", async (page) => {
-    await page.getByRole("heading", { name: "Task Route task 01", exact: true }).waitFor();
-    await page.locator(".hist").filter({ hasText: "Route owner" }).waitFor();
-    assert.equal(await page.getByRole("link", { name: "Route project", exact: true }).first().isVisible(), true);
-  });
+  if (forms) {
+    for (const [path, title] of [["task/new", ""], ["task/1/edit", "Route task 01"]]) {
+      await measure(path, async (page) => {
+        assert.equal(await page.getByLabel("title").inputValue(), title);
+        for (const label of ["project_id", "milestone_id", "sprint_id", "member_id"]) {
+          const field = page.getByLabel(label);
+          assert.equal(await field.locator("option").count(), 2);
+          if (title) assert.equal(await field.inputValue(), "1");
+        }
+      });
+    }
+  } else {
+    await measure("team", (page) => page.getByText("Route team", { exact: true }).waitFor());
+    await measure("task", (page) => page.getByText("Page 1 of 2 · 26 rows", { exact: true }).waitFor());
+    await measure("task/1", async (page) => {
+      await page.getByRole("heading", { name: "Task Route task 01", exact: true }).waitFor();
+      await page.locator(".hist").filter({ hasText: "Route owner" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Route project", exact: true }).first().isVisible(), true);
+    });
+  }
 } finally {
   try { await browser?.close(); } finally { await stop(fixture); }
 }

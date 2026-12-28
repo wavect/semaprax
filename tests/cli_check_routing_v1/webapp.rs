@@ -180,7 +180,7 @@ fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_withou
         );
         unchanged(&root, bad);
     }
-    let good = b"module desk; record Job { points: i64, }\nfn one() -> i64 { 1 }\n";
+    let good = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
     fs::write(root.join("app.spx"), good).unwrap();
     for args in [
         &["app.spx", "--json"][..],
@@ -203,7 +203,7 @@ fn webapp_client_projections_reject_invalid_bindings_and_option_conflicts_withou
 #[test]
 fn webapp_source_header_is_one_line_for_unusual_basenames() {
     let root = fixture();
-    let source = b"module desk; record Job { points: i64, }\nfn one() -> i64 { 1 }\n";
+    let source = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
     let digest = source_digest(source);
     let mut baseline = None;
     for (name, escaped) in [

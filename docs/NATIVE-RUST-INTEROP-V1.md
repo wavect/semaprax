@@ -567,11 +567,37 @@ verified selection as the signature preview. A single source also has
   overestimate a path. A sum above the SDK limit yields JSON `null`.
   It means the analysis cannot certify a sufficient budget for this
   export. A particular invocation may still fit.
-- Compare a numeric bound with `remaining_crossings(&sdk)` immediately
-  before calling the matching export on that SDK. A preview reserves
-  nothing and grants no capabilities. A sufficient crossing count
-  cannot prevent a failing contract or host error, undo host effects
-  or authorize a retry.
+- Use the plan for estimates. The [generated preflight](#check-capacity-before-dispatch)
+  checks the bound for the actual SDK at the call site. A preview
+  reserves nothing and grants no capabilities.
+
+## Check capacity before dispatch
+
+Non-indexed scalar source and Project SDKs generate a `preflight` module.
+Each export gets its encoded name and, when eligible, the same short name
+as the SDK method. Supply the mutable SDK first, followed by the usual
+arguments. For example, `preflight::apply(&mut sdk, 20)` checks the bound
+for [calculator.apply](../examples/calculator-rust/functions/math.spx).
+The builder carries bounds from the verified call graph into the facade
+in stable ID order. The package digest covers these functions. No client
+estimate or saved preview enters the build.
+
+The return type is `Result<T, preflight::PreflightError>`. Two errors
+guarantee that the wrapper did not enter the export, run a callback or
+consume a crossing.
+
+- `Insufficient { required, remaining }` gives the conservative upper
+  bound and the current capacity, both as `u32`. Equality permits entry.
+- `Inconclusive` means the builder could not certify a bound within
+  4,096 crossings. Both refusals can occur on a path that would fit.
+
+Otherwise the wrapper calls the ordinary checked method once. Only
+actual crossings count. `Call(NativeRustSdkCallError)` preserves the
+method error. Host effects may already have occurred. There is no
+rollback, automatic retry or guarantee of contract or host success.
+Existing SDK methods remain available with their original behavior.
+The [boundary regression](../scripts/opt3466.sh) checks a full bridge
+and an inconclusive estimate in the same generated package.
 
 ## Public Native Rust SDK v1 Phase C
 

@@ -1,3 +1,9 @@
+## Native Rust SDK call budgets
+
+- Use [preflight](examples/calculator-rust/README.md#check-capacity-before-dispatch)
+  to check the whole call's crossing budget before the first Rust
+  callback can change state. Ordinary methods keep their behavior (#3466).
+
 ## Web source preconditions
 
 - The browser requests an explicit reload when the server runs a different

@@ -370,22 +370,26 @@ Use the signature report for exact Rust declarations and the call plan
 for source argument order and capacity. These outputs answer different
 questions. The counts measure the output an agent would need to read.
 
-The generated scalar SDK counts export entries and Rust callbacks together.
-The mixed calculator's `apply` can use three crossings. If there are only
-two left, the first host callback can already have changed state before
-the second is refused. Decide whether to start the operation up front.
+### Check capacity before dispatch
+
+The mixed calculator calls `double` and then `adjust`. With two crossings
+left, an ordinary `sdk.apply(20)` can change Rust state in `double`
+before the bridge refuses `adjust`. To avoid starting in that case, use
+the generated function on the same SDK.
 
 ```rust
-use semaprax_generated_native_rust_sdk::remaining_crossings;
+use semaprax_generated_native_rust_sdk::preflight;
 
-if remaining_crossings(&sdk) >= 3 {
-    assert_eq!(sdk.apply(20)?, 42);
-}
+assert_eq!(preflight::apply(&mut sdk, 20)?, 42);
 ```
 
-This example assumes the same `double` and `adjust` methods as the
-[consumer](functions/main.rs). A query consumes no crossings. It cannot
-predict a host failure. Inspect any error before considering another call.
+With the [example host](functions/main.rs) the success path takes
+three crossings. At two, `PreflightError::Insufficient` reports both
+numbers and leaves the host and budget alone. An inconclusive estimate
+also stops before entry. The [bound](../../docs/NATIVE-RUST-INTEROP-V1.md#check-capacity-before-dispatch)
+can include branches that never execute. Once dispatched, a failure
+can still leave effects. Inspect the error before considering another call.
+Use `remaining_crossings(&sdk)` for a read-only count.
 The [bounded timing example](admission/README.md) shows how to plan a
 batch for a known call path.
 

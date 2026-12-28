@@ -51,24 +51,30 @@ try {
   const list = "/api/task", row = list + "/1", add = row + "/actions/add_points", done = row + "/actions/complete";
   const read = async (path) => (await call(owner, "GET", path, null, 200)).text();
   const snapshot = async () => [await read(row), await read(row + "/history")];
+  const page = list + "/page?limit=1";
+  const filters = "&q=snow%20%E9%9B%AA%26%2B%3F%23%25&filter.stage=Open&filter.review=Open";
   const sequence = [
-    ["POST", list, 201], ["POST", add, 403], ["POST", add, 200],
+    ["POST", list, 201], ["POST", add, 403, viewer], ["POST", add, 200],
     ["GET", list, 200], ["GET", row, 200], ["POST", done, 200], ["POST", done, 400],
     ["PUT", row, 200], ["DELETE", row, 204], ["GET", row, 404], ["GET", list, 200],
+    ...[2, 3, 4, 5].map(() => ["POST", list, 201]),
+    ["GET", page + filters, 200, viewer], ["DELETE", list + "/2", 204],
+    ["GET", page + "&after=2" + filters, 200, viewer],
+    ...[3, 4, 5].map((id) => ["DELETE", list + "/" + id, 204]),
   ];
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const exit = once(child, "close");
   let index = 0;
   for await (const line of createInterface({ input: child.stdout })) {
     const [method, path, body] = JSON.parse(line);
-    const [verb, endpoint, status] = sequence[index++];
+    const [verb, endpoint, status, actor = owner] = sequence[index++];
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === done) assert.equal(body, "{}");
     const denied = status === 403 || status === 400;
     const before = denied && await snapshot();
-    const response = await call(status === 403 ? viewer : owner, verb, endpoint, body, status);
+    const response = await call(actor, verb, endpoint, body, status);
     const text = await response.text();
     if (denied) assert.deepEqual(await snapshot(), before);
     if (method === "PUT") {

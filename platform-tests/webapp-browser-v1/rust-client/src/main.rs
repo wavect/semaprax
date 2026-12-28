@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod pages;
 mod web;
 
 use std::io::{self, Write};
@@ -93,5 +94,6 @@ fn main() -> Result<(), Error> {
     send(task::delete(1)?)?;
     assert!(matches!(send(task::get(1)?), Err(Error::Status(404))));
     assert!(send(task::list())?.is_empty());
+    pages::exercise()?;
     Ok(())
 }

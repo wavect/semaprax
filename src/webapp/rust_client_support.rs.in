@@ -207,7 +207,7 @@ fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result
     }
     if wire
         .next_after
-        .is_some_and(|cursor| wire.rows.len() != limit || cursor != previous)
+        .is_some_and(|cursor| wire.rows.len() != limit || cursor != previous || cursor == i64::MAX)
     {
         return Err(Error::InvalidResponse);
     }

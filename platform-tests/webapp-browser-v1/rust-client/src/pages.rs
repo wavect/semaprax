@@ -1,0 +1,98 @@
+//! Exercise decoding independently of the server's own JSON writer.
+use super::{send, task, Error, Stage};
+
+fn decoder() -> Result<(), Error> {
+    let filters = task::Filters::default();
+    for size in [0, 101, 255] {
+        assert!(matches!(
+            task::page(size, None, &filters),
+            Err(Error::InvalidLimit)
+        ));
+    }
+    for id in [-1, 0] {
+        assert!(matches!(
+            task::page(1, Some(id), &filters),
+            Err(Error::InvalidId)
+        ));
+    }
+    let request = task::page(2, Some(1), &filters)?;
+    assert_eq!(request.path(), "/api/task/page?limit=2&after=1");
+    assert_eq!(request.method(), "GET");
+    assert!(request.body().is_none());
+    let row = |id: i64| {
+        format!(r#"{{"id":{id},"title":"test","points":1,"stage":"Open","review":"Open"}}"#)
+    };
+    let a = row(2);
+    let b = row(9_007_199_254_740_993);
+    let envelope = |rows: &str, next: &str| format!(r#"{{"rows":[{rows}],"next_after":{next}}}"#);
+    let descending = format!(" {b}, {a} ");
+    let exact = envelope(&format!("{a},{b}"), "9007199254740993");
+    let page = request.decode(200, exact.as_bytes())?;
+    assert_eq!(page.next_after, Some(9_007_199_254_740_993));
+    assert_eq!(page.rows[1].id, page.next_after.unwrap());
+    assert_eq!(
+        task::page(100, page.next_after, &filters)?.path(),
+        "/api/task/page?limit=100&after=9007199254740993"
+    );
+    assert!(matches!(
+        request.decode(401, exact.as_bytes()),
+        Err(Error::Status(401))
+    ));
+    let last = request.decode(200, br#" { "next_after" : null , "rows" : [ ] } "#)?;
+    assert!(last.rows.is_empty() && last.next_after.is_none());
+    for invalid in [
+        r#"{"rows":[]}"#.to_owned(),
+        r#"{"next_after":null}"#.to_owned(),
+        r#"{"rows":[],"next_after":null,"more":false}"#.to_owned(),
+        r#"{"rows":[],"next_after":null,"next_after":null}"#.to_owned(),
+        "[[],null]".to_owned(),
+        envelope("", "1"),
+        envelope(&a, "2"),
+        envelope(&row(1), "null"),
+        envelope(&format!("{a},{a}"), "null"),
+        envelope(&descending, "null"),
+        envelope(&format!("{a},{b}"), "2"),
+        envelope(&format!("{a},{}", row(i64::MAX)), "9223372036854775807"),
+        envelope(&format!("{a},{b},{}", row(i64::MAX)), "null"),
+        envelope(r#"[2,"test",1,"Open","Open"]"#, "null"),
+    ] {
+        assert!(
+            matches!(
+                request.decode(200, invalid.as_bytes()),
+                Err(Error::InvalidResponse)
+            ),
+            "{invalid}"
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn exercise() -> Result<(), Error> {
+    decoder()?;
+    // The test transport writes as owner but reads pages as a restricted viewer.
+    let filters = task::Filters {
+        search: Some("snow 雪&+?#%".into()),
+        stage: Some(Stage::Open),
+        review: Some(Stage::Open),
+    };
+    for (id, points) in [(2, 1), (3, 10), (4, 8), (5, 9)] {
+        let fields = task::Fields {
+            title: format!("Snow 雪&+?#% {id}"),
+            points,
+            stage: Stage::Open,
+            review: Stage::Open,
+        };
+        assert_eq!(send(task::create(&fields)?)?.id, id);
+    }
+    let first = send(task::page(1, None, &filters)?)?;
+    assert_eq!(first.rows.len(), 1);
+    assert_eq!((first.rows[0].id, first.next_after), (2, Some(2)));
+    send(task::delete(2)?)?;
+    let last = send(task::page(1, first.next_after, &filters)?)?;
+    assert_eq!(last.rows.len(), 1);
+    assert_eq!((last.rows[0].id, last.next_after), (4, None));
+    for id in 3..=5 {
+        send(task::delete(id)?)?;
+    }
+    Ok(())
+}

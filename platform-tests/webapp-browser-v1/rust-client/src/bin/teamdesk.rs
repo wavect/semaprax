@@ -77,7 +77,33 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
         priority: Some(Priority::High),
         status: Some(TaskStatus::Todo),
     };
+    // The full client shares request builders. The standalone client emits
+    // them inline. Both must produce the same requests from the same wire row.
+    let all = web::task::Filters {
+        search: filters.search.clone(),
+        priority: Some(web::enums::Priority::High),
+        status: Some(web::enums::TaskStatus::Todo),
+    };
+    assert_eq!(
+        task::filtered(&filters).path(),
+        web::task::filtered(&all).path()
+    );
+    assert_eq!(task::csv(&filters).path(), web::task::csv(&all).path());
+    let tag = "b".repeat(64);
+    let single = task::snapshot(5, 200, row.as_bytes(), Some(&tag))?;
+    let full = web::task::snapshot(5, 200, row.as_bytes(), Some(&tag)).unwrap();
+    let single_write = single.replace(&single.fields())?;
+    let full_write = full.replace(&full.fields()).unwrap();
+    assert_eq!(single_write.path(), full_write.path());
+    assert_eq!(single_write.body(), full_write.body());
+    assert_eq!(single_write.header(), ("X-Semaprax-If-Row", tag.as_str()));
+    assert_eq!(single_write.header(), full_write.header());
+    assert_eq!(single.delete()?.header(), full.delete().unwrap().header());
     let request = task::page(1, Some(4), &filters)?;
+    assert_eq!(
+        request.path(),
+        web::task::page(1, Some(4), &all).unwrap().path()
+    );
     assert_eq!(request.method(), "GET");
     assert!(request.body().is_none());
     assert_eq!(request.path(), "/api/task/page?limit=1&after=4&q=Verify%20references&filter.priority=High&filter.status=Todo");

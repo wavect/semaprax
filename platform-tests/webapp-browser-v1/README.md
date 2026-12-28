@@ -59,6 +59,14 @@ With only the Workboard projection, run the focused cases from this directory.
 SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" ./node_modules/.bin/playwright test workboard.spec.mjs --workers=1
 ```
 
+The Workboard session case uses two tabs in one browser context. Both users
+have write permission. After the other tab replaces the login, the first
+tab tries an action, sign-out and a collection read paused after session
+discovery. Each refusal must preserve the new session, row and history.
+After a fresh navigation, the user explicitly applies an action and the
+test checks the recorded actor. To isolate this case, add
+`-g "pin reads, actions and sign-out"` to the command above.
+
 The standalone action check runs directly against the generated server.
 The browser also activates the generated actions and checks a dashboard
 before and after a workflow transition, an overflowing sum and a switch

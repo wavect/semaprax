@@ -32,6 +32,39 @@ sign-out and entity mutations return 401; a signed-in request with a missing or
 mismatched token returns 403. These tokens supplement the existing SameSite cookie and do not grant permissions.
 Existing HTTP clients must adopt this explicit mutation protocol.
 
+## Session changes in another tab
+
+Tabs share cookies. A fresh CSRF token alone can match a new login while
+an earlier tab still shows the previous account. A successful
+`GET /api/session` therefore returns `X-Semaprax-Session` with the account
+or setup response. Its value is 64 lowercase hexadecimal characters derived
+by the server from a process-local secret and the session ID or setup state.
+The value changes on a new login, including a second login to the same
+account, and on server restart. It cannot authenticate a request, grant
+permission or replace the CSRF token.
+
+The generated client requires that response header in apps with accounts.
+It holds the value in memory and sends it back on the dependent row,
+collection, audit and history reads, the Export CSV button, mutations and
+sign-out. The CSV button downloads the response through a temporary blob
+URL. The precondition never goes into a URL. Session discovery, explicit
+sign-in and CSRF discovery are independent of the displayed view.
+
+The server checks identity and any required CSRF token first. A supplied
+precondition that is malformed or belongs to a different session then gets
+401. Writes that read a request body check the session again after the
+read. On a session refusal or invalid mutation CSRF token the client clears
+the displayed state and shows sign-in. It never retries the mutation. Reload
+to check the active account and row before submitting again.
+
+A successful sign-out with the precondition revokes the exact session on
+the server. The response omits `Set-Cookie` so a delayed response cannot
+clear another tab's newer login. The revoked cookie can remain in the
+browser until replaced or expired. Other HTTP clients may omit the
+precondition and retain the original behavior, including cookie expiry on
+sign-out. A standalone URL opened separately uses its current cookies.
+Apps without accounts do not use this header.
+
 ## Browser route and session state
 
 Each hash navigation stages its account, setup flag, readable rows and indexes

@@ -28,12 +28,20 @@ pub(super) fn separate<'p>(
     let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     let mut forms = BTreeMap::new();
+    let mut tables = BTreeMap::new();
     let mut defaults = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
         } else if function.name.ends_with("_form") {
             (Presentation::Form, "_form", "Form", super::forms::HELP)
+        } else if function.name.ends_with("_table") {
+            (
+                Presentation::Table,
+                "_table",
+                "Table",
+                super::forms::TABLE_HELP,
+            )
         } else if function.name.ends_with("_defaults") {
             (
                 Presentation::Defaults,
@@ -129,11 +137,13 @@ pub(super) fn separate<'p>(
                 super::defaults::project(function, owner, record)?,
             );
         }
-        if role == Presentation::Form {
-            forms.insert(
-                owner.path.clone(),
-                super::forms::project(function, owner, record)?,
-            );
+        if matches!(role, Presentation::Form | Presentation::Table) {
+            let labels = super::forms::project(function, owner, record, role)?;
+            if role == Presentation::Table {
+                tables.insert(owner.path.clone(), labels);
+            } else {
+                forms.insert(owner.path.clone(), labels);
+            }
         }
         hidden.insert(name.as_str());
         presentations.insert(function.name.as_str(), role);
@@ -144,6 +154,9 @@ pub(super) fn separate<'p>(
         }
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;
+        }
+        if let Some(fields) = tables.remove(&e.path) {
+            e.table = fields;
         }
         !hidden.contains(e.name.as_str()) && !changes.contains(e.name.as_str())
     });

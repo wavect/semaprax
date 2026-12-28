@@ -127,6 +127,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if !entity.form.is_empty() {
             list(&mut out, "form", &entity.form);
         }
+        if !entity.table.is_empty() {
+            list(&mut out, "table", &entity.table);
+        }
         if !entity.defaults.is_empty() {
             list(&mut out, "defaults", &entity.defaults);
         }

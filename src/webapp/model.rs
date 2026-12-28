@@ -44,6 +44,7 @@ pub(super) struct Entity {
     pub(super) view: Option<String>,
     pub(super) dashboard: Option<String>,
     pub(super) form: Vec<String>,
+    pub(super) table: Vec<String>,
     pub(super) defaults: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
@@ -88,6 +89,7 @@ enum Kind {
 pub(super) enum Presentation {
     View,
     Form,
+    Table,
     Defaults,
     Summary,
 }
@@ -97,6 +99,7 @@ impl Presentation {
         match self {
             Self::View => "view",
             Self::Form => "form",
+            Self::Table => "table",
             Self::Defaults => "defaults",
             Self::Summary => "summary",
         }
@@ -104,7 +107,7 @@ impl Presentation {
 
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
-            (Self::Form, _) => Some(Ty::Str),
+            (Self::Form | Self::Table, _) => Some(Ty::Str),
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -380,6 +383,39 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 "customize forms only on non-account entities",
             ));
         }
+        if matches!(kind, Kind::Presentation(Presentation::Table)) {
+            if Some(*index) == account_entity {
+                errors.push(shape_error(
+                    format!("account table `{}` is not supported", function.name),
+                    function.name_span,
+                    "customize tables only on non-account entities",
+                ));
+            } else {
+                // Check the literal keys only after classifying every function.
+                // Computations can follow the table in the source.
+                let owner = &entities[*index];
+                let columns: std::collections::BTreeSet<_> = owner
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .chain(
+                        signatures
+                            .iter()
+                            .filter(|s| s.entity == *index && s.ty.is_some())
+                            .map(|s| s.name.as_str()),
+                    )
+                    .collect();
+                for column in Translator::constructor(function, "table")? {
+                    if !columns.contains(column.name.as_str()) {
+                        errors.push(shape_error(
+                            format!("unknown table column `{}`", column.name),
+                            column.name_span,
+                            forms::TABLE_HELP,
+                        ));
+                    }
+                }
+            }
+        }
         if matches!(kind, Kind::Presentation(Presentation::Summary))
             && Some(*index) == account_entity
         {
@@ -525,7 +561,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             Kind::Action { verb, partial } => translator
                 .action(function, &bound, &entity.fields, *partial)
                 .map(|body| actions::emit(entity, verb, &bound, &body)),
-            Kind::Presentation(Presentation::Form | Presentation::Defaults) => Ok(()),
+            Kind::Presentation(
+                Presentation::Form | Presentation::Table | Presentation::Defaults,
+            ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
             }

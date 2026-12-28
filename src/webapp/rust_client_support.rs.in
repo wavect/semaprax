@@ -6,7 +6,7 @@ pub struct Request<T> {
     body: Option<Vec<u8>>,
     status: u16,
     id: Option<i64>,
-    page_limit: u8,
+    paging: Paging,
     parse: fn(&Self, &[u8]) -> Result<T, Error>,
 }
 
@@ -236,6 +236,7 @@ pub enum Error {
     Status(u16),
     InvalidId,
     InvalidLimit,
+    InvalidPage,
     InvalidBody,
     BodyTooLarge,
     InvalidResponse,
@@ -247,6 +248,7 @@ impl std::fmt::Display for Error {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
             Self::InvalidId => f.write_str("expected a positive row ID"),
             Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100"),
+            Self::InvalidPage => f.write_str("expected a page number from 1 to 2147483647"),
             Self::InvalidBody => f.write_str("invalid request body"),
             Self::BodyTooLarge => f.write_str("request exceeds 1 MiB"),
             Self::InvalidResponse => f.write_str("invalid response for this request"),
@@ -420,7 +422,7 @@ pub(super) fn labels<R: EntityRow>(path: &str) -> Request<Vec<Label>> {
         body: None,
         status: 200,
         id: None,
-        page_limit: 0,
+        paging: Paging::None,
         parse: |request, bytes| {
             let [Object(group)]: [Object<Group>; 1] =
                 ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
@@ -443,13 +445,183 @@ pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
         body: None,
         status: 200,
         id: None,
-        page_limit: 0,
+        paging: Paging::None,
         parse: |_, bytes| {
             let entries: Vec<Object<R>> =
                 ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
             unique(entries, R::id)
         },
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sort<C> {
+    Asc(C),
+    Desc(C),
+}
+
+impl<C> Sort<C> {
+    pub(super) fn map<D>(self, f: impl FnOnce(C) -> D) -> Sort<D> {
+        match self {
+            Self::Asc(c) => Sort::Asc(f(c)),
+            Self::Desc(c) => Sort::Desc(f(c)),
+        }
+    }
+}
+
+type WindowSort = Sort<&'static str>;
+
+enum Paging {
+    None,
+    Cursor(u8),
+    Window(u32, Option<WindowSort>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Window<R> {
+    pub page: u32,
+    pub total: u64,
+    pub rows: Vec<R>,
+}
+
+use std::cmp::Ordering;
+
+pub(super) trait WindowRow: EntityRow {
+    fn compare(&self, other: &Self, column: &str) -> Option<Ordering>;
+}
+
+pub(super) trait ColumnValue {
+    fn compare_value(&self, other: &Self) -> Ordering;
+}
+
+impl ColumnValue for i64 {
+    fn compare_value(&self, other: &Self) -> Ordering { self.cmp(other) }
+}
+impl ColumnValue for bool {
+    fn compare_value(&self, other: &Self) -> Ordering { self.cmp(other) }
+}
+impl ColumnValue for f64 {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        // JSON numbers are finite. The browser ties positive and negative zero.
+        if self == other { Ordering::Equal } else { self.total_cmp(other) }
+    }
+}
+impl ColumnValue for String {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        self.encode_utf16().cmp(other.encode_utf16())
+    }
+}
+impl ColumnValue for char {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        self.encode_utf16(&mut [0; 2]).iter().cmp(other.encode_utf16(&mut [0; 2]).iter())
+    }
+}
+impl<T: ColumnValue> ColumnValue for Computed<T> {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Value(a), Self::Value(b)) => a.compare_value(b),
+            (Self::Value(_), _) => Ordering::Less,
+            (_, Self::Value(_)) => Ordering::Greater,
+            _ => Ordering::Equal,
+        }
+    }
+}
+
+const WINDOW_SIZE: u64 = 25;
+const MAX_PAGE: u32 = i32::MAX as u32;
+
+// Stop at the first excess row even when the response lies about its total.
+struct WindowRows<R>(Vec<Object<R>>);
+impl<'de, R: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for WindowRows<R> {
+    fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Rows<R>(std::marker::PhantomData<R>);
+        impl<'de, R: ::serde::Deserialize<'de>> ::serde::de::Visitor<'de> for Rows<R> {
+            type Value = WindowRows<R>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("at most 25 rows")
+            }
+            fn visit_seq<A: ::serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut rows = Vec::new();
+                while let Some(row) = seq.next_element()? {
+                    if rows.len() == WINDOW_SIZE as usize {
+                        return Err(::serde::de::Error::custom("too many rows"));
+                    }
+                    rows.push(row);
+                }
+                Ok(WindowRows(rows))
+            }
+        }
+        d.deserialize_seq(Rows(std::marker::PhantomData))
+    }
+}
+
+fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Result<Window<R>, Error> {
+    #[derive(::serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wire<T> {
+        page: u32,
+        total: u64,
+        rows: WindowRows<T>,
+    }
+    let Paging::Window(requested, sort) = request.paging else {
+        return Err(Error::InvalidResponse);
+    };
+    let Object(Wire { page, total, rows }) = ::serde_json::from_slice::<Object<Wire<R>>>(bytes)
+        .map_err(|_| Error::InvalidResponse)?;
+    let pages = total.div_ceil(WINDOW_SIZE).max(1);
+    if pages > u64::from(MAX_PAGE) || page != requested.min(pages as u32) {
+        return Err(Error::InvalidResponse);
+    }
+    let count = (total - u64::from(page - 1) * WINDOW_SIZE).min(WINDOW_SIZE);
+    if rows.0.len() != count as usize {
+        return Err(Error::InvalidResponse);
+    }
+    let rows = unique(rows.0, R::id)?;
+    if let Some(sort) = sort {
+        let (column, forbidden) = match sort {
+            Sort::Asc(c) => (c, Ordering::Greater),
+            Sort::Desc(c) => (c, Ordering::Less),
+        };
+        for pair in rows.windows(2) {
+            if pair[0].compare(&pair[1], column).ok_or(Error::InvalidResponse)? == forbidden {
+                return Err(Error::InvalidResponse);
+            }
+        }
+    }
+    Ok(Window { page, total, rows })
+}
+
+pub(super) fn window<R: WindowRow>(
+    path: &str,
+    page: u32,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+    sort: Option<WindowSort>,
+) -> Result<Request<Window<R>>, Error> {
+    if !(1..=MAX_PAGE).contains(&page) {
+        return Err(Error::InvalidPage);
+    }
+    let mut path = format!("/api/{path}/window?page={page}");
+    append_filters(&mut path, search, filters);
+    if let Some(sort) = sort {
+        let (column, direction) = match sort {
+            Sort::Asc(c) => (c, "asc"),
+            Sort::Desc(c) => (c, "desc"),
+        };
+        path.push_str("&sort=");
+        component(&mut path, column);
+        path.push_str("&dir=");
+        path.push_str(direction);
+    }
+    Ok(Request {
+        method: "GET",
+        path,
+        body: None,
+        status: 200,
+        id: None,
+        paging: Paging::Window(page, sort),
+        parse: decode_window,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -469,7 +641,10 @@ fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result
     }
     let Object(wire) = ::serde_json::from_slice::<Object<WirePage<R>>>(bytes)
         .map_err(|_| Error::InvalidResponse)?;
-    let limit = usize::from(request.page_limit);
+    let Paging::Cursor(limit) = request.paging else {
+        return Err(Error::InvalidResponse);
+    };
+    let limit = usize::from(limit);
     if wire.rows.len() > limit {
         return Err(Error::InvalidResponse);
     }
@@ -548,7 +723,7 @@ pub(super) fn csv<R: EntityRow>(
         body: None,
         status: 200,
         id: None,
-        page_limit: 0,
+        paging: Paging::None,
         parse: |_, bytes| {
             let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidResponse)?;
             if !text.starts_with(R::CSV_HEADER) || !text.ends_with("\r\n") {
@@ -584,7 +759,7 @@ pub(super) fn page<R: EntityRow>(
         body: None,
         status: 200,
         id: after,
-        page_limit: limit,
+        paging: Paging::Cursor(limit),
         parse: decode_page,
     })
 }
@@ -596,7 +771,7 @@ pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>, Error
         body: None,
         status: 200,
         id: Some(id),
-        page_limit: 0,
+        paging: Paging::None,
         parse: row,
     })
 }
@@ -610,7 +785,7 @@ pub(super) fn create<R: EntityRow>(
         body: Some(encode(fields)?),
         status: 201,
         id: None,
-        page_limit: 0,
+        paging: Paging::None,
         parse: row,
     })
 }
@@ -625,7 +800,7 @@ pub(super) fn replace<R: EntityRow>(
         body: Some(encode(fields)?),
         status: 200,
         id: Some(id),
-        page_limit: 0,
+        paging: Paging::None,
         parse: row,
     })
 }
@@ -636,7 +811,7 @@ pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>, Error> {
         body: None,
         status: 204,
         id: Some(id),
-        page_limit: 0,
+        paging: Paging::None,
         parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(Error::InvalidResponse),
     })
 }

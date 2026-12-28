@@ -67,6 +67,14 @@ runtime files implement:
 - **Rollups:** computed over all rows by the server, independent of what the
   viewer may read. A failing rollup (overflow, or an error in the child's
   computed field) marks only the computed fields that read it as errors.
+  Collection JSON and CSV first select readable parents that match the
+  request. For each distinct child table and reference field they then
+  traverse the child rows once in stored iteration order, updating the
+  selected parents by exact integer ID. This order matters for floating
+  sums and checked integer overflow. An aggregate stops at its first
+  failure even if later terms could bring the sum back into range.
+  Slots belong to this request only. A detail read still reduces the
+  matching children of one parent directly.
 - **Accounts:** sign-in by login field and password. The canonical request key
   is `login`; the declared account login field is an equivalent key, so an
   `email` login field also accepts `{"email": value, "password": value}`.

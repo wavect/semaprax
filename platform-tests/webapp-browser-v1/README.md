@@ -98,3 +98,37 @@ headers.
 The task list still loads all 26 tasks for client-side filtering and paging.
 The measurement covers transfer volume for this fixture only. It does not
 measure elapsed time or server work.
+
+## Project rollups
+
+From this directory, supply a generated TeamDesk directory. The server check
+starts an ephemeral loopback server and compares JSON lists byte for byte
+with individual rows. It checks CSV and search results before and after an
+expense update. A viewer who cannot read the expense still sees its amount
+in the parent total, per the [v2 all-child rule](../../docs/WEBAPP-PROJECTION-V2.md#runtime-behavior).
+
+```sh
+node rollup-server.mjs "$OUT_DIR"
+node measure-rollups.mjs "$OUT_DIR" "$ORIGINAL_DIR"
+```
+
+Generate `ORIGINAL_DIR` with the earlier compiler for a comparison across
+revisions. Omit it to use the current build's single-row implementation
+as the oracle. The measurement requires byte-identical schemas. It uses
+the generated runtime in memory with 64 selected projects, 4,096 tasks
+and 512 expenses. A counted run tracks child rows visited while computing
+three task aggregates and one expense aggregate. Each timed run then uses
+ordinary Map iterators and includes JSON encoding. The script alternates
+the order, warms up three pairs, records seven pairs and checks every
+result against the original JSON bytes.
+
+| Local macOS arm64, Node 24.15.0 | Original 1b59e823a | Batched f9e03519a |
+| --- | ---: | ---: |
+| Task visits | 786,432 | 4,096 |
+| Expense visits | 32,768 | 512 |
+| Median time | 8.380 ms | 1.405 ms |
+| Output | 14,479 bytes | 14,479 bytes |
+
+See the [recorded samples](evidence/f9e03519a-rollups.json). The timing
+excludes HTTP, permission checks, parent filtering, storage and browser
+work. Other data distributions and machines can give different timings.

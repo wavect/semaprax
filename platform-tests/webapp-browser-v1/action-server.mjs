@@ -65,9 +65,9 @@ async function call(status, path, body, method = body === undefined ? "GET" : "P
 }
 
 // The server receives the headers, then another request finishes first.
-async function hold(path) {
+async function hold(path, body = "{}") {
   const req = request(base + path, { method: "POST", headers: {
-    ...await credentials(), expect: "100-continue", "content-length": 2,
+    ...await credentials(), expect: "100-continue", "content-length": Buffer.byteLength(body),
   } });
   req.setTimeout(10000, () => req.destroy(new Error("pending action timed out")));
   const ready = once(req, "continue");
@@ -75,7 +75,7 @@ async function hold(path) {
   req.flushHeaders();
   await Promise.race([ready, response.then(([res]) => assert.fail("early response " + res.statusCode))]);
   return async (status) => {
-    req.end("{}");
+    req.end(body);
     const [res] = await response;
     let text = "";
     for await (const chunk of res) text += chunk;
@@ -115,12 +115,39 @@ try {
   assert.deepEqual(JSON.parse(trap), { error: "action unavailable" });
   assert.equal(snapshot(), before);
 
+  const adjust = task + "/actions/add_points";
+  const amount = '{"input_amount":2}';
+  await call(403, adjust, amount, "POST", false);
+  for (const body of ["", "[]", "null", "{}", amount + "{}", '{"input_amount":"2"}',
+    '{"input_amount":null}', '{"input_amount":false}', '{"input_amount":{}}',
+    '{"input_amount":1.00000000000000001}', '{"input_amount":9223372036854775808}',
+    '{"input_amount":1,"input_amount":2}', '{"input_amount":1,"input_\\u0061mount":2}',
+    '{"input_amount":1,"title":"overwrite"}', '{"input_amount":1,"__proto__":{}}',
+    '{"input_amount":1,"id":2}', '{"input_amount":1,"my_viewer":false}'])
+    assert.deepEqual(JSON.parse(await call(400, adjust, body)), { error: "invalid action inputs" });
+  assert.equal(await call(400, adjust, '{"input_amount":0}'), trap);
+  assert.equal(await call(400, "/api/task/2/actions/add_points", amount), trap);
+  assert.equal(snapshot(), before);
+
   const revoked = await hold(complete);
+  const revokedInput = await hold(adjust, amount);
   await call(204, "/api/session", undefined, "DELETE");
   const signedOut = snapshot();
   await revoked(401);
+  await revokedInput(401);
   assert.equal(snapshot(), signedOut);
   await login();
+
+  // The pending argument is applied to the row at dispatch time.
+  const third = "/api/task/3", pending = await hold(third + "/actions/add_points", amount);
+  await call(200, third, row("9007199254740995", "Later"), "PUT");
+  const latest = await pending(200);
+  assert.match(latest, /"points":9007199254740997,/);
+  assert.equal(JSON.parse(latest).title, "Later");
+  const thirdHistory = await call(200, third + "/history");
+  assert.deepEqual(JSON.parse(thirdHistory).map((e) => e.action), ["create", "update", "update"]);
+  assert.match(thirdHistory, /"points":\[9007199254740995,9007199254740997\]/);
+  assert.ok(!thirdHistory.includes("input_amount"));
 
   const increment = await hold(add);
   await call(200, task, row("9007199254740992", "Revised"), "PUT");
@@ -132,12 +159,14 @@ try {
   assert.equal(JSON.parse(done).stage, "Done");
   assert.equal(JSON.parse(done).review, "Done");
   const committed = snapshot();
+  assert.equal(await call(400, adjust, amount), trap);
   for (const path of [complete, add]) assert.equal(await call(400, path, "{}"), trap);
   assert.equal(snapshot(), committed);
 
   await stop();
   await start();
   assert.equal(await call(200, task), done);
+  assert.equal(await call(200, third), latest);
   const history = await call(200, task + "/history");
   const entries = JSON.parse(history);
   assert.deepEqual(entries.map((e) => [e.action, e.by]), [["create", 1], ["update", 1], ["update", 1], ["update", 1]]);

@@ -316,6 +316,29 @@ function rowChanged(req, res, t, cur) {
   return true;
 }
 
+// Action arguments form one flat JSON object. JSON.parse merges duplicate
+// keys, including differently escaped spellings. Count the original member
+// separators outside strings as well as checking every decoded name and type.
+function actionInputs(fields, text) {
+  let members = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    if (quoted && text[i] === "\\") i++;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === ":") members++;
+  }
+  if (members !== fields.length) return null;
+  let input;
+  try { input = rt.parseJSON(text); } catch { return null; }
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      Object.keys(input).length !== fields.length) return null;
+  for (const f of fields) {
+    if (!Object.hasOwn(input, f.name)) return null;
+    if ((f.type === "int" || f.type === "float") && !rt.isJSONNumber(input[f.name])) return null;
+  }
+  const { row, errors } = rt.decodeRow({ fields }, enums, input);
+  return errors.length ? null : row;
+}
+
 async function api(req, res, parts, c) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
@@ -366,11 +389,15 @@ async function api(req, res, parts, c) {
   if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
   if (m === "PUT" && rowChanged(req, res, t, cur)) return;
   if (action) {
-    if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
+    let args;
+    if (action.inputs?.length) {
+      args = actionInputs(action.inputs, text);
+      if (!args) return fail(res, 400, "invalid action inputs");
+    } else if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
     // Run once on the current row. Re-enter the ordinary PUT decoder with
     // exact i64 tokens, keeping the same proposal size and validation rules.
     try {
-      const proposed = rt.toJSON(t.ent, action.apply(cur));
+      const proposed = rt.toJSON(t.ent, action.apply(cur, args));
       if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
       input = rt.parseJSON(proposed);
     } catch { return fail(res, 400, "action unavailable"); }

@@ -155,9 +155,19 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
     await createTask(page, url, original, 9007199254740992);
     const other = await page.context().newPage();
     await page.goto(url("#/task/1/edit"));
+    const reads = [];
+    other.on("request", (request) => {
+      if (request.url() === task && request.method() === "GET") reads.push(request.headers());
+    });
     await other.goto(url("#/task/1/edit"));
     const points = other.getByLabel("Story points"), title = other.getByLabel("Task title");
     await expect(points).toHaveValue("9007199254740992");
+    expect(reads).toHaveLength(1);
+    const pins = {
+      "x-semaprax-session": expect.stringMatching(/^[a-f0-9]{64}$/),
+      "x-semaprax-source": expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+    };
+    expect(reads[0]).toMatchObject(pins);
     await title.fill(draft);
     await page.getByLabel("Story points").fill("9007199254740993");
     const initial = await submit(page, "PUT", 200);
@@ -176,6 +186,35 @@ test("reject stale saves and deletes across authenticated tabs until reload", as
     await expect(other.locator("form")).toContainText(conflict);
     await expect(title).toHaveValue(draft);
     await expect(points).toHaveValue("9007199254740992");
+    expect(await snapshot(original, 1)).toBe(first);
+
+    // Comparison is explicit. A valid row for another id must disclose no values.
+    const compare = other.getByRole("button", { name: "Compare changes" });
+    const changes = other.getByRole("region", { name: "Stored changes" });
+    expect(reads).toHaveLength(1);
+    await other.route(task, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('"id":1,', '"id":2,');
+      await route.fulfill({ response, body });
+    }, { times: 1 });
+    await compare.click();
+    await expect(other.getByText("Could not compare changes.")).toBeVisible();
+    await expect(other.locator("form")).not.toContainText("9007199254740993");
+    await expect(changes.filter({ hasText: /900719925474099[23]/ })).toHaveCount(0);
+    expect(reads).toHaveLength(2);
+    await expect(title).toHaveValue(draft);
+    await compare.click();
+    await expect(changes).toContainText(/Story points.*9007199254740992.*9007199254740993/s);
+    await expect(changes).not.toContainText(/Task title|Delivery stage|Review status|My draft/);
+    expect(reads).toHaveLength(3);
+    for (const headers of reads.slice(1)) {
+      for (const key of Object.keys(pins)) expect(headers[key]).toBe(reads[0][key]);
+    }
+    await expect(title).toHaveValue(draft);
+    await expect(points).toHaveValue("9007199254740992");
+    expect(await submit(other, "PUT", 412)).toBe(initial);
+    await expect(other.locator("form")).toContainText(conflict);
+    await expect(title).toHaveValue(draft);
     expect(await snapshot(original, 1)).toBe(first);
     await other.reload();
     await expect(points).toHaveValue("9007199254740993");

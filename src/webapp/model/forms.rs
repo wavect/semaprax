@@ -100,7 +100,9 @@ pub(super) const CONTROLS_HELP: &str = "use a pure zero-argument <entity>_contro
 
 pub(super) const HINTS_HELP: &str = "use a pure zero-argument <entity>_hints returning a direct <RecordName>Hints literal with nonblank string literals for one or more stored fields";
 
-/// Unlike labels, modes and hints can repeat and cover a subset of the form.
+pub(super) const ERRORS_HELP: &str = "use a pure zero-argument <entity>_errors returning a direct <RecordName>Errors literal with nonblank string messages for one or more stored fields";
+
+/// Unlike labels, modes, hints and messages can repeat and cover a subset of the form.
 /// The presentation declaration supplies the order, even for reordered literals.
 pub(super) fn field_options(
     function: &Function,
@@ -149,13 +151,17 @@ pub(super) fn field_options(
                 }
                 "mode"
             }
-            Presentation::Hints => {
+            Presentation::Hints | Presentation::Errors => {
                 if text.trim().is_empty() {
-                    return Err(invalid("blank hint"));
+                    return Err(invalid(if role == Presentation::Hints {
+                        "blank hint"
+                    } else {
+                        "blank rule message"
+                    }));
                 }
                 "text"
             }
-            _ => unreachable!("only controls and hints have field options"),
+            _ => unreachable!("only controls, hints and rule messages have field options"),
         };
         descriptors.push(format!(
             "{{ name: {}, {key}: {} }}",

@@ -139,6 +139,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if !entity.hints.is_empty() {
             list(&mut out, "hints", &entity.hints);
         }
+        if !entity.rule_messages.is_empty() {
+            list(&mut out, "ruleMessages", &entity.rule_messages);
+        }
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
         }

@@ -50,6 +50,7 @@ pub(super) struct Entity {
     pub(super) defaults: Vec<String>,
     pub(super) controls: Vec<String>,
     pub(super) hints: Vec<String>,
+    pub(super) rule_messages: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
     pub(super) keys: Vec<String>,
@@ -111,6 +112,7 @@ pub(super) enum Presentation {
     Defaults,
     Controls,
     Hints,
+    Errors,
     Summary,
 }
 
@@ -123,13 +125,16 @@ impl Presentation {
             Self::Defaults => "defaults",
             Self::Controls => "controls",
             Self::Hints => "hints",
+            Self::Errors => "errors",
             Self::Summary => "summary",
         }
     }
 
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
-            (Self::Form | Self::Table | Self::Controls | Self::Hints, _) => Some(Ty::Str),
+            (Self::Form | Self::Table | Self::Controls | Self::Hints | Self::Errors, _) => {
+                Some(Ty::Str)
+            }
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -393,7 +398,10 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             windows[*index].workflows.insert(field.clone());
         }
         if let Kind::Presentation(
-            role @ (Presentation::Defaults | Presentation::Controls | Presentation::Hints),
+            role @ (Presentation::Defaults
+            | Presentation::Controls
+            | Presentation::Hints
+            | Presentation::Errors),
         ) = kind
         {
             if Some(*index) == account_entity {
@@ -600,7 +608,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 | Presentation::Table
                 | Presentation::Defaults
                 | Presentation::Controls
-                | Presentation::Hints,
+                | Presentation::Hints
+                | Presentation::Errors,
             ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")

@@ -32,6 +32,7 @@ pub(super) fn separate<'p>(
     let mut defaults = BTreeMap::new();
     let mut controls = BTreeMap::new();
     let mut hints = BTreeMap::new();
+    let mut rule_messages = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
@@ -64,6 +65,13 @@ pub(super) fn separate<'p>(
                 "_hints",
                 "Hints",
                 super::forms::HINTS_HELP,
+            )
+        } else if function.name.ends_with("_errors") {
+            (
+                Presentation::Errors,
+                "_errors",
+                "Errors",
+                super::forms::ERRORS_HELP,
             )
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
@@ -153,13 +161,17 @@ pub(super) fn separate<'p>(
                 super::defaults::project(function, owner, record)?,
             );
         }
-        if matches!(role, Presentation::Controls | Presentation::Hints) {
-            let options = super::forms::field_options(function, owner, record, role, help)?;
-            if role == Presentation::Controls {
-                controls.insert(owner.path.clone(), options);
-            } else {
-                hints.insert(owner.path.clone(), options);
-            }
+        let options = match role {
+            Presentation::Controls => Some(&mut controls),
+            Presentation::Hints => Some(&mut hints),
+            Presentation::Errors => Some(&mut rule_messages),
+            _ => None,
+        };
+        if let Some(options) = options {
+            options.insert(
+                owner.path.clone(),
+                super::forms::field_options(function, owner, record, role, help)?,
+            );
         }
         if matches!(role, Presentation::Form | Presentation::Table) {
             let labels = super::forms::project(function, owner, record, role)?;
@@ -181,6 +193,9 @@ pub(super) fn separate<'p>(
         }
         if let Some(fields) = hints.remove(&e.path) {
             e.hints = fields;
+        }
+        if let Some(fields) = rule_messages.remove(&e.path) {
+            e.rule_messages = fields;
         }
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;

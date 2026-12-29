@@ -736,7 +736,7 @@ permit the module lacks is refused. A module that permits `fs.write` or
 names it. Each refusal is one line on stderr, before `main` starts, with
 status 2.
 
-For a single file, `run --native` clears the child process environment and
+For files and Project programs, `run --native` clears the child environment and
 passes only variables named by validated `--allow-env` flags that are set in
 the CLI's environment. An empty value stays empty and an unset name stays
 absent. Values pass through as raw bytes for the runtime to validate. Grant
@@ -772,8 +772,8 @@ protection against another process that may write in the directory.
 An executable built from a file that permits `fs.write` or
 `process.environment.read` takes the same flags before its own arguments, with
 `--` after the last flag. An executable built from any other file does not take
-`--allow-read`; `run --native` does. A Web package and a Project do not take
-the flags, and Windows has none of them.
+`--allow-read`; `run --native` does. These flags also apply to a [Project program](PROJECT-PROGRAM-V1.md#rules).
+A Web package does not take them, and Windows has none of them.
 
 ### Read the clock
 

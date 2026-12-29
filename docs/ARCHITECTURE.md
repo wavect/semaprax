@@ -1410,7 +1410,7 @@ no interpreter argv/file provider or manifest capability.
 The CLI uses a shared launcher for native children of file and Project runs,
 command policy, the fused profile, HTTPS and both regular and declared native
 tests. It clears inherited variables except for `SystemRoot` on Windows for
-startup. Only an ordinary single-file run can also pass [explicitly granted
+startup. Ordinary file and Project runs can also pass [explicitly granted
 variables](TEXT-TOOLKIT-V1.md#flags-that-grant). This limits process exposure
 without sandboxing the child or changing source capability checks. The CLI's
 own environment, build tools, Node runners and executables launched directly

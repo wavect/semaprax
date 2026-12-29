@@ -21,4 +21,5 @@ pub(super) fn command(path: &Path, names: &[String]) -> Command {
 }
 
 #[cfg(test)]
+#[path = "native_child/tests.rs"]
 mod tests;

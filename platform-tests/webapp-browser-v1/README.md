@@ -874,3 +874,42 @@ test-only Node child after publishing the authoritative snapshot.
 They check the stored rows and audit entries. The Workboard case
 replaces a real action response with the committed 503 envelope and
 checks the read-only review and rejection of a string-valued marker.
+
+## Ordered string expressions
+
+The browser and server use the same runtime for SEMAPRAX string
+expressions. Run these checks with a generated Workboard directory or
+set `BOARD=src/webapp/runtime` to use the exact bytes embedded by the
+generator. Run from the repository root with Node.js 22.7 or later.
+
+```sh
+node platform-tests/webapp-browser-v1/text-order.mjs "$BOARD"
+node platform-tests/webapp-browser-v1/measure-text-order.mjs "$BOARD"
+```
+
+At revision `4a17e0ec9`, the shared runtime matched all 5,252 byte-order
+comparisons with zero calls to `TextEncoder.encode` during comparison.
+The cases include supplementary scalars, lone surrogates, ties, prefixes
+and embedded NUL. The [AILANG substring change](https://github.com/sunholo-data/ailang/pull/3070)
+prompted this review of repeated text operations. The measurements below
+compare two SEMAPRAX implementations of ordered expressions. AILANG's
+substring operation performs different work.
+
+Median nanoseconds per comparison on macOS arm64, Node.js 24.15.0,
+using the checked-in runtime and the comparator from `4f924f4c7` follow.
+
+| Input | Bytes per string | Difference | Previous | Current |
+| --- | ---: | --- | ---: | ---: |
+| ASCII | 32 | interior | 565 | 35 |
+| Mixed | 32 | interior | 669 | 32 |
+| ASCII | 4,096 | first scalar | 10,458 | 16 |
+| Mixed | 4,096 | first scalar | 13,954 | 11 |
+| ASCII | 4,096 | last scalar | 15,159 | 10,297 |
+| Mixed | 4,096 | final fragment | 17,275 | 8,898 |
+
+The benchmark cycles through 32 prebuilt pairs, alternating implementation
+order over two warmups and eight timed samples. Each sample checks a
+running checksum over 8,192 short or 2,048 long comparisons. The early
+difference cases avoid scanning the remaining input. Late differences
+still require a scan. These timings include the checksum loop and exclude
+string construction, page sorting, HTTP and rendering.

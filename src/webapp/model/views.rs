@@ -30,6 +30,8 @@ pub(super) fn separate<'p>(
     let mut forms = BTreeMap::new();
     let mut tables = BTreeMap::new();
     let mut defaults = BTreeMap::new();
+    let mut controls = BTreeMap::new();
+    let mut hints = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
@@ -48,6 +50,20 @@ pub(super) fn separate<'p>(
                 "_defaults",
                 "Defaults",
                 super::defaults::HELP,
+            )
+        } else if function.name.ends_with("_controls") {
+            (
+                Presentation::Controls,
+                "_controls",
+                "Controls",
+                super::forms::CONTROLS_HELP,
+            )
+        } else if function.name.ends_with("_hints") {
+            (
+                Presentation::Hints,
+                "_hints",
+                "Hints",
+                super::forms::HINTS_HELP,
             )
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
@@ -137,6 +153,14 @@ pub(super) fn separate<'p>(
                 super::defaults::project(function, owner, record)?,
             );
         }
+        if matches!(role, Presentation::Controls | Presentation::Hints) {
+            let options = super::forms::field_options(function, owner, record, role, help)?;
+            if role == Presentation::Controls {
+                controls.insert(owner.path.clone(), options);
+            } else {
+                hints.insert(owner.path.clone(), options);
+            }
+        }
         if matches!(role, Presentation::Form | Presentation::Table) {
             let labels = super::forms::project(function, owner, record, role)?;
             if role == Presentation::Table {
@@ -151,6 +175,12 @@ pub(super) fn separate<'p>(
     entities.retain_mut(|e| {
         if let Some(fields) = defaults.remove(&e.path) {
             e.defaults = fields;
+        }
+        if let Some(fields) = controls.remove(&e.path) {
+            e.controls = fields;
+        }
+        if let Some(fields) = hints.remove(&e.path) {
+            e.hints = fields;
         }
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;

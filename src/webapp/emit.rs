@@ -133,6 +133,12 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if !entity.defaults.is_empty() {
             list(&mut out, "defaults", &entity.defaults);
         }
+        if !entity.controls.is_empty() {
+            list(&mut out, "controls", &entity.controls);
+        }
+        if !entity.hints.is_empty() {
+            list(&mut out, "hints", &entity.hints);
+        }
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
         }

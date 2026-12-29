@@ -95,3 +95,76 @@ pub(super) fn project(
     }
     Ok(descriptors)
 }
+
+pub(super) const CONTROLS_HELP: &str = "use a pure zero-argument <entity>_controls returning a direct <RecordName>Controls literal with stored string fields set to text, multiline, email, tel, url or search";
+
+pub(super) const HINTS_HELP: &str = "use a pure zero-argument <entity>_hints returning a direct <RecordName>Hints literal with nonblank string literals for one or more stored fields";
+
+/// Unlike labels, modes and hints can repeat and cover a subset of the form.
+/// The presentation declaration supplies the order, even for reordered literals.
+pub(super) fn field_options(
+    function: &Function,
+    owner: &Entity,
+    record: &Entity,
+    role: Presentation,
+    help: &'static str,
+) -> Result<Vec<String>, Vec<Diagnostic>> {
+    let invalid = |reason: &str| {
+        vec![shape_error(
+            format!("invalid {} `{}`: {reason}", role.label(), function.name),
+            function.name_span,
+            help,
+        )]
+    };
+    if !function.params.is_empty() || record.fields.is_empty() {
+        return Err(invalid("expected no parameters and at least one field"));
+    }
+    let mut literals = BTreeMap::new();
+    for field in Translator::constructor(function, role.label())? {
+        let ExprKind::String(text) = &field.value.kind else {
+            return Err(invalid("expected a string literal"));
+        };
+        if literals.insert(field.name.as_str(), text).is_some() {
+            return Err(invalid("repeated field"));
+        }
+    }
+    let mut descriptors = Vec::new();
+    for field in &record.fields {
+        let Some(stored) = owner.fields.iter().find(|f| f.name == field.name) else {
+            return Err(invalid("unknown stored field"));
+        };
+        let Some(text) = literals.remove(field.name.as_str()) else {
+            return Err(invalid("missing field"));
+        };
+        let key = match role {
+            Presentation::Controls => {
+                if stored.ty != Ty::Str {
+                    return Err(invalid("controls require a stored string field"));
+                }
+                if !matches!(
+                    text.as_str(),
+                    "text" | "multiline" | "email" | "tel" | "url" | "search"
+                ) {
+                    return Err(invalid("unknown control mode"));
+                }
+                "mode"
+            }
+            Presentation::Hints => {
+                if text.trim().is_empty() {
+                    return Err(invalid("blank hint"));
+                }
+                "text"
+            }
+            _ => unreachable!("only controls and hints have field options"),
+        };
+        descriptors.push(format!(
+            "{{ name: {}, {key}: {} }}",
+            js_string(&field.name),
+            js_string(text)
+        ));
+    }
+    if !literals.is_empty() {
+        return Err(invalid("unexpected field"));
+    }
+    Ok(descriptors)
+}

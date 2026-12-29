@@ -48,6 +48,8 @@ pub(super) struct Entity {
     pub(super) window_labels: Vec<WindowLabel>,
     pub(super) incoming: Vec<IncomingLink>,
     pub(super) defaults: Vec<String>,
+    pub(super) controls: Vec<String>,
+    pub(super) hints: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
     pub(super) keys: Vec<String>,
@@ -107,6 +109,8 @@ pub(super) enum Presentation {
     Form,
     Table,
     Defaults,
+    Controls,
+    Hints,
     Summary,
 }
 
@@ -117,13 +121,15 @@ impl Presentation {
             Self::Form => "form",
             Self::Table => "table",
             Self::Defaults => "defaults",
+            Self::Controls => "controls",
+            Self::Hints => "hints",
             Self::Summary => "summary",
         }
     }
 
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
-            (Self::Form | Self::Table, _) => Some(Ty::Str),
+            (Self::Form | Self::Table | Self::Controls | Self::Hints, _) => Some(Ty::Str),
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -386,14 +392,21 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         if let Kind::Step(field) = kind {
             windows[*index].workflows.insert(field.clone());
         }
-        if matches!(kind, Kind::Presentation(Presentation::Defaults))
-            && Some(*index) == account_entity
+        if let Kind::Presentation(
+            role @ (Presentation::Defaults | Presentation::Controls | Presentation::Hints),
+        ) = kind
         {
-            errors.push(shape_error(
-                format!("account defaults `{}` are not supported", function.name),
-                function.name_span,
-                "set defaults only on non-account entities",
-            ));
+            if Some(*index) == account_entity {
+                errors.push(shape_error(
+                    format!(
+                        "account {} `{}` are not supported",
+                        role.label(),
+                        function.name
+                    ),
+                    function.name_span,
+                    &format!("set {} only on non-account entities", role.label()),
+                ));
+            }
         }
         if matches!(kind, Kind::Presentation(Presentation::Form)) && Some(*index) == account_entity
         {
@@ -583,7 +596,11 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 .action(function, &bound, &entity.fields, *partial)
                 .map(|body| actions::emit(entity, verb, &bound, &body)),
             Kind::Presentation(
-                Presentation::Form | Presentation::Table | Presentation::Defaults,
+                Presentation::Form
+                | Presentation::Table
+                | Presentation::Defaults
+                | Presentation::Controls
+                | Presentation::Hints,
             ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")

@@ -485,6 +485,14 @@ fn selected_paths_are_exact_and_do_not_bypass_other_bindings_or_publish_files() 
     }
     for args in [
         &["app.spx", "--entity", "job"][..],
+        &["app.spx", "--read-only"],
+        &["app.spx", "--read-only", "--output", "out"],
+        &["app.spx", "--api", "--json", "--read-only"],
+        &["app.spx", "--rust-api", "--read-only", "--read-only"],
+        &["app.spx", "--read-only", "--rust-client", "--read-only"],
+        &["app.spx", "--rust-client", "--read-only", "-o", "out"],
+        &["app.spx", "--rust-api", "--read-only", "--title", "Desk"],
+        &["app.spx", "--rust-client", "--entity", "--read-only"],
         &["app.spx", "--rust-api", "--rust-api"],
         &["app.spx", "--api", "--rust-api"],
         &["app.spx", "--rust-api", "--rust-client"],
@@ -594,6 +602,92 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
 }
 
 #[test]
+fn read_only_rust_projections_keep_typed_reads_and_omit_write_support() {
+    let root = fixture();
+    let board = include_bytes!("../../examples/webapp/workboard.spx");
+    let repairs = include_bytes!("../../examples/webapp/repairs.spx");
+    for (source, selection, modules) in [
+        (&board[..], &[][..], &["member", "task"][..]),
+        (&repairs[..], &["--entity", "repair"][..], &["repair"][..]),
+    ] {
+        fs::write(root.join("app.spx"), source).unwrap();
+        let reader = |mode| {
+            let mut first = vec!["app.spx", mode, "--read-only"];
+            first.extend_from_slice(selection);
+            let mut second = selection.to_vec();
+            second.extend(["--read-only", mode, "app.spx"]);
+            stable(&root, &first, &second)
+        };
+        let api = reader("--rust-api");
+        let rust = reader("--rust-client");
+        let digest = source_digest(source);
+        assert!(api.contains(&digest) && rust.contains(&digest));
+        assert_eq!(entity_modules(&rust), modules);
+        assert_eq!(
+            api.lines().filter(|l| l.starts_with("mod ")).count(),
+            modules.len()
+        );
+        for name in modules {
+            assert!(api.contains(&format!("mod {name} [read-only]\n  Stored {{")));
+        }
+        for op in ["list", "get", "filtered", "labels", "page", "window", "csv"] {
+            assert!(api.contains(&format!("{op}(")), "{op}");
+            assert!(rust.contains(&format!("pub fn {op}(")), "{op}");
+        }
+        assert!(rust.contains("pub fn send_with<"));
+        assert!(rust.contains("pub async fn send_with_async<"));
+        for absent in [
+            "Fields {",
+            "snapshot",
+            "actions::",
+            "create(",
+            "delete(",
+            "replace(",
+        ] {
+            assert!(!api.contains(absent), "{absent}");
+        }
+        for absent in [
+            "struct Fields",
+            "struct Snapshot",
+            "struct Guarded",
+            "fn snapshot",
+            "mod actions",
+            "__spx_writes",
+            "__spx_action",
+            "fn create",
+            "fn replace",
+            "fn delete",
+            "fn action",
+            "fn encode(",
+            "BodyBuffer",
+            "serde_json::to_writer",
+        ] {
+            assert!(!rust.contains(absent), "{absent}");
+        }
+        if !selection.is_empty() {
+            assert!(api.contains("labeled_window columns: technician_id"));
+            assert!(rust.contains("pub fn labeled_window("));
+            assert!(rust.contains("client::__spx_labeled!("));
+        } else {
+            assert!(api.contains("Stored {title:String, points:i64, stage:enums::Stage"));
+            let writer = webapp(&root, &["app.spx", "--rust-client"]);
+            assert!(writer.status.success());
+            let writer = String::from_utf8(writer.stdout).unwrap();
+            for present in [
+                "pub struct Fields",
+                "pub fn snapshot(",
+                "pub mod actions",
+                "fn encode(",
+            ] {
+                assert!(writer.contains(present), "{present}");
+            }
+        }
+        unchanged(&root, source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn selected_rust_windows_expose_only_displayed_references_without_target_modules() {
     let root = fixture();
     let browser = "platform-tests/webapp-browser-v1";
@@ -680,6 +774,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
         "--entity",
         "--rust-client",
         "--rust-api",
+        "--read-only",
     ];
     for option in ["--title", "--output", "-o"] {
         for next in switches.into_iter().map(Some).chain([None]) {

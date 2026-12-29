@@ -1,6 +1,25 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { start, stop } from "./fixture.mjs";
 import { routeReads } from "./route-reads.mjs";
+
+function setupWriter(page, api) {
+  return async (path, data, status = 201) => {
+    const csrf = await page.request.get(api("session/csrf"));
+    const response = await page.request.post(api(path), {
+      headers: { "x-csrf-token": (await csrf.json()).token }, data,
+    });
+    expect(response.status()).toBe(status);
+  };
+}
+
+async function customers(post) {
+  for (const [id, company] of [[1, "North"], [2, "South"]]) {
+    const email = id + "@example.test";
+    await post("customer", { company, contact: "Support", email, phone: "555", tier: "Free", seats: 1 });
+    await post("contact", { customer_id: id, name: company + " contact", email, phone: "555" });
+  }
+}
 
 test("detail links isolate readable children, reject malformed groups and discard late replies", async ({ page }) => {
   const root = process.env.SEMAPRAX_WEBAPP_ROOT;
@@ -8,20 +27,10 @@ test("detail links isolate readable children, reject malformed groups and discar
   const fixture = await start(root);
   const { baseURL } = fixture;
   const api = path => new URL("api/" + path, baseURL).href;
-  const post = async (path, data, status = 201) => {
-    const csrf = await page.request.get(api("session/csrf"));
-    const response = await page.request.post(api(path), {
-      headers: { "x-csrf-token": (await csrf.json()).token }, data,
-    });
-    expect(response.status()).toBe(status);
-  };
+  const post = setupWriter(page, api);
   try {
     await post("team", { name: "Accounts", description: "Customer support" });
-    for (const [id, company] of [[1, "North"], [2, "South"]]) {
-      const email = id + "@example.test";
-      await post("customer", { company, contact: "Support", email, phone: "555", tier: "Free", seats: 1 });
-      await post("contact", { customer_id: id, name: company + " contact", email, phone: "555" });
-    }
+    await customers(post);
     await post("invoice", { customer_id: 1, number: "INV-private", amount: 5, paid: false });
     const path = "customer/1/links", endpoint = api(path);
     const groups = ["contact", "project", "ticket", "invoice"].map(entity => ({
@@ -149,5 +158,58 @@ test("incoming self-links keep exact IDs, stored order and numeric labels", asyn
     await expect(group.locator("a")).toHaveText(["#" + child, "#" + parent]);
     await expect(group.locator("a").first()).toHaveAttribute("href", "#/node/" + child);
     await expect(page.locator("dd a")).toHaveText("#" + parent);
+  } finally { await stop(fixture); }
+});
+
+test("stored reference filters scope the browser window and CSV without loading targets", async ({ page }) => {
+  const root = process.env.SEMAPRAX_WEBAPP_ROOT;
+  test.skip(!root, "set SEMAPRAX_WEBAPP_ROOT to the TeamDesk projection");
+  const fixture = await start(root);
+  const api = path => new URL("api/" + path, fixture.baseURL).href;
+  try {
+    await customers(setupWriter(page, api));
+    await page.goto(new URL("#/customer/1", fixture.baseURL).href);
+    await expect(page.locator(".hist")).toBeVisible();
+    const reads = [];
+    page.on("request", req => {
+      const url = new URL(req.url());
+      if (url.pathname.startsWith("/api/")) reads.push(url.pathname + url.search);
+    });
+    await page.getByRole("button", { name: "View all Contact rows via customer_id" }).click();
+    const filter = page.getByLabel("filter customer_id");
+    const rows = page.locator("tbody tr");
+    const csv = page.locator('a[download="contact.csv"]');
+    await expect(filter).toHaveValue("1");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("North contact");
+    expect(reads).toEqual(["/api/session", "/api/contact/window?page=1&filter.customer_id=1&labels=page"]);
+
+    await filter.fill("2");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("South contact");
+    await expect(csv).toHaveAttribute("href", "/api/contact?format=csv&filter.customer_id=2");
+    const [download] = await Promise.all([page.waitForEvent("download"), csv.click()]);
+    expect(readFileSync(await download.path(), "utf8")).toBe(
+      "id,customer_id,name,email,phone\r\n2,2,South contact,2@example.test,555\r\n");
+
+    reads.length = 0;
+    for (const invalid of ["0", "01", "-1", "1e2", " 1", "9223372036854775808"]) {
+      await filter.fill(invalid);
+      await expect(filter).toHaveAttribute("aria-invalid", "true");
+      await expect(page.getByRole("alert")).toContainText("customer_id");
+      await expect(rows).toHaveCount(0);
+      await expect(csv).not.toHaveAttribute("href", /./);
+    }
+    await page.getByLabel("search", { exact: true }).fill("contact");
+    await expect(csv).not.toHaveAttribute("href", /./);
+    expect(reads).toEqual([]);
+    const exact = "9007199254740993";
+    await filter.fill(exact);
+    await expect(csv).toHaveAttribute("href", "/api/contact?format=csv&q=contact&filter.customer_id=" + exact);
+    await expect(page.getByText("No rows.", { exact: true })).toBeVisible();
+    expect(reads).toEqual(["/api/contact/window?page=1&q=contact&filter.customer_id=" + exact + "&labels=page"]);
+    await filter.clear();
+    await expect(rows).toHaveCount(2);
+    await expect(csv).toHaveAttribute("href", "/api/contact?format=csv&q=contact");
   } finally { await stop(fixture); }
 });

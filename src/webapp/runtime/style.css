@@ -70,6 +70,7 @@ ul.hist ul { margin:2px 0 6px; padding-left:18px; color:var(--mut); }
 }
 :focus-visible { outline:3px solid var(--track); outline-offset:3px; }
 .filters input[type=search] { flex:1 1 13rem; min-width:0; max-width:32rem; }
+.filters label { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .filters select { width:auto; max-width:100%; min-width:0; }
 .views { display:flex; flex-wrap:wrap; gap:3px; padding:3px; border-radius:9px; background:var(--rail); }
 .views button { background:transparent; border:0; color:var(--quiet); font-weight:600; }

@@ -82,6 +82,8 @@ function decode(e, o) {
   }
   return row;
 }
+const validId = (id) => /^[1-9]\d{0,18}$/.test(id) && (id.length < 19 || id <= "9223372036854775807");
+
 // The same destination controls both reads and rendering. Only a schema
 // path and a canonical positive signed i64 can enter a row request.
 function destination(hash) {
@@ -93,8 +95,7 @@ function destination(hash) {
   const e = ents[path];
   if (!id && !action) return { kind: "list", path, e };
   if (id === "new" && !action) return { kind: "new", path, e };
-  if (!/^[1-9]\d{0,18}$/.test(id) || (id.length === 19 && id > "9223372036854775807"))
-    return { kind: "missing", path, e, id };
+  if (!validId(id)) return { kind: "missing", path, e, id };
   return { kind: action || "detail", path, e, id, key: BigInt(id) };
 }
 
@@ -180,9 +181,7 @@ async function loadRoute(target, me, setup, pin, current) {
   if (kind === "list") {
     // Reuse search terms only for the same session. Labels belong to this
     // window, never a previous filter, page or navigation.
-    const state = (sameSession(me, setup, pin) && LS[e.path]) || {
-      q: "", sort: null, dir: 1, filters: Object.create(null), page: 1, board: e.view ? ":cards" : "",
-    };
+    const state = (sameSession(me, setup, pin) && LS[e.path]) || newListState(e);
     const response = await readWindow(e, state, pin);
     if (!current() || (ACC && response.status === 401)) return null;
     const result = decodeWindow(e, state, response);
@@ -409,7 +408,10 @@ async function exportCsv(url, filename, current) {
 }
 
 const LS = Object.create(null); // per-entity list state
-const filterable = (f) => f.type === "enum" || f.type === "bool";
+function newListState(e) {
+  return { q: "", sort: null, dir: 1, filters: Object.create(null), page: 1, board: e.view ? ":cards" : "" };
+}
+const filterable = (f) => f.type === "enum" || f.type === "bool" || f.type === "ref";
 function addFilters(params, e, state) {
   if (state.q) params.set("q", state.q);
   for (const f of e.fields) {
@@ -482,6 +484,7 @@ function listView(e, listing, current) {
   const workflows = rt.workflowFields(e);
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
   const buttons = [];
+  const invalidRefs = new Set();
   const active = () => current() && box.isConnected;
   // Preserve the filter controls and caret, but remove every action on the
   // old page immediately. Only the newest request on this route may settle.
@@ -493,6 +496,12 @@ function listView(e, listing, current) {
     box.replaceChildren(h("p", { role: "status" }, "Loading…"));
     csv.removeAttribute("href");
     csv.onclick = null;
+    if (invalidRefs.size) {
+      box.replaceChildren(h("p", { role: "alert" },
+        "Enter a whole ID from 1 to 9223372036854775807 without leading zeros, or clear the filter for " +
+        [...invalidRefs].join(", ") + "."));
+      return;
+    }
     try {
       const response = await readWindow(e, S, pin);
       if (!live()) return;
@@ -564,10 +573,32 @@ function listView(e, listing, current) {
   };
   const switcher = (e.view || workflows.length > 0) && h("div", { role: "group", "aria-label": "View", class: "views" },
     e.view && view(":cards", "Cards"), view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
+  function filterControl(f) {
+    const attrs = { "aria-label": "filter " + f.name };
+    if (f.type === "ref") {
+      // Keep invalid drafts local to this view. Neither a different control
+      // nor a late response can restore actions for a previous selection.
+      return h("label", {}, f.name, h("input", { ...attrs, type: "text", inputmode: "numeric",
+        placeholder: "All IDs", value: S.filters[f.name] || "", oninput: (ev) => {
+          if (!active()) return;
+          const input = ev.target, invalid = input.value !== "" && !validId(input.value);
+          input.setAttribute("aria-invalid", String(invalid));
+          if (invalid) invalidRefs.add(f.name);
+          else {
+            invalidRefs.delete(f.name);
+            S.filters[f.name] = input.value;
+          }
+          reset();
+        } }));
+    }
+    const choices = f.type === "bool" ? ["true", "false"] : enums[f.enum];
+    return h("select", { ...attrs, onchange: (ev) => { if (active()) { S.filters[f.name] = ev.target.value; reset(); } } },
+      h("option", { value: "" }, `${f.name}: all`),
+      choices.map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)));
+  }
   const bar = h("div", { class: "bar filters" }, switcher,
     strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { if (active()) { S.q = ev.target.value; reset(); } } }),
-    e.fields.filter(filterable).map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { if (active()) { S.filters[f.name] = ev.target.value; reset(); } } },
-      h("option", { value: "" }, `${f.name}: all`), (f.type === "bool" ? ["true", "false"] : enums[f.enum]).map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
+    e.fields.filter(filterable).map(filterControl),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();
   return h("div", {}, h("h1", {}, e.name + " list"), bar, box);
@@ -715,9 +746,16 @@ function actionForm(action, label, check, send) {
   return form;
 }
 
-function detailView(e, row, links) {
+function detailView(e, row, links, current) {
   const back = links.map(({ entity, field, labels }) => h("div", {},
     h("h2", {}, `${entity.name} (via ${field.name}) · ${labels.size}`),
+    labels.size > 0 && h("button", { onclick: (event) => {
+      if (!current() || !event.currentTarget.isConnected) return;
+      const state = newListState(entity);
+      state.filters[field.name] = String(row.id);
+      LS[entity.path] = state;
+      location.hash = "#/" + entity.path;
+    } }, `View all ${entity.name} rows via ${field.name}`),
     labels.size ? h("ul", {}, Array.from(labels, ([id, label]) => h("li", {}, link(`#/${entity.path}/${id}`, label))))
       : h("p", { class: "mut" }, "None.")));
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
@@ -1044,7 +1082,7 @@ async function route() {
   else if (!I[e.path]?.has(key)) view = h("p", {}, `${e.name} ${id} not found. `, link("#/" + e.path, "Back to list"));
   else {
     const row = I[e.path].get(key);
-    view = kind === "detail" ? detailView(e, row, links) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
+    view = kind === "detail" ? detailView(e, row, links, current) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);

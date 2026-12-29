@@ -107,11 +107,17 @@ successful calls publish a pair.
 
 ### Worker lifetime
 
-On POSIX the standalone, unmetered `Legacy` wrapper owns a scope on its
-stack for one invocation ([#3501](https://github.com/wavect/semaprax/issues/3501)).
-It saves the previous thread-local scope pointer and restores it on exit.
-Only the exact context bound to the current scope can use its worker.
-All dispatch guards above still apply.
+Only standalone, unmetered POSIX `Legacy` programs with an approved
+native pair add a private scope pointer to the invocation context
+([#3502](https://github.com/wavect/semaprax/issues/3502)). Other context
+layouts stay unchanged. The canonical-zero check requires a `NULL` pointer.
+The wrapper binds it to a stack scope for one invocation and restores it
+to `NULL` before returning on success or failure. Worker child contexts
+never inherit the binding.
+
+Dispatch can reuse a worker only when the scope names the exact calling
+context as its owner. All dispatch guards above still apply, including
+the 16 KiB limit on the complete context.
 
 - An untaken pair starts nothing. The first eligible pair attempts to
   create a fresh thread and joins it within that pair. If creation fails,
@@ -180,8 +186,10 @@ particular Bend build.
 
 ### Repeated pair timing
 
-On macOS arm64 at `39a7b7ff0`, all 15 focused `printing_web::scoped_pair`
-cases passed. The failure probe checked that the third right call used
+These timings cover the earlier thread-local scope binding from
+[#3501](https://github.com/wavect/semaprax/issues/3501) at `39a7b7ff0`.
+All 15 focused `printing_web::scoped_pair` cases passed on macOS arm64.
+The failure probe checked that the third right call used
 the second worker again. Both a right-only contract failure and competing
 failures drained all three right jobs and joined both threads before the
 entry reported the selected diagnostic.

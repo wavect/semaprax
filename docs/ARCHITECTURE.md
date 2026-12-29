@@ -5371,11 +5371,15 @@ These areas are deliberately outside the public compiler contract:
 - `src/parser/scoped_pair.rs` lowers [two scalar calls](SCOPED-PAIR-V1.md)
   to an ordered record. `src/codegen/native_emit/expression/scoped_pair.rs`
   checks resolved scalar bodies and includes `pair_scope.c` from the same
-  directory. The standalone unmetered POSIX `Legacy` wrapper binds a
-  stack scope to its exact context through a saved and restored thread-local
-  pointer. The first eligible pair joins a fresh thread. Later eligible
-  pairs share one lazy worker, draining each job before failure selection.
-  The wrapper joins that worker before publishing success or failure.
+  directory. Only standalone unmetered POSIX `Legacy` units with an
+  approved pair add a private scope pointer to the context. The canonical-zero
+  check requires `NULL`. The wrapper binds its stack scope to the invocation
+  context. Worker children never inherit the pointer. Dispatch checks the
+  full context against the 16 KiB limit and requires an exact owner address
+  match for reuse. The first eligible pair joins a fresh thread. Later
+  eligible pairs share one lazy worker, draining each job before failure
+  selection. The wrapper joins that worker and clears the pointer to `NULL`
+  before publishing success or failure.
   Other eligible callers retain the per-pair join.
   The interpreter and Web use ordinary ordered construction.
 - `src/native_settlement.rs`, `src/arc_zones.rs`, and `src/scoped_tasks.rs`:

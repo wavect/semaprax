@@ -326,6 +326,12 @@ const canNew = (c, t) => rt.canNew(c, t);
 // GET /api/audit: allowed without accounts, in setup mode, or when canWrite of the account entity passes for (u, u).
 const canAudit = (c) => c.free || !accT.ent.canWrite || pass(accT.ent.canWrite, c.u, c.u);
 const passwordBusy = res => send(res, 503, '{"error":"password service busy"}', undefined, { "retry-after": "1" });
+// Storage exceptions can include absolute paths and host details. Only
+// the publication outcome belongs in the response.
+const saveFailure = res => fail(res, 500, "could not persist");
+const sessionSaveFailure = (res, committed) => committed
+  ? fail(res, 503, "session change committed; restart repairs persistence mirrors")
+  : saveFailure(res);
 async function session(req, res) {
   const m = req.method;
   if (m === "GET") {
@@ -343,7 +349,7 @@ async function session(req, res) {
       auth.sess.delete(key);
       try { saveAuth(); } catch (e) {
         if (!e.committed) auth.sess.set(key, previous);
-        return fail(res, e.committed ? 503 : 500, e.committed ? "session change committed; restart repairs persistence mirrors" : "could not persist: " + e.message);
+        return sessionSaveFailure(res, e.committed);
       }
     }
     // A bound sign-out revoked its exact session. Never clear a newer
@@ -373,7 +379,7 @@ async function session(req, res) {
   auth.sess.set(sha(tok), { id: String(row.id), issuedAt: Date.now() });
   try { saveAuth(); } catch (e) {
     if (!e.committed) auth.sess.delete(sha(tok));
-    return fail(res, e.committed ? 503 : 500, e.committed ? "session change committed; restart repairs persistence mirrors" : "could not persist: " + e.message);
+    return sessionSaveFailure(res, e.committed);
   }
   send(res, 200, out(accT, row), undefined, { "set-cookie": sessionCookie(tok), "x-csrf-token": protection.issue(req, tok).token });
 }
@@ -440,7 +446,7 @@ function commit(res, undo, entry) {
   log.push(entry); seq++;
   try { persistState(); return true; }
   catch (e) {
-    if (!e.committed) { log.pop(); seq--; undo(); return fail(res, 500, "could not persist: " + e.message), false; }
+    if (!e.committed) { log.pop(); seq--; undo(); saveFailure(res); return false; }
     send(res, 503, JSON.stringify({ error: "mutation committed; persistence mirror recovery required", committed: true }));
     return false;
   }

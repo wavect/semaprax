@@ -179,6 +179,20 @@ read the current row or collection and audit history. Replaying a create
 or action can duplicate its effect. A 503 with `committed:true` confirms
 publication. Restart to repair the mirrors and do not replay that write.
 
+### Failure before publication
+
+When a row write, sign-in or sign-out fails to persist before the
+`state.json` rename, the server restores the previous in-memory state.
+It replies with HTTP 500 and `{"error":"could not persist"}`. The client
+receives no storage paths or filesystem exception text. A failed sign-in
+issues no session cookie and a failed sign-out leaves the session active.
+Check the writer's directory and available storage before trying again.
+
+A 503 after the rename has different consequences. The snapshot already
+contains the change. [Review the stored data](#review-a-write-after-an-interrupted-request)
+or [check the active account](#when-sign-out-cannot-be-confirmed) before
+deciding what to do next.
+
 ## Back up and restore
 
 Run the same generated app against its data directory while its single

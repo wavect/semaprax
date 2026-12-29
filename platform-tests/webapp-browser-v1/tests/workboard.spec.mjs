@@ -339,6 +339,7 @@ test("guard typed actions against the reviewed row across authenticated tabs", a
     await expect(amount).toHaveValue(input);
     await compare.click();
     await expect(page.getByRole("region", { name: "Stored changes" })).toContainText(/Story points.*3.*4/s);
+    await expect(page.getByRole("button", { name: "Reapply my edits" })).toHaveCount(0);
     await expect(amount).toHaveValue(input);
     await expect(requireRow).toBeChecked();
     await submit(original, 412);
@@ -789,5 +790,74 @@ test("Workboard explains the story points rule without replacing other validatio
     expect(requests.filter(([method]) => method !== "GET")).toEqual([["PUT", url("api/task/1")]]);
     const stored = await page.request.get(url("api/task"));
     expect(await stored.json()).toEqual([{ id: 1, title: "Estimate", points: 0, stage: "Open", review: "Open" }]);
+  } finally { await stop(fixture); }
+});
+
+test("reapply a draft to each reviewed row before explicitly saving", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  const task = url("api/task/1");
+  const title = page.getByLabel("Task title"), points = page.getByLabel("Story points");
+  const draft = "Local estimate";
+  const history = async () => {
+    const response = await page.request.get(task + "/history");
+    expect(response.status()).toBe(200);
+    return response.text();
+  };
+  const save = async (guard, status) => {
+    const pending = page.waitForResponse((r) => r.url() === task && r.request().method() === "PUT");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const response = await pending;
+    expect(response.status()).toBe(status);
+    expect(response.request().headers()["x-semaprax-if-row"]).toBe(guard);
+  };
+  try {
+    await createTask(page, url, "Estimate", 9007199254740992);
+    const other = await page.context().newPage();
+    await other.goto(url("#/task/1"));
+    const initial = page.waitForResponse(task);
+    await page.goto(url("#/task/1/edit"));
+    let guard = (await initial).headers()["x-semaprax-row"];
+    expect(guard).toMatch(/^[a-f0-9]{64}$/);
+    await title.fill(draft);
+    let current = "9007199254740992";
+    const requests = [];
+    page.on("request", (request) => requests.push(request.method()));
+
+    // The second remote edit lands after reapplication but before Save.
+    for (const remote of ["9007199254740993", "9007199254740994"]) {
+      await other.getByRole("button", { name: "Add point", exact: true }).click();
+      await expect(other.locator(".view-subtitle")).toHaveText("Points " + remote);
+      const before = await history();
+      await save(guard, 412);
+      expect(await history()).toBe(before);
+
+      const reviewed = page.waitForResponse((r) => r.url() === task && r.request().method() === "GET");
+      await page.getByRole("button", { name: "Compare changes" }).click();
+      const next = (await reviewed).headers()["x-semaprax-row"];
+      expect(next).toMatch(/^[a-f0-9]{64}$/);
+      expect(next).not.toBe(guard);
+      const changes = page.getByRole("region", { name: "Stored changes" });
+      await expect(changes).toContainText(remote);
+      await expect(points).toHaveValue(current);
+      await expect(title).toHaveValue(draft);
+      const count = requests.length;
+      await changes.getByRole("button", { name: "Reapply my edits" }).click();
+      await expect(points).toHaveValue(remote);
+      await expect(title).toHaveValue(draft);
+      await expect(changes).toHaveCount(0);
+      expect(requests).toHaveLength(count);
+      guard = next;
+      current = remote;
+    }
+
+    await save(guard, 200);
+    await expect(page.locator(".view-subtitle")).toHaveText("Points " + current);
+    expect(requests.filter((method) => method !== "GET")).toEqual(["PUT", "PUT", "PUT"]);
+    expect(await (await page.request.get(task)).text()).toContain('"title":"Local estimate","points":9007199254740994');
+    const audit = await history();
+    expect(JSON.parse(audit).map((entry) => entry.action)).toEqual(["create", "update", "update", "update"]);
+    expect(audit).toContain('"title":["Estimate","Local estimate"]');
   } finally { await stop(fixture); }
 });

@@ -1,3 +1,12 @@
+use self::Error::InvalidResponse;
+use ::serde::{
+    de::{self, DeserializeSeed, Visitor},
+    ser, Deserialize, Deserializer, Serialize, Serializer,
+};
+use ::std::{cmp::Ordering, error::Error as StdError, fmt, io, marker::PhantomData, ops::AsyncFnOnce};
+
+type Result<T, E = Error> = ::std::result::Result<T, E>;
+
 /// A transport-independent request. The caller owns authentication, headers,
 /// network access and response size limits. No operation retries a write.
 pub struct Request<T> {
@@ -7,7 +16,7 @@ pub struct Request<T> {
     status: u16,
     id: Option<i64>,
     paging: Paging,
-    parse: fn(&Self, &[u8]) -> Result<T, Error>,
+    parse: fn(&Self, &[u8]) -> Result<T>,
 }
 
 pub struct Outgoing<'a> {
@@ -46,8 +55,8 @@ impl<E> From<Error> for SendError<E> {
     }
 }
 
-impl<E: std::fmt::Display> std::fmt::Display for SendError<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<E: fmt::Display> fmt::Display for SendError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Transport(e) => write!(f, "{e}"),
             Self::Client(e) => write!(f, "{e}"),
@@ -56,8 +65,8 @@ impl<E: std::fmt::Display> std::fmt::Display for SendError<E> {
     }
 }
 
-impl<E: std::error::Error + 'static> std::error::Error for SendError<E> {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl<E: StdError + 'static> StdError for SendError<E> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Transport(e) => Some(e),
             Self::Client(e) => Some(e),
@@ -71,11 +80,23 @@ fn received<E>(result: Result<Response, E>) -> Result<Response, SendError<E>> {
     match (response.status, response.source_mismatch.as_deref()) {
         (_, None) => Ok(response),
         (412, Some("1")) => Err(SendError::SourceChanged),
-        _ => Err(Error::InvalidResponse.into()),
+        _ => Err(InvalidResponse.into()),
     }
 }
 
 impl<T> Request<T> {
+    fn read(path: String, parse: fn(&Self, &[u8]) -> Result<T>) -> Self {
+        Self {
+            method: "GET",
+            path,
+            body: None,
+            status: 200,
+            id: None,
+            paging: Paging::None,
+            parse,
+        }
+    }
+
     fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
         Outgoing {
             method: self.method,
@@ -100,7 +121,7 @@ impl<T> Request<T> {
 
     pub async fn send_with_async<E>(
         self,
-        send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
         self.finish(send(self.outgoing(None)).await)
     }
@@ -120,7 +141,7 @@ impl<T> Request<T> {
     pub fn expected_status(&self) -> u16 {
         self.status
     }
-    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T, Error> {
+    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
         if status != self.status {
             return Err(Error::Status(status));
         }
@@ -142,15 +163,11 @@ pub(super) fn snapshot<R: EntityRow>(
     status: u16,
     body: &[u8],
     row_header: Option<&str>,
-) -> Result<Snapshot<R>, Error> {
+) -> Result<Snapshot<R>> {
     let row = get.decode(status, body)?;
-    let digest = row_header.ok_or(Error::InvalidResponse)?;
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        return Err(Error::InvalidResponse);
+    let digest = row_header.ok_or(InvalidResponse)?;
+    if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(InvalidResponse);
     }
     Ok(Snapshot {
         row,
@@ -168,7 +185,7 @@ pub(super) fn snapshot_with<R: EntityRow, E>(
 
 pub(super) async fn snapshot_with_async<R: EntityRow, E>(
     get: Request<R>,
-    send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+    send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
 ) -> Result<Snapshot<R>, SendError<E>> {
     let r = received(send(get.outgoing(None)).await)?;
     Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
@@ -203,7 +220,7 @@ impl<T> Guarded<T> {
 
     pub async fn send_with_async<E>(
         self,
-        send: impl ::std::ops::AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
         self.request.finish(send(self.request.outgoing(Some(self.header()))).await)
     }
@@ -226,7 +243,7 @@ impl<T> Guarded<T> {
     pub fn expected_status(&self) -> u16 {
         self.request.expected_status()
     }
-    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T, Error> {
+    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
         self.request.decode(status, body)
     }
 }
@@ -242,8 +259,8 @@ pub enum Error {
     InvalidResponse,
 }
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
             Self::InvalidId => f.write_str("expected a positive row ID"),
@@ -255,26 +272,26 @@ impl std::fmt::Display for Error {
         }
     }
 }
-impl std::error::Error for Error {}
+impl StdError for Error {}
 
-pub(super) fn finite<S: ::serde::Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
+pub(super) fn finite<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
     if !value.is_finite() {
-        return Err(::serde::ser::Error::custom("expected a finite number"));
+        return Err(ser::Error::custom("expected a finite number"));
     }
     s.serialize_f64(*value)
 }
 
-pub(super) fn reference<S: ::serde::Serializer>(value: &i64, s: S) -> Result<S::Ok, S::Error> {
+pub(super) fn reference<S: Serializer>(value: &i64, s: S) -> Result<S::Ok, S::Error> {
     if *value <= 0 {
-        return Err(::serde::ser::Error::custom("expected a positive reference"));
+        return Err(ser::Error::custom("expected a positive reference"));
     }
     s.serialize_i64(*value)
 }
 
-pub(super) fn read_reference<'de, D: ::serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
-    let value = <i64 as ::serde::Deserialize>::deserialize(d)?;
+pub(super) fn read_reference<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    let value = i64::deserialize(d)?;
     if value <= 0 {
-        return Err(::serde::de::Error::custom("expected a positive reference"));
+        return Err(de::Error::custom("expected a positive reference"));
     }
     Ok(value)
 }
@@ -282,22 +299,19 @@ pub(super) fn read_reference<'de, D: ::serde::Deserializer<'de>>(d: D) -> Result
 // Derived structs also accept positional arrays. Require JSON objects while
 // preserving duplicate-key errors and the original integer token.
 struct Object<T>(T);
-impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for Object<T> {
-    fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct MapOnly<T>(std::marker::PhantomData<T>);
-        impl<'de, T: ::serde::Deserialize<'de>> ::serde::de::Visitor<'de> for MapOnly<T> {
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct MapOnly<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for MapOnly<T> {
             type Value = Object<T>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("a JSON object")
             }
-            fn visit_map<M: ::serde::de::MapAccess<'de>>(
-                self,
-                map: M,
-            ) -> Result<Self::Value, M::Error> {
-                T::deserialize(::serde::de::value::MapAccessDeserializer::new(map)).map(Object)
+            fn visit_map<M: de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(de::value::MapAccessDeserializer::new(map)).map(Object)
             }
         }
-        d.deserialize_map(MapOnly(std::marker::PhantomData))
+        d.deserialize_map(MapOnly(PhantomData))
     }
 }
 
@@ -306,33 +320,33 @@ pub enum Computed<T> {
     Value(T),
     Error { error: String },
 }
-impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for Computed<T> {
-    fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        #[derive(::serde::Deserialize)]
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Computed<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Failure {
             error: String,
         }
-        #[derive(::serde::Deserialize)]
+        #[derive(Deserialize)]
         #[serde(untagged)]
         enum Raw<T> {
             Value(T),
             Error(Object<Failure>),
         }
-        Ok(match <Raw<T> as ::serde::Deserialize>::deserialize(d)? {
+        Ok(match Raw::<T>::deserialize(d)? {
             Raw::Value(value) => Self::Value(value),
             Raw::Error(Object(Failure { error })) => Self::Error { error },
         })
     }
 }
 
-pub(super) trait EntityRow: ::serde::de::DeserializeOwned {
+pub(super) trait EntityRow: de::DeserializeOwned {
     const CSV_HEADER: &'static str;
     const ID_LABEL: bool = false;
     fn id(&self) -> i64;
 }
 
-fn detail(path: &str, id: i64) -> Result<String, Error> {
+fn detail(path: &str, id: i64) -> Result<String> {
     if id <= 0 {
         return Err(Error::InvalidId);
     }
@@ -345,8 +359,8 @@ struct BodyBuffer {
     oversized: bool,
 }
 
-impl std::io::Write for BodyBuffer {
-    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+impl io::Write for BodyBuffer {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
         const LIMIT: usize = 1 << 20;
         let len = self.bytes.len();
         if self.oversized || chunk.len() > LIMIT - len {
@@ -364,12 +378,12 @@ impl std::io::Write for BodyBuffer {
         Ok(chunk.len())
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
 
-fn encode(fields: &impl ::serde::Serialize) -> Result<Vec<u8>, Error> {
+fn encode(fields: &impl Serialize) -> Result<Vec<u8>> {
     let mut body = BodyBuffer::default();
     ::serde_json::to_writer(&mut body, fields).map_err(|_| Error::InvalidBody)?;
     if body.oversized {
@@ -378,30 +392,33 @@ fn encode(fields: &impl ::serde::Serialize) -> Result<Vec<u8>, Error> {
     Ok(body.bytes)
 }
 
-fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R, Error> {
-    let Object(value) =
-        ::serde_json::from_slice::<Object<R>>(bytes).map_err(|_| Error::InvalidResponse)?;
+fn decode_json<T: de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    ::serde_json::from_slice(bytes).map_err(|_| InvalidResponse)
+}
+
+fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R> {
+    let Object(value) = decode_json::<Object<R>>(bytes)?;
     if value.id() <= 0 || request.id.is_some_and(|expected| expected != value.id()) {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     }
     Ok(value)
 }
 
-fn unique<T>(items: Vec<Object<T>>, id: impl Fn(&T) -> i64) -> Result<Vec<T>, Error> {
+fn unique<T>(items: Vec<Object<T>>, id: impl Fn(&T) -> i64) -> Result<Vec<T>> {
     let mut ids = std::collections::BTreeSet::new();
     items
         .into_iter()
         .map(|Object(item)| {
             let key = id(&item);
             if key <= 0 || !ids.insert(key) {
-                return Err(Error::InvalidResponse);
+                return Err(InvalidResponse);
             }
             Ok(item)
         })
         .collect()
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, ::serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Label {
     pub id: i64,
@@ -409,49 +426,30 @@ pub struct Label {
 }
 
 pub(super) fn labels<R: EntityRow>(path: &str) -> Request<Vec<Label>> {
-    #[derive(::serde::Deserialize)]
+    #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Group {
         entity: String,
         labels: Vec<Object<Label>>,
     }
     const PREFIX: &str = "/api/~labels?entity=";
-    Request {
-        method: "GET",
-        path: format!("{PREFIX}{path}"),
-        body: None,
-        status: 200,
-        id: None,
-        paging: Paging::None,
-        parse: |request, bytes| {
-            let [Object(group)]: [Object<Group>; 1] =
-                ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
-            if request.path.strip_prefix(PREFIX) != Some(group.entity.as_str()) {
-                return Err(Error::InvalidResponse);
-            }
-            let labels = unique(group.labels, |item| item.id)?;
-            if R::ID_LABEL && labels.iter().any(|item| item.label != format!("#{}", item.id)) {
-                return Err(Error::InvalidResponse);
-            }
-            Ok(labels)
-        },
-    }
+    Request::read(format!("{PREFIX}{path}"), |request, bytes| {
+        let [Object(group)]: [Object<Group>; 1] = decode_json(bytes)?;
+        if request.path.strip_prefix(PREFIX) != Some(group.entity.as_str()) {
+            return Err(InvalidResponse);
+        }
+        let labels = unique(group.labels, |item| item.id)?;
+        if R::ID_LABEL && labels.iter().any(|item| item.label != format!("#{}", item.id)) {
+            return Err(InvalidResponse);
+        }
+        Ok(labels)
+    })
 }
 
 pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
-    Request {
-        method: "GET",
-        path: format!("/api/{path}"),
-        body: None,
-        status: 200,
-        id: None,
-        paging: Paging::None,
-        parse: |_, bytes| {
-            let entries: Vec<Object<R>> =
-                ::serde_json::from_slice(bytes).map_err(|_| Error::InvalidResponse)?;
-            unique(entries, R::id)
-        },
-    }
+    Request::read(format!("/api/{path}"), |_, bytes| {
+        unique(decode_json(bytes)?, R::id)
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -483,8 +481,6 @@ pub struct Window<R> {
     pub total: u64,
     pub rows: Vec<R>,
 }
-
-use std::cmp::Ordering;
 
 pub(super) trait WindowRow: EntityRow {
     fn compare(&self, other: &Self, column: &str) -> Option<Ordering>;
@@ -532,13 +528,10 @@ const MAX_PAGE: u32 = i32::MAX as u32;
 
 // The request supplies the cap. Return without requesting another element
 // when full. serde_json then requires the closing ] before accepting the list.
-use ::serde::de::{self, DeserializeSeed, Visitor};
-use std::marker::PhantomData;
-
 struct TakeRows<R>(usize, PhantomData<R>);
-impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for TakeRows<R> {
+impl<'de, R: Deserialize<'de>> Visitor<'de> for TakeRows<R> {
     type Value = Vec<Object<R>>;
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "at most {} rows", self.0)
     }
     fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
@@ -550,22 +543,22 @@ impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for TakeRows<R> {
         Ok(rows)
     }
 }
-impl<'de, R: ::serde::Deserialize<'de>> DeserializeSeed<'de> for TakeRows<R> {
+impl<'de, R: Deserialize<'de>> DeserializeSeed<'de> for TakeRows<R> {
     type Value = Vec<Object<R>>;
-    fn deserialize<D: ::serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         d.deserialize_seq(self)
     }
 }
 
 struct WindowRows<R>(Vec<Object<R>>);
-impl<'de, R: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for WindowRows<R> {
-    fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+impl<'de, R: Deserialize<'de>> Deserialize<'de> for WindowRows<R> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         TakeRows(WINDOW_SIZE as usize, PhantomData).deserialize(d).map(Self)
     }
 }
 
-fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Result<Window<R>, Error> {
-    #[derive(::serde::Deserialize)]
+fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Result<Window<R>> {
+    #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Wire<T> {
         page: u32,
@@ -573,17 +566,16 @@ fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Re
         rows: WindowRows<T>,
     }
     let Paging::Window(requested, sort) = request.paging else {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     };
-    let Object(Wire { page, total, rows }) = ::serde_json::from_slice::<Object<Wire<R>>>(bytes)
-        .map_err(|_| Error::InvalidResponse)?;
+    let Object(Wire { page, total, rows }) = decode_json::<Object<Wire<R>>>(bytes)?;
     let pages = total.div_ceil(WINDOW_SIZE).max(1);
     if pages > u64::from(MAX_PAGE) || page != requested.min(pages as u32) {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     }
     let count = (total - u64::from(page - 1) * WINDOW_SIZE).min(WINDOW_SIZE);
     if rows.0.len() != count as usize {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     }
     let rows = unique(rows.0, R::id)?;
     if let Some(sort) = sort {
@@ -592,8 +584,8 @@ fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Re
             Sort::Desc(c) => (c, Ordering::Less),
         };
         for pair in rows.windows(2) {
-            if pair[0].compare(&pair[1], column).ok_or(Error::InvalidResponse)? == forbidden {
-                return Err(Error::InvalidResponse);
+            if pair[0].compare(&pair[1], column).ok_or(InvalidResponse)? == forbidden {
+                return Err(InvalidResponse);
             }
         }
     }
@@ -606,7 +598,7 @@ pub(super) fn window<R: WindowRow>(
     search: Option<&str>,
     filters: &[(&str, Option<&str>)],
     sort: Option<WindowSort>,
-) -> Result<Request<Window<R>>, Error> {
+) -> Result<Request<Window<R>>> {
     if !(1..=MAX_PAGE).contains(&page) {
         return Err(Error::InvalidPage);
     }
@@ -614,22 +606,16 @@ pub(super) fn window<R: WindowRow>(
     append_filters(&mut path, search, filters);
     if let Some(sort) = sort {
         let (column, direction) = match sort {
-            Sort::Asc(c) => (c, "asc"),
-            Sort::Desc(c) => (c, "desc"),
+            Sort::Asc(c) => (c, "&dir=asc"),
+            Sort::Desc(c) => (c, "&dir=desc"),
         };
         path.push_str("&sort=");
         component(&mut path, column);
-        path.push_str("&dir=");
         path.push_str(direction);
     }
     Ok(Request {
-        method: "GET",
-        path,
-        body: None,
-        status: 200,
-        id: None,
         paging: Paging::Window(page, sort),
-        parse: decode_window,
+        ..Request::read(path, decode_window)
     })
 }
 
@@ -641,13 +627,13 @@ pub struct Page<R> {
 
 // A seed carries the request limit into the rows array in either key order.
 struct CursorPage<R>(TakeRows<R>);
-impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for CursorPage<R> {
+impl<'de, R: Deserialize<'de>> Visitor<'de> for CursorPage<R> {
     type Value = Page<R>;
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("a cursor page")
     }
     fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Page<R>, M::Error> {
-        #[derive(::serde::Deserialize)]
+        #[derive(Deserialize)]
         #[serde(field_identifier, rename_all = "snake_case")]
         enum Key { Rows, NextAfter }
         let mut seed = Some(self.0);
@@ -670,20 +656,19 @@ impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for CursorPage<R> {
     }
 }
 
-fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>, Error> {
+fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>> {
     let Paging::Cursor(limit) = request.paging else {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     };
     let limit = usize::from(limit);
     let mut json = ::serde_json::Deserializer::from_slice(bytes);
     let visitor = CursorPage(TakeRows::<R>(limit, PhantomData));
-    let wire = ::serde::Deserializer::deserialize_map(&mut json, visitor)
-        .map_err(|_| Error::InvalidResponse)?;
-    json.end().map_err(|_| Error::InvalidResponse)?;
+    let wire = json.deserialize_map(visitor).map_err(|_| InvalidResponse)?;
+    json.end().map_err(|_| InvalidResponse)?;
     let mut previous = request.id.unwrap_or(0);
     for row in &wire.rows {
         if row.id() <= previous {
-            return Err(Error::InvalidResponse);
+            return Err(InvalidResponse);
         }
         previous = row.id();
     }
@@ -691,7 +676,7 @@ fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result
         .next_after
         .is_some_and(|cursor| wire.rows.len() != limit || cursor != previous || cursor == i64::MAX)
     {
-        return Err(Error::InvalidResponse);
+        return Err(InvalidResponse);
     }
     Ok(wire)
 }
@@ -746,21 +731,13 @@ pub(super) fn csv<R: EntityRow>(
 ) -> Request<String> {
     let mut path = format!("/api/{path}?format=csv");
     append_filters(&mut path, search, filters);
-    Request {
-        method: "GET",
-        path,
-        body: None,
-        status: 200,
-        id: None,
-        paging: Paging::None,
-        parse: |_, bytes| {
-            let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidResponse)?;
-            if !text.starts_with(R::CSV_HEADER) || !text.ends_with("\r\n") {
-                return Err(Error::InvalidResponse);
-            }
-            Ok(text.to_owned())
-        },
-    }
+    Request::read(path, |_, bytes| {
+        let text = std::str::from_utf8(bytes).map_err(|_| InvalidResponse)?;
+        if !text.starts_with(R::CSV_HEADER) || !text.ends_with("\r\n") {
+            return Err(InvalidResponse);
+        }
+        Ok(text.to_owned())
+    })
 }
 
 pub(super) fn page<R: EntityRow>(
@@ -769,7 +746,7 @@ pub(super) fn page<R: EntityRow>(
     after: Option<i64>,
     search: Option<&str>,
     filters: &[(&str, Option<&str>)],
-) -> Result<Request<Page<R>>, Error> {
+) -> Result<Request<Page<R>>> {
     if !(1..=100).contains(&limit) {
         return Err(Error::InvalidLimit);
     }
@@ -783,31 +760,22 @@ pub(super) fn page<R: EntityRow>(
     }
     append_filters(&mut path, search, filters);
     Ok(Request {
-        method: "GET",
-        path,
-        body: None,
-        status: 200,
         id: after,
         paging: Paging::Cursor(limit),
-        parse: decode_page,
+        ..Request::read(path, decode_page)
     })
 }
 
-pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>, Error> {
+pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>> {
     Ok(Request {
-        method: "GET",
-        path: detail(path, id)?,
-        body: None,
-        status: 200,
         id: Some(id),
-        paging: Paging::None,
-        parse: row,
+        ..Request::read(detail(path, id)?, row)
     })
 }
 pub(super) fn create<R: EntityRow>(
     path: &str,
-    fields: &impl ::serde::Serialize,
-) -> Result<Request<R>, Error> {
+    fields: &impl Serialize,
+) -> Result<Request<R>> {
     Ok(Request {
         method: "POST",
         path: format!("/api/{path}"),
@@ -821,19 +789,14 @@ pub(super) fn create<R: EntityRow>(
 pub(super) fn replace<R: EntityRow>(
     path: &str,
     id: i64,
-    fields: &impl ::serde::Serialize,
-) -> Result<Request<R>, Error> {
-    Ok(Request {
-        method: "PUT",
-        path: detail(path, id)?,
-        body: Some(encode(fields)?),
-        status: 200,
-        id: Some(id),
-        paging: Paging::None,
-        parse: row,
-    })
+    fields: &impl Serialize,
+) -> Result<Request<R>> {
+    let mut request = get(path, id)?;
+    request.method = "PUT";
+    request.body = Some(encode(fields)?);
+    Ok(request)
 }
-pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>, Error> {
+pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>> {
     Ok(Request {
         method: "DELETE",
         path: detail(path, id)?,
@@ -841,15 +804,15 @@ pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>, Error> {
         status: 204,
         id: Some(id),
         paging: Paging::None,
-        parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(Error::InvalidResponse),
+        parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(InvalidResponse),
     })
 }
 pub(super) fn action<R: EntityRow>(
     path: &str,
     id: i64,
     verb: &str,
-    input: &impl ::serde::Serialize,
-) -> Result<Request<R>, Error> {
+    input: &impl Serialize,
+) -> Result<Request<R>> {
     let mut request = replace(path, id, input)?;
     request.method = "POST";
     request.path.push_str("/actions/");

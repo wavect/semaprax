@@ -883,8 +883,33 @@ fn bindings_report_keeps_declaration_order_and_omits_unbound_imports() {
 #[cfg(unix)]
 #[test]
 fn bindings_report_keeps_private_paths_out_of_builder_arguments_and_source() {
+    let host = CALLBACK.replace(
+        "infallible;",
+        "infallible bind crate::host::private_marker;",
+    );
+    let doc = inspect_private_binding(&host, "path");
+    assert_eq!(doc["bindings"][0]["path"], "crate::host::private_marker");
+}
+
+#[cfg(unix)]
+#[test]
+fn closure_preview_keeps_body_out_of_builder_arguments_and_source() {
+    let host = CALLBACK.replace(
+        "infallible;",
+        "infallible bind { |x| crate::host::private_marker(x) };",
+    );
+    let doc = inspect_private_binding(&host, "closure");
+    assert_eq!(doc["schema"], "semaprax.inline-bindings.v2");
+    assert_eq!(
+        doc["bindings"][0].get("path"),
+        Some(&serde_json::Value::Null)
+    );
+}
+
+#[cfg(unix)]
+fn inspect_private_binding(host: &str, kind: &str) -> serde_json::Value {
     use std::os::unix::fs::PermissionsExt;
-    let root = env::temp_dir().join(format!("inline-bindings-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("inline-bindings-{kind}-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let builder = root.join("inspect");
     fs::write(&builder, br#"#!/bin/sh
@@ -894,10 +919,6 @@ case "$source" in *private_marker*|*crate::*|*" bind "*) exit 1;; esac
 case "$source" in *"import rust fn twice"*) printf 'SDK accepted\n';; *) exit 1;; esac
 "#).unwrap();
     fs::set_permissions(&builder, fs::Permissions::from_mode(0o700)).unwrap();
-    let host = CALLBACK.replace(
-        "infallible;",
-        "infallible bind crate::host::private_marker;",
-    );
     let api = inline(PREVIEW, host.as_bytes(), Some(&builder));
     let report = inline(BINDINGS, host.as_bytes(), Some(&builder));
     fs::remove_dir_all(root).unwrap();
@@ -907,8 +928,7 @@ case "$source" in *"import rust fn twice"*) printf 'SDK accepted\n';; *) exit 1;
         report.status.success() && report.stderr.is_empty(),
         "{report:?}"
     );
-    let doc: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
-    assert_eq!(doc["bindings"][0]["path"], "crate::host::private_marker");
+    serde_json::from_slice(&report.stdout).unwrap()
 }
 
 #[test]
@@ -1191,5 +1211,71 @@ fn source_preview_preserves_literal_bytes_and_withholds_rejected_source() {
         Some("SPX-T202"),
         Some((27, 23)),
         Some((19, 23)),
+    );
+}
+
+#[test]
+fn closure_preview_refuses_nonclosures_and_dollars_without_disclosing_tokens() {
+    for body in ["PRIVATE_MARKER", "|x| PRIVATE_MARKER!($x)"] {
+        let host = CALLBACK.replace("infallible;", &format!("infallible bind {{ {body} }};"));
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+        json_failure(
+            inline(JSON_BINDINGS, host.as_bytes(), None),
+            "SPX-INLINE002",
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn closure_preview_preserves_sdk_and_source_and_reports_only_local_paths() {
+    use serde_json::json;
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |args: &[&str], host: &str| {
+        let out = inline(args, host.as_bytes(), Some(Path::new(&path)));
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let path_only = CALLBACK.replace("infallible;", "infallible bind crate::host::double;");
+    let closure = path_only.replace("crate::host::double", "{ |x| x.saturating_mul(2) }");
+    let mixed = BOUND.replace(
+        "bind crate::host::double;",
+        "bind { |x| crate::host::double(x) };",
+    );
+    for (original, changed) in [(path_only.as_str(), &closure), (BOUND, &mixed)] {
+        for args in [PREVIEW, SOURCE_PREVIEW] {
+            let actual = preview(args, changed);
+            assert_eq!(actual, preview(args, original));
+            assert!(!actual.contains("crate::") && !actual.contains("saturating_mul"));
+        }
+        let mut expected: serde_json::Value =
+            serde_json::from_str(&preview(BINDINGS, original)).unwrap();
+        assert_eq!(expected["schema"], "semaprax.inline-bindings.v1");
+        assert_eq!(expected["bindings"][0]["path"], "crate::host::double");
+        expected["schema"] = json!("semaprax.inline-bindings.v2");
+        expected["bindings"][0]["path"] = json!(null);
+        assert_eq!(preview(BINDINGS, changed), format!("{expected}\n"));
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn closure_preview_maps_errors_after_a_multiline_closure_to_the_host() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let host = CALLBACK
+        .replace(
+            "infallible;",
+            "infallible bind {\n        |x| x.saturating_mul(2)\n    };",
+        )
+        .replace("twice(value) + 2", "missing + 2");
+    json_failure(
+        inline(JSON_BINDINGS, host.as_bytes(), Some(Path::new(&path))),
+        "SPX-INLINE003",
+        Some("SPX-T202"),
+        Some((8, 9)),
+        Some((12, 50)),
     );
 }

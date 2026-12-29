@@ -1,3 +1,9 @@
+## Web lists sorted by aggregates
+
+- [Project windows](platform-tests/webapp-browser-v1/README.md#project-windows-sorted-by-expenses)
+  retain only the requested prefix of ranked candidates after reducing
+  child rows. The first page keeps at most 25 candidates (#3590).
+
 ## Review Web migrations before deployment
 
 - Plans show enum edits and count changed values in retained fields (#3588).

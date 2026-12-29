@@ -464,7 +464,7 @@ keeps the best prefix, breaking ties by collection order. A strict reverse
 run can replace the oldest slot directly until the first tie or reversal.
 For page one the selector holds at most 25 candidates, down from 10,000
 on these queries. This bounds candidate counts only. The server still holds
-the database. Deep pages and computed sorts on entities with rollups can retain all matches.
+the database. Deep pages can retain all matches. Rollups also need per-parent reductions.
 
 `pages.mjs` compares exact HTTP output against a full stable sort after
 a reverse run gives way to shuffled IDs above 2⁵³. `rollup-server.mjs`
@@ -506,6 +506,38 @@ The emitted schemas differed only in the projection digest.
 On page one the selector retains at most 25 candidates and their keys.
 It still scans all readable matches. Computed sorts on entities with
 rollups still reduce all children for every matching parent.
+
+### Project windows sorted by expenses
+
+Generate `benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx` at each
+revision. From this directory pass the two output directories to the
+[paired comparison](measure-rollup-windows.mjs).
+
+```sh
+node rollup-server.mjs "$AFTER"
+node measure-rollup-windows.mjs "$BEFORE" "$AFTER"
+```
+
+[Local samples](evidence/a7c88c157-rollup-windows.json) used 10,000
+projects and 10,000 shuffled expenses on Apple silicon with Node 24.15.0.
+Both focused generators used the same cached compiler library. Their
+schemas differed only in projection digest. Each query ran four warmup
+pairs and twelve timed pairs in alternating order. Times include reading
+the entire loopback response in setup mode, excluding startup and browser
+rendering. Every pair matched byte for byte. An independent stable sort
+checked the IDs and totals.
+
+| Expenses | Page | Body bytes | 23da34946 median | a7c88c157 median |
+| --- | ---: | ---: | ---: | ---: |
+| Ascending | 1 | 5,800 | 28.086 ms | 20.271 ms |
+| Ascending | 4 | 5,821 | 28.042 ms | 18.943 ms |
+| Descending | 1 | 5,855 | 28.231 ms | 19.383 ms |
+
+Page one retains at most 25 projected candidates and sort keys. The
+server still holds all selected parent references and reduction slots.
+The separate signed-in viewer test compares twelve complete windows
+against individual project reads. It covers hidden expenses, non-finite
+totals, ties across pages, filtering and requests past the last page.
 
 ## Incoming links
 

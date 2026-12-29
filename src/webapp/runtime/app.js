@@ -488,7 +488,7 @@ function decodeWindow(e, state, { status, data }) {
 function listView(e, listing, current) {
   const S = listing.state, pin = PIN;
   LS[e.path] = S;
-  let result = listing.result, serial = 0;
+  let result = listing.result, serial = 0, searchTimer = null, composing = false;
   const cols = tableColumns(e), strs = e.fields.filter((f) => f.type === "string");
   const workflows = rt.workflowFields(e);
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
@@ -497,7 +497,9 @@ function listView(e, listing, current) {
   const active = () => current() && box.isConnected;
   // Preserve the filter controls and caret, but remove every action on the
   // old page immediately. Only the newest request on this route may settle.
-  async function refresh(focusSelector) {
+  function refresh(focusSelector, defer = false) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
     const mine = ++serial;
     const live = () => mine === serial && active();
     const restore = focusSelector && box.contains(document.activeElement);
@@ -511,6 +513,18 @@ function listView(e, listing, current) {
         [...invalidRefs].join(", ") + "."));
       return;
     }
+    if (composing) return;
+    if (defer) {
+      searchTimer = setTimeout(() => {
+        if (!live()) return;
+        searchTimer = null;
+        void loadWindow(live);
+      }, 200);
+    } else {
+      void loadWindow(live, restore && focusSelector);
+    }
+  }
+  async function loadWindow(live, restoreSelector) {
     try {
       const response = await readWindow(e, S, pin);
       if (!live()) return;
@@ -518,8 +532,8 @@ function listView(e, listing, current) {
       result = decodeWindow(e, S, response);
       I = result.index;
       draw();
-      if (restore && document.activeElement === document.body) {
-        const target = box.querySelector(focusSelector);
+      if (restoreSelector && document.activeElement === document.body) {
+        const target = box.querySelector(restoreSelector);
         (target?.disabled ? box.querySelector(".pager button:enabled") : target)?.focus();
       }
     } catch (err) {
@@ -605,8 +619,34 @@ function listView(e, listing, current) {
       h("option", { value: "" }, `${f.name}: all`),
       choices.map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)));
   }
+  function searchChanged(event) {
+    if (!active()) return;
+    // Keep an unfinished input method draft out of both requests and LS.
+    // Invalidate existing rows immediately, even before the first input.
+    if (event.type === "compositionstart" || event.isComposing) {
+      if (!composing) {
+        composing = true;
+        refresh();
+      }
+      return;
+    }
+    const committed = event.type === "compositionend";
+    if (composing && !committed) return;
+    composing = false;
+    const value = event.target.value;
+    if (!committed && value === S.q) return; // final input after compositionend
+    S.q = value;
+    S.page = 1;
+    refresh(null, value !== "");
+  }
   const bar = h("div", { class: "bar filters" }, switcher,
-    strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { if (active()) { S.q = ev.target.value; reset(); } } }),
+    strs.length > 0 && h("input", {
+      type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search",
+      oninput: searchChanged, oncompositionstart: searchChanged, oncompositionend: searchChanged,
+      onkeydown: (event) => {
+        if (event.key === "Enter" && !event.isComposing && !composing && active() && searchTimer !== null) reset();
+      },
+    }),
     e.fields.filter(filterable).map(filterControl),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();

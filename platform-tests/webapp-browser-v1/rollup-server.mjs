@@ -23,6 +23,50 @@ async function request(path, method = "GET", data, expected = 200) {
   return body;
 }
 const create = (path, data) => request(path, "POST", data, 201);
+async function checkPaidFilters() {
+  // Put paid invoices on opposite sides of the 25-row window boundary.
+  for (let i = 1; i <= 28; i++) {
+    await create("invoice", { customer_id: 1, number: "INV-" + i, amount: i, paid: i === 1 || i === 27 });
+  }
+  const all = await request("invoice");
+  const rows = JSON.parse(all);
+  assert.equal(rows.length, 28);
+  assert.equal(await request("invoice?paid=false"), all);
+  const csv = await request("invoice?format=csv");
+  assert.equal(await request("invoice?format=csv&paid=true"), csv);
+  const [header, ...lines] = csv.split("\r\n");
+  assert.equal(lines.pop(), "");
+  assert.equal(lines.length, rows.length);
+  for (const paid of [true, false]) {
+    const filter = "filter.paid=" + paid;
+    const matches = rows.filter(row => row.paid === paid);
+    assert.equal(matches.length, paid ? 2 : 26);
+    assert.deepEqual(JSON.parse(await request("invoice?" + filter)), matches);
+    const selected = lines.filter((_, i) => rows[i].paid === paid);
+    assert.equal(await request("invoice?format=csv&" + filter), [header, ...selected, ""].join("\r\n"));
+    const cursor = "invoice/page?limit=1&" + filter;
+    assert.deepEqual(JSON.parse(await request(cursor)), { rows: [matches[0]], next_after: matches[0].id });
+    assert.deepEqual(JSON.parse(await request(cursor + "&after=" + matches[0].id)), {
+      rows: [matches[1]], next_after: paid ? null : matches[1].id,
+    });
+    const path = "invoice/window?page=2&sort=amount&dir=desc&" + filter;
+    const page = paid ? 1 : 2;
+    const expected = { page, total: matches.length, rows: matches.reverse().slice((page - 1) * 25) };
+    assert.deepEqual(JSON.parse(await request(path)), expected);
+    assert.deepEqual(JSON.parse(await request(path + "&labels=page")), {
+      ...expected, labels: [{ entity: "customer", labels: [{ id: 1, label: "Example" }] }],
+    });
+  }
+  for (const path of ["invoice?", "invoice?format=csv&", "invoice/page?limit=1&",
+    "invoice/window?page=1&", "invoice/window?page=1&labels=page&"]) {
+    for (const bad of ["", "False", "TRUE", "0", "1", "false+", "false&filter.%70aid=true"]) {
+      await request(path + "filter.paid=" + bad, "GET", undefined, 400);
+    }
+  }
+  await request("project?filter.over_budget=false", "GET", undefined, 400);
+  console.log("TeamDesk invoices: " + rows.length + " unfiltered, " + rows.filter(row => !row.paid).length + " unpaid");
+  return header + "\r\n";
+}
 async function check(amount) {
   const first = await request("project/1"), second = await request("project/2");
   assert.equal(await request("project"), "[" + first + "," + second + "]");
@@ -58,6 +102,18 @@ try {
   await create("member", admin);
   await request("session", "POST", { login: admin.email, password });
   await create("member", viewer);
+  const inactive = JSON.parse(await create("member", { ...member("ReaderDisabled", "Viewer"), active: false }));
+  await create("member", { ...member("Other", "Viewer"), active: false });
+  await create("member", { ...member("ReaderAgent", "Agent"), active: false });
+  const combined = "q=reader&filter.role=Viewer&filter.active=false";
+  const disabled = JSON.parse(await request("member/" + inactive.id));
+  const memberCsv = (await request("member?format=csv")).split("\r\n");
+  const disabledLine = memberCsv.find(line => line.includes("ReaderDisabled"));
+  assert.ok(disabledLine);
+  assert.equal(await request("member?format=csv&" + combined), [memberCsv[0], disabledLine, ""].join("\r\n"));
+  assert.deepEqual(JSON.parse(await request("member?" + combined)), [disabled]);
+  assert.deepEqual(JSON.parse(await request("member/page?limit=1&" + combined)), { rows: [disabled], next_after: null });
+  assert.deepEqual(JSON.parse(await request("member/window?page=1&" + combined)), { page: 1, total: 1, rows: [disabled] });
   await create("customer", { company: "Example", contact: "Owner", email: "customer@example.test", phone: "555", tier: "Free", seats: 2 });
   for (const name of ["Alpha", "Beta"]) {
     await create("project", { team_id: 1, customer_id: 1, name, code: name, status: "Planned", budget: 10, start_day: 1, due_day: 5 });
@@ -68,7 +124,14 @@ try {
   await check(4.5);
   await request("expense/1", "PUT", { ...expense, amount: 12.5 });
   await check(12.5);
+  const invoiceHeader = await checkPaidFilters();
   await request("session", "POST", { login: viewer.email, password });
+  assert.equal(await request("invoice?filter.paid=false"), "[]");
+  assert.equal(await request("invoice?format=csv&filter.paid=false"), invoiceHeader);
+  assert.deepEqual(JSON.parse(await request("invoice/page?limit=1&filter.paid=false")), { rows: [], next_after: null });
+  assert.deepEqual(JSON.parse(await request("invoice/window?page=1&labels=page&filter.paid=false")), {
+    page: 1, total: 0, rows: [], labels: [{ entity: "customer", labels: [] }],
+  });
   assert.equal(await request("expense"), "[]");
   await request("expense/1", "GET", undefined, 404);
   assert.deepEqual(JSON.parse(await request("expense/page?limit=1")), { rows: [], next_after: null });

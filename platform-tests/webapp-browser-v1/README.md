@@ -410,8 +410,8 @@ SEMAPRAX_BIN=/absolute/path/to/semaprax platform-tests/webapp-browser-v1/rust-cl
 
 The script generates Workboard, TeamDesk and a scalar and identifier
 fixture under `TMPDIR`. It compares each JSON contract with the generated
-application schema, then builds all three consumers offline in one
-private target directory. The [Workboard driver](rust-client/workboard.mjs)
+application schema. It also generates selected Lesson and Node clients
+and builds the consumers offline in one private target directory. The [Workboard driver](rust-client/workboard.mjs)
 provides the loopback transport. Only the driver handles passwords, session
 cookies and CSRF tokens. The Rust client sends method, relative path,
 JSON bytes, a source precondition and an optional row precondition over
@@ -438,6 +438,18 @@ source and row errors, and cancellation before and after dispatch.
 The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
+
+### Page labels from Rust
+
+The [Lesson driver](rust-client/labeled.mjs) starts the generated server
+with a readable lesson pointing at a hidden topic and two lessons sharing
+a visible topic. It checks the Rust request path and source precondition,
+adds the session cookie and passes the unmodified response to the
+[consumer](rust-client/src/bin/labeled.rs). The two topic IDs differ by
+one above JavaScript's safe integer range. The consumer also checks a
+synthetic Node self-link and rejects a rounded numeric label. The
+[TeamDesk cases](rust-client/src/bin/teamdesk.rs) exercise both full
+and task-only clients against the same valid and malformed windows.
 
 ### Guarded Rust actions
 

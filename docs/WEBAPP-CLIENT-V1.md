@@ -57,6 +57,8 @@ and server still control authorization and access.
   `Stored`, and the computed results. A `Computed` entry such as
   `remaining:i64` means the row has `remaining: client::Computed<i64>`.
   Each row field has a corresponding `Column` variant.
+- A `labeled_window columns` line lists the reference columns that
+  [support label lookup](#read-a-window-with-reference-labels).
 - A read-only account module lists `Stored` and has no `Fields` type
   or write methods. A read-write module exposes write builders to
   the caller. It cannot grant permission to execute a write.
@@ -409,11 +411,9 @@ row field keeps its original name.
 
 ## Read a sorted window from Rust
 
-The generated Rust builder requests the ordinary three-field response.
-The browser can also request [page labels](WEBAPP-PROJECTION-V3.md#labels-for-one-list-page).
-Check for `routes.window.query.labels` equal to `page` in the API contract
-before using that option directly. Its four-field response requires a
-separate decoder.
+The `window` builder requests the ordinary three-field response.
+Use [`labeled_window`](#read-a-window-with-reference-labels) to read
+the page and its displayed reference labels together.
 
 Use `window` when you need the exact readable total and a numbered
 [page of up to 25 rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page).
@@ -457,6 +457,48 @@ independently verify permissions, totals, tie order or rows outside
 the response. Keep a response byte limit in the transport. A sorted
 window can require the server to rank all matching rows. Use
 [`page`](#read-a-page-from-rust) to walk the collection by ID.
+
+## Read a window with reference labels
+
+For a TeamDesk task list, request the first 25 tasks and look up the
+project name without loading every project. Generating just
+`--rust-client --entity task` is enough.
+
+```rust
+use web::{client, task};
+
+fn first_project(status: u16, body: &[u8]) -> Result<Option<String>, client::Error> {
+    let request = task::labeled_window(1, &Default::default(), None)?;
+    assert_eq!(request.path(), "/api/task/window?page=1&labels=page");
+    let page = request.decode(status, body)?;
+    Ok(page.label(0, task::Column::project_id).map(str::to_owned))
+}
+```
+
+The request takes the same filters and sort as `window` and supports
+the same synchronous and asynchronous transports. The result is a
+`client::LabeledWindow<task::Row>`. Read `page.window.rows`,
+`page.window.page` and `page.window.total` as usual. The index passed
+to `label` is zero-based within those rows. It returns `Option<&str>`.
+An out-of-range index, a column without a displayed reference or an
+unavailable target returns `None`. An empty display string is `Some("")`.
+Render labels as text and keep using the exact row ID for identity.
+
+Only modules with displayed reference fields have this builder.
+Check `--rust-api` for the columns. They include references needed by
+workflow board tags, even when omitted from a custom table. The
+[page label contract](WEBAPP-PROJECTION-V3.md#labels-for-one-list-page)
+must be present on the server. Look for `routes.window.query.labels`
+equal to `page`. The two window decoders reject each other's envelopes.
+
+In addition to the ordinary window checks, the decoder bounds the
+group count by the displayed targets and each label list by 25 entries.
+Each target has one `<path>_id` field. The decoder requires every group
+in schema order, including empty groups, and accepts only distinct IDs
+in first-use order within the page. Numeric labels must match `#<id>`.
+The server decides which targets are readable. The client cannot
+authenticate display text or tell why an ID was omitted. Keep byte
+limits in the transport since individual labels can be large.
 
 ## Names and compatibility
 
@@ -848,3 +890,28 @@ The full TeamDesk reference costs 90.8% fewer o200k_base tokens to
 read. This comparison measures API lookup. Generated Rust code, runtime
 behavior and network payload size are unchanged. The five Rust modules
 and Workboard application matched the previous local outputs byte for byte.
+
+### Labeled window cost
+
+The [authenticated Lesson check](../platform-tests/webapp-browser-v1/rust-client/labeled.mjs)
+sent the selected Rust client's path and source header to the generated
+server. The client decoded the original response bytes. Target
+`9007199254740992` had no label. Both references to `9007199254740993`
+returned the same readable text. TeamDesk full and task-only clients
+also rejected malformed group order, unrelated IDs and stale row order.
+
+| Generated Rust | 99621923a bytes | e7dcc2594 bytes | o200k_base before → after | cl100k_base before → after |
+| --- | ---: | ---: | ---: | ---: |
+| TeamDesk | 59,514 | 64,019 | 16,190 → 17,393 | 16,107 → 17,306 |
+| TeamDesk task only | 33,589 | 37,095 | 8,929 → 9,843 | 8,935 → 9,845 |
+| Lesson only | 31,725 | 35,146 | 8,432 → 9,322 | 8,443 → 9,330 |
+| Node only | 29,794 | 33,212 | 7,901 → 8,791 | 7,917 → 8,804 |
+| Workboard | 33,775 | 34,001 | 9,005 → 9,071 | 9,008 → 9,075 |
+
+These are complete `--rust-client` outputs including the final newline.
+The local macOS generators used compiler library `53471376b`. The
+baseline binary came from `3964a6b69`, with identical Web sources to
+`99621923a`. Counts use tiktoken 0.12.0 `encode_ordinary`. Workboard
+omits the labeled builder and pays only for the shared decoder changes.
+The [browser comparison](../platform-tests/webapp-browser-v1/README.md#labels-for-displayed-rows)
+measures HTTP bodies separately.

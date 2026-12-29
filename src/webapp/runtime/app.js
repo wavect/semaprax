@@ -147,6 +147,15 @@ function decodeLabels(lookup, { status, data }, index) {
   });
 }
 
+function decodeCount(value, require) {
+  require(rt.isJSONNumber(value));
+  const n = Number(rt.decodeValue({ type: "int" }, enums, value)[0]);
+  require(Number.isSafeInteger(n) && n >= 0);
+  return n;
+}
+
+const LINK_LIMIT = 5;
+
 // Backlinks are per field. A subset of rows cannot stand in for all actor
 // or outgoing reference labels, even if they refer to the same entity.
 function decodeLinks(incoming, { status, data }) {
@@ -154,9 +163,11 @@ function decodeLinks(incoming, { status, data }) {
   require(status === 200 && Array.isArray(data) && data.length === incoming.length);
   return incoming.map(({ entity, field }, i) => {
     const group = data[i];
-    require(exactKeys(group, "entity", "field", "labels") &&
+    require(exactKeys(group, "entity", "field", "total", "labels") &&
       group.entity === entity.path && group.field === field.name);
-    return { entity, field, labels: labelMap(entity, group.labels, require) };
+    const total = decodeCount(group.total, require);
+    require(Array.isArray(group.labels) && group.labels.length === Math.min(total, LINK_LIMIT));
+    return { entity, field, total, labels: labelMap(entity, group.labels, require) };
   });
 }
 
@@ -220,7 +231,7 @@ async function loadRoute(target, me, setup, pin, current) {
   if (kind === "detail") {
     for (const entity of entities) for (const field of entity.fields)
       if (field.type === "ref" && field.ref === e.path) incoming.push({ entity, field });
-    if (incoming.length) reads.push(api("GET", `/api/${e.path}/${key}/links`, pin));
+    if (incoming.length) reads.push(api("GET", `/api/${e.path}/${key}/links?limit=${LINK_LIMIT}`, pin));
   }
   const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
@@ -437,13 +448,7 @@ function decodeWindow(e, state, { status, data }) {
   const require = (ok) => { if (!ok) throw invalid(); };
   const refs = rt.windowReferences(e);
   require(status === 200 && exactKeys(data, "page", "total", "rows", ...(refs.length ? ["labels"] : [])) && Array.isArray(data.rows));
-  const count = (value) => {
-    require(rt.isJSONNumber(value));
-    const n = Number(rt.decodeValue({ type: "int" }, enums, value)[0]);
-    require(Number.isSafeInteger(n) && n >= 0);
-    return n;
-  };
-  const page = count(data.page), total = count(data.total), pages = Math.max(1, Math.ceil(total / PAGE));
+  const page = decodeCount(data.page, require), total = decodeCount(data.total, require), pages = Math.max(1, Math.ceil(total / PAGE));
   require(pages <= 2147483647 && page === Math.min(state.page, pages));
   require(data.rows.length === Math.min(PAGE, total - (page - 1) * PAGE));
   const cols = colsOf(e), sort = cols.find((c) => c.name === state.sort);
@@ -747,8 +752,9 @@ function actionForm(action, label, check, send) {
 }
 
 function detailView(e, row, links, current) {
-  const back = links.map(({ entity, field, labels }) => h("div", {},
-    h("h2", {}, `${entity.name} (via ${field.name}) · ${labels.size}`),
+  const back = links.map(({ entity, field, total, labels }) => h("div", {},
+    h("h2", {}, `${entity.name} (via ${field.name}) · ${total}`),
+    total > labels.size && h("p", { class: "mut" }, `Showing the first ${labels.size} of ${total}.`),
     labels.size > 0 && h("button", { onclick: (event) => {
       if (!current() || !event.currentTarget.isConnected) return;
       const state = newListState(entity);

@@ -63,10 +63,12 @@ test("detail links isolate readable children, reject malformed groups and discar
     });
     expect(refused.status()).toBe(405);
     expect(await (await get({ "x-semaprax-session": pin })).json()).toEqual(groups);
-    const incoming = page.waitForResponse(endpoint);
+    const preview = path + "?limit=5", limited = api(preview);
+    const expected = groups.map(group => ({ ...group, total: group.labels.length }));
+    const incoming = page.waitForResponse(limited);
     const north = page.locator('#main a[href="#/contact/1"]');
     const history = page.locator(".hist");
-    await routeReads(page, baseURL, "customer/1", ["customer/1", path, "~labels?entity=member", "customer/1/history"], async () => {
+    await routeReads(page, baseURL, "customer/1", ["customer/1", preview, "~labels?entity=member", "customer/1/history"], async () => {
       await expect(history).toBeVisible();
       await expect(north).toHaveText("North contact");
       await expect(page.getByRole("heading", { name: "Invoice (via customer_id) · 0" })).toBeVisible();
@@ -75,22 +77,29 @@ test("detail links isolate readable children, reject malformed groups and discar
     const response = await incoming;
     expect(response.request().headers()["x-semaprax-session"]).toBe(pin);
     expect(response.request().headers()["x-semaprax-source"]).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(await response.json()).toEqual(groups);
+    expect(await response.json()).toEqual(expected);
     await north.click();
     await expect(page.getByRole("heading", { name: "Contact North contact" })).toBeVisible();
     await expect(page.locator('dd a[href="#/customer/1"]')).toHaveText("North");
     await expect(history).toBeVisible();
 
     const visit = id => page.goto(new URL("#/customer/" + id, baseURL).href);
+    const contacts = changes => [{ ...expected[0], ...changes }, ...expected.slice(1)];
+    const six = Array.from({ length: 6 }, (_, i) => ({ ...item, id: i + 1 }));
     const invalid = [
-      groups.slice(0, 3), [groups[1], groups[0], ...groups.slice(2)],
-      [...groups.slice(0, 3), { ...groups[3], field: "team_id" }],
+      groups, // The query-free wire shape cannot establish a preview total.
+      expected.slice(0, 3), [expected[1], expected[0], ...expected.slice(2)],
+      [...expected.slice(0, 3), { ...expected[3], field: "team_id" }],
+      contacts({ extra: true }),
+      ...["1", -1, 0, 1.5, 2, 6].map(total => contacts({ total })),
+      contacts({ total: 6, labels: six }),
+      contacts({ total: Number.MAX_SAFE_INTEGER + 1, labels: six.slice(0, 5) }),
       ...[[item, item], [{ ...item, id: "1" }], [{ ...item, id: 0 }], [{ ...item, label: false }]]
-        .map(labels => [{ ...groups[0], labels }, ...groups.slice(1)]),
+        .map(labels => contacts({ total: labels.length, labels })),
     ];
     const retry = page.getByRole("button", { name: "Retry" });
     for (const json of invalid) {
-      await page.route(endpoint, route => route.fulfill({ json }), { times: 1 });
+      await page.route(limited, route => route.fulfill({ json }), { times: 1 });
       if (json === invalid[0]) await visit(1);
       else {
         const previous = await retry.elementHandle();
@@ -104,9 +113,9 @@ test("detail links isolate readable children, reject malformed groups and discar
       await expect(north).toHaveCount(0);
     }
     const hostile = "<img src=x onerror=alert(1)> & Co";
-    const body = JSON.stringify(groups).replace(JSON.stringify(item),
+    const body = JSON.stringify(contacts({ total: 2 })).replace(JSON.stringify(item),
       '{"id":9007199254740992,"label":"Other"},{"id":9007199254740993,"label":' + JSON.stringify(hostile) + '}');
-    await page.route(endpoint, route => route.fulfill({ contentType: "application/json", body }), { times: 1 });
+    await page.route(limited, route => route.fulfill({ contentType: "application/json", body }), { times: 1 });
     await retry.click();
     await expect(page.locator('#main a[href="#/contact/9007199254740993"]')).toHaveText(hostile);
     await expect(page.locator('#main a[href="#/contact/9007199254740992"]')).toHaveText("Other");
@@ -122,7 +131,7 @@ test("detail links isolate readable children, reject malformed groups and discar
       const original = window.fetch;
       window.fetch = async (url, opts) => {
         const response = await original(url, opts);
-        if (url !== "/api/customer/2/links") return response;
+        if (url !== "/api/customer/2/links?limit=5") return response;
         const text = await response.text();
         await new Promise(resolve => { window.releaseLinks = resolve; });
         return { status: response.status, headers: response.headers, text: async () => text };
@@ -156,8 +165,37 @@ test("incoming self-links keep exact IDs, stored order and numeric labels", asyn
     await page.goto(new URL("#/" + path, fixture.baseURL).href);
     const group = page.getByRole("heading", { name: "Node (via node_id) · 2" }).locator("..");
     await expect(group.locator("a")).toHaveText(["#" + child, "#" + parent]);
+    await expect(group).not.toContainText("Showing the first");
     await expect(group.locator("a").first()).toHaveAttribute("href", "#/node/" + child);
     await expect(page.locator("dd a")).toHaveText("#" + parent);
+  } finally { await stop(fixture); }
+});
+
+test("incoming links preview five rows and open the full filtered list", async ({ page }) => {
+  const root = process.env.SEMAPRAX_LINKS_ROOT;
+  test.skip(!root, "set SEMAPRAX_LINKS_ROOT to the links.spx projection");
+  const parent = "9007199254740993";
+  const node = Array.from({ length: 26 }, (_, i) =>
+    ({ id: i === 25 ? parent : String(i + 1), node_id: parent, weight: "10" }));
+  node.push({ id: "27", node_id: "1", weight: "10" });
+  const fixture = await start(root, { version: 1, rows: { node }, next: { node: "9007199254740994" } });
+  try {
+    const incoming = page.waitForResponse(new URL("api/node/" + parent + "/links?limit=5", fixture.baseURL).href);
+    await page.goto(new URL("#/node/" + parent, fixture.baseURL).href);
+    const group = page.getByRole("heading", { name: "Node (via node_id) · 26" }).locator("..");
+    await expect(group.locator("a")).toHaveText(["#1", "#2", "#3", "#4", "#5"]);
+    await expect(group).toContainText("Showing the first 5 of 26.");
+    expect(await (await incoming).json()).toEqual([{
+      entity: "node", field: "node_id", total: 26,
+      labels: [1, 2, 3, 4, 5].map(id => ({ id, label: "#" + id })),
+    }]);
+    await group.getByRole("button", { name: "View all Node rows via node_id" }).click();
+    await expect(page.getByLabel("filter node_id")).toHaveValue(parent);
+    await expect(page.locator(".pager")).toContainText("Page 1 of 2 · 26 rows");
+    await expect(page.locator("tbody tr")).toHaveCount(25);
+    await page.getByRole("button", { name: "Next ›" }).click();
+    await expect(page.locator(".pager")).toContainText("Page 2 of 2 · 26 rows");
+    await expect(page.locator("tbody tr")).toHaveCount(1);
   } finally { await stop(fixture); }
 });
 

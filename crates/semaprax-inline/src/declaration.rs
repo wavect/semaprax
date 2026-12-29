@@ -4,13 +4,27 @@ use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, To
 
 mod shorthand;
 
-/// Rust-only wiring in import declaration order. The SDK sees no host paths.
+pub(super) enum Target {
+    Path(String),
+    Closure(proc_macro2::Group),
+}
+
+/// Rust-only wiring in import declaration order. The SDK sees no host code.
 pub(super) struct Binding {
     pub(super) name: String,
-    pub(super) path: String,
+    pub(super) target: Target,
     pub(super) parameters: Vec<String>,
     pub(super) result: String,
     pub(super) fallible: bool,
+}
+
+impl Binding {
+    pub(super) fn path(&self) -> Option<&str> {
+        match &self.target {
+            Target::Path(path) => Some(path),
+            Target::Closure(_) => None,
+        }
+    }
 }
 
 pub(super) struct Declaration {
@@ -78,13 +92,43 @@ pub(super) fn parse(text: &str) -> Result<Declaration, String> {
         return Err(INVALID.into());
     }
     let mut declaration: Declaration = item.mac.parse_body().map_err(|_| BODY)?;
-    // Only stringify after consuming the entire closed grammar. Neither
-    // syntax permits a macro metavariable in the generated matcher.
-    declaration.pattern = item.mac.tokens.to_string();
+    // Only validated closure groups become captures. Their literal tokens
+    // are checked in separate matcher arms before use in the connector.
+    declaration.pattern = matcher(item.mac.tokens.clone(), &declaration.bindings)?;
     if declaration.shorthand {
         declaration.host_tokens = Some(item.mac.tokens.clone());
     }
     Ok(declaration)
+}
+
+fn matcher(tokens: TokenStream, bindings: &[Binding]) -> Result<String, String> {
+    let mut closures = bindings
+        .iter()
+        .enumerate()
+        .filter_map(|(i, binding)| match &binding.target {
+            Target::Closure(group) => Some((i, group.span().byte_range())),
+            Target::Path(_) => None,
+        })
+        .peekable();
+    if closures.peek().is_none() {
+        return Ok(tokens.to_string());
+    }
+    let mut pattern = TokenStream::new();
+    for token in tokens {
+        if let Some((i, span)) = closures.peek() {
+            if token.span().byte_range() == *span {
+                let capture = format!("$callback{i}:tt").parse::<TokenStream>().unwrap();
+                pattern.extend(capture);
+                closures.next();
+                continue;
+            }
+        }
+        pattern.extend([token]);
+    }
+    if closures.next().is_some() {
+        return Err(BODY.into());
+    }
+    Ok(pattern.to_string())
 }
 
 fn literal(input: ParseStream<'_>) -> syn::Result<LitStr> {

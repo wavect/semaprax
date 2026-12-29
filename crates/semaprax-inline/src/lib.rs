@@ -159,7 +159,7 @@ pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), Prev
         .map_err(|_| PreviewError(PreviewFailure::Write))
 }
 
-/// Write a single semaprax.inline-bindings.v1 record after SDK acceptance.
+/// Write one bindings record after SDK acceptance. v2 marks closures with a null path.
 /// Only this report includes the declared Rust paths. Rust resolves and type
 /// checks them when building the host, never during preview.
 pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
@@ -170,15 +170,20 @@ pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), Pr
         .map(|binding| {
             serde_json::json!({
                 "name": binding.name,
-                "path": binding.path,
+                "path": binding.path(),
                 "parameters": binding.parameters,
                 "result": binding.result,
                 "fallible": binding.fallible,
             })
         })
         .collect();
+    let schema = if decl.bindings.iter().any(|b| b.path().is_none()) {
+        "semaprax.inline-bindings.v2"
+    } else {
+        "semaprax.inline-bindings.v1"
+    };
     let mut report = serde_json::json!({
-        "schema": "semaprax.inline-bindings.v1",
+        "schema": schema,
         "module": decl.name,
         "capabilities": decl.capabilities,
         "bindings": bindings,
@@ -312,7 +317,7 @@ pub fn build_adapter(source: &str) {
 // Keep each pointer type beside its named field. Descriptor order need
 // not match source order. The caller's rustc resolves crate:: paths while
 // $crate in an exported matcher still names the trusted bridge dependency.
-fn connector(bindings: &[declaration::Binding]) -> String {
+fn connector(bindings: &[declaration::Binding], adapter: bool, checks: &mut String) -> String {
     use std::fmt::Write as _;
     fn ty(name: &str) -> &'static str {
         match name {
@@ -323,7 +328,7 @@ fn connector(bindings: &[declaration::Binding]) -> String {
         }
     }
     let mut fields = String::new();
-    for binding in bindings {
+    for (i, binding) in bindings.iter().enumerate() {
         let parameters = binding
             .parameters
             .iter()
@@ -336,10 +341,23 @@ fn connector(bindings: &[declaration::Binding]) -> String {
         } else {
             result.into()
         };
+        // Preserve the caller's tokens, spans and unsafe-code lint. Compare
+        // them literally first, including the braces and all nested groups.
+        let (check, body) = match &binding.target {
+            declaration::Target::Path(path) => (String::new(), path.clone()),
+            declaration::Target::Closure(group) => {
+                let root = if adapter { "$crate::" } else { "" };
+                writeln!(checks, "(@check{i} {group}) => {{}};").unwrap();
+                (
+                    format!("{root}semaprax!(@check{i} $callback{i});"),
+                    format!("$callback{i}"),
+                )
+            }
+        };
         writeln!(
             fields,
-            "{}: {{ let target: fn({parameters}) -> {output} = {}; target }},",
-            binding.name, binding.path
+            "{}: {{ {check} let target: fn({parameters}) -> {output} = {body}; target }},",
+            binding.name
         )
         .unwrap();
     }
@@ -388,6 +406,7 @@ fn compile(source: &str, adapter: bool) {
     };
     // Effectful blocks use the full SDK so callers must supply the host
     // implementation and runtime grants before any callback can run.
+    let mut checks = String::new();
     let expansion = if decl.shorthand && decl.imports.is_empty() && decl.capabilities.is_empty() {
         let (inner, root) = if adapter {
             (String::new(), "$crate::__semaprax_sdk")
@@ -412,7 +431,7 @@ fn compile(source: &str, adapter: bool) {
         } else {
             sdk.as_str()
         };
-        let connect = connector(&decl.bindings);
+        let connect = connector(&decl.bindings, adapter, &mut checks);
         format!("#[allow(dead_code, unused_imports)] mod {name} {{ {items} {connect} }}")
     } else if adapter {
         format!("use $crate::__semaprax_sdk as {name};")
@@ -422,7 +441,7 @@ fn compile(source: &str, adapter: bool) {
     let wrapper = format!(
         r#"{before}
 macro_rules! semaprax {{
-    ({pattern}) => {{ {expansion} }};
+    {checks}({pattern}) => {{ {expansion} }};
     ($($other:tt)*) => {{ compile_error!("SPX-INLINE004 declaration changed after SDK generation"); }};
 }}
 "#,

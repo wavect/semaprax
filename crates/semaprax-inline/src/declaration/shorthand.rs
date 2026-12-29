@@ -1,6 +1,6 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
-use super::{field, literal, Binding, Declaration, BODY};
+use super::{field, literal, Binding, Declaration, Target, BODY};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
@@ -207,10 +207,37 @@ fn import_result(input: ParseStream<'_>) -> syn::Result<String> {
     Ok("unit".into())
 }
 
-// Do not accept general Rust paths: generics, raw identifiers, qualified
-// names and macro tokens must never enter generated host code.
-fn binding_path(input: ParseStream<'_>) -> syn::Result<String> {
+// A literal dollar can turn a token in the stale-declaration matcher
+// into a metavariable, even inside a nested macro argument.
+fn contains_dollar(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Punct(p) => p.as_char() == '$',
+        TokenTree::Group(g) => contains_dollar(g.stream()),
+        _ => false,
+    })
+}
+
+fn binding_target(input: ParseStream<'_>) -> syn::Result<Target> {
     input.parse::<bind>()?;
+    if input.peek(syn::token::Brace) {
+        let group = input.parse::<proc_macro2::Group>()?;
+        let body = group.stream();
+        if contains_dollar(body.clone()) {
+            return Err(input.error(BODY));
+        }
+        // Parse just one closure. rustc will check its signature and the
+        // noncapturing coercion. No application macro runs in the helper.
+        let closure = syn::parse2::<syn::ExprClosure>(body)?;
+        if !closure.attrs.is_empty()
+            || closure.asyncness.is_some()
+            || closure.constness.is_some()
+            || closure.movability.is_some()
+        {
+            return Err(input.error(BODY));
+        }
+        return Ok(Target::Closure(group));
+    }
+    // Paths are interpolated as code, so keep their grammar closed.
     input.parse::<Token![crate]>()?;
     let mut path = String::from("crate");
     for _ in 0..8 {
@@ -223,7 +250,7 @@ fn binding_path(input: ParseStream<'_>) -> syn::Result<String> {
         path.push_str("::");
         path.push_str(&segment);
         if !input.peek(Token![::]) {
-            return Ok(path);
+            return Ok(Target::Path(path));
         }
     }
     Err(input.error(BODY))
@@ -376,7 +403,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             if input.peek(bind) {
                 bindings.push(Binding {
                     name: function,
-                    path: binding_path(input)?,
+                    target: binding_target(input)?,
                     parameters,
                     result: result.clone(),
                     fallible: policy != "infallible",
@@ -805,11 +832,11 @@ mod callbacks {
         assert_eq!(d.bindings.len(), 3);
         let first = &d.bindings[0];
         assert_eq!(first.name, "notify");
-        assert_eq!(first.path, "crate::logger::record");
+        assert_eq!(first.path(), Some("crate::logger::record"));
         assert_eq!(first.parameters, ["i64", "bool"]);
         assert_eq!(first.result, "unit");
         assert!(first.fallible);
-        assert_eq!(d.bindings[1].path, "crate::flush");
+        assert_eq!(d.bindings[1].path(), Some("crate::flush"));
         assert!(!d.bindings[1].fallible);
         assert!(d.bindings[1].parameters.is_empty());
         assert_eq!(d.bindings[2].name, "read");
@@ -818,7 +845,33 @@ mod callbacks {
         assert_eq!(edited.source, d.source);
         assert_ne!(edited.pattern, d.pattern);
         let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
-        assert_eq!(rebound.bindings[0].path, first.path);
+        assert_eq!(rebound.bindings[0].path(), first.path());
+    }
+
+    #[test]
+    fn closure_bindings_accept_one_synchronous_closure_only() {
+        let host = BLOCK
+            .replace("infallible;", "infallible bind crate::double;")
+            .replace("flag.v1\";", "flag.v1\" bind { CALLBACK };");
+        let d = parse(&host.replace("CALLBACK", "|| Ok(crate::flag())")).unwrap();
+        assert_eq!(d.source, parse(BLOCK).unwrap().source);
+        assert!(d.bindings[1].path().is_none());
+        assert!(d.pattern.contains("callback1") && !d.pattern.contains("Ok"));
+        for body in [
+            "",
+            "crate::flag",
+            "async || true",
+            "#[allow(unused)] || true",
+            "|| true; || false",
+            "let x = true; || x",
+            "|| m!({$name:tt})",
+        ] {
+            assert_eq!(
+                parse(&host.replace("CALLBACK", body)).err().as_deref(),
+                Some(BODY),
+                "{body}"
+            );
+        }
     }
 
     #[test]

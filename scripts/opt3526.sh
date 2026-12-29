@@ -83,9 +83,15 @@ replay_caller() {
     fi
     echo "$name stale matcher rejected (SPX-INLINE004)"
 
-    if [[ $name == inline-bound ]]; then
-        # Restore the exact invocation. Only the Rust function gains a parameter.
-        sed 's/fn record(value: i64)/fn record(value: i64, _: bool)/' "$source" > src/main.rs
+    if [[ $name == inline-bound || $name == inline-closures ]]; then
+        # Keep the invocation unchanged. A closure must still return unit
+        # when its Rust callee changes, just as a path must match the import.
+        if [[ $name == inline-closures ]]; then
+            sed -e 's/fn record(value: i64) {/fn record(value: i64) -> bool {/' \
+                -e 's/push(value);/push(value); true/' "$source" > src/main.rs
+        else
+            sed 's/fn record(value: i64)/fn record(value: i64, _: bool)/' "$source" > src/main.rs
+        fi
         if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
             --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
             -o "$scratch/signature.rmeta" 2>"$scratch/signature.err" ||

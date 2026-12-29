@@ -11,13 +11,13 @@ use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usize, usize)> {
     fn expressions(tokens: TokenStream) -> impl Iterator<Item = Group> {
         // Imported signatures are top-level in the host but nested in the
-        // generated interface. A capability set is never an expression body.
+        // generated interface. Skip capability sets and Rust callback bodies.
         let mut in_function = false;
         let mut saw_parameters = false;
-        let mut effect_set = false;
+        let mut skip_group = false;
         tokens.into_iter().filter_map(move |token| {
-            let previous_was_effect = effect_set;
-            effect_set = false;
+            let skip_brace = skip_group;
+            skip_group = false;
             match token {
                 TokenTree::Ident(id) if id == "fn" => {
                     in_function = true;
@@ -31,10 +31,12 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                     }
                     saw_parameters = true;
                 }
-                TokenTree::Ident(id) if id == "uses" || id == "effects" => effect_set = true,
+                TokenTree::Ident(id) if id == "uses" || id == "effects" || id == "bind" => {
+                    skip_group = true
+                }
                 TokenTree::Punct(p) if p.as_char() == ';' => in_function = false,
                 TokenTree::Group(g)
-                    if g.delimiter() == Delimiter::Brace && in_function && !previous_was_effect =>
+                    if g.delimiter() == Delimiter::Brace && in_function && !skip_brace =>
                 {
                     in_function = false;
                     return Some(g);

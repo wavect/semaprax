@@ -1,4 +1,4 @@
-// node migration.mjs "$BOARD" "$NEXT" "$BAD" (generated Workboard sites, Node.js 22+)
+// node migration.mjs "$BOARD" "$NEXT" "$BAD" "$FOURTH" (generated Workboard sites, Node.js 22+)
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-assert.equal(process.argv.length, 5, "expected BOARD NEXT BAD");
-const [board, next, bad] = process.argv.slice(2).map(dir => resolve(dir));
+assert.equal(process.argv.length, 6, "expected BOARD NEXT BAD FOURTH");
+const [board, next, bad, fourth] = process.argv.slice(2).map(dir => resolve(dir));
 const { sourceDigest, projectionDigest } = await import(pathToFileURL(join(next, "schema.js")));
 const root = mkdtempSync(join(tmpdir(), "semaprax-migration-"));
 const live = join(root, "live"), backup = join(root, "backup"), dest = join(root, "new");
@@ -33,6 +33,23 @@ function fingerprint(dir) {
     return [name, String(stat.ino), String(stat.mtimeNs), stat.isDirectory() ? fingerprint(file) : sha(readFileSync(file))];
   })));
 }
+function checkRefusal(out, expected) {
+  assert.ok(!out.stdout && !/[a-f0-9]{64}/i.test(out.stderr), "expected redacted refusal");
+  if (expected === "usage") {
+    assert.equal(out.status, 2);
+    assert.ok(out.stderr.startsWith("usage: node server.mjs "));
+    return;
+  }
+  assert.equal(out.status, 1);
+  assert.ok(/^[^\r\n]+\n$/.test(out.stderr), "expected one migration diagnostic");
+  let diagnostic;
+  try { diagnostic = JSON.parse(out.stderr); } catch { assert.fail("expected JSON diagnostic"); }
+  assert.ok(diagnostic && Object.keys(diagnostic).sort().join() === "code,hint,schema");
+  assert.ok(diagnostic.schema === "semaprax.webapp-migration-error.v1");
+  assert.ok(diagnostic.code === expected, "expected migration error " + expected);
+  assert.ok(typeof diagnostic.hint === "string" && diagnostic.hint.trim().length > 0);
+  redacted(diagnostic.hint);
+}
 function offline(site, flags, { refuse = false, writes = false, input = "" } = {}) {
   const before = !writes && fingerprint(root);
   const out = spawnSync(process.execPath, [join(site, "server.mjs"), ...flags],
@@ -43,7 +60,7 @@ function offline(site, flags, { refuse = false, writes = false, input = "" } = {
   assert.ok(!text.includes("listening on"));
   if (!writes) assert.ok(before === fingerprint(root), "offline operation modified files");
   if (refuse) {
-    assert.ok(out.status !== 0 && !out.stdout && !/[a-f0-9]{64}/i.test(text), "expected redacted refusal");
+    checkRefusal(out, refuse);
   } else {
     assert.equal(out.status, 0);
     assert.ok(!out.stderr);
@@ -125,8 +142,8 @@ try {
     history = (await request(base, "audit", 200, original)).value;
     const before = fingerprint(live);
     const flags = ["--data", live, "--backup-to", backup, "--for-migration"];
-    offline(board, [...flags, "--setup"], { refuse: true });
-    offline(board, [...flags, "--for-migration"], { refuse: true });
+    offline(board, [...flags, "--setup"], { refuse: "usage" });
+    offline(board, [...flags, "--for-migration"], { refuse: "usage" });
     const output = offline(board, flags, { writes: true });
     assert.ok(before === fingerprint(live));
     const copy = snapshot(backup), active = JSON.parse(state(live));
@@ -164,28 +181,59 @@ try {
   assert.notEqual(unchanged.plan_sha256, approved);
 
   const migrate = ["--migrate-from", ...plan.slice(1), "--expect-plan", approved, "--data", dest];
-  const refuse = flags => offline(next, flags, { refuse: true });
+  const refuse = (site, flags, code) => offline(site, flags, { refuse: code });
   for (const flags of [
-    [plan[0], join(root, "later"), ...plan.slice(2)],
-    [migrate[0], join(root, "later"), ...migrate.slice(2)],
-    plan.slice(0, 2), [...plan.slice(0, 3), inputHash], [...plan, "--data", dest],
+    plan.slice(0, 2), [...plan, "--data", dest],
     [...plan, "--expect-plan", approved], [...plan, "--port", "0"], [...plan, "--migrate"],
     [...plan, "--for-migration"], [...plan, ...plan], [...plan.slice(0, 3), "invalid"],
     migrate.slice(0, -2), [...migrate.slice(0, 4), "--data", dest],
     [...migrate, "--setup"], [...migrate, "--expect-plan", approved],
-    [...migrate.slice(0, 3), inputHash, ...migrate.slice(4)],
-    [...migrate.slice(0, 5), unchanged.plan_sha256, "--data", dest],
-    [...migrate.slice(0, 5), report.output_sha256, "--data", dest],
-    [...migrate.slice(0, -1), live], [...migrate.slice(0, -1), join(backup, "nested")],
-    [...migrate.slice(0, -1), join(root, "missing", "new")],
-  ]) refuse(flags);
-  for (const flags of [plan, migrate]) offline(bad, flags, { refuse: true });
-  offline(board, migrate, { refuse: true });
+  ]) refuse(next, flags, "usage");
+  for (const flags of [plan, migrate]) {
+    refuse(next, [flags[0], join(root, "missing"), ...flags.slice(2)], "INVALID_BACKUP");
+    refuse(next, [flags[0], join(root, "later"), ...flags.slice(2)], "INPUT_MISMATCH");
+    refuse(next, [...flags.slice(0, 3), inputHash, ...flags.slice(4)], "INPUT_MISMATCH");
+    refuse(bad, flags, "CONSTRAINT_FAILED");
+  }
+  for (const stale of [unchanged.plan_sha256, report.output_sha256]) {
+    refuse(next, [...migrate.slice(0, 5), stale, "--data", dest], "PLAN_MISMATCH");
+  }
+  for (const invalid of [live, join(backup, "nested"), join(root, "missing", "new")]) {
+    refuse(next, [...migrate.slice(0, -1), invalid], "PUBLICATION_FAILED");
+  }
+  refuse(board, migrate, "PLAN_MISMATCH");
+
+  // A new enum case and edits to surviving field values both affect approval.
+  const fourthOutput = offline(fourth, plan);
+  const { plan_sha256: revised, ...review } = JSON.parse(fourthOutput);
+  const schema = await import(pathToFileURL(join(fourth, "schema.js")));
+  assert.deepEqual(review, {
+    ...report, source_digest: schema.sourceDigest, projection_digest: schema.projectionDigest,
+    output_sha256: review.output_sha256,
+    enum_changes: [{ name: "Stage", before: ["Open", "Done"], after: ["Open", "Done", "Deferred"] }],
+    entities: [
+      report.entities[0],
+      { ...report.entities[1], transformed: ["points", "priority"], changed_counts: [{ field: "points", rows: 1 }] },
+    ],
+  });
+  assert.equal(revised, sha(JSON.stringify(review)));
+  assert.notEqual(revised, approved);
+  assert.notEqual(review.output_sha256, report.output_sha256);
+  refuse(fourth, migrate, "PLAN_MISMATCH");
+  const alternate = join(root, "alternate");
+  const apply = [...migrate.slice(0, 5), revised, "--data", alternate];
+  assert.ok(offline(fourth, apply, { writes: true }) === fourthOutput);
+  assert.equal(sha(state(alternate)), review.output_sha256);
+  const tasks = JSON.parse(snapshot(alternate).db).rows.task;
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].points, String(task.points + 1));
+  assert.equal(tasks[0].priority, "42");
+
   assert.ok(offline(next, migrate, { writes: true }) === output);
   const migrated = snapshot(dest), source = snapshot(backup);
   assert.equal(sha(state(dest)), report.output_sha256);
   assert.ok(migrated.audit === source.audit && migrated.auth === source.auth);
-  refuse(migrate);
+  refuse(next, migrate, "PUBLICATION_FAILED");
   await serve(next, dest, async base => {
     await request(base, "session", 401, original);
     const fresh = await login(base);

@@ -22,9 +22,12 @@ try {
   // A second candidate violates the original points >= 0 rule on every stored task.
   writeFileSync(join(scratch, "next.spx"), upgraded);
   writeFileSync(join(scratch, "bad.spx"), upgraded + "fn task_migrate_points() -> i64 { -1 }\n");
-  for (const app of ["next", "bad"]) run(app + ".spx", "-o", app);
+  const fourth = upgraded.replace("    Done,\n", "    Done,\n    Deferred,\n") +
+    "fn task_migrate_points(old_points: i64) -> i64 { old_points + 1 }\n";
+  writeFileSync(join(scratch, "fourth.spx"), fourth);
+  for (const app of ["next", "bad", "fourth"]) run(app + ".spx", "-o", app);
   const check = fileURLToPath(new URL("migration.mjs", import.meta.url));
-  execFileSync(process.execPath, [check, "old/site", "next", "bad"], { cwd: scratch, stdio: "inherit" });
+  execFileSync(process.execPath, [check, "old/site", "next", "bad", "fourth"], { cwd: scratch, stdio: "inherit" });
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

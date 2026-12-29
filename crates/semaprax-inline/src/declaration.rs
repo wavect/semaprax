@@ -6,6 +6,7 @@ mod shorthand;
 
 pub(super) struct Declaration {
     pub(super) shorthand: bool,
+    pub(super) host_tokens: Option<TokenStream>,
     pub(super) name: String,
     pub(super) source: String,
     /// One-based Rust line and scalar column immediately after the opening quote.
@@ -70,6 +71,9 @@ pub(super) fn parse(text: &str) -> Result<Declaration, String> {
     // Only stringify after consuming the entire closed grammar. Neither
     // syntax permits a macro metavariable in the generated matcher.
     declaration.pattern = item.mac.tokens.to_string();
+    if declaration.shorthand {
+        declaration.host_tokens = Some(item.mac.tokens.clone());
+    }
     Ok(declaration)
 }
 
@@ -156,6 +160,7 @@ impl syn::parse::Parse for Declaration {
         }
         Ok(Self {
             shorthand: false,
+            host_tokens: None,
             name,
             raw_start: raw_start(&token, &source),
             source,

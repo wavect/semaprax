@@ -221,11 +221,14 @@ fn main() -> i64 { 0 }
     assert_eq!(api.matches("\nexport ").count(), 2);
     assert!(!api.contains("\nimport "));
 
-    // Positions refer to generated SEMAPRAX source, not the Rust token tree.
+    // The same diagnostic must identify the original Rust body and generated function.
     for (body, code) in [("false", "SPX-T103"), ("a +", "SPX-P201")] {
         let bad = preview(&BLOCK.replace("a + b", body));
         let error = String::from_utf8_lossy(&bad.stderr);
-        assert!(error.contains(code) && !error.contains("<stdin>"), "{error}");
-        refused(bad, "SPX-INLINE003 SEMAPRAX 4:");
+        assert!(
+            error.contains(code) && error.contains("(SEMAPRAX 4:"),
+            "{error}"
+        );
+        refused(bad, "SPX-INLINE003 <stdin>:3:");
     }
 }

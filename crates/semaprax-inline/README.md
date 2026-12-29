@@ -5,6 +5,64 @@ The [working calculator](../../examples/calculator-rust/inline/src/main.rs)
 calls `sdk.apply(20)`. SEMAPRAX calls Rust's `twice` function and adds 2
 with checked arithmetic. The program prints `42`.
 
+## Write functions directly in Rust
+
+For a pure calculation, write SEMAPRAX functions inside the macro. In
+the [working example](../../examples/calculator-rust/inline-functions/src/main.rs)
+the Rust caller forbids unsafe code, and a local dependency builds the bridge.
+
+```rust
+use math_bridge::semaprax;
+
+semaprax! {
+    mod math;
+    fn add(a: i64, b: i64) -> i64 { a + b }
+    fn positive(n: i64) -> bool { n > 0 }
+}
+
+fn main() -> Result<(), math::Error> {
+    let answer = math::add(19, 23)?;
+    assert!(math::positive(answer)?);
+    println!("{answer}");
+    Ok(())
+}
+```
+
+With the [native tools configured](#run-the-example), run
+`cargo run --locked --offline --manifest-path examples/calculator-rust/inline-functions/Cargo.toml`.
+The example also checks that adding one to the largest signed integer
+returns a typed semantic failure. Match `math::Error::Call` with
+`math::CallError` and `math::StatusClass` to inspect the status.
+
+Use 1–32 functions with up to eight named `i64` or `bool` parameters
+and a result of either type. Use lowercase ASCII names with digits and
+underscores. Choose unique [direct SDK names](../../docs/NATIVE-RUST-INTEROP-V1.md#call-errors-and-free-exports).
+The adapter reserves `main`, qualifies the functions as `math.add` and
+`math.positive`, and generates an unexported entry for `inline.math`.
+Renaming the module or function changes its ID.
+
+Bodies are SEMAPRAX expressions. The helper accepts scalar operands,
+calls, parentheses, comparisons, arithmetic, boolean operators and
+`if` expressions. The SDK checks types, effects and arithmetic. No Rust
+expression is evaluated by the helper. This form selects no imports or
+capabilities. Use the literal form below for custom IDs and callbacks.
+Each call uses the SDK's checked free export with fresh admission.
+
+An SDK error at a matched body token includes the Rust location and
+the generated SEMAPRAX location. When the token cannot be matched,
+only the generated location is reported if available.
+
+Run `bash scripts/opt3526.sh` with an absolute temporary directory in
+`TMPDIR` to exercise the native bridge and stale declaration check.
+For the two declarations above, the macro block including the final
+newline costs 114 bytes and 47 tokens on both `o200k_base` and
+`cl100k_base`. The equivalent literal costs 304 bytes and 101 tokens.
+The [measurement](../../scripts/opt3526_tokens.py) first compares both
+SDK API previews byte for byte. It excludes caller code, Cargo setup and
+generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
+`SEMAPRAX_INLINE_BUILDER` configured and
+`python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
+
 ## Preview the inline Rust API
 
 Before building the application, inspect its export signatures, callback
@@ -26,10 +84,10 @@ target/inline-tools/debug/semaprax-inline preview --rust-api \
 ```
 
 Look for the `math.apply` export, `host.double` import and `host.math`
-capability. The command accepts one literal `semaprax!` declaration under
+capability. The command accepts one top-level `semaprax!` declaration under
 the [same input limits](#input-limits) as the Cargo helper. It clears the
 builder environment and runs `preview --stdin --rust-api --diagnostic-json`
-with the selected IDs and capabilities. Only the decoded SEMAPRAX module
+with the selected IDs and capabilities. Only the resulting SEMAPRAX module
 goes to the builder's stdin. Successful stdout matches the
 [direct API preview](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
 byte for byte. Malformed or duplicate declarations and missing required
@@ -164,7 +222,7 @@ for matching. A Rust-only edit in the selected file can rebuild the bridge.
 
 The helper parses a bounded Rust file as data with `syn`. It expands no
 application macros and follows no module files. It accepts a direct,
-unconditional `semaprax!` block in the order shown, with literal strings.
+unconditional `semaprax!` block in one of the forms shown here.
 Use one native SDK per final executable. This adapter targets the single-source
 scalar SDK. It does not support cross-compilation, arbitrary Rust in SEMAPRAX
 expressions, multiple native SDKs or Project dependencies.

@@ -20,8 +20,16 @@ fn direct(name: &str) -> bool {
         && !name.starts_with("spx_")
         && !matches!(
             name,
-            "main" | "new" | "bridge" | "drop" | "union" | "macro_rules" | "raw" | "safe"
-                | "auto" | "default"
+            "main"
+                | "new"
+                | "bridge"
+                | "drop"
+                | "union"
+                | "macro_rules"
+                | "raw"
+                | "safe"
+                | "auto"
+                | "default"
         )
 }
 
@@ -142,6 +150,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     }
     Ok(Declaration {
         shorthand: true,
+        host_tokens: None,
         name,
         source,
         raw_start: None,
@@ -169,7 +178,9 @@ mod tests {
         assert_eq!(d.exports, ["math.valid", "math.add", "math.zero"]);
         assert!(d.imports.is_empty() && d.capabilities.is_empty());
         assert_eq!(d.raw_start, None);
-        assert!(d.source.starts_with("module inline.math;\n\n@id(\"math.valid\")\n"));
+        assert!(d
+            .source
+            .starts_with("module inline.math;\n\n@id(\"math.valid\")\n"));
         assert!(d.source.ends_with(concat!(
             "\n@id(\"math.add\")\nfn add(a: i64, b: i64) -> i64 { a + b }\n",
             "\n@id(\"math.zero\")\nfn zero() -> i64 { 0 }\n",
@@ -183,9 +194,25 @@ mod tests {
     #[test]
     fn scalar_block_refuses_metavariables_macros_and_non_scalar_tokens() {
         for body in [
-            "$x:tt", "$($x:tt)*", "do_it!()", "env!(\"SECRET\")", "a::f()", "unsafe { x }",
-            "[x]", "let x = 0; x", "x = 0", "x as i64", "x.0", "1u8", "1.0", "'x'", "#[a] x",
-            "ffi(x)", "r#match", "x << 1", "x -> y",
+            "$x:tt",
+            "$($x:tt)*",
+            "do_it!()",
+            "env!(\"SECRET\")",
+            "a::f()",
+            "unsafe { x }",
+            "[x]",
+            "let x = 0; x",
+            "x = 0",
+            "x as i64",
+            "x.0",
+            "1u8",
+            "1.0",
+            "'x'",
+            "#[a] x",
+            "ffi(x)",
+            "r#match",
+            "x << 1",
+            "x -> y",
         ] {
             let host = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 {{ {body} }} }}");
             assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{body}");
@@ -209,7 +236,9 @@ mod tests {
         assert!(parse(&host).is_ok());
         assert!(parse(&host.replace(") ->", "x8: i64) ->")).is_err());
         assert!(parse(&host.replace("x1", "x0")).is_err());
-        for name in ["main", "new", "bridge", "drop", "spx_add", "gen", "union", "F", "r#f"] {
+        for name in [
+            "main", "new", "bridge", "drop", "spx_add", "gen", "union", "F", "r#f",
+        ] {
             assert!(parse(&host.replace("fn f", &format!("fn {name}"))).is_err());
         }
     }

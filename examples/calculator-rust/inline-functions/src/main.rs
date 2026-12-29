@@ -11,7 +11,11 @@ fn main() -> Result<(), math::Error> {
     assert!(!math::positive(0)?);
     assert!(matches!(
         math::add(i64::MAX, 1),
-        Err(math::Error::Call(error)) if error.to_string().contains("class=Semantic, code=2,")
+        Err(math::Error::Call(math::CallError::Semantic {
+            class: math::StatusClass::Semantic,
+            code,
+            ..
+        })) if code.get() == 2
     ));
     let answer = math::add(19, 23)?;
     assert!(math::positive(answer)?);

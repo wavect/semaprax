@@ -2,11 +2,60 @@
 //! never be replayed as Cargo directives or printed as a source excerpt.
 use serde_json::Value;
 
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
+
+// Only map positions in the user's function bodies. The adapter supplies a
+// module, IDs and an entry, and normalizes whitespace and parameter lists.
+// Pair the top-level bodies in declaration order, then match the exact
+// nested token at the diagnostic's first byte. Never guess across a rewrite.
+fn body_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usize, usize)> {
+    fn bodies(tokens: TokenStream) -> impl Iterator<Item = Group> {
+        tokens.into_iter().filter_map(|token| match token {
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => Some(g),
+            _ => None,
+        })
+    }
+    fn locate(spx: Group, rust: Group, offset: usize) -> Option<proc_macro2::Span> {
+        if spx.delimiter() != rust.delimiter() {
+            return None;
+        }
+        if spx.span_open().byte_range().start == offset {
+            return Some(rust.span_open());
+        }
+        if spx.span_close().byte_range().start == offset {
+            return Some(rust.span_close());
+        }
+        for (token, original) in spx.stream().into_iter().zip(rust.stream()) {
+            if !token.span().byte_range().contains(&offset) {
+                continue;
+            }
+            return match (token, original) {
+                (TokenTree::Group(a), TokenTree::Group(b)) => locate(a, b, offset),
+                (a, b)
+                    if a.span().byte_range().start == offset && a.to_string() == b.to_string() =>
+                {
+                    Some(b.span())
+                }
+                _ => None,
+            };
+        }
+        None
+    }
+    for (spx, rust) in bodies(source.parse().ok()?).zip(bodies(host.clone())) {
+        if spx.span().byte_range().contains(&offset) {
+            let at = locate(spx, rust, offset)?.start();
+            return Some((at.line, at.column + 1));
+        }
+    }
+    None
+}
+
 pub(super) fn describe(
     stderr: &[u8],
     path: &str,
     raw_start: Option<(usize, usize)>,
     source: &str,
+    host: Option<&TokenStream>,
 ) -> Option<String> {
     if stderr.len() > 256 {
         return None;
@@ -43,6 +92,9 @@ pub(super) fn describe(
     let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next()?.chars().count() + 1;
     let local = format!("SEMAPRAX {line}:{column}");
+    if let Some((row, col)) = host.and_then(|tokens| body_location(source, tokens, start)) {
+        return Some(format!("{path}:{row}:{col} ({local}) {hint}"));
+    }
     if let Some((first_line, first_column)) = raw_start {
         let row = first_line + line - 1;
         let col = if line == 1 {
@@ -72,17 +124,18 @@ mod tests {
         let source = "雪x\r\nαy";
         for (start, pos) in [(3, "8:15 (SEMAPRAX 1:2)"), (8, "9:2 (SEMAPRAX 2:2)")] {
             let bytes = error(json!({"start":start,"end":start+1}), "SPX-T203");
-            let msg = describe(bytes.as_bytes(), "src/main.rs", Some((8, 14)), source).unwrap();
+            let msg =
+                describe(bytes.as_bytes(), "src/main.rs", Some((8, 14)), source, None).unwrap();
             assert!(
                 msg.starts_with(&format!("src/main.rs:{pos} SPX-T203 ")),
                 "{msg}"
             );
-            let cooked = describe(bytes.as_bytes(), "src/main.rs", None, source).unwrap();
+            let cooked = describe(bytes.as_bytes(), "src/main.rs", None, source, None).unwrap();
             assert!(cooked.starts_with("SEMAPRAX ") && !cooked.contains("main.rs"));
         }
         let bytes = error(Value::Null, "SPX-B107");
         assert_eq!(
-            describe(bytes.as_bytes(), "x", Some((8, 1)), source).unwrap(),
+            describe(bytes.as_bytes(), "x", Some((8, 1)), source, None).unwrap(),
             "SPX-B107 (run `semaprax explain SPX-B107`)"
         );
     }
@@ -97,7 +150,7 @@ mod tests {
             error(json!({"start":0,"end":4}), "SPX-P106"),
             error(Value::Null, "SPX-P106").replace("{", "{\"code\":\"SPX-P105\","),
         ] {
-            assert_eq!(describe(bytes.as_bytes(), "x", None, "雪"), None);
+            assert_eq!(describe(bytes.as_bytes(), "x", None, "雪", None), None);
         }
     }
 }

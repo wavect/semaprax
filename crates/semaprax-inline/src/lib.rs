@@ -102,8 +102,14 @@ pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
     });
     let output = output.map_err(|_| "SPX-INLINE003 SDK preview interrupted")?;
     if !matches!(sent, Ok(Ok(()))) || !output.status.success() {
-        let reason = diagnostic::describe(&output.stderr, "<stdin>", decl.raw_start, &decl.source)
-            .unwrap_or_else(|| "native SDK preview refused".into());
+        let reason = diagnostic::describe(
+            &output.stderr,
+            "<stdin>",
+            decl.raw_start,
+            &decl.source,
+            decl.host_tokens.as_ref(),
+        )
+        .unwrap_or_else(|| "native SDK preview refused".into());
         return Err(format!("SPX-INLINE003 {reason}"));
     }
     Ok(output.stdout)
@@ -150,10 +156,16 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         .wait_with_output()
         .expect("SPX-INLINE003 SDK builder interrupted");
     if sent.is_err() || !output.status.success() {
-        let reason = diagnostic::describe(&output.stderr, file, decl.raw_start, &decl.source)
-            .unwrap_or_else(|| {
-                "native SDK build refused. Check the builder version and configured tools".into()
-            });
+        let reason = diagnostic::describe(
+            &output.stderr,
+            file,
+            decl.raw_start,
+            &decl.source,
+            decl.host_tokens.as_ref(),
+        )
+        .unwrap_or_else(|| {
+            "native SDK build refused. Check the builder version and configured tools".into()
+        });
         panic!("SPX-INLINE003 {reason}");
     }
     // Never relay a tool's stdout as Cargo instructions.
@@ -209,16 +221,33 @@ fn compile(source: &str, adapter: bool) {
     // when the consumer renames the dependency in its Cargo manifest.
     let sdk = format!(r#"include!(concat!(env!("OUT_DIR"), "/{SDK}/src/lib.rs"));"#);
     let name = &decl.name;
-    let (before, expansion) = if adapter {
-        (
-            format!("#[doc(hidden)] pub mod __semaprax_sdk {{ {sdk} }}\n#[macro_export]"),
-            format!("use $crate::__semaprax_sdk as {name};"),
-        )
+    let before = if adapter {
+        format!("#[doc(hidden)] pub mod __semaprax_sdk {{ {sdk} }}\n#[macro_export]")
     } else {
-        (
-            String::new(),
-            format!("#[allow(dead_code, unused_imports)] mod {name} {{ {sdk} }}"),
+        String::new()
+    };
+    let expansion = if decl.shorthand {
+        let (inner, root) = if adapter {
+            (String::new(), "$crate::__semaprax_sdk")
+        } else {
+            (
+                format!("mod __semaprax_sdk {{ {sdk} }}"),
+                "self::__semaprax_sdk",
+            )
+        };
+        // Re-export the existing checked free functions. Keep the error
+        // types accessible for pattern matching without string parsing.
+        format!(
+            "#[allow(dead_code, unused_imports)] mod {name} {{
+                {inner}
+                pub use {root}::exports::*;
+                pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};
+            }}"
         )
+    } else if adapter {
+        format!("use $crate::__semaprax_sdk as {name};")
+    } else {
+        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {sdk} }}")
     };
     let wrapper = format!(
         r#"{before}

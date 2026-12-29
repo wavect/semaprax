@@ -223,23 +223,41 @@ that milestone. The general route is `GET /api/{entity}/{id}/links`.
 
 The server requires the same readable parent as the detail route. A
 missing or hidden parent gives 404. Use a canonical positive signed
-64-bit ID. The endpoint accepts no query parameters. An added query
-gives 400. Session and application source preconditions still apply.
+64-bit ID. Session and application source preconditions still apply.
+
+For a preview, request `GET /api/milestone/1/links?limit=1`. If three
+tasks are readable, the group contains the first task and the exact
+count of all three.
+
+```json
+[{"entity":"task","field":"milestone_id","total":3,"labels":[{"id":7,"label":"Write tests"}]}]
+```
+
+The only accepted query is literal `limit=N` with a canonical decimal
+integer from 0 through 25. Leading zeros, signs, escapes, extra parameters
+and repeated keys give 400. Omitting the query preserves the original
+response bytes, including the absence of `total`.
 
 Each reference field pointing to the parent entity gets a group in
 entity and field declaration order. The server includes only readable
 rows whose reference equals the requested ID, in collection order.
 A group with no matches has `labels: []`. An entity with no incoming
 fields returns `[]`. Each ID and label follows the
-[display label rules](#display-labels). The server still scans each
-referencing collection once, including self-references.
+[display label rules](#display-labels).
 
-The browser requests this projection only when there are incoming
-fields. It checks the expected group names, order and label shape
-before displaying the result. A 404 discards the staged row. Actor
-and outgoing labels load independently because those rows may have
-no link to the current parent. The row, links and history can reflect
-different moments in time.
+With a limit, each group reports its own readable match count as a JSON
+integer `total` and the first `min(N, total)` labels. Hidden rows contribute
+to neither the count nor the preview. Use `limit=0` for counts with empty
+label arrays. The server constructs at most N labels per field. Exact
+totals still require one scan of each referencing collection, including
+self-references. The limit bounds neither label length nor group count.
+
+The browser requests `?limit=5` only when there are incoming fields.
+It checks group names and order, totals, label counts and label shape
+before displaying the result. It indicates when more matches exist.
+A 404 discards the staged row. Actor and outgoing labels load
+independently because those rows may have no link to the current
+parent. The row, links and history can reflect different moments in time.
 
 Choose **View all** in a populated group to open the corresponding list
 with only that reference selected. For example, on milestone 7, the task

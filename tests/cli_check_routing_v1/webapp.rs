@@ -112,12 +112,18 @@ fn inventory(example: &str, module: &str) -> Value {
         "one_or_more_distinct_paths"
     );
     assert_eq!(routes["labels"]["invalid_query"], 400);
+    assert_eq!(
+        routes["links"]["query"],
+        json!({"limit":{"required":false,"min":0,"max":25,"format":"literal_canonical_decimal"}})
+    );
     assert_eq!(routes["links"]["invalid_query"], 400);
     assert_eq!(routes["links"]["unreadable_parent"], 404);
     assert_eq!(
         doc["wire"]["links"],
         json!({"groups":"schema_entity_then_field","fields":["entity","field","labels"],
-               "labels":"readable_matching_labels_in_collection_order"})
+               "labels":"readable_matching_labels_in_collection_order",
+               "limited":{"when":"limit=N","fields":["entity","field","total","labels"],
+                   "total":"readable_matches","labels":"first_min_limit_total_in_collection_order"}})
     );
     assert_eq!(
         doc["wire"]["labels"],
@@ -374,7 +380,8 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     assert!(plain.contains("GET /api/~labels?entity=<entity>"));
     assert!(plain.contains("GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; "));
     assert!(plain.contains("window: append &labels=page"));
-    assert!(plain.contains("GET /api/<entity>/<id>/links"));
+    assert!(plain.contains("GET /api/<entity>/<id>/links[?limit=N]"));
+    assert!(plain.contains("links: limit=N (canonical decimal 0..25) returns the readable total and first N labels per field"));
     assert!(plain.contains("task project_id->project"));
 
     // Comment sorts before Task alphabetically but follows it in the source.

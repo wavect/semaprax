@@ -179,10 +179,18 @@ source and compiler when the contract changes.
 | Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
 | [Act on a reviewed row](#guard-an-action-from-rust) | `POST /api/{entity}/{id}/actions/{verb}/guarded` | 200, updated row | `actions::<verb>::guarded(&snapshot, &input)` |
 | Incoming links | `GET /api/{entity}/{id}/links` | 200, [readable links by field](WEBAPP-PROJECTION-V3.md#incoming-links) | HTTP only |
+| Preview incoming links | `GET /api/{entity}/{id}/links?limit=N` | 200, [readable totals and up to N labels per field](WEBAPP-PROJECTION-V3.md#incoming-links) | HTTP only |
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
+
+Check for `routes.links.query.limit` before requesting a preview. Older
+servers reject the query. Use a literal decimal from 0 through 25 with
+no leading zeros. Each group in `wire.links.limited` includes the exact
+readable match count as `total`. Use `limit=0` for counts alone. Omitting
+the query keeps the original response with all labels and no `total`.
+Keep a response byte limit because a single label can be large.
 
 The dashboard always covers the application, even when a client
 inventory selects a subset. Account entities expose only read operations

@@ -70,6 +70,7 @@ fn routes(accounts: bool) -> Value {
         "update": {"method":"PUT","path":"/api/{entity}/{id}","status":200,"body":"fields"},
         "delete": {"method":"DELETE","path":"/api/{entity}/{id}","status":204},
         "links": {"method":"GET","path":"/api/{entity}/{id}/links","status":200,
+            "query":{"limit":{"required":false,"min":0,"max":25,"format":"literal_canonical_decimal"}},
             "invalid_query":400,"unreadable_parent":404},
         "history": {"method":"GET","path":"/api/{entity}/{id}/history","status":200},
         "audit": {"method":"GET","path":"/api/audit","status":200},
@@ -148,7 +149,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         "wire":{
             "id":"positive_i64","int":"i64","ref":"positive_i64","float":"finite_f64",
             "links":{"groups":"schema_entity_then_field","fields":["entity","field","labels"],
-                "labels":"readable_matching_labels_in_collection_order"},
+                "labels":"readable_matching_labels_in_collection_order",
+                "limited":{"when":"limit=N","fields":["entity","field","total","labels"],
+                    "total":"readable_matches","labels":"first_min_limit_total_in_collection_order"}},
             "labels":{"groups":"request_order","labels":"readable_collection_order",
                       "fields":{"id":"positive_i64","label":"first_string_or_hash_id"}},
             "dashboard":{"keys":"all_entity_paths","integers":"decimal_i64_strings",

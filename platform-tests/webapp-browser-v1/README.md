@@ -115,6 +115,25 @@ Both passed locally on macOS with the Workboard schema from the CLI
 built at `36a40f168` and the runtime files from `0e25d7286`.
 No external service was deployed.
 
+## Session lifetime
+
+From this directory, point `BOARD` at a generated Workboard application
+and run the following separately.
+
+```sh
+node session-age.mjs "$BOARD"
+node session-life.mjs "$BOARD"
+node action-server.mjs "$BOARD"
+```
+
+[Session age](session-age.mjs) supplies a clock only to the fixture child.
+A session survives restart one millisecond before its deadline and fails
+at the deadline. The fixture checks legacy password preservation, rejected
+timestamps and removal on the next publication. [Session lifecycle](session-life.mjs)
+checks two users, multiple sign-ins, password rollback on staging failure,
+replacement, disable and re-enable, and deletion. [Held actions](action-server.mjs)
+verify that a request cannot commit after its session ends during a body read.
+
 ## Application source changes
 
 Generate two Workboard applications with the same action signature and

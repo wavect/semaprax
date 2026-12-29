@@ -86,8 +86,10 @@ runtime files implement:
   `auth.json` (mode 0600) and compared in constant time. An unknown login
   still hashes, so it takes the same time. Sessions use a 32-byte random
   token in an HttpOnly, SameSite=Strict cookie, and the server keeps only
-  its SHA-256. A session ends when its row is deleted or can no longer sign
-  in. All failures return one generic 401.
+  its SHA-256 digest, account ID and issue time. [Sessions expire after
+  eight hours](WEBAPP-PROJECTION-V3.md#session-lifetime). Deleting the account,
+  replacing its password or making it ineligible for sign-in ends its sessions.
+  All sign-in credential failures return one generic 401.
 - **First run:** `node server.mjs --setup` serves unauthenticated requests
   with every permission until any account has a password. Without `--setup`,
   an empty system returns 401.
@@ -264,11 +266,11 @@ The database stays resident and response bytes and labels can be large.
 ## Authority
 
 As in v1, the projection only reads its source and writes the output
-directory. The server reads and writes only its data directory and opens no
-outbound connection. The self-test is the one exception that starts a child
-process: it re-runs the same server file. The session cookie has no `Secure`
-flag, because the server speaks plain HTTP. Put it behind TLS for anything
-but loopback.
+directory. The server writes only to its data directory and opens no
+outbound connection during ordinary service. The self-test starts a child
+process running the same server file. Use plain HTTP only for private
+loopback development. [Direct HTTPS](WEBAPP-PROJECTION-V3.md#direct-https)
+also reads operator-selected certificate and key files and sets Secure cookies.
 
 ## Non-claims
 

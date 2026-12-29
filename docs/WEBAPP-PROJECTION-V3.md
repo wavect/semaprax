@@ -109,6 +109,31 @@ sign-out and entity mutations return 401; a signed-in request with a missing or
 mismatched token returns 403. These tokens supplement the existing SameSite cookie and do not grant permissions.
 Existing HTTP clients must adopt this explicit mutation protocol.
 
+## Session lifetime
+
+**Upgrading requires signing in again.** The server keeps existing password
+hashes and drops legacy sessions because they lack issuance times. The next
+successful state write records auth format version 2. Keep the matching
+server and data snapshot together when rolling back.
+
+HTTP and HTTPS enforce an [absolute timeout](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#absolute-timeout)
+of eight hours from sign-in. This duration is a SEMAPRAX policy choice.
+The server stores the account ID and issuance time in Unix milliseconds
+under the token digest. Reading a row, refreshing CSRF or restarting the
+server never renews the session. At the deadline the server refuses access
+with 401. Missing, invalid and future issuance times give no access.
+Expired entries are omitted on the next state write. This relies on a
+correct server clock and trusted storage. It imposes no idle timeout.
+
+Deleting the account, setting its password or making it ineligible for
+sign-in revokes all its sessions in the same publication, including the
+session that performed a self-edit. Re-enabling the account does not restore
+them. A failed write before publication restores valid sessions and the
+old password. Other accounts stay signed in. An outstanding mutation
+rechecks its principal after reading the body.
+
+See the [session checks](../platform-tests/webapp-browser-v1/README.md#session-lifetime).
+
 ## Session changes in another tab
 
 Tabs share cookies. A fresh CSRF token alone can match a new login while
@@ -409,8 +434,8 @@ row, reference, key, ordinary rule and pairwise constraint must pass before the
 in-memory state is published. Failed migration leaves `db.json` unchanged.
 Before a successful atomic database rewrite the server saves the exact previous
 bytes as `db.before-<sha256>.json` in its data directory. The new schema prevents
-reapplying migration functions on later restarts. Account hashes and session ids
-remain separate in `auth.json`; account permission checks remain live.
+reapplying migration functions on later restarts. Account hashes and dated session records
+are mirrored in `auth.json`. Account permission checks remain live.
 
 ## Ownership and verification
 

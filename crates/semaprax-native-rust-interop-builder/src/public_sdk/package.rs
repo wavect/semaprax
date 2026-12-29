@@ -751,11 +751,12 @@ impl core::fmt::Display for NativeRustSdkCallError{
 fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
 match self{
 Self::Semantic{domain_id,code,class,retryable}=>{
+use NativeRustSdkStatusClass::*;
 let name=match class{
-NativeRustSdkStatusClass::Semantic=>"Semantic",
-NativeRustSdkStatusClass::Contract=>"Contract",
-NativeRustSdkStatusClass::Import=>"Import",
-NativeRustSdkStatusClass::Adapter=>"Adapter",
+Semantic=>"Semantic",
+Contract=>"Contract",
+Import=>"Import",
+Adapter=>"Adapter",
 };
 write!(f,"native call failed (domain={domain_id}, class={name}, code={code}, retryable={retryable})")
 }
@@ -765,7 +766,31 @@ Self::AdapterRejected=>f.write_str("native adapter rejected call"),
 }
 }}
 impl std::error::Error for NativeRustSdkCallError{}
+impl NativeRustSdkCallError{
+fn from_inner(error:inner::NativeRustCallError)->Self{
+use inner::{NativeRustCallError as Error,NativeRustStatusClass as Class};
+use NativeRustSdkStatusClass::*;
+match error{
+Error::Semantic{domain_id,code,class,retryable}=>Self::Semantic{domain_id,code,class:match class{
+Class::Semantic=>Semantic,Class::Contract=>Contract,Class::Import=>Import,Class::Adapter=>Adapter
+},retryable},
+Error::HostFailed=>Self::HostFailed,Error::HostPanicked=>Self::HostPanicked,Error::AdapterRejected=>Self::AdapterRejected
+}}}
 "#);
+    if !facts.imports.is_empty() {
+        output.push_str(r#"impl<T> NativeRustSdkImportResult<T>{
+fn into_inner(self)->inner::NativeRustImportResult<T>{
+use inner::{NativeRustImportResult::*,NativeRustStatusClass as Class};
+use NativeRustSdkStatusClass::*;
+match self{
+Self::Success(value)=>Success(value),
+Self::Status{code,class,retryable}=>Status{code,class:match class{
+Semantic=>Class::Semantic,Contract=>Class::Contract,Import=>Class::Import,Adapter=>Class::Adapter
+},retryable},
+Self::HostFailure=>HostFailure
+}}}
+"#);
+    }
     output.push_str("pub trait NativeRustSdkImports{");
     for import in &facts.imports {
         output.push_str(&import_signature(import));
@@ -775,7 +800,7 @@ impl std::error::Error for NativeRustSdkCallError{}
         let args = arguments(&import.parameters);
         write!(
             output,
-            "fn {}(&mut self{}{})->inner::NativeRustImportResult<{}>{{match self.0.{}({}){{NativeRustSdkImportResult::Success(value)=>inner::NativeRustImportResult::Success(value),NativeRustSdkImportResult::Status{{code,class,retryable}}=>inner::NativeRustImportResult::Status{{code,class:match class{{NativeRustSdkStatusClass::Semantic=>inner::NativeRustStatusClass::Semantic,NativeRustSdkStatusClass::Contract=>inner::NativeRustStatusClass::Contract,NativeRustSdkStatusClass::Import=>inner::NativeRustStatusClass::Import,NativeRustSdkStatusClass::Adapter=>inner::NativeRustStatusClass::Adapter}},retryable}},NativeRustSdkImportResult::HostFailure=>inner::NativeRustImportResult::HostFailure}}}}",
+            "fn {}(&mut self{}{})->inner::NativeRustImportResult<{}>{{self.0.{}({}).into_inner()}}",
             import.inner_method,
             if import.parameters.is_empty() { "" } else { "," },
             parameters(&import.parameters),
@@ -790,7 +815,7 @@ impl std::error::Error for NativeRustSdkCallError{}
         let args = arguments(&export.parameters);
         write!(
             output,
-            "{}{{self.bridge.{}({}).map_err(|error|match error{{inner::NativeRustCallError::Semantic{{domain_id,code,class,retryable}}=>NativeRustSdkCallError::Semantic{{domain_id,code,class:match class{{inner::NativeRustStatusClass::Semantic=>NativeRustSdkStatusClass::Semantic,inner::NativeRustStatusClass::Contract=>NativeRustSdkStatusClass::Contract,inner::NativeRustStatusClass::Import=>NativeRustSdkStatusClass::Import,inner::NativeRustStatusClass::Adapter=>NativeRustSdkStatusClass::Adapter}},retryable}},inner::NativeRustCallError::HostFailed=>NativeRustSdkCallError::HostFailed,inner::NativeRustCallError::HostPanicked=>NativeRustSdkCallError::HostPanicked,inner::NativeRustCallError::AdapterRejected=>NativeRustSdkCallError::AdapterRejected}})}}",
+            "{}{{self.bridge.{}({}).map_err(NativeRustSdkCallError::from_inner)}}",
             export_signature(export, None),
             export.inner_method,
             args,

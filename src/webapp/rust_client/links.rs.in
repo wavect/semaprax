@@ -1,0 +1,59 @@
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinkGroup {
+    pub entity: &'static str,
+    pub field: &'static str,
+    pub total: u64,
+    pub labels: Vec<Label>,
+}
+
+const MAX_LINK_LABELS: usize = 25;
+
+pub(super) fn links(
+    path: &str, id: i64, limit: u8,
+    parse: fn(&Request<Vec<LinkGroup>>, &[u8]) -> Result<Vec<LinkGroup>>,
+) -> Result<Request<Vec<LinkGroup>>> {
+    let path = detail(path, id)?;
+    if usize::from(limit) > MAX_LINK_LABELS {
+        return Err(Error::InvalidLimit);
+    }
+    Ok(Request {
+        paging: Paging::Links(limit),
+        ..Request::read(format!("{path}/links?limit={limit}"), parse)
+    })
+}
+
+pub(super) fn decode_links<const N: usize>(
+    request: &Request<Vec<LinkGroup>>, bytes: &[u8], targets: [(&'static str, &'static str, bool); N],
+) -> Result<Vec<LinkGroup>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        entity: String,
+        field: String,
+        total: u64,
+        labels: WindowRows<Label, MAX_LINK_LABELS>,
+    }
+    let Paging::Links(limit) = request.paging else {
+        return Err(InvalidResponse);
+    };
+    let WindowRows(groups) = decode_json::<WindowRows<Group, N>>(bytes)?;
+    if groups.len() != N {
+        return Err(InvalidResponse);
+    }
+    let mut result = Vec::with_capacity(N);
+    for ((entity, field, numeric), Object(group)) in targets.into_iter().zip(groups) {
+        let total = group.total;
+        if group.entity != entity || group.field != field || total > (1u64 << 53) - 1
+            || group.labels.0.len() != total.min(u64::from(limit)) as usize
+        {
+            return Err(InvalidResponse);
+        }
+        let labels = unique(group.labels.0, |item| item.id)?;
+        if numeric && labels.iter().any(|item| item.label != format!("#{}", item.id)) {
+            return Err(InvalidResponse);
+        }
+        result.push(LinkGroup { entity, field, total, labels });
+    }
+    Ok(result)
+}

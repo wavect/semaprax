@@ -272,7 +272,11 @@ impl fmt::Display for Error {
         match self {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
             Self::InvalidId => f.write_str("expected a positive row ID"),
+// @plain
             Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100"),
+// @links
+            Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100 or a link limit from 0 to 25"),
+// @common
             Self::InvalidPage => f.write_str("expected a page number from 1 to 2147483647"),
             Self::InvalidBody => f.write_str("invalid request body"),
             Self::BodyTooLarge => f.write_str("request exceeds 1 MiB"),
@@ -484,6 +488,9 @@ type WindowSort = Sort<&'static str>;
 enum Paging {
     None,
     Cursor(u8),
+// @links
+    Links(u8),
+// @common
     Window(u32, Option<WindowSort>),
 }
 

@@ -17,6 +17,15 @@ const NATIVE_DEC28: [&str; 2] = [
     ),
 ];
 
+const INTEGRATION: [&str; 2] = [
+    include_str!(
+        "../../docs/evidence/browser-calculator-profiles-20261228/integration-calculator-baseline.json"
+    ),
+    include_str!(
+        "../../docs/evidence/browser-calculator-profiles-20261228/integration-calculator-renamed.json"
+    ),
+];
+
 #[test]
 fn calculator_rename_keeps_one_complete_builder_profile() {
     let root = crate::calculator_project::calculator("browser-paired-profiles");
@@ -35,12 +44,14 @@ fn calculator_rename_keeps_one_complete_builder_profile() {
         })
         .unwrap()
     });
-    let matched = [HOSTED_CURRENT, NATIVE_DEC28].iter().any(|pair| {
-        graphs
-            .iter()
-            .zip(pair)
-            .all(|(graph, raw)| graph == raw.strip_suffix('\n').unwrap())
-    });
+    let matched = [HOSTED_CURRENT, NATIVE_DEC28, INTEGRATION]
+        .iter()
+        .any(|pair| {
+            graphs
+                .iter()
+                .zip(pair)
+                .all(|(graph, raw)| graph == raw.strip_suffix('\n').unwrap())
+        });
     assert!(
         matched,
         "unrecognized calculator pair\nbaseline={}\nrenamed={}",

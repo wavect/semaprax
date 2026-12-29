@@ -968,7 +968,7 @@ if(copyRecordCodec)require('./copy_scalar_imports.js')(env,vectorValue);
     if(payloads.size||vectors.size||iterators.size||copies!==drops)throw Error('uniqueness trap teardown leaked');
     return;
   }
-  if(refusal==='field-no-allocation'||refusal==='slot-no-copy'){
+  if(refusal==='field-no-allocation'||refusal==='slot-no-copy'||refusal==='slot-boundary'){
     const withoutRead={...env};delete withoutRead.spx_vec_leaf_field_read_v1;
     let absent=false;
     try{await WebAssembly.instantiate(moduleBytes,{env:withoutRead})}
@@ -1066,7 +1066,8 @@ if(copyRecordCodec)require('./copy_scalar_imports.js')(env,vectorValue);
     if(refusal==='field-index-failure'&&fieldReads!==0)throw Error('index failure accessed row storage');
     if(vecView&&fieldReads!==1)throw Error('traversal index failure did not preserve exactly the successful current-row read');
     if((refusal==='field-no-allocation'||refusal==='slot-no-copy')&&fieldReads<64)throw Error('repeated read guard was not exercised');
-    if(refusal==='slot-no-copy'&&copies-beforeSlotCopies!==3)throw Error('String-slot reads copied payload storage');
+    if(refusal==='slot-boundary'&&fieldReads!==2)throw Error('expected one named and one inline slot read');
+    if((refusal==='slot-no-copy'||refusal==='slot-boundary')&&copies-beforeSlotCopies!==3)throw Error('String-slot reads copied payload storage');
     if(codecPushFailure&&codecPushAttempts!==Number(codecPushFailure[1]))
       throw Error('partial codec allocation failure did not reach its exact owning commit');
     if(refusal==='unique-scratch'&&uniqueScratchBytes!==0)throw Error('refused uniqueness scratch was observed as allocated');

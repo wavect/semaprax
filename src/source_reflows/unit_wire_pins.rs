@@ -27,7 +27,7 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
         ],
         "sha256:780ce3ad9551e57b4fd00ecf91c679e70382112ae87e7d1ced2f03805201df98" => [
             "sha256:0709ca2361f9d8c0001a01be4364bb893a3f11e5336848de9a7f0be83c13344a",
-            "sha256:904cea16437829e79c0ea528f7784b9484f7f69dd982c5c77bd7f6314e2679b9",
+            "sha256:09ee36d591052ae95dcee056bc0c6badb95878c9ed7122192afb2dee28d19e11",
         ],
         "sha256:984fee4043bfb3f5d784fa11cc4132a64b39962def07ea28eefec08dce7646c8" => [
             "sha256:51aa6b4580d40cf49002caa8847c4ecb928fa9d7d7470be93c1c2ed29b2fe8bd",

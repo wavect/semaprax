@@ -793,15 +793,19 @@ fn invocation_pending_reuse_authenticates_both_complete_immediate_old_sources() 
         ),
         "b3c25a540ff9ec25804e6847016eb637ff9b56f8147d180d748e5f9dfeb47beb"
     );
+    let current_type = crate::source_reflows::original_fixture_source(
+        "src/hir/inspection/paid_nul/type_scratch.rs",
+        "43bebbb4746fbd9182793e37806790df77bf590983657b1653568aed31435e5e",
+        include_str!("type_scratch.rs"),
+    );
     assert_eq!(
         format!(
             "{:x}",
-            crate::digest_hex::LowerHex(Sha256::digest(include_bytes!("type_scratch.rs")))
+            crate::digest_hex::LowerHex(Sha256::digest(current_type.as_bytes()))
         ),
         "43bebbb4746fbd9182793e37806790df77bf590983657b1653568aed31435e5e"
     );
     // Retain the complete pre-lint helper, undoing this one equal-size spelling.
-    let current_type = include_str!("type_scratch.rs");
     assert_eq!(current_type.matches("size_of::<[usize; 8]>()").count(), 1);
     let before_type = current_type.replacen("size_of::<[usize; 8]>()", "8 * size_of::<usize>()", 1);
     assert_eq!(

@@ -238,10 +238,14 @@ changes. Inputs themselves add no storage fields.
 
 Check **Require unchanged row** in the action group to act only on the
 stored values you reviewed. The checkbox covers actions with and without
-inputs. It starts unchecked. The tab keeps your choice in memory as you
+inputs. By default it starts unchecked. The tab keeps your choice as you
 navigate between views. A full page reload resets it to unchecked.
 
-Try this in Workboard while signed in as a non-viewer.
+With [`--require-row-guards`](WEBAPP-PROJECTION-V3.md#require-row-guards),
+the checkbox stays checked and disabled. Each page load reads the policy
+from the server. An ordinary action request returns HTTP 428 in this mode.
+
+Try this in Workboard with the default policy while signed in as a non-viewer.
 
 1. Create an open task with the default three points. Open its detail
    page in two tabs. In the first, check **Require unchanged row** and

@@ -51,9 +51,16 @@ FLAGS="$(mktemp -d)/flags"
 "$SEMAPRAX_BIN" webapp platform-tests/webapp-browser-v1/flags.spx -o "$FLAGS"
 cd platform-tests/webapp-browser-v1
 node action-server.mjs "$WORKBOARD"
+node require-guards.mjs "$WORKBOARD"
 SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" \
   SEMAPRAX_FLAGS_ROOT="$FLAGS" npm test
 ```
+
+[Required row guards](require-guards.mjs) compares default and strict
+Workboard servers. It checks access before preconditions, verifies each
+refusal leaves the snapshot and audit unchanged, then exercises fresh
+updates, actions and deletion. The browser case checks the locked control
+and the exact digest sent after a redraw and full reload.
 
 Workboard uses a separate database. It checks coordinated workflow changes,
 presentation traps, exact numeric values and exclusion of view fields from

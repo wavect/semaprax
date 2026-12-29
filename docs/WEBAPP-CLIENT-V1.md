@@ -148,7 +148,8 @@ source and compiler when the contract changes.
   `fields`, read-only `computed` fields and named `actions`. Each action has
   its own ordered `inputs`, method, `path`, `guarded_path` and success status.
   In `preconditions.row_match`, `required_on` names the exception to the
-  optional default. Only `guarded_action` requires a row digest. If an
+  optional default. Only `guarded_action` requires a digest by default.
+  Deployment policy can also require guards on all existing-row writes. If an
   older contract lacks `guarded_path`, treat guarded actions as unavailable.
 - A `ref` field names its target entity path in `ref`. An `enum` field names
   a case list in `enums`. Only payload-free variants used in the wire types
@@ -691,8 +692,10 @@ to pair the header with the right response.
 **Send the header returned by `guarded.header()` with the write.** It
 supplies the name `X-Semaprax-If-Row` and the digest. The other request
 methods and response decoding work as above. Omitting that header on PUT
-or DELETE skips the row comparison. The server still checks permissions. If the
-stored values changed, decoding gives `Error::Status(412)`. Fetch the
+or DELETE skips the comparison by default. With
+[`--require-row-guards`](WEBAPP-PROJECTION-V3.md#require-row-guards)
+the same omission gives `Error::Status(428)` after access checks. If a
+supplied digest no longer matches, decoding gives `Error::Status(412)`. Fetch the
 latest row and review the draft before sending another write. The
 [stored-row digest](WEBAPP-PROJECTION-V1.md) excludes computed fields
 and cannot detect a change that was reversed. Account clients remain
@@ -722,7 +725,8 @@ or audit entry. Review a fresh snapshot before deciding what to do next.
 
 Older servers reject the guarded path. Never retry on the ordinary path.
 The ordinary `request` builder targets the latest row even if a row header
-is present. Browser buttons use that route by default. Checking
+is present. With `--require-row-guards` that route returns HTTP 428.
+Browser buttons use the ordinary route by default. Checking
 [Require unchanged row](WEBAPP-VIEWS-V1.md#require-an-unchanged-row)
 selects the guarded route.
 

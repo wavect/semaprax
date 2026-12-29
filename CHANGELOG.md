@@ -1,3 +1,10 @@
+## Required row guards in Web apps
+
+- Start the generated server with
+  [`--require-row-guards`](docs/WEBAPP-PROJECTION-V3.md#require-row-guards)
+  to reject unguarded edits, deletes and actions. The browser detects the
+  policy and locks the action checkbox. The default stays optional (#3592).
+
 ## Rust error propagation for owned calls
 
 - Use [`?` with inline sessions and free functions](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)

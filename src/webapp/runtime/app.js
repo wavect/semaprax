@@ -39,7 +39,9 @@ async function sourceFetch(url, options = {}) {
     if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new SourceMismatch();
   }
   const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest, "x-semaprax-projection": S.projectionDigest };
-  const response = await fetch(url, { ...options, headers, redirect: "error" });
+  // Give each exchange its own deadline. The signal stays attached
+  // through body consumption after fetch has returned the headers.
+  const response = await fetch(url, { ...options, headers, redirect: "error", signal: AbortSignal.timeout(30_000) });
   if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1") {
     // Consume the server's small refusal before discarding the view.
     // The marker remains authoritative even if the body is interrupted.

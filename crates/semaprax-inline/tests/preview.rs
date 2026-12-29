@@ -1076,3 +1076,120 @@ fn main() -> i64 { 0 }
         refused(bad, "SPX-INLINE003");
     }
 }
+
+const SOURCE_PREVIEW: &[&str] = &["preview", "--source"];
+const JSON_SOURCE_PREVIEW: &[&str] = &["preview", "--source", "--diagnostic-json"];
+
+#[test]
+fn source_preview_rejects_mixed_options_bad_input_and_missing_or_refusing_builder() {
+    for args in [
+        &["preview", "--source", "--rust-api"][..],
+        &["preview", "--rust-api", "--source"],
+        &["preview", "--source", "--bindings"],
+        &["preview", "--bindings", "--source"],
+        &["preview", "--source", "--source"],
+        &["preview", "--diagnostic-json", "--source"],
+        &[
+            "preview",
+            "--source",
+            "--diagnostic-json",
+            "--diagnostic-json",
+        ],
+    ] {
+        let out = inline(args, b"", None);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.starts_with(b"usage:"));
+    }
+    for (input, builder, code) in [
+        (&b"fn PRIVATE_MARKER("[..], None, "SPX-INLINE002"),
+        (HOST.as_bytes(), None, "SPX-INLINE001"),
+        (
+            HOST.as_bytes(),
+            Some(Path::new(env!("CARGO_BIN_EXE_semaprax-inline"))),
+            "SPX-INLINE003",
+        ),
+    ] {
+        json_failure(
+            inline(JSON_SOURCE_PREVIEW, input, builder),
+            code,
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn source_preview_lowers_nested_unit_calls_and_private_helpers_without_host_paths() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let host = r#"fn unrelated() { panic!("PRIVATE_MARKER"); }
+semaprax! {
+    mod math;
+    permit { host.events }
+    import rust fn record(value: i64) -> () effects { host.events }
+        failure status "host.events.v1" bind crate::host::save;
+    private fn checked(x: i64) -> i64 uses { host.events } {
+        if x > 0 { record(x); let adjusted = x + 1; adjusted } else { 0 }
+    }
+    fn apply(value: i64) -> i64 uses { host.events } { checked(value) + 2 }
+}"#;
+    let expected = r#"module inline.math;
+
+permit { host.events }
+
+@id("math.host")
+interface InlineHost permits { host.events } {
+    @id("math.record")
+    import rust fn record(value: i64) -> unit effects { host.events } failure status "host.events.v1";
+}
+
+@id("math.checked")
+fn checked(x: i64) -> i64 uses { host.events } { if x > 0 { let _ = record (x); let adjusted = x + 1; adjusted } else { 0 } }
+
+@id("math.apply")
+fn apply(value: i64) -> i64 uses { host.events } { checked (value) + 2 }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+    for args in [SOURCE_PREVIEW, JSON_SOURCE_PREVIEW] {
+        let out = inline(args, host.as_bytes(), Some(Path::new(&path)));
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+    }
+    let failure = semaprax_inline::write_source(host.as_bytes(), &mut [][..]).unwrap_err();
+    assert!(failure
+        .to_string()
+        .starts_with("SPX-INLINE003 cannot write"));
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn source_preview_preserves_literal_bytes_and_withholds_rejected_source() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Some(Path::new(&path));
+    let (prefix, rest) = HOST.split_once("source r#\"").unwrap();
+    let (source, suffix) = rest.split_once("\"#;").unwrap();
+    let crlf = source.trim_end_matches('\n').replace('\n', "\r\n");
+    let literal = serde_json::to_string(&crlf).unwrap();
+    let cooked = format!("{prefix}source {literal};{suffix}");
+    for (host, expected) in [(HOST, source), (cooked.as_str(), crlf.as_str())] {
+        let out = inline(SOURCE_PREVIEW, host.as_bytes(), builder);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+
+    let bad = HOST.replace(
+        "twice(value) + 2",
+        r#"string_len("雪") + missing_limit // PRIVATE_MARKER"#,
+    );
+    refused(inline(SOURCE_PREVIEW, bad.as_bytes(), builder), "SPX-T202");
+    json_failure(
+        inline(JSON_SOURCE_PREVIEW, bad.as_bytes(), builder),
+        "SPX-INLINE003",
+        Some("SPX-T202"),
+        Some((27, 23)),
+        Some((19, 23)),
+    );
+}

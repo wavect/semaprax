@@ -4,8 +4,8 @@ set -euo pipefail
 
 if [[ ${1:-} == --starter-only && $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --bound-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--bound-only|--starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --bound-only && $1 != --private-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--bound-only|--private-only|--starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -37,7 +37,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,bound.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,bound.rs,private.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -83,6 +83,20 @@ replay_caller() {
             exit 1
         fi
         echo "$name incompatible Rust signature rejected"
+    elif [[ $name == inline-private ]]; then
+        # Restore the exact declaration and change only the Rust call site.
+        sed 's/math::apply(20)/math::double(20)/' "$source" > src/main.rs
+        if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+            --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+            -o "$scratch/private.rmeta" 2>"$scratch/private.err" ||
+            grep -Fq SPX-INLINE004 "$scratch/private.err" ||
+            ! grep -Fq 'error[E0425]' "$scratch/private.err" ||
+            ! grep -Fq 'math::double(20)' "$scratch/private.err"; then
+            echo "Expected rustc to reject the private helper call with E0425." >&2
+            cat "$scratch/private.err" >&2
+            exit 1
+        fi
+        echo "$name private helper unavailable to Rust (E0425)"
     fi
 }
 
@@ -110,4 +124,7 @@ if [[ $# == 0 || $1 == --unit-only ]]; then
 fi
 if [[ $# == 0 || $1 == --bound-only ]]; then
     replay_caller inline-bound "$scratch/bound.rs" 's/bind crate::host::record;/bind crate::host::other;/'
+fi
+if [[ $# == 0 || $1 == --private-only ]]; then
+    replay_caller inline-private "$scratch/private.rs" 's/private fn double/fn double/'
 fi

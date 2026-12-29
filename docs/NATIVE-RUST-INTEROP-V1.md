@@ -518,7 +518,7 @@ canonical selection before rendering the same signatures described above.
 The snapshot is rechecked before a successful return. A Project profile
 retains the standalone builder's `SPX-J114` refusal.
 
-Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan]`.
+Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
 The manifest and linked program determine the selections. The default text
 appends the Project and workspace revisions, subject digest and descriptor
 digest to the signature listing. JSON uses
@@ -535,6 +535,35 @@ options, source selections, index inputs and output paths are usage errors
 Preview neither discovers tools nor runs linked code. It publishes no
 package and grants no import capabilities. A later build reauthenticates
 its inputs and must still satisfy tool, linking and publication checks.
+
+## Preview the generated Rust API
+
+Use `preview --rust-api` or `preview-project --rust-api` to look up the
+Rust names for a verified selection before building a package. This
+read-only view starts with `Rust API <module> <target> sha256:<hex>`.
+The digest identifies the descriptor. The next line lists capabilities
+in brackets. Export lines precede import lines, each group in stable ID
+order. See the [calculator output](../examples/calculator-rust/README.md#look-up-rust-names-before-building).
+
+- Each export gives its ID, [named argument struct](#named-arguments),
+  fields, result type and [batch function](#batch-calls). For a bound
+  of three crossings per call, `crossings<=3 fresh<=1365` means a fresh
+  SDK can cover 1,365 calls within its 4,096 crossings. When the
+  [call plan](#preview-argument-names-and-crossing-bounds) gives a null
+  bound, the line ends with `crossings=? fresh=?`. Preview reserves
+  no crossings.
+- Each import gives its ID, callback field, argument struct, fields,
+  result type and failure domain or `failure=infallible`. If short names
+  collide, every import uses `QualifiedCallbacks.<encoded>` and
+  `callback_args::<encoded>` under the [qualified naming rules](#imports-that-share-a-name).
+- Fields use generated Rust names in parameter order, as in
+  `{left:i64, right:i64}`. Empty structs appear as `{}`.
+
+The Rust functions `preview_native_rust_sdk_rust_api` and
+`preview_project_native_rust_sdk_rust_api` take the same arguments as
+their [call plan counterparts](#preview-argument-names-and-crossing-bounds)
+and return `Result<String, Vec<Diagnostic>>` without a trailing LF.
+The CLI appends one LF.
 
 ## Preview argument names and crossing bounds
 
@@ -1021,7 +1050,7 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
 nor a manifest. It prepares the selected preview once without starting
@@ -1101,7 +1130,7 @@ and return `Result<String, Vec<Diagnostic>>` without the LF. See the
 [calculator edits](../examples/calculator-rust/README.md#generate-callbacks-with-named-inputs).
 
 Choose at most one of `--json`, `--rust-host`, `--rust-callbacks`, `--rust-state`,
-`--rust-named` and
+`--rust-named`, [`--rust-api`](#preview-the-generated-rust-api) and
 [`--call-plan`](#preview-argument-names-and-crossing-bounds). Repeating
 or combining modes, or passing one to a build, is a usage error (`SPX-B112`, exit 2).
 

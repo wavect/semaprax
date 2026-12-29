@@ -363,6 +363,37 @@ Functions { double: Host::double, adjust: Host::adjust }.with_state(&mut host)
 bind_host(&mut host)
 ```
 
+### Look up Rust names before building
+
+Run either command from the repository root to inspect the generated
+names without building an SDK.
+
+```sh
+semaprax-native-rust-sdk preview --rust-api --stdin --export calculator.apply \
+  --import host.double --import host.adjust --capability host.math \
+  < examples/calculator-rust/functions/math.spx
+semaprax-native-rust-sdk preview-project --rust-api \
+  --manifest-path examples/calculator-project/semaprax.toml
+```
+
+The first command shows the mixed calculator. The target and descriptor
+digest are placeholders here.
+
+```text
+Rust API calculator.functions <target> sha256:<hex>
+capabilities [host.math]
+export calculator.apply named::apply {value:i64} -> i64 batch::apply crossings<=3 fresh<=1365
+import host.adjust Callbacks.adjust callback_args::adjust {value:i64} -> i64 failure=host.math.v1
+import host.double Callbacks.double callback_args::double {value:i64} -> i64 failure=infallible
+```
+
+Read the export line to find `named::apply { value: 20 }` and the
+batch function. A fresh SDK has enough crossings for 1,365 such calls
+at three crossings each. The import lines identify the callback that
+can fail and the argument type each handler receives. The Project
+command shows the [same format](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
+for the exports and imports selected by the manifest.
+
 ### Check capacity before calling Rust
 
 From the repository root, ask the SDK builder about one call in either

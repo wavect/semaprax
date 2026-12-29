@@ -631,7 +631,7 @@ mod starter {
         }
     }
 
-    fn assert_project(dir: &Path, helper: &Path) {
+    fn assert_project(dir: &Path, helper: &Path, caller: &str) {
         let template = Path::new(HELPER).join("../../examples/calculator-rust/inline-functions");
         for (subdir, count) in [("", 4), ("src", 1), ("bridge", 3), ("bridge/src", 1)] {
             let path = dir.join(subdir);
@@ -646,7 +646,8 @@ mod starter {
             "bridge/build.rs",
             "bridge/src/lib.rs",
         ] {
-            let mut expected = fs::read_to_string(template.join(file)).unwrap();
+            let source = if file == "src/main.rs" { caller } else { file };
+            let mut expected = fs::read_to_string(template.join(source)).unwrap();
             if file == "bridge/Cargo.toml" {
                 expected = expected.replace(
                     r#""../../../../crates/semaprax-inline""#,
@@ -675,9 +676,56 @@ mod starter {
             let out = scratch.create(dest, &helper);
             assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
             assert_eq!(out.stdout, b"created inline Rust project\n");
-            assert_project(&scratch.0.join(dest), &helper);
+            assert_project(&scratch.0.join(dest), &helper, "src/main.rs");
         }
         assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn starter_callbacks_copies_the_bound_caller_without_tools_and_preserves_edits() {
+        let scratch = Scratch::new();
+        let create = || {
+            scratch
+                .command()
+                .env("PATH", scratch.0.join("no-tools"))
+                .args(["my callbacks", "--helper", HELPER, "--callbacks"])
+                .output()
+                .unwrap()
+        };
+        let out = create();
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, b"created inline Rust project\n");
+        let project = scratch.0.join("my callbacks");
+        assert_project(&project, Path::new(HELPER), "bound.rs");
+
+        let caller = project.join("src/main.rs");
+        fs::write(&caller, "// local host edits").unwrap();
+        refused(create(), "SPX-INLINE005");
+        assert_eq!(fs::read_to_string(caller).unwrap(), "// local host edits");
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn starter_callbacks_requires_a_single_trailing_flag_after_the_helper() {
+        let scratch = Scratch::new();
+        for args in [
+            &["--callbacks"][..],
+            &["fresh", "--callbacks"],
+            &["fresh", "--helper", "--callbacks"],
+            &["--callbacks", "--helper", HELPER],
+            &["--callbacks", "fresh", "--helper", HELPER],
+            &["fresh", "--callbacks", "--helper", HELPER],
+            &["fresh", "--helper", "--callbacks", HELPER],
+            &["fresh", "--helper", "relative", "--callbacks"],
+            &["fresh", "--helper", HELPER, "--callbacks", "--callbacks"],
+            &["fresh", "--helper", HELPER, "--callbacks", "extra"],
+            &["fresh", "--helper", HELPER, "--callbacks", "--bindings"],
+        ] {
+            let out = scratch.command().args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+            assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+            assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+        }
     }
 
     #[test]

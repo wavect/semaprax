@@ -818,7 +818,8 @@ with a fresh GET. Do not retry DELETE automatically.
 Writer clients generated with `--sessions` expose
 `sessions::change_password(pin: &str, current_password: &str, new_password: &str) -> Result<Request<()>, Error>`.
 The server must enable [`--self-service-password`](WEBAPP-PROJECTION-V3.md#change-your-password).
-Look for `X-Semaprax-Password-Change: 1` on a successful session review.
+Check for `X-Semaprax-Password-Change: 1` in the transport during a successful
+session review. The typed `Summary` contains only the JSON fields.
 The endpoint returns 404 by default.
 
 The builder checks the pin first (`Error::InvalidSession`). Equal passwords

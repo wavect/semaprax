@@ -1,5 +1,9 @@
 ## Password changes in generated Web apps
 
+- Rust clients generated with `--sessions` can call
+  [`change_password`](docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
+  in write mode. A committed change with a mirror failure returns
+  `Error::PasswordChanged` so clients can avoid replaying the request (#3584).
 - Operators can enable `--self-service-password` so signed-in users can
   change their own password from **Sessions**. Each change verifies the
   current password and ends all sessions for that account (#3582).

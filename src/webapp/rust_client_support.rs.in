@@ -166,8 +166,10 @@ impl<T> Request<T> {
     pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
         if status != self.status {
 // @writer
-// @session             if status == 503 && self.method == "DELETE" && self.session.is_some() && sessions::committed(body) {
-// @session                 return Err(Error::SessionsEnded);
+// @session             if status == 503 && self.session.is_some() {
+// @session                 if let Some(error) = sessions::committed(self.method, &self.path, body) {
+// @session                     return Err(error);
+// @session                 }
 // @session             }
 // @common
             return Err(Error::Status(status));
@@ -283,6 +285,7 @@ pub enum Error {
 // @session     InvalidSession,
 // @writer
 // @session     SessionsEnded,
+// @session     PasswordChanged,
 // @common
     InvalidId,
     InvalidLimit,
@@ -298,6 +301,7 @@ impl fmt::Display for Error {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
 // @session             Self::InvalidSession => f.write_str("invalid session binding"),
 // @writer
+// @session             Self::PasswordChanged => f.write_str("password changed and sessions ended; persistence mirror recovery required"),
 // @session             Self::SessionsEnded => f.write_str("sessions ended; restart repairs persistence mirrors"),
 // @common
             Self::InvalidId => f.write_str("expected a positive row ID"),

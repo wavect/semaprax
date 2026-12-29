@@ -1,7 +1,7 @@
 // @common
 
 /// Session headers bind a request to the signed-in user. The transport
-/// supplies that user's cookie and, for DELETE, a matching CSRF token.
+/// supplies that user's cookie and, for writes, a matching CSRF token.
 pub mod sessions {
     use super::{decode_json, Error, Object, Request, Result};
 
@@ -25,37 +25,77 @@ pub mod sessions {
         Ok(value)
     }
 
-    fn bind<T>(pin: &str, parse: fn(&Request<T>, &[u8]) -> Result<T>) -> Result<Request<T>> {
+    const ALL: &str = "/api/session/all";
+
+    fn bind<T>(
+        pin: &str,
+        path: &str,
+        parse: fn(&Request<T>, &[u8]) -> Result<T>,
+    ) -> Result<Request<T>> {
         if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(Error::InvalidSession);
         }
-        let mut request = Request::read("/api/session/all".into(), parse);
+        let mut request = Request::read(path.into(), parse);
         request.session = Some(pin.to_owned());
         Ok(request)
     }
 
     pub fn review(pin: &str) -> Result<Request<Summary>> {
-        bind(pin, summary)
+        bind(pin, ALL, summary)
     }
 // @writer
-    pub fn end_all(pin: &str) -> Result<Request<()>> {
-        let mut request = bind(pin, |_, body| {
+    const PASSWORD: &str = "/api/session/password";
+
+    fn mutation(pin: &str, method: &'static str, path: &str) -> Result<Request<()>> {
+        let mut request = bind(pin, path, |_, body| {
             body.is_empty().then_some(()).ok_or(Error::InvalidResponse)
         })?;
-        request.method = "DELETE";
+        request.method = method;
         request.status = 204;
         Ok(request)
     }
 
-    pub(super) fn committed(body: &[u8]) -> bool {
+    pub fn end_all(pin: &str) -> Result<Request<()>> {
+        mutation(pin, "DELETE", ALL)
+    }
+
+    /// Requires --self-service-password on the server. Keep the body private.
+    /// After an uncertain response check the session instead of replaying the POST.
+    pub fn change_password(
+        pin: &str,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<Request<()>> {
+        #[derive(::serde::Serialize)]
+        struct Change<'a> {
+            current_password: &'a str,
+            new_password: &'a str,
+        }
+        let mut request = mutation(pin, "POST", PASSWORD)?;
+        if current_password.len() < 8 || new_password.len() < 8 || current_password == new_password {
+            return Err(Error::InvalidBody);
+        }
+        request.body = Some(super::encode(&Change { current_password, new_password })?);
+        Ok(request)
+    }
+
+    pub(super) fn committed(method: &str, path: &str, body: &[u8]) -> Option<Error> {
         #[derive(::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Failure {
             error: String,
             committed: bool,
         }
-        matches!(decode_json::<Object<Failure>>(body), Ok(Object(f)) if f.committed
-            && f.error == "sessions ended; restart repairs persistence mirrors")
+        let Object(f) = decode_json::<Object<Failure>>(body).ok()?;
+        match (method, path, f.committed, f.error.as_str()) {
+            ("DELETE", ALL, true, "sessions ended; restart repairs persistence mirrors") => {
+                Some(Error::SessionsEnded)
+            }
+            ("POST", PASSWORD, true, "mutation committed; persistence mirror recovery required") => {
+                Some(Error::PasswordChanged)
+            }
+            _ => None,
+        }
     }
 // @common
 }

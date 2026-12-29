@@ -137,6 +137,34 @@ still has one local writer, process-local rate limits and operator-managed
 backups. It provides no certificate automation, distributed coordination
 or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
 
+## Back up and restore
+
+Run the same generated app against its data directory while its single
+writer continues serving. Choose a new directory outside `DIR` under an
+existing, trusted parent.
+
+```sh
+node server.mjs --data DIR --backup-to NEW_DIR
+```
+
+No other flags are accepted. The command opens no listener and leaves
+`DIR` unchanged. It reads one committed `state.json` snapshot (database
+v2 and auth v2) and checks the schema, rows, constraints, next IDs and
+password record format. It never falls back to mirrors. It drops sessions
+from the copy and writes only `state.json` in the new private directory.
+An existing destination is refused.
+
+Protect the copy like live data. It contains password hashes, personal
+data and audit history. Backup provides no encryption, replication or
+tamper detection.
+
+To restore, run `node server.mjs --data NEW_DIR` with the same generated
+app on a private loopback interface. Startup rebuilds the mirrors. Sign
+in again and verify the records and audit history. Restoring can reactivate
+accounts disabled since the snapshot and reinstate old passwords. Reapply
+revocations and rotate affected credentials before exposing the service.
+Stop the local check and [start HTTPS](#direct-https) with `--data NEW_DIR`.
+
 ## Sign-in and CSRF
 
 The generated server accepts at most five sign-in attempts per login and twenty

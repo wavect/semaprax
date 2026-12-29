@@ -55,6 +55,22 @@ counts and totals readable tasks. Add a task worth nine points. Create a
 second active member with **viewer** on and sign in as that member. Only
 the eight-point task is visible and counted. This role cannot edit rows.
 
+## Back up and restore Workboard
+
+From another shell with the same `WORKBOARD` path, save a snapshot while
+the server runs. Choose a fresh destination each time.
+
+```sh
+node "$WORKBOARD/app/server.mjs" --data "$WORKBOARD/data" --backup-to "$WORKBOARD/backup"
+```
+
+Keep the copy private. It includes member details, password hashes and
+audit history. To try a restore, stop the walkthrough server and run
+`node "$WORKBOARD/app/server.mjs" --data "$WORKBOARD/backup"`. The app
+rebuilds the mirrors. Sign in again and check the tasks and members.
+Follow the [restore precautions](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
+before serving over HTTPS.
+
 ## Use the same Workboard from Rust
 
 ```sh

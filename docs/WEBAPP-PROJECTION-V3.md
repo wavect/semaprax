@@ -104,7 +104,7 @@ reads from the route and schema, without reusing rows from a previous view.
 | Destination | Data requested |
 | --- | --- |
 | Dashboard | One [summary request](WEBAPP-VIEWS-V1.md#dashboard-response) for readable totals and summary inputs |
-| List | One [25-row window](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) and display labels for reference targets, including self-references |
+| List | One [25-row window](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) including [labels for displayed references](#labels-for-one-list-page) when needed |
 | New | Reference labels for options, plus the entity collection when checking uniqueness |
 | Edit | The requested row and reference labels for options. Use the entity collection for lookup if a key check or self-reference already requires it |
 | Detail | The requested row, reference and actor labels, [incoming links](#incoming-links) when another row can refer to this entity and the row's history |
@@ -152,6 +152,34 @@ refusal, changing account or setup identity, or clearing a failed load. Signing
 back in starts with fresh list state even for the same account. This is local
 to the current page. Independent HTTP reads do not constitute an atomic server
 snapshot, and the server checks permissions on every request.
+
+### Labels for one list page
+
+`GET /api/lesson/window?page=1&labels=page` returns the usual `page`,
+`total` and `rows`, plus `labels`. For two lessons referring to topics
+7 and 3, with only topic 7 readable, the extra field looks like this.
+
+```json
+{"labels":[{"entity":"topic","labels":[{"id":7,"label":"Geometry"}]}]}
+```
+
+The server uses the final page after filtering, ordering and clamping.
+It includes one group per target entity shown by the table or any local
+board, in schema entity order. Empty groups stay present. Within each
+group, IDs follow first use across rows, then stored field declaration
+order within a row. The server looks up each distinct ID once and checks
+read permission on the target. Missing or hidden targets contribute no
+label. A self-link may point outside the page. A request on an entity
+without displayed references returns `labels: []`. The [label spelling
+rules](#display-labels) apply.
+
+The browser adds this option only for lists with displayed references.
+It validates the page and groups together, including ID membership,
+order and uniqueness. Only the latest valid response replaces the label
+index. An omitted ID renders without a link, even if a previous page
+showed a name. Reloading a page can repeat labels. Label strings and the
+number of displayed reference fields still affect response size. Forms
+and audits continue to request complete readable groups separately.
 
 ### Display labels
 

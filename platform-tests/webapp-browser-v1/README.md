@@ -204,6 +204,36 @@ late replies, invalid data and links to parents outside the page. Supply
 The HTTP cases in `pages.mjs` check clamping and exact integers, and
 `rollup-server.mjs` checks hidden expenses and non-finite computed values.
 
+### Labels for displayed rows
+
+Generate [lesson.spx](lesson.spx) with the two compilers and run the
+[Chromium comparison](measure-window-labels.mjs) from this directory.
+
+```sh
+"$BEFORE_BIN" webapp lesson.spx -o "$BEFORE"
+"$AFTER_BIN" webapp lesson.spx -o "$AFTER"
+node measure-window-labels.mjs "$BEFORE" "$AFTER"
+```
+
+The signed-in user can read 1,000 of 1,001 topics. Of the 25 lessons,
+24 reference one readable topic and one references the hidden topic.
+Only the board displays the reference. Both versions returned the same
+lesson rows, rendered 24 working topic links and left the hidden ID
+unlinked. The hidden title never appeared in an API response.
+
+| Web sources | API GETs | Session bytes | Window bytes | Separate label bytes | Total bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 19ba0b715 | 3 | 52 | 1,462 | 30,823 | 32,337 |
+| 3964a6b69 | 2 | 52 | 1,530 | 0 | 1,582 |
+
+[Local decoded body counts](evidence/3964a6b69-window-labels.jsonl)
+include the switch to the board. The focused macOS generators used
+compiler library `53471376b` and produced byte-identical schemas.
+The earlier binary came from `9415214b6` with the same Web sources
+as `19ba0b715`. Counts exclude headers, static assets and sign-in.
+They measure this first page only. Later pages fetch their own labels
+even if a previous page used the same target.
+
 ### Stored-column window selection
 
 Run `node measure-windows.mjs "$BEFORE" "$AFTER"` with two generated
@@ -288,8 +318,8 @@ measurement script and byte-identical application schemas.
 
 On each task route, the four reference collections used 504 bytes.
 One [label response](../../docs/WEBAPP-PROJECTION-V3.md#display-labels)
-used 260. The server still scans all requested targets. The task list
-still downloads all 26 tasks. This comparison excludes headers and
+used 260. Those revisions scanned all requested targets and downloaded
+all 26 tasks on the task list. This comparison excludes headers and
 establishes no latency improvement.
 
 Run the [large form case](tests/label-batches.spec.mjs) from this

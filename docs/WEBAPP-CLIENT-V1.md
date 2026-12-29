@@ -409,6 +409,12 @@ row field keeps its original name.
 
 ## Read a sorted window from Rust
 
+The generated Rust builder requests the ordinary three-field response.
+The browser can also request [page labels](WEBAPP-PROJECTION-V3.md#labels-for-one-list-page).
+Check for `routes.window.query.labels` equal to `page` in the API contract
+before using that option directly. Its four-field response requires a
+separate decoder.
+
 Use `window` when you need the exact readable total and a numbered
 [page of up to 25 rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page).
 For example, the following Workboard request asks for the second

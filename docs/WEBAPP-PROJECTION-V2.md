@@ -203,7 +203,7 @@ uses this same route with typed sort columns and filters.
 
 Use `GET /api/task/window?page=2&filter.stage=Open&sort=points&dir=desc`
 for the second group of up to 25 readable open tasks ranked by points.
-The result has exactly three fields. For example, an empty result is
+The default result has exactly three fields. For example, an empty result is
 `{"page":1,"total":0,"rows":[]}`. The server counts readable matches
 before slicing and clamps the requested page to the last available one.
 Every read sees current data. Edits can move rows between requests.
@@ -214,6 +214,10 @@ The optional `q` and `filter.{enum_field}` follow the cursor rules above.
 Use `sort` with `id`, a stored field or a computed field. Only a sorted
 request accepts `dir`, either `asc` (default) or `desc`. Invalid, repeated
 or unknown parameters return HTTP 400.
+
+Append [`&labels=page`](WEBAPP-PROJECTION-V3.md#labels-for-one-list-page)
+to include a fourth field with the readable labels for displayed
+references. No other `labels` value is valid on this route.
 
 The default order and all ties follow collection order. Sorts compare
 numeric values including exact integer IDs, booleans with false first,

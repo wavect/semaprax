@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -49,6 +49,7 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
 const SELF_PASSWORD = optionsSeen.has("self-service-password");
 if (SELF_PASSWORD && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
@@ -1097,6 +1098,12 @@ async function api(req, res, parts, c) {
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
+    // Decide only after read and write authority. A header cannot turn an
+    // ordinary action URL into a guarded one. Keep the final digest check
+    // after any asynchronous body read or credential work.
+    if (REQUIRE_ROW_GUARDS && !guarded && (action || req.headers["x-semaprax-if-row"] === undefined))
+      return fail(res, 428, action ? "Use the guarded action path with X-Semaprax-If-Row." :
+        "Read the current row and supply X-Semaprax-If-Row.");
     if (m === "DELETE") {
       if (rowChanged(req, res, t, cur)) return;
       const constraints = constraintErrors(tables, { path: t.ent.path, id, row: null });
@@ -1237,6 +1244,7 @@ async function route(req, res, p) {
     return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
       undefined, { "x-semaprax-source-mismatch": "1" });
   }
+  if (REQUIRE_ROW_GUARDS && req.method === "GET") res.setHeader("X-Semaprax-Require-Row", "1");
   if (p.length === 1 && p[0] === "~ready") {
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, "", undefined, { allow: "GET, HEAD" });

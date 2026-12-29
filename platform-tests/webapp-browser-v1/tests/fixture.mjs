@@ -4,15 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function start(root, database, { preload, restartable = false, selfServicePassword = false } = {}) {
+export async function start(root, database, { preload, restartable = false, selfServicePassword = false, requireRowGuards = false } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
   if (database) writeFileSync(join(dataDir, "db.json"), JSON.stringify(database));
-  return launch(root, dataDir, preload, restartable, "0", selfServicePassword);
+  const flags = [];
+  if (selfServicePassword) flags.push("--self-service-password");
+  if (requireRowGuards) flags.push("--require-row-guards");
+  return launch(root, dataDir, preload, restartable, "0", flags);
 }
 
-async function launch(root, dataDir, preload, restartable, port, selfServicePassword) {
+async function launch(root, dataDir, preload, restartable, port, flags) {
   const options = preload ? ["--import", preload.href] : [];
-  const flags = selfServicePassword ? ["--self-service-password"] : [];
   const server = spawn(process.execPath, [...options, join(root, "server.mjs"), "--port", port, "--host", "127.0.0.1", "--data", dataDir, "--setup", ...flags], {
     stdio: restartable ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
   });
@@ -35,7 +37,7 @@ async function launch(root, dataDir, preload, restartable, port, selfServicePass
       // Preserve the writer's directory and browser origin across a real process change.
       await stop({ server });
       if (server.exitCode !== 0) throw new Error("server did not stop cleanly");
-      return launch(root, dataDir, preload, restartable, new URL(baseURL).port, selfServicePassword);
+      return launch(root, dataDir, preload, restartable, new URL(baseURL).port, flags);
     };
     return fixture;
   }

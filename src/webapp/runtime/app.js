@@ -34,6 +34,9 @@ function boundHeaders(pin) {
 // Both pins apply even before a session exists and before CSRF
 // issuance. Report mismatches only at the still-current view's boundary.
 class SourceMismatch extends Error {}
+// Once advertised, keep guarded actions for this document. A missing
+// header on a later response cannot silently relax the requirement.
+let requireRowGuards = false;
 async function sourceFetch(url, options = {}) {
   for (const digest of [S.sourceDigest, S.projectionDigest]) {
     if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new SourceMismatch();
@@ -48,6 +51,7 @@ async function sourceFetch(url, options = {}) {
     await response.text().catch(() => {});
     throw new SourceMismatch();
   }
+  if (response.headers?.get("x-semaprax-require-row") === "1") requireRowGuards = true;
   return response;
 }
 async function api(method, url, pin, body, beginWrite, match) {
@@ -714,9 +718,9 @@ let guardActions = false;
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
   if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
-  const guard = h("input", { type: "checkbox", checked: guardActions, autocomplete: "off" });
+  const guard = h("input", { type: "checkbox", checked: requireRowGuards || guardActions, disabled: requireRowGuards, autocomplete: "off" });
   guard.addEventListener("change", () => {
-    if (guard.isConnected && visible.current()) guardActions = guard.checked;
+    if (!requireRowGuards && guard.isConnected && visible.current()) guardActions = guard.checked;
   });
   const buttons = e.actions.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
@@ -735,7 +739,7 @@ function rowActions(e, row) {
     };
     const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
     const send = async (body) => {
-      const original = guard.checked ? { entity: e, row } : null;
+      const original = requireRowGuards || guard.checked ? { entity: e, row } : null;
       guard.disabled = true;
       try {
         await mutate("POST", original ? endpoint + "/guarded" : endpoint, body, (res) => {
@@ -746,7 +750,10 @@ function rowActions(e, row) {
           }
           flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
         }, original);
-      } finally { guard.disabled = false; }
+      } finally {
+        if (requireRowGuards) guard.checked = true;
+        guard.disabled = requireRowGuards;
+      }
     };
     if (action.inputs?.length) return actionForm(action, label, check, send);
     const allowed = !check();

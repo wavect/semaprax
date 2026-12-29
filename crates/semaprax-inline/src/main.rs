@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: semaprax-inline preview --rust-api [--diagnostic-json] < source.rs");
+    eprintln!(
+        "usage: semaprax-inline preview (--rust-api | --bindings) [--diagnostic-json] < source.rs"
+    );
     eprintln!(
         "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline>"
     );
@@ -26,11 +28,23 @@ fn main() -> ExitCode {
     };
     match args.as_slice() {
         [cmd, dest, flag, helper] if cmd == "new" && flag == "--helper" => create(dest, helper),
-        [cmd, flag, rest @ ..] if cmd == "preview" && flag == "--rust-api" => match rest {
-            [] => preview(false),
-            [option] if option == "--diagnostic-json" => preview(true),
-            _ => usage(),
-        },
+        [cmd, flag, rest @ ..] if cmd == "preview" => {
+            let json = match rest {
+                [] => false,
+                [option] if option == "--diagnostic-json" => true,
+                _ => return usage(),
+            };
+            let result = match flag.as_str() {
+                "--rust-api" => {
+                    semaprax_inline::write_rust_api(io::stdin().lock(), io::stdout().lock())
+                }
+                "--bindings" => {
+                    semaprax_inline::write_bindings(io::stdin().lock(), io::stdout().lock())
+                }
+                _ => return usage(),
+            };
+            preview_status(result, json)
+        }
         _ => usage(),
     }
 }
@@ -55,8 +69,8 @@ fn create(dest: &str, helper: &str) -> ExitCode {
     }
 }
 
-fn preview(json: bool) -> ExitCode {
-    match semaprax_inline::write_rust_api(io::stdin().lock(), io::stdout().lock()) {
+fn preview_status(result: Result<(), semaprax_inline::PreviewError>, json: bool) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             if json {

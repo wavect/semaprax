@@ -176,3 +176,42 @@ counts. For all three SDKs the descriptor, inner Rust and FFI files
 were byte-identical to their archived counterparts. The local macOS
 builders linked compiler libraries from `53471376b` and `3372a43f3`
 respectively. These measurements cover generated source only.
+
+## Sharing status conversions
+
+Each generated facade now translates an export failure in one private
+method. A second private method translates host results when the SDK
+has imports. In the [mixed example](../functions/main.rs) the declared
+import preserves its domain, code, class and retry flag. A callback that
+supplies a different class gets an adapter rejection. An infallible
+import cannot supply a status, even one in the Import class.
+
+These local macOS measurements compare complete generated `src/lib.rs`
+files at `e5ee6329e` and `87bc66812`. Both builders linked the compiler
+library built at `3372a43f3`. Both include checked callbacks.
+
+| SDK and measurement | Bytes before → after | o200k_base before → after | cl100k_base before → after |
+| --- | ---: | ---: | ---: |
+| [One export, two imports](status-conversions/mixed.json) | 15,814 → 14,898 | 4,589 → 4,386 | 4,693 → 4,453 |
+| [Six source exports](status-conversions/source.json) | 19,675 → 16,148 | 5,634 → 4,776 | 5,792 → 4,846 |
+| [Six Project exports](status-conversions/project.json) | 19,675 → 16,148 | 5,634 → 4,776 | 5,792 → 4,846 |
+
+On the mixed example, sharing saved 203 o200k_base tokens. This offsets
+the 193 added by [checked callbacks](#checking-each-iterator-call).
+The six-export SDKs saved 858 tokens each. Runtime speed and compiled
+binary size were outside this comparison.
+
+To compare two SDK directories generated from the same input on the
+same target, run this from the repository root with tiktoken 0.12.0
+and both tokenizer assets already cached locally.
+
+```sh
+python3 -B scripts/compare_native_sdk_facades.py "$BEFORE_SDK" "$AFTER_SDK"
+```
+
+The [comparison script](../../../scripts/compare_native_sdk_facades.py)
+checks all eight payloads against each build's manifest. It requires the
+same contract and matching hashes for the seven other files, including
+the native archive, descriptor, inner Rust and FFI. It refuses to compare
+the mixed and six-export SDKs with one another. Use trusted local build
+directories. The tool measures source and does not authenticate a publisher.

@@ -778,7 +778,8 @@ Error::HostFailed=>Self::HostFailed,Error::HostPanicked=>Self::HostPanicked,Erro
 }}}
 "#);
     if !facts.imports.is_empty() {
-        output.push_str(r#"impl<T> NativeRustSdkImportResult<T>{
+        output.push_str(
+            r#"impl<T> NativeRustSdkImportResult<T>{
 fn into_inner(self)->inner::NativeRustImportResult<T>{
 use inner::{NativeRustImportResult::*,NativeRustStatusClass as Class};
 use NativeRustSdkStatusClass::*;
@@ -789,7 +790,8 @@ Semantic=>Class::Semantic,Contract=>Class::Contract,Import=>Class::Import,Adapte
 },retryable},
 Self::HostFailure=>HostFailure
 }}}
-"#);
+"#,
+        );
     }
     output.push_str("pub trait NativeRustSdkImports{");
     for import in &facts.imports {
@@ -802,7 +804,11 @@ Self::HostFailure=>HostFailure
             output,
             "fn {}(&mut self{}{})->inner::NativeRustImportResult<{}>{{self.0.{}({}).into_inner()}}",
             import.inner_method,
-            if import.parameters.is_empty() { "" } else { "," },
+            if import.parameters.is_empty() {
+                ""
+            } else {
+                ","
+            },
             parameters(&import.parameters),
             import.result.rust(),
             import.public_method,

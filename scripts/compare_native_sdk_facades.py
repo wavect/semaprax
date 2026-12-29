@@ -42,8 +42,13 @@ def compare(before, after):
     if reference != candidate:
         raise ValueError("SDK inputs, contract or files outside src/lib.rs differ")
     sources = {"before": original, "after": updated}
+    if "project_subject" in reference:
+        subject = reference["project_subject"]
+        source = {"project": subject["name"], "revision": subject["project_revision"]}
+    else:
+        source = reference["source"]
     return {
-        "source": reference.get("source") or reference["project_subject"],
+        "source": source,
         "target": reference["crate"]["target"],
         "inner": reference["inner"],
         "facades": {key: {"bytes": len(data), "sha256": sha256(data)}

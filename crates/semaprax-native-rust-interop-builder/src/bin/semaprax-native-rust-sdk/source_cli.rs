@@ -63,20 +63,59 @@ enum Destination {
     Preview(Report),
 }
 
+#[derive(Clone, Copy)]
+enum Diagnostics {
+    Text,
+    Json,
+}
+
+impl Diagnostics {
+    fn render(self, source: &str, errors: &[Diagnostic], message: &str) -> String {
+        let first = errors.first();
+        let code = first.map_or("SPX-B112", |error| error.code);
+        if matches!(self, Self::Text) {
+            return format!("{code}: {message}");
+        }
+        let span = first
+            .filter(|error| matches!(error.path.as_deref(), None | Some("stdin.spx")))
+            .and_then(|error| error.span)
+            .filter(|span| {
+                // Synthetic SDK errors use Span::default(). Real EOF spans may be empty.
+                span.line != 0 && span.column != 0 && source.get(span.start..span.end).is_some()
+            })
+            .map(|span| json!({"end": span.end, "start": span.start}));
+        json!({
+            "code": code,
+            "schema": "semaprax.native-rust-sdk-diagnostic.v1",
+            "span": span,
+        })
+        .to_string()
+    }
+
+    fn fail(self, source: &str, errors: &[Diagnostic], message: &str) -> ExitCode {
+        eprintln!("{}", self.render(source, errors, message));
+        ExitCode::FAILURE
+    }
+}
+
 fn parse(
     mut args: impl Iterator<Item = OsString>,
     preview: bool,
-) -> Option<(NativeRustSdkOptions, Destination)> {
+) -> Option<(NativeRustSdkOptions, Destination, Diagnostics)> {
     let mut options = NativeRustSdkOptions {
         exports: Vec::new(),
         imports: Vec::new(),
         capabilities: Vec::new(),
     };
+    let mut diagnostics = Diagnostics::Text;
     let mut stdin = false;
     let mut output = None;
     let mut format = None;
     while let Some(flag) = args.next() {
         match flag.to_str()? {
+            "--diagnostic-json" if matches!(diagnostics, Diagnostics::Text) => {
+                diagnostics = Diagnostics::Json;
+            }
             "--stdin" if !stdin => stdin = true,
             "--export" => select(&mut options.exports, 32, option_value(&mut args).ok()?)?,
             "--import" => select(&mut options.imports, 32, option_value(&mut args).ok()?)?,
@@ -102,19 +141,16 @@ fn parse(
     } else {
         Destination::Build(output.filter(|path| path.is_absolute())?)
     };
-    Some((options, destination))
+    Some((options, destination, diagnostics))
 }
 
-fn source(input: impl Read) -> Option<String> {
+fn source(input: impl Read) -> std::io::Result<Option<String>> {
     let mut bytes = Vec::new();
-    input
-        .take(MAX_SOURCE as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    input.take(MAX_SOURCE as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() > MAX_SOURCE {
-        return None;
+        return Ok(None);
     }
-    String::from_utf8(bytes).ok()
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn signature_json(
@@ -225,12 +261,14 @@ fn rust_host(imports: &[NativeRustSdkImport]) -> Option<String> {
 
 // The SDK preview has already resolved field names across both directions.
 // Use only its FnMut scalar bounds, never a tail recovered from an ID.
-fn rust_callbacks(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
+fn rust_callbacks(
+    imports: &[NativeRustSdkImport],
+    diagnostics: Diagnostics,
+) -> Result<String, ExitCode> {
     use std::fmt::Write as _;
 
     let unavailable = || {
-        eprintln!("SPX-B112: --rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host");
-        ExitCode::FAILURE
+        diagnostics.fail("", &[], "--rust-callbacks requires imports with usable, unique Rust field names. Use --rust-host")
     };
     if imports.is_empty() {
         return Err(unavailable());
@@ -267,12 +305,14 @@ fn rust_callbacks(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
     Ok(output)
 }
 
-fn rust_state(imports: &[NativeRustSdkImport]) -> Result<String, ExitCode> {
+fn rust_state(
+    imports: &[NativeRustSdkImport],
+    diagnostics: Diagnostics,
+) -> Result<String, ExitCode> {
     use std::fmt::Write as _;
 
     let Some(first) = imports.first() else {
-        eprintln!("SPX-B112: --rust-state requires at least one import");
-        return Err(ExitCode::FAILURE);
+        return Err(diagnostics.fail("", &[], "--rust-state requires at least one import"));
     };
     let qualified = first.host.is_none();
     let fields = if qualified {
@@ -385,29 +425,32 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
                 "workspace_revision": api.workspace_revision,
             }).to_string())
         }
-        Preview::RustCallbacks => rust_callbacks(&api.imports),
-        Preview::RustState => rust_state(&api.imports),
+        Preview::RustCallbacks => rust_callbacks(&api.imports, Diagnostics::Text),
+        Preview::RustState => rust_state(&api.imports, Diagnostics::Text),
         Preview::RustHost => rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report()),
     }
 }
 
 pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result<String, ExitCode> {
-    let (options, destination) = parse(args, preview).ok_or_else(|| {
+    let (options, destination, diagnostics) = parse(args, preview).ok_or_else(|| {
         let mode = if preview { "preview" } else { "source" };
         eprintln!("SPX-B112: invalid Native Rust SDK {mode} options");
         ExitCode::from(2)
     })?;
-    let text = source(std::io::stdin().lock()).ok_or_else(|| {
-        eprintln!("SPX-B112: expected bounded UTF-8 source on stdin");
-        ExitCode::FAILURE
-    })?;
+    const INPUT_ERROR: &str = "expected bounded UTF-8 source on stdin";
+    let text = source(std::io::stdin().lock())
+        .map_err(|_| Diagnostics::Text.fail("", &[], INPUT_ERROR))?
+        .ok_or_else(|| diagnostics.fail("", &[], INPUT_ERROR))?;
+    let failed = |errors: Vec<Diagnostic>| {
+        let message = if preview {
+            "Native Rust SDK preview failed"
+        } else {
+            "Native Rust SDK source build failed"
+        };
+        diagnostics.fail(&text, &errors, message)
+    };
     let output = match destination {
         Destination::Preview(format) => {
-            let failed = |diagnostics: Vec<Diagnostic>| {
-                let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
-                eprintln!("{code}: Native Rust SDK preview failed");
-                ExitCode::FAILURE
-            };
             let path = Path::new("stdin.spx");
             let format = match format {
                 Report::Signatures(format) => format,
@@ -433,8 +476,8 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                     &api.imports,
                 )),
                 Preview::Json => Ok(preview_json(&api)),
-                Preview::RustCallbacks => rust_callbacks(&api.imports),
-                Preview::RustState => rust_state(&api.imports),
+                Preview::RustCallbacks => rust_callbacks(&api.imports, diagnostics),
+                Preview::RustState => rust_state(&api.imports, diagnostics),
                 Preview::RustHost => {
                     rust_host(&api.imports).ok_or_else(|| CliError::ResultOutput.report())
                 }
@@ -442,13 +485,8 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
         }
         Destination::Build(output) => output,
     };
-    let bundle = build_native_rust_sdk(&text, Path::new("stdin.spx"), options, &output).map_err(
-        |diagnostics| {
-            let code = diagnostics.first().map_or("SPX-B112", |error| error.code);
-            eprintln!("{code}: Native Rust SDK source build failed");
-            ExitCode::FAILURE
-        },
-    )?;
+    let bundle =
+        build_native_rust_sdk(&text, Path::new("stdin.spx"), options, &output).map_err(failed)?;
     let result = BTreeMap::from([
         ("crate_name", bundle.crate_name()),
         ("manifest_digest", bundle.manifest_digest()),
@@ -463,11 +501,81 @@ mod tests {
     use super::*;
 
     #[test]
+    fn diagnostic_json_is_independent_of_the_preview_report() {
+        let args = ["--stdin", "--export", "demo.f"];
+        let parse_preview =
+            |flags: &[&str]| parse(args.iter().chain(flags).copied().map(OsString::from), true);
+        for flags in [
+            ["--diagnostic-json", "--json"],
+            ["--json", "--diagnostic-json"],
+        ] {
+            assert!(matches!(
+                parse_preview(&flags),
+                Some((
+                    _,
+                    Destination::Preview(Report::Signatures(Preview::Json)),
+                    Diagnostics::Json
+                ))
+            ));
+        }
+        assert!(parse_preview(&["--diagnostic-json", "--diagnostic-json"]).is_none());
+        assert!(parse_preview(&["--json", "--diagnostic-json", "--rust-api"]).is_none());
+    }
+
+    #[test]
+    fn diagnostic_json_only_exposes_the_first_code_and_valid_stdin_span() {
+        use semaprax::ast::Span;
+        let source = "aé";
+        let span = Span {
+            start: 1,
+            end: 3,
+            line: 1,
+            column: 2,
+        };
+        let error = |span| Diagnostic::error("SPX-P001", "private", span);
+        let render = |first| {
+            Diagnostics::Json.render(
+                source,
+                &[first, Diagnostic::error("SPX-P002", "secret", span)],
+                "private",
+            )
+        };
+        assert_eq!(
+            render(error(span).at_path("stdin.spx")),
+            r#"{"code":"SPX-P001","schema":"semaprax.native-rust-sdk-diagnostic.v1","span":{"end":3,"start":1}}"#
+        );
+        assert!(
+            render(error(Span { start: 3, ..span })).ends_with(r#""span":{"end":3,"start":3}}"#)
+        );
+        for first in [
+            Diagnostic::io("SPX-P001", "private"),
+            error(Span::default()),
+            error(Span { end: 0, ..span }),
+            error(Span { start: 2, ..span }),
+            error(Span { end: 2, ..span }),
+            error(Span {
+                end: usize::MAX,
+                ..span
+            }),
+            error(span).at_path("elsewhere.spx"),
+        ] {
+            assert_eq!(
+                render(first),
+                r#"{"code":"SPX-P001","schema":"semaprax.native-rust-sdk-diagnostic.v1","span":null}"#
+            );
+        }
+        assert_eq!(
+            Diagnostics::Json.render("", &[], "private"),
+            r#"{"code":"SPX-B112","schema":"semaprax.native-rust-sdk-diagnostic.v1","span":null}"#
+        );
+    }
+
+    #[test]
     fn source_reads_at_most_one_byte_past_limit() {
         let exact = std::io::repeat(b'a').take(MAX_SOURCE as u64);
-        assert_eq!(source(exact).unwrap().len(), MAX_SOURCE);
+        assert_eq!(source(exact).unwrap().unwrap().len(), MAX_SOURCE);
         let mut long = std::io::repeat(b'b').take(MAX_SOURCE as u64 + 2);
-        assert!(source(&mut long).is_none());
+        assert!(source(&mut long).unwrap().is_none());
         assert_eq!(long.limit(), 1);
     }
 

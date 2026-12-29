@@ -153,6 +153,27 @@ still has one local writer, process-local rate limits and operator-managed
 backups. It provides no certificate automation, distributed coordination
 or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
 
+## Check readiness
+
+Send `GET` or `HEAD` to `/api/~ready` and route traffic only on 204.
+The probe needs no session, even during setup. It returns an empty
+response with `Cache-Control: no-store` and sets no cookies. Other
+methods return 405. Origin and [shutdown](#stop-and-restart) checks
+still apply. If supplied, the [source and projection headers](#application-source-changes)
+must match or the server returns 412.
+
+A persistence failure during a row or session change makes the probe
+return an empty 503, whether the failure occurred before or after the
+`state.json` rename. Check storage and [determine whether the change
+committed](#failure-before-publication) before retrying. Readiness
+returns to 204 after a complete successful publication or a successful
+restart that validates the stored state.
+
+The probe reports what this process has observed. It performs no test
+write and cannot confirm available space, future writes, user access
+or external reachability. A 204 during setup does not mean the service
+is ready for public access.
+
 ## Stop and restart
 
 1. Stop routing traffic to the HTTP or HTTPS server. Deliver `SIGTERM`

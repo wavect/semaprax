@@ -149,6 +149,19 @@ then starts a second server from the copy. It checks sign-in, session
 removal, audit, the next ID, and invalid inputs. The ID check creates the
 last signed 64-bit ID and verifies exhaustion after restart and deletion.
 
+## Check readiness
+
+From this directory, set `WORKBOARD_ROOT` to a generated Workboard
+application and run the [readiness check](../../docs/WEBAPP-PROJECTION-V3.md#check-readiness)
+with Node.js 22 or later.
+
+```sh
+node readiness.mjs "$WORKBOARD_ROOT"
+```
+
+Check for an empty 204 before a persistence fault and an empty 503
+afterward. A complete publication or validated restart restores 204.
+
 ## Direct HTTPS
 
 From the repository root with Node 22+, OpenSSL 3, the pinned Playwright

@@ -49,9 +49,34 @@ pub fn build_standalone_v8_rust_sdk(
     )
 }
 
+/// Build standalone evidence using the v10 owned UTF-8 result set. Reuse the
+/// descriptor-bound emitter without loading or publishing a Project.
+pub fn build_standalone_v10_rust_sdk(
+    program: &semaprax::hir::ResolvedProgram,
+    selected: &[String],
+    subject: semaprax::project::PublicApiSubject<'_>,
+    descriptor_bytes: &[u8],
+    descriptor_digest: &str,
+    output: &Path,
+) -> Result<NativeRustOwnedDataSdkBundle, Vec<Diagnostic>> {
+    if subject.project_schema != semaprax::project::PUBLIC_OWNED_UTF8_PROJECT_SCHEMA {
+        return Err(vec![error("standalone owned-data SDK requires v10")]);
+    }
+    build(
+        program,
+        selected,
+        subject,
+        descriptor_bytes,
+        descriptor_digest,
+        output,
+        Provider::BoundV10,
+    )
+}
+
 enum Provider {
     Legacy,
     BoundV8,
+    BoundV10,
 }
 
 fn build(
@@ -76,6 +101,7 @@ fn build(
         return Err(vec![error("owned-data SDK descriptor replay disagrees")]);
     }
     let emit = match kind {
+        Provider::BoundV10 => semaprax::codegen::emit_project_v10_native_owned_utf8_provider,
         Provider::Legacy => semaprax::codegen::emit_native_owned_data_provider,
         Provider::BoundV8 => semaprax::codegen::emit_project_v8_native_owned_data_provider,
     };
@@ -95,17 +121,23 @@ fn build(
         )]);
     }
     let provider_bytes = provider.source().as_bytes().to_vec();
+    use semaprax_native_rust_owned_data_package::PackageMode;
     let plan = semaprax_native_rust_owned_data_package::PackagePlan::new(
         descriptor_bytes.to_vec(),
         descriptor_digest.to_owned(),
         selected.to_vec(),
         provider_bytes.clone(),
         semaprax_native_rust_owned_data_package::provider_sha256(&provider_bytes),
-        semaprax_native_rust_owned_data_package::PackageMode::StandaloneEvidence,
+        match kind {
+            Provider::Legacy | Provider::BoundV8 => PackageMode::StandaloneEvidence,
+            Provider::BoundV10 => PackageMode::StandaloneUtf8Evidence,
+        },
     );
     let publish = match kind {
         Provider::Legacy => semaprax_native_rust_owned_data_package::build_and_publish,
-        Provider::BoundV8 => semaprax_native_rust_owned_data_package::build_bound_standalone,
+        Provider::BoundV8 | Provider::BoundV10 => {
+            semaprax_native_rust_owned_data_package::build_bound_standalone
+        }
     };
     let bundle = publish(plan, output).map_err(|failure| vec![lower_error(failure)])?;
     Ok(NativeRustOwnedDataSdkBundle {

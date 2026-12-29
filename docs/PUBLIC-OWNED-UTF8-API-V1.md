@@ -29,6 +29,11 @@ All v8 descriptor, carrier, metadata, generated JavaScript, Wasm, native-provide
 and Rust-package bytes remain selected by their v8 identities. A v10 descriptor
 cannot replay as v8, and a v8 descriptor cannot contain `owned-utf8`.
 
+The [standalone Rust SDK](NATIVE-RUST-INTEROP-V1.md#standalone-utf-8-results-from-stdin)
+uses this same checked profile for a single source. Its synthetic subject
+is bound to the exact input. Its manifest must include
+`no_project_v10_activation`. Project manifests retain their existing nonclaims.
+
 ## Descriptor result
 
 `owned-utf8` is a distinct result type. It is not an alias for `owned-bytes`.

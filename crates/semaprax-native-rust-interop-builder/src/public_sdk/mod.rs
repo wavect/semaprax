@@ -683,7 +683,9 @@ pub use indexed::{
     build_indexed_scalar_native_rust, build_indexed_scalar_native_rust_sdk, IndexedScalarBuild,
 };
 pub use indexed_multiple::{build_indexed_scalars_native_rust_sdk, IndexedScalarSelection};
-pub use owned_data::{build_native_rust_owned_data_sdk, build_standalone_v8_rust_sdk};
+pub use owned_data::{
+    build_native_rust_owned_data_sdk, build_standalone_v10_rust_sdk, build_standalone_v8_rust_sdk,
+};
 pub use package::preview::{
     preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
     preview_native_rust_sdk_named_callbacks, preview_native_rust_sdk_rust_api, NativeRustSdkExport,

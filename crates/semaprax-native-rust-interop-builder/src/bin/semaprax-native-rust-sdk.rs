@@ -160,15 +160,13 @@ fn main() -> ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("preview-project")) {
         return publish(source_cli::preview_project(std::env::args_os().skip(2)));
     }
-    if let Some(mode @ ("owned" | "preview-owned")) = std::env::args_os()
-        .nth(1)
-        .as_deref()
-        .and_then(OsStr::to_str)
+    if let Some(mode @ ("owned" | "preview-owned" | "owned-utf8" | "preview-owned-utf8")) =
+        std::env::args_os()
+            .nth(1)
+            .as_deref()
+            .and_then(OsStr::to_str)
     {
-        return publish(source_cli::owned::run(
-            std::env::args_os().skip(2),
-            mode == "preview-owned",
-        ));
+        return publish(source_cli::owned::run(std::env::args_os().skip(2), mode));
     }
     let command = match parse(std::env::args_os().skip(1)) {
         Ok(command) => command,

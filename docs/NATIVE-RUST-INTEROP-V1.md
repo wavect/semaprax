@@ -1109,6 +1109,38 @@ results together. It still publishes standalone evidence. The older
 owned-byte result restriction. For the input mapping and nested error
 types see [Public Owned Data API v1](PUBLIC-OWNED-DATA-API-V1.md).
 
+#### Standalone UTF-8 results from stdin
+
+Select the matching pair of commands when a method needs to return a
+Rust `String`. Use the same input limit, sorted export list and fresh
+destination rules as [standalone owned data](#standalone-owned-data-from-stdin).
+
+```text
+semaprax-native-rust-sdk preview-owned-utf8 --stdin --export <id> ... [--diagnostic-json]
+semaprax-native-rust-sdk owned-utf8 --stdin --export <id> ... [--diagnostic-json] --output <fresh-absolute-path>
+```
+
+The [v10 closure rules](PUBLIC-OWNED-UTF8-API-V1.md) admit a literal
+or a direct call to a retained function for a `string` result. A String
+intrinsic such as `string_from_str` gives `SPX-J113`. Each result preserves
+its exact UTF-8 length, including embedded NUL. The same selection can
+return binary values as `Vec<u8>` and accept borrowed text or bytes.
+The combined borrowed input and individual owned result limits are
+65,536 bytes each. A byte vector never passes through a text decoder.
+
+Preview and build use `semaprax.standalone-owned-utf8-rust-sdk-preview.v1`
+and `semaprax.standalone-owned-utf8-rust-sdk-result.v1` with the same fields
+as the v8 reports. Synthetic subject slots use the separate domain
+`semaprax.standalone-owned-utf8-rust-sdk.v1` and the slot encoding above.
+The provider binds the exact v10 descriptor. The lower package checks
+that binding and verifies `no_project_v10_activation` in
+`semaprax.native-rust-owned-utf8-sdk.json`. These commands confer no
+Project authority and require no workspace manifest.
+
+With the native tools configured and a private absolute `TMPDIR`, run
+`python3 scripts/opt3585.py /absolute/path/to/semaprax-native-rust-sdk`
+to compare the preview with the package and run the offline Rust caller.
+
 #### Standalone scalar SDK from stdin
 
 For one standalone source, use

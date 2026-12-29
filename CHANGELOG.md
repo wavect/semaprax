@@ -1,3 +1,9 @@
+## Standalone UTF-8 Rust SDKs
+
+- [Preview or build a Rust SDK](docs/NATIVE-RUST-INTEROP-V1.md#standalone-utf-8-results-from-stdin)
+  with checked `String` results alongside byte vectors and scalars. The
+  separate UTF-8 commands preserve the v8 byte interface (#3585).
+
 ## Password changes in generated Web apps
 
 - Rust clients generated with `--sessions` can call

@@ -121,7 +121,7 @@ def replay(builder, root):
                     f"{mode} did not refuse cleanly")
             error = json.loads(run.stderr)
             require(error["schema"] == "semaprax.native-rust-sdk-diagnostic.v1"
-                    and error["code"].startswith("SPX-"), "expected a checked refusal")
+                    and error["code"] == "SPX-J113", "expected a checked refusal")
             return
         require(run.returncode == 0 and not run.stderr and len(run.stdout.splitlines()) == 1,
                 f"{mode} failed: {run.stderr[:160]!r}")

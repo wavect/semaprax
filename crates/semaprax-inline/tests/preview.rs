@@ -1055,13 +1055,23 @@ fn main() -> i64 { 0 }
     // The branch cannot execute, but the SDK must still resolve its bindings
     // and type-check the arguments of its nested unit call.
     let skipped = BRANCH_ARMS.replace("value == 0", "true");
-    for (from, to, code) in [
-        ("value + 1", "value + missing_limit", "SPX-T202"),
-        ("notify(adjusted)", "notify(false)", "SPX-B107"),
+    for (from, to, code, location) in [
+        (
+            "value + 1",
+            "value + missing_limit",
+            "SPX-T202",
+            "<stdin>:13:36 ",
+        ),
+        (
+            "notify(adjusted)",
+            "notify(false)",
+            "SPX-B107",
+            "<stdin>:14:38 ",
+        ),
     ] {
         let bad = preview(&skipped.replace(from, to));
         let error = String::from_utf8_lossy(&bad.stderr);
-        assert!(error.contains(code), "{error}");
+        assert!(error.contains(code) && error.contains(location), "{error}");
         assert!(!error.contains("missing_limit"));
         refused(bad, "SPX-INLINE003");
     }

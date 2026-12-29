@@ -97,17 +97,59 @@ fn main() -> i64 { 0 }
 "#;
 }
 '''
+branches = '''semaprax! {
+    mod math;
+    exports ["math.apply"];
+    imports ["math.record", "math.notify"];
+    capabilities ["host.events"];
+    source r#"module inline.math;
+
+permit { host.events }
+
+@id("math.host")
+interface InlineHost permits { host.events } {
+    @id("math.record")
+    import rust fn record(value: i64) -> unit effects { host.events } failure status "host.events.v1";
+    @id("math.notify")
+    import rust fn notify(value: i64) -> unit effects { host.events } failure infallible;
+}
+
+@id("math.apply")
+fn apply(value: i64) -> i64 uses { host.events } {
+    let result_value = if value == 0 {
+        40
+    } else {
+        let _ = record(value);
+        let adjusted = value + 1;
+        if adjusted > 1 {
+            let _ = notify(adjusted);
+            adjusted
+        } else {
+            0
+        }
+    };
+    result_value + 2
+}
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+}
+'''
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
     ("status", status, block(directory / "status.rs"), 1, 1),
     ("locals", local_bindings, block(directory / "locals.rs"), 1, 1),
     ("private", private_helper, block(directory / "private.rs"), 1, 0),
+    ("branches", branches, block(directory / "branches.rs"), 1, 2),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
+elif sys.argv[2:] == ["--branches-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "branches"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only or --branches-only.")
 for name, explicit, short, exports, imports in pairs:
     api = preview(short)
     if (api != preview(explicit) or api.count(b"\nexport ") != exports

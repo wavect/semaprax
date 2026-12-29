@@ -388,10 +388,24 @@ fn apply(value: i64) -> i64 uses { host.events } {
 ```
 
 Only the selected arm runs. Input `0` returns `42` without callbacks.
-For `-1`, `record(-1)` logs the call and returns a typed import error,
-stopping execution. Input `39` calls `record(39)` then `notify(40)` and
-returns `42`. Replay with `bash scripts/opt3526.sh --branches-only`
-using the same native tools and scratch directory settings.
+For `-1` or `7`, `record` logs the call and returns a typed import error.
+Even though `7` would reach the notification on success, the failure
+prevents it. Input `39` calls `record(39)` then `notify(40)` and returns
+`42`. Replay with `bash scripts/opt3526.sh --branches-only` using the
+same native tools and scratch directory settings.
+
+The statement form applies to a complete conditional used as a binding
+initializer or the final expression of a function or arm. For a call
+argument, bind the conditional result first. Conditions and callback
+arguments themselves still use the expression-only syntax.
+
+For the branch example at `f9067fe05`, the inline declaration was 657
+bytes and 154 / 153 tokens with `o200k_base` / `cl100k_base`. The
+equivalent literal was 897 bytes and 236 / 235 tokens. The
+[measurement](../../scripts/opt3526_tokens.py) checks identical SDK
+previews first. Pass `--branches-only` after the executable path to
+repeat this pair with tiktoken 0.12.0. Counts exclude the Rust caller
+and build files.
 
 ### Handle a fallible callback
 

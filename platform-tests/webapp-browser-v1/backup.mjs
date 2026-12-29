@@ -41,8 +41,8 @@ function refuse(dir, dest, ...flags) {
   assert.equal(existsSync(dest), exists);
 }
 
-async function serve(dir, check) {
-  const child = spawn(process.execPath, [script, "--data", dir, "--port", "0"],
+async function serve(dir, check, flags = []) {
+  const child = spawn(process.execPath, [script, "--data", dir, "--port", "0", ...flags],
     { stdio: ["ignore", "pipe", "pipe", "ipc"] });
   const closed = once(child, "close");
   let output = "";
@@ -163,6 +163,64 @@ function checkRefusals(state) {
   }
 }
 
+function checkRecoveryHistory() {
+  // Start with an accepted, session-free backup. Change one invariant at a time
+  // and supply the matching receipt, so restore has to inspect the contents.
+  const source = join(root, "history"), dest = join(root, "history-rejected");
+  mkdirSync(source);
+  const state = JSON.parse(read(backup));
+  const events = state.audit.trimEnd().split("\n").map(line => JSON.parse(line));
+  const [created] = events;
+  assert.equal(created.entity, "member");
+  assert.deepEqual(created.changes.password, [null, "changed"]);
+  const auth = JSON.parse(state.auth);
+  assert.ok(Object.hasOwn(auth.passwords, String(created.id)));
+  delete auth.passwords[created.id];
+  const withEvent = patch => ({
+    ...state, audit: [{ ...created, ...patch }, ...events.slice(1)].map(event => JSON.stringify(event) + "\n").join(""),
+  });
+  const withChanges = patch => withEvent({ changes: { ...created.changes, ...patch } });
+  for (const candidate of [
+    { ...state, auth: JSON.stringify(auth) + "\n" },
+    withEvent({ at: "2025-02-30T12:00:00.000Z" }),
+    withEvent({ by: "1" }),
+    withEvent({ id: String(created.id) }),
+    withEvent({ seq: String(created.seq) }),
+    withChanges({ password: [null, password] }),
+    withChanges({ password: ["old", "changed"] }),
+    withChanges({ email: [null] }),
+    withChanges({ email: [null, { value: email }] }),
+  ]) {
+    const bytes = JSON.stringify(candidate) + "\n";
+    writeFileSync(join(source, "state.json"), bytes);
+    refuse(source, dest);
+    offline(["--restore-from", source, "--expect-sha256", digest(bytes), "--data", dest], false);
+    assert.ok(!existsSync(dest));
+    assert.deepEqual(readdirSync(source), ["state.json"]);
+    assert.ok(read(source) === bytes, "refusal modified the source");
+  }
+}
+
+async function checkPasswordlessHistory() {
+  const source = join(root, "setup"), copy = join(root, "setup-copy"), target = join(root, "setup-restored");
+  await serve(source, async base => {
+    await request(base, "member", 201, "", "POST", { email, active: true, viewer: false });
+  }, ["--setup"]);
+  // A field retired by a migration remains valid in the audit trail.
+  const state = JSON.parse(read(source)), event = JSON.parse(state.audit);
+  assert.deepEqual(JSON.parse(state.auth).passwords, {});
+  assert.equal(event.by, null);
+  assert.ok(!Object.hasOwn(event.changes, "password"));
+  event.changes.former_label = [null, "Before migration"];
+  state.audit = JSON.stringify(event) + "\n";
+  const bytes = JSON.stringify(state) + "\n";
+  writeFileSync(join(source, "state.json"), bytes);
+  run(source, ["--backup-to", copy], true);
+  assert.equal(read(copy), bytes);
+  offline(["--restore-from", copy, "--expect-sha256", digest(bytes), "--data", target], true);
+  assert.equal(read(target), bytes);
+}
+
 function checkRestore(later) {
   const hash = readFileSync(receipt, "utf8"), bytes = read(backup);
   assert.equal(hash, digest(bytes));
@@ -272,6 +330,8 @@ try {
 
   const live = read(data), later = join(root, "later");
   saveBackup(later);
+  checkRecoveryHistory();
+  await checkPasswordlessHistory();
   checkRestore(later);
   assert.equal(read(data), live);
   await serve(restored, async base => {

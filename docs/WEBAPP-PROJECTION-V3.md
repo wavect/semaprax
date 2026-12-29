@@ -188,7 +188,9 @@ still return a generic 401.
 An account edit or revocation invalidates a sign-in check already in
 progress for that account. After deriving a password hash, the server
 rechecks write authority and validates the request against current state
-before committing. The password format is unchanged. Offline account
+before committing. A password update that races another change to that
+account returns 409 if the writer still has access and all other checks
+pass. Reload before retrying. The password format is unchanged. Offline account
 initialization and self-test fixture preparation still use synchronous
 scrypt.
 

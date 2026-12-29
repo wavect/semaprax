@@ -88,6 +88,15 @@ async function exercise(child, base) {
   assert.deepEqual(denied.value, { error: "invalid sign-in" });
   assert.equal(snapshot(), updated);
 
+  // A concurrent password-only edit does not affect the public row tag.
+  // Never let an earlier request overwrite the new credential silently.
+  const replaced = await hold(() => request(base, "member/2", 409, writer, "PUT", member));
+  await request(base, "member/2", 200, writer, "PUT", changed);
+  const latest = snapshot();
+  child.send("release");
+  await replaced();
+  assert.equal(snapshot(), latest);
+
   // Writes and unknown logins must share the same two slots. A third
   // request must finish before release, without starting another scrypt.
   const write = await hold(() => request(base, "member/2", 401, writer, "PUT",
@@ -100,7 +109,7 @@ async function exercise(child, base) {
   assert.equal(excess.retry, "1");
   assert.equal(excess.cookie, undefined);
   assert.deepEqual(await control("status"), busy);
-  assert.equal(snapshot(), updated);
+  assert.equal(snapshot(), latest);
 
   await request(base, "session", 204, writer, "DELETE");
   const signedOut = snapshot();

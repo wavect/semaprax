@@ -17,7 +17,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
-import { acceptOrigin, security } from "./security.mjs";
+import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
 import { loadState, stateSchema, constraintErrors, recoverySnapshot } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
@@ -67,8 +67,6 @@ if (SETUP) {
   }
   if (!/^[0-9]+$/.test(opt.port) || Number(opt.port) > 65535) usage();
 }
-const SCRYPT = { N: 16384, r: 8, p: 1 };
-function hashPw(pw, salt = crypto.randomBytes(16)) { return salt.toString("hex") + ":" + crypto.scryptSync(pw, salt, 32, SCRYPT).toString("hex"); }
 if (SELF) process.exit(await selfTest());
 // Keep this dispatch before data-directory initialization, lock creation, and listener setup.
 if (SELF_OFFLINE) process.exit(offlineSelfTest());
@@ -325,11 +323,7 @@ const canW = (c, t, r) => c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c
 const canNew = (c, t) => rt.canNew(c, t);
 // GET /api/audit: allowed without accounts, in setup mode, or when canWrite of the account entity passes for (u, u).
 const canAudit = (c) => c.free || !accT.ent.canWrite || pass(accT.ent.canWrite, c.u, c.u);
-function checkPw(pw, stored) {
-  const [s, h] = (stored || "00".repeat(16) + ":" + "00".repeat(32)).split(":");
-  const got = crypto.scryptSync(typeof pw === "string" ? pw : "", Buffer.from(s, "hex"), 32, SCRYPT);
-  return crypto.timingSafeEqual(got, Buffer.from(h, "hex")) && !!stored;
-}
+const passwordBusy = res => send(res, 503, '{"error":"password service busy"}', undefined, { "retry-after": "1" });
 async function session(req, res) {
   const m = req.method;
   if (m === "GET") {
@@ -366,8 +360,13 @@ async function session(req, res) {
   if (!protection.attempt(req.socket.remoteAddress || "", login)) return send(res, 429, '{"error":"sign-in rate limit"}', undefined, { "retry-after": "60" });
   let row = null;
   if (typeof login === "string") for (const r of accT.rows.values()) if (r[ACCOUNT.login] === login) { row = r; break; }
-  const ok = checkPw(b && b.password, row && auth.pw.get(String(row.id)));
-  if (!ok || !row || !allowed(row)) return fail(res, 401, "invalid sign-in");
+  const stored = row && auth.pw.get(String(row.id));
+  const ok = await verifyPassword(b && b.password, stored);
+  if (ok === null) return passwordBusy(res);
+  // Account writes replace the row object. An edit, even disable followed
+  // by re-enable, invalidates a check that started on an earlier revision.
+  if (!ok || !row || accT.rows.get(row.id) !== row || auth.pw.get(String(row.id)) !== stored || !allowed(row))
+    return fail(res, 401, "invalid sign-in");
   const tok = crypto.randomBytes(32).toString("hex");
   auth.sess.set(sha(tok), { id: String(row.id), issuedAt: Date.now() });
   try { saveAuth(); } catch (e) {
@@ -859,35 +858,55 @@ async function api(req, res, parts, c) {
   if (!action) {
     try { input = rt.parseJSON(text); } catch { return verrs(res, [{ field: "", message: "body is not valid JSON" }]); }
   }
-  c = who(req);
-  if (!c || !matchesSession(req, c) || (action && actor !== c.u?.id)) return fail(res, 401, "sign in required");
-  cur = hasId ? t.rows.get(id) : null;
-  if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
-  if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
-  if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
-  if (action) {
-    let args;
-    if (action.inputs?.length) {
-      args = actionInputs(action.inputs, text);
-      if (!args) return fail(res, 400, "invalid action inputs");
-    } else if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
-    // Run once on the current row. Re-enter the ordinary PUT decoder with
-    // exact i64 tokens, keeping the same proposal size and validation rules.
-    try {
-      const proposed = rt.toJSON(t.ent, action.apply(cur, args));
-      if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
-      input = rt.parseJSON(proposed);
-    } catch { return fail(res, 400, "action unavailable"); }
+  // Check before spending a password slot and again after any asynchronous
+  // work. The last proposal and its publication must stay synchronous.
+  function propose() {
+    const c = who(req);
+    if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
+    const cur = hasId ? t.rows.get(id) : null;
+    if (!hasId && !canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
+    if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
+    if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
+    if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
+    if (action) {
+      let args;
+      if (action.inputs?.length) {
+        args = actionInputs(action.inputs, text);
+        if (!args) return fail(res, 400, "invalid action inputs");
+      } else if (!/^[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*$/.test(text)) return fail(res, 400, "action requires an empty object");
+      // Run once on the current row. Re-enter the ordinary PUT decoder with
+      // exact i64 tokens, keeping the same proposal size and validation rules.
+      try {
+        const proposed = rt.toJSON(t.ent, action.apply(cur, args));
+        if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
+        input = rt.parseJSON(proposed);
+      } catch { return fail(res, 400, "action unavailable"); }
+    }
+    const { row, errors, pw } = validate(t, input, cur, c);
+    if (errors.length) return verrs(res, errors);
+    if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
+    row.id = hasId ? id : t.next;
+    const constraints = constraintErrors(tables, { path: t.ent.path, id: row.id, row });
+    if (constraints.length) return verrs(res, constraints);
+    if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
+    return { c, cur, row, pw };
   }
-  const { row, errors, pw } = validate(t, input, cur, c);
-  if (errors.length) return verrs(res, errors);
-  if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
-  row.id = hasId ? id : t.next;
-  const constraints = constraintErrors(tables, { path: t.ent.path, id: row.id, row });
-  if (constraints.length) return verrs(res, constraints);
-  if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
+  let candidate = propose();
+  if (!candidate) return;
+  let prepared;
+  if (candidate.pw !== null) {
+    prepared = await preparePassword(candidate.pw);
+    if (prepared === null) return passwordBusy(res);
+    const previous = candidate;
+    candidate = propose();
+    if (!candidate) return;
+    // The public row tag intentionally excludes password changes.
+    if (candidate.cur !== previous.cur) return fail(res, 409, "account changed; reload before saving");
+  }
+  ({ c, cur } = candidate);
+  const { row, pw } = candidate;
   const key = String(row.id), oldPw = auth.pw.get(key);
-  if (pw !== null) auth.pw.set(key, hashPw(pw));
+  if (pw !== null) auth.pw.set(key, prepared);
   const restore = hasId && t === accT && (pw !== null || !allowed(row)) ? revokeSessions(key) : null;
   const undoPw = () => {
     restore?.();

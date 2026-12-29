@@ -5,7 +5,7 @@ use semaprax::{
     digest_hex::LowerHex,
     project::{derive_public_api_descriptor, PublicApiSubject, PUBLIC_OWNED_DATA_PROJECT_SCHEMA},
 };
-use semaprax_native_rust_interop::build_native_rust_owned_data_sdk;
+use semaprax_native_rust_interop::build_standalone_v8_rust_sdk;
 use semaprax_native_rust_owned_data_package::preview_standalone_signatures;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -65,9 +65,8 @@ fn execute(source: &str, options: Options) -> Result<String, Vec<Diagnostic>> {
     let bytes = descriptor.canonical_bytes();
     let digest = descriptor.digest();
     if let Some(output) = options.output {
-        let bundle = build_native_rust_owned_data_sdk(
-            &program, selected, subject, &bytes, &digest, &output,
-        )?;
+        let bundle =
+            build_standalone_v8_rust_sdk(&program, selected, subject, &bytes, &digest, &output)?;
         return Ok(json!({
             "schema": "semaprax.standalone-owned-rust-sdk-result.v1",
             "source_digest": source_digest,

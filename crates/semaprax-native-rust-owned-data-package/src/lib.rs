@@ -399,6 +399,21 @@ pub fn preview_standalone_signatures(
         .collect())
 }
 
+/// The source CLI uses a descriptor-bound provider even for standalone
+/// evidence. Reject missing or ambiguous bindings before acquiring tools.
+pub fn build_bound_standalone(
+    plan: PackagePlan,
+    output: &Path,
+) -> Result<PackageBundle, PackageError> {
+    if plan.mode != PackageMode::StandaloneEvidence
+        || plan.provider_c.len() > MAX_PROVIDER_BYTES
+        || !provider_binds_descriptor(&plan.provider_c, &plan.descriptor_digest)
+    {
+        return Err(PackageError::provider());
+    }
+    build_and_publish(plan, output)
+}
+
 pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBundle, PackageError> {
     let target = HostTarget::current().ok_or_else(PackageError::tool)?;
     if plan.provider_c.is_empty()

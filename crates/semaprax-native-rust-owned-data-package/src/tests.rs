@@ -70,6 +70,22 @@ fn provider_binding_is_exact_unique_and_descriptor_specific() {
 }
 
 #[test]
+fn bound_standalone_refuses_an_unbound_provider_before_publication() {
+    let descriptor = descriptor_bytes("bool");
+    let provider = b"int x;";
+    let plan = PackagePlan::new(
+        descriptor.clone(),
+        descriptor_digest(&descriptor),
+        vec!["fixture.value".into()],
+        provider.to_vec(),
+        provider_sha256(provider),
+        PackageMode::StandaloneEvidence,
+    );
+    let error = build_bound_standalone(plan, Path::new("unused")).unwrap_err();
+    assert_eq!(error.kind(), PackageErrorKind::Provider);
+}
+
+#[test]
 fn standalone_signature_preview_matches_source_and_rejects_descriptor_drift() {
     let bytes = descriptor_bytes("owned-bytes");
     let digest = descriptor_digest(&bytes);

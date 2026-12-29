@@ -1102,6 +1102,13 @@ Invalid flags, duplicate IDs and unordered selections return `SPX-B112`
 and exit 2 before reading stdin. The scalar callback and capability
 options are unavailable on both routes.
 
+The source builder uses the descriptor-bound v8 provider for `i64`,
+`bool`, `usize`, `Bytes`, `Option<Bytes>` and `Result<Bytes, i64>`
+results together. It still publishes standalone evidence. The older
+`build_native_rust_owned_data_sdk` compatibility entry point keeps its
+owned-byte result restriction. For the input mapping and nested error
+types see [Public Owned Data API v1](PUBLIC-OWNED-DATA-API-V1.md).
+
 #### Standalone scalar SDK from stdin
 
 For one standalone source, use

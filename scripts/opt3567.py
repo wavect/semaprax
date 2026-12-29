@@ -17,6 +17,18 @@ import tempfile
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/owned-data-rust"
 TEXT = b'''
+@id("frame.empty")
+fn empty(text: borrow str) -> bool
+{
+    str_is_empty(text)
+}
+
+@id("frame.size")
+fn size(input: borrow Slice<u8>) -> usize
+{
+    byte_len(input)
+}
+
 @id("frame.text")
 fn text_bytes(text: borrow str) -> i64
 {
@@ -24,9 +36,11 @@ fn text_bytes(text: borrow str) -> i64
 }
 '''
 EXPORTS = {
+    "frame.empty": ("&str", "bool"),
     "frame.payload": ("&[u8]", "Vec<u8>"),
     "frame.payload-maybe": ("&[u8]", "Option<Vec<u8>>"),
     "frame.payload-result": ("&[u8]", "Result<Vec<u8>,i64>"),
+    "frame.size": ("&[u8]", "u64"),
     "frame.text": ("&str", "i64"),
 }
 CRATE = "semaprax-generated-native-rust-owned-data-sdk"
@@ -56,6 +70,11 @@ def check_package(output, source, preview, build):
         "descriptor_digest": digest(b"semaprax.public-owned-data-api.digest.v1\0"
                                     + len(descriptor).to_bytes(8, "little") + descriptor),
     }
+    facts = json.loads(descriptor)
+    for role, field in [("project", "project_revision"), ("workspace", "workspace_revision"),
+                        ("graph", "project_graph_digest")]:
+        wire = b"semaprax.standalone-owned-rust-sdk.v1\0" + role.encode() + b"\0"
+        require(facts[field] == digest(wire + shared["source_digest"].encode()), field)
     require(metadata["descriptor"]["digest"] == shared["descriptor_digest"], "manifest descriptor")
     require(metadata["crate"]["name"] == CRATE and metadata["target"], "manifest crate or target")
     require(build == {
@@ -81,7 +100,10 @@ def consumer(root, env):
     main = (EXAMPLE / "consumer/src/main.rs").read_text(encoding="utf-8")
     marker = '    println!("42");'
     require(main.count(marker) == 1, "unexpected consumer fixture")
-    checks = r'''    assert_eq!(sdk.spx_frame_dot_text(""), Ok(0));
+    checks = r'''    assert_eq!(sdk.spx_frame_dot_empty(""), Ok(true));
+    assert_eq!(sdk.spx_frame_dot_empty("\0"), Ok(false));
+    assert_eq!(sdk.spx_frame_dot_size(b"\0\xff"), Ok(2u64));
+    assert_eq!(sdk.spx_frame_dot_text(""), Ok(0));
     assert_eq!(sdk.spx_frame_dot_text("é雪😀\0"), Ok(10));
     assert_eq!(sdk.spx_frame_dot_payload("é雪😀\0".as_bytes()),
                Ok(vec![0xc3, 0xa9, 0xe9, 0x9b, 0xaa, 0xf0, 0x9f, 0x98, 0x80, 0]));
@@ -106,7 +128,8 @@ def replay(builder, root):
         tools = {"TMPDIR": str(root), "PATH": str(root / "no-tools")} if mode == "preview-owned" else env
         run = subprocess.run([builder, mode, *args], input=data, cwd=root, env=tools, capture_output=True)
         require(run.returncode == status,
-                f"{mode} {args} ({len(data)} bytes) expected exit {status}, got {run.returncode}")
+                f"{mode} {args} ({len(data)} bytes) expected exit {status}, got {run.returncode}, "
+                f"code {re.findall(rb'SPX-[A-Z][0-9]+', run.stderr[:160])}")
         if status == 0:
             require(not run.stderr and len(run.stdout.splitlines()) == 1, "expected one result")
             return json.loads(run.stdout)
@@ -127,6 +150,10 @@ def replay(builder, root):
 
     preview = invoke("preview-owned", selection)
     require(invoke("preview-owned", selection + ["--diagnostic-json"]) == preview, "preview drift")
+    changed = invoke("preview-owned", selection, source + b"\n")
+    require(changed["exports"] == preview["exports"] and
+            changed["descriptor_digest"] != preview["descriptor_digest"] and
+            changed["source_digest"] == digest(source + b"\n"), "preview lost source identity")
     require(not snapshot(root), "preview wrote files")
     invalid = source.replace(b"str_len_bytes(text)", b"missing_value // PRIVATE_MARKER")
     for mode, suffix in [("preview-owned", []), ("owned", destination)]:
@@ -155,7 +182,7 @@ def replay(builder, root):
     invoke("owned", selection + destination + ["--diagnostic-json"], status=1)
     require(snapshot(output) == before, "existing output modified")
     consumer(root, env)
-    print("Owned preview and package agree on four exports. Offline consumer returned 42.")
+    print("Owned preview and package agree on six exports. Offline consumer returned 42.")
 
 
 def main():

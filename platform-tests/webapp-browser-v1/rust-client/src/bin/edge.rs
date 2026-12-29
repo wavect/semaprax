@@ -162,6 +162,19 @@ fn main() -> Result<(), web::client::Error> {
         web::probe::csv(&Default::default()).path(),
         "/api/probe?format=csv"
     );
+    // With no free-text query, the escaped search field remains an enum filter.
+    let search_only = web::probe::Filters {
+        spx_736561726368: Some(Mode::Open),
+        ..Default::default()
+    };
+    assert_eq!(
+        web::probe::window(1, &search_only, None)?.path(),
+        "/api/probe/window?page=1&filter.search=Open"
+    );
+    assert_eq!(
+        web::probe::window(1, &Default::default(), None)?.path(),
+        "/api/probe/window?page=1"
+    );
     assert_eq!(csv.method(), "GET");
     assert_eq!(csv.expected_status(), 200);
     assert!(csv.body().is_none());

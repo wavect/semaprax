@@ -391,7 +391,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
             .lines()
             .filter(|line| {
                 let first = line.split_whitespace().next().unwrap();
-                matches!(first, "auth:" | "routes:") || selected.contains(&first)
+                matches!(first, "auth:" | "routes:" | "window:") || selected.contains(&first)
             })
             .collect();
         assert_eq!(scoped(&["--api"]), format!("{}\n", lines.join("\n")));

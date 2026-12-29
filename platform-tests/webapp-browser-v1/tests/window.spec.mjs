@@ -134,7 +134,7 @@ test("list links resolve a parent outside the window without fetching the collec
     expect(reads).toEqual([path]);
 
     // The first reference is to 2, not 1. Sorting labels by ID is invalid.
-    const rows = [{ id: 1, node_id: 2, weight: 10 }, { id: 2, node_id: 1, weight: 10 }];
+    const rows = [{ id: 1, node_id: 2, weight: 10, positive: true }, { id: 2, node_id: 1, weight: 10, positive: true }];
     const one = { id: 1, label: "#1" }, two = { id: 2, label: "#2" };
     const group = (...labels) => ({ entity: "node", labels });
     const load = async labels => {

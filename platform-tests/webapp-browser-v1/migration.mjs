@@ -72,7 +72,9 @@ async function serve(site, dir, check) {
     if (child.connected) child.send("semaprax.webapp.stop.v1");
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
     try { assert.deepEqual(await closed, [0, null]); } finally { clearTimeout(timer); }
-    redacted(output);
+    // Only the ordinary server's startup banner names the active DB.
+    // Offline plan and apply commands must never expose even that path.
+    redacted(output.replace("(data: " + join(dir, "db.json") + ")", ""));
   }
 }
 async function request(base, path, status, cookie = "", method = "GET", body) {

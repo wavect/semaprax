@@ -1,5 +1,7 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate] [--self-service-password]
-// node server.mjs --data DIR --backup-to NEW_DIR
+// node server.mjs --data DIR --backup-to NEW_DIR [--for-migration]
+// node server.mjs --plan-migration BACKUP_DIR --expect-migration-sha256 HEX
+// node server.mjs --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR
 // node server.mjs --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR
 // node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --check-https --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem
@@ -22,16 +24,17 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors, recoverySnapshot, jsonMemberCount } from "./state.mjs";
+import { loadState, stateSchema, constraintErrors, recoverySnapshot, migrateSnapshot, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "for-migration"]);
+const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -39,7 +42,7 @@ for (let i = 2; i < process.argv.length; i++) {
   if (!process.argv[i].startsWith("--") || optionsSeen.has(name)) usage();
   optionsSeen.add(name);
   if (flags.has(name)) continue;
-  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name) && !["backup-to", "restore-from", "expect-sha256"].includes(name)) usage();
+  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name) && !migrationOptions.includes(name) && !["backup-to", "restore-from", "expect-sha256"].includes(name)) usage();
   const value = process.argv[++i];
   if (!value || value.startsWith("--")) usage();
   opt[name] = value;
@@ -52,6 +55,29 @@ const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+// Only the trusted old app knows which table and login the password
+// records belong to. Bind that identity to the session-free backup.
+function migrationDigest(input) {
+  return sha(JSON.stringify(["semaprax.webapp-migration-input.v1", input,
+    ACCOUNT ? [ACCOUNT.entity, ACCOUNT.login] : null]));
+}
+if (migrationOptions.some(key => optionsSeen.has(key))) {
+  const preview = optionsSeen.has("plan-migration");
+  const required = preview ? ["plan-migration", "expect-migration-sha256"] :
+    ["migrate-from", "expect-migration-sha256", "expect-plan", "data"];
+  const hex = key => /^[0-9a-f]{64}$/.test(opt[key]);
+  if (optionsSeen.size !== required.length || !required.every(key => optionsSeen.has(key)) ||
+      !hex("expect-migration-sha256") || (!preview && !hex("expect-plan"))) usage();
+  let report;
+  try { report = reviewMigration(preview); }
+  catch {
+    console.error("migration failed; check the verified app, backup, saved digests, migration rules and fresh destination");
+    process.exit(1);
+  }
+  // Large reports can exceed the stdout pipe buffer.
+  await new Promise(resolve => process.stdout.write(JSON.stringify(report) + "\n", resolve));
+  process.exit(0);
+}
 if (optionsSeen.has("restore-from") || optionsSeen.has("expect-sha256")) {
   if (optionsSeen.size !== 3 || !optionsSeen.has("data") || !optionsSeen.has("restore-from") ||
       !/^[0-9a-f]{64}$/.test(opt["expect-sha256"])) usage();
@@ -63,8 +89,9 @@ if (optionsSeen.has("restore-from") || optionsSeen.has("expect-sha256")) {
   console.log("restore complete; verify the new copy locally before deployment");
   process.exit(0);
 }
-if (optionsSeen.has("backup-to")) {
-  if (optionsSeen.size !== 2 || !optionsSeen.has("data")) usage();
+if (optionsSeen.has("backup-to") || optionsSeen.has("for-migration")) {
+  const prepare = optionsSeen.has("for-migration");
+  if (optionsSeen.size !== (prepare ? 3 : 2) || !optionsSeen.has("data") || !optionsSeen.has("backup-to")) usage();
   let digest;
   try { digest = copySnapshot(opt.data, opt["backup-to"]); }
   catch {
@@ -73,6 +100,7 @@ if (optionsSeen.has("backup-to")) {
   }
   console.log("backup complete; restored users must sign in again");
   console.log("sha256=" + digest);
+  if (prepare) console.log("migration_sha256=" + migrationDigest(digest));
   process.exit(0);
 }
 if (INIT && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== 2 || process.stdin.isTTY)) usage();
@@ -184,8 +212,7 @@ function decodeStorage(bytes) {
 
 // Read exactly one committed file. The writer publishes by rename and
 // never edits its contents in place. Do not initialize or lock the source.
-function copySnapshot(source, destination, expected) {
-  const restoring = expected !== undefined;
+function snapshotInput(source, restoring) {
   const root = path.resolve(source);
   if (restoring && !fs.lstatSync(root).isDirectory()) throw new Error("expected a backup directory");
   const live = fs.realpathSync.native(root);
@@ -193,6 +220,50 @@ function copySnapshot(source, destination, expected) {
     const names = fs.readdirSync(live);
     if (names.length !== 1 || names[0] !== "state.json") throw new Error("invalid backup inventory");
   }
+  const file = path.join(live, "state.json");
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || (restoring && info.nlink !== 1)) throw new Error("expected a regular snapshot");
+  // Check and decode one read. Never reopen the path to publish the copy.
+  const bytes = fs.readFileSync(file);
+  return { live, bytes };
+}
+
+function copySnapshot(source, destination, expected) {
+  const restoring = expected !== undefined;
+  const { live, bytes } = snapshotInput(source, restoring);
+  if (restoring && sha(bytes) !== expected) throw new Error("unexpected backup digest");
+  const text = decodeStorage(bytes);
+  const copy = recoverySnapshot(text, entities, enums, ACCOUNT, databaseText);
+
+  // Backup may strip sessions. Restore must reproduce the verified bytes exactly.
+  if (restoring && text !== copy) throw new Error("expected a canonical recovery copy");
+
+  publishSnapshot(live, destination, copy, restoring);
+  return expected ?? sha(copy);
+}
+
+// Rebuild the complete candidate for each invocation. Nothing supplied by
+// the reviewer can substitute for live migration and constraint checks.
+function reviewMigration(preview) {
+  const { live, bytes } = snapshotInput(opt[preview ? "plan-migration" : "migrate-from"], true);
+  const input = sha(bytes);
+  if (migrationDigest(input) !== opt["expect-migration-sha256"]) throw new Error("migration input changed");
+  const candidate = migrateSnapshot(decodeStorage(bytes), entities, enums, ACCOUNT, databaseText);
+  const report = {
+    schema: "semaprax.webapp-migration.v1",
+    source_digest: S.sourceDigest, projection_digest: S.projectionDigest,
+    input_sha256: input, output_sha256: sha(candidate.copy),
+    changed: candidate.changed, entities: candidate.entities,
+  };
+  report.plan_sha256 = sha(JSON.stringify(report));
+  if (!preview) {
+    if (opt["expect-plan"] !== report.plan_sha256) throw new Error("migration plan changed");
+    publishSnapshot(live, opt.data, candidate.copy, true);
+  }
+  return report;
+}
+
+function publishSnapshot(live, destination, copy, restoring) {
   const target = path.resolve(destination);
   const parent = fs.realpathSync.native(path.dirname(target));
   if (restoring) {
@@ -204,18 +275,6 @@ function copySnapshot(source, destination, expected) {
   const relative = path.relative(live, parent);
   if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
     throw new Error("destination inside source");
-  const file = path.join(live, "state.json");
-  const info = fs.lstatSync(file);
-  if (!info.isFile() || (restoring && info.nlink !== 1)) throw new Error("expected a regular snapshot");
-  // Check and decode one read. Never reopen the path to publish the copy.
-  const bytes = fs.readFileSync(file);
-  if (restoring && sha(bytes) !== expected) throw new Error("unexpected backup digest");
-  const text = decodeStorage(bytes);
-  const copy = recoverySnapshot(text, entities, enums, ACCOUNT, databaseText);
-
-  // Backup may strip sessions. Restore must reproduce the verified bytes exactly.
-  if (restoring && text !== copy) throw new Error("expected a canonical recovery copy");
-
   // The trusted parent must already exist. Claim a fresh directory only
   // after validation, excluding a normal writer until the file is complete.
   const result = path.join(target, "state.json"), claim = path.join(target, ".writer-lock");
@@ -231,7 +290,6 @@ function copySnapshot(source, destination, expected) {
     syncPublication(result, target);
     syncPublication(result, parent);
   }
-  return expected ?? sha(copy);
 }
 
 // Under the single-writer claim in a trusted directory, track only paths
@@ -291,13 +349,13 @@ function load() {
     migrationPending = true;
   }
 }
-function databaseText(source = tables) {
+function databaseText(source = tables, sourceEnums = enums) {
   const rows = [], next = [];
   for (const [p, t] of source) {
     rows.push(JSON.stringify(p) + ":[" + [...t.rows.values()].map((r) => rt.toJSON(t.ent, r, { strInts: true })).join(",") + "]");
     next.push(JSON.stringify(p) + ":" + JSON.stringify(t.next.toString()));
   }
-  return `{"version":2,"schema":${JSON.stringify(stateSchema(entities, enums))},"next":{${next.join(",")}},"rows":{${rows.join(",")}}}\n`;
+  return `{"version":2,"schema":${JSON.stringify(stateSchema([...source.values()].map(t => t.ent), sourceEnums))},"next":{${next.join(",")}},"rows":{${rows.join(",")}}}\n`;
 }
 // auth.json v2 adds the issue time to each token digest. Never give an
 // undated session a fresh lifetime when restarting or upgrading.

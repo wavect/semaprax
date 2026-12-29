@@ -1,3 +1,10 @@
+## Review Web migrations before deployment
+
+- [Rehearse a schema change](docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory)
+  from a session-free backup with `--plan-migration`. Use `--migrate-from`
+  to repeat the checks and write the reviewed result to a fresh directory.
+  The original data and backup remain unchanged (#3587).
+
 ## Standalone UTF-8 Rust SDKs
 
 - In an inline `owned;` block, [return a Rust string](crates/semaprax-inline/README.md#return-checked-utf-8-text)

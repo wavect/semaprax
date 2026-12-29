@@ -156,13 +156,17 @@ const emptyTables = entities => new Map(entities.map(ent => [ent.path, { ent, ro
 // and cursors that the more permissive legacy loader would silently repair.
 export function recoverySnapshot(text, entities, enums, account, databaseText) {
   const state = JSON.parse(text);
+  const tables = checkedTables(state, entities, enums, account, databaseText);
+  return sessionFreeSnapshot(state, account, tables);
+}
+
+function checkedTables(state, entities, enums, account, databaseText) {
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every(v => typeof v === "string"))
     throw new Error("invalid publication");
   const tables = emptyTables(entities);
   loadState(state.db, tables, enums, account, false);
-  if (databaseText(tables) !== state.db) throw new Error("expected current database");
-
-  return sessionFreeSnapshot(state, account, tables);
+  if (databaseText(tables, enums) !== state.db) throw new Error("expected current database");
+  return tables;
 }
 
 function sessionFreeSnapshot(state, account, tables) {
@@ -222,7 +226,7 @@ function historicalSchema(schema) {
       return { name, type };
     }) };
   });
-  // recoverySnapshot compares the canonical encoding, including every
+  // checkedTables compares the canonical encoding, including every
   // descriptor and enum, against the original database bytes.
   return { entities, enums };
 }
@@ -247,12 +251,9 @@ function migrationReport(before, after, changed) {
 export function migrateSnapshot(text, entities, enums, account, databaseText) {
   const state = JSON.parse(text);
   const old = historicalSchema(JSON.parse(state.db).schema);
-  let before;
-  const canonical = recoverySnapshot(text, old.entities, old.enums, account, tables => {
-    before = tables;
-    return databaseText(tables, old.enums);
-  });
-  if (canonical !== text) throw new Error("expected a canonical session-free backup");
+  const before = checkedTables(state, old.entities, old.enums, account, databaseText);
+  if (sessionFreeSnapshot(state, account, before) !== text)
+    throw new Error("expected a canonical session-free backup");
 
   const after = emptyTables(entities);
   const changed = loadState(state.db, after, enums, account, true);

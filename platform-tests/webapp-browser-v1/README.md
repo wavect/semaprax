@@ -160,6 +160,22 @@ that malformed bytes in snapshots or legacy mirrors stop startup. A valid
 snapshot containing U+FFFD still repairs corrupt mirrors. The ID check creates the
 last signed 64-bit ID and verifies exhaustion after restart and deletion.
 
+### Rehearse a schema upgrade
+
+From the repository root, with an absolute compiler path and private
+`TMPDIR`, run the [migration replay](check-migration.mjs).
+
+```sh
+node platform-tests/webapp-browser-v1/check-migration.mjs "$SEMAPRAX_BIN"
+```
+
+It creates and verifies Workboard and compiles two updated modules.
+One adds a priority field with a default of 42. The other violates an
+existing row rule. The [live test](migration.mjs) checks the backup from
+a running server, a deterministic plan, refusal of stale inputs or plans,
+and a separate migrated database with the original credentials, history
+and next ID. The old session must fail on the new server.
+
 ## Check readiness
 
 From this directory, set `WORKBOARD_ROOT` to a generated Workboard

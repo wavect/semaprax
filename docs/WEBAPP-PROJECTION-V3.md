@@ -355,6 +355,18 @@ snapshot to the old account entity and login field. Save it independently
 with the ordinary digest. Supply its digits as `MIGRATION_HEX`. Keep the
 ordinary `sha256` for same-version restore.
 
+Both generated servers must support the new flags. If necessary, regenerate
+the original application from its original source with a compatible compiler
+and verify the resulting site. A previously saved ordinary digest alone
+cannot authorize this workflow. The operator must trust the original site,
+the selected data directory and the record of the migration digest.
+
+The migration digest is lowercase SHA-256 over the UTF-8 bytes of compact
+`JSON.stringify(["semaprax.webapp-migration-input.v1", input_sha256, account])`.
+Here `account` is the pair of account entity path and login field name, or
+`null` for a site without accounts. Changing either name or adding or
+removing authentication requires a separate account transition.
+
 Planning takes no `--data` and writes no destination. It uses historical
 field descriptors and [explicit migration functions](#explicit-field-migration),
 checks the resulting rows and all ordinary constraints, and refuses login
@@ -367,6 +379,19 @@ not. Review the single JSON line with schema `semaprax.webapp-migration.v1`.
 - Check `source_digest` and `projection_digest` against the intended site.
   Retain `input_sha256`, `output_sha256` and the reviewed `plan_sha256`.
   Supply the latter as `PLAN_HEX` when applying the plan.
+
+`changed` indicates a stored schema change. Each `rows` count refers to
+the input. The sorted `transformed` list names explicit migration steps
+run on populated tables. A step can run even when its destination field's
+type stayed the same. Review these steps on every schema change.
+The plan includes field names and counts, never individual row values.
+It omits changes to business logic and policy. Review the source as well.
+
+`input_sha256` and `output_sha256` identify the exact input and candidate
+`state.json` bytes. The plan digest covers the UTF-8 bytes of the compact
+JSON report in emitted key order before adding `plan_sha256`, without a
+trailing newline. Apply repeats the read and validation, recomputes the plan
+and checks both saved digests before creating the destination.
 
 ```sh
 node new/server.mjs --migrate-from BACKUP --expect-migration-sha256 MIGRATION_HEX \

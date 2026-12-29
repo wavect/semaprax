@@ -4825,6 +4825,13 @@ writer and leaves crash recovery under explicit operator control. The self-test
 parent creates a private Node IPC channel for graceful child shutdown, including
 on Windows; forced termination still retains the writer claim.
 
+For [offline Web migrations](WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory),
+`server.mjs` binds a session-free backup to the old account identity.
+`state.mjs` reconstructs historical storage descriptors and runs the new
+site's migration functions and constraints on private tables. Only the
+apply command can publish this candidate. It rechecks both digests before
+claiming a fresh output directory.
+
 `src/doc.rs` projects checked declarations and comments—identity, signature,
 ownership, effects, contracts, members, descriptions—to Markdown or one-line
 `semaprax.doc.v1`, both with `graph::revision`. It reuses formatter writers, so

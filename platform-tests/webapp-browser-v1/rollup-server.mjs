@@ -85,6 +85,41 @@ try {
     assert.deepEqual(JSON.parse(await request("project/window?page=1&sort=expenses&dir=" + dir)),
       { page: 1, total: 2, rows });
   }
+  // The last matching row displaces an earlier candidate on page one.
+  // Ties on the smallest key straddle the page boundary in both lists.
+  const agent = member("Owner", "Agent");
+  const owner = JSON.parse(await create("member", agent));
+  const projects = [], expenses = [];
+  for (let i = 0; i < 26; i++) {
+    const budget = 1 + i % 3;
+    const project = JSON.parse(await create("project", {
+      team_id: 1, customer_id: 1, name: "Window " + i, code: "W" + i,
+      status: "Planned", budget, start_day: 1, due_day: 5,
+    }));
+    const item = { ...expense, project_id: project.id, description: "Window" };
+    // Hidden children on opposite pages still contribute to parent totals.
+    if (i >= 24) await create("expense", { ...item, amount: 10 });
+    expenses.push(JSON.parse(await create("expense", { ...item, member_id: owner.id, amount: budget })));
+    projects.push(project.id);
+  }
+  await create("expense", { ...expense, member_id: owner.id, amount: 20, description: "Unrelated" });
+  await request("session", "POST", { login: agent.email, password });
+  const parents = [];
+  for (const id of projects) parents.push(JSON.parse(await request("project/" + id)));
+  assert.equal(parents[24].expenses, 11);
+  assert.equal(parents[25].expenses, 12);
+  for (const [entity, sort, filter, rows] of [
+    ["project", "budget", "status=Planned", parents],
+    ["expense", "amount", "state=Draft", expenses],
+  ]) {
+    const sorted = rows.slice().sort((a, b) => b[sort] - a[sort]);
+    const path = entity + "/window?q=window&filter." + filter + "&sort=" + sort + "&dir=desc&page=";
+    for (const [number, page] of [[1, 1], [99, 2]]) {
+      assert.equal(await request(path + number), JSON.stringify({
+        page, total: 26, rows: sorted.slice((page - 1) * 25, page * 25),
+      }));
+    }
+  }
   console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");
 } finally {
   await stop(fixture);

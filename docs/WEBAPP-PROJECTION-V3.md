@@ -220,6 +220,31 @@ contains the change. [Review the stored data](#review-a-write-after-an-interrupt
 or [check the active account](#when-sign-out-cannot-be-confirmed) before
 deciding what to do next.
 
+### Recover an unfinished storage stage
+
+Keep the data directory private on a trusted local filesystem. Only the
+service account should be able to write there. Exclusive file creation
+assumes a single writer and cannot protect against another process
+replacing files during a save.
+
+If startup reports `unfinished storage stage`, it has refused to repair
+the mirrors because a [reserved temporary path](WEBAPP-PROJECTION-V1.md#output)
+is occupied.
+
+1. Pause automatic restarts and confirm the writer has stopped. Check
+   `.writer-lock/owner.json` before removing a stale claim.
+2. Move leftover stages to a private quarantine outside the data
+   directory. They can contain credentials and personal data. Never
+   rename a stage into place or copy its contents into live files.
+3. Preserve `state.json`. Its rename commits the snapshot. Restart the
+   same application to rebuild mirrors from it, then check readiness
+   and audit history before resuming traffic.
+
+Only when `state.json` is absent can startup read legacy files directly.
+Those files may be incomplete or from different saves. Never delete a
+damaged snapshot to force this fallback. If an expected snapshot is
+missing or corrupt, [restore a verified backup](#back-up-and-restore).
+
 ## Back up and restore
 
 Run the same generated app against its data directory while its single

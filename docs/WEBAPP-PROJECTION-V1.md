@@ -189,6 +189,14 @@ the basename or output directory.
   directory; Windows flushes the published file because Node does not expose
   a directory descriptor there. Flush errors retain the same pre/post-publication
   failure behavior. This profile does not promise recovery from power loss.
+- Reserve `state.json.tmp`, `db.json.tmp`, `auth.json.tmp` and
+  `audit.jsonl.tmp` in the trusted local data directory. Saves and
+  startup mirror repair create each temporary file exclusively with
+  mode `0600` on POSIX. Cleanup removes only files that operation
+  created. A collision during staging aborts the save before publication
+  and rolls back its changes. At startup, any occupied stage path stops
+  the server before it rewrites any mirror. See [recovery after an
+  interrupted save](WEBAPP-PROJECTION-V3.md#recover-an-unfinished-storage-stage).
 - The canonical data directory has one exclusive `.writer-lock` claim, acquired
   before loading state. A second writer, including through a symlink alias,
   fails startup. The [serving process](WEBAPP-PROJECTION-V3.md#stop-and-restart)

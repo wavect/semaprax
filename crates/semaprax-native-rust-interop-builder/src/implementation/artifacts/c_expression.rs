@@ -519,7 +519,9 @@ fn c_expression_linear(
                         .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                     Some(name)
                 };
-                write!(lines, "if({condition}){{")
+                // Test the checked boolean once. Wrapping a generated equality
+                // directly in if(...) triggers Clang's -Wparentheses-equality.
+                write!(lines, "if(0!=({condition})){{")
                     .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                 frames.push(CExpressionFrame::IfThen(else_branch, name));
                 frames.push(CExpressionFrame::Enter(then_branch));
@@ -1031,11 +1033,11 @@ fn c_expr_iterative(
                 contexts[then_context] = Vec::new();
                 contexts[else_context] = Vec::new();
                 if let Some(name) = name {
-                    contexts[context].push(format!("if({condition}){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
+                    contexts[context].push(format!("if(0!=({condition})){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
                     results.push(name);
                 } else {
                     contexts[context].push(format!(
-                        "if({condition}){{{then_lines}}}else{{{else_lines}}}"
+                        "if(0!=({condition})){{{then_lines}}}else{{{else_lines}}}"
                     ));
                     results.push("INT64_C(0)".to_owned());
                 }

@@ -326,11 +326,11 @@ fn replay_c_expression(
                 contexts[then_context] = Vec::new();
                 contexts[else_context] = Vec::new();
                 if let Some(name) = name {
-                    contexts[context].push(format!("if({condition}){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
+                    contexts[context].push(format!("if(0!=({condition})){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
                     values.push(name);
                 } else {
                     contexts[context].push(format!(
-                        "if({condition}){{{then_lines}}}else{{{else_lines}}}"
+                        "if(0!=({condition})){{{then_lines}}}else{{{else_lines}}}"
                     ));
                     values.push("INT64_C(0)".to_owned());
                 }
@@ -754,7 +754,7 @@ fn replay_c_expression_linear_independent(
                         .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                     Some(name)
                 };
-                write!(lines, "if({condition}){{")
+                write!(lines, "if(0!=({condition})){{")
                     .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                 frames.push(ReplayCExpressionFrame::FinishThen(else_branch, name));
                 frames.push(ReplayCExpressionFrame::Evaluate(then_branch));
@@ -1081,7 +1081,7 @@ fn replay_c_expression_recursive_reference(
                 let _ =
                     replay_c_expression(else_branch, imports, temporary_count, &mut else_lines)?;
                 lines.push(format!(
-                    "if({condition}){{{}}}else{{{}}}",
+                    "if(0!=({condition})){{{}}}else{{{}}}",
                     then_lines.join(""),
                     else_lines.join("")
                 ));
@@ -1100,7 +1100,7 @@ fn replay_c_expression_recursive_reference(
             let else_value =
                 replay_c_expression(else_branch, imports, temporary_count, &mut else_lines)?;
             lines.push(format!(
-                "if({condition}){{{}{name}={then_value};}}else{{{}{name}={else_value};}}",
+                "if(0!=({condition})){{{}{name}={then_value};}}else{{{}{name}={else_value};}}",
                 then_lines.join(""),
                 else_lines.join("")
             ));

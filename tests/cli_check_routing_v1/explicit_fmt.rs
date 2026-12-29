@@ -1,4 +1,4 @@
-//! Exercise the real formatter with no compiler or JSON library linked into the probe.
+use super::temp_dir::TempDir;
 use std::fs;
 use std::process::Command;
 
@@ -6,8 +6,7 @@ use std::process::Command;
 fn explicit_fmt_restores_workboard_and_previews_without_writing() {
     const ORIGINAL: &str = include_str!("../../examples/webapp/workboard.spx");
     const FILE: &str = "workboard.spx";
-    let root = std::env::temp_dir().join(format!("semaprax-explicit-fmt-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = TempDir::new("explicit-fmt");
     let path = root.join(FILE);
     fs::write(&path, ORIGINAL).unwrap();
 
@@ -39,10 +38,25 @@ fn explicit_fmt_restores_workboard_and_previews_without_writing() {
     ] {
         let out = fmt(&["--explicit", FILE, "--check", flag], 1);
         assert!(out.stderr.is_empty());
-        let preview = String::from_utf8(out.stdout).unwrap();
-        assert!(preview.contains(&format!(r#""schema":"{schema}""#)));
-        assert!(preview.contains(r#""canonical":false"#));
-        assert!(preview.contains(r#""path":"workboard.spx""#));
+        let preview: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(preview["schema"], schema);
+        assert_eq!(preview["canonical"], false);
+        let change = &preview["changes"][0];
+        assert_eq!(change["path"], FILE);
+        let edits: Vec<(usize, usize, String)> = if flag == "--edits" {
+            serde_json::from_value(change["edits"].clone()).unwrap()
+        } else {
+            vec![(
+                change["start"].as_u64().unwrap() as usize,
+                change["end"].as_u64().unwrap() as usize,
+                change["replacement"].as_str().unwrap().to_owned(),
+            )]
+        };
+        let mut replay = short.clone();
+        for (start, end, text) in edits.into_iter().rev() {
+            replay.replace_range(start..end, &text);
+        }
+        assert_eq!(replay, ORIGINAL);
         unchanged(&short);
     }
     for option in ["--explicit", "--compact", "--json", "--edits"] {
@@ -63,5 +77,5 @@ fn explicit_fmt_restores_workboard_and_previews_without_writing() {
     let bad = fmt(&["--explicit", FILE], 1);
     assert!(String::from_utf8_lossy(&bad.stderr).contains("SPX-P104"));
     unchanged(invalid);
-    fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

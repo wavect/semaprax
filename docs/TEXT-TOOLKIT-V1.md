@@ -137,6 +137,11 @@ server's format decide the same way: a file that the nearest `semaprax.toml`
 above it lists as a source gets the text with the functions, any other file
 the short text.
 
+For a standalone file that should keep the full definitions, use
+[`semaprax fmt --explicit <file.spx>`](CANONICAL-COMMENTS-V1.md#explicit-source-formatting).
+Add `--check` to verify that spelling after a semantic patch. Ordinary
+`fmt --check` still expects the shorter spelling when it can omit a function.
+
 With its functions the text of `string_split` is about 860 bytes and that of
 `string_lines` about 830, plus the module name in each identity (measured for
 module `app.t`; no tokenizer was at hand for a token count). That is the cost

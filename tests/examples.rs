@@ -112,23 +112,27 @@ fn every_example_below_the_top_level_is_canonical() {
 
     for path in paths {
         let source = std::fs::read_to_string(&path).unwrap();
-        let canonical = match semaprax::parse_with_comments(&source, &path) {
-            Ok((program, comments)) => {
-                semaprax::format::comments::canonical_with_comments(&program, &comments)
-            }
+        let (canonical, repair) = match semaprax::parse_with_comments(&source, &path) {
+            Ok((program, comments)) => (
+                semaprax::format::comments::canonical_with_comments(&program, &comments),
+                "run `semaprax fmt --explicit <file.spx>`",
+            ),
             Err(source_error) => {
                 let laws = semaprax::native_law_source::parse(
                     &source,
                     path.to_str().expect("example path is UTF-8"),
                 )
                 .unwrap_or_else(|_| panic!("{source_error}"));
-                semaprax::native_law_source::canonical(&laws)
+                (
+                    semaprax::native_law_source::canonical(&laws),
+                    "use the native law formatter `native_law_source::canonical`",
+                )
             }
         };
         assert_eq!(
             canonical,
             source,
-            "{} is not canonical; run `semaprax fmt` on it",
+            "{} needs canonical formatting. To repair it, {repair}",
             path.display()
         );
     }

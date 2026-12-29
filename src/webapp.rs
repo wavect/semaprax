@@ -182,6 +182,24 @@ pub fn generate(source_path: &Path) -> Result<Projection, Vec<Diagnostic>> {
     generate_with_options(source_path, &ProjectionOptions::default())
 }
 
+// Bind the emitted application, excluding the source filename comment and
+// the two digest exports. Lengths count UTF-8 bytes, including any newlines.
+fn projection_digest(source_digest: &str, body: &str, runtime: &[(&str, &str)]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"semaprax.webapp.projection.v1\0");
+    let mut item = |value: &str| {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value.as_bytes());
+    };
+    item(source_digest);
+    item(body);
+    for &(name, content) in runtime {
+        item(name);
+        item(content);
+    }
+    format!("sha256:{}", crate::digest_hex::encode_bytes(&hash.finalize()))
+}
+
 /// Project one source file with explicit presentation metadata.
 pub fn generate_with_options(
     source_path: &Path,
@@ -209,6 +227,10 @@ pub fn generate_with_options(
         schema.push_str(digest);
         schema.push('\n');
         schema.push_str(&body);
+        let pin = projection_digest(digest, &body, &RUNTIME_FILES);
+        schema.push_str("export const projectionDigest = ");
+        schema.push_str(&translate::js_string(&pin));
+        schema.push_str(";\n");
         schema.push_str("export const sourceDigest = ");
         schema.push_str(&translate::js_string(digest));
         schema.push_str(";\n");

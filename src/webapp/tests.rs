@@ -68,23 +68,43 @@ fn schema(projection: &Projection) -> &str {
 }
 
 fn source_pin(source: &str) -> String {
+    pin_bytes(source.as_bytes())
+}
+
+fn pin_bytes(bytes: &[u8]) -> String {
     use sha2::Digest as _;
     use std::fmt::Write as _;
 
     let mut digest = String::from("sha256:");
-    for byte in Sha256::digest(source.as_bytes()).iter() {
+    for byte in Sha256::digest(bytes).iter() {
         write!(digest, "{byte:02x}").unwrap();
     }
     digest
+}
+
+// Assemble the specified byte stream independently of the streaming emitter.
+fn projection_pin(digest: &str, body: &str) -> String {
+    let mut bytes = b"semaprax.webapp.projection.v1\0".to_vec();
+    let files = RUNTIME_FILES
+        .into_iter()
+        .flat_map(|(name, text)| [name, text]);
+    for value in [digest, body].into_iter().chain(files) {
+        bytes.extend_from_slice(&u64::try_from(value.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(value.as_bytes());
+    }
+    pin_bytes(&bytes)
 }
 
 // Check both ends against the exact fixture bytes. Digest-like text
 // inside the emitted program remains part of every comparison.
 fn checked_schema_body<'a>(js: &'a str, source: &str) -> Option<&'a str> {
     let digest = source_pin(source);
-    js.strip_prefix(SCHEMA_HEADER)?
+    let (body, pin) = js
+        .strip_prefix(SCHEMA_HEADER)?
         .strip_prefix(&format!("// Source: app.spx {digest}\n"))?
-        .strip_suffix(&format!("export const sourceDigest = \"{digest}\";\n"))
+        .strip_suffix(&format!("export const sourceDigest = \"{digest}\";\n"))?
+        .rsplit_once("export const projectionDigest = ")?;
+    (pin == format!("\"{}\";\n", projection_pin(&digest, body))).then_some(body)
 }
 
 fn schema_body<'a>(projection: &'a Projection, source: &str) -> &'a str {
@@ -96,7 +116,10 @@ fn schema_body_requires_both_exact_source_digests() {
     let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     let header = format!("{SCHEMA_HEADER}// Source: app.spx {digest}\n");
     let body = format!("const label = \"{digest}\";\n");
-    let suffix = format!("export const sourceDigest = \"{digest}\";\n");
+    let pin = projection_pin(digest, &body);
+    let projection = format!("export const projectionDigest = \"{pin}\";\n");
+    let source = format!("export const sourceDigest = \"{digest}\";\n");
+    let suffix = format!("{projection}{source}");
     let js = format!("{header}{body}{suffix}");
     assert_eq!(checked_schema_body(&js, "abc"), Some(body.as_str()));
     assert_eq!(checked_schema_body(&js, "abc\n"), None);
@@ -104,10 +127,64 @@ fn schema_body_requires_both_exact_source_digests() {
     for altered in [
         format!("{}{body}{suffix}", header.replace(digest, &wrong)),
         format!("{header}{body}{}", suffix.replace(digest, &wrong)),
+        format!("{header}{body}{projection}"),
+        format!("{header}{body}{source}"),
+        format!("{header}{body}{source}{projection}"),
+        format!("{header}{body} {suffix}"),
+        js.replace(&pin, digest),
         format!("{js}\n"),
     ] {
         assert_eq!(checked_schema_body(&altered, "abc"), None);
     }
+}
+
+#[test]
+fn projection_digest_tracks_source_title_and_body_but_not_filename() {
+    let path = write_temp("projection-digest", DESK);
+    let plain = generate(&path).unwrap();
+    let body = schema_body(&plain, DESK);
+    let digest = source_pin(DESK);
+    let pin = projection_pin(&digest, body);
+    assert_eq!(generate(&path).unwrap().files, plain.files);
+
+    let renamed = path.with_file_name("renamed.spx");
+    std::fs::write(&renamed, DESK).unwrap();
+    let other = generate(&renamed).unwrap();
+    assert_eq!(
+        schema(&other),
+        schema(&plain).replacen("// Source: app.spx ", "// Source: renamed.spx ", 1)
+    );
+
+    let options = ProjectionOptions::default().with_title("Desk 雪").unwrap();
+    let titled = generate_with_options(&path, &options).unwrap();
+    let titled_body = schema_body(&titled, DESK);
+    assert_ne!(body, titled_body);
+    assert_ne!(pin, projection_pin(&digest, titled_body));
+
+    let changed = format!("{DESK}\n");
+    std::fs::write(&path, &changed).unwrap();
+    let spaced = generate(&path).unwrap();
+    assert_eq!(schema_body(&spaced, &changed), body);
+    assert_ne!(pin, projection_pin(&source_pin(&changed), body));
+}
+
+#[test]
+fn projection_digest_frames_each_runtime_name_and_content_in_order() {
+    let source = source_pin("abc");
+    let digest = |runtime: &[(&str, &str)]| projection_digest(&source, "body", runtime);
+    let pin = digest(&RUNTIME_FILES);
+    assert_eq!(pin, projection_pin(&source, "body"));
+    for i in 0..RUNTIME_FILES.len() {
+        let mut files = RUNTIME_FILES;
+        files[i].0 = "renamed";
+        assert_ne!(digest(&files), pin);
+        files[i] = (RUNTIME_FILES[i].0, "changed");
+        assert_ne!(digest(&files), pin);
+    }
+    let mut reversed = RUNTIME_FILES;
+    reversed.reverse();
+    assert_ne!(digest(&reversed), pin);
+    assert_ne!(digest(&[("a", "bc")]), digest(&[("ab", "c")]));
 }
 
 #[test]

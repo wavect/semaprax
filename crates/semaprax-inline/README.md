@@ -82,6 +82,49 @@ retains its checks, including explicit capability admission, same-thread
 calls, the crossing limit and status propagation. Rust callbacks can have
 effects before a later SEMAPRAX operation fails.
 
+## Keep unsafe code out of the caller
+
+The [second calculator](../../examples/calculator-rust/inline-safe/src/main.rs)
+uses `#![forbid(unsafe_code)]`. The caller imports a macro from a local
+Cargo dependency. The SEMAPRAX declaration, Rust callbacks and grants stay
+in the application. With the same tool settings, run
+
+```sh
+cargo run --locked --offline --manifest-path examples/calculator-rust/inline-safe/Cargo.toml
+```
+
+To adapt your own package, create the
+[bridge crate](../../examples/calculator-rust/inline-safe/bridge/Cargo.toml)
+directly under the package root. Put the `semaprax-inline` build dependency
+on that crate. Add `math-bridge = { path = "bridge" }` to the application's
+dependencies. Use these two files in the bridge.
+
+```rust
+// bridge/build.rs
+fn main() {
+    semaprax_inline::build_adapter("src/main.rs");
+}
+```
+
+```rust
+// bridge/src/lib.rs
+include!(concat!(env!("OUT_DIR"), "/semaprax_inline.rs"));
+```
+
+In the application, replace the generated-file include with
+`use math_bridge::semaprax;`. Keep the same `semaprax! { ... }` block.
+The path passed to `build_adapter` starts at the application root. The
+adapter directory, parent manifest and selected source must be direct
+entries. The helper rejects symlinks in the selected path and refuses
+parent traversal.
+
+Cargo builds the generated SDK and private FFI in the bridge. Its exported
+macro matches the checked declaration and imports the SDK under the
+requested module name. The caller's unsafe-code lint remains in force.
+The bridge and native tools remain trusted dependencies. Keep the bridge
+private to this application. Its Rust metadata contains the source literal
+for matching. A Rust-only edit in the selected file can rebuild the bridge.
+
 ## What Cargo runs
 
 The helper parses a bounded Rust file as data with `syn`. It expands no
@@ -98,9 +141,9 @@ needed. The builder receives the decoded SEMAPRAX source over stdin.
 It produces a fresh nine-file SDK below Cargo's `OUT_DIR`. The helper checks
 the returned target and emits a Rust macro matching the declaration's
 literal tokens. The matcher contains the source in Cargo scratch. Keep
-that directory private. The SDK's private FFI is compiled in the consumer
-crate, so an enclosing `#![forbid(unsafe_code)]` also forbids this adapter.
-Use the separate generated SDK crate for that lint policy.
+that directory private. With `build`, the consumer compiles the private FFI.
+Use [the bridge](#keep-unsafe-code-out-of-the-caller) or the separate
+generated SDK crate when the consumer forbids unsafe code.
 
 Cargo tracks the input file, builder and configured tools. Changing Rust
 outside the block can also rebuild the SDK. Cargo's normal file freshness
@@ -141,3 +184,11 @@ matcher check ran separately with the helper at `e74a372cf`. The four
 parser tests passed. The host-free example printed 42 after compiling
 the corrected Rust return type against the generated SDK with rustc.
 No other host target was exercised.
+
+For the separate dependency, run `bash scripts/opt3515.sh` with the same
+settings. At `b82cdfd24` the arm64 macOS calculator returned 42, then 43
+and finally 42 after restoration. The caller rejected an unsafe function,
+the old bridge rejected the edited declaration and removing the capability
+stopped the build. Both path checks passed. The direct host-free example
+still returned 42. This run used the builder from `4c3228d26` linked
+against the compiler library from `36a40f168`.

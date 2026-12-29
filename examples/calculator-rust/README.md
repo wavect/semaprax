@@ -3,6 +3,8 @@
 To keep both languages in [one Rust file](inline/src/main.rs), use the
 [inline Cargo helper](../../crates/semaprax-inline/README.md). It builds a
 native SDK for the embedded source and checks the declaration before linking.
+For a caller with `#![forbid(unsafe_code)]`, the [inline bridge example](inline-safe/src/main.rs)
+keeps the FFI in a separate [Cargo dependency](../../crates/semaprax-inline/README.md#keep-unsafe-code-out-of-the-caller).
 
 This standalone example has two phases. The setup package calls the public
 SEMAPRAX Native Rust SDK builder for `../calculator.spx`. The consumer package

@@ -273,6 +273,7 @@ fn compare_windows(row: &str, filters: &selected::task::Filters, all: &web::task
     let other = row.replace(r#""id":5"#, r#""id":6"#);
     let low = other.replace(r#""remaining":3"#, r#""remaining":1"#);
     let failed = other.replace(r#""remaining":3"#, r#""remaining":{"error":"overflow"}"#);
+    compare_labeled_windows(row, &low, filters, all);
     let pair = |a: &str, b: &str| format!(r#"{{"page":1,"total":2,"rows":[{a},{b}]}}"#);
     for (body, ids) in [
         (pair(row, &low), [5, 6]),
@@ -352,6 +353,96 @@ fn compare_windows(row: &str, filters: &selected::task::Filters, all: &web::task
             Err(Error::InvalidResponse)
         ));
     }
+}
+
+fn compare_labeled_windows(
+    row: &str,
+    low: &str,
+    filters: &selected::task::Filters,
+    all: &web::task::Filters,
+) {
+    // First occurrence, not numeric order. The other targets repeat across rows.
+    let high = row.replace(r#""project_id":1"#, r#""project_id":9007199254740993"#);
+    let member = r#"{"entity":"member","labels":[]}"#;
+    let first = r#"{"id":9007199254740993,"label":"雪"}"#;
+    let second = r#"{"id":1,"label":"Delta"}"#;
+    let project = format!(r#"{{"entity":"project","labels":[{first},{second}]}}"#);
+    let milestone = r#"{"entity":"milestone","labels":[{"id":2,"label":"Launch"}]}"#;
+    let sprint = r#"{"entity":"sprint","labels":[{"id":3,"label":"June"}]}"#;
+    let groups = format!("{member},{project},{milestone},{sprint}");
+    let rows = format!("{high},{low}");
+    let plain = format!(r#"{{"page":1,"total":2,"rows":[{rows}]}}"#);
+    let body = format!(r#"{{"page":1,"total":2,"rows":[{rows}],"labels":[{groups}]}}"#);
+    let missing = body.replace(&format!("{first},"), "");
+    let excess = (1..=26)
+        .map(|id| format!(r#"{{"id":{id},"label":"extra"}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let bad = [
+        plain,
+        body.replace(&rows, &format!("{low},{high}")),
+        body.replace(low, &high),
+        body.replace(r#""total":2"#, r#""total":3"#),
+        body.replace(r#""page":1"#, r#""page":2"#),
+        body.replace(&groups, &format!("{project},{member},{milestone},{sprint}")),
+        body.replace(member, &project),
+        body.replace(r#""member""#, r#""unknown""#),
+        body.replace(&format!(",{sprint}"), ""),
+        body.replace(&groups, &format!("{groups},{member}")),
+        body.replace(first, second),
+        body.replace(&format!("{first},{second}"), &format!("{second},{first}")),
+        body.replace(first, r#"{"id":9007199254740992,"label":"雪"}"#),
+        body.replace(&format!("{first},{second}"), &excess),
+        body.replace(first, r#"{"id":9007199254740993,"label":false}"#),
+        body.replace(first, r#"{"id":9007199254740993,"label":"雪","extra":0}"#),
+        body.replacen(r#""entity":"#, r#""extra":0,"entity":"#, 1),
+        body.replacen('{', r#"{"extra":0,"#, 1),
+        body.replacen('{', r#"{"labels":[],"#, 1),
+    ];
+    // Both clients expose the same API even without the target modules.
+    macro_rules! check {
+        ($module:ident, $filters:expr) => {{
+            use crate::$module::{
+                client::{Error, LabeledWindow, Request, Sort},
+                task::{labeled_window, window, Column, Row},
+            };
+            let sort = Some(Sort::Desc(Column::remaining));
+            let ordinary = window(1, $filters, sort).unwrap();
+            let req: Request<LabeledWindow<Row>> = labeled_window(1, $filters, sort).unwrap();
+            assert_eq!(req.path(), format!("{}&labels=page", ordinary.path()));
+            assert_eq!(req.method(), "GET");
+            assert!(req.body().is_none());
+            assert!(labeled_window(0, $filters, None).is_err());
+            assert!(ordinary.decode(200, body.as_bytes()).is_err());
+            assert!(req.decode(201, body.as_bytes()).is_err());
+            let page = req.decode(200, body.as_bytes()).unwrap();
+            assert_eq!((page.window.page, page.window.total), (1, 2));
+            assert_eq!(page.window.rows[0].project_id, 9007199254740993);
+            assert_eq!(page.label(0, Column::project_id), Some("雪"));
+            assert_eq!(page.label(1, Column::project_id), Some("Delta"));
+            assert_eq!(page.label(2, Column::project_id), None);
+            assert_eq!(page.label(0, Column::title), None);
+            for index in 0..2 {
+                assert_eq!(page.label(index, Column::member_id), None);
+                assert_eq!(page.label(index, Column::milestone_id), Some("Launch"));
+                assert_eq!(page.label(index, Column::sprint_id), Some("June"));
+            }
+            let hidden = req.decode(200, missing.as_bytes()).unwrap();
+            assert_eq!(hidden.label(0, Column::project_id), None);
+            assert_eq!(hidden.label(1, Column::project_id), Some("Delta"));
+            for wire in &bad {
+                assert!(
+                    matches!(
+                        req.decode(200, wire.as_bytes()),
+                        Err(Error::InvalidResponse)
+                    ),
+                    "{wire}"
+                );
+            }
+        }};
+    }
+    check!(selected, filters);
+    check!(web, all);
 }
 
 fn compare_labels() -> Result<(), selected::client::Error> {

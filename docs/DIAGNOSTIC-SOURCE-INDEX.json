@@ -22,7 +22,7 @@
 "SPX-B111":{"areas":["crates/semaprax-native-rust-interop-builder"],"more_areas":0,"test_only":false,"messages":["Native Rust Interop generated artifact replay failed"],"more":0},
 "SPX-B112":{"areas":["crates/semaprax-native-rust-interop-builder"],"more_areas":0,"test_only":false,"messages":["unknown indexed Project SDK option","indexed Project SDK option is repeated","indexed Project SDK option requires a value"],"more":17},
 "SPX-B113":{"areas":["src/codegen"],"more_areas":0,"test_only":false,"messages":["flat record provider export is absent","flat record native layout disagrees with descriptor","flat record native field order disagrees"],"more":10},
-"SPX-B114":{"areas":["crates/semaprax-native-rust-interop-builder","crates/semaprax-toolchain","src/project"],"more_areas":0,"test_only":false,"messages":["owned-data SDK descriptor replay disagrees","owned-data provider artifact authentication failed","owned-data SDK lower replay failed"],"more":10},
+"SPX-B114":{"areas":["crates/semaprax-native-rust-interop-builder","crates/semaprax-toolchain","src/project"],"more_areas":0,"test_only":false,"messages":["owned-data SDK descriptor replay failed","standalone owned-data SDK requires v8","owned-data SDK descriptor replay disagrees"],"more":12},
 "SPX-B115":{"areas":["src/hir"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-B116":{"areas":["src/project","crates/semaprax-native-rust-interop-builder","src/cli_driver"],"more_areas":3,"test_only":false,"messages":["source-local-future.v1 has no ordinary native emitter"],"more":0},
 "SPX-B117":{"areas":["crates/semaprax-native-rust-interop-builder"],"more_areas":0,"test_only":false,"messages":["Native Rust rich BindingPlan contains an invalid generated import method"],"more":0},

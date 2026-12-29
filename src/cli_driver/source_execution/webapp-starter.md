@@ -1,0 +1,77 @@
+# Workboard
+
+Edit `workboard.spx` to change this task tracker. The eight generated
+files in `site/` include the browser app and server. You need Node.js 22
+or later to run them and SEMAPRAX to regenerate them. No package install
+is needed. Project creation starts no server and creates no credentials.
+
+## Start privately
+
+Run all commands from this project directory on a trusted machine.
+Keep the port private and do not forward it. Anyone who can reach the
+server during setup has full access until the first password is saved.
+
+```sh
+node site/server.mjs --host 127.0.0.1 --port 0 --data data --setup
+```
+
+Open the printed numeric URL exactly as shown in a recent browser.
+
+1. Choose **Member**, then **+ New Member**. Enter your email, check
+   **active**, leave **viewer** off and set a strong, unique password
+   of at least eight UTF-8 bytes. Choose **Create**.
+2. Sign in with that email and password. Choose **Task**, then **+ New Task**.
+   Enter a **Task title**, change **Story points** to 8 and choose **Create**.
+3. On the task detail page, choose **Edit**, change the title and **Save**.
+   Choose **Complete** to finish both workflows together.
+
+## Restart with your data
+
+Press Ctrl+C and wait for the process to exit. Run only one server per
+data directory. Reuse the same directory without `--setup` and open the
+newly printed URL.
+
+```sh
+node site/server.mjs --host 127.0.0.1 --port 0 --data data
+```
+
+## Back up before changing the app
+
+Keep `data/` and `backups/` private. The supplied `.gitignore` excludes
+both directories and `site/`. A backup includes personal data, password
+hashes and audit history. It omits sessions. Use the current server code
+and a fresh backup name each time.
+
+```sh
+mkdir -p backups
+node site/server.mjs --data data --backup-to backups/before-edit
+```
+
+Check that the command succeeded and keep the matching source and compiler
+version for recovery. Never delete `data/state.json` to force a restart.
+
+## Inspect and regenerate
+
+Edit `workboard.spx`. Inspect the HTTP API and semantic graph, then stop
+the server before replacing the generated files.
+
+```sh
+semaprax webapp workboard.spx --api
+semaprax webapp workboard.spx --graph
+semaprax webapp workboard.spx -o site
+```
+
+After successful generation, restart with the same data and reload the
+browser. If the stored schema changed, review the migration and test it
+on a backup copy before using `--migrate` on live data. Removed fields
+can lose data. New, renamed or retyped fields may need migration functions.
+
+## Deploying beyond loopback
+
+For a fresh deployment, provision the first account offline with
+`--init-account` and protected JSON on stdin. Start HTTPS separately
+with a dedicated origin, certificate and private key. Keep secrets
+outside this project. See `docs/WEBAPP-PROJECTION-V3.md` in the
+[SEMAPRAX repository](https://github.com/wavect/semaprax) at your compiler
+revision for **Initialize the first account offline**, **Direct HTTPS**,
+**Back up and restore** and **Explicit field migration**.

@@ -4,6 +4,25 @@
 two coordinated workflows and typed task cards. The same source generates
 the browser UI and local server.
 
+## Create a standalone Workboard
+
+With SEMAPRAX installed, choose a directory that does not exist yet.
+Use `--new` on its own with the destination path.
+
+```sh
+semaprax webapp --new my-workboard
+cd my-workboard
+```
+
+Open `README.md` there for private first-account setup and restart
+instructions. The project includes an editable copy of `workboard.spx`
+and a runnable eight-file `site/` for Node.js 22 or later. Its `.gitignore`
+excludes `/site/`, `/data/` and `/backups/`. Creation starts no server
+and generates no credentials. Regenerate after edits with
+`semaprax webapp workboard.spx -o site`.
+
+## Run the repository example
+
 For deployment, [initialize the first account offline](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
 and start the server over HTTPS. For a local walkthrough from the
 repository root with SEMAPRAX and Node.js 22 or later, run

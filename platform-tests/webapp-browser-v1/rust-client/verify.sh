@@ -1,6 +1,10 @@
 #!/bin/sh
 # Run from the repository root with an already built compiler.
 set -eu
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --sessions-only ]; }; then
+    echo "Usage: sh $0 [--sessions-only]" >&2
+    exit 2
+fi
 : "${SEMAPRAX_BIN:?set SEMAPRAX_BIN to an absolute path}"
 here=platform-tests/webapp-browser-v1
 root=$(mktemp -d "${TMPDIR:-/tmp}/webapp-client.XXXXXXXX")
@@ -15,13 +19,23 @@ project() {
     node "$root/client/contract.mjs" "$root/$2" "$root/$2.json"
 }
 cp examples/webapp/workboard.spx "$root/workboard.spx"
-project "$root/workboard.spx" web
 # Same source and task selection, with two distinct presentation options.
 pin() {
     name="$1"
     shift
     "$SEMAPRAX_BIN" webapp "$root/workboard.spx" --rust-client --entity task --pin-projection "$@" >"$root/client/src/$name.rs"
 }
+pin session_web --sessions
+pin session_reader --sessions --read-only
+export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"
+if [ "${1:-}" = --sessions-only ]; then
+    "$SEMAPRAX_BIN" webapp "$root/workboard.spx" -o "$root/web"
+    cd "$root/client"
+    cargo build --offline --locked --jobs 1 --bin session_client
+    node sessions.mjs "$root/web" "$CARGO_TARGET_DIR/debug/session_client"
+    exit 0
+fi
+project "$root/workboard.spx" web
 pin pinned
 pin pinned_reader --read-only
 pin retitled --title "Operations board"
@@ -43,8 +57,8 @@ cp "$here/lesson.spx" "$root/lesson.spx"
 "$SEMAPRAX_BIN" webapp "$root/lesson.spx" --rust-client --read-only --entity topic >"$root/client/src/topic_web.rs"
 "$SEMAPRAX_BIN" webapp "$here/links.spx" --rust-client --entity node >"$root/client/src/node_web.rs"
 cd "$root/client"
-export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"
 cargo build --offline --locked --jobs 1
+node sessions.mjs "$root/web" "$CARGO_TARGET_DIR/debug/session_client"
 "$CARGO_TARGET_DIR/debug/page_bounds"
 "$CARGO_TARGET_DIR/debug/edge"
 "$CARGO_TARGET_DIR/debug/teamdesk"

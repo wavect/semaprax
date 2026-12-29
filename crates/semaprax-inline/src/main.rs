@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: semaprax-inline preview (--rust-api | --bindings) [--diagnostic-json] < source.rs"
+        "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--diagnostic-json] < source.rs"
     );
     eprintln!(
         "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline> [--callbacks]"
@@ -46,6 +46,9 @@ fn main() -> ExitCode {
             let result = match flag.as_str() {
                 "--rust-api" => {
                     semaprax_inline::write_rust_api(io::stdin().lock(), io::stdout().lock())
+                }
+                "--source" => {
+                    semaprax_inline::write_source(io::stdin().lock(), io::stdout().lock())
                 }
                 "--bindings" => {
                     semaprax_inline::write_bindings(io::stdin().lock(), io::stdout().lock())

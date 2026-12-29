@@ -149,6 +149,16 @@ pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), Pr
         .map_err(|_| PreviewError(PreviewFailure::Write))
 }
 
+/// Write the exact SEMAPRAX source passed to the SDK after it accepts the
+/// selected declarations. This includes private helpers and authored text.
+/// Do not append a newline or copy the configured tool's report to stdout.
+pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
+    let (decl, _) = preview(input).map_err(PreviewError)?;
+    output
+        .write_all(decl.source.as_bytes())
+        .map_err(|_| PreviewError(PreviewFailure::Write))
+}
+
 /// Write a single semaprax.inline-bindings.v1 record after SDK acceptance.
 /// Only this report includes the declared Rust paths. Rust resolves and type
 /// checks them when building the host, never during preview.

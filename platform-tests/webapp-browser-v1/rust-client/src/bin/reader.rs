@@ -13,7 +13,20 @@ use std::task::{Context, Poll, Waker};
 
 fn main() {
     use desk::{client, enums::Priority, task};
+    assert_eq!(client::ReferenceId::new(0), Err(client::Error::InvalidId));
+    let large = task::Filters {
+        project_id: Some(client::ReferenceId::new(9_007_199_254_740_993).unwrap()),
+        member_id: Some(client::ReferenceId::new(i64::MAX).unwrap()),
+        ..Default::default()
+    };
+    let query = "filter.project_id=9007199254740993&filter.member_id=9223372036854775807";
+    assert_eq!(task::filtered(&large).path(), format!("/api/task?{query}"));
+    assert_eq!(
+        task::csv(&large).path(),
+        format!("/api/task?format=csv&{query}")
+    );
     let filters = task::Filters {
+        project_id: Some(client::ReferenceId::new(1).unwrap()),
         priority: Some(Priority::High),
         ..Default::default()
     };
@@ -24,7 +37,7 @@ fn main() {
             assert!(get.body.is_none());
             assert_eq!(
                 get.path,
-                "/api/task/window?page=1&filter.priority=High&labels=page"
+                "/api/task/window?page=1&filter.project_id=1&filter.priority=High&labels=page"
             );
             assert_eq!(
                 get.headers().collect::<Vec<_>>(),

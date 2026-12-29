@@ -84,9 +84,13 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, read_only: bool)
     support(&mut out, read_only);
     let shared = Shared {
         reads: model.entities.len() > 1,
+        references: model.entities.iter().any(has_reference_filter),
         writes: !read_only && model.entities.iter().filter(|e| !account(model, e)).count() > 1,
     };
     shared.emit(&mut out);
+    if shared.references {
+        out.push_str(REFERENCE_FILTER);
+    }
     if model.entities.iter().any(has_bool_filter) {
         out.push_str(BOOL_FILTER);
     }
@@ -207,6 +211,7 @@ impl<'de> ::serde::Deserialize<'de> for {ty} {{
 #[derive(Clone, Copy)]
 struct Shared {
     reads: bool,
+    references: bool,
     writes: bool,
 }
 
@@ -218,8 +223,12 @@ impl Shared {
                 "macro_rules! __spx_reads { ($header:literal,$id:literal,$n:literal; $($field:ident => $wire:literal,)*) => {\n",
             );
             row_reads(out, "$header", Some("$id"));
-            cases_begin(out, "$n");
-            out.push_str("            $(($wire, self.$field.map(|case| case.__wire())),)*\n");
+            let borrow = cases_begin(out, "$n", self.references);
+            writeln!(
+                out,
+                "            $(($wire, self.$field{borrow}.map(|case| case.__wire())),)*"
+            )
+            .unwrap();
             out.push_str(READ_END);
             out.push_str("} }\npub(super) use __spx_reads;\n");
         }
@@ -288,8 +297,15 @@ pub fn list() -> client::Request<::std::vec::Vec<Row>> {
     );
 }
 
-fn cases_begin(out: &mut String, count: impl std::fmt::Display) {
-    writeln!(out, "impl Filters {{\n    fn cases(&self) -> [(&'static str, Option<&'static str>); {count}] {{\n        [").unwrap();
+// Only reference filters borrow their decimal spelling from Filters.
+fn cases_begin(out: &mut String, count: impl std::fmt::Display, references: bool) -> &'static str {
+    let (lifetime, borrow) = if references {
+        ("", ".as_ref()")
+    } else {
+        ("'static ", "")
+    };
+    writeln!(out, "impl Filters {{\n    fn cases(&self) -> [(&'static str, Option<&{lifetime}str>); {count}] {{\n        [").unwrap();
+    borrow
 }
 
 const READ_END: &str = r#"        ]
@@ -327,23 +343,50 @@ fn has_bool_filter(entity: &Entity) -> bool {
     entity.fields.iter().any(|field| field.ty == Ty::Bool)
 }
 
-fn stored_filters(entity: &Entity) -> impl Iterator<Item = (&str, String, &Ty)> {
-    entity.fields.iter().filter_map(|field| {
-        if !matches!(field.ty, Ty::Enum(_) | Ty::Bool) {
-            return None;
+const REFERENCE_FILTER: &str = r#"/// A positive row ID for a stored reference filter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReferenceId(String);
+impl ReferenceId {
+    pub fn new(id: i64) -> Result<Self> {
+        if id <= 0 {
+            return Err(Error::InvalidId);
         }
+        Ok(Self(id.to_string()))
+    }
+    pub(super) fn __wire(&self) -> &str {
+        &self.0
+    }
+}
+"#;
+
+fn has_reference_filter(entity: &Entity) -> bool {
+    entity.fields.iter().any(|field| field.reference.is_some())
+}
+
+fn stored_filters<'a>(
+    entity: &'a Entity,
+    scope: &'a str,
+) -> impl Iterator<Item = (&'a str, String, String)> {
+    entity.fields.iter().filter_map(move |field| {
+        let ty = if field.reference.is_some() {
+            "client::ReferenceId".to_owned()
+        } else if matches!(field.ty, Ty::Enum(_) | Ty::Bool) {
+            rust_type(&field.ty, scope)
+        } else {
+            return None;
+        };
         let wire = field.name.as_str();
         let name = if wire == "search" {
             escaped(wire)
         } else {
             ident(wire)
         };
-        Some((wire, name, &field.ty))
+        Some((wire, name, ty))
     })
 }
 
 fn page(out: &mut String, entity: &Entity, shared_row: Option<(&str, bool)>) {
-    let filters = stored_filters(entity).collect::<Vec<_>>();
+    let filters = stored_filters(entity, "super::").collect::<Vec<_>>();
     if has_bool_filter(entity) {
         out.push_str("use client::BoolFilter as _;\n");
     }
@@ -354,7 +397,6 @@ pub struct Filters {
 "#,
     );
     for (_, name, ty) in &filters {
-        let ty = rust_type(ty, "super::");
         writeln!(out, "    pub {name}: Option<{ty}>,").unwrap();
     }
     out.push_str("}\n");
@@ -371,11 +413,11 @@ pub struct Filters {
         out.push_str(");\n");
         return;
     }
-    cases_begin(out, filters.len());
+    let borrow = cases_begin(out, filters.len(), has_reference_filter(entity));
     for (wire, name, _) in &filters {
         writeln!(
             out,
-            "            ({wire:?}, self.{name}.map(|case| case.__wire())),"
+            "            ({wire:?}, self.{name}{borrow}.map(|case| case.__wire())),"
         )
         .unwrap();
     }

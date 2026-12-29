@@ -154,17 +154,29 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     assert_eq!(enums, ["pub enum Priority {", "pub enum TaskStatus {"]);
 
     compare_labels()?;
+    for id in [i64::MIN, -1, 0] {
+        assert_eq!(
+            selected::client::ReferenceId::new(id),
+            Err(Error::InvalidId)
+        );
+    }
     let filters = task::Filters {
         search: Some("Verify references".into()),
+        project_id: Some(selected::client::ReferenceId::new(1)?),
+        member_id: Some(selected::client::ReferenceId::new(4)?),
         priority: Some(Priority::High),
         status: Some(TaskStatus::Todo),
+        ..Default::default()
     };
     // The full client shares request builders. The standalone client emits
     // them inline. Both must produce the same requests from the same wire row.
     let all = web::task::Filters {
         search: filters.search.clone(),
+        project_id: Some(web::client::ReferenceId::new(1).unwrap()),
+        member_id: Some(web::client::ReferenceId::new(4).unwrap()),
         priority: Some(web::enums::Priority::High),
         status: Some(web::enums::TaskStatus::Todo),
+        ..Default::default()
     };
     assert_eq!(
         task::filtered(&filters).path(),
@@ -226,7 +238,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     );
     assert_eq!(request.method(), "GET");
     assert!(request.body().is_none());
-    assert_eq!(request.path(), "/api/task/page?limit=1&after=4&q=Verify%20references&filter.priority=High&filter.status=Todo");
+    assert_eq!(request.path(), "/api/task/page?limit=1&after=4&q=Verify%20references&filter.project_id=1&filter.member_id=4&filter.priority=High&filter.status=Todo");
     let page = |item: &str| format!(r#"{{"rows":[{item}],"next_after":5}}"#);
     let decoded = request.decode(200, page(row).as_bytes())?;
     assert_eq!(decoded.next_after, Some(5));
@@ -266,7 +278,7 @@ fn compare_windows(row: &str, filters: &selected::task::Filters, all: &web::task
         Some(web::client::Sort::Desc(web::task::Column::remaining)),
     )
     .unwrap();
-    assert_eq!(sorted.path(), "/api/task/window?page=1&q=Verify%20references&filter.priority=High&filter.status=Todo&sort=remaining&dir=desc");
+    assert_eq!(sorted.path(), "/api/task/window?page=1&q=Verify%20references&filter.project_id=1&filter.member_id=4&filter.priority=High&filter.status=Todo&sort=remaining&dir=desc");
     assert_eq!(full.path(), sorted.path());
     assert_eq!(sorted.method(), "GET");
     assert!(sorted.body().is_none());

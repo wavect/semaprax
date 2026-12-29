@@ -1,5 +1,5 @@
 //! Summarize the checked Rust surface without rendering or parsing Rust source.
-use super::{account, ident, rust_type, stored_filters, Field, Model};
+use super::{account, has_reference_filter, ident, rust_type, stored_filters, Field, Model};
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
 
@@ -47,6 +47,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String
         "Fields (or Stored)"
     };
     let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}. The server checks access.\nRow = id:i64 + {stored}{READS}");
+    if model.entities.iter().any(has_reference_filter) {
+        out.push_str("  client::ReferenceId::new(id:i64)? for positive reference filters\n");
+    }
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str("  labeled_window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::LabeledWindow<Row>\n  .window and .label(row_index:usize, Column) -> Option<&str> for listed columns\n");
     }
@@ -86,8 +89,8 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String
             fields(&mut out, "Computed", &e.computed_fields);
         }
         out.push_str("  Filters {search:Option<String>");
-        for (_, name, ty) in stored_filters(e) {
-            write!(out, ", {name}:Option<{}>", rust_type(ty, "")).unwrap();
+        for (_, name, ty) in stored_filters(e, "") {
+            write!(out, ", {name}:Option<{ty}>").unwrap();
         }
         out.push_str("}\n");
         if !e.window_labels.is_empty() {

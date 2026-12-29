@@ -2,6 +2,43 @@
 use super::web::client::Sort;
 use super::{task, transport, Error, Failure, Stage};
 
+fn read_requests() -> Result<(), Error> {
+    fn check<T>(request: super::web::client::Request<T>, path: &str) {
+        assert_eq!(request.method(), "GET");
+        assert_eq!(request.expected_status(), 200);
+        assert_eq!(request.path(), path);
+        assert_eq!(request.body(), None);
+        assert_eq!(
+            request.source_header(),
+            ("X-Semaprax-Source", super::web::SOURCE_DIGEST)
+        );
+        assert!(matches!(request.decode(201, b""), Err(Error::Status(201))));
+    }
+    let filters = task::Filters {
+        search: Some("a +".into()),
+        stage: Some(Stage::Open),
+        review: Some(Stage::Done),
+    };
+    let query = "q=a%20%2B&filter.stage=Open&filter.review=Done";
+    check(task::list(), "/api/task");
+    check(task::get(i64::MAX)?, "/api/task/9223372036854775807");
+    check(task::labels(), "/api/~labels?entity=task");
+    check(task::filtered(&filters), &format!("/api/task?{query}"));
+    check(
+        task::csv(&filters),
+        &format!("/api/task?format=csv&{query}"),
+    );
+    check(
+        task::page(2, Some(3), &filters)?,
+        &format!("/api/task/page?limit=2&after=3&{query}"),
+    );
+    check(
+        task::window(2, &filters, Some(Sort::Desc(task::Column::points)))?,
+        &format!("/api/task/window?page=2&{query}&sort=points&dir=desc"),
+    );
+    Ok(())
+}
+
 fn decoder() -> Result<(), Error> {
     let filters = task::Filters::default();
     for page in [0, i32::MAX as u32 + 1] {
@@ -88,6 +125,7 @@ fn decoder() -> Result<(), Error> {
 }
 
 pub(super) fn exercise() -> Result<(), Failure> {
+    read_requests()?;
     decoder()?;
     // The test transport writes as owner but reads pages as a restricted viewer.
     let filters = task::Filters {

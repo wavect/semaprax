@@ -67,6 +67,28 @@ test("Workboard search waits for 200 ms of quiet and cancels superseded reads", 
     await page.getByLabel("filter stage").selectOption("Done");
     await settled("Page 1 of 1 · 0 rows", "&q=Task+1&filter.stage=Done");
 
+    // A previous fetch can finish after the next key but before its timer.
+    // Deliver an old 401 in that interval. It must not replace the search.
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = (url, options) => {
+        if (!url.startsWith("/api/task/window?")) return fetch(url, options);
+        window.fetch = fetch;
+        return new Promise(resolve => {
+          window.releaseExpiredWindow = () => resolve(new Response("", { status: 401 }));
+        });
+      };
+    });
+    await search.fill("old");
+    await search.press("Enter");
+    await search.fill("new");
+    await page.evaluate(() => window.releaseExpiredWindow());
+    await expect(search).toHaveValue("new");
+    await expect(pager).toHaveCount(0);
+    await expect(csv).toHaveCount(0);
+    await page.clock.runFor(200);
+    await settled("Page 1 of 1 · 0 rows", "&q=new&filter.stage=Done");
+
     await search.fill("Task 24");
     await page.goto(url("#/task/1"));
     await expect(page.locator("#main h1")).toHaveText("Task Task 1");

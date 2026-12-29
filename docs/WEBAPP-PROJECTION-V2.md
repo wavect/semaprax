@@ -272,6 +272,20 @@ requests calculate rollups only for returned rows. The existing all-child
 rollup rule still applies. The candidate bound covers selection only.
 The database stays resident and response bytes and labels can be large.
 
+### Browser search timing
+
+The generated list waits for 200 ms without another nonempty search edit
+before requesting page one. Press Enter to apply pending text immediately.
+Clearing the search or changing a valid filter also applies immediately.
+During input method composition, the browser waits for the committed text
+even if another filter changes.
+
+As soon as an edit starts, the old rows, paging controls and CSV action
+become unavailable. Leaving the view invalidates the timer. Requests
+already sent may still reach the server, but stale responses cannot
+replace a newer view. The delay applies only to the browser. Direct HTTP
+and Rust client requests are unchanged.
+
 ## Authority
 
 As in v1, the projection only reads its source and writes the output

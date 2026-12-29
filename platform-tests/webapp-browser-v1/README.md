@@ -974,3 +974,17 @@ On arm64 macOS with Node.js 24.15.0 and the Web projection at
 `style.css` totaled 91,084 bytes with identity and 28,535 with gzip.
 The 62,549-byte saving excludes headers, the other files, TLS and API calls.
 This measures transfer size only. Compression size can vary by runtime.
+
+### Browser search timing
+
+With `SEMAPRAX_WORKBOARD_ROOT` pointing to generated Workboard, run
+`./node_modules/.bin/playwright test tests/search.spec.mjs tests/search-composition.spec.mjs --workers=1`
+in this directory. The tests pause the Chromium page clock. Six keystrokes
+for `Task 1` spaced 30 ms apart produced one window GET at 200 ms after
+the last edit. An unfinished input method composition produced no window
+GET, including after an enum change. Committing `東京` produced one.
+These counts exclude initial page loads.
+
+After the search change at `fe73e0d87`, the fixed browser asset check
+above measured 92,386 identity bytes and 28,925 gzip bytes on the same
+host and Node.js version.

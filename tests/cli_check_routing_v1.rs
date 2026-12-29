@@ -1240,6 +1240,8 @@ mod diagnostic_edits;
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]
 mod editor_session;
+#[path = "cli_check_routing_v1/explicit_fmt.rs"]
+mod explicit_fmt;
 #[path = "cli_check_routing_v1/inferred_refusals.rs"]
 mod inferred_refusals;
 #[path = "cli_check_routing_v1/lint_arguments.rs"]

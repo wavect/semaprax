@@ -374,6 +374,68 @@ fn preflight_exact_fit() -> Result<(), Error> {
     Ok(())
 }
 
+fn batch_calls() -> Result<(), Error> {
+    use semaprax_generated_native_rust_sdk::{batch, batch::BatchError, remaining_crossings};
+    use std::cell::RefCell;
+
+    let events = RefCell::new(Vec::new());
+    let callbacks = Callbacks {
+        double: |value: i64| {
+            events.borrow_mut().push(("double", value));
+            if value == 0 {
+                NativeRustSdkImportResult::HostFailure
+            } else {
+                NativeRustSdkImportResult::Success(double(value))
+            }
+        },
+        adjust: |value: i64| {
+            events.borrow_mut().push(("adjust", value));
+            NativeRustSdkImportResult::Success(value + 2)
+        },
+    };
+    let mut sdk = NativeRustSdk::new(callbacks, &["host.math"])?;
+    let input = |value| named::apply { value };
+    assert!(matches!(batch::apply(&mut sdk, &[]), Ok(v) if v.is_empty()));
+    assert_eq!(remaining_crossings(&sdk), 4096);
+    assert!(events.borrow().is_empty());
+
+    assert!(matches!(
+        batch::apply(&mut sdk, &[input(20), input(0), input(7)]),
+        Err(BatchError::Call {
+            completed,
+            error: NativeRustSdkCallError::HostFailed,
+        }) if completed == [42]
+    ));
+    assert_eq!(remaining_crossings(&sdk), 4091);
+    assert_eq!(
+        &*events.borrow(),
+        &[("double", 20), ("adjust", 40), ("double", 0)]
+    );
+
+    // One more entry and failed double leave exactly 1363 complete calls.
+    assert_eq!(sdk.apply(0), Err(NativeRustSdkCallError::HostFailed));
+    let inputs: Vec<_> = (1..=1364).map(input).collect();
+    assert!(matches!(
+        batch::apply(&mut sdk, &inputs),
+        Err(BatchError::Insufficient {
+            requested: 1364,
+            maximum: 1363
+        })
+    ));
+    assert_eq!(remaining_crossings(&sdk), 4089);
+    assert_eq!(events.borrow().len(), 4);
+    let Ok(values) = batch::apply(&mut sdk, &inputs[..1363]) else {
+        panic!("exact-fit batch refused");
+    };
+    assert!(values.into_iter().eq((1..=1363).map(|v| v * 2 + 2)));
+    assert_eq!(remaining_crossings(&sdk), 0);
+    assert!(events.borrow()[4..]
+        .iter()
+        .copied()
+        .eq((1..=1363).flat_map(|v| [("double", v), ("adjust", v * 2)])));
+    Ok(())
+}
+
 fn shared_methods() -> Result<(), Error> {
     let mut host = Host::default();
     let methods = Functions {
@@ -479,6 +541,7 @@ fn main() -> Result<(), Error> {
     named_host()?;
     crossing_budget()?;
     preflight_exact_fit()?;
+    batch_calls()?;
     shared_callbacks()?;
     named_callback_arguments()?;
     std::io::stdout().lock().write_all(b"42\n")?;

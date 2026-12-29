@@ -1,5 +1,8 @@
 ## Review Web migrations before deployment
 
+- Plans show enum edits and count changed values in retained fields (#3588).
+  Offline migration failures give a JSON code and recovery hint without
+  exposing paths or row values (#3589).
 - [Rehearse a schema change](docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory)
   from a session-free backup with `--plan-migration`. Use `--migrate-from`
   to repeat the checks and write the reviewed result to a fresh directory.

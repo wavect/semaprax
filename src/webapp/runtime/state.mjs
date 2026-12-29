@@ -27,6 +27,15 @@ export function constraintErrors(tables, change = null) {
   }
   return errors;
 }
+// Only errors raised during target validation get a migration code.
+// Historical failures still indicate that the supplied backup is invalid.
+class ConstraintFailure extends Error {}
+export class MigrationError extends Error {
+  constructor(code, message = code) {
+    super(message);
+    this.code = code;
+  }
+}
 const numberText = (v) => String(v?.source ?? v);
 export function loadState(bytes, tables, enums, account, migrate) {
   const db = rt.parseJSON(bytes);
@@ -94,11 +103,11 @@ export function loadState(bytes, tables, enums, account, migrate) {
       const errors = rt.evalRules(t.ent, row);
       if (index++ === conflict) errors.push(...rt.keyErrors(keys, row, t.rows));
       for (const field of t.ent.fields) if (field.type === "ref" && !staged.get(field.ref)?.rows.has(row[field.name])) errors.push({ field: field.name, message: "missing reference" });
-      if (errors.length) throw new Error(`stored constraints fail ${path}: ${JSON.stringify(errors)}`);
+      if (errors.length) throw new ConstraintFailure(`stored constraints fail ${path}: ${JSON.stringify(errors)}`);
     }
   }
   const errors = constraintErrors(staged);
-  if (errors.length) throw new Error(`stored cross-row constraints fail: ${JSON.stringify(errors)}`);
+  if (errors.length) throw new ConstraintFailure(`stored cross-row constraints fail: ${JSON.stringify(errors)}`);
   // No caller-visible state changes until every migrated row and all constraints pass.
   for (const [path, t] of staged) { tables.get(path).rows = t.rows; tables.get(path).next = t.next; }
   return migrate && (changed || !db.schema);
@@ -281,15 +290,20 @@ export function migrateSnapshot(text, entities, enums, account, databaseText) {
     throw new Error("expected a canonical session-free backup");
 
   const after = emptyTables(entities);
-  const changed = loadState(state.db, after, enums, account, true);
+  let changed;
+  try { changed = loadState(state.db, after, enums, account, true); }
+  catch (error) {
+    const code = error instanceof ConstraintFailure ? "CONSTRAINT_FAILED" : "MIGRATION_FAILED";
+    throw new MigrationError(code, error.message);
+  }
   if (account) {
     const previous = before.get(account.entity), current = after.get(account.entity);
     if (!previous?.ent.fields.some(f => f.name === account.login && f.type === "string") ||
-        previous.rows.size !== current?.rows.size) throw new Error("account binding changed");
+        previous.rows.size !== current?.rows.size) throw new MigrationError("ACCOUNT_CHANGED", "account binding changed");
     for (const [id, row] of previous.rows) {
-      if (row[account.login] !== current.rows.get(id)?.[account.login]) throw new Error("account login changed");
+      if (row[account.login] !== current.rows.get(id)?.[account.login]) throw new MigrationError("ACCOUNT_CHANGED", "account login changed");
     }
   }
   const copy = sessionFreeSnapshot({ ...state, db: databaseText(after) }, account, after);
-  return { copy, changed, entities: migrationReport(before, after, changed) };
+  return { copy, changed, entities: migrationReport(before, after, changed), enum_changes: changedEnums(old.enums, enums) };
 }

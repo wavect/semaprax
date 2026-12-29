@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors, recoverySnapshot, migrateSnapshot, jsonMemberCount } from "./state.mjs";
+import { loadState, stateSchema, constraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -70,8 +70,21 @@ if (migrationOptions.some(key => optionsSeen.has(key))) {
       !hex("expect-migration-sha256") || (!preview && !hex("expect-plan"))) usage();
   let report;
   try { report = reviewMigration(preview); }
-  catch {
-    console.error("migration failed; check the verified app, backup, saved digests, migration rules and fresh destination");
+  catch (error) {
+    // Select fixed text only. Paths, rule messages, input values, digests
+    // and underlying Node exception strings never cross this boundary.
+    const hints = {
+      INVALID_BACKUP: "Check that the backup contains one canonical, session-free state.json.",
+      INPUT_MISMATCH: "Check the migration receipt, backup, account entity and login field.",
+      MIGRATION_FAILED: "Review field types, migration functions and removal of populated tables.",
+      CONSTRAINT_FAILED: "Review row rules, keys, references and cross-row constraints in the new app.",
+      ACCOUNT_CHANGED: "Keep the original login value for every account ID.",
+      PLAN_MISMATCH: "Run the plan again with the verified target app and review the new result.",
+      PUBLICATION_FAILED: "Check the destination before retrying. It may contain a partial or complete copy. Use a fresh directory.",
+    };
+    const code = error instanceof MigrationError && Object.hasOwn(hints, error.code)
+      ? error.code : "INVALID_BACKUP";
+    console.error(JSON.stringify({ schema: "semaprax.webapp-migration-error.v1", code, hint: hints[code] }));
     process.exit(1);
   }
   // Large reports can exceed the stdout pipe buffer.
@@ -247,7 +260,7 @@ function copySnapshot(source, destination, expected) {
 function reviewMigration(preview) {
   const { live, bytes } = snapshotInput(opt[preview ? "plan-migration" : "migrate-from"], true);
   const input = sha(bytes);
-  if (migrationDigest(input) !== opt["expect-migration-sha256"]) throw new Error("migration input changed");
+  if (migrationDigest(input) !== opt["expect-migration-sha256"]) throw new MigrationError("INPUT_MISMATCH");
   const candidate = migrateSnapshot(decodeStorage(bytes), entities, enums, ACCOUNT, databaseText);
   const report = {
     schema: "semaprax.webapp-migration.v1",
@@ -255,10 +268,12 @@ function reviewMigration(preview) {
     input_sha256: input, output_sha256: sha(candidate.copy),
     changed: candidate.changed, entities: candidate.entities,
   };
+  if (candidate.enum_changes.length) report.enum_changes = candidate.enum_changes;
   report.plan_sha256 = sha(JSON.stringify(report));
   if (!preview) {
-    if (opt["expect-plan"] !== report.plan_sha256) throw new Error("migration plan changed");
-    publishSnapshot(live, opt.data, candidate.copy, true);
+    if (opt["expect-plan"] !== report.plan_sha256) throw new MigrationError("PLAN_MISMATCH");
+    try { publishSnapshot(live, opt.data, candidate.copy, true); }
+    catch { throw new MigrationError("PUBLICATION_FAILED"); }
   }
   return report;
 }

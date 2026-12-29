@@ -92,9 +92,6 @@ assert.deepEqual(protoTarget.get("proto").rows.get(1n), Object.assign(Object.cre
   assert.deepEqual(replay.entities[0].transformed, []);
   assert.equal(calls, 1);
   assert.throws(() => review(backup().trimEnd()), /canonical/);
-  assert.throws(() => review(backup(), { ...current, rules: [{ text: "blocked", test: () => false }] }), /constraints/);
-  assert.throws(() => review(backup(), { ...current, migrations: [...current.migrations,
-    { field: "email", inputs: [], value: () => "b@example.test" }] }), /login changed/);
   // Case order matters even without descriptor changes. A retained migration
   // can run again when another field changes, yet leave some values intact.
   {
@@ -130,6 +127,13 @@ assert.deepEqual(protoTarget.get("proto").rows.get(1n), Object.assign(Object.cre
     assert.deepEqual(migrate(result.copy).entities, [{ path: "item", status: "retained", rows: 2,
       added: [], removed: [], retyped: [], transformed: [] }]);
   }
+  assert.throws(() => review(backup(), { ...current, migrations: [] }), { code: "MIGRATION_FAILED" });
+  assert.throws(() => review(backup(), { ...current, migrations: [{ ...current.migrations[0],
+    value: () => { throw new Error("private input"); } }] }), { code: "MIGRATION_FAILED" });
+  assert.throws(() => review(backup(), { ...current, rules: [{ text: "blocked", test: () => false }] }),
+    { code: "CONSTRAINT_FAILED", message: /constraints/ });
+  assert.throws(() => review(backup(), { ...current, migrations: [...current.migrations,
+    { field: "email", inputs: [], value: () => "b@example.test" }] }), { code: "ACCOUNT_CHANGED", message: /login changed/ });
   previous.fields[2] = { ...protoField, unexpected: true };
   assert.throws(() => review(backup()), /schema changed/);
 }

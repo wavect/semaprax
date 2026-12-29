@@ -226,9 +226,11 @@ impl Shared {
         out.push_str(COLUMNS);
         if self.reads {
             out.push_str(
-                "macro_rules! __spx_reads { ($header:literal,$id:literal,$n:literal; $($field:ident => $wire:literal,)*) => {\n",
+                "macro_rules! __spx_reads { ($header:literal,$id:literal,$n:literal; $($field:ident: $ty:ty => $wire:literal,)*) => {\n",
             );
             row_reads(out, "$header", Some("$id"));
+            out.push_str(FILTERS_BEGIN);
+            out.push_str("    $(pub $field: Option<$ty>,)*\n}\n");
             let borrow = cases_begin(out, "$n", self.references);
             writeln!(
                 out,
@@ -391,21 +393,16 @@ fn stored_filters<'a>(
     })
 }
 
+const FILTERS_BEGIN: &str = r#"#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filters {
+    pub search: Option<::std::string::String>,
+"#;
+
 fn page(out: &mut String, entity: &Entity, shared_row: Option<(&str, bool)>) {
     let filters = stored_filters(entity, "super::").collect::<Vec<_>>();
     if has_bool_filter(entity) {
         out.push_str("use client::BoolFilter as _;\n");
     }
-    out.push_str(
-        r#"#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Filters {
-    pub search: Option<::std::string::String>,
-"#,
-    );
-    for (_, name, ty) in &filters {
-        writeln!(out, "    pub {name}: Option<{ty}>,").unwrap();
-    }
-    out.push_str("}\n");
     if let Some((header, id_label)) = shared_row {
         write!(
             out,
@@ -413,12 +410,17 @@ pub struct Filters {
             filters.len()
         )
         .unwrap();
-        for (wire, name, _) in &filters {
-            write!(out, " {name} => {wire:?},").unwrap();
+        for (wire, name, ty) in &filters {
+            write!(out, " {name}: {ty} => {wire:?},").unwrap();
         }
         out.push_str(");\n");
         return;
     }
+    out.push_str(FILTERS_BEGIN);
+    for (_, name, ty) in &filters {
+        writeln!(out, "    pub {name}: Option<{ty}>,").unwrap();
+    }
+    out.push_str("}\n");
     let borrow = cases_begin(out, filters.len(), has_reference_filter(entity));
     for (wire, name, _) in &filters {
         writeln!(

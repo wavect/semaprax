@@ -383,7 +383,7 @@ digest are placeholders here.
 Rust API calculator.functions <target> sha256:<hex>
 capabilities [host.math]
 export calculator.apply named::apply {value:i64} -> i64 batch::apply crossings<=3 fresh<=1365
-import host.adjust Callbacks.adjust callback_args::adjust {value:i64} -> i64 failure=host.math.v1
+import host.adjust Callbacks.adjust callback_args::adjust {value:i64} -> i64 failure=status(host.math.v1)
 import host.double Callbacks.double callback_args::double {value:i64} -> i64 failure=infallible
 ```
 

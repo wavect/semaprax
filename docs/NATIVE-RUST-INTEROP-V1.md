@@ -553,8 +553,8 @@ order. See the [calculator output](../examples/calculator-rust/README.md#look-up
   bound, the line ends with `crossings=? fresh=?`. Preview reserves
   no crossings.
 - Each import gives its ID, callback field, argument struct, fields,
-  result type and failure domain or `failure=infallible`. If short names
-  collide, every import uses `QualifiedCallbacks.<encoded>` and
+  result type and either `failure=status(<domain>)` or `failure=infallible`.
+  If short names collide, every import uses `QualifiedCallbacks.<encoded>` and
   `callback_args::<encoded>` under the [qualified naming rules](#imports-that-share-a-name).
 - Fields use generated Rust names in parameter order, as in
   `{left:i64, right:i64}`. Empty structs appear as `{}`.

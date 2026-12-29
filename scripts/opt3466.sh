@@ -54,7 +54,7 @@ assert [(row["id"], row["crossings_upper"]) for row in plan["exports"]] == [
 PY
 cat > consumer/src/main.rs <<'RUST'
 use semaprax_generated_native_rust_sdk::{
-    batch::{self, BatchError}, batch_into, named, preflight::{self, PreflightError},
+    batch::{self, BatchError}, batch_into, checked_callback, named, preflight::{self, PreflightError},
     remaining_crossings, Functions, NativeRustSdk,
 };
 use std::cell::Cell;
@@ -82,6 +82,7 @@ fn main() {
     assert_eq!(batch::step12(&mut sdk, &calls_over_budget),
         Err(BatchError::Insufficient { requested: 2, maximum: 1 }));
     assert_eq!(preflight::limit(&mut sdk, 42), Err(PreflightError::Inconclusive));
+    assert_eq!(checked_callback::limit(&mut sdk)(42), Err(PreflightError::Inconclusive));
     assert_eq!(calls.get(), 0);
     assert_eq!(remaining_crossings(&sdk), 4096);
     assert_eq!(preflight::spx_layer_dot_step12(&mut sdk, 42), Ok(42));
@@ -94,7 +95,12 @@ fn main() {
         preflight::step12(&mut sdk, 42),
         Err(PreflightError::Insufficient { required: 4096, remaining: 0 })
     );
+    assert_eq!(
+        checked_callback::spx_layer_dot_step12(&mut sdk)(42),
+        Err(PreflightError::Insufficient { required: 4096, remaining: 0 })
+    );
     assert_eq!(calls.get(), 4095);
+    assert_eq!(remaining_crossings(&sdk), 0);
 }
 RUST
 cargo generate-lockfile --offline --manifest-path consumer/Cargo.toml

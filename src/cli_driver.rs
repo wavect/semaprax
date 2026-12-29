@@ -37,13 +37,13 @@ mod help_dispatch;
 mod hot_reload;
 #[path = "cli_driver/lint.rs"]
 mod lint;
+#[path = "cli_driver/native_child.rs"]
+mod native_child;
 #[cfg(test)]
 #[path = "cli/native_output_tests.rs"]
 mod native_output_tests;
 #[path = "native_scratch.rs"]
 mod native_scratch;
-#[path = "cli_driver/native_child.rs"]
-mod native_child;
 #[path = "cli_driver/native_test.rs"]
 mod native_test;
 #[path = "cli_driver/options.rs"]

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Replay the inline functions and bridge in one clean Cargo target. Set TMPDIR to SSD scratch.
+set -euo pipefail
+
+for name in SEMAPRAX_INLINE_BUILDER CLANG RUSTC SEMAPRAX_ARCHIVER; do
+    path=${!name:-}
+    if [[ $path != /* || ! -f $path || ! -x $path ]]; then
+        echo "Set $name to an absolute executable path." >&2
+        exit 2
+    fi
+done
+if [[ ${TMPDIR:-} != /* || ! -d $TMPDIR ]]; then
+    echo 'Set TMPDIR to an absolute scratch directory.' >&2
+    exit 2
+fi
+
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "$TMPDIR/opt3526.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+export TMPDIR="$scratch" CARGO_TARGET_DIR="$scratch/target"
+example=examples/calculator-rust/inline-functions
+helper=crates/semaprax-inline
+mkdir -p "$scratch/$example/src" "$scratch/$example/bridge/src" "$scratch/$helper"
+cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
+cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
+cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
+cp "$example/src/main.rs" "$scratch/original.rs"
+cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
+cd "$scratch/$example"
+
+cp "$scratch/original.rs" src/main.rs
+actual=$(cargo run --offline --locked --quiet --jobs 1)
+if [[ $actual != 42 ]]; then
+    echo "Expected 42, got '$actual'." >&2
+    exit 1
+fi
+echo "inline-functions result $actual"
+
+# Change only the second function. The original bridge must reject the
+# entire declaration before linking, without Cargo refreshing the matcher.
+deps="$CARGO_TARGET_DIR/debug/deps"
+bridges=("$deps"/libmath_bridge-*.rlib)
+if [[ ${#bridges[@]} != 1 || ! -f ${bridges[0]} ]]; then
+    echo "Expected one math_bridge rlib in $deps." >&2
+    exit 1
+fi
+sed 's/n > 0/n >= 0/' "$scratch/original.rs" > src/main.rs
+if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+    --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+    -o "$scratch/stale.rmeta" 2>"$scratch/stale.err" ||
+    ! grep -Fq SPX-INLINE004 "$scratch/stale.err"; then
+    echo 'Expected SPX-INLINE004 for a stale bridge matcher.' >&2
+    cat "$scratch/stale.err" >&2
+    exit 1
+fi
+echo 'stale matcher rejected (SPX-INLINE004)'

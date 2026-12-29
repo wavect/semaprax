@@ -142,7 +142,7 @@ impl<O: COutput> CEmitter<'_, O> {
 pub(in crate::codegen::native_emit) fn emit_runtime(output: &mut impl COutput, reuse: bool) {
     output.push_str(WORKER);
     if reuse {
-        output.push_str("#ifndef SPX_NO_ENTRY_WRAPPER\n");
+        output.push_str("#ifdef SPX_PAIR_SCOPE\n");
         output.push_str(include_str!("pair_scope.c"));
         output.push_str("#endif\n");
     }
@@ -151,14 +151,13 @@ pub(in crate::codegen::native_emit) fn emit_runtime(output: &mut impl COutput, r
 
 pub(in crate::codegen::native_emit) const OPEN: &str = r#"#ifdef SPX_PAIR_SCOPE
 struct spx_pair_scope spx_scope = { .context = &spx_ctx };
-struct spx_pair_scope *spx_previous = spx_pair_owner;
-spx_pair_owner = &spx_scope;
+spx_ctx.pair_scope = &spx_scope;
 #endif
 "#;
 
 pub(in crate::codegen::native_emit) const CLOSE: &str = r#"#ifdef SPX_PAIR_SCOPE
 spx_pair_close(&spx_scope);
-spx_pair_owner = spx_previous;
+spx_ctx.pair_scope = NULL;
 #endif
 "#;
 
@@ -203,7 +202,7 @@ static __attribute__((unused)) spx_status_token spx_scoped_pair(
 #ifdef SPX_PAIR_SCOPE
         /* The first split keeps the one-shot path. Only a second eligible
            split starts a reusable worker, scoped to this exact entry. */
-        struct spx_pair_scope *scope = spx_pair_owner;
+        struct spx_pair_scope *scope = ctx->pair_scope;
         bool bound = scope && scope->context == ctx;
         bool reuse = bound && scope->seen;
         if (bound) scope->seen = true;

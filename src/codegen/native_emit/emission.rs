@@ -392,6 +392,17 @@ fn emit_hir_c_with_validated_kind(
     {
         network_io::emit_feature_macros(&mut output);
     }
+    let pairs = scoped_pair::available(output_profile)
+        && program
+            .types
+            .iter()
+            .any(|ty| ty.name == crate::ast::SCOPED_PAIR);
+    let reuse_pairs = pairs
+        && output_profile == NativeOutputProfile::Legacy
+        && semantic.is_none()
+        && selected.is_none()
+        && partition.is_none()
+        && allocation.is_none();
     if output_profile.is_command() {
         emit_native_prelude_without_public_failure(
             &mut output,
@@ -401,11 +412,14 @@ fn emit_hir_c_with_validated_kind(
             output_profile.string_runtime(),
         );
     } else if output_profile == NativeOutputProfile::Legacy && semantic.is_none() {
-        emit_native_prelude_profile(
+        emit_native_prelude_inner(
             &mut output,
             &resource_abi,
             program,
+            ScalarRuntime::Ordinary,
+            false,
             output_profile.string_runtime(),
+            reuse_pairs,
         );
     } else {
         // StdoutTranscript shares Legacy's string representation, but only
@@ -417,6 +431,7 @@ fn emit_hir_c_with_validated_kind(
             ScalarRuntime::Public,
             false,
             output_profile.string_runtime(),
+            false,
         );
     }
     if allocation.is_some() {
@@ -480,17 +495,6 @@ fn emit_hir_c_with_validated_kind(
     if let Some(metering) = semantic {
         semantic_work::emit_runtime(&mut output, metering);
     }
-    let pairs = scoped_pair::available(output_profile)
-        && program
-            .types
-            .iter()
-            .any(|ty| ty.name == crate::ast::SCOPED_PAIR);
-    let reuse_pairs = pairs
-        && output_profile == NativeOutputProfile::Legacy
-        && semantic.is_none()
-        && selected.is_none()
-        && partition.is_none()
-        && allocation.is_none();
     if pairs {
         if semantic.is_none() {
             output.push_str("#define SPX_SCOPED_WORKER 1\n");

@@ -242,26 +242,21 @@ fn emit_fixed_byte_array_declarations(
 )]
 pub(super) fn emit_native_prelude(
     output: &mut impl COutput,
-    resource_abi: &native_resource::NativeResourceAbi,
+    abi: &native_resource::NativeResourceAbi,
     program: &ResolvedProgram,
 ) {
-    emit_native_prelude_inner(
-        output,
-        resource_abi,
-        program,
-        ScalarRuntime::Public,
-        false,
-        StringRuntimeSelection::FROZEN,
-    );
+    let strings = StringRuntimeSelection::FROZEN;
+    let runtime = ScalarRuntime::Public;
+    emit_native_prelude_inner(output, abi, program, runtime, false, strings, false);
 }
 fn emit_native_prelude_profile(
     output: &mut impl COutput,
-    resource_abi: &native_resource::NativeResourceAbi,
+    abi: &native_resource::NativeResourceAbi,
     program: &ResolvedProgram,
     strings: StringRuntimeSelection,
 ) {
     let runtime = ScalarRuntime::profile(strings == NativeOutputProfile::Legacy.string_runtime());
-    emit_native_prelude_inner(output, resource_abi, program, runtime, false, strings);
+    emit_native_prelude_inner(output, abi, program, runtime, false, strings, false);
 }
 fn emit_native_prelude_without_public_failure(
     output: &mut impl COutput,
@@ -277,6 +272,7 @@ fn emit_native_prelude_without_public_failure(
         ScalarRuntime::Core,
         command_carriers,
         strings,
+        false,
     );
 }
 fn emit_native_prelude_inner(
@@ -286,6 +282,7 @@ fn emit_native_prelude_inner(
     runtime: ScalarRuntime,
     command_carriers: bool,
     strings: StringRuntimeSelection,
+    pair_scope: bool,
 ) {
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
@@ -306,6 +303,7 @@ fn emit_native_prelude_inner(
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
         nodes: crate::recursive_variants::program_uses(program),
         selected_final_utf8: strings.selected_final_utf8,
+        pair_scope,
     }
     .emit(output);
     output.push_str(&resource_abi.declarations);

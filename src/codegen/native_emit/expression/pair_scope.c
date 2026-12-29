@@ -1,7 +1,6 @@
 /* Only the standalone entry binds a scope. A child starts with no owner.
    The owner alone changes the lifecycle flags; job and stopping are
    protected by lock. One synchronous submitter, one non-nesting worker. */
-#define SPX_PAIR_SCOPE 1
 struct spx_pair_scope {
     struct spx_context *context;
     pthread_mutex_t lock;
@@ -10,7 +9,6 @@ struct spx_pair_scope {
     struct spx_pair_job *job;
     bool seen, attempted, started, stopping;
 };
-static _Thread_local struct spx_pair_scope *spx_pair_owner;
 
 static void spx_pair_check(int error) {
     if (error) spx_runtime_invariant_failure("scoped worker synchronization");

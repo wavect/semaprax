@@ -38,6 +38,14 @@ fn ordered_results_and_stable_graph() {
     assert!(json.contains("app.main.scoped_pair.right"));
     let c = codegen::emit_c(&program).unwrap();
     assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+    let slot = "struct spx_pair_scope *pair_scope;";
+    assert_eq!(c.matches(slot).count(), 1);
+    let plain = PAIR.replace(
+        "let pair = parallel(twice(n), next(1));\n    pair.left * 10 + pair.right",
+        "twice(n) * 10 + next(1)",
+    );
+    let serial = codegen::emit_c(&parse(&plain, path).unwrap()).unwrap();
+    assert!(!serial.contains("spx_pair_scope"));
     for tls in ["_Thread_local", "thread_local", "__thread"] {
         assert!(!c.contains(tls), "unexpected TLS in standalone pair C: {tls}");
     }

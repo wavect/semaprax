@@ -513,6 +513,7 @@ fn compile(source: &str, adapter: bool) {
     };
     let sdk = format!(r#"include!(concat!(env!("OUT_DIR"), "/{SDK}/{library}"));"#);
     let name = &decl.name;
+    let visibility = decl.visibility;
     let before = if adapter {
         format!("#[doc(hidden)] pub mod __semaprax_sdk {{ {sdk} }}\n#[macro_export]")
     } else {
@@ -536,7 +537,7 @@ fn compile(source: &str, adapter: bool) {
             format!("pub use {root}::exports::*;
                 pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};")
         };
-        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {inner} {items} }}")
+        format!("#[allow(dead_code, unused_imports)] {visibility}mod {name} {{ {inner} {items} }}")
     } else if !decl.bindings.is_empty() {
         let items = if adapter {
             "pub use $crate::__semaprax_sdk::*;"
@@ -544,11 +545,13 @@ fn compile(source: &str, adapter: bool) {
             sdk.as_str()
         };
         let connect = connector(&decl, adapter, &mut checks);
-        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {items} {connect} }}")
+        format!(
+            "#[allow(dead_code, unused_imports)] {visibility}mod {name} {{ {items} {connect} }}"
+        )
     } else if adapter {
-        format!("use $crate::__semaprax_sdk as {name};")
+        format!("{visibility}use $crate::__semaprax_sdk as {name};")
     } else {
-        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {sdk} }}")
+        format!("#[allow(dead_code, unused_imports)] {visibility}mod {name} {{ {sdk} }}")
     };
     let wrapper = format!(
         r#"{before}

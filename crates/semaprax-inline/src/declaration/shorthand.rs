@@ -534,7 +534,11 @@ fn string_body(input: ParseStream<'_>, remaining: usize) -> syn::Result<String> 
     Ok(out)
 }
 
-pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declaration> {
+pub(super) fn parse(
+    input: ParseStream<'_>,
+    name: String,
+    visibility: &'static str,
+) -> syn::Result<Declaration> {
     if !plain(&name) || name.len() + "inline.".len() > 128 {
         return Err(input.error(BODY));
     }
@@ -683,6 +687,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         shorthand: true,
         host_tokens: None,
         name,
+        visibility,
         source,
         raw_start: None,
         exports,

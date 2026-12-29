@@ -45,6 +45,8 @@ pub(super) struct Declaration {
     pub(super) shorthand: bool,
     pub(super) host_tokens: Option<TokenStream>,
     pub(super) name: String,
+    /// Fixed Rust spelling only. Visibility never changes SDK selections.
+    pub(super) visibility: &'static str,
     pub(super) source: String,
     /// One-based Rust line and scalar column immediately after the opening quote.
     pub(super) raw_start: Option<(usize, usize)>,
@@ -58,7 +60,7 @@ pub(super) struct Declaration {
 }
 
 const INVALID: &str = "expected one unconditional top-level semaprax! { ... } declaration";
-const BODY: &str = "expected mod followed by scalar functions with optional permit and Rust imports, an owned block, or literal exports, imports, capabilities and source in order, with valid SDK selections";
+const BODY: &str = "expected optional pub or pub(crate), then mod followed by scalar functions with optional permit and Rust imports, an owned block, or literal exports, imports, capabilities and source in order, with valid SDK selections";
 const COMPLEX: &str = "Rust input exceeds inline syntax limits";
 
 // Bound recursion before asking syn to build a Rust AST. A group limit alone
@@ -206,6 +208,22 @@ fn selection(input: ParseStream<'_>, key: &str, limit: usize) -> syn::Result<Vec
 
 impl syn::parse::Parse for Declaration {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let visibility = if !input.peek(Token![pub]) {
+            ""
+        } else {
+            input.parse::<Token![pub]>()?;
+            if input.peek(syn::token::Paren) {
+                let scope;
+                syn::parenthesized!(scope in input);
+                scope.parse::<Token![crate]>()?;
+                if !scope.is_empty() {
+                    return Err(scope.error(BODY));
+                }
+                "pub(crate) "
+            } else {
+                "pub "
+            }
+        };
         input.parse::<Token![mod]>()?;
         let name = input.parse::<Ident>()?.to_string();
         if !name.is_ascii() || name.starts_with("r#") || name.len() > 128 {
@@ -216,7 +234,7 @@ impl syn::parse::Parse for Declaration {
             || input.peek(shorthand::permit)
             || input.peek(shorthand::owned)
         {
-            return shorthand::parse(input, name);
+            return shorthand::parse(input, name, visibility);
         }
         let exports = selection(input, "exports", 32)?;
         let imports = selection(input, "imports", 32)?;
@@ -236,6 +254,7 @@ impl syn::parse::Parse for Declaration {
             shorthand: false,
             host_tokens: None,
             name,
+            visibility,
             raw_start: raw_start(&token, &source),
             source,
             exports,
@@ -264,6 +283,44 @@ mod tests {
         }
         fn main() { println!("{}", TEXT); }
     "##;
+
+    #[test]
+    fn inline_visibility_is_rust_only_but_matches_the_exact_invocation() {
+        for host in [
+            HOST,
+            "semaprax! { mod math; fn value() -> i64 { 42 } }",
+            "semaprax! { mod math; owned; fn copy(x: &[u8]) -> Vec<u8> { bytes_copy(x) } }",
+            "semaprax! { mod math; permit { host.math }
+                import rust fn twice(x: i64) -> i64 effects { host.math }
+                    failure infallible bind { |x| x * 2 };
+                fn run(x: i64) -> i64 uses { host.math } { twice(x) }
+            }",
+        ] {
+            let private = parse(host).unwrap();
+            assert_eq!(private.visibility, "");
+            for prefix in ["pub ", "pub(crate) "] {
+                let changed = host.replace("mod math", &format!("{prefix}mod math"));
+                let exposed = parse(&changed).unwrap();
+                assert_eq!(exposed.visibility, prefix);
+                assert_ne!(exposed.pattern, private.pattern);
+                assert_eq!(exposed.source, private.source);
+                assert_eq!(exposed.exports, private.exports);
+                assert_eq!(exposed.imports, private.imports);
+                assert_eq!(exposed.capabilities, private.capabilities);
+            }
+        }
+        for bad in [
+            "pub()",
+            "pub(self)",
+            "pub(super)",
+            "pub(in crate)",
+            "pub(crate x)",
+            "pub pub",
+        ] {
+            let host = HOST.replace("mod math", &format!("{bad} mod math"));
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY));
+        }
+    }
 
     #[test]
     fn only_a_direct_declaration_supplies_the_matcher() {

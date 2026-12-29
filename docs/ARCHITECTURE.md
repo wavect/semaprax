@@ -5945,6 +5945,11 @@ reuses those owners and the native runtime while adding only the private
 shared-Vec signature predicate; external roots and older profiles stay closed.
 
 
+`cli_driver/source_execution/webapp_report.rs` creates a fresh Workboard
+project for `webapp --new` and uses the ordinary checked projection.
+`webapp/output.rs` owns [output preflight and per-file publication](WEBAPP-PROJECTION-V1.md#output)
+under a trusted parent with one writer.
+
 The additive [webapp v3](WEBAPP-PROJECTION-V3.md) convention binder lives in
 `webapp/model/v3.rs`; the ordinary translator keeps expression semantics.
 `webapp/translate/creation.rs` projects the same admitted permission AST with

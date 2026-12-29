@@ -1213,6 +1213,28 @@ fn webapp_output_preflights_late_entries_and_replaces_hard_links_without_truncat
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn webapp_output_late_stage_collision_preserves_old_files_and_the_other_stage() {
+    use semaprax::webapp::write;
+    let root = fixture();
+    let mut projection = workboard_projection(&root);
+    let site = root.join("site");
+    write(&site, &projection).unwrap();
+    let original = projection.files.clone();
+    for (_, text) in &mut projection.files {
+        text.push_str("changed");
+    }
+    let stage = site.join(format!(".semaprax-webapp-{}-7.tmp", std::process::id()));
+    fs::write(&stage, "other writer").unwrap();
+    assert_eq!(write(&site, &projection).unwrap_err().code, "SPX-WA104");
+    assert_eq!(fs::read_to_string(stage).unwrap(), "other writer");
+    for (name, text) in original {
+        assert_eq!(fs::read_to_string(site.join(name)).unwrap(), text);
+    }
+    assert_eq!(fs::read_dir(&site).unwrap().count(), 9);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn webapp_output_refuses_linked_root_schema_and_late_entries_before_writing() {
@@ -1224,7 +1246,9 @@ fn webapp_output_refuses_linked_root_schema_and_late_entries_before_writing() {
     let linked = root.join("linked");
     fs::create_dir(&site).unwrap();
     symlink(&site, &linked).unwrap();
-    assert_eq!(write(&linked, &projection).unwrap_err().code, "SPX-WA104");
+    for path in [linked.clone(), linked.join(""), linked.join(".")] {
+        assert_eq!(write(&path, &projection).unwrap_err().code, "SPX-WA104");
+    }
     assert_eq!(fs::read_dir(&site).unwrap().count(), 0);
 
     write(&site, &projection).unwrap();

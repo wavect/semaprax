@@ -102,19 +102,50 @@ The translation keeps SEMAPRAX semantics:
   precondition or postcondition is reported as `{"error": "<code>"}` and never crashes the
   server.
 
+## Start a project
+
+Run `semaprax webapp --new my-board` under a trusted, writable parent.
+This standalone form requires a fresh directory, even if an existing
+directory is empty. It creates editable `workboard.spx`, the checked
+application in `site/`, a [local guide](../src/cli_driver/source_execution/webapp-starter.md)
+and a `.gitignore` for generated files, data and backups. It installs no
+packages, starts no listener and creates no account. Inspect any partial
+project left by an I/O failure before retrying in a fresh directory.
+
+Follow the guide for private loopback setup or
+[offline account provisioning](WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline).
+After editing, stop the server and run
+`semaprax webapp workboard.spx -o site` from the project directory.
+Check stored data compatibility before restarting.
+
 ## Output
 
 The `-o` directory (default `webapp`) receives `schema.js`, the only
-generated file, and five fixed runtime files embedded in the compiler:
-`runtime.js`, `server.mjs`, `index.html`, `app.js`, and `style.css`. The
+generated file, and seven fixed runtime files embedded in the compiler.
+They are `runtime.js`, `server.mjs`, `security.mjs`, `state.mjs`,
+`index.html`, `app.js` and `style.css`. The
 output is deterministic. The first line of `schema.js` is a fixed header,
 and the second line binds the source file name and SHA-256 digest. The
 basename uses lossy UTF-8. Literal backslashes double. Tabs, carriage
 returns and newlines appear as `\t`, `\r` and `\n`. Other controls and
 Unicode line and paragraph separators use lowercase `\u{…}` escapes.
-The digest covers the original source bytes. A non-empty output directory is replaced only when its `schema.js` starts with
-that header; otherwise the command fails with `SPX-WA104` and writes
-nothing.
+The digest covers the original source bytes.
+
+The writer validates the ordered eight-name inventory before creating
+directories. A non-empty output directory needs the fixed header at the
+start of `schema.js`. Only the header bytes are read. A linked output
+directory, a redirected or non-regular destination, or a differently
+spelled entry resolving to a generated name fails preflight with
+`SPX-WA104`. Unrelated files are preserved. The marker identifies an
+output directory and does not authenticate its contents.
+
+Use a trusted parent and a single writer. Exclude concurrent path changes.
+Each file is staged exclusively in the output directory (mode 0600 on
+Unix), synced, then renamed over its destination once all stages are
+ready. Other hard links retain their bytes. The schema is published last.
+Publication is atomic per file only. A crash can leave temporary files,
+and a failed rename can leave mixed versions. Regenerate in a fresh
+directory and verify success before serving the output.
 
 The schema exports the same digest as `sourceDigest`. The browser
 sends it alongside the [projection precondition](WEBAPP-PROJECTION-V3.md#application-source-changes).

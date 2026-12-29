@@ -73,6 +73,15 @@ try {
   await request("expense/1", "GET", undefined, 404);
   assert.deepEqual(JSON.parse(await request("expense/page?limit=1")), { rows: [], next_after: null });
   assert.deepEqual(JSON.parse(await request("expense/window?page=1&sort=amount")), { page: 1, total: 0, rows: [] });
+  // A viewer cannot read the expense. Its references must not leak
+  // through page labels, even though the targets themselves are readable.
+  const groups = ["member", "project", "vendor"];
+  assert.deepEqual(JSON.parse(await request("expense/window?page=1&labels=page")), {
+    page: 1, total: 0, rows: [], labels: groups.map(entity => ({ entity, labels: [] })),
+  });
+  for (const value of ["", "all", "page&labels=page"]) {
+    await request("expense/window?page=1&labels=" + value, "GET", undefined, 400);
+  }
   // v2 explicitly aggregates all children of readable parents.
   await check(12.5);
   // Finite expenses can produce a non-finite sum. Sort errors as one
@@ -115,9 +124,20 @@ try {
     const sorted = rows.slice().sort((a, b) => b[sort] - a[sort]);
     const path = entity + "/window?q=window&filter." + filter + "&sort=" + sort + "&dir=desc&page=";
     for (const [number, page] of [[1, 1], [99, 2]]) {
-      assert.equal(await request(path + number), JSON.stringify({
-        page, total: 26, rows: sorted.slice((page - 1) * 25, page * 25),
-      }));
+      const window = { page, total: 26, rows: sorted.slice((page - 1) * 25, page * 25) };
+      assert.equal(await request(path + number), JSON.stringify(window));
+      if (entity === "expense") {
+        // Every row shares one member and vendor. Project labels follow
+        // the sorted page, excluding both off-page and filtered projects.
+        const labels = [
+          { entity: "member", labels: [{ id: owner.id, label: agent.name }] },
+          { entity: "project", labels: window.rows.map(({ project_id: id }) => ({
+            id, label: "Window " + projects.indexOf(id),
+          })) },
+          { entity: "vendor", labels: [{ id: 1, label: "Supplier" }] },
+        ];
+        assert.equal(await request(path + number + "&labels=page"), JSON.stringify({ ...window, labels }));
+      }
     }
   }
   console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");

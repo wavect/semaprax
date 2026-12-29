@@ -375,6 +375,29 @@ The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
 
+### Guarded Rust actions
+
+The [authenticated Rust client](rust-client/src/main.rs) binds a four-point
+increase to a task snapshot. The viewer receives 403 before row comparison.
+The stale reader receives 412. A fresh request moves the estimate from 3 to
+7 and adds exactly one update to history. The [driver](rust-client/workboard.mjs)
+checks both headers, source drift, missing and malformed digests and the
+unchanged row and history for each refusal.
+
+The [action server probe](action-server.mjs) holds two POST bodies while
+another writer replaces the row. The guarded action gets 412 with unchanged
+persistent state. The ordinary action adds two to the latest estimate.
+Run `node platform-tests/webapp-browser-v1/action-server.mjs "$OUT_DIR"`
+against a freshly generated Workboard app.
+
+On the same Workboard source, the local server from `64dfa457d` returned
+404 for a guarded zero-input action. The server from `19b6af9ee` returned
+200 once and 412 for the stale replay. Both used the same source digest.
+The generated Rust module grew from 33,583 to 33,775 bytes, from 8,972
+to 9,005 o200k_base tokens and from 8,976 to 9,008 cl100k_base tokens.
+The generator harness used the `53471376b` compiler library and the
+[measurement procedure below](#generated-rust-size).
+
 ### Rust page decoding limits
 
 The [page probe](rust-client/src/bin/page_bounds.rs) checks that a cursor

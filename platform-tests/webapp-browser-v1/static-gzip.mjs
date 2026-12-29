@@ -1,14 +1,16 @@
 // node static-gzip.mjs /path/to/generated/workboard (Node.js 22+)
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { get } from "node:http";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { start, stop } from "./tests/fixture.mjs";
 
 assert.equal(process.argv.length, 3, "expected one generated Workboard directory");
-const root = resolve(process.argv[2]);
-const fixture = await start(root);
+const site = resolve(process.argv[2]);
+const root = mkdtempSync(join(tmpdir(), "webapp-gzip-"));
+let fixture;
 
 // node:http preserves the encoded body and sends no implicit Accept-Encoding.
 async function request(path, accept, method = "GET", status = 200) {
@@ -34,7 +36,9 @@ async function representation(name, accept, encoding, original) {
     assert.match(headers.vary ?? "", /(?:^|,)\s*accept-encoding\s*(?:,|$)/i, context);
     assert.equal(headers["content-encoding"], encoding, context);
     assert.equal(headers["content-length"], String(res.body.length), context);
-    assert.equal(headers["content-type"], res.headers["content-type"], context);
+    const type = name.endsWith(".js") ? "text/javascript" : "text/css";
+    assert.equal(headers["content-type"], type + "; charset=utf-8", context);
+    assert.equal(headers["x-content-type-options"], "nosniff", context);
   }
   const decoded = encoding === "gzip" ? gunzipSync(res.body) : res.body;
   assert.ok(decoded.equals(original), res.context);
@@ -42,6 +46,10 @@ async function representation(name, accept, encoding, original) {
 }
 
 try {
+  for (const name of ["app.js", "runtime.js", "style.css", "index.html", "server.mjs", "security.mjs", "state.mjs", "schema.js"]) {
+    copyFileSync(join(site, name), join(root, name));
+  }
+  fixture = await start(root);
   let identityBytes = 0, gzipBytes = 0;
   for (const name of ["app.js", "runtime.js", "style.css"]) {
     const original = readFileSync(join(root, name));
@@ -51,7 +59,7 @@ try {
   assert.ok(gzipBytes < identityBytes);
 
   const css = readFileSync(join(root, "style.css"));
-  for (const accept of [undefined, "", "br", "gzip;q=0", "gzip;q=0, *;q=1", "gzip;q=0.4, identity;q=0.8"]) {
+  for (const accept of [undefined, "", "br", "gzip;q=0", "gzip, gzip;q=0", "gzip;q=1.5", "gzip;q=0, *;q=1", "gzip;q=0.4, identity;q=0.8"]) {
     await representation("style.css", accept, undefined, css);
   }
   for (const accept of ["br, GZip", "*", "identity;q=0, *;q=0.5", "gzip;q=0.6, identity;q=0.2", "gzip, *;q=0"]) {
@@ -73,7 +81,17 @@ try {
       assert.ok(body.equals(readFileSync(join(root, path === "/" ? "index.html" : path))), context);
     }
   }
+  // Same name and byte length, different contents. Never serve a stale buffer.
+  const changed = Buffer.from(css);
+  changed[0] ^= 1;
+  writeFileSync(join(root, "style.css"), changed);
+  await representation("style.css", "gzip", "gzip", changed);
+  const large = Buffer.alloc(128 * 1024 + 1, 32);
+  writeFileSync(join(root, "style.css"), large);
+  await representation("style.css", "gzip", undefined, large);
+  await request("style.css", "gzip, identity;q=0", "GET", 406);
   console.log(JSON.stringify({ identityBytes, gzipBytes, savedBytes: identityBytes - gzipBytes }));
 } finally {
-  await stop(fixture);
+  if (fixture) await stop(fixture);
+  rmSync(root, { recursive: true, force: true });
 }

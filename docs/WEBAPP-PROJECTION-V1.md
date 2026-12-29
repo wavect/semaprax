@@ -145,6 +145,22 @@ Use trusted parent directories and keep paths and contents stable through
 launch. A successful comparison cannot authenticate the source or tell
 you which code a running process loaded.
 
+## Browser asset compression
+
+The Node server negotiates gzip for `app.js`, `runtime.js` and `style.css`
+on GET and HEAD. It sends `Vary: Accept-Encoding` and the selected byte
+length with both methods. `Cache-Control: no-store` still applies. HTML,
+the generated schema, API responses and errors stay uncompressed.
+
+With no coding preference or an empty header the server sends identity.
+Otherwise it uses the [HTTP coding weights](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3),
+preferring gzip on a tie. Explicit names take precedence over `*`.
+An invalid weight counts as zero, and repeated weights for the same
+coding use the lowest value. If neither representation is acceptable,
+the asset request returns 406. The server reuses compression work only
+for identical bytes, with one entry per fixed name. Files larger than
+128 KiB fall back to identity when allowed.
+
 ## Output
 
 The `-o` directory (default `webapp`) receives `schema.js`, the only

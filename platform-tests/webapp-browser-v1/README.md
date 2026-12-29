@@ -960,3 +960,17 @@ running checksum over 8,192 short or 2,048 long comparisons. The early
 difference cases avoid scanning the remaining input. Late differences
 still require a scan. These timings include the checksum loop and exclude
 string construction, page sorting, HTTP and rendering.
+
+### Fixed browser asset transfer
+
+Run `node platform-tests/webapp-browser-v1/static-gzip.mjs "$BOARD"` with
+a generated Workboard directory. The script starts a private copy, checks
+raw GET and HEAD responses and compares every decoded byte with the file.
+It also tests replacement under the same name, the compression size limit,
+and uncompressed HTML, schema, API and error responses.
+
+On arm64 macOS with Node.js 24.15.0 and the Web projection at
+`b57ed35de`, the three response bodies for `app.js`, `runtime.js` and
+`style.css` totaled 91,084 bytes with identity and 28,535 with gzip.
+The 62,549-byte saving excludes headers, the other files, TLS and API calls.
+This measures transfer size only. Compression size can vary by runtime.

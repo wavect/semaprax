@@ -33,8 +33,15 @@ pub(crate) struct OwnedFn {
     pub result: &'static str,
 }
 
+#[derive(Default)]
+pub(super) struct Owned {
+    pub functions: Vec<OwnedFn>,
+    /// Private declarations also participate in SDK profile selection.
+    pub utf8: bool,
+}
+
 pub(super) struct Declaration {
-    pub(super) owned: Option<Vec<OwnedFn>>,
+    pub(super) owned: Option<Owned>,
     pub(super) shorthand: bool,
     pub(super) host_tokens: Option<TokenStream>,
     pub(super) name: String,

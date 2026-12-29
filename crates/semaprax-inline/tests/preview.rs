@@ -2,6 +2,7 @@
 // cargo test --test preview -- --include-ignored for the real preview comparison.
 #![forbid(unsafe_code)]
 
+mod owned_utf8;
 mod state;
 
 use std::io::Write;

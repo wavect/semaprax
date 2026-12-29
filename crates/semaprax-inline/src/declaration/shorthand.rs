@@ -1,6 +1,6 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
-use super::{field, literal, Binding, Declaration, OwnedFn, Target, BODY};
+use super::{field, literal, Binding, Declaration, Owned, OwnedFn, Target, BODY};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
@@ -87,6 +87,10 @@ fn byte_vector(input: ParseStream<'_>) -> syn::Result<()> {
 fn result_type(input: ParseStream<'_>, data: bool) -> syn::Result<(&'static str, &'static str)> {
     if data {
         let ident = input.fork().parse::<Ident>()?;
+        if ident == "String" {
+            input.parse::<Ident>()?;
+            return Ok(("String", "string"));
+        }
         if ident == "Vec" {
             byte_vector(input)?;
             return Ok(("Vec<u8>", "Bytes"));
@@ -502,6 +506,34 @@ fn predicate(input: ParseStream<'_>) -> syn::Result<TokenStream> {
     expression(&group)
 }
 
+const MAX_SOURCE: usize = 16_777_216;
+
+// Match SEMAPRAX canonical_string. Rust's \0 and \xNN escapes are
+// not valid SEMAPRAX string escapes. Keep the original token in the matcher.
+fn string_body(input: ParseStream<'_>, remaining: usize) -> syn::Result<String> {
+    let value = literal(input)?.value();
+    if !input.is_empty() || value.len() > remaining {
+        return Err(input.error(BODY));
+    }
+    let mut out = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0'..='\x1f' | '\x7f' => write!(out, "\\u{{{:x}}}", ch as u32).unwrap(),
+            _ => out.push(ch),
+        }
+        if out.len() >= remaining {
+            return Err(input.error(BODY));
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declaration> {
     if !plain(&name) || name.len() + "inline.".len() > 128 {
         return Err(input.error(BODY));
@@ -521,7 +553,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     } else {
         Profile::Scalar
     };
-    let mut wrappers = (profile == Profile::Owned).then(Vec::new);
+    let mut wrappers = (profile == Profile::Owned).then(Owned::default);
     if profile == Profile::Callbacks {
         input.parse::<permit>()?;
         capabilities = effect_set(input, None)?;
@@ -612,7 +644,14 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
         let body;
         braced!(body in input);
-        let tokens = function_body(&body, &units, result)?;
+        let tokens = if result == "string" && body.peek(syn::LitStr) {
+            string_body(&body, MAX_SOURCE.saturating_sub(source.len()))?
+        } else {
+            function_body(&body, &units, result)?
+        };
+        if let Some(data) = &mut wrappers {
+            data.utf8 |= result == "string";
+        }
         writeln!(
             source,
             "\n@id(\"{id}\")\n{sig} -> {result}{clauses} {{ {tokens} }}"
@@ -622,8 +661,8 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             helpers.push(id);
         } else {
             exports.push(id);
-            if let Some(methods) = &mut wrappers {
-                methods.push(OwnedFn {
+            if let Some(data) = &mut wrappers {
+                data.functions.push(OwnedFn {
                     name: function,
                     params,
                     result: rust_result,
@@ -632,11 +671,11 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
-    if exports.is_empty() || source.len() > 16_777_216 {
+    if exports.is_empty() || source.len() > MAX_SOURCE {
         return Err(input.error(BODY));
     }
     if wrappers.is_some() {
-        // Only the v8 descriptor selection is ordered by stable ID.
+        // Only the owned descriptor selection is ordered by stable ID.
         exports.sort_unstable();
     }
     Ok(Declaration {
@@ -746,7 +785,7 @@ mod tests {
             d.pattern,
             parse(&host.replace("byte_len", "other")).unwrap().pattern
         );
-        let methods = d.owned.unwrap();
+        let methods = d.owned.unwrap().functions;
         assert_eq!(methods.len(), 4);
         for (method, (name, params, result)) in methods.iter().zip([
             ("length", &["&str"][..], "i64"),

@@ -213,8 +213,13 @@ fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
         ))?;
     let mut cmd = Command::new(builder);
     cmd.env_clear();
-    if decl.owned.is_some() {
-        cmd.args(["preview-owned", "--stdin", "--diagnostic-json"]);
+    if let Some(data) = &decl.owned {
+        let mode = if data.utf8 {
+            "preview-owned-utf8"
+        } else {
+            "preview-owned"
+        };
+        cmd.args([mode, "--stdin", "--diagnostic-json"]);
     } else {
         cmd.args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
     }
@@ -249,20 +254,36 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         println!("cargo:rerun-if-env-changed={name}");
         cmd.env(name, configured(name));
     }
-    let owned = decl.owned.is_some();
+    let (mode, schema, package) = if let Some(data) = &decl.owned {
+        let (mode, schema) = if data.utf8 {
+            (
+                "owned-utf8",
+                "semaprax.standalone-owned-utf8-rust-sdk-result.v1",
+            )
+        } else {
+            ("owned", "semaprax.standalone-owned-rust-sdk-result.v1")
+        };
+        (
+            mode,
+            schema,
+            "semaprax-generated-native-rust-owned-data-sdk",
+        )
+    } else {
+        (
+            "source",
+            "semaprax.native-rust-sdk-result.v1",
+            "semaprax-generated-native-rust-sdk",
+        )
+    };
     #[cfg(windows)]
-    if owned {
+    if decl.owned.is_some() {
         for name in ["INCLUDE", "LIB"] {
             println!("cargo:rerun-if-env-changed={name}");
             let value = env::var_os(name).unwrap_or_else(|| panic!("SPX-INLINE001 set {name}"));
             cmd.env(name, value);
         }
     }
-    cmd.args([
-        if owned { "owned" } else { "source" },
-        "--stdin",
-        "--diagnostic-json",
-    ]);
+    cmd.args([mode, "--stdin", "--diagnostic-json"]);
     selections(&mut cmd, decl);
 
     // OUT_DIR belongs to this Cargo build. Only replace our private SDK
@@ -301,17 +322,6 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
     // Never relay a tool's stdout as Cargo instructions.
     let result: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("SPX-INLINE003 malformed SDK result");
-    let (schema, package) = if owned {
-        (
-            "semaprax.standalone-owned-rust-sdk-result.v1",
-            "semaprax-generated-native-rust-owned-data-sdk",
-        )
-    } else {
-        (
-            "semaprax.native-rust-sdk-result.v1",
-            "semaprax-generated-native-rust-sdk",
-        )
-    };
     assert!(
         result["schema"] == schema
             && result["target_triple"] == target
@@ -419,6 +429,7 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
             "i64" => "::core::primitive::i64",
             "u64" => "::core::primitive::u64",
             "bool" => "::core::primitive::bool",
+            "String" => "::std::string::String",
             "Vec<u8>" => "::std::vec::Vec<::core::primitive::u8>",
             "Option<Vec<u8>>" => "::core::option::Option<::std::vec::Vec<::core::primitive::u8>>",
             "Result<Vec<u8>, i64>" => "::core::result::Result<::std::vec::Vec<::core::primitive::u8>, ::core::primitive::i64>",
@@ -519,8 +530,8 @@ fn compile(source: &str, adapter: bool) {
                 "self::__semaprax_sdk",
             )
         };
-        let items = if let Some(functions) = &decl.owned {
-            owned_exports(name, functions, root)
+        let items = if let Some(data) = &decl.owned {
+            owned_exports(name, &data.functions, root)
         } else {
             format!("pub use {root}::exports::*;
                 pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};")
@@ -564,6 +575,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn owned_inline_utf8_keeps_the_literal_matcher_and_types_both_wrappers() {
+        let host = r#"semaprax! { mod packet; owned;
+            private fn greeting() -> String { "雪🦀\n\r\t\0\x01\x7f\"\\$token:tt" }
+            fn text() -> String { greeting() }
+            fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+        }"#;
+        let decl = declaration::parse(host).unwrap();
+        assert!(decl
+            .source
+            .contains(r#"fn greeting() -> string { "雪🦀\n\r\t\u{0}\u{1}\u{7f}\"\\$token:tt" }"#));
+        assert_eq!(decl.pattern, decl.host_tokens.unwrap().to_string());
+        let edited = declaration::parse(&host.replace(r"\0", r"\x00")).unwrap();
+        assert_eq!(decl.source, edited.source);
+        assert_ne!(decl.pattern, edited.pattern);
+        let data = decl.owned.unwrap();
+        assert!(data.utf8);
+        let code = owned_exports(&decl.name, &data.functions, "$crate::__semaprax_sdk");
+        assert!(!code.contains("greeting"));
+        assert!(code.contains("self.0.spx_packet_dot_text()"));
+        assert!(code.contains("Session::new()?.text()"));
+        assert_eq!(
+            code.matches("::core::result::Result<::std::string::String, CallError>")
+                .count(),
+            2
+        );
+        let hidden = declaration::parse(&host.replace("fn text()", "private fn text()")).unwrap();
+        assert!(hidden.owned.unwrap().utf8);
+    }
+
+    #[test]
     fn owned_inline_session_constructs_once_and_dispatches_through_the_retained_sdk() {
         let decl = declaration::parse(
             "semaprax! { mod data_api; owned;
@@ -573,7 +614,8 @@ mod tests {
             }",
         )
         .unwrap();
-        let functions = decl.owned.as_deref().unwrap();
+        assert!(!decl.owned.as_ref().unwrap().utf8);
+        let functions = &decl.owned.as_ref().unwrap().functions;
         for root in ["self::__semaprax_sdk", "$crate::__semaprax_sdk"] {
             let code = owned_exports(&decl.name, functions, root);
             assert_eq!(code.matches("NativeRustOwnedDataSdk::new()").count(), 1);

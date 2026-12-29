@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    batch, exports, named, preflight, remaining_crossings, NativeRustSdk, NativeRustSdkCallError,
-    NativeRustSdkImports, NativeRustSdkStatusClass,
+    batch, batch_into, exports, named, preflight, remaining_crossings, NativeRustSdk,
+    NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -54,6 +54,42 @@ fn main() -> Result<(), exports::Error> {
     ));
     assert_eq!(remaining_crossings(&sdk), before - 2);
     assert!(matches!(batch::divide(&mut sdk, &divisions[2..]), Ok(values) if values == [4]));
+
+    let mut output = [-1, -2, -3, -4];
+    let before = remaining_crossings(&sdk);
+    assert!(matches!(
+        batch_into::divide(&mut sdk, &divisions, &mut output),
+        Err(batch_into::BatchError::Call { completed: 1, error }) if error == status
+    ));
+    assert_eq!(output, [42, -2, -3, -4]);
+    assert_eq!(remaining_crossings(&sdk), before - 2);
+    divisions[1].right = 3;
+    batch_into::divide(&mut sdk, &divisions, &mut output).unwrap();
+    assert_eq!(output, [42, 9, 4, -4]);
+    assert_eq!(remaining_crossings(&sdk), before - 5);
+
+    let maximum = remaining_crossings(&sdk);
+    let items = (0..=maximum)
+        .map(|_| named::divide { right: 2, left: 84 })
+        .collect::<Vec<_>>();
+    let mut results = vec![-1; items.len()];
+    assert!(matches!(
+        batch_into::divide(&mut sdk, &items, &mut results[..1]),
+        Err(batch_into::BatchError::OutputTooShort { requested, available: 1 })
+            if requested == items.len()
+    ));
+    assert!(matches!(
+        batch_into::divide(&mut sdk, &items, &mut results),
+        Err(batch_into::BatchError::Insufficient { requested, maximum: limit })
+            if requested == items.len() && limit == maximum
+    ));
+    assert!(results.iter().all(|&value| value == -1));
+    assert_eq!(remaining_crossings(&sdk), maximum);
+    batch_into::divide(&mut sdk, &items[..maximum as usize], &mut results).unwrap();
+    assert_eq!(remaining_crossings(&sdk), 0);
+    batch_into::divide(&mut sdk, &[], &mut results).unwrap();
+    assert!(results[..maximum as usize].iter().all(|&value| value == 42));
+    assert_eq!(results[maximum as usize], -1);
 
     assert_eq!(failure, exports::Error::Call(status));
     assert_eq!(exports::divide(84, 2)?, 42);

@@ -139,7 +139,30 @@ impl<O: COutput> CEmitter<'_, O> {
     }
 }
 
-pub(in crate::codegen::native_emit) const RUNTIME: &str = r#"
+pub(in crate::codegen::native_emit) fn emit_runtime(output: &mut impl COutput, reuse: bool) {
+    output.push_str(WORKER);
+    if reuse {
+        output.push_str("#ifndef SPX_NO_ENTRY_WRAPPER\n");
+        output.push_str(include_str!("pair_scope.c"));
+        output.push_str("#endif\n");
+    }
+    output.push_str(DISPATCH);
+}
+
+pub(in crate::codegen::native_emit) const OPEN: &str = r#"#ifdef SPX_PAIR_SCOPE
+struct spx_pair_scope spx_scope = { .context = &spx_ctx };
+struct spx_pair_scope *spx_previous = spx_pair_owner;
+spx_pair_owner = &spx_scope;
+#endif
+"#;
+
+pub(in crate::codegen::native_emit) const CLOSE: &str = r#"#ifdef SPX_PAIR_SCOPE
+spx_pair_close(&spx_scope);
+spx_pair_owner = spx_previous;
+#endif
+"#;
+
+const WORKER: &str = r#"
 typedef spx_status_token (*spx_pair_fn)(struct spx_context *, int64_t, int64_t *);
 #if defined(SPX_SCOPED_WORKER) && (defined(__unix__) || defined(__APPLE__)) && !defined(_WIN32)
 #include <pthread.h>
@@ -161,7 +184,9 @@ static void *spx_pair_worker(void *arg) {
     job->status = job->call(&child, job->input, &job->result);
     return NULL;
 }
-#endif
+"#;
+
+const DISPATCH: &str = r#"#endif
 
 static __attribute__((unused)) spx_status_token spx_scoped_pair(
     struct spx_context *ctx, spx_pair_fn first, int64_t x, spx_pair_fn second, int64_t y,
@@ -174,9 +199,25 @@ static __attribute__((unused)) spx_status_token spx_scoped_pair(
             .call = second, .input = y, .depth = ctx->call_depth, .nonce = ctx->invocation_nonce
         };
         pthread_t worker;
-        if (pthread_create(&worker, NULL, spx_pair_worker, &job) == 0) {
+        bool started;
+#ifdef SPX_PAIR_SCOPE
+        /* The first split keeps the one-shot path. Only a second eligible
+           split starts a reusable worker, scoped to this exact entry. */
+        struct spx_pair_scope *scope = spx_pair_owner;
+        bool bound = scope && scope->context == ctx;
+        bool reuse = bound && scope->seen;
+        if (bound) scope->seen = true;
+        if (reuse) started = spx_pair_send(scope, &job);
+        else
+#endif
+        started = pthread_create(&worker, NULL, spx_pair_worker, &job) == 0;
+        if (started) {
             spx_status_token status = first(ctx, x, a);
-            /* A live worker owns the stack slot until this exact join. */
+            /* A left failure cannot release the right call's stack slot. */
+#ifdef SPX_PAIR_SCOPE
+            if (reuse) spx_pair_drain(scope);
+            else
+#endif
             if (pthread_join(worker, NULL) != 0)
                 spx_runtime_invariant_failure("scoped worker join");
             if (status != SPX_STATUS_SUCCESS) return status;

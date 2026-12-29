@@ -716,3 +716,6 @@ fn pair_binding_revalidates_edited_projections_and_new_readers() {
         assert_eq!(format::canonical(&p), canonical);
     }
 }
+
+#[path = "scoped_pair/reused.rs"]
+mod reused;

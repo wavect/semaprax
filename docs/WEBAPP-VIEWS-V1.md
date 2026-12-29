@@ -219,6 +219,12 @@ The browser posts `{"input_amount":2}` to
 increased the estimate from three to four, the new total is six. Zero
 fails the precondition. Checked overflow also leaves the row unchanged.
 
+To require the original estimate, a [Rust client](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust)
+can post the same input to `/api/task/1/actions/add_points/guarded` with
+the row digest from the original read. In this example the change from
+three to four causes HTTP 412 and the estimate stays at four. Browser
+buttons continue to use the ordinary route.
+
 The compiler binds a parameter matching a stored field to that field.
 This takes precedence even for names starting with `input_`. A type
 mismatch is an error. For other parameters, use `input_` followed by

@@ -115,7 +115,7 @@ source and compiler when the contract changes.
 
 - Each `entities` entry gives the record name, route segment `path`, stored
   `fields`, read-only `computed` fields and named `actions`. Each action has
-  its own ordered `inputs`, method, path and success status.
+  its own ordered `inputs`, method, `path`, `guarded_path` and success status.
 - A `ref` field names its target entity path in `ref`. An `enum` field names
   a case list in `enums`. Only payload-free variants used in the wire types
   appear there. Helper functions, policy bodies, presentation records and
@@ -142,6 +142,7 @@ source and compiler when the contract changes.
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
 | Delete | `DELETE /api/{entity}/{id}` | 204, empty | `delete(id)` |
 | Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
+| [Act on a reviewed row](#guard-an-action-from-rust) | `POST /api/{entity}/{id}/actions/{verb}/guarded` | 200, updated row | `actions::<verb>::guarded(&snapshot, &input)` |
 | Incoming links | `GET /api/{entity}/{id}/links` | 200, [readable links by field](WEBAPP-PROJECTION-V3.md#incoming-links) | HTTP only |
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
@@ -519,14 +520,39 @@ to pair the header with the right response.
 
 **Send the header returned by `guarded.header()` with the write.** It
 supplies the name `X-Semaprax-If-Row` and the digest. The other request
-methods and response decoding work as above. Omitting that header sends
-an unconditional request. The server still checks permissions. If the
+methods and response decoding work as above. Omitting that header on PUT
+or DELETE skips the row comparison. The server still checks permissions. If the
 stored values changed, decoding gives `Error::Status(412)`. Fetch the
 latest row and review the draft before sending another write. The
 [stored-row digest](WEBAPP-PROJECTION-V1.md) excludes computed fields
 and cannot detect a change that was reversed. Account clients remain
 read-only. See the [complete Rust caller](../platform-tests/webapp-browser-v1/rust-client/src/main.rs)
 and [loopback transport](../platform-tests/webapp-browser-v1/rust-client/workboard.mjs).
+
+## Guard an action from Rust
+
+If your decision depends on the values you read, pass the snapshot from
+that detail response to `guarded`. For example, prepare a two-point
+increase only for the task you reviewed.
+
+```rust
+use web::{client, task, task::actions::add_points};
+
+fn increase(
+    snapshot: &client::Snapshot<task::Row>,
+) -> Result<client::Guarded<task::Row>, client::Error> {
+    add_points::guarded(snapshot, &add_points::Input { input_amount: 2 })
+}
+```
+
+Send the result with `send_with` or `send_with_async` to include the
+source and row headers. The guarded action requires `X-Semaprax-If-Row`.
+A missing, malformed or stale row digest gives HTTP 412 without a write
+or audit entry. Review a fresh snapshot before deciding what to do next.
+
+Older servers reject the guarded path. Never retry on the ordinary path.
+The ordinary `request` builder and browser buttons act on the latest row
+even if a row header is present.
 
 ## Check the deployed source
 
@@ -567,8 +593,9 @@ no credentials, performs no I/O and retries nothing.
    access. See [session and CSRF behavior](WEBAPP-PROJECTION-V3.md).
 4. To condition a PUT or DELETE on the row originally reviewed, supply
    `X-Semaprax-If-Row` as specified by the [row digest protocol](WEBAPP-PROJECTION-V1.md).
-   This optional digest excludes computed fields. It is distinct from the
-   source digest and does not apply to actions.
+   The digest excludes computed fields and is distinct from the source
+   digest. Only the [guarded action path](#guard-an-action-from-rust)
+   requires it.
 
 The server enforces the 1 MiB request body limit and authorizes each operation.
 A hidden row returns 404 just like a missing one. A missing session can

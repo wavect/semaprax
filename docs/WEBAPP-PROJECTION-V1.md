@@ -117,7 +117,7 @@ The basename, output directory and title override do not enter it.
   of the same stored row as the response. A hidden or missing row returns
   404 without this header. Collections, history and mutations omit it.
   [Rust clients](WEBAPP-CLIENT-V1.md#edit-a-row-from-rust) can forward the
-  digest on PUT or DELETE without reproducing the server's number encoding.
+  digest on PUT, DELETE or a guarded action without re-encoding the row.
 - Generated edit and delete controls send `X-Semaprax-If-Row`. Its value
   is the lowercase hexadecimal SHA-256 of UTF-8 bytes for the entity path,
   one LF and the original row encoded by [`toJSON`](../src/webapp/runtime/runtime.js)
@@ -136,11 +136,19 @@ The basename, output directory and title override do not enter it.
   in place. Comparing never merges edits, writes data or retries the save.
   Copy what you need before reloading. A source or session mismatch still
   clears the view.
-- This optional check detects differences in stored row values. Reverting to
+- `POST /api/{entity}/{id}/actions/{verb}/guarded` requires
+  `X-Semaprax-If-Row`. Copy the `X-Semaprax-Row` value from the detail
+  GET that returned the reviewed row.
+  Use the action's `guarded_path` in `--api --json` with the usual input body.
+  After reading the body and rechecking the session and permissions, the
+  server compares the digest before applying the action. A missing,
+  malformed or stale digest returns 412 without changing the row or history.
+  Older servers reject this path. Never fall back to the ordinary action
+  path, which ignores the row header and acts on the latest row.
+- The row header remains optional for PUT and DELETE. It grants no
+  permissions and detects only differences in stored values. Reverting to
   the same values matches again. Password-only changes and changes to other
-  rows are outside this comparison. The header grants no permissions.
-  Clients that omit it retain the existing API. Named actions still operate
-  on the latest row under the current session and workflow rules.
+  rows are outside this comparison.
 - Persistence publishes one fsynced atomic `DIR/state.json` snapshot containing
   rows, auth, and audit, then refreshes the `db.json`, `auth.json`, and
   `audit.jsonl` mirrors. Startup repairs mirrors from the snapshot. IDs are

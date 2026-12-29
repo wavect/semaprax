@@ -38,6 +38,9 @@ fn ordered_results_and_stable_graph() {
     assert!(json.contains("app.main.scoped_pair.right"));
     let c = codegen::emit_c(&program).unwrap();
     assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+    for tls in ["_Thread_local", "thread_local", "__thread"] {
+        assert!(!c.contains(tls), "unexpected TLS in standalone pair C: {tls}");
+    }
 }
 
 #[test]
@@ -334,19 +337,30 @@ fn main() -> i64 { walk(0, 0) }
     );
     // Check the summand and execution thread on every entry. With reuse
     // refused (R), only the first right call should run on a worker.
-    let bind = "spx_pair_owner = &spx_scope;";
+    let bind = "spx_ctx.pair_scope = &spx_scope;";
+    let clear = "spx_ctx.pair_scope = NULL;";
+    assert_eq!(c.matches(clear).count(), 1);
     assert_eq!(c.matches(bind).count(), 1);
+    let binding = r#"
+    struct spx_context zero = {0};
+    if (!spx_context_is_canonical_zero(&zero)) abort();
+    zero.pair_scope = &spx_scope;
+    if (spx_context_is_canonical_zero(&zero)) abort();
+    spx_ctx.pair_scope = mode() == 'U' ? NULL : &spx_scope;
+"#;
     let entry = r#"
     int index = atomic_fetch_add(spx_param_0 > 0 ? &left_entries : &right_entries, 1);
     int expected = atoi(getenv("PAIR_TAKEN")) == 1 ? 17 : 32 - index;
     if (spx_param_0 != expected && spx_param_0 != -expected) abort();
     int on_worker = spx_param_0 < 0 && mode() != 'S' && (mode() != 'R' || index == 0);
     if (on_worker == on_entry_thread) abort();
+    // Serial fallback uses the caller context. Worker contexts must never inherit its scope.
+    if ((spx_ctx->pair_scope != NULL) != (on_entry_thread && mode() != 'U')) abort();
 "#;
     let instrumented = c
         .replace(walk, &format!("{walk}\n    spx_param_0 = atoi(getenv(\"PAIR_TAKEN\")); spx_param_1 = mode() != 'S';"))
         .replace(leaf, &format!("{leaf}{entry}"))
-        .replace(bind, "spx_pair_owner = mode() == 'U' ? NULL : &spx_scope;")
+        .replace(bind, binding)
         .replace("pthread_create(", "create_probe(")
         .replace("pthread_join(", "join_probe(")
         .replace("int main(void) {", "int main(void) { on_entry_thread = 1; alarm(15); if (atexit(report)) abort();");

@@ -3,6 +3,9 @@ use super::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "webapp_verify_site.rs"]
+mod verify_site;
+
 fn webapp(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("webapp")
@@ -844,6 +847,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
     fs::write(root.join("app.spx"), source).unwrap();
     let switches = [
         "--new",
+        "--verify-site",
         "--title",
         "--output",
         "-o",

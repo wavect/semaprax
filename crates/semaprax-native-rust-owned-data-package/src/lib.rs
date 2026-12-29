@@ -443,10 +443,18 @@ pub fn build_bound_standalone(
     {
         return Err(PackageError::provider());
     }
-    build_and_publish(plan, output)
+    build_impl(plan, output, true)
 }
 
 pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBundle, PackageError> {
+    build_impl(plan, output, false)
+}
+
+fn build_impl(
+    plan: PackagePlan,
+    output: &Path,
+    bound_standalone: bool,
+) -> Result<PackageBundle, PackageError> {
     let target = HostTarget::current().ok_or_else(PackageError::tool)?;
     if plan.provider_c.is_empty()
         || plan.provider_c.len() > MAX_PROVIDER_BYTES
@@ -467,7 +475,13 @@ pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBund
     if !mode_accepts_descriptor(plan.mode, descriptor.schema) {
         return Err(PackageError::descriptor());
     }
-    let sources = render::render_sources(&descriptor, target, plan.mode);
+    // Bound v8 and legacy v8 share the manifest and FFI profile. Only the
+    // explicit bound entry point opts v8 standalone into the newer safe API.
+    let sources = if bound_standalone {
+        render::render_bound_sources(&descriptor, target, plan.mode)
+    } else {
+        render::render_sources(&descriptor, target, plan.mode)
+    };
     let publication = publication::PublicationAuthority::new(output)?;
 
     // Tool/environment authority is frozen before any stage or artifact is

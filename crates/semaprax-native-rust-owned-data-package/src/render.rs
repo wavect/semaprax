@@ -22,6 +22,23 @@ pub(crate) fn render_sources(
     target: HostTarget,
     mode: PackageMode,
 ) -> Sources {
+    sources(descriptor, target, mode, descriptor_bound(mode))
+}
+
+pub(super) fn render_bound_sources(
+    descriptor: &Descriptor,
+    target: HostTarget,
+    mode: PackageMode,
+) -> Sources {
+    sources(descriptor, target, mode, true)
+}
+
+fn sources(
+    descriptor: &Descriptor,
+    target: HostTarget,
+    mode: PackageMode,
+    call_error_traits: bool,
+) -> Sources {
     let cargo_toml = format!(
         "[package]\nname = \"{OWNED_CRATE_NAME}\"\nversion = \"{OWNED_CRATE_VERSION}\"\nedition = \"2021\"\nrust-version = \"1.85\"\npublish = false\nbuild = \"build.rs\"\n\n[lib]\npath = \"lib.rs\"\n\n[workspace]\n"
     );
@@ -29,7 +46,7 @@ pub(crate) fn render_sources(
     Sources {
         cargo_toml,
         build_rs,
-        lib_rs: render_lib(descriptor),
+        lib_rs: render_lib(descriptor, call_error_traits),
         ffi_rs: render_ffi(descriptor, mode),
     }
 }
@@ -47,7 +64,7 @@ pub(super) fn render_signature(output: &mut String, export: &Export) {
     .unwrap();
 }
 
-fn render_lib(descriptor: &Descriptor) -> String {
+fn render_lib(descriptor: &Descriptor, call_error_traits: bool) -> String {
     let mut output = String::from(
         "#[path=\"owned_data_ffi.rs\"]mod ffi;\nmod safe_api{#![forbid(unsafe_code)]\nuse super::ffi;\n#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub enum CallError{SemanticFailure,AdapterRejected,HostFailure}\npub struct NativeRustOwnedDataSdk{context:ffi::Context}\nimpl NativeRustOwnedDataSdk{pub fn new()->Result<Self,CallError>{Ok(Self{context:ffi::Context::new().map_err(Self::map_failure)?})}\n",
     );
@@ -79,7 +96,22 @@ fn render_lib(descriptor: &Descriptor) -> String {
         }
         output.push_str("}).map_err(Self::map_failure)?}\n");
     }
-    output.push_str("}\n}\npub use safe_api::*;\n");
+    output.push_str("}\n");
+    if call_error_traits {
+        output.push_str(
+            r#"impl ::core::fmt::Display for CallError{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+f.write_str(match self{
+Self::SemanticFailure=>"SEMAPRAX semantic failure",
+Self::AdapterRejected=>"SEMAPRAX adapter rejected the call",
+Self::HostFailure=>"SEMAPRAX host failure",
+})
+}}
+impl ::std::error::Error for CallError{}
+"#,
+        );
+    }
+    output.push_str("}\npub use safe_api::*;\n");
     output.replace("map_err(map_failure)", "map_err(Self::map_failure)")
 }
 

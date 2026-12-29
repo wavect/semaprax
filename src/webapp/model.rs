@@ -45,6 +45,7 @@ pub(super) struct Entity {
     pub(super) dashboard: Option<String>,
     pub(super) form: Vec<String>,
     pub(super) table: Vec<String>,
+    pub(super) window_labels: Vec<WindowLabel>,
     pub(super) defaults: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
@@ -58,6 +59,13 @@ pub(super) struct Entity {
     /// Plain-text facts for `webapp --api`: computed names with types,
     /// key fields, and workflow fields.
     pub(super) summary: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(super) struct WindowLabel {
+    pub(super) field: String,
+    pub(super) target: String,
+    pub(super) id_label: bool,
 }
 
 pub(super) struct Model {
@@ -365,7 +373,11 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    let mut windows = vec![views::WindowFields::default(); entities.len()];
     for (function, index, suffix, kind) in &classified {
+        if let Kind::Step(field) = kind {
+            windows[*index].workflows.insert(field.clone());
+        }
         if matches!(kind, Kind::Presentation(Presentation::Defaults))
             && Some(*index) == account_entity
         {
@@ -406,6 +418,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                     )
                     .collect();
                 for column in Translator::constructor(function, "table")? {
+                    windows[*index].columns.insert(column.name.clone());
                     if !columns.contains(column.name.as_str()) {
                         errors.push(shape_error(
                             format!("unknown table column `{}`", column.name),
@@ -799,6 +812,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     if !errors.is_empty() {
         return Err(errors);
     }
+    views::bind_window_labels(&mut entities, windows);
     Ok(Model {
         helpers: translator.helpers(),
         enums,

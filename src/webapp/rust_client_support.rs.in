@@ -550,10 +550,10 @@ impl<'de, R: Deserialize<'de>> DeserializeSeed<'de> for TakeRows<R> {
     }
 }
 
-struct WindowRows<R>(Vec<Object<R>>);
-impl<'de, R: Deserialize<'de>> Deserialize<'de> for WindowRows<R> {
+struct WindowRows<R, const LIMIT: usize = { WINDOW_SIZE as usize }>(Vec<Object<R>>);
+impl<'de, R: Deserialize<'de>, const LIMIT: usize> Deserialize<'de> for WindowRows<R, LIMIT> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        TakeRows(WINDOW_SIZE as usize, PhantomData).deserialize(d).map(Self)
+        TakeRows(LIMIT, PhantomData).deserialize(d).map(Self)
     }
 }
 
@@ -565,10 +565,14 @@ fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Re
         total: u64,
         rows: WindowRows<T>,
     }
-    let Paging::Window(requested, sort) = request.paging else {
+    let Object(Wire { page, total, rows }) = decode_json::<Object<Wire<R>>>(bytes)?;
+    checked_window(&request.paging, page, total, rows)
+}
+
+fn checked_window<R: WindowRow>(paging: &Paging, page: u32, total: u64, rows: WindowRows<R>) -> Result<Window<R>> {
+    let Paging::Window(requested, sort) = *paging else {
         return Err(InvalidResponse);
     };
-    let Object(Wire { page, total, rows }) = decode_json::<Object<Wire<R>>>(bytes)?;
     let pages = total.div_ceil(WINDOW_SIZE).max(1);
     if pages > u64::from(MAX_PAGE) || page != requested.min(pages as u32) {
         return Err(InvalidResponse);

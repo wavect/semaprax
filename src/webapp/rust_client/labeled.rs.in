@@ -1,0 +1,85 @@
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabeledWindow<R> {
+    pub window: Window<R>,
+    labels: std::collections::BTreeMap<(&'static str, i64), String>,
+}
+
+impl<R> LabeledWindow<R> {
+    pub(super) fn find(&self, target: &'static str, id: i64) -> Option<&str> {
+        self.labels.get(&(target, id)).map(String::as_str)
+    }
+}
+
+pub(super) fn labeled<R>(
+    mut plain: Request<Window<R>>,
+    parse: fn(&Request<LabeledWindow<R>>, &[u8]) -> Result<LabeledWindow<R>>,
+) -> Request<LabeledWindow<R>> {
+    plain.path.push_str("&labels=page");
+    Request { paging: plain.paging, ..Request::read(plain.path, parse) }
+}
+
+type Target<R> = (&'static str, bool, fn(&R) -> i64);
+
+pub(super) fn decode_labeled<R: WindowRow, const N: usize>(
+    request: &Request<LabeledWindow<R>>, bytes: &[u8], targets: [Target<R>; N],
+) -> Result<LabeledWindow<R>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        entity: String,
+        labels: WindowRows<Label>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wire<T, const K: usize> {
+        page: u32,
+        total: u64,
+        rows: WindowRows<T>,
+        labels: WindowRows<Group, K>,
+    }
+    let Object(wire) = decode_json::<Object<Wire<R, N>>>(bytes)?;
+    let window = checked_window(&request.paging, wire.page, wire.total, wire.rows)?;
+    if wire.labels.0.len() != N {
+        return Err(InvalidResponse);
+    }
+    let mut labels = std::collections::BTreeMap::new();
+    for ((path, numeric, key), Object(group)) in targets.into_iter().zip(wire.labels.0) {
+        if group.entity != path {
+            return Err(InvalidResponse);
+        }
+        // Each target has one <path>_id column. A hidden target can
+        // remove an ID, never introduce one or change first-use order.
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ids = window.rows.iter().map(key).filter(|id| seen.insert(*id));
+        for Object(Label { id, label }) in group.labels.0 {
+            if !ids.any(|expected| expected == id) || (numeric && label != format!("#{id}")) {
+                return Err(InvalidResponse);
+            }
+            labels.insert((path, id), label);
+        }
+    }
+    Ok(LabeledWindow { window, labels })
+}
+
+macro_rules! __spx_labeled {
+    ($($field:ident $path:literal $numeric:literal,)+) => {
+        pub fn labeled_window(page: u32, filters: &Filters, sort: Option<client::Sort<Column>>)
+            -> Result<client::Request<client::LabeledWindow<Row>>, client::Error>
+        {
+            Ok(client::labeled(window(page, filters, sort)?, |request, bytes| {
+                client::decode_labeled(request, bytes, [$(($path, $numeric, |r: &Row| r.$field),)+])
+            }))
+        }
+        impl client::LabeledWindow<Row> {
+            pub fn label(&self, index: usize, column: Column) -> Option<&str> {
+                let row = self.window.rows.get(index)?;
+                match column {
+                    $(Column::$field => self.find($path, row.$field),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+pub(super) use __spx_labeled;

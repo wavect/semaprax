@@ -35,6 +35,9 @@ fn fields(out: &mut String, group: &str, members: &[Field]) {
 
 pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
     let mut out = format!("Rust API {module} {digest}\n{READS}");
+    if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
+        out.push_str("  labeled_window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::LabeledWindow<Row>\n  .window and .label(row_index:usize, Column) -> Option<&str> for listed columns\n");
+    }
     if model.entities.iter().any(|e| !account(model, e)) {
         out.push_str(WRITES);
     }
@@ -74,6 +77,14 @@ pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) ->
             write!(out, ", {name}:Option<enums::{ty}>").unwrap();
         }
         out.push_str("}\n");
+        if !e.window_labels.is_empty() {
+            let columns = e
+                .window_labels
+                .iter()
+                .map(|item| ident(&item.field))
+                .collect::<Vec<_>>();
+            writeln!(out, "  labeled_window columns: {}", columns.join(", ")).unwrap();
+        }
         if !read_only {
             for (verb, inputs) in &e.action_inputs {
                 fields(

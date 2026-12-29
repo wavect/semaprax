@@ -71,6 +71,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
         writes: model.entities.iter().filter(|e| !account(model, e)).count() > 1,
     };
     shared.emit(&mut out);
+    if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
+        out.push_str(include_str!("rust_client/labeled.rs.in"));
+    }
     if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str(ACTION_REQUESTS);
     }
@@ -435,6 +438,20 @@ pub struct Row {
         out.push(',');
     }
     out.push_str(");\n");
+    if !entity.window_labels.is_empty() {
+        out.push_str("client::__spx_labeled!(");
+        for label in &entity.window_labels {
+            write!(
+                out,
+                "{} {:?} {},",
+                ident(&label.field),
+                label.target,
+                label.id_label
+            )
+            .unwrap();
+        }
+        out.push_str(");\n");
+    }
     if !account {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",

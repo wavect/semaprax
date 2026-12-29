@@ -221,3 +221,57 @@ pub(super) fn isolated(
     }
     Ok(())
 }
+
+#[derive(Clone, Default)]
+pub(super) struct WindowFields {
+    pub(super) columns: BTreeSet<String>,
+    pub(super) workflows: BTreeSet<String>,
+}
+
+// Bind before client selection removes target modules. Keep the same table
+// and first three board tags as runtime.js, without parsing emitted JS.
+pub(super) fn bind_window_labels(entities: &mut [Entity], windows: Vec<WindowFields>) {
+    let targets: BTreeMap<_, _> = entities
+        .iter()
+        .enumerate()
+        .map(|(index, e)| {
+            (
+                e.path.clone(),
+                (index, !e.fields.iter().any(|f| f.ty == super::Ty::Str)),
+            )
+        })
+        .collect();
+    for (entity, window) in entities.iter_mut().zip(windows) {
+        let mut shown = window.columns;
+        let all = shown.is_empty();
+        if !all && entity.view.is_none() {
+            for step in window.workflows {
+                for f in entity
+                    .fields
+                    .iter()
+                    .filter(|f| {
+                        f.name != step
+                            && (f.reference.is_some() || matches!(f.ty, super::Ty::Enum(_)))
+                    })
+                    .take(3)
+                {
+                    shown.insert(f.name.clone());
+                }
+            }
+        }
+        for f in &entity.fields {
+            if let Some(target) = &f.reference {
+                if all || shown.contains(&f.name) {
+                    entity.window_labels.push(super::WindowLabel {
+                        field: f.name.clone(),
+                        target: target.clone(),
+                        id_label: targets[target].1,
+                    });
+                }
+            }
+        }
+        entity
+            .window_labels
+            .sort_by_key(|item| targets[&item.target].0);
+    }
+}

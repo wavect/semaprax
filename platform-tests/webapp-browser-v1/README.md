@@ -375,6 +375,26 @@ The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
 
+### Rust page decoding limits
+
+The [page probe](rust-client/src/bin/page_bounds.rs) checks that a cursor
+page stops before the first row beyond its requested limit and a window
+stops before row 26. It needs the generated Workboard `src/web.rs` and
+the existing locked dependencies. Run from the repository root with
+`SEMAPRAX_BIN` set to the compiler and `TMPDIR` on the scratch volume.
+
+```sh
+here=platform-tests/webapp-browser-v1/rust-client
+out=$(mktemp -d "$TMPDIR/page-bounds.XXXXXXXX")
+cp "$here/Cargo.toml" "$here/Cargo.lock" "$out/"
+cp -R "$here/src" "$out/src"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx --rust-client >"$out/src/web.rs"
+(cd "$out" && CARGO_TARGET_DIR="$out/target" cargo run --locked --offline --bin page_bounds --jobs 1)
+```
+
+The probe counts decoded rows. The caller owns the already buffered
+response and must still limit bytes and individual row sizes.
+
 ## Rust request buffer
 
 The [capacity probe](measure-body-buffer.rs) compares the original

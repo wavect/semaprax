@@ -389,8 +389,14 @@ row, increasing positive IDs after the requested cursor and at most
 the requested row count. A non-null cursor must equal the final ID on
 a full page and permit a larger signed 64-bit ID. Only the server can
 decide if another readable match exists. The caller chooses how many
-pages to request. An application handling untrusted responses should
-also bound its total calls and bytes.
+pages to request.
+
+The decoder rejects an oversized page before decoding the first row
+beyond the requested limit. A [sorted window](#read-a-sorted-window-from-rust)
+stops before row 26. Both return `Error::InvalidResponse` without a partial
+result. The caller still needs to bound response bytes before buffering,
+individual row sizes and total calls. The row count alone cannot bound
+the size of a single string.
 
 `Filters::default()` selects no filters. The `search` member holds text
 for `q`. A stored enum field literally named `search` gets the Rust filter

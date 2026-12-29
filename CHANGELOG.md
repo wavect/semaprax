@@ -1,3 +1,9 @@
+## Bounded Rust page decoding
+
+- [Rust Web clients](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)
+  reject excess rows before decoding them, using the requested cursor
+  limit or 25 rows for a window. No new dependencies are required (#3488).
+
 ## Rust callback templates with named inputs
 
 - Use `--rust-named` with `preview` or `preview-project` to

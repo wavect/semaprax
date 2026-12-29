@@ -32,7 +32,7 @@ fn run(source: &str, failure: bool, mode: &str, allocations: Option<u64>) {
         );
     } else {
         let mut generated = codegen::emit_c(&ast).unwrap();
-        if mode == "slot-no-copy" {
+        if matches!(mode, "slot-no-copy" | "slot-boundary") {
             let clone = "char *spx_string_clone(const char *spx_source) {";
             assert_eq!(generated.matches(clone).count(), 1);
             generated = generated.replacen(clone, &format!("{clone}\n    abort();"), 1);
@@ -177,7 +177,7 @@ fn borrowed_and_owned_slot_views_share_nul_utf8_storage_and_expire_before_owned_
     // boundary. Foreign roots retain their independent 64 KiB limit.
     // The last use transfers text into the Vec. Only the Bytes, String
     // and Vec allocate. Abort on any clone, including one in a slot read.
-    run(maximum, false, "slot-no-copy", Some(3));
+    run(maximum, false, "slot-boundary", Some(3));
     let live = SOURCE.replace(
         "let consumed=consume(values);",
         "let consumed=consume(values);let late=str_len_bytes(view);",

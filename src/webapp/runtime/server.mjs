@@ -1,4 +1,5 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
+// node server.mjs --data DIR --backup-to NEW_DIR
 // node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
@@ -17,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors } from "./state.mjs";
+import { loadState, stateSchema, constraintErrors, recoverySnapshot } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +27,7 @@ const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
 const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account"]);
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --data DIR --backup-to NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -34,7 +35,7 @@ for (let i = 2; i < process.argv.length; i++) {
   if (!process.argv[i].startsWith("--") || optionsSeen.has(name)) usage();
   optionsSeen.add(name);
   if (flags.has(name)) continue;
-  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name)) usage();
+  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name) && name !== "backup-to") usage();
   const value = process.argv[++i];
   if (!value || value.startsWith("--")) usage();
   opt[name] = value;
@@ -42,6 +43,16 @@ for (let i = 2; i < process.argv.length; i++) {
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const INIT = optionsSeen.has("init-account");
+if (optionsSeen.has("backup-to")) {
+  if (optionsSeen.size !== 2 || !optionsSeen.has("data")) usage();
+  try { backup(opt.data, opt["backup-to"]); }
+  catch {
+    console.error("backup failed; use a current snapshot and a fresh destination outside the source directory");
+    process.exit(1);
+  }
+  console.log("backup complete; restored users must sign in again");
+  process.exit(0);
+}
 if (INIT && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== 2 || process.stdin.isTTY)) usage();
 if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
@@ -117,11 +128,46 @@ if (!INIT && process.connected) process.on("message", (message) => {
 // Node cannot open directory descriptors on Windows. Flush the published
 // file there; staged bytes are already flushed before the atomic rename.
 // POSIX also flushes the containing directory. Every flush error propagates.
-const syncPublication = (file) => {
+function syncPublication(file, directory = dir) {
   const windows = process.platform === "win32";
-  const fd = fs.openSync(windows ? file : dir, windows ? "r+" : "r");
+  const fd = fs.openSync(windows ? file : directory, windows ? "r+" : "r");
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-};
+}
+
+// Read exactly one committed file. The writer publishes by rename and
+// never edits its contents in place. Do not initialize or lock the source.
+function backup(source, destination) {
+  const live = fs.realpathSync.native(path.resolve(source));
+  const target = path.resolve(destination);
+  const parent = fs.realpathSync.native(path.dirname(target));
+  const relative = path.relative(live, parent);
+  if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
+    throw new Error("destination inside source");
+  const file = path.join(live, "state.json");
+  if (!fs.lstatSync(file).isFile()) throw new Error("expected a regular snapshot");
+  const bytes = fs.readFileSync(file);
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const copy = recoverySnapshot(text, entities, enums, ACCOUNT, databaseText);
+
+  // The trusted parent must already exist. Claim a fresh directory only
+  // after validation, excluding a normal writer until the file is complete.
+  const result = path.join(target, "state.json"), claim = path.join(target, ".writer-lock");
+  fs.mkdirSync(target, { mode: 0o700 });
+  fs.mkdirSync(claim, { mode: 0o700 });
+  if (fs.readdirSync(target).some(name => name !== ".writer-lock")) {
+    fs.rmdirSync(claim);
+    throw new Error("destination changed");
+  }
+  const fd = fs.openSync(result + ".tmp", "wx", 0o600);
+  try { fs.writeFileSync(fd, copy); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(result + ".tmp", result);
+  syncPublication(result, target);
+  fs.rmdirSync(claim);
+  if (process.platform !== "win32") {
+    syncPublication(result, target);
+    syncPublication(result, parent);
+  }
+}
 const stageFile = (file, text, mode) => {
   const fd = fs.openSync(file + ".tmp", "w", mode);
   try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
@@ -151,9 +197,9 @@ function load() {
     migrationPending = true;
   }
 }
-function databaseText() {
+function databaseText(source = tables) {
   const rows = [], next = [];
-  for (const [p, t] of tables) {
+  for (const [p, t] of source) {
     rows.push(JSON.stringify(p) + ":[" + [...t.rows.values()].map((r) => rt.toJSON(t.ent, r, { strInts: true })).join(",") + "]");
     next.push(JSON.stringify(p) + ":" + JSON.stringify(t.next.toString()));
   }

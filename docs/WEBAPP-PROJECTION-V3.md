@@ -152,7 +152,10 @@ No other flags are accepted. The command opens no listener and leaves
 v2 and auth v2) and checks the schema, rows, constraints, next IDs and
 password record format. It never falls back to mirrors. It drops sessions
 from the copy and writes only `state.json` in the new private directory.
-An existing destination is refused.
+An existing destination is refused. A failed write may leave an incomplete
+directory or a writer claim. Use only a copy that reported success. Retry
+with a new destination. Validation loads the snapshot into memory and
+checks the same constraints as startup, so allow room for a second process.
 
 Protect the copy like live data. It contains password hashes, personal
 data and audit history. Backup provides no encryption, replication or

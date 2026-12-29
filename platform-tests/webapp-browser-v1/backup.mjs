@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -99,6 +99,11 @@ function checkRefusals(state) {
   refuse(data, existing);
   assert.deepEqual(readdirSync(existing), []);
   refuse(data, join(data, "inside"));
+  if (process.platform !== "win32") {
+    const alias = join(root, "alias");
+    symlinkSync(data, alias, "dir");
+    refuse(data, join(alias, "inside"));
+  }
   for (const flags of [["--setup"], ["--migrate"], ["--init-account"], ["--port", "0"], ["--host", "127.0.0.1"], ["--self-test"]]) {
     refuse(data, rejected, ...flags);
   }
@@ -115,11 +120,17 @@ function checkRefusals(state) {
   const schema = JSON.parse(state.db), invalid = JSON.parse(state.db);
   schema.schema.entities.pop();
   invalid.rows.task[0].points = "-1";
+  const auth = JSON.parse(state.auth), stale = JSON.parse(state.db);
+  auth.passwords["1"] = "invalid";
+  stale.next.task = "1";
   for (const bytes of [
     "{", JSON.stringify({ ...state, version: 99 }),
     JSON.stringify({ ...state, db: JSON.stringify(schema) }),
     JSON.stringify({ ...state, db: JSON.stringify(invalid) }),
+    JSON.stringify({ ...state, db: JSON.stringify(stale) + "\n" }),
+    JSON.stringify({ ...state, auth: JSON.stringify(auth) + "\n" }),
     JSON.stringify({ ...state, auth: "{" }),
+    JSON.stringify({ ...state, audit: state.audit.trimEnd() }),
     JSON.stringify({ ...state, audit: "not json\n" }),
   ]) {
     writeFileSync(join(bad, "state.json"), bytes);

@@ -103,6 +103,22 @@ redacted audit and signs in after a restart. The setup check needs IPv4
 and IPv6 loopback. It exercises host and origin restrictions, failed
 publication and deletion of the last password-bearing account.
 
+## Snapshot recovery
+
+Run the two focused checks with a generated Workboard directory and
+Node.js 22 or later. Each uses private temporary data.
+
+```sh
+node platform-tests/webapp-browser-v1/backup.mjs "$BOARD"
+node platform-tests/webapp-browser-v1/id-limit.mjs "$BOARD"
+```
+
+The [backup check](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
+copies a running application's committed state with stale mirrors,
+then starts a second server from the copy. It checks sign-in, session
+removal, audit, the next ID, and invalid inputs. The ID check creates the
+last signed 64-bit ID and verifies exhaustion after restart and deletion.
+
 ## Direct HTTPS
 
 From the repository root with Node 22+, OpenSSL 3, the pinned Playwright

@@ -89,3 +89,39 @@ export function loadState(bytes, tables, enums, account, migrate) {
   for (const [path, t] of staged) { tables.get(path).rows = t.rows; tables.get(path).next = t.next; }
   return migrate && (changed || !db.schema);
 }
+
+// A recovery copy is an export of a current publication, never a migration.
+// Re-encoding the validated tables also detects missing fields, table loss
+// and cursors that the more permissive legacy loader would silently repair.
+export function recoverySnapshot(text, entities, enums, account, databaseText) {
+  const state = JSON.parse(text);
+  const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (state.version !== 1 || ![state.db, state.auth, state.audit].every(v => typeof v === "string"))
+    throw new Error("invalid publication");
+  const tables = new Map(entities.map(ent => [ent.path, { ent, rows: new Map(), next: 1n }]));
+  loadState(state.db, tables, enums, account, false);
+  if (databaseText(tables) !== state.db) throw new Error("expected current database");
+
+  const auth = JSON.parse(state.auth);
+  if (auth.version !== 2 || !object(auth.passwords) || !object(auth.sessions))
+    throw new Error("invalid auth snapshot");
+  for (const [id, hash] of Object.entries(auth.passwords)) {
+    if (!account || !/^[1-9][0-9]{0,18}$/.test(id) || !tables.get(account.entity).rows.has(BigInt(id)) ||
+        typeof hash !== "string" || !/^[0-9a-f]{32}:[0-9a-f]{64}$/.test(hash))
+      throw new Error("invalid password record");
+  }
+  // Reject malformed history instead of relying on legacy torn-line recovery.
+  if (state.audit && !state.audit.endsWith("\n")) throw new Error("incomplete audit");
+  let previous = 0;
+  for (const line of state.audit.split("\n").slice(0, -1)) {
+    const event = rt.parseJSON(line);
+    const seq = Number(numberText(event.seq)), id = numberText(event.id);
+    if (!Number.isSafeInteger(seq) || seq <= previous || !/^[1-9][0-9]{0,18}$/.test(id) ||
+        BigInt(id) > 9223372036854775807n || typeof event.entity !== "string" ||
+        !["create", "update", "delete"].includes(event.action) || !object(event.changes))
+      throw new Error("invalid audit entry");
+    previous = seq;
+  }
+  const clean = JSON.stringify({ version: 2, passwords: auth.passwords, sessions: {} }) + "\n";
+  return JSON.stringify({ version: 1, db: state.db, auth: clean, audit: state.audit }) + "\n";
+}

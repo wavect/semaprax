@@ -283,7 +283,7 @@ pub(super) fn replay_private_ffi_exact(
             replay.text("Ok(NativeRustImportResult::Status{code,class,retryable})=>{let _=(code,class,retryable);adapter(3)},");
         }
         if import.result == ScalarType::Unit {
-            replay.text("Ok(NativeRustImportResult::Success(()))=>0}}}\n");
+            replay.text("Ok(NativeRustImportResult::Success(()))=>0}}\n");
         } else if import.result == ScalarType::ResultI64I64 {
             replay.text("Ok(NativeRustImportResult::Success(value))=>{*result_out=match value{Ok(payload)=>ResultWire{tag:0,reserved:[0;7],payload},Err(payload)=>ResultWire{tag:1,reserved:[0;7],payload}};0}}}\n");
         } else {

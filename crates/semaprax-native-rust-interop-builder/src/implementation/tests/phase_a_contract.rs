@@ -186,6 +186,11 @@ fn main() -> i64
     assert_eq!(prepared.exports.len(), 1);
     assert_eq!(prepared.imports.len(), 1);
     assert!(prepared.imports[0].result == ScalarType::Unit);
+    // The unit success arm is a bare zero. Only the match and callback
+    // need closing braces. The old renderer and replay agreed on three.
+    assert!(prepared
+        .private_ffi_source
+        .contains("Ok(NativeRustImportResult::Success(()))=>0}}\n"));
 
     for hostile in [
             UNIT_SOURCE.replacen(

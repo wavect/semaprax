@@ -270,7 +270,7 @@ fn generate_private_ffi_into(
         }
         if import.result == ScalarType::Unit {
             output
-                .write_str("Ok(NativeRustImportResult::Success(()))=>0}}}\n")
+                .write_str("Ok(NativeRustImportResult::Success(()))=>0}}\n")
                 .unwrap();
         } else if import.result == ScalarType::ResultI64I64 {
             output.write_str("Ok(NativeRustImportResult::Success(value))=>{*result_out=match value{Ok(payload)=>ResultWire{tag:0,reserved:[0;7],payload},Err(payload)=>ResultWire{tag:1,reserved:[0;7],payload}};0}}}\n").unwrap();

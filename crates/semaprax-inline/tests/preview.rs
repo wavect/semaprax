@@ -144,3 +144,88 @@ fn preview_matches_the_sdk_and_maps_redacted_failures() {
         "SPX-INLINE003 <stdin>:28:1 (SEMAPRAX 20:1) SPX-P201",
     );
 }
+
+const BLOCK: &str = r#"semaprax! {
+    mod math;
+    fn add(a: i64, b: i64) -> i64 { a + b }
+    fn keep(flag: bool) -> bool { flag }
+}"#;
+
+#[test]
+fn scalar_block_rejects_unsupported_rust_before_builder_lookup() {
+    // A valid block must make it through host validation to builder lookup.
+    refused(inline(PREVIEW, BLOCK.as_bytes(), None), "SPX-INLINE001");
+    for (from, to) in [
+        ("mod math;", "mod crate::math;"),
+        ("mod math;", "mod r#type;"),
+        ("mod math;", "mod math; imports [];"),
+        ("fn add", "fn main"),
+        ("fn add", "fn spx_add"),
+        ("fn add", "fn new"),
+        ("fn add", "pub fn add"),
+        ("fn keep", "fn add"),
+        ("b: i64", "a: i64"),
+        ("b: i64", "b: u64"),
+        ("-> bool", "-> f64"),
+        ("a + b", r#"include!("PRIVATE_MARKER")"#),
+        ("a + b", "other::add(a, b)"),
+    ] {
+        let host = BLOCK.replace(from, to);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn scalar_block_matches_explicit_sdk_exports_and_checks_semantics() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Path::new(&path);
+    let mut direct = Command::new(builder);
+    direct.env_clear().args([
+        "preview",
+        "--stdin",
+        "--rust-api",
+        "--diagnostic-json",
+        "--export",
+        "math.add",
+        "--export",
+        "math.keep",
+    ]);
+    let reference = run(
+        direct,
+        br#"module inline.math;
+
+@id("math.add")
+fn add(a: i64, b: i64) -> i64 { a + b }
+
+@id("math.keep")
+fn keep(flag: bool) -> bool { flag }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#,
+    );
+    assert!(
+        reference.status.success() && reference.stderr.is_empty(),
+        "{reference:?}"
+    );
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(builder));
+    let out = preview(BLOCK);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, reference.stdout);
+    let api = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(api.starts_with("Rust API inline.math "));
+    assert!(api.contains("\ncapabilities []\n"));
+    assert!(api.contains("export math.add named::add {a:i64, b:i64} -> i64 "));
+    assert!(api.contains("export math.keep named::keep {flag:bool} -> bool "));
+    assert_eq!(api.matches("\nexport ").count(), 2);
+    assert!(!api.contains("\nimport "));
+
+    // Positions refer to generated SEMAPRAX source, not the Rust token tree.
+    for (body, code) in [("false", "SPX-T103"), ("a +", "SPX-P201")] {
+        let bad = preview(&BLOCK.replace("a + b", body));
+        let error = String::from_utf8_lossy(&bad.stderr);
+        assert!(error.contains(code) && !error.contains("<stdin>"), "{error}");
+        refused(bad, "SPX-INLINE003 SEMAPRAX 4:");
+    }
+}

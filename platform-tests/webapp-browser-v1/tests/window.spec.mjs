@@ -130,6 +130,30 @@ test("list links resolve a parent outside the window without fetching the collec
     await expect(links).toHaveCount(25);
     await expect(links.first()).toHaveAttribute("href", "#/node/" + parent);
     await expect(links.first()).toHaveText("#" + parent);
-    expect(reads.sort()).toEqual(["/api/node/window?page=1", "/api/~labels?entity=node"]);
+    const path = "/api/node/window?page=1&labels=page";
+    expect(reads).toEqual([path]);
+
+    // The first reference is to 2, not 1. Sorting labels by ID is invalid.
+    const rows = [{ id: 1, node_id: 2, weight: 10 }, { id: 2, node_id: 1, weight: 10 }];
+    const one = { id: 1, label: "#1" }, two = { id: 2, label: "#2" };
+    const group = (...labels) => ({ entity: "node", labels });
+    const load = async labels => {
+      const json = { page: 1, total: 2, rows, labels };
+      await page.route(new URL(path, fixture.baseURL).href, route => route.fulfill({ json }), { times: 1 });
+      await page.reload();
+    };
+    for (const labels of [
+      [], [{ entity: "other", labels: [two, one] }], [group(one, two)],
+      [group(two, two)], [group(two, { id: 3, label: "#3" })],
+    ]) {
+      await load(labels);
+      await expect(page.getByRole("alert")).toContainText(/invalid (window|labels)/);
+      await expect(page.locator("tbody, .pager")).toHaveCount(0);
+    }
+    await load([group(one)]);
+    await expect(links).toHaveText(["#1"]);
+    const hidden = page.locator("tbody tr").first().locator("td").nth(1);
+    await expect(hidden).toContainText("#2");
+    await expect(hidden.locator("a")).toHaveCount(0);
   } finally { await stop(fixture); }
 });

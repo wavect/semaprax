@@ -79,6 +79,29 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
     None
 }
 
+/// Positions are one-based lines and Unicode scalar columns.
+pub(super) struct Detail {
+    pub(super) code: String,
+    pub(super) rust: Option<(usize, usize)>,
+    pub(super) semaprax: Option<(usize, usize)>,
+}
+
+impl Detail {
+    pub(super) fn describe(&self, path: &str) -> String {
+        let code = &self.code;
+        let hint = format!("{code} (run `semaprax explain {code}`)");
+        let Some((line, column)) = self.semaprax else {
+            return hint;
+        };
+        let local = format!("SEMAPRAX {line}:{column}");
+        if let Some((row, col)) = self.rust {
+            format!("{path}:{row}:{col} ({local}) {hint}")
+        } else {
+            format!("{local} {hint}")
+        }
+    }
+}
+
 pub(super) fn describe(
     stderr: &[u8],
     path: &str,
@@ -86,6 +109,15 @@ pub(super) fn describe(
     source: &str,
     host: Option<&TokenStream>,
 ) -> Option<String> {
+    parse(stderr, raw_start, source, host).map(|detail| detail.describe(path))
+}
+
+pub(super) fn parse(
+    stderr: &[u8],
+    raw_start: Option<(usize, usize)>,
+    source: &str,
+    host: Option<&TokenStream>,
+) -> Option<Detail> {
     if stderr.len() > 256 {
         return None;
     }
@@ -107,9 +139,13 @@ pub(super) fn describe(
         return None;
     }
     let span = record.get("span")?;
-    let hint = format!("{code} (run `semaprax explain {code}`)");
+    let mut detail = Detail {
+        code: code.to_owned(),
+        rust: None,
+        semaprax: None,
+    };
     if span.is_null() {
-        return Some(hint);
+        return Some(detail);
     }
     if span.as_object()?.len() != 2 {
         return None;
@@ -120,21 +156,20 @@ pub(super) fn describe(
     let prefix = &source[..start];
     let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next()?.chars().count() + 1;
-    let local = format!("SEMAPRAX {line}:{column}");
-    if let Some((row, col)) = host.and_then(|tokens| expression_location(source, tokens, start)) {
-        return Some(format!("{path}:{row}:{col} ({local}) {hint}"));
-    }
-    if let Some((first_line, first_column)) = raw_start {
-        let row = first_line + line - 1;
-        let col = if line == 1 {
-            first_column + column - 1
-        } else {
-            column
-        };
-        Some(format!("{path}:{row}:{col} ({local}) {hint}"))
-    } else {
-        Some(format!("{local} {hint}"))
-    }
+    detail.semaprax = Some((line, column));
+    detail.rust = host
+        .and_then(|tokens| expression_location(source, tokens, start))
+        .or_else(|| {
+            let (first_line, first_column) = raw_start?;
+            let row = first_line.checked_add(line - 1)?;
+            let col = if line == 1 {
+                first_column.checked_add(column - 1)?
+            } else {
+                column
+            };
+            Some((row, col))
+        });
+    Some(detail)
 }
 
 #[cfg(test)]
@@ -239,6 +274,27 @@ mod tests {
             describe(bytes.as_bytes(), "x", Some((8, 1)), source, None).unwrap(),
             "SPX-B107 (run `semaprax explain SPX-B107`)"
         );
+    }
+
+    #[test]
+    fn typed_details_accept_only_one_canonical_diagnostic() {
+        let source = "雪x\r\nαy";
+        let decode = |bytes: &[u8]| parse(bytes, Some((8, 14)), source, None);
+        for (start, rust, local) in [(3, (8, 15), (1, 2)), (8, (9, 2), (2, 2))] {
+            let record = error(json!({"start":start,"end":start+1}), "SPX-T203");
+            let detail = decode(record.as_bytes()).unwrap();
+            assert_eq!(detail.code, "SPX-T203");
+            assert_eq!(detail.rust, Some(rust));
+            assert_eq!(detail.semaprax, Some(local));
+        }
+        let record = error(Value::Null, "SPX-B107");
+        let detail = decode(record.as_bytes()).unwrap();
+        assert_eq!((detail.rust, detail.semaprax), (None, None));
+        assert!(decode(b"\xff").is_none());
+        assert!(decode(record.trim_end().as_bytes()).is_none());
+        assert!(decode(format!("{record}{record}").as_bytes()).is_none());
+        assert!(decode(format!("stdout\n{record}").as_bytes()).is_none());
+        assert!(decode(format!("{record}stderr\n").as_bytes()).is_none());
     }
 
     #[test]

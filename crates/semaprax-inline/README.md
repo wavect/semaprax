@@ -239,7 +239,8 @@ them as safe function pointers. Here `double` must match
 The generated `math::connect` still requires explicit runtime grants.
 Review the Rust functions as trusted host code. The [SDK preview](#preview-the-inline-rust-api)
 is unchanged by binding. It omits the Rust paths and `connect` helper
-and never runs the functions.
+and never runs the functions. Use the [bindings preview](#preview-rust-bindings)
+to inspect the selected host paths.
 
 With the [native tools configured](#run-the-example) and an absolute
 `TMPDIR`, run `bash scripts/opt3526.sh --bound-only` from the repository root.
@@ -372,10 +373,33 @@ and writes no SDK. It neither executes nor type-checks Rust callbacks.
 The application still needs to supply the callbacks and explicitly grant
 the required capabilities at runtime.
 
+### Preview Rust bindings
+
+With the same trusted builder configured, use `preview --bindings` instead
+of `preview --rust-api` to inspect the caller's explicit bindings.
+
+```sh
+target/inline-tools/debug/semaprax-inline preview --bindings \
+  < examples/calculator-rust/inline-functions/bound.rs
+```
+
+Only after the SDK accepts the preview does this read-only command
+write one compact JSON line followed by LF.
+
+```json
+{"schema":"semaprax.inline-bindings.v1","module":"math","capabilities":["host.math"],"bindings":[{"name":"twice","path":"crate::host::double","parameters":["i64"],"result":"i64","fallible":true},{"name":"notify","path":"crate::host::record","parameters":["i64"],"result":"unit","fallible":false}]}
+```
+
+Bindings follow declaration order and parameters keep their original
+order. Both `()` and `unit` appear as `"unit"`. Without explicit bindings,
+`bindings` is empty. The report reveals the Rust paths locally. The helper
+never sends them to the SDK builder. Rust resolves the paths and checks
+the signatures when you build the caller.
+
 ### Read preview diagnostics as JSON
 
-Use `preview --rust-api --diagnostic-json` when an editor or script needs
-a failure code and source positions. Success writes the same Rust API
+Add `--diagnostic-json` to either preview command when an editor or script
+needs a failure code and source positions. Success writes the same report
 bytes to stdout. A preview failure exits with 1, leaves stdout empty and
 writes one JSON line with sorted keys to stderr. Invalid command-line
 usage exits with 2 and writes ordinary usage text to stderr.

@@ -339,6 +339,44 @@ rechecks its principal after reading the body.
 
 See the [session checks](../platform-tests/webapp-browser-v1/README.md#session-lifetime).
 
+## Review and end all sessions
+
+After signing in, choose **Sessions** to see how many sessions are active
+for your account and when this session started and expires. Several
+browsers on one device can have separate sessions. Tabs sharing one
+cookie count once. The count is a snapshot taken when the view loads.
+
+Use **Sign out** to end just this session. Choose **End all sessions**
+on the review page to sign this account out everywhere, including this
+browser. This works for a read-only member and requires no account edits.
+It leaves other accounts and all passwords unchanged. If someone knows
+your password they can still sign in again. Have an authorized account
+administrator change the password if it may have been disclosed.
+
+Both operations below require the signed-in cookie and the matching
+[`X-Semaprax-Session` header](#session-changes-in-another-tab) from
+`GET /api/session`. Setup access is insufficient. Use the exact path
+without a query or body. Neither operation sets a cookie.
+
+| Request | Successful response |
+| --- | --- |
+| `GET /api/session/all` | 200 with `active`, `issuedAt` and `expiresAt`. Times are Unix milliseconds for the calling session. The response exposes no session IDs or digests. |
+| `DELETE /api/session/all` | 204 with no body. Also requires the [CSRF cookie and token](#sign-in-and-csrf). |
+
+The server revokes the account's sessions in one snapshot, including
+sessions created after the review but before publication. A password
+check already running for that account cannot issue a session across
+the revocation. A sign-in that begins checking credentials afterwards
+can succeed. An already rendered page may remain visible in another
+browser until it makes its next request.
+
+Before publication a storage failure returns 500 and restores the
+sessions. A 503 with `committed: true` means revocation succeeded and
+the operator should restart to repair the mirrors. After a lost reply,
+choose **Check session** for a fresh read. This checks only the account
+currently attached to the browser. The browser never repeats the DELETE
+automatically.
+
 ## Session changes in another tab
 
 Tabs share cookies. A fresh CSRF token alone can match a new login while
@@ -357,7 +395,8 @@ sign-out. The CSV button downloads the response through a temporary blob
 URL. The precondition never goes into a URL. Session discovery, explicit
 sign-in and CSRF discovery are independent of the displayed view.
 
-The server checks identity and any required CSRF token first. A supplied
+For ordinary row operations the server checks identity and any required
+CSRF token first. A supplied
 precondition that is malformed or belongs to a different session then gets
 401. Writes that read a request body check the session again after the
 read. On a session refusal during a data read or write, or an invalid CSRF

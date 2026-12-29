@@ -204,6 +204,7 @@ and run the following separately.
 ```sh
 node password-work.mjs "$BOARD"
 node session-age.mjs "$BOARD"
+node session-all.mjs "$BOARD"
 node session-life.mjs "$BOARD"
 node action-server.mjs "$BOARD"
 ```
@@ -213,6 +214,16 @@ child process. It checks concurrent setup, password replacement, a stale
 login, a signed-out writer and sign-in after restart. With two derivations
 held, a session read completes and a third derivation is refused before
 it starts. The fixture measures no throughput or response-time threshold.
+
+[Account-wide sign-out](session-all.mjs) checks the active count, exact
+session binding, CSRF, account isolation, failed publication, recovery
+after a committed mirror failure and restart. Password work also holds
+two real sign-ins over one revocation. Only the affected login must fail.
+Run the [browser cases](tests/session-all.spec.mjs) with two browser contexts.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/session-all.spec.mjs --workers=1
+```
 
 [Session age](session-age.mjs) supplies a clock only to the fixture child.
 A session survives restart one millisecond before its deadline and fails

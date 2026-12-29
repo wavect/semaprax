@@ -884,3 +884,104 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
     assert!(schema.contains(r#"title: "--api-notes""#));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn webapp_graph_preserves_main_free_source_revisions_and_constructor_identities() {
+    let root = fixture();
+    let tickets = include_str!("../../examples/webapp/tickets.spx");
+    let identified = tickets
+        .replace(
+            "record TicketControls",
+            "@id(\"desk.controls\")\nrecord TicketControls",
+        )
+        .replace("fn ticket_controls", "@id(\"desk.build\")\nfn ticket_controls");
+    let graph = |source: &str| {
+        fs::write(root.join("app.spx"), source).unwrap();
+        let out = webapp(&root, &["app.spx", "--graph"]);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        same_result(&out, &webapp(&root, &["--graph", "app.spx"]));
+        let program = semaprax::parse(source, "app.spx").unwrap();
+        let expected = semaprax::graph::to_json(&program).unwrap();
+        assert_eq!(out.stdout, expected.as_bytes());
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["revision"], semaprax::graph::revision(&program));
+        assert!(doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|node| node["name"] != "main"));
+        unchanged(&root, source.as_bytes());
+        doc
+    };
+    graph(include_str!("../../examples/webapp/workboard.spx"));
+    let original = graph(tickets);
+    let ordinary = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["graph", "app.spx"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(ordinary.status.code(), Some(1), "{ordinary:?}");
+    assert!(ordinary.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&ordinary.stderr).contains("SPX-T105"));
+    unchanged(&root, tickets.as_bytes());
+
+    let named = graph(&identified);
+    assert_ne!(original["revision"], named["revision"]);
+    let nodes = named["nodes"].as_array().unwrap();
+    let node = |name: &str| nodes.iter().find(|node| node["name"] == name).unwrap();
+    let controls = node("TicketControls");
+    let builder = node("ticket_controls");
+    assert_eq!(controls["id"], "desk.controls");
+    assert_eq!(builder["id"], "desk.build");
+    assert_eq!(controls["persistent"], true);
+    assert_eq!(builder["persistent"], true);
+    let tail = &builder["body"]["tail"];
+    assert_eq!(tail["kind"], "construct_record");
+    assert_eq!(tail["record"], controls["id"]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_graph_rejects_invalid_programs_and_mixed_options_without_publication() {
+    let root = fixture();
+    let tickets = include_str!("../../examples/webapp/tickets.spx");
+    for (bad, code) in [
+        (tickets.replace("\"multiline\"", "\"password\""), "SPX-WA102"),
+        (
+            format!("{tickets}\nfn ticket_score() -> i64 {{ false }}\n"),
+            "SPX-T103",
+        ),
+    ] {
+        fs::write(root.join("app.spx"), &bad).unwrap();
+        let out = webapp(&root, &["app.spx", "--graph"]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{code}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(code), "{out:?}");
+        unchanged(&root, bad.as_bytes());
+    }
+    fs::write(root.join("app.spx"), tickets).unwrap();
+    for extra in [
+        &["--graph"][..],
+        &["--api"],
+        &["--json"],
+        &["--api", "--json"],
+        &["--rust-client"],
+        &["--rust-api"],
+        &["--read-only"],
+        &["--entity", "ticket"],
+        &["--title", "Desk"],
+        &["-o", "out"],
+        &["--output", "out"],
+    ] {
+        for args in [
+            [&["app.spx", "--graph"][..], extra].concat(),
+            [extra, &["--graph", "app.spx"]].concat(),
+        ] {
+            let out = webapp(&root, &args);
+            assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+            assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{args:?}");
+            unchanged(&root, tickets.as_bytes());
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}

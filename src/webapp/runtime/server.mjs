@@ -7,6 +7,8 @@
 // With accounts, --setup admits unauthenticated requests as an unrestricted setup user while no account
 // has a password: create the first account with a password, then sign in. Setup ends with the first password.
 import http from "node:http";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import https from "node:https";
 import { isIP } from "node:net";
 import fs from "node:fs";
@@ -1124,6 +1126,43 @@ function shutdown() {
   // callback closes the server, or listenError reports the startup failure.
   if (server.listening) closeListener();
 }
+// Only fixed public assets may share a compressed response. Never put
+// request data, generated schemas or API responses in the compression path.
+const compressible = new Set(["app.js", "runtime.js", "style.css"]);
+const gzipBytes = promisify(gzip);
+const compressed = new Map();
+function compressedAsset(name, bytes) {
+  const previous = compressed.get(name);
+  if (previous?.bytes.equals(bytes)) return previous.result;
+  // Share in-flight work, too. A failed operation must be retryable.
+  const result = gzipBytes(bytes).catch(error => {
+    if (compressed.get(name)?.result === result) compressed.delete(name);
+    throw error;
+  });
+  compressed.set(name, { bytes, result });
+  return result;
+}
+
+// RFC 9110 §12.5.3. An explicit coding wins over the wildcard. For
+// contradictory duplicates use the lower weight so a refusal always wins.
+function staticEncoding(header, available) {
+  if (!header) return "identity";
+  const weights = new Map();
+  for (const part of header.split(",")) {
+    const [coding, ...params] = part.trim().toLowerCase().split(";");
+    const name = coding.trim();
+    if (name !== "gzip" && name !== "identity" && name !== "*") continue;
+    const match = params.length === 1 && /^q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/.exec(params[0].trim());
+    const weight = !params.length ? 1 : match ? Number(match[1]) : 0;
+    weights.set(name, Math.min(weight, weights.get(name) ?? 1));
+  }
+  const wildcard = weights.get("*");
+  const identity = weights.get("identity") ?? (wildcard === 0 ? 0 : 1);
+  const zipped = available ? weights.get("gzip") ?? wildcard ?? 0 : 0;
+  if (zipped > 0 && zipped >= identity) return "gzip";
+  return identity > 0 ? "identity" : null;
+}
+
 async function dispatch(req, res) {
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
@@ -1133,7 +1172,18 @@ async function dispatch(req, res) {
     let buf;
     try { buf = await fs.promises.readFile(path.join(here, name)); }
     catch { return fail(res, 404, "not found"); }
-    return send(res, 200, req.method === "HEAD" ? "" : buf, TYPES[path.extname(name)]);
+    const headers = {};
+    if (compressible.has(name)) {
+      headers.vary = "Accept-Encoding";
+      const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);
+      if (!encoding) return send(res, 406, "", undefined, headers);
+      if (encoding === "gzip") {
+        buf = await compressedAsset(name, buf);
+        headers["content-encoding"] = encoding;
+      }
+    }
+    headers["content-length"] = buf.length;
+    return send(res, 200, req.method === "HEAD" ? "" : buf, TYPES[path.extname(name)], headers);
   }
   fail(res, 404, "not found");
 }

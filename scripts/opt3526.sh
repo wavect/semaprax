@@ -5,8 +5,8 @@ set -euo pipefail
 if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
       $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --private-only && $1 != --owned-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--private-only|--owned-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -50,7 +50,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,private.rs,owned.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -102,6 +102,29 @@ replay_caller() {
             exit 1
         fi
         echo "$name incompatible Rust signature rejected"
+    elif [[ $name == inline-state ]]; then
+        # Both negative callers use the original macro input and bridge.
+        local probe code
+        for probe in receiver borrow; do
+            if [[ $probe == receiver ]]; then
+                # Taking ownership is incompatible with a borrowed callback.
+                sed 's/fn twice(&mut self,/fn twice(mut self,/' "$source" > src/main.rs
+                code='E(0308|0631)'
+            else
+                sed 's/sdk.apply(20)?/host.events.push(99); sdk.apply(20)?/' "$source" > src/main.rs
+                code=E0499
+            fi
+            if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+                --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+                -o "$scratch/$probe.rmeta" 2>"$scratch/$probe.err" ||
+                grep -Fq SPX-INLINE004 "$scratch/$probe.err" ||
+                ! grep -Eq "error\[$code\]" "$scratch/$probe.err"; then
+                echo "Expected rustc to reject the state $probe probe with $code." >&2
+                cat "$scratch/$probe.err" >&2
+                exit 1
+            fi
+            echo "$name $probe rejected"
+        done
     elif [[ $name == inline-owned ]]; then
         # The macro input stays identical. Check each constraint independently
         # so a single E0277 cannot hide a missing thread-safety boundary.
@@ -178,6 +201,9 @@ fi
 if [[ $# == 0 || $1 == --closures-only ]]; then
     # Change only Rust arithmetic inside the fallible closure.
     replay_caller inline-closures "$scratch/closures.rs" 's/checked_mul(2)/checked_mul(3)/'
+fi
+if [[ $# == 0 || $1 == --state-only ]]; then
+    replay_caller inline-state "$scratch/state.rs" 's/state crate::Host;/state crate::OtherHost;/'
 fi
 if [[ $# == 0 || $1 == --private-only ]]; then
     replay_caller inline-private "$scratch/private.rs" 's/private fn double/fn double/'

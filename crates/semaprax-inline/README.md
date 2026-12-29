@@ -31,7 +31,7 @@ The `new` command reads no host program and invokes no build tools.
 It checks the selected helper directory, manifest and library file types.
 Only select a trusted checkout. Its absolute path is written into
 `bridge/Cargo.toml`, so update that dependency if you move the checkout.
-The starter uses the [bundled example](../../examples/calculator-rust/inline-functions)
+The default starter uses the [bundled example](../../examples/calculator-rust/inline-functions)
 and creates and checks six files. Existing destinations are refused.
 Use a private parent directory without concurrent writers. Creation is
 not atomic and an interrupted run may leave a partial directory.
@@ -62,6 +62,41 @@ running them. Neither preview executes them.
 
 To replay this starter with the same prerequisites and an absolute
 `TMPDIR`, run `bash scripts/opt3526.sh --callback-starter-only /abs/path/to/semaprax-inline`.
+
+### Share the module through a Rust library
+
+Use `--library` to create a library and binary in one Cargo package with
+a separate [bridge](#keep-unsafe-code-out-of-the-caller). Choose either
+`--library` or `--callbacks`. With the same tool setup, run the following
+from the repository root.
+
+```sh
+semaprax-inline new my-library --helper "$PWD/crates/semaprax-inline" --library
+semaprax-inline preview --source < my-library/src/lib.rs
+cargo run --locked --offline --manifest-path my-library/Cargo.toml
+```
+
+This seven-file starter puts the `semaprax!` block and Rust callback in
+`src/lib.rs`. The bridge calls `build_adapter("src/lib.rs")`. The binary
+in `src/main.rs` imports `semaprax_calculator_inline_functions::math`,
+checks that an empty grant fails and calls the library with an explicit
+grant. It prints `42`.
+
+```rust
+let mut sdk = math::connect(&["host.math"])?;
+println!("{}", sdk.apply(20)?);
+```
+
+Inside `semaprax!`, `mod math;` keeps the generated Rust module private
+by default. Use `pub(crate) mod math;` to share it within that crate or
+`pub mod math;` to expose it to other crates, including the package's
+binary. These forms work with scalar, callback, owned-data and
+[literal declarations](#add-a-module). Visibility changes only Rust access.
+Private SEMAPRAX helpers stay private and capability checks still apply.
+Keep one native SDK per final executable.
+
+To replay the library starter with the native tools and an absolute
+`TMPDIR`, run `bash scripts/opt3594.sh /absolute/path/to/semaprax-inline`.
 
 ## Write functions directly in Rust
 

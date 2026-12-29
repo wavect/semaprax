@@ -86,8 +86,9 @@ runtime files implement:
   `email` login field also accepts `{"email": value, "password": value}`.
   If both keys are present, canonical `login` wins. Passwords are stored
   only as scrypt hashes (N=16384, r=8, p=1, 16-byte salt) in a separate
-  `auth.json` (mode 0600) and compared in constant time. An unknown login
-  still hashes, so it takes the same time. Sessions use a 32-byte random
+  `auth.json` (mode 0600) and compared in constant time. Unknown logins
+  use the same [bounded password derivation](WEBAPP-PROJECTION-V3.md#sign-in-and-csrf).
+  Sessions use a 32-byte random
   token in an HttpOnly, SameSite=Strict cookie, and the server keeps only
   its SHA-256 digest, account ID and issue time. [Sessions expire after
   eight hours](WEBAPP-PROJECTION-V3.md#session-lifetime). Deleting the account,
@@ -103,9 +104,10 @@ runtime files implement:
 - **Permissions:** unreadable rows are absent from lists, CSV, the dashboard,
   and reference selects, and requesting one is 404. A forbidden write is 403.
   A create checks the new row, an update checks the old and the new row, and
-  a delete checks the old row. After reading a mutation body the server resolves
-  the current principal and row again, then validates and commits without an
-  intervening await. The UI hides actions the account cannot take. Row-aware
+  a delete checks the old row. After reading a mutation body and again after
+  any password derivation, the server resolves the current principal and row.
+  Final validation and commit run without an intervening await.
+  The UI hides actions the account cannot take. Row-aware
   write policies gain a compiler-derived `create(u)` preview with `true`,
   `false`, or `null` for unknown prospective row values. Only definitely false
   hides the New action; unknown permits opening the ordinary validated form,

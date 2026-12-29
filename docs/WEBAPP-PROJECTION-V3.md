@@ -174,9 +174,23 @@ The generated server accepts at most five sign-in attempts per login and twenty
 per peer IP per sixty-second window, including successes and unknown logins.
 It hashes login names in its process-local budget. It bounds the table to 4096
 entries and refuses new entries while full instead of evicting active budgets.
-A refused attempt returns 429 with `Retry-After: 60` before scrypt. Restart resets
+A rate-limited attempt returns 429 with `Retry-After: 60` before scrypt. Restart resets
 budgets; distributed limits and proxy-address inference are outside this profile.
 Only the actual socket peer identifies an IP; forwarded headers have no authority.
+
+HTTP sign-in and password writes share two slots per process for
+[asynchronous scrypt](https://nodejs.org/api/crypto.html#cryptoscryptpassword-salt-keylen-options-callback).
+The server queues no requests for a slot. If both slots are busy or
+derivation is unavailable, it returns 503 with `Retry-After: 1`. Sign-in
+attempts consume their budgets before this check. Invalid credentials
+still return a generic 401.
+
+An account edit or revocation invalidates a sign-in check already in
+progress for that account. After deriving a password hash, the server
+rechecks write authority and validates the request against current state
+before committing. The password format is unchanged. Offline account
+initialization and self-test fixture preparation still use synchronous
+scrypt.
 
 `GET /api/session/csrf` issues an HttpOnly, SameSite=Strict `csrfSeed` cookie and
 JSON `{token}`. Every API mutation, including sign-in and sign-out, requires that

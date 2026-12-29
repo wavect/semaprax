@@ -156,13 +156,24 @@ the basename or output directory.
   after checking access. A mismatch or malformed value returns 412 with no
   row or audit change. The edit form keeps the draft.
 - After a stale PUT on a non-account form, choose **Compare changes** to
-  read just that row with the current source and session headers. **Stored
-  changes** shows only stored fields that differ between the row you opened
-  and the latest read. Integers stay exact, strings appear in quotes and
-  references show their IDs. Your draft and its original row guard stay
-  in place. Comparing never merges edits, writes data or retries the save.
-  Copy what you need before reloading. A source or session mismatch still
-  clears the view.
+  read just that row with the current source, projection and session headers.
+  **Stored changes** shows only stored fields that differ between the row
+  you opened and the latest read. Integers stay exact, strings appear in
+  quotes and references show their IDs. Comparing leaves your draft and
+  original row guard intact. A deployment or session mismatch clears the view.
+- After a successful comparison, choose **Reapply my edits** in **Stored
+  changes**. This sends no request. The browser compares each typed field
+  in the opened row, your current draft and the reviewed GET response.
+  It keeps your edits and takes the reviewed values for fields you left
+  unchanged. If both sides changed a field to the same value, they agree.
+  Different edits to the same field block the entire merge, even on
+  separate lines of a string.
+- Reapplying also stops if the draft is invalid, the form cannot represent
+  the combined values or you no longer have write access. A refusal keeps
+  the draft and original guard. On success, review the amended draft and
+  choose **Save** explicitly. That PUT uses the reviewed row's guard.
+  A further change to the stored values causes another 412. Reapplying
+  edits is unavailable for accounts, actions and deletes.
 - `POST /api/{entity}/{id}/actions/{verb}/guarded` requires
   `X-Semaprax-If-Row`. Copy the `X-Semaprax-Row` value from the detail
   GET that returned the reviewed row. In the browser, check

@@ -853,6 +853,26 @@ saved rows and audit count. It also checks idle shutdown and forced timeout.
 See [operator guidance](../../docs/WEBAPP-PROJECTION-V3.md#stop-and-restart)
 before retrying a request with an unknown outcome.
 
+## Reapply edits after a stale save
+
+From the repository root with the pinned Playwright dependency and
+Chromium installed, generate both apps and run the focused replay.
+
+```sh
+WORK="$(mktemp -d)"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORK/board"
+"$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$WORK/tickets"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_WORKBOARD_ROOT="$WORK/board" SEMAPRAX_TICKETS_ROOT="$WORK/tickets" \
+  ./node_modules/.bin/playwright test tests/workboard.spec.mjs tests/reapply.spec.mjs \
+  --workers=1 -g reapply
+```
+
+After **Compare changes**, **Reapply my edits** must send no request.
+Check that a conflict leaves the draft and original guard intact. After
+a successful merge, **Save** must use the [reviewed row's guard](../../docs/WEBAPP-PROJECTION-V1.md#output)
+so a further edit can still trigger 412 without adding history.
+
 ## Review a write after an interrupted request
 
 Generate Tickets and Workboard with the compiler under test. From the

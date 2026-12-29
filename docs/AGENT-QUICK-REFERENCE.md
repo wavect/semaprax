@@ -189,6 +189,16 @@ fn main() -> i64
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
 
+### Parsing command arguments
+
+Parse with `string_to_i64(text)` or `arg_i64(0usize)`. Missing or invalid
+arguments yield `None`. Bind before exiting inside an argument (`SPX-T312`).
+`let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
+also works as `limit = match …;`.
+Use `usize_from_i64(n)`, `i64_from_usize(k)`, `1usize` for indexes (`SPX-T208`).
+Check `let arg: string = arg_utf8(i);` with `arg == "--upper"` or
+`arg.starts_with("--")`.
+
 ## Control flow, mutation, contracts, effects
 
 Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
@@ -888,7 +898,8 @@ Build: `semaprax build lines.spx --target native -o <fresh-path>`, no
 stdin-stream-data` ([Stream](BOUNDED-STDIN-STREAM-V1.md)); ASCII patterns:
 `semaprax help library std.pattern`.
 
-For native commands and patterns see `help language detail:commands`.
+For arguments see `help language scalars`, for grants `help language projects`
+and for native packages and patterns `help language detail:commands`.
 
 Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
 `string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
@@ -1499,6 +1510,10 @@ pins targets; --verify checks. Build links no dependencies.
 ([Contract Lock](CONTRACT-LOCK-V1.md)).
 [Lock](PROJECT-LOCK-V1.md); [resolution](PROJECT-DEPENDENCY-RESOLUTION-V1.md).
 
+`run f.spx --allow-write out --allow-env N` permits `fs.write` below `out/`
+and `process.environment.read` for `N` only. Use `file_write_atomic` and
+`env_get_or("N", "none")`. `--allow-read d` covers `d/`. Missing grants exit 2.
+
 ## JSON documents and cursors
 
 Strict JSON: `std.data.json.scan = "^0.1.0"`, profile `useful-data.v1`.
@@ -1740,20 +1755,6 @@ gate pending: [scoped reads](SCOPED-VEC-FIELD-READS-V1.md).
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 
 ### Native commands and patterns
-
-- A number: `match string_to_i64(text) { Some(n) => …, None => …, }`, and
-  `arg_i64(0usize)` for an argument, `None` when it is missing or no number;
-  `let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
-  leaves in an arm, and so does `limit = match …;`. An exit inside an argument or
-  another value is `SPX-T312`: bind first.
-- Lengths and indexes are `usize`: `usize_from_i64(n)`, `i64_from_usize(k)`,
-  `1usize` (`SPX-T208`).
-- A flag: `let arg: string = arg_utf8(i);` then `arg == "--upper"`,
-  `arg.starts_with("--")`.
-- `run f.spx --allow-write out --allow-env N`: with `fs.write`,
-  `file_write_atomic` writes below `out/` only; with
-  `process.environment.read`, `env_get_or("N", "none")` sees `N` only.
-  `--allow-read d` reads paths that begin with `d/`. No flag: exit 2.
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
 `[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.

@@ -118,7 +118,7 @@ fn abi_golden_envelope_over_the_i32_example_is_pinned() {
         abi_report::generate(Path::new("examples/integers_i32.spx"), &options).expect("envelope");
     assert_eq!(
         sha256_hex(envelope.as_bytes()),
-        "sha256:bb0d2f145c6cb1ab8221bcbaea6794392396c4e1e0b064b72326018ac8efa8f5"
+        "sha256:eebe42fa23cf8f64f623359c8c907cc4b864b693bc73c3cb80fa53c3590f4734"
     );
 }
 
@@ -135,7 +135,7 @@ fn abi_golden_envelope_over_the_u8_example_is_pinned() {
         abi_report::generate(Path::new("examples/bytes_u8.spx"), &options).expect("envelope");
     assert_eq!(
         sha256_hex(envelope.as_bytes()),
-        "sha256:6343ee056926e7e5cfae696b76c127771e20bea223067e43a103523adf51efae"
+        "sha256:242e38b3b3cadbdd9167a80f54cb600e548e3ceaf6991b625118e5d7b27b7b68"
     );
 }
 

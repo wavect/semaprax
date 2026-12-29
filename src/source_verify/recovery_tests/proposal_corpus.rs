@@ -125,6 +125,24 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         let program = parse(&source, Path::new("probe.spx")).unwrap();
         let old = super::historical_diagnostics(&program);
         let current = crate::source_verify::verify(&program);
+        // The parser infers both forms before either verifier runs.
+        // Keep the original witnesses and check the same refusals on
+        // operands for which there is no such inference.
+        let invalid = match mistake {
+            "i64 index for vec_get" => Some(source.replace("values, index", "values, true")),
+            "missing element type argument" => {
+                Some(source.replace("vec_len(values)", "vec_len(1)"))
+            }
+            _ => None,
+        };
+        if let Some(invalid) = invalid {
+            assert!(old.is_empty() && current.is_empty(), "{mistake}");
+            let rejected = parse(&invalid, Path::new("probe.spx")).unwrap();
+            let prior = super::historical_diagnostics(&rejected);
+            assert_eq!(super::codes(&prior), [code], "{mistake}");
+            assert_eq!(crate::source_verify::verify(&rejected), prior, "{mistake}");
+            continue;
+        }
         let expected_old: &[&str] = match mistake {
             "string - string as a string result" | "string * integer as a string result" => {
                 &["SPX-T250", "SPX-T103", "SPX-O104"]

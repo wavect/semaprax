@@ -124,8 +124,7 @@ fn imported_string_examples_keep_complete_effective_hir_graph_and_distinct_defau
 fn string_parameters_with_primitive_results_preserve_all_metadata_and_profiles() {
     // Parse a complete admitted revision: both the declaration and its caller
     // now use a real String-read i64 result, not a mismatched AST return type.
-    let original =
-        "fn combine(left: string, right: string) -> string\n{\n    string_concat(left, right)\n}";
+    let original = "fn combine(left: string, right: string) -> string\n{\n    left + right\n}";
     assert_eq!(PROVIDER.matches(original).count(), 1);
     let provider = PROVIDER.replace(original,
         "fn combine(left: string, right: string) -> i64\n{\n    string_len(left) + string_len(right)\n}");

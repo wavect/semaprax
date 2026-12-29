@@ -146,7 +146,9 @@ pub(in super::super) fn batch_913_entry(source: &str, supplied: &str) -> Option<
                 "7f07e20bdc0b2797f0c2f8abc2af9c5427fef9472bdf91fa87b5cfbb30f51994",
             ),
         ] {
-            let acquired = current_source_predecessor(path, child);
+            let acquired = history::expected_value(path, child_sha, child)
+                .map(Cow::Owned)
+                .unwrap_or_else(|| current_source_predecessor(path, child));
             let archive = match &acquired {
                 Cow::Borrowed(_) => root.join(path),
                 Cow::Owned(_) => root.join(format!("e/{child_sha}")),

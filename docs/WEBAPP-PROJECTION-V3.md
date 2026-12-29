@@ -294,9 +294,23 @@ sign-in and CSRF discovery are independent of the displayed view.
 The server checks identity and any required CSRF token first. A supplied
 precondition that is malformed or belongs to a different session then gets
 401. Writes that read a request body check the session again after the
-read. On a session refusal or invalid mutation CSRF token the client clears
-the displayed state and shows sign-in. It never retries the mutation. Reload
-to check the active account and row before submitting again.
+read. On a session refusal during a data read or write, or an invalid CSRF
+token for an entity mutation, the client clears the displayed state and shows
+sign-in. It never retries the mutation. Reload to check the active account and
+row before submitting again.
+
+### When sign-out cannot be confirmed
+
+A restart can preserve the login while invalidating a tab's session header.
+Another tab can also change the active account. In either case a stale
+`DELETE /api/session` can return 401 while the browser still has access.
+If sign-out fails or the reply is lost, the page clears private data and
+shows **Sign-out not confirmed**. A deployment mismatch still requires a reload.
+
+**Check session** reads the session and reloads the authorized view using
+only GET requests. If sign-in is required, the sign-in form appears. If an
+account is active, check which account it is before choosing **Sign out**
+again. The browser never repeats the DELETE automatically.
 
 A successful sign-out with the precondition revokes the exact session on
 the server. The response omits `Set-Cookie` so a delayed response cannot

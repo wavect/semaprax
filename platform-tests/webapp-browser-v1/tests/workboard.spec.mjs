@@ -283,7 +283,7 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
 
 test("require row guards for Workboard actions across redraw and reload", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
-  const fixture = await start(resolve(root), undefined, { requireRowGuards: true });
+  const fixture = await start(resolve(root), undefined, { requireRowGuards: true, requireSessionPin: true });
   const url = path => new URL(path, fixture.baseURL).href;
   const task = url("api/task/1"), guarded = task + "/actions/add_point/guarded";
   const guard = page.getByRole("checkbox", { name: "Require unchanged row" });
@@ -296,18 +296,36 @@ test("require row guards for Workboard actions across redraw and reload", async 
     return digest;
   };
   try {
-    await createTask(page, url, "Estimate", 3);
+    await page.goto(url("#/member/new"));
+    await page.getByLabel("email").fill("owner@example.test");
+    await page.getByLabel("active").check();
+    await page.getByLabel("password").fill("workboard-passphrase");
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+    await page.getByLabel("email").fill("owner@example.test");
+    await page.getByLabel("password").fill("workboard-passphrase");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await page.goto(url("#/task/new"));
+    await page.getByLabel("Task title").fill("Estimate");
+    await page.getByLabel("Story points").fill("3");
+    const opened = page.waitForResponse(task);
+    await page.getByRole("button", { name: "Create" }).click();
+    let digest = await reviewed(await opened);
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 3");
+    const session = await page.request.get(url("api/session"));
+    const pin = session.headers()["x-semaprax-session"];
+    expect(pin).toMatch(/^[a-f0-9]{64}$/);
     const writes = [];
     page.on("request", req => {
       if (req.method() !== "GET") writes.push(req.url());
     });
-    let previous;
     for (const points of [4, 5]) {
-      const read = page.waitForResponse(task);
-      if (previous) await page.reload();
-      else await page.goto(url("#/task/1"));
-      const digest = await reviewed(await read);
-      if (previous) expect(digest).toBe(previous);
+      if (points === 5) {
+        const read = page.waitForResponse(task);
+        await page.reload();
+        expect(await reviewed(await read)).toBe(digest);
+      }
 
       const [action, redraw] = await Promise.all([
         page.waitForResponse(guarded),
@@ -317,9 +335,12 @@ test("require row guards for Workboard actions across redraw and reload", async 
       expect(action.status()).toBe(200);
       expect(action.request().method()).toBe("POST");
       expect(action.request().headers()["x-semaprax-if-row"]).toBe(digest);
+      expect(action.request().headers()["x-semaprax-session"]).toBe(pin);
+      expect(redraw.request().headers()["x-semaprax-session"]).toBe(pin);
       await expect(page.locator(".view-subtitle")).toHaveText("Points " + points);
-      previous = await reviewed(redraw);
-      expect(previous).not.toBe(digest);
+      const updated = await reviewed(redraw);
+      expect(updated).not.toBe(digest);
+      digest = updated;
     }
     expect(writes).toEqual([guarded, guarded]);
   } finally { await stop(fixture); }

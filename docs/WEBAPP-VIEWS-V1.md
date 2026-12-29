@@ -183,8 +183,8 @@ session and CSRF exchange as the edit form. It cannot supply replacement
 fields or choose the actor. A lost response requires checking current
 state before another attempt. The client never automatically retries.
 
-The server checks access again after reading the body and applies the
-operation to the latest stored row. A concurrent change can therefore
+The server checks access again after reading the body. By default it
+applies the operation to the latest stored row. A concurrent change can
 affect the result. For example, **Add point** adds one to the latest
 value. It does not send an old title or reset an intervening edit.
 The normal update checks still apply, including row invariants, references,
@@ -196,8 +196,8 @@ no cross-table transaction, background job or arbitrary code endpoint.
 
 ### Accept a typed argument
 
-To increase a task estimate by a chosen amount, add this function beside
-`TaskChanges`. The compiler generates the amount control, a local preview
+Workboard uses this function to increase a task estimate by a chosen
+amount. The compiler generates the amount control, a local preview
 of whether submission is allowed, and a server handler.
 
 ```spx
@@ -219,12 +219,6 @@ The browser posts `{"input_amount":2}` to
 increased the estimate from three to four, the new total is six. Zero
 fails the precondition. Checked overflow also leaves the row unchanged.
 
-To require the original estimate, a [Rust client](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust)
-can post the same input to `/api/task/1/actions/add_points/guarded` with
-the row digest from the original read. In this example the change from
-three to four causes HTTP 412 and the estimate stays at four. Browser
-buttons continue to use the ordinary route.
-
 The compiler binds a parameter matching a stored field to that field.
 This takes precedence even for names starting with `input_`. A type
 mismatch is an error. For other parameters, use `input_` followed by
@@ -239,6 +233,43 @@ variant names use JSON strings. A boolean uses `true` or `false`.
 Missing, extra, repeated or mistyped arguments return HTTP 400. Session,
 CSRF and row permissions still apply. The history records resulting field
 changes. Inputs themselves add no storage fields.
+
+### Require an unchanged row
+
+Check **Require unchanged row** in the action group to act only on the
+stored values you reviewed. The checkbox covers actions with and without
+inputs. It starts unchecked. The tab keeps your choice in memory as you
+navigate between views. A full page reload resets it to unchecked.
+
+Try this in Workboard while signed in as a non-viewer.
+
+1. Create an open task with the default three points. Open its detail
+   page in two tabs. In the first, check **Require unchanged row** and
+   enter `2` under **Amount**.
+2. In the second tab, choose **Add point** and wait for **Points 4**.
+3. In the first tab, choose **Add points**. The server returns HTTP 412.
+   The estimate stays at four and the refused action adds no history entry.
+4. Choose **Compare changes** to see the estimate change from three to
+   four. This read keeps your input and the original row digest. It never
+   updates the action to use the latest values or retries it.
+5. To accept the new estimate, reload the first tab and review **Points 4**.
+   Check **Require unchanged row** again, enter `2` and choose **Add points**.
+   If the row still matches, the estimate becomes six with one new update
+   in history.
+
+For task 1 the browser posts the same `{"input_amount":2}` body to
+`/api/task/1/actions/add_points/guarded`. It sends `X-Semaprax-If-Row`
+with the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes for the
+entity path, one LF and the canonical JSON of the opened row. This includes the ID
+and all stored fields in declaration order, with exact integer tokens.
+A title edit alone can block the action. Restoring the same values matches
+again. Changes to other rows fall outside the check.
+
+The guard grants no permissions. Session, source, CSRF and access checks
+still apply. If Web Crypto cannot compute the digest, the browser sends
+no action request. It never falls back to the ordinary route. A
+[Rust client](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust) can use the
+same guard with a snapshot from the detail response.
 
 ## Dashboard totals
 

@@ -138,7 +138,10 @@ The basename, output directory and title override do not enter it.
   clears the view.
 - `POST /api/{entity}/{id}/actions/{verb}/guarded` requires
   `X-Semaprax-If-Row`. Copy the `X-Semaprax-Row` value from the detail
-  GET that returned the reviewed row.
+  GET that returned the reviewed row. In the browser, check
+  [Require unchanged row](WEBAPP-VIEWS-V1.md#require-an-unchanged-row)
+  to send the same digest computed from the opened row. After a stale
+  refusal, **Compare changes** preserves the action inputs and guard.
   Use the action's `guarded_path` in `--api --json` with the usual input body.
   After reading the body and rechecking the session and permissions, the
   server compares the digest before applying the action. A missing,

@@ -554,8 +554,10 @@ A missing, malformed or stale row digest gives HTTP 412 without a write
 or audit entry. Review a fresh snapshot before deciding what to do next.
 
 Older servers reject the guarded path. Never retry on the ordinary path.
-The ordinary `request` builder and browser buttons act on the latest row
-even if a row header is present.
+The ordinary `request` builder targets the latest row even if a row header
+is present. Browser buttons use that route by default. Checking
+[Require unchanged row](WEBAPP-VIEWS-V1.md#require-an-unchanged-row)
+selects the guarded route.
 
 ## Check the deployed source
 

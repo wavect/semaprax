@@ -5370,7 +5370,13 @@ These areas are deliberately outside the public compiler contract:
   semantic-authentication authority;
 - `src/parser/scoped_pair.rs` lowers [two scalar calls](SCOPED-PAIR-V1.md)
   to an ordered record. `src/codegen/native_emit/expression/scoped_pair.rs`
-  checks resolved scalar bodies and owns the POSIX worker and join boundary.
+  checks resolved scalar bodies and includes `pair_scope.c` from the same
+  directory. The standalone unmetered POSIX `Legacy` wrapper binds a
+  stack scope to its exact context through a saved and restored thread-local
+  pointer. The first eligible pair joins a fresh thread. Later eligible
+  pairs share one lazy worker, draining each job before failure selection.
+  The wrapper joins that worker before publishing success or failure.
+  Other eligible callers retain the per-pair join.
   The interpreter and Web use ordinary ordered construction.
 - `src/native_settlement.rs`, `src/arc_zones.rs`, and `src/scoped_tasks.rs`:
   target-neutral proof models rather than wired runtime features;

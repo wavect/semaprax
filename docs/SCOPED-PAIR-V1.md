@@ -93,15 +93,43 @@ Other profiles, metered artifacts, attached traces, non-POSIX builds,
 contexts over 16 KiB and failed worker creation run sequentially. The
 context size check bounds worker stack use for profiles with inline tables.
 
-Inputs are copied before dispatch. The caller runs the left call and a
-single joinable thread runs the right call with its own status storage
-and the incoming call depth. It receives no imports, capabilities, trace
-or target state. Both calls run their usual checked entry, contracts and
-arithmetic. The parent joins even on a left failure. A left failure wins.
-Otherwise a right failure is copied into the parent arena with its domain
-and diagnostic detail. Neither call is replayed. Only two successful calls
-publish a pair. A failed join on the privately owned thread is a runtime
-invariant violation, since returning would expose expired stack storage.
+Inputs are copied before dispatch. The caller runs the left call. For
+each dispatched right call the worker initializes a fresh child context
+and status arena, copying the current job's invocation nonce and incoming
+call depth. It receives no imports, capabilities, trace or target state.
+Both calls run their usual checked entry, contracts and arithmetic.
+
+The caller waits for every dispatched right call to finish, even on a
+left failure, before selecting status or releasing the stack job. A left
+failure wins. Otherwise a right failure is copied into the parent arena
+with its domain and diagnostic detail. Neither call is replayed. Only two
+successful calls publish a pair.
+
+### Worker lifetime
+
+On POSIX the standalone, unmetered `Legacy` wrapper owns a scope on its
+stack for one invocation ([#3501](https://github.com/wavect/semaprax/issues/3501)).
+It saves the previous thread-local scope pointer and restores it on exit.
+Only the exact context bound to the current scope can use its worker.
+All dispatch guards above still apply.
+
+- An untaken pair starts nothing. The first eligible pair attempts to
+  create a fresh thread and joins it within that pair. If creation fails,
+  the pair runs serially.
+- The second eligible pair attempts to start one reusable worker, even
+  if the first creation failed. If startup fails, this pair and all
+  remaining pairs in the scope run serially.
+- A mutex and condition signaling coordinate the second and subsequent
+  eligible right calls. At most one job is outstanding. Each pair waits
+  for its own job. The wrapper stops and joins the reusable thread before
+  publishing the entry result or reporting failure.
+
+An invocation therefore starts at most two threads, with at most one
+live at a time. Synchronization or join failure after startup is a fatal
+runtime invariant violation because a worker could still reference stack
+storage. Other eligible profiles and callers without a matching scope
+retain a fresh thread and join per eligible pair, with serial fallback
+on creation failure.
 
 This follows the [scoped task model](SCOPED-TASKS-V1.md) rule for draining
 started siblings and selecting a sticky failure. The [Rust host runtime](STRUCTURED-TASKS-RUNTIME-V1.md)
@@ -140,7 +168,10 @@ The largest intermediate fits in checked `i64`. A Rust oracle uses wrapping
 The loop splits the summand into two halves either never, once at 17, or
 on all 32 iterations. Both the serial and scoped branches must enter each
 leaf exactly that many times. The serial branch must launch no worker.
-The scoped branch must attempt and join exactly one worker per split, with
-no worker left live. This Unix and Clang regression measures dispatch counts
-only. It establishes no timing comparison, native checked-`u32` admission,
-or result for a particular Bend build.
+Without a bound scope the scoped branch must attempt and join one worker
+per split. With successful startup in the standalone `Legacy` scope, 0, 1
+and 32 splits require 0, 1 and 2 thread creations and joins respectively,
+with 0, 1 and 32 right jobs. Neither path may leave a worker live. This
+Unix and Clang regression measures dispatch counts only. It establishes
+no timing comparison, native checked-`u32` admission, or result for a
+particular Bend build.

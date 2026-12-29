@@ -341,11 +341,16 @@ function rollup(u, id, k) {
   return acc;
 }
 
+export function withCollectionRollups(ent, rows, kids) {
+  if (!rows.length || !ent.rollups?.length) return rows;
+  return rows.map(rollupProjector(ent, rows, kids));
+}
+
 // One request, selected parents only. Each reference streams all children
 // in their original order, including those hidden from the viewer. A slot
 // is numeric until its first failure; never resume that reduction.
-export function withCollectionRollups(ent, rows, kids) {
-  if (!rows.length || !ent.rollups?.length) return rows;
+// Project one parent at a time so ranking need not retain all projected rows.
+export function rollupProjector(ent, rows, kids) {
   const groups = new Map(), selected = new Map();
   for (const u of ent.rollups) {
     if (!groups.has(u.child)) groups.set(u.child, new Map());
@@ -386,7 +391,7 @@ export function withCollectionRollups(ent, rows, kids) {
         if (typeof slots[u.name] !== "object") slots[u.name] = { error: failure(e) };
     }
   }
-  return rows.map((row) => {
+  return (row) => {
     const r = Object.assign(Object.create(null), row), slots = selected.get(row.id);
     for (const u of ent.rollups) {
       const value = slots[u.name];
@@ -394,7 +399,7 @@ export function withCollectionRollups(ent, rows, kids) {
       else r[u.name] = value;
     }
     return r;
-  });
+  };
 }
 
 // UTF-8 byte order is scalar order. Compare only through the first

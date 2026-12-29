@@ -964,16 +964,15 @@ function listWindow(req, res, t, c) {
   const query = collectionQuery(req.url, t.ent, "window");
   if (!query) return fail(res, 400, "invalid window query");
   const { number, sort, computed, direction } = query, size = 25;
-  // A row-local computed sort can stream through the same selector as
-  // a stored column. Keep only the selected keys, including failures.
-  // Rollups need a separate all-child reduction before computing a key.
-  const stream = computed ? !t.ent.rollups?.length : number * size < t.rows.size;
-  const prefix = sort && stream && sortedPrefix(number * size, direction);
+  // A rollup sort needs all matching parent IDs before reducing children.
+  // Defer those keys, then use the same bounded selector as row-local keys.
+  const deferred = computed && t.ent.rollups?.length;
+  const prefix = sort && (computed || number * size < t.rows.size) && sortedPrefix(number * size, direction);
   let total = 0, rows = [];
   for (const row of t.rows.values()) {
     if (!canR(c, t, row) || !query.matches(row)) continue;
-    if (prefix) prefix.add(row, total, computed ? rt.computedValue(computed, row) : row[sort]);
-    else if (sort) rows.push(row);
+    if (deferred || (sort && !prefix)) rows.push(row);
+    else if (prefix) prefix.add(row, total, computed ? rt.computedValue(computed, row) : row[sort]);
     else if (total < number * size) {
       // Keep only the latest nonempty block up through the requested
       // page. This is also the clamped last page if the request overshot.
@@ -983,17 +982,17 @@ function listWindow(req, res, t, c) {
     total++;
   }
   const page = Math.min(number, Math.max(1, Math.ceil(total / size)));
+  if (deferred && total) {
+    const project = rt.rollupProjector(t.ent, rows, children);
+    for (let i = 0; i < total; i++) {
+      const row = project(rows[i]);
+      prefix.add(row, i, rt.computedValue(computed, row));
+    }
+  }
   if (prefix) rows = prefix.window((page - 1) * size);
   else if (sort) {
-    let key = (row) => row[sort];
-    if (computed) {
-      rows = rt.withCollectionRollups(t.ent, rows, children);
-      const keys = new Map();
-      for (const row of rows) keys.set(row, rt.computedValue(computed, row));
-      key = (row) => keys.get(row);
-    }
-    // Array.sort is stable. Reverse the comparison, never the tied rows.
-    rows.sort((a, b) => direction * compareColumn(key(a), key(b)));
+    // All stored keys fit. Reverse the comparison, never the tied rows.
+    rows.sort((a, b) => direction * compareColumn(a[sort], b[sort]));
     rows = rows.slice((page - 1) * size, page * size);
   }
   if (!computed) rows = rt.withCollectionRollups(t.ent, rows, children);

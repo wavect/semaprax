@@ -24,11 +24,16 @@ teamdesk=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
 project "$teamdesk" teamdesk_web
 "$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --entity task >"$root/client/src/task_web.rs"
 project "$here/rust-client/edge.spx" edge_web
+cp "$here/lesson.spx" "$root/lesson.spx"
+"$SEMAPRAX_BIN" webapp "$root/lesson.spx" -o "$root/lesson"
+"$SEMAPRAX_BIN" webapp "$root/lesson.spx" --rust-client --entity lesson >"$root/client/src/lesson_web.rs"
+"$SEMAPRAX_BIN" webapp "$here/links.spx" --rust-client --entity node >"$root/client/src/node_web.rs"
 cd "$root/client"
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"
 cargo build --offline --locked --jobs 1
 "$CARGO_TARGET_DIR/debug/page_bounds"
 "$CARGO_TARGET_DIR/debug/edge"
 "$CARGO_TARGET_DIR/debug/teamdesk"
+node labeled.mjs "$root/lesson" "$CARGO_TARGET_DIR/debug/labeled" "$root/lesson.spx"
 node workboard.mjs "$root/web" "$CARGO_TARGET_DIR/debug/workboard-client" \
     "$root/workboard.spx" "$root/other.spx"

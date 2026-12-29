@@ -614,17 +614,6 @@ fn context_impact_and_review_documents_have_frozen_kats_and_exact_digest_replay(
             .render_impact(capability_target.clone(), 8, MAX_OUTPUT_BYTES, 64)
             .unwrap(),
     ];
-    assert_eq!(
-        impacts
-            .each_ref()
-            .map(|artifact| document_sha(&artifact.json)),
-        [
-            // Exact affected-set, edge-order, budget, and digest replay checks
-            // below independently bind these re-pinned document digests.
-            wire_pin("sha256:d420ee5d912069e742d065ab9f183ef4395c7816e5b3f0fda935e81ecdd792a7"),
-            wire_pin("sha256:9d8053909227718fb450912ec82d966c0d6f7058dfaac5e83ce524216639a1d1"),
-        ]
-    );
     let declaration_impact: serde_json::Value = serde_json::from_str(&impacts[0].json).unwrap();
     assert_eq!(
         declaration_impact["affected"],
@@ -760,10 +749,16 @@ fn context_impact_and_review_documents_have_frozen_kats_and_exact_digest_replay(
 
     let review = analysis.render_review(declaration_target.clone()).unwrap();
     assert_eq!(
-        document_sha(&review.json),
-        // Nested context, impact, evidence-reference, budget, and digest replay
-        // checks independently bind this re-pinned document digest.
-        wire_pin("sha256:780ce3ad9551e57b4fd00ecf91c679e70382112ae87e7d1ced2f03805201df98")
+        [
+            document_sha(&impacts[0].json),
+            document_sha(&impacts[1].json),
+            document_sha(&review.json),
+        ],
+        [
+            wire_pin("sha256:d420ee5d912069e742d065ab9f183ef4395c7816e5b3f0fda935e81ecdd792a7"),
+            wire_pin("sha256:9d8053909227718fb450912ec82d966c0d6f7058dfaac5e83ce524216639a1d1"),
+            wire_pin("sha256:780ce3ad9551e57b4fd00ecf91c679e70382112ae87e7d1ced2f03805201df98"),
+        ]
     );
     let direct_context = analysis
         .render_context(

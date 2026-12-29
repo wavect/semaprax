@@ -1,0 +1,184 @@
+{
+  "run": 52510236451,
+  "job": 162455006044,
+  "commit": "e7038d962e5576ce8db45cbb9bd8cc1ba83371e3",
+  "target": "aarch64-apple-darwin",
+  "derived": "Null log lines denote reference substitutions in predecessor bytes. All other wires were captured directly.",
+  "files": [
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/change/preview.json",
+      "sha256": "sha256:9bf47cd02d04554266792e8979206abe09c5ea39ff1b4c4b4132b820f2637617",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/change/preview.json",
+      "previous_sha256": "sha256:563d1fb7dfa241c94ae3a2e80c05135310490eefaa211f8108f2948887dd2e93",
+      "log_line": 7451
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/change/evidence.json",
+      "sha256": "sha256:0eeef253e4426d4d015a041ebbbed500ec172c1067bb3981be5849c543ea77d6",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/change/evidence.json",
+      "previous_sha256": "sha256:cb33d68bfef4cf55e8adba59d4295857467cc5e18df2f1bc0d139348af142f3f",
+      "log_line": null
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/change/verification.json",
+      "sha256": "sha256:7d98d1b78fecd21930631a99d3684d22ff49b953337d80e5a784858899a4d085",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/change/verification.json",
+      "previous_sha256": "sha256:cc6fd95cd400195935fff3851ec5dc1eb9c655fe37e0c1feed5e916ea1a4eec4",
+      "log_line": 7464
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/change/application.json",
+      "sha256": "sha256:f6fe64beb1ae1f0dc646b2eb87ff56c0f0d8cf6b149fff149a8bb91848f49c2e",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/change/application.json",
+      "previous_sha256": "sha256:f05b33df8e90e4b4a99baaa8b0688263a7a4a262fe6432e6702a2de9a9939ab9",
+      "log_line": 7440
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/preview.json",
+      "sha256": "sha256:9b4e755bc04faee91d8ed56fae218c88a9fb3886f7f56d6c08772c4dda1385fc",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/preview.json",
+      "previous_sha256": "sha256:eb2838266caa4d00021a4a27e9a41096556ac23262a88a7661ef8ec2e7c95eb6",
+      "log_line": 10311
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/context.json",
+      "sha256": "sha256:83d6055f1f6459a00d739a9020a41d3c78351a7b61aad041b567ea5d4c4aa66e",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/context.json",
+      "previous_sha256": "sha256:6c23b7802f611e9690a12ca5936039d364c3f0f933e3a779ae3a3505c2dd096e",
+      "log_line": 10312
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/impact.json",
+      "sha256": "sha256:bbe90b3007e60727ce352ee5880e9b03068642a26b7ed674f2d1441900531874",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/impact.json",
+      "previous_sha256": "sha256:dbf12b0df4f8076dc19960ea88b3e2c2d44f6d07db3cefbde881f0d970ab7b1f",
+      "log_line": 10313
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/review.json",
+      "sha256": "sha256:fab6d18aab509281fdbab4d6503c06b30a0315e4efe7d77d6a93d03352813159",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/review.json",
+      "previous_sha256": "sha256:6f44e9c90be3bcb382c2af3fe020ce5287611612a8abad5184fda028f33073f6",
+      "log_line": 10314
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/evidence.json",
+      "sha256": "sha256:fb94aa8dc011010d3bc296b3dd843d55403ae7a9ad99eae3671c7aae669ba100",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/evidence.json",
+      "previous_sha256": "sha256:08fddeff289f4d325c749f95fcdd05db1c3c443064e2b6d476a047485aa51184",
+      "log_line": 10315
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/verification.json",
+      "sha256": "sha256:31531b888b395563099a3425ec280dd1082b29cbbde57e95e135aa63d9c280bf",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/verification.json",
+      "previous_sha256": "sha256:ff699858a6ea2618b3376dd10fe6e1061a26d0862a2892d6e010ac3cac9cc467",
+      "log_line": 10327
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/structural/application.json",
+      "sha256": "sha256:820986de24b68095ca075d3615e2c479b1956fffe9c1cb78fddb196d0fe86e47",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/structural/application.json",
+      "previous_sha256": "sha256:2be8eba39cd6207557e7ea7f4c6121bf6536a3d15b3c67eee51072e7ab1e8068",
+      "log_line": 10321
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/operations/derivation.json",
+      "sha256": "sha256:8194ca06b894ba44a7ed9f0aaaaa63c6d535830e383e78d9996a92a381a13fc2",
+      "previous": "docs/evidence/operations-builder-20261218/macos/derivation.json",
+      "previous_sha256": "sha256:b4966bf8392a0382091997129f3de7de1a7bb5c85857a26f6772d1aa4f12e6cc",
+      "log_line": 10303
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/operations/child-evidence.json",
+      "sha256": "sha256:40071c515edd00646dcac1b6c208c2b24d7ff5e64e32837ef83b56535e5a6d05",
+      "previous": "docs/evidence/reporting-wire-parity-20261117/operations/child-evidence.json",
+      "previous_sha256": "sha256:fccab77641c35b1bc03024ce81be2c4f0ff41399c83b47b9d0004866df97cc4e",
+      "log_line": 10304
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/operations/evidence.json",
+      "sha256": "sha256:b46a70f9ea4279bfcfe1dea89c11f3b85078d43feef3bb810ac4cae29e926506",
+      "previous": "docs/evidence/operations-builder-20261218/macos/evidence.json",
+      "previous_sha256": "sha256:de2b200a2e8c09ee0b9a38a692278dbbc41e1cbf53df2ba6a73da5747f3f2aa8",
+      "log_line": 10305
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/operations/verification.json",
+      "sha256": "sha256:48eb7532d5f805bf935fc2a416e947f7ff38956ed2b7c450b04ccfb9f4712ccf",
+      "previous": "docs/evidence/operations-builder-20261218/macos/verification.json",
+      "previous_sha256": "sha256:7b8f92a253f4ac3ad7029453a75c2dd4f209dc5cce5b1e5fc25b467e78275876",
+      "log_line": null
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/operations/application.json",
+      "sha256": "sha256:42bec006b07b03bd59c53ff60ed3ddcb5b96c7bfc2e4b127caba19b566811cb0",
+      "previous": "docs/evidence/operations-builder-20261218/macos/application.json",
+      "previous_sha256": "sha256:ce38889da3efd7c78ec18ddb1f51dd818be32ec5e33d5903bafdc34ab68f3f6c",
+      "log_line": null
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/public-graph.json",
+      "sha256": "sha256:a36bf8739222afa459ee18baaf28f420a7931d85327ac1ae2f7ef57e575f4faf",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/public-graph.json",
+      "previous_sha256": "sha256:1bc0382b70fd145e2bf05240ee5ee201430d53e68a6a5e26de25057d9b72a05f",
+      "log_line": 10252
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/context.json",
+      "sha256": "sha256:e94ec61878d9dd0a59c2e62e8e685a3194e3ff288ef8b738b30aac39e5d4d009",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/context.json",
+      "previous_sha256": "sha256:c7d6d45013bc02ee7db8b123b65a4260caa93801fa2a98a896555a37e88ff5e9",
+      "log_line": 10258
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/forward.json",
+      "sha256": "sha256:e66d3dd143f8cd4bee4017f5461b28d98b5384b685fa7fc56b0e9af792143108",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/forward.json",
+      "previous_sha256": "sha256:5eb298d01197db793563f0e96f9ec24024571b2096c43b56909b66a2461f2cd8",
+      "log_line": 10259
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/capability-context.json",
+      "sha256": "sha256:db028509a8b77503638e93a3e5c4cba6a53ea414e1f2a61f0d0c02bc8f9b0f1e",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/capability-context.json",
+      "previous_sha256": "sha256:b870299429deab49444dc1afe4796faffc9523ba8e31c55696cde88234c8a670",
+      "log_line": 10260
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/type-context.json",
+      "sha256": "sha256:21cfb87219aade2072a434284412ef51de439f11863551c95a89b9fa48de23c8",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/type-context.json",
+      "previous_sha256": "sha256:64575d3d1beca94ebdd95876410e4669636f9553f8ec6514851778c643928370",
+      "log_line": 10261
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/impact.json",
+      "sha256": "sha256:8fca8fec29a065010d138f260c7be5c40365be6f97d29c2ab36ec01edacc36ca",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/impact.json",
+      "previous_sha256": "sha256:fe0ec2000302b47a8f5632055c8ed7113e6d3fdc172948765210be11386514af",
+      "log_line": 10262
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/custom-impact.json",
+      "sha256": "sha256:2e8820c642eef90a142c3d95f6f8de683b1924eace0c8f5e0f06a75efa5da020",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/custom-impact.json",
+      "previous_sha256": "sha256:1d12998cff2cdce05f217200907e13a40b5ca6ae1a2e296302a5b33370ad4d06",
+      "log_line": 10263
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/review.json",
+      "sha256": "sha256:824b5efd59731a9352177c4d989203c7aa806ba27255998287caaa2b8ad7e372",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/review.json",
+      "previous_sha256": "sha256:9f63b701e47d6bd9ab6c6497daabee0bc3d540bfcc5bd5fbe5347b4759fff1c0",
+      "log_line": 10264
+    },
+    {
+      "path": "docs/evidence/reporting-wire-macos-20261229/graph/capability-review.json",
+      "sha256": "sha256:995d63c844daacf3cd7067fb53f369cfc5daae503f5508e78020a47b74314100",
+      "previous": "docs/evidence/public-wire-accounting-20261117/macos/current/capability-review.json",
+      "previous_sha256": "sha256:bc80e47e8a16ee8efd9b034686f246c930c13cba5b3e9b6bad3be4a2c60c4c72",
+      "log_line": 10265
+    }
+  ]
+}

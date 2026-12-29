@@ -75,57 +75,57 @@ const LINUX_GNU_WIRES: [Wire; 9] = [
 const MACOS_WIRES: [Wire; 9] = [
     Wire {
         name: "public-graph.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/public-graph.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/public-graph.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/public-graph.json"),
-        sha256: "sha256:1bc0382b70fd145e2bf05240ee5ee201430d53e68a6a5e26de25057d9b72a05f",
+        sha256: "sha256:a36bf8739222afa459ee18baaf28f420a7931d85327ac1ae2f7ef57e575f4faf",
     },
     Wire {
         name: "context.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/context.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/context.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/context.json"),
-        sha256: "sha256:c7d6d45013bc02ee7db8b123b65a4260caa93801fa2a98a896555a37e88ff5e9",
+        sha256: "sha256:e94ec61878d9dd0a59c2e62e8e685a3194e3ff288ef8b738b30aac39e5d4d009",
     },
     Wire {
         name: "forward.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/forward.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/forward.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/forward.json"),
-        sha256: "sha256:5eb298d01197db793563f0e96f9ec24024571b2096c43b56909b66a2461f2cd8",
+        sha256: "sha256:e66d3dd143f8cd4bee4017f5461b28d98b5384b685fa7fc56b0e9af792143108",
     },
     Wire {
         name: "capability-context.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/capability-context.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/capability-context.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/capability-context.json"),
-        sha256: "sha256:b870299429deab49444dc1afe4796faffc9523ba8e31c55696cde88234c8a670",
+        sha256: "sha256:db028509a8b77503638e93a3e5c4cba6a53ea414e1f2a61f0d0c02bc8f9b0f1e",
     },
     Wire {
         name: "type-context.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/type-context.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/type-context.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/type-context.json"),
-        sha256: "sha256:64575d3d1beca94ebdd95876410e4669636f9553f8ec6514851778c643928370",
+        sha256: "sha256:21cfb87219aade2072a434284412ef51de439f11863551c95a89b9fa48de23c8",
     },
     Wire {
         name: "impact.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/impact.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/impact.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/impact.json"),
-        sha256: "sha256:fe0ec2000302b47a8f5632055c8ed7113e6d3fdc172948765210be11386514af",
+        sha256: "sha256:8fca8fec29a065010d138f260c7be5c40365be6f97d29c2ab36ec01edacc36ca",
     },
     Wire {
         name: "custom-impact.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/custom-impact.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/custom-impact.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/custom-impact.json"),
-        sha256: "sha256:1d12998cff2cdce05f217200907e13a40b5ca6ae1a2e296302a5b33370ad4d06",
+        sha256: "sha256:2e8820c642eef90a142c3d95f6f8de683b1924eace0c8f5e0f06a75efa5da020",
     },
     Wire {
         name: "review.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/review.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/review.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/review.json"),
-        sha256: "sha256:9f63b701e47d6bd9ab6c6497daabee0bc3d540bfcc5bd5fbe5347b4759fff1c0",
+        sha256: "sha256:824b5efd59731a9352177c4d989203c7aa806ba27255998287caaa2b8ad7e372",
     },
     Wire {
         name: "capability-review.json",
-        current: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/current/capability-review.json"),
+        current: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/capability-review.json"),
         previous: include_str!("../../../../docs/evidence/public-wire-accounting-20261117/macos/previous/capability-review.json"),
-        sha256: "sha256:bc80e47e8a16ee8efd9b034686f246c930c13cba5b3e9b6bad3be4a2c60c4c72",
+        sha256: "sha256:995d63c844daacf3cd7067fb53f369cfc5daae503f5508e78020a47b74314100",
     },
 ];
 
@@ -147,11 +147,9 @@ pub(super) const LINUX_GNU: WireBank = WireBank {
 
 pub(super) const MACOS: WireBank = WireBank {
     wires: &MACOS_WIRES,
-    proof: include_str!(
-        "../../../../docs/evidence/public-wire-accounting-20261117/macos/proof.json"
-    ),
+    proof: include_str!("../../../../docs/evidence/reporting-wire-macos-20261229/graph/proof.json"),
     schema: "semaprax.local-workspace-graph-wire-capture.v1",
-    builder_bytes: 768_376,
+    builder_bytes: 768_279,
     previous_builder_bytes: 1_466_420,
 };
 

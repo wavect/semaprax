@@ -171,6 +171,16 @@ fn main() -> i64
 }
 ```
 
+### Parsing command arguments
+
+Parse with `string_to_i64(text)` or `arg_i64(0usize)`. Missing or invalid
+arguments yield `None`. Bind before exiting inside an argument (`SPX-T312`).
+`let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
+also works as `limit = match …;`.
+Use `usize_from_i64(n)`, `i64_from_usize(k)`, `1usize` for indexes (`SPX-T208`).
+Check `let arg: string = arg_utf8(i);` with `arg == "--upper"` or
+`arg.starts_with("--")`.
+
 ## Scalars and literals
 
 - `i64`: `42`; default, checked overflow.
@@ -188,16 +198,6 @@ fn main() -> i64
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
 ([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
-
-### Parsing command arguments
-
-Parse with `string_to_i64(text)` or `arg_i64(0usize)`. Missing or invalid
-arguments yield `None`. Bind before exiting inside an argument (`SPX-T312`).
-`let n = match … { Some(n) => n, None => { eprintln("bad"); return 2; }, };`
-also works as `limit = match …;`.
-Use `usize_from_i64(n)`, `i64_from_usize(k)`, `1usize` for indexes (`SPX-T208`).
-Check `let arg: string = arg_utf8(i);` with `arg == "--upper"` or
-`arg.starts_with("--")`.
 
 ## Control flow, mutation, contracts, effects
 

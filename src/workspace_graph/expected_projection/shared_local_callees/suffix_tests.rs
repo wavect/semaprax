@@ -1,7 +1,7 @@
 //! Exercise the immediate predecessor with identical signatures, provider
 //! loans and WORK. Only the suffix probe, its payments and its build differ.
 use super::tests::{context, programs};
-use super::*;
+use super::{bit, suffix_bit, unaliased, Aliases, Context, Failure, Index, Invoice, Program};
 use crate::bounded_output::{reserve_active_required, with_limit_usage_refusal};
 use crate::test_allocation_observer::measure;
 use crate::workspace_graph::expected_projection::{call_carriers, dependency_identity_max};

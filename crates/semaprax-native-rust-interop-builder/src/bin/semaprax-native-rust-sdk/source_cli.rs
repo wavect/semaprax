@@ -3,10 +3,10 @@ use super::{option_value, BTreeMap, CliError, ExitCode, OsString, PathBuf};
 use semaprax::diagnostic::Diagnostic;
 use semaprax_native_rust_interop::{
     build_native_rust_sdk, preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
-    preview_native_rust_sdk_named_callbacks, preview_project_native_rust_sdk,
-    preview_project_native_rust_sdk_call_plan_json,
-    preview_project_native_rust_sdk_named_callbacks, NativeRustSdkExport, NativeRustSdkImport,
-    NativeRustSdkOptions, NativeRustSdkPreview,
+    preview_native_rust_sdk_named_callbacks, preview_native_rust_sdk_rust_api,
+    preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
+    preview_project_native_rust_sdk_named_callbacks, preview_project_native_rust_sdk_rust_api,
+    NativeRustSdkExport, NativeRustSdkImport, NativeRustSdkOptions, NativeRustSdkPreview,
 };
 use serde_json::json;
 use std::io::Read;
@@ -41,6 +41,7 @@ enum Preview {
 enum Report {
     Signatures(Preview),
     CallPlan,
+    RustApi,
     NamedCallbacks,
 }
 
@@ -51,6 +52,7 @@ fn report_format(flag: &str) -> Option<Report> {
         "--rust-callbacks" => Some(Report::Signatures(Preview::RustCallbacks)),
         "--rust-state" => Some(Report::Signatures(Preview::RustState)),
         "--rust-named" => Some(Report::NamedCallbacks),
+        "--rust-api" => Some(Report::RustApi),
         "--call-plan" => Some(Report::CallPlan),
         _ => None,
     }
@@ -354,6 +356,9 @@ pub(super) fn preview_project(args: impl Iterator<Item = OsString>) -> Result<St
         Report::CallPlan => {
             return preview_project_native_rust_sdk_call_plan_json(&manifest).map_err(failed)
         }
+        Report::RustApi => {
+            return preview_project_native_rust_sdk_rust_api(&manifest).map_err(failed)
+        }
         Report::NamedCallbacks => {
             return preview_project_native_rust_sdk_named_callbacks(&manifest).map_err(failed)
         }
@@ -409,6 +414,9 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
                 Report::CallPlan => {
                     return preview_native_rust_sdk_call_plan_json(&text, path, options)
                         .map_err(failed)
+                }
+                Report::RustApi => {
+                    return preview_native_rust_sdk_rust_api(&text, path, options).map_err(failed)
                 }
                 Report::NamedCallbacks => {
                     return preview_native_rust_sdk_named_callbacks(&text, path, options)

@@ -709,6 +709,10 @@ jobs:
             preview_cli::preview_cli_rust_callbacks_use_only_complete_checked_fields_without_tools
             preview_cli::preview_cli_rust_state_binds_every_field_to_the_checked_host
             preview_cli::preview_cli_rust_state_refuses_empty_hosts_other_modes_and_builds
+            preview_cli::rust_api_binds_checked_identity_and_canonical_order_without_tools
+            preview_cli::rust_api_distinguishes_exact_capacity_from_inconclusive_bounds
+            preview_cli::rust_api_escapes_fields_and_qualifies_all_imports_on_one_collision
+            preview_cli::rust_api_refuses_conflicts_builds_and_missing_grants
             project_preview::named_template_project_binds_checked_imports_without_tools
             project_preview::named_template_project_refuses_empty_hosts_conflicts_and_builds
             project_preview::project_call_plan_binds_linked_names_positions_and_crossings_without_tools
@@ -718,6 +722,9 @@ jobs:
             project_preview::project_preview_rust_callbacks_require_friendly_imports_without_tools
             project_preview::project_preview_rust_state_borrows_short_and_qualified_callbacks_without_tools
             project_preview::project_preview_rust_state_rejects_empty_conflicting_and_build_modes
+            project_preview::rust_api_project_binds_stable_export_order_to_the_linked_descriptor
+            project_preview::rust_api_project_rejects_duplicate_conflicting_and_build_modes
+            project_preview::rust_api_project_uses_generated_fields_and_qualifies_colliding_tails
             public_sdk::package::direct_tests::callback_args_sdk_binds_each_import_in_descriptor_order_with_and_without_state
             public_sdk::package::direct_tests::callback_args_sdk_escapes_fields_and_never_grants_partial_aliases
             public_sdk::package::direct_tests::callback_args_sdk_rolls_back_invalid_imports_and_byte_overflow

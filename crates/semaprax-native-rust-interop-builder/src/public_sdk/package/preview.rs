@@ -127,6 +127,90 @@ pub(in crate::public_sdk) fn named_callbacks(
     Ok(output)
 }
 
+/// Inspect named calls, batch capacity and callback fields without building an SDK.
+/// The returned text has no final newline.
+pub fn preview_native_rust_sdk_rust_api(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    let (preview, counts) = source_preview(
+        source,
+        source_path,
+        options,
+        crate::implementation::prepare_source_call_plan,
+    )?;
+    rust_api(preview, counts)
+}
+
+fn rust_fields(params: &[Parameter]) -> String {
+    params
+        .iter()
+        .map(|p| format!("{}:{}", named_field(&p.name), p.ty.rust()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+// Bind the same names and bounds as the generated modules. Host aliases
+// depend on the complete selection, even for an unrelated third import.
+pub(in crate::public_sdk) fn rust_api(
+    preview: call_plan::PreviewFacts,
+    counts: [u16; MAX_EXPORTS],
+) -> Result<String, Vec<Diagnostic>> {
+    use semaprax::diagnostic::terminal_field;
+    let facts = &preview.descriptor;
+    validate_bounds(facts, &counts)
+        .and_then(|_| validate_named(facts))
+        .and_then(|_| validate_callback_args(facts))
+        .map_err(|error| vec![error])?;
+    let mut output = format!(
+        "Rust API {} {} {}\ncapabilities [{}]",
+        terminal_field(&facts.module),
+        facts.target,
+        preview.digest,
+        preview.capabilities.join(", ")
+    );
+    for (export, bound) in facts.exports.iter().zip(counts) {
+        let name = direct_name(facts, &export.id).unwrap_or(&export.public_method);
+        write!(
+            output,
+            "\nexport {} named::{name} {{{}}} -> {} batch::{name} ",
+            export.id,
+            rust_fields(&export.parameters),
+            export.result.rust()
+        )
+        .expect("writing to a String cannot fail");
+        if bound == INCONCLUSIVE {
+            output.push_str("crossings=? fresh=?");
+        } else {
+            let fresh = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 / bound;
+            write!(output, "crossings<={bound} fresh<={fresh}")
+                .expect("writing to a String cannot fail");
+        }
+    }
+    let aliases = host_names(facts);
+    for (i, import) in facts.imports.iter().enumerate() {
+        let (host, name) = match &aliases {
+            Some(names) => ("Callbacks", names[i]),
+            None => ("QualifiedCallbacks", import.public_method.as_str()),
+        };
+        write!(
+            output,
+            "\nimport {} {host}.{name} callback_args::{name} {{{}}} -> {} failure=",
+            import.id,
+            rust_fields(&import.parameters),
+            import.result.rust()
+        )
+        .expect("writing to a String cannot fail");
+        match &import.failure_domain {
+            Some(domain) => write!(output, "status({})", terminal_field(domain))
+                .expect("writing to a String cannot fail"),
+            None => output.push_str("infallible"),
+        }
+    }
+    Ok(output)
+}
+
 /// Preview source parameter names and a conservative crossing bound per
 /// selected export. Returns compact JSON without a trailing newline.
 pub fn preview_native_rust_sdk_call_plan_json(

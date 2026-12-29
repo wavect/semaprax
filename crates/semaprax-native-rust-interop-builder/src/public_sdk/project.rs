@@ -127,6 +127,18 @@ pub fn preview_project_native_rust_sdk_named_callbacks(
     package::preview::named_callbacks(&preview.descriptor)
 }
 
+/// Inspect the authenticated Project's named calls, batch capacity and
+/// callback fields without a build. The returned text has no final newline.
+pub fn preview_project_native_rust_sdk_rust_api(
+    manifest_path: &Path,
+) -> Result<String, Vec<Diagnostic>> {
+    let (_, preview, counts) = project_preview(
+        manifest_path,
+        crate::implementation::prepare_project_call_plan,
+    )?;
+    package::preview::rust_api(preview, counts)
+}
+
 /// Preview named arguments and conservative crossing bounds for the
 /// authenticated linked Project. Returns compact JSON without a newline.
 pub fn preview_project_native_rust_sdk_call_plan_json(

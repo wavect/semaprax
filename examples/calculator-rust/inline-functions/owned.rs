@@ -11,6 +11,13 @@ semaprax! {
     }
     fn empty(text: &str) -> bool { str_is_empty(text) }
     fn length(text: &str) -> i64 { measure(text) }
+    fn optional_payload(keep: bool, input: &[u8]) -> Option<Vec<u8>> {
+        if keep { Some(bytes_copy(input)) } else { None }
+    }
+    private fn rejected() -> Result<Vec<u8>, i64> { Err(-7) }
+    fn parse_payload(valid: bool, input: &[u8]) -> Result<Vec<u8>, i64> {
+        if valid { Ok(bytes_copy(input)) } else { rejected() }
+    }
     fn size(input: &[u8]) -> u64 { byte_len(input) }
 }
 
@@ -26,6 +33,11 @@ fn main() -> Result<(), packet::CallError> {
     binary.fill(0);
     assert_eq!(copied, [0, 0xff, 0x80, 42]);
     assert!(packet::copy(b"")?.is_empty());
+
+    assert_eq!(packet::optional_payload(false, b"")?, None);
+    assert_eq!(packet::optional_payload(true, b"")?, Some(Vec::new()));
+    assert_eq!(packet::parse_payload(true, &copied)?, Ok(copied.clone()));
+    assert_eq!(packet::parse_payload(false, &copied)?, Err(-7_i64));
 
     let mut maximum = vec![0xff; 65_536];
     assert_eq!(packet::size(&maximum)?, 65_536_u64);
@@ -50,6 +62,13 @@ fn main() -> Result<(), packet::CallError> {
     assert_eq!(second, first);
     second.fill(0);
     assert_eq!(first, [0, 0xff, 0x80, 42]);
+    // Oversized input fails at the call boundary even on a branch that ignores it.
+    assert!(session.optional_payload(false, &maximum).is_err());
+    assert!(session.parse_payload(false, &maximum).is_err());
+    assert_eq!(session.optional_payload(false, &first)?, None);
+    assert_eq!(session.optional_payload(true, &first)?, Some(first));
+    assert_eq!(session.parse_payload(false, b"")?, Err(-7_i64));
+    assert_eq!(session.parse_payload(true, b"")?, Ok(Vec::new()));
     assert_eq!(session.copy(&answer)?, b"42");
     println!("{}", String::from_utf8(answer).unwrap());
     Ok(())

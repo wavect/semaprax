@@ -21,7 +21,20 @@ semaprax! {
     fn size(input: &[u8]) -> u64 { byte_len(input) }
 }
 
-fn main() -> Result<(), packet::CallError> {
+type AppError = Box<dyn std::error::Error + Send + Sync>;
+
+fn parse(session: &mut packet::Session, input: &[u8]) -> Result<Result<Vec<u8>, i64>, AppError> {
+    // Propagate the call failure, leaving the domain result to the caller.
+    Ok(session.parse_payload(false, input)?)
+}
+
+fn main() -> Result<(), AppError> {
+    use packet::CallError;
+    assert_eq!(
+        CallError::SemanticFailure.to_string(),
+        "SEMAPRAX semantic failure"
+    );
+    assert_eq!(CallError::HostFailure.to_string(), "SEMAPRAX host failure");
     let text = "é雪😀\0";
     assert_eq!(packet::length(text)?, 10_i64);
     assert!(packet::empty("")?);
@@ -64,10 +77,15 @@ fn main() -> Result<(), packet::CallError> {
     assert_eq!(first, [0, 0xff, 0x80, 42]);
     // Oversized input fails at the call boundary even on a branch that ignores it.
     assert!(session.optional_payload(false, &maximum).is_err());
-    assert!(session.parse_payload(false, &maximum).is_err());
+    let error = parse(&mut session, &maximum).unwrap_err();
+    assert_eq!(error.to_string(), "SEMAPRAX adapter rejected the call");
+    assert_eq!(
+        *error.downcast::<CallError>().unwrap(),
+        CallError::AdapterRejected
+    );
     assert_eq!(session.optional_payload(false, &first)?, None);
     assert_eq!(session.optional_payload(true, &first)?, Some(first));
-    assert_eq!(session.parse_payload(false, b"")?, Err(-7_i64));
+    assert_eq!(parse(&mut session, b"")?, Err(-7_i64));
     assert_eq!(session.parse_payload(true, b"")?, Ok(Vec::new()));
     assert_eq!(session.copy(&answer)?, b"42");
     println!("{}", String::from_utf8(answer).unwrap());

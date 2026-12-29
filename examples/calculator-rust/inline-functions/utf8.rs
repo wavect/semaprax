@@ -11,7 +11,19 @@ semaprax! {
     fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
 }
 
-fn main() -> Result<(), packet::CallError> {
+type AppError = Box<dyn std::error::Error + Send + Sync>;
+
+fn length(session: &mut packet::Session, text: &str) -> Result<i64, AppError> {
+    Ok(session.length(text)?)
+}
+
+fn main() -> Result<(), AppError> {
+    use packet::CallError;
+    assert_eq!(
+        CallError::SemanticFailure.to_string(),
+        "SEMAPRAX semantic failure"
+    );
+    assert_eq!(CallError::HostFailure.to_string(), "SEMAPRAX host failure");
     let mut first: String = packet::greeting()?;
     assert_eq!(first, "ready\0雪🌍");
     assert_eq!(packet::length(&first)?, 13);
@@ -24,9 +36,11 @@ fn main() -> Result<(), packet::CallError> {
 
     let limit = "🌍".repeat(16_384);
     assert_eq!(session.length(&limit)?, 65_536);
+    let error = length(&mut session, &(limit + "!")).unwrap_err();
+    assert_eq!(error.to_string(), "SEMAPRAX adapter rejected the call");
     assert_eq!(
-        session.length(&(limit + "!")),
-        Err(packet::CallError::AdapterRejected)
+        *error.downcast::<CallError>().unwrap(),
+        CallError::AdapterRejected
     );
     let answer = session.copy(b"42")?;
     drop(session);

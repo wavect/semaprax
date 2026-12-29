@@ -422,6 +422,39 @@ Use `remaining_crossings(&sdk)` for a read-only count.
 The [bounded timing example](admission/README.md) shows how to plan a
 batch for a known call path.
 
+### Batch calls
+
+Use the SDK from the [mixed example](#preview-and-run-the-mixed-example)
+to check capacity for a whole slice before any callback runs.
+
+```rust
+use semaprax_generated_native_rust_sdk::{batch, named};
+
+let calls = [
+    named::apply { value: 20 },
+    named::apply { value: -1 },
+    named::apply { value: 5 },
+];
+match batch::apply(&mut sdk, &calls) {
+    Ok(values) => println!("{values:?}"),
+    Err(batch::BatchError::Call { completed, error }) => {
+        eprintln!("input {} failed: {error}", completed.len());
+        println!("{completed:?}");
+    }
+    Err(batch::BatchError::Insufficient { requested, maximum }) => {
+        eprintln!("requested {requested} calls, capacity covers {maximum}");
+    }
+    Err(batch::BatchError::Inconclusive) => eprintln!("no certified bound"),
+}
+```
+
+With the example's `Functions { double, adjust }` host and sufficient
+capacity, the middle input reaches `adjust` with a negative value.
+`completed.len()` is the zero-based index of that failure. The last
+input stays uncalled. Check host effects before deciding how to proceed.
+See the [batch contract](../../docs/NATIVE-RUST-INTEROP-V1.md#batch-calls)
+for the capacity calculation and empty slices.
+
 ### Share mutable state across imports
 
 When two Rust methods update the same value, pass the methods themselves

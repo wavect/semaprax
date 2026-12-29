@@ -633,6 +633,29 @@ calculator, both standalone and linked. It occupies 463 of 10,549
 bytes for the single-export mixed callback example. These are source
 sizes from a builder linked against the `53471376b` compiler library.
 
+### Batch calls
+
+Non-indexed scalar source and Project SDKs expose `batch::<export>`
+under the same encoded names and eligible aliases as `preflight`.
+Pass one mutable SDK and a borrowed slice of [named arguments](#named-arguments).
+The [calculator example](../examples/calculator-rust/README.md#batch-calls)
+returns `Result<Vec<i64>, batch::BatchError<i64>>`.
+
+An empty slice always succeeds with an empty vector. For a nonempty
+slice the SDK checks capacity before allocating results or dispatching.
+It divides the remaining crossings by the verified upper bound per call,
+rounding down. The two capacity errors consume no crossings.
+
+- `Inconclusive` means the export has no certified bound within the limit.
+- `Insufficient { requested: usize, maximum: u32 }` gives the slice length
+  and how many calls the current budget can guarantee. Equality fits.
+
+The SDK dispatches ordinary checked calls in slice order and charges only
+actual crossings. Success returns all results in order. The first failure
+stops dispatch and returns `Call { completed: Vec<T>, error: NativeRustSdkCallError }`
+with the successful prefix and the original error. Even the failing call
+may have changed host state. The SDK neither rolls back effects nor retries.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API

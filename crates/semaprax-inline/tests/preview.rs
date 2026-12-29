@@ -565,3 +565,163 @@ fn json_diagnostic_counts_utf8_scalars_and_omits_cooked_rust_positions() {
         );
     }
 }
+
+mod starter {
+    use super::*;
+    use std::path::PathBuf;
+
+    const HELPER: &str = env!("CARGO_MANIFEST_DIR");
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = env::temp_dir().join(format!(
+                "inline-starter-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn command(&self) -> Command {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_semaprax-inline"));
+            cmd.env_clear().current_dir(&self.0).arg("new");
+            cmd
+        }
+
+        fn create(&self, dest: &str, helper: &Path) -> Output {
+            self.command()
+                .args([dest, "--helper"])
+                .arg(helper)
+                .output()
+                .unwrap()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn assert_project(dir: &Path, helper: &Path) {
+        let template = Path::new(HELPER).join("../../examples/calculator-rust/inline-functions");
+        for (subdir, count) in [("", 4), ("src", 1), ("bridge", 3), ("bridge/src", 1)] {
+            let path = dir.join(subdir);
+            assert!(path.symlink_metadata().unwrap().is_dir());
+            assert_eq!(fs::read_dir(path).unwrap().count(), count);
+        }
+        for file in [
+            "Cargo.toml",
+            "Cargo.lock",
+            "src/main.rs",
+            "bridge/Cargo.toml",
+            "bridge/build.rs",
+            "bridge/src/lib.rs",
+        ] {
+            let mut expected = fs::read_to_string(template.join(file)).unwrap();
+            if file == "bridge/Cargo.toml" {
+                expected = expected.replace(
+                    r#""../../../../crates/semaprax-inline""#,
+                    &serde_json::to_string(helper.to_str().unwrap()).unwrap(),
+                );
+            }
+            let actual = dir.join(file);
+            assert!(actual.symlink_metadata().unwrap().is_file());
+            assert_eq!(fs::read_to_string(actual).unwrap(), expected, "{file}");
+        }
+    }
+
+    #[test]
+    fn starter_generates_exact_files_with_a_quoted_local_dependency() {
+        let scratch = Scratch::new();
+        #[cfg(unix)]
+        let name = r#"helper "quoted" \ 雪"#;
+        #[cfg(not(unix))]
+        let name = "helper 'quoted' 雪";
+        let helper = scratch.0.join(name);
+        fs::create_dir_all(helper.join("src")).unwrap();
+        for file in ["Cargo.toml", "src/lib.rs"] {
+            fs::copy(Path::new(HELPER).join(file), helper.join(file)).unwrap();
+        }
+        for dest in ["first project", "second project"] {
+            let out = scratch.create(dest, &helper);
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+            assert_eq!(out.stdout, b"created inline Rust project\n");
+            assert_project(&scratch.0.join(dest), &helper);
+        }
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn starter_preserves_existing_destinations_and_refuses_bad_helpers() {
+        let scratch = Scratch::new();
+        let helper = Path::new(HELPER);
+        let empty = scratch.0.join("empty");
+        let file = scratch.0.join("file");
+        fs::create_dir(&empty).unwrap();
+        fs::write(&file, "preserve").unwrap();
+        for dest in ["empty", "file", "file/child"] {
+            refused(scratch.create(dest, helper), "SPX-INLINE005");
+        }
+        #[cfg(unix)]
+        for (name, target) in [("link", "empty"), ("dangling", "absent")] {
+            let link = scratch.0.join(name);
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            refused(scratch.create(name, helper), "SPX-INLINE005");
+            assert_eq!(fs::read_link(link).unwrap(), Path::new(target));
+        }
+        assert_eq!(fs::read_dir(&empty).unwrap().count(), 0);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "preserve");
+        let absent = scratch.0.join("absent");
+        assert!(!absent.exists());
+        let malformed = scratch.0.join("malformed");
+        fs::create_dir(&malformed).unwrap();
+        fs::copy(helper.join("Cargo.toml"), malformed.join("Cargo.toml")).unwrap();
+        fs::write(malformed.join("src"), "preserve").unwrap();
+        for invalid in [&absent, &empty, &file, &malformed] {
+            refused(scratch.create("fresh", invalid), "SPX-INLINE005");
+            assert!(!scratch.0.join("fresh").exists());
+        }
+    }
+
+    #[test]
+    fn starter_requires_exact_arguments_and_an_absolute_helper() {
+        let scratch = Scratch::new();
+        for args in [
+            &[][..],
+            &["fresh"],
+            &["fresh", "--helper"],
+            &["fresh", "--helper", "relative/path"],
+            &["fresh", "--helper", ""],
+            &["fresh", "--helper", "--other"],
+            &["fresh", "--helper", HELPER, "--helper", HELPER],
+            &["fresh", "--builder", HELPER],
+            &["--helper", HELPER, "fresh"],
+            &["--fresh", "--helper", HELPER],
+            &["", "--helper", HELPER],
+            &["fresh\nline", "--helper", HELPER],
+        ] {
+            let out = scratch.command().args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+            assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let name = std::ffi::OsStr::from_bytes(b"fresh-\xff");
+            let out = scratch
+                .command()
+                .arg(name)
+                .args(["--helper", HELPER])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+        }
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    }
+}

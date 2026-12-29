@@ -1,3 +1,9 @@
+## Rust error propagation for owned calls
+
+- Use [`?` with inline sessions and free functions](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)
+  in apps returning boxed Rust errors. Call failures retain their concrete
+  type. Domain errors remain part of the return value (#3591).
+
 ## Web lists sorted by aggregates
 
 - [Project windows](platform-tests/webapp-browser-v1/README.md#project-windows-sorted-by-expenses)

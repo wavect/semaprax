@@ -1198,7 +1198,9 @@ function del(e, row) {
 }
 
 // ---- accounts ----
-let changingSession = false;
+// Only the sequence that started a session change may release its lock.
+// A suspended page can resume before an old request has unwound.
+let changingSession = 0;
 // A switch between CSRF issuance and dispatch may fail CSRF first.
 const sessionRejected = (res) => res.status === 401 ||
   (res.status === 403 && res.data?.error === "invalid CSRF token");
@@ -1215,8 +1217,8 @@ function signIn() {
   const submit = async (ev) => {
     ev.preventDefault();
     if (changingSession || !login.isConnected) return;
-    changingSession = true;
     const mine = ++seq;
+    changingSession = mine;
     let dispatched = false;
     try {
       const res = await api("POST", "/api/session", null,
@@ -1241,7 +1243,7 @@ function signIn() {
       }
       err.textContent = "Cannot reach the server. No sign-in request was sent.";
       return;
-    } finally { changingSession = false; }
+    } finally { if (changingSession === mine) changingSession = 0; }
     clearSession();
     await route();
   };
@@ -1281,8 +1283,8 @@ async function signOut(event, all = false) {
     ? "Ending all sessions not confirmed. You may still be signed in."
     : "Sign-out not confirmed. You may still be signed in.");
   const pin = PIN, hash = location.hash;
-  changingSession = true;
   const mine = ++seq;
+  changingSession = mine;
   clearSession();
   try {
     const res = await api("DELETE", all ? "/api/session/all" : "/api/session", pin, undefined,
@@ -1295,7 +1297,7 @@ async function signOut(event, all = false) {
     if (mine !== seq) return;
     if (err instanceof SourceMismatch) return requireReload();
     return unconfirmedSignOut();
-  } finally { changingSession = false; }
+  } finally { if (changingSession === mine) changingSession = 0; }
   if (location.hash !== "#/") location.hash = "#/";
   else await route();
 }
@@ -1307,7 +1309,7 @@ function drawNav(cur) {
     ...(ME ? [link("#/~sessions", "Sessions", cur === "~sessions" ? "on" : "")] : []));
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
-let seq = 0, reloadRequired = false;
+let seq = 0, reloadRequired = false, suspended = false;
 function requireReload() {
   ++seq;
   reloadRequired = true;
@@ -1323,7 +1325,7 @@ function unavailable(err) {
     " ", h("button", { onclick: route }, "Retry")));
 }
 async function route() {
-  if (changingSession || reloadRequired) return;
+  if (suspended || changingSession || reloadRequired) return;
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
@@ -1366,6 +1368,26 @@ async function route() {
   }
   visible = { current, busy: false };
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
+}
+// History traversal can restore an entire document, even though API
+// responses are no-store. Never thaw an old account's rows or controls.
+if (ACC) {
+  const suspend = () => {
+    suspended = true;
+    ++seq;
+    changingSession = 0;
+    clearSession();
+  };
+  window.addEventListener("pagehide", event => {
+    if (event.persisted) suspend();
+  });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    if (!suspended) suspend();
+    suspended = false;
+    if (reloadRequired) requireReload();
+    else void route();
+  });
 }
 window.addEventListener("hashchange", route);
 route();

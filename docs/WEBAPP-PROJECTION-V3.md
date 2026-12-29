@@ -468,7 +468,9 @@ On `pageshow` with `persisted: true`, the app makes a fresh
 `GET /api/session` before showing any private view. The current cookies
 may now belong to a different account. Restoration never repeats a write,
 sign-in or sign-out. Hiding the page cannot undo a request already sent.
-Ordinary hash navigation and apps without accounts are unchanged.
+If the page already requires a deployment reload, that prompt stays in
+place until reload. Ordinary hash navigation and apps without accounts
+are unchanged.
 
 Each hash navigation stages its account, setup flag, readable rows and indexes
 together. Apps with accounts check the session first. The client then selects

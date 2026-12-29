@@ -41,7 +41,8 @@ The adapter reserves `main`, qualifies the functions as `math.add` and
 `math.positive`, and generates an unexported entry for `inline.math`.
 Renaming the module or function changes its ID.
 
-Bodies are SEMAPRAX expressions. The helper accepts scalar operands,
+Bodies end in a SEMAPRAX expression and can start with immutable local
+bindings. The helper accepts scalar operands,
 calls, parentheses, comparisons, arithmetic, boolean operators and
 `if` expressions. The SDK checks types, effects and arithmetic. No Rust
 expression is evaluated by the helper. The pure block above selects no imports or
@@ -147,7 +148,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all three callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all five callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -158,6 +159,39 @@ and 66 tokens for this callback block, compared with 477 bytes and 136
 tokens for its explicit equivalent. Both encodings agree. The comparison
 covers the declarations through the closing newline and verifies identical
 SDK API previews. It excludes the trusted host implementation and grants.
+
+### Reuse a callback result
+
+Bind the result of a Rust call before using it twice. In this example the
+condition and the calculation both use the same value of `doubled`.
+
+```rust
+semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure status "host.math.v1";
+    fn apply(value: i64) -> i64 uses { host.math } {
+        let doubled = twice(value);
+        let adjusted = doubled + 2;
+        if doubled > 0 { adjusted } else { twice(1) }
+    }
+}
+```
+
+Put each immutable `let name = expression;` at the start of the function
+body. Initializers run once in order. A failure stops the function before
+any later initializer or branch. The final expression has no semicolon.
+Nested blocks and contract predicates still accept only expressions.
+
+The [Rust caller](../../examples/calculator-rust/inline-functions/locals.rs)
+returns a host error for nonpositive products. Run
+`bash scripts/opt3526.sh --locals-only` to check a refused grant, one
+failed call and one successful call returning 42, then reject the old
+bridge after editing only the initializer. The [matched declarations](../../scripts/opt3526_tokens.py)
+have identical SDK API previews. This block costs 351 bytes and 96 tokens
+on both encodings above, versus 585 bytes and 165 tokens for the literal.
 
 ### Handle a fallible callback
 

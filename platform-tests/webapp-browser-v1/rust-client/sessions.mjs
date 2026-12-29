@@ -11,7 +11,7 @@ import { start, stop } from "../tests/fixture.mjs";
 const [, , root, binary] = process.argv;
 assert.ok(isAbsolute(root) && isAbsolute(binary));
 const { sourceDigest, projectionDigest } = await import(pathToFileURL(join(root, "schema.js")));
-const fixture = await start(root);
+let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true });
 const session = "/api/session", endpoint = session + "/all";
 const fetchLocal = (path, options) => fetch(new URL(path, fixture.baseURL), {
   ...options, redirect: "error", signal: AbortSignal.timeout(10000),
@@ -42,8 +42,8 @@ let child;
 try {
   const email = "owner@example.test", password = randomBytes(16).toString("hex");
   await post("/api/member", { email, password, active: true, viewer: false }, 201);
-  const login = async () => {
-    const headers = await post(session, { login: email, password }, 200);
+  const login = async (credential = password) => {
+    const headers = await post(session, { login: email, password: credential }, 200);
     const cookie = headers.get("set-cookie").split(";")[0];
     const pin = await discover(cookie, 200);
     assert.ok(/^[a-f0-9]{64}$/.test(pin));
@@ -61,25 +61,45 @@ try {
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const exit = once(child, "close");
   child.stdin.write(JSON.stringify([current.pin, first.pin]) + "\n");
-  let index = 0;
+  const replacement = randomBytes(16).toString("hex") + '雪"\\';
+  let index = 0, active = current;
   for await (const line of createInterface({ input: child.stdout })) {
-    const [method, path, headers] = JSON.parse(line);
+    let frame;
+    try { frame = JSON.parse(line); } catch { throw new Error("invalid private request frame"); }
+    const [method, path, headers, body] = frame;
     const [verb, pin, status] = sequence[index++];
-    assert.ok(method === verb && path === endpoint, "unexpected generated session request");
+    const changing = verb === "POST";
+    assert.ok(method === verb && path === (changing ? session + "/password" : endpoint),
+      "unexpected generated session request");
+    const expected = changing ? JSON.stringify({ current_password: password, new_password: replacement }) : null;
+    assert.ok(body === expected, "unexpected generated session body");
     // Never log a session binding, even on failure. Forward only the three
     // exact generated headers and the transport's own credentials.
     assert.ok(JSON.stringify(headers) === JSON.stringify([
       ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
       ["X-Semaprax-Session", pin],
     ]), "unexpected generated session headers");
-    const auth = method === "DELETE" && status !== 403 ? await csrf(current.cookie) : { cookie: current.cookie };
-    const response = await fetchLocal(endpoint, { method, headers: { ...Object.fromEntries(headers), ...auth } });
+    const auth = method !== "GET" && status !== 403 ? await csrf(active.cookie) : { cookie: active.cookie };
+    if (changing) auth["content-type"] = "application/json";
+    const response = await fetchLocal(path, { method, body, headers: { ...Object.fromEntries(headers), ...auth } });
     assert.equal(response.status, status);
-    child.stdin.write(JSON.stringify([response.status, await response.text()]) + "\n");
+    const text = await response.text();
+    assert.ok(!text.includes(password) && !text.includes(replacement), "credential leaked");
+    child.stdin.write(JSON.stringify([response.status, text]) + "\n");
+    if (index === sequence.length && active === current) {
+      for (const { cookie } of [first, current]) assert.equal(await discover(cookie, 401), null);
+      active = await login();
+      sequence.push(["POST", active.pin, 204], ["GET", active.pin, 401]);
+      child.stdin.write(JSON.stringify([active.pin, password, replacement]) + "\n");
+    }
   }
   assert.deepEqual(await exit, [0, null]);
   assert.equal(index, sequence.length);
-  for (const { cookie } of [first, current]) assert.equal(await discover(cookie, 401), null);
+  assert.equal(await discover(active.cookie, 401), null);
+  // Reset the shared attempt budget and verify the new credential persisted.
+  fixture = await fixture.restart();
+  await post(session, { login: email, password }, 401);
+  await login(replacement);
   console.log("authenticated Workboard Rust session clients passed");
 } finally {
   if (child && child.exitCode === null) child.kill();

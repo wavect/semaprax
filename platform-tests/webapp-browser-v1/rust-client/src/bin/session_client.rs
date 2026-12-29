@@ -101,6 +101,90 @@ fn check_contract() {
     assert_eq!(delete.decode(204, b""), Ok(()));
 }
 
+fn check_password() {
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+    use web::client::{sessions::change_password, Response};
+
+    let pin = "b".repeat(64);
+    let current = "😀🚀";
+    let next = "雪雪é";
+    assert!(matches!(
+        change_password("bad", "", ""),
+        Err(Error::InvalidSession)
+    ));
+    for (old, new) in [("😀雪", next), (current, "😀雪"), (current, current)] {
+        assert!(matches!(
+            change_password(&pin, old, new),
+            Err(Error::InvalidBody)
+        ));
+    }
+    // Count encoded bytes including escapes and the two JSON member names.
+    let overhead = change_password(&pin, current, next)
+        .unwrap()
+        .body()
+        .unwrap()
+        .len()
+        - next.len();
+    let limit = 1 << 20;
+    let fits = "x".repeat(limit - overhead);
+    assert_eq!(
+        change_password(&pin, current, &fits)
+            .unwrap()
+            .body()
+            .unwrap()
+            .len(),
+        limit
+    );
+    let escaped = fits.replacen('x', "\"", 1);
+    assert!(matches!(
+        change_password(&pin, current, &escaped),
+        Err(Error::BodyTooLarge)
+    ));
+
+    let changed =
+        br#"{"error":"mutation committed; persistence mirror recovery required","committed":true}"#;
+    let request = change_password(&pin, current, next).unwrap();
+    assert_eq!(request.expected_status(), 204);
+    assert_eq!(request.decode(204, b" "), Err(Error::InvalidResponse));
+    assert_eq!(request.decode(503, changed), Err(Error::PasswordChanged));
+    for body in [
+        ENDED,
+        b"",
+        br#"{"committed":true}"#,
+        br#"{"error":"other","committed":true}"#,
+        br#"{"error":"mutation committed; persistence mirror recovery required","committed":true,"committed":true}"#,
+        br#"{"error":"mutation committed; persistence mirror recovery required","committed":false}"#,
+        br#"{"error":"mutation committed; persistence mirror recovery required","committed":true,"extra":1}"#,
+    ] {
+        assert_eq!(request.decode(503, body), Err(Error::Status(503)));
+    }
+    assert_eq!(request.decode(500, changed), Err(Error::Status(500)));
+    assert_eq!(
+        sessions::end_all(&pin).unwrap().decode(503, changed),
+        Err(Error::Status(503))
+    );
+    let send = request.send_with_async(async |out| {
+        assert_eq!(out.method, "POST");
+        assert_eq!(out.path, "/api/session/password");
+        assert!(out.session == Some(("X-Semaprax-Session", pin.as_str())));
+        assert!(out.row.is_none());
+        let body = serde_json::json!({"current_password":current,"new_password":next});
+        assert!(out.body.unwrap() == body.to_string().as_bytes());
+        Ok::<_, ()>(Response {
+            status: 503,
+            body: changed.to_vec(),
+            row: None,
+            source_mismatch: None,
+        })
+    });
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        std::pin::pin!(send).poll(&mut cx),
+        Poll::Ready(Err(SendError::Client(Error::PasswordChanged)))
+    ));
+}
+
 // The parent owns the cookie and CSRF token. Use private pipes only, never
 // command-line arguments, diagnostic output or files, for session bindings.
 fn receive() -> io::Result<String> {
@@ -112,8 +196,13 @@ fn receive() -> io::Result<String> {
 macro_rules! transport {
     ($module:ident, $name:ident) => {
         fn $name(out: $module::client::Outgoing<'_>) -> io::Result<$module::client::Response> {
-            assert!(out.body.is_none());
-            let frame = (out.method, out.path, out.headers().collect::<Vec<_>>());
+            assert_eq!(out.body.is_some(), out.method == "POST");
+            let frame = (
+                out.method,
+                out.path,
+                out.headers().collect::<Vec<_>>(),
+                out.body.map(|bytes| std::str::from_utf8(bytes).unwrap()),
+            );
             writeln!(io::stdout(), "{}", serde_json::to_string(&frame)?)?;
             io::stdout().flush()?;
             let (status, body): (u16, String) = serde_json::from_str(&receive()?)?;
@@ -131,6 +220,7 @@ transport!(reader, readonly);
 
 fn main() {
     check_contract();
+    check_password();
     let [live, stale]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
     assert!(matches!(
         sessions::review(&stale).unwrap().send_with(writer),
@@ -158,6 +248,16 @@ fn main() {
     end(&live).unwrap();
     assert!(matches!(
         sessions::review(&live).unwrap().send_with(writer),
+        Err(SendError::Client(Error::Status(401)))
+    ));
+    let [pin, current, replacement]: [String; 3] =
+        serde_json::from_str(&receive().unwrap()).unwrap();
+    sessions::change_password(&pin, &current, &replacement)
+        .unwrap()
+        .send_with(writer)
+        .unwrap();
+    assert!(matches!(
+        sessions::review(&pin).unwrap().send_with(writer),
         Err(SendError::Client(Error::Status(401)))
     ));
 }

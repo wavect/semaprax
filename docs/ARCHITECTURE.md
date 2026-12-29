@@ -5255,6 +5255,12 @@ These areas are deliberately outside the public compiler contract:
   own guarded success-only state commit. `public_sdk/mutable_callback.rs`
   renders a same-thread unique Rust owner and FnMut adapter for the actual
   source-created native receiver; each call owns a fresh checked status context;
+- [`crates/semaprax-inline`](../crates/semaprax-inline/README.md) is a standalone
+  Cargo build dependency. It parses one literal declaration from the selected
+  Rust input, delegates verification and native publication to the operator's
+  explicit single-source SDK builder, and binds the invocation to the generated
+  module in private Cargo scratch. The application, tools and output directory
+  share the Rust host's trust boundary.
 - `crates/semaprax-native-rust-interop-builder/src/public_sdk/indexed.rs`:
   narrow public RI-04 admission for one checked scalar Rust import. It replays
   the selected RI-03 index and exact caller-supplied package source bytes

@@ -1,5 +1,9 @@
 # Rust calculator consumer
 
+To keep both languages in [one Rust file](inline/src/main.rs), use the
+[inline Cargo helper](../../crates/semaprax-inline/README.md). It builds a
+native SDK for the embedded source and checks the declaration before linking.
+
 This standalone example has two phases. The setup package calls the public
 SEMAPRAX Native Rust SDK builder for `../calculator.spx`. The consumer package
 then depends only on the generated `semaprax-generated-native-rust-sdk` package at

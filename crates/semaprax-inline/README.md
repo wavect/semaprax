@@ -1,0 +1,136 @@
+# Inline SEMAPRAX for Rust
+
+Keep a checked SEMAPRAX module and its Rust caller in one source file.
+The [working calculator](../../examples/calculator-rust/inline/src/main.rs)
+calls `sdk.apply(20)`. SEMAPRAX calls Rust's `twice` function and adds 2
+with checked arithmetic. The program prints `42`.
+
+## Run the example
+
+Use a local checkout, a populated offline Cargo cache and an installed
+`semaprax-native-rust-sdk` builder from this revision. Set `RUSTC`, `CLANG`
+and `SEMAPRAX_ARCHIVER` to the absolute paths of the native tools
+([macOS setup](../../examples/calculator-rust/README.md#configure-macos-builds)).
+Use the real executables on a machine matching the Rust target.
+From the repository root, run the following.
+
+```sh
+export SEMAPRAX_INLINE_BUILDER="$(command -v semaprax-native-rust-sdk)"
+cargo run --locked --offline --manifest-path examples/calculator-rust/inline/Cargo.toml
+```
+
+## Add a module
+
+Add a local build dependency to your Rust package. Adjust the path to
+the checkout.
+
+```toml
+[build-dependencies]
+semaprax-inline = { path = "../semaprax/crates/semaprax-inline" }
+```
+
+In `build.rs`, call the helper once.
+
+```rust
+fn main() {
+    semaprax_inline::build("src/main.rs");
+}
+```
+
+In `src/main.rs`, place the include before a single top-level declaration.
+The lists select stable declaration IDs. For a module without callbacks,
+leave both `imports` and `capabilities` empty.
+
+```rust
+include!(concat!(env!("OUT_DIR"), "/semaprax_inline.rs"));
+
+semaprax! {
+    mod math;
+    exports ["math.add"];
+    imports [];
+    capabilities [];
+    source r#"module inline.math;
+
+@id("math.add")
+fn add(a: i64, b: i64) -> i64 { a + b }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+}
+
+fn main() -> Result<(), math::exports::Error> {
+    println!("{}", math::exports::add(19, 23)?);
+    Ok(())
+}
+```
+
+For callbacks, declare each `import rust fn` and its effects inside
+the literal. List its stable ID and capability in the declaration, then
+bind the Rust function and grant the same capability at runtime.
+
+```rust
+let host = math::Functions { double: twice };
+let mut sdk = math::NativeRustSdk::new(host, &["host.math"])?;
+println!("{}", sdk.apply(20)?);
+```
+
+See the [complete callback declaration](../../examples/calculator-rust/inline/src/main.rs).
+The Rust host remains trusted. Its code executes with the authority of the
+Rust process. The [native SDK](../../docs/NATIVE-RUST-INTEROP-V1.md#public-native-rust-sdk-v1-phase-c)
+retains its checks, including explicit capability admission, same-thread
+calls, the crossing limit and status propagation. Rust callbacks can have
+effects before a later SEMAPRAX operation fails.
+
+## What Cargo runs
+
+The helper parses a bounded Rust file as data with `syn`. It expands no
+application macros and follows no module files. It accepts a direct,
+unconditional `semaprax!` block in the order shown, with literal strings.
+Use one native SDK per final executable. This adapter targets the single-source
+scalar SDK. It does not support cross-compilation, arbitrary Rust in SEMAPRAX
+expressions, multiple native SDKs or Project dependencies.
+
+Cargo build scripts and configured tools are trusted. The helper starts
+the explicit local builder with a cleared environment, the native tool
+paths, a private temporary directory and platform startup settings where
+needed. The builder receives the decoded SEMAPRAX source over stdin.
+It produces a fresh nine-file SDK below Cargo's `OUT_DIR`. The helper checks
+the returned target and emits a Rust macro matching the declaration's
+literal tokens. The matcher contains the source in Cargo scratch. Keep
+that directory private. The SDK's private FFI is compiled in the consumer
+crate, so an enclosing `#![forbid(unsafe_code)]` also forbids this adapter.
+Use the separate generated SDK crate for that lint policy.
+
+Cargo tracks the input file, builder and configured tools. Changing Rust
+outside the block can also rebuild the SDK. Cargo's normal file freshness
+rules and a trusted output directory are assumed. The helper adds no
+network fetches. Use locked offline Cargo with dependencies already cached.
+
+| Diagnostic | Action |
+| --- | --- |
+| `SPX-INLINE001` | Check package-relative input, absolute tool paths, output directory and host target. |
+| `SPX-INLINE002` | Check the declaration grammar, one-block rule and parser limits. |
+| `SPX-INLINE003` | Check the builder diagnostic, source, selections and toolchain. |
+| `SPX-INLINE004` | The Rust invocation differs from the generated matcher. Rebuild the correct input through Cargo. |
+
+The host file limit is 17 MiB, with up to 65,536 tokens, 64 levels of
+groups and a 512-token limit on unbroken nested syntax runs. The decoded
+module limit is 16 MiB. Up to 32 exports, 32 imports and 64 capabilities
+can be selected. The native builder applies its own remaining limits.
+
+## Focused replay
+
+Run `bash scripts/opt3510.sh` with the same tools and an absolute
+`TMPDIR` on the build volume. The fixture checks the initial result,
+a changed result after an edit, malformed source, a missing capability
+and recovery in the same target. It also asks rustc to reject an edited
+declaration against the old matcher before linking.
+
+The local arm64 macOS checks used the builder from `87bc66812` linked
+against the compiler library from `3372a43f3`. The edit sequence returned
+42, then 43, two build refusals and 42 after restoration. The stale
+matcher check ran separately with the helper at `e74a372cf`. The four
+parser tests passed. The host-free example printed 42 after compiling
+the corrected Rust return type against the generated SDK with rustc.
+No other host target was exercised.

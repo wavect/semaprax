@@ -1279,3 +1279,127 @@ fn closure_preview_maps_errors_after_a_multiline_closure_to_the_host() {
         Some((12, 50)),
     );
 }
+
+const OWNED_INLINE: &str = r#"semaprax! {
+    mod packet;
+    owned;
+    fn size(input: &[u8]) -> u64 { byte_len(input) }
+    private fn positive(n: i64) -> bool { n > 0 }
+    fn length(text: &str) -> i64 { str_len_bytes(text) }
+    fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+    fn accept(n: i64, enabled: bool) -> bool { if enabled { positive(n) } else { false } }
+}"#;
+
+#[test]
+fn owned_inline_rejects_unsupported_types_contracts_and_callbacks_locally() {
+    for (from, to) in [
+        ("&[u8]", "&mut [u8]"),
+        ("&str", "String"),
+        ("-> Vec<u8>", "-> &[u8]"),
+        ("-> u64", "-> usize"),
+        ("-> u64", "-> u64 requires (true)"),
+        ("-> u64", "-> u64 ensures (true)"),
+        ("owned;", "owned; permit { host.events }"),
+        (
+            "owned;",
+            "owned; import rust fn record(x: i64) -> () effects { host.events } failure infallible;",
+        ),
+        ("owned;", ""),
+    ] {
+        let host = OWNED_INLINE.replace(from, to);
+        assert_ne!(host, OWNED_INLINE);
+        json_failure(
+            inline(JSON_SOURCE_PREVIEW, host.as_bytes(), None),
+            "SPX-INLINE002",
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn owned_inline_preview_matches_direct_sdk_and_keeps_private_helpers_in_source_only() {
+    use serde_json::json;
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Path::new(&path);
+    let source = br#"module inline.packet;
+
+@id("packet.size")
+fn size(input: borrow Slice<u8>) -> usize { byte_len (input) }
+
+@id("packet.positive")
+fn positive(n: i64) -> bool { n > 0 }
+
+@id("packet.length")
+fn length(text: borrow str) -> i64 { str_len_bytes (text) }
+
+@id("packet.copy")
+fn copy(input: borrow Slice<u8>) -> Bytes { bytes_copy (input) }
+
+@id("packet.accept")
+fn accept(n: i64, enabled: bool) -> bool { if enabled { positive (n) } else { false } }
+
+@id("packet.main")
+fn main() -> i64 { 0 }
+"#;
+    let ids = [
+        "packet.accept",
+        "packet.copy",
+        "packet.length",
+        "packet.size",
+    ];
+    let mut command = Command::new(builder);
+    command
+        .env_clear()
+        .args(["preview-owned", "--stdin", "--diagnostic-json"]);
+    for id in ids {
+        command.args(["--export", id]);
+    }
+    let direct = run(command, source);
+    assert!(
+        direct.status.success() && direct.stderr.is_empty(),
+        "{direct:?}"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&direct.stdout).unwrap();
+    assert_eq!(
+        report["schema"],
+        "semaprax.standalone-owned-rust-sdk-preview.v1"
+    );
+    let exports = report["exports"].as_array().unwrap();
+    assert_eq!(
+        exports
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    let preview = |args: &[&str]| {
+        let out = inline(args, OWNED_INLINE.as_bytes(), Some(builder));
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        out.stdout
+    };
+    assert_eq!(preview(SOURCE_PREVIEW), source.as_slice());
+    assert_eq!(preview(PREVIEW), direct.stdout);
+    assert_eq!(preview(JSON_PREVIEW), direct.stdout);
+    let bindings = json!({
+        "schema":"semaprax.inline-bindings.v1", "module":"packet",
+        "capabilities":[], "bindings":[]
+    });
+    assert_eq!(preview(BINDINGS), format!("{bindings}\n").as_bytes());
+}
+
+#[test]
+fn owned_inline_withholds_output_until_the_sdk_accepts_the_module() {
+    let refusing_builder = Path::new(env!("CARGO_BIN_EXE_semaprax-inline"));
+    for mode in [JSON_PREVIEW, JSON_SOURCE_PREVIEW, JSON_BINDINGS] {
+        json_failure(
+            inline(mode, OWNED_INLINE.as_bytes(), Some(refusing_builder)),
+            "SPX-INLINE003",
+            None,
+            None,
+            None,
+        );
+    }
+}

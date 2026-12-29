@@ -123,6 +123,51 @@ generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
 `SEMAPRAX_INLINE_BUILDER` configured and
 `python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
 
+### Borrow text and return owned bytes
+
+Place `owned;` directly after the module name to select the
+[standalone owned-data SDK](../../docs/NATIVE-RUST-INTEROP-V1.md#standalone-owned-data-from-stdin).
+Use a [separate bridge](#keep-unsafe-code-out-of-the-caller) so the
+[application](../../examples/calculator-rust/inline-functions/owned.rs)
+can forbid unsafe Rust.
+
+```rust
+#![forbid(unsafe_code)]
+use math_bridge::semaprax;
+
+semaprax! {
+    mod packet;
+    owned;
+    fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+    fn length(text: &str) -> i64 { str_len_bytes(text) }
+}
+
+fn main() -> Result<(), packet::CallError> {
+    let bytes = packet::copy(b"ab")?;
+    assert_eq!(bytes, b"ab");
+    assert_eq!(packet::length("é")?, 2);
+    Ok(())
+}
+```
+
+Each public call creates a fresh SDK. For example, `packet::copy` returns
+`Result<Vec<u8>, packet::CallError>`. The error supports `Debug` only.
+Use `private fn` for helpers that stay inside SEMAPRAX.
+
+Inputs can be `i64`, `bool`, `&str` or `&[u8]`. The borrowed types lower to
+`borrow str` and `borrow Slice<u8>`. Results can be `bool`, `i64`,
+`Vec<u8>` (SEMAPRAX `Bytes`) or `u64` (SEMAPRAX `usize`, as returned by
+`byte_len(input)`). This form excludes contracts, imports and permits.
+
+With the [preview tool](#preview-the-inline-rust-api), use `--source`
+to inspect the lowered module including private helpers. For owned blocks,
+`--rust-api` returns the exact `preview-owned` JSON with public exports
+sorted by ID. `--bindings` returns the v1 report with empty capabilities
+and bindings. The same `--diagnostic-json` option applies.
+
+With the [native tools configured](#run-the-example) and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --owned-only` from the repository root.
+
 ### Keep a helper private
 
 Use `private fn` for a helper that other SEMAPRAX functions can call
@@ -500,7 +545,7 @@ target/inline-tools/debug/semaprax-inline preview --rust-api \
 Look for the `math.apply` export, `host.double` import and `host.math`
 capability. The command accepts one top-level `semaprax!` declaration under
 the [same input limits](#input-limits) as the Cargo helper. It clears the
-builder environment and runs `preview --stdin --rust-api --diagnostic-json`
+builder environment. For scalar blocks it runs `preview --stdin --rust-api --diagnostic-json`
 with the selected IDs and capabilities. Only the resulting SEMAPRAX module
 goes to the builder's stdin. Successful stdout matches the
 [direct API preview](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
@@ -734,14 +779,14 @@ The helper parses a bounded Rust file as data with `syn`. It expands no
 application macros and follows no module files. It accepts a direct,
 unconditional `semaprax!` block in one of the forms shown here.
 Use one native SDK per final executable. This adapter targets the single-source
-scalar SDK. It does not support cross-compilation, arbitrary Rust in SEMAPRAX
+scalar and owned-data SDKs. It does not support cross-compilation, arbitrary Rust in SEMAPRAX
 expressions, multiple native SDKs or Project dependencies.
 
 Cargo build scripts and configured tools are trusted. The helper starts
 the explicit local builder with a cleared environment, the native tool
 paths, a private temporary directory and platform startup settings where
 needed. The builder receives the decoded SEMAPRAX source over stdin.
-It produces a fresh nine-file SDK below Cargo's `OUT_DIR`. The helper checks
+It produces a fresh SDK below Cargo's `OUT_DIR`. The helper checks
 the returned target and emits a Rust macro matching the declaration's
 literal tokens. The matcher contains the source in Cargo scratch. Keep
 that directory private. With `build`, the consumer compiles the private FFI.

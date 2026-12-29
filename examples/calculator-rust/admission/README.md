@@ -135,3 +135,44 @@ and `ea145e23c` using tiktoken 0.12.0 `encode_ordinary`. The six-export
 source and Project calculators had matching counts. The descriptor,
 inner Rust and FFI files were byte-identical across versions for each
 of the three SDKs. Both local builders used compiler library `53471376b`.
+
+## Checking each iterator call
+
+Use [checked_callback](../README.md#check-capacity-for-each-iterator-item)
+when Rust supplies inputs one by one. The [mixed consumer](../functions/main.rs)
+binds the closure with five crossings left. The first call uses three and
+runs both host functions. The second reports two remaining and runs neither.
+The same SDK then demonstrates that ordinary dispatch with those two
+crossings can run the first host function before failing.
+
+From the repository root, configure the [native SDK tool paths](../README.md#configure-macos-builds)
+and set `SEMAPRAX_SDK` to the absolute path of `semaprax-native-rust-sdk`.
+Use a fresh scratch directory on the build volume.
+
+```sh
+work=$(mktemp -d "$TMPDIR/checked-callback.XXXXXXXX")
+bash scripts/opt3466.sh "$SEMAPRAX_SDK" "$work/limits"
+bash scripts/opt3504.sh "$work/limits/target/debug/deps" "$work/probes"
+```
+
+The first probe exercises zero arguments, parameters named `sdk` and
+`None`, an inconclusive estimate and a 4,096-crossing call. The second
+reuses that SDK for a valid borrow and checks for E0499 on overlapping
+mutable borrows and E0271 when an infallible callback is required.
+
+| Generated Rust facade | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Mixed callbacks at `ea145e23c` | 15,230 | 4,396 | 4,501 |
+| Mixed callbacks at `e5ee6329e` | 15,814 | 4,589 | 4,693 |
+| Six exports at `ea145e23c` | 20,902 | 5,942 | 6,107 |
+| Six exports at `e5ee6329e` | 19,675 | 5,634 | 5,792 |
+
+The generator now emits the typed export list once for named calls,
+checked callbacks and the two batch APIs. Sharing saves space across
+six exports. The new closure costs more than it saves for one export.
+The counts cover complete `src/lib.rs` files using tiktoken 0.12.0
+`encode_ordinary`. The source and Project calculators had matching
+counts. For all three SDKs the descriptor, inner Rust and FFI files
+were byte-identical to their archived counterparts. The local macOS
+builders linked compiler libraries from `53471376b` and `3372a43f3`
+respectively. These measurements cover generated source only.

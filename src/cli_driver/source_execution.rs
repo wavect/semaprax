@@ -1423,9 +1423,8 @@ mod webapp_report;
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     use webapp_report::app_value;
     let (mut source, mut output, mut title) = (None, None, None);
-    let (mut api, mut json, mut rust) = (false, false, None);
-    let mut entities = Vec::new();
-    let mut args = args.iter().map(String::as_str);
+    let (mut api, mut json, mut rust, mut read_only) = (false, false, None, false);
+    let (mut entities, mut args) = (Vec::new(), args.iter().map(String::as_str));
     while let Some(arg) = args.next() {
         match arg {
             "-o" | "--output" if output.is_none() => {
@@ -1435,6 +1434,7 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
             "--entity" => entities.push(webapp_report::entity(args.next())?),
             "--api" if !api => api = true,
             "--json" if !json => json = true,
+            "--read-only" if !read_only => read_only = true,
             "--rust-client" | "--rust-api" if rust.is_none() => rust = Some(arg),
             option if option.starts_with('-') || source.is_some() => {
                 eprintln!("unknown or repeated webapp option `{option}`");
@@ -1444,9 +1444,9 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
         }
     }
     let source = source.ok_or_else(webapp_report::usage)?;
-    if json || rust.is_some() || !entities.is_empty() {
-        let app_options = output.is_some() || title.is_some();
-        return webapp_report::print(&source, (api, json, rust), app_options, &entities);
+    if read_only || json || rust.is_some() || !entities.is_empty() {
+        let has_app = output.is_some() || title.is_some();
+        return webapp_report::print(&source, (api, json, rust, read_only), has_app, &entities);
     }
     let mut options = semaprax::webapp::ProjectionOptions::default();
     if let Some(title) = title {

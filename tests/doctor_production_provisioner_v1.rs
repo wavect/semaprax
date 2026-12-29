@@ -175,6 +175,8 @@ impl Sources {
                 ]
                 .join("\n"),
                 [
+                    read(repository, "src/cli_driver/native_child.rs"),
+                    read(repository, "src/cli_driver/native_child/tests.rs"),
                     read(repository, "src/cli_driver/native_test.rs"),
                     read(repository, "src/cli_driver/native_test/timing.rs"),
                 ]

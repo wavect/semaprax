@@ -712,7 +712,7 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     def dense_references():
         # Both initial packing and byte-for-byte replay must choose the
         # first V28 stream that fits the existing one-page limit.
-        for iterations in (20, 100):
+        for iterations in (20, 100, 200):
             compact = overlay['try_encode_v28'](
                 page, lambda data, count=iterations: compress(
                     data, numiterations=count, blocksplittingmax=0))

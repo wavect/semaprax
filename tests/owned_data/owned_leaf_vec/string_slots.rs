@@ -175,8 +175,9 @@ fn borrowed_and_owned_slot_views_share_nul_utf8_storage_and_expire_before_owned_
 "#;
     // Both direct and named Slice views honor the existing 128 KiB
     // boundary. Foreign roots retain their independent 64 KiB limit.
-    // The named owning String passed to push retains ordinary clone semantics.
-    run(maximum, false, "none", Some(4));
+    // The last use transfers text into the Vec. Only the Bytes, String
+    // and Vec allocate. Abort on any clone, including one in a slot read.
+    run(maximum, false, "slot-no-copy", Some(3));
     let live = SOURCE.replace(
         "let consumed=consume(values);",
         "let consumed=consume(values);let late=str_len_bytes(view);",

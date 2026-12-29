@@ -37,6 +37,13 @@ fn decoder() -> Result<(), Error> {
     let page = request.decode(200, exact.as_bytes())?;
     assert_eq!(page.next_after, Some(9_007_199_254_740_993));
     assert_eq!(page.rows[1].id, page.next_after.unwrap());
+    // Key order and JSON escapes must not change the decoded page.
+    let reversed = format!(r#"{{"next\u005fafter":9007199254740993,"r\u006fws":[{a},{b}]}}"#);
+    assert_eq!(request.decode(200, reversed.as_bytes())?, page);
+    let full_last = envelope(&format!("{a},{b}"), "null");
+    let terminal = request.decode(200, full_last.as_bytes())?;
+    assert_eq!(terminal.rows, page.rows);
+    assert_eq!(terminal.next_after, None);
     assert_eq!(
         task::page(100, page.next_after, &filters)?.path(),
         "/api/task/page?limit=100&after=9007199254740993"
@@ -52,6 +59,12 @@ fn decoder() -> Result<(), Error> {
         r#"{"next_after":null}"#.to_owned(),
         r#"{"rows":[],"next_after":null,"more":false}"#.to_owned(),
         r#"{"rows":[],"next_after":null,"next_after":null}"#.to_owned(),
+        r#"{"next_after":null,"rows":[],"rows":[]}"#.to_owned(),
+        r#"{"rows":[],"r\u006fws":[],"next_after":null}"#.to_owned(),
+        format!(r#"{{"next_after":null,"next\u005fafter":9007199254740993,"rows":[{a},{b}]}}"#),
+        envelope(&format!("{a},{b}"), r#""9007199254740993""#),
+        format!("{exact} {{}}"),
+        format!("{reversed}\0"),
         "[[],null]".to_owned(),
         envelope("", "1"),
         envelope(&a, "2"),

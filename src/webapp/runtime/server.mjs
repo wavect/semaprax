@@ -1,9 +1,12 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
+// node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
 // node server.mjs --self-test-offline       (verify pure schema/runtime behavior without IO)
 // With accounts, --setup admits unauthenticated requests as an unrestricted setup user while no account
 // has a password: create the first account with a password, then sign in. Setup ends with the first password.
 import http from "node:http";
+import https from "node:https";
+import { isIP } from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -12,27 +15,66 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
-import { security } from "./security.mjs";
+import { acceptOrigin, security } from "./security.mjs";
 import { loadState, stateSchema, constraintErrors } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
-const argv = process.argv.slice(2), flag = (n) => { const i = argv.indexOf(n); if (i >= 0) argv.splice(i, 1); return i >= 0; };
-const SELF = flag("--self-test"), SELF_OFFLINE = flag("--self-test-offline"), SETUP = flag("--setup"), MIGRATE = flag("--migrate");
-for (let i = 0; i < argv.length; i += 2) {
-  const k = argv[i].replace(/^--/, "");
-  if (!(k in opt) || argv[i + 1] === undefined || ((SELF || SELF_OFFLINE) && k !== "data")) { console.error("usage: node server.mjs [--port N] [--host H] [--data DIR] [--setup] [--migrate] | --self-test [--data DIR] | --self-test-offline"); process.exit(2); }
-  opt[k] = argv[i + 1];
+const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate"]);
+const optionsSeen = new Set();
+function usage() {
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --self-test [--data DIR] | --self-test-offline");
+  process.exit(2);
 }
-if (SELF_OFFLINE && (SELF || SETUP || MIGRATE || argv.length)) { console.error("usage: node server.mjs --self-test-offline"); process.exit(2); }
+for (let i = 2; i < process.argv.length; i++) {
+  const name = process.argv[i].slice(2);
+  if (!process.argv[i].startsWith("--") || optionsSeen.has(name)) usage();
+  optionsSeen.add(name);
+  if (flags.has(name)) continue;
+  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name)) usage();
+  const value = process.argv[++i];
+  if (!value || value.startsWith("--")) usage();
+  opt[name] = value;
+}
+const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
+const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
+if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
+const secure = tlsFlags.some((name) => optionsSeen.has(name));
+if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 function hashPw(pw, salt = crypto.randomBytes(16)) { return salt.toString("hex") + ":" + crypto.scryptSync(pw, salt, 32, SCRYPT).toString("hex"); }
 if (SELF) process.exit(await selfTest());
 // Keep this dispatch before data-directory initialization, lock creation, and listener setup.
 if (SELF_OFFLINE) process.exit(offlineSelfTest());
 const LIMIT = 1 << 20;
-const protection = security();
+// Set up the listener before opening the data directory. An invalid TLS
+// configuration must never mutate state or start an HTTP fallback.
+function listener() {
+  if (!secure) return { server: http.createServer() };
+  try {
+    const origin = new URL(opt["https-origin"]);
+    if (origin.protocol !== "https:" || origin.origin !== opt["https-origin"] || origin.port === "0") usage();
+    opt.port = origin.port || "443";
+    const cert = fs.readFileSync(opt["tls-cert"]), key = fs.readFileSync(opt["tls-key"]);
+    const leaf = new crypto.X509Certificate(cert), now = Date.now();
+    const host = origin.hostname.replace(/^\[|\]$/g, "");
+    const match = isIP(host) ? leaf.checkIP(host) : leaf.checkHost(host, { subject: "never" });
+    if (!match || !(Date.parse(leaf.validFrom) <= now && now < Date.parse(leaf.validTo))) {
+      console.error("HTTPS certificate must be current and cover the configured origin");
+      process.exit(2);
+    }
+    return { origin, server: https.createServer({ cert, key, minVersion: "TLSv1.2" }) };
+  } catch {
+    console.error("invalid HTTPS origin, certificate or private key");
+    process.exit(2);
+  }
+}
+const { server, origin } = listener();
+const protection = security({ secure });
+const { sid, sessionCookie } = protection;
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 fs.mkdirSync(path.resolve(opt.data), { recursive: true });
 const dir = fs.realpathSync(path.resolve(opt.data)), dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
@@ -158,8 +200,6 @@ function readBody(req, res) {
 
 const allowed = (r) => { try { return ACCOUNT.allowed(r) === true; } catch { return false; } };
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
-const sid = (req) => (/(?:^|;\s*)sid=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie || "") || [])[1];
-const COOKIE = "; HttpOnly; SameSite=Strict; Path=/";
 // The caller: {u: account row} when signed in, {free: true} without accounts or in setup mode, null -> 401.
 function who(req) {
   if (!ACCOUNT) return { u: null, free: true };
@@ -214,7 +254,7 @@ async function session(req, res) {
     // A bound sign-out revoked its exact session. Never clear a newer
     // cookie that may have arrived in another tab while this reply waited.
     if (req.headers[sessionHeader] !== undefined) return send(res, 204);
-    return send(res, 204, "", undefined, { "set-cookie": "sid=; Max-Age=0" + COOKIE });
+    return send(res, 204, "", undefined, { "set-cookie": sessionCookie("") });
   }
   if (m !== "POST") return fail(res, 405, "method not allowed");
   if (!protection.valid(req)) return fail(res, 403, "invalid CSRF token");
@@ -235,7 +275,7 @@ async function session(req, res) {
     if (!e.committed) auth.sess.delete(sha(tok));
     return fail(res, e.committed ? 503 : 500, e.committed ? "session change committed; restart repairs persistence mirrors" : "could not persist: " + e.message);
   }
-  send(res, 200, out(accT, row), undefined, { "set-cookie": "sid=" + tok + COOKIE, "x-csrf-token": protection.issue(req, tok).token });
+  send(res, 200, out(accT, row), undefined, { "set-cookie": sessionCookie(tok), "x-csrf-token": protection.issue(req, tok).token });
 }
 
 // ---- validation, audit, csv ----
@@ -821,7 +861,8 @@ async function route(req, res, p) {
   return api(req, res, p, c);
 }
 
-const server = http.createServer((req, res) => {
+server.on("request", (req, res) => {
+  if (origin && !acceptOrigin(req, res, origin)) return fail(res, 403, "invalid request origin");
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1)).catch((e) => { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); });
@@ -844,7 +885,8 @@ const listenError = (error) => {
 server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
-  console.log(`${app.title} listening on http://${opt.host}:${server.address().port}/ (data: ${dbFile})`);
+  const address = origin?.origin ?? `http://${opt.host}:${server.address().port}`;
+  console.log(`${app.title} listening on ${address}/ (data: ${dbFile})`);
   if (ACCOUNT && SETUP && auth.pw.size === 0) console.log("setup mode: requests are unrestricted until an account has a password");
 });
 
@@ -963,7 +1005,7 @@ function offlineSelfTest() {
 
 // ---- --self-test: run the real server as a child on port 0, drive it from the schema alone ----
 async function selfTest() {
-  const given = argv.includes("--data");
+  const given = optionsSeen.has("data");
   if (given && fs.existsSync(opt.data) && fs.readdirSync(opt.data).length) { console.error(`self-test: refusing non-empty data dir ${opt.data}`); return 1; }
   const dir = given ? path.resolve(opt.data) : fs.mkdtempSync(path.join(os.tmpdir(), "selftest-"));
   const authFile = path.join(dir, "auth.json"), stateFile = path.join(dir, "state.json");

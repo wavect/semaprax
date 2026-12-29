@@ -44,6 +44,15 @@ if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
 if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
+if (SETUP) {
+  // Never resolve a name for the unrestricted listener.
+  if (opt.host === "localhost") opt.host = "127.0.0.1";
+  if (opt.host !== "127.0.0.1" && opt.host !== "::1") {
+    console.error("--setup requires a loopback host (127.0.0.1, ::1 or localhost)");
+    usage();
+  }
+  if (!/^[0-9]+$/.test(opt.port) || Number(opt.port) > 65535) usage();
+}
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 function hashPw(pw, salt = crypto.randomBytes(16)) { return salt.toString("hex") + ":" + crypto.scryptSync(pw, salt, 32, SCRYPT).toString("hex"); }
 if (SELF) process.exit(await selfTest());
@@ -72,7 +81,11 @@ function listener() {
     process.exit(2);
   }
 }
-const { server, origin } = listener();
+const { server, origin: tlsOrigin } = listener();
+let origin = tlsOrigin;
+// Keep the byte limit but prevent header-count truncation from hiding a
+// duplicate Host or Origin from the pinned listener.
+if (secure || SETUP) server.maxHeadersCount = 0;
 const protection = security({ secure });
 const { sid, sessionCookie } = protection;
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -193,6 +206,7 @@ function loadAudit() {
   }
 }
 load(); loadAuth(); loadAudit();
+let setupOpen = SETUP && auth.pw.size === 0;
 if (migrationPending) persistState();
 
 // ---- http helpers ----
@@ -237,7 +251,7 @@ function who(req) {
     if (u && allowed(u)) return { u, free: false };
     auth.sess.delete(digest);
   }
-  if (SETUP && auth.pw.size === 0) return { u: null, free: true, setup: true };
+  if (setupOpen) return { u: null, free: true, setup: true };
   return null;
 }
 // A request precondition, never a credential. Only the server sees the
@@ -355,7 +369,12 @@ function persistState() {
       stageFile(file, text, mode);
     }
     stageFile(stateFile, JSON.stringify({ version: 1, db, auth: authBytes, audit: auditBytes }) + "\n", 0o600);
-    fs.renameSync(stateFile + ".tmp", stateFile); committed = true; syncPublication(stateFile);
+    fs.renameSync(stateFile + ".tmp", stateFile);
+    committed = true;
+    // The password is authoritative even if a flush or mirror update fails.
+    // Deleting the last account must never reopen setup in this process.
+    if (auth.pw.size) setupOpen = false;
+    syncPublication(stateFile);
     for (const [file] of mirrors) fs.renameSync(file + ".tmp", file);
     syncPublication(stateFile);
   } catch (e) { e.committed = committed; throw e; }
@@ -903,7 +922,7 @@ async function route(req, res, p) {
 }
 
 server.on("request", (req, res) => {
-  if (origin && !acceptOrigin(req, res, origin)) return fail(res, 403, "invalid request origin");
+  if ((secure || SETUP) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1)).catch((e) => { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); });
@@ -926,9 +945,14 @@ const listenError = (error) => {
 server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
+  if (SETUP) {
+    const { address, port } = server.address();
+    const host = address === "::1" ? "[::1]" : address;
+    origin = new URL(`http://${host}:${port}`);
+  }
   const address = origin?.origin ?? `http://${opt.host}:${server.address().port}`;
   console.log(`${app.title} listening on ${address}/ (data: ${dbFile})`);
-  if (ACCOUNT && SETUP && auth.pw.size === 0) console.log("setup mode: requests are unrestricted until an account has a password");
+  if (ACCOUNT && setupOpen) console.log("setup mode: requests are unrestricted until an account has a password");
 });
 
 // ---- --self-test-offline: exercise the generated schema/runtime without IO ----

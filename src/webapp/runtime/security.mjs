@@ -1,9 +1,9 @@
 // Process-local bounded sign-in budget and session-bound synchronizer CSRF tokens.
 import crypto from "node:crypto";
 
-// Only called by the TLS listener, with the configured canonical URL.
+// Direct HTTPS pins the configured origin. Setup pins the bound loopback URL.
 export function acceptOrigin(req, res, origin) {
-  res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  if (origin.protocol === "https:") res.setHeader("Strict-Transport-Security", "max-age=31536000");
   res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");

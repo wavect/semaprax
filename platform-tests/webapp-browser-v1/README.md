@@ -195,14 +195,48 @@ First-page decoded API bodies shrank by 74.1% including session and
 reference labels. Headers, setup and static files are excluded. This
 comparison measures neither latency nor the cost of paging through
 every result. Each page, sort and search now needs another request.
-The server scans all parents for the total. Sorting retains all matches
-and a computed sort can require rollups on each one.
+Both revisions scanned all parents for the total and retained every
+matching row when sorting.
 
 [Window tests](tests/window.spec.mjs) cover global filters and ordering,
 late replies, invalid data and links to parents outside the page. Supply
 `SEMAPRAX_WORKBOARD_ROOT` and `SEMAPRAX_LINKS_ROOT` for both cases.
 The HTTP cases in `pages.mjs` check clamping and exact integers, and
 `rollup-server.mjs` checks hidden expenses and non-finite computed values.
+
+### Stored-column window selection
+
+Run `node measure-windows.mjs "$BEFORE" "$AFTER"` with two generated
+Workboard directories. The fixture loads the same 10,000 tasks into
+both servers in setup mode. Each pair alternates which server goes first.
+The driver checks the complete response text on every pair. Times include
+the loopback GET and reading the body. Setup and rendering are excluded.
+
+| Order | Page | Body bytes | cd499fb9c median | 9415214b6 median |
+| --- | ---: | ---: | ---: | ---: |
+| Shuffled points ascending | 1 | 1,895 | 3.654 ms | 0.691 ms |
+| Shuffled points ascending | 4 | 1,905 | 3.450 ms | 0.640 ms |
+| ID ascending | 1 | 1,835 | 0.462 ms | 0.432 ms |
+| ID descending | 1 | 1,957 | 0.484 ms | 0.485 ms |
+
+[Local samples](evidence/9415214b6-windows.json) used four warmup pairs
+then twelve measured pairs per query on Apple silicon with Node 24.15.0.
+The focused generators used compiler library `53471376b`. The baseline
+was generated at `5f9eff7ed` with the same Web sources and Workboard as
+`cd499fb9c`. Both projections emitted identical schemas. Treat the ID
+timings as similar on this fixture.
+
+The server still scans every row for the total. For stored keys a max-heap
+keeps the best prefix, breaking ties by collection order. A strict reverse
+run can replace the oldest slot directly until the first tie or reversal.
+For page one the selector holds at most 25 candidates, down from 10,000
+on these queries. This bounds candidate counts only. The server still holds
+the database. Deep pages and computed sorts can retain all matches.
+
+`pages.mjs` compares exact HTTP output against a full stable sort after
+a reverse run gives way to shuffled IDs above 2⁵³. `rollup-server.mjs`
+checks ties across the page boundary with hidden expenses and readable
+parent rollups.
 
 ## Incoming links
 

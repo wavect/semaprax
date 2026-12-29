@@ -352,7 +352,8 @@ fn main() -> i64 { walk(0, 0) }
         .replace("int main(void) {", "int main(void) { on_entry_thread = 1; alarm(15); if (atexit(report)) abort();");
     let fixture = Fixture::new(source);
     let exe = fixture.root.join("pair-reachability");
-    let probe = format!("{DISPATCH_PROBE}static _Thread_local int on_entry_thread;\n{instrumented}");
+    let probe =
+        format!("{DISPATCH_PROBE}static _Thread_local int on_entry_thread;\n{instrumented}");
     codegen::compile_native_executable(&probe, &exe).unwrap();
 
     // Independent word arithmetic without the source's split or remainder.

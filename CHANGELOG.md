@@ -1,3 +1,9 @@
+## Optional and fallible bytes in inline Rust
+
+- [Return optional bytes or a domain error](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)
+  from an inline `owned;` function. A Rust caller can use `?` to propagate
+  the native call error and handle `None` or `Err(code)` separately (#3576).
+
 ## Offline Web recovery
 
 - Generated servers print the SHA-256 of each exported snapshot. Use

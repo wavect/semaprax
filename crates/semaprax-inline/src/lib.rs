@@ -412,6 +412,8 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
             "u64" => "::core::primitive::u64",
             "bool" => "::core::primitive::bool",
             "Vec<u8>" => "::std::vec::Vec<::core::primitive::u8>",
+            "Option<Vec<u8>>" => "::core::option::Option<::std::vec::Vec<::core::primitive::u8>>",
+            "Result<Vec<u8>, i64>" => "::core::result::Result<::std::vec::Vec<::core::primitive::u8>, ::core::primitive::i64>",
             _ => unreachable!("checked owned-data type"),
         }
     }

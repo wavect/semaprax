@@ -75,15 +75,33 @@ fn parameter_type(input: ParseStream<'_>, data: bool) -> syn::Result<(&'static s
     Ok((ty, ty))
 }
 
+fn byte_vector(input: ParseStream<'_>) -> syn::Result<()> {
+    field(input, "Vec")?;
+    input.parse::<Token![<]>()?;
+    field(input, "u8")?;
+    input.parse::<Token![>]>()?;
+    Ok(())
+}
+
 fn result_type(input: ParseStream<'_>, data: bool) -> syn::Result<(&'static str, &'static str)> {
     if data {
         let ident = input.fork().parse::<Ident>()?;
         if ident == "Vec" {
+            byte_vector(input)?;
+            return Ok(("Vec<u8>", "Bytes"));
+        }
+        if ident == "Option" || ident == "Result" {
             input.parse::<Ident>()?;
             input.parse::<Token![<]>()?;
-            field(input, "u8")?;
+            byte_vector(input)?;
+            if ident == "Option" {
+                input.parse::<Token![>]>()?;
+                return Ok(("Option<Vec<u8>>", "Option<Bytes>"));
+            }
+            input.parse::<Token![,]>()?;
+            field(input, "i64")?;
             input.parse::<Token![>]>()?;
-            return Ok(("Vec<u8>", "Bytes"));
+            return Ok(("Result<Vec<u8>, i64>", "Result<Bytes, i64>"));
         }
         if ident == "u64" {
             input.parse::<Ident>()?;
@@ -332,17 +350,44 @@ fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
     Ok(tokens)
 }
 
+// Constructors are whole tails, never arbitrary Rust expressions. Keep
+// their payload in the same restricted token language as ordinary bodies.
+// The SDK checks the value type and ownership at the constructed variant.
+fn variant(input: ParseStream<'_>, result: &str) -> syn::Result<String> {
+    let name = input.parse::<Ident>()?;
+    let field = match (result, name.to_string().as_str()) {
+        ("Option<Bytes>", "None") => return Ok("Option<Bytes>::None {}".into()),
+        ("Option<Bytes>", "Some") | ("Result<Bytes, i64>", "Ok") => "value",
+        ("Result<Bytes, i64>", "Err") => "error",
+        _ => return Err(input.error(BODY)),
+    };
+    let args;
+    parenthesized!(args in input);
+    let value = expression(&args)?;
+    if value
+        .clone()
+        .into_iter()
+        .any(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ','))
+    {
+        return Err(input.error(BODY));
+    }
+    Ok(format!("{result}::{name} {{ {field}: {value} }}"))
+}
+
 // Keep the original token spelling on the expression-only path. When an
 // arm contains statements, lower it in place, never before its condition.
 // Only a complete if/else expression introduces statement scopes. Parse
 // else-if chains iteratively so only nested groups consume stack depth.
-fn body_expression(tokens: TokenStream, units: &[String]) -> syn::Result<String> {
+fn body_expression(tokens: TokenStream, units: &[String], result: &str) -> syn::Result<String> {
     use syn::parse::Parser;
 
     if !tokens.is_empty() && permitted(tokens.clone()) {
         return Ok(tokens.to_string());
     }
     let conditional = |input: ParseStream<'_>| {
+        if input.peek(Ident) {
+            return variant(input, result);
+        }
         let mut out = String::new();
         loop {
             input.parse::<Token![if]>()?;
@@ -355,13 +400,13 @@ fn body_expression(tokens: TokenStream, units: &[String]) -> syn::Result<String>
             }
             let yes;
             braced!(yes in input);
-            let arm = function_body(&yes, units)?;
+            let arm = function_body(&yes, units, result)?;
             input.parse::<Token![else]>()?;
             write!(out, "if {condition} {{ {arm} }} else ").unwrap();
             if !input.peek(Token![if]) {
                 let no;
                 braced!(no in input);
-                write!(out, "{{ {} }}", function_body(&no, units)?).unwrap();
+                write!(out, "{{ {} }}", function_body(&no, units, result)?).unwrap();
                 return Ok(out);
             }
         }
@@ -372,7 +417,7 @@ fn body_expression(tokens: TokenStream, units: &[String]) -> syn::Result<String>
 // A statement is either an immutable binding or a complete direct call
 // to a declared unit import. Leave argument types, arity and effects to
 // the SDK. Both the function and each arm require a final expression.
-fn function_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String> {
+fn function_body(input: ParseStream<'_>, units: &[String], result: &str) -> syn::Result<String> {
     let mut body = String::new();
     while input.peek(Token![let])
         || (input.peek(Ident) && input.peek2(syn::token::Paren) && input.peek3(Token![;]))
@@ -400,10 +445,10 @@ fn function_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String
             initializer.extend([input.parse::<TokenTree>()?]);
         }
         input.parse::<Token![;]>()?;
-        let value = body_expression(initializer, units)?;
+        let value = body_expression(initializer, units, "")?;
         write!(body, "let {name} = {value}; ").unwrap();
     }
-    body.push_str(&body_expression(input.parse()?, units)?);
+    body.push_str(&body_expression(input.parse()?, units, result)?);
     Ok(body)
 }
 
@@ -519,7 +564,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
         let body;
         braced!(body in input);
-        let tokens = function_body(&body, &units)?;
+        let tokens = function_body(&body, &units, result)?;
         writeln!(
             source,
             "\n@id(\"{id}\")\n{sig} -> {result}{clauses} {{ {tokens} }}"
@@ -619,6 +664,34 @@ mod tests {
             assert_eq!(method.result, result);
         }
         assert!(parse(&host.replace("owned;", "")).is_err());
+    }
+
+    #[test]
+    fn owned_inline_variants_are_typed_and_only_admitted_as_complete_tails() {
+        let host = "semaprax! { mod packet; owned;
+            fn read(x: &[u8], keep: bool) -> Option<Vec<u8>> {
+                if keep { Some(bytes_copy(x)) } else { None }
+            }
+            fn fail() -> Result<Vec<u8>, i64> { Err(-7) }
+        }";
+        let d = parse(host).unwrap();
+        assert!(d.source.contains("Option<Bytes>::Some { value: bytes_copy"));
+        assert!(d.source.contains("Option<Bytes>::None {}"));
+        assert!(d.source.contains("Result<Bytes, i64>::Err { error:"));
+        for bad in [
+            "None()",
+            "None + 1",
+            "Some()",
+            "Some(x, x)",
+            "Some($x)",
+            "Some(call!())",
+            "Ok(x)",
+            "let a = None; a",
+        ] {
+            assert!(parse(&host.replace("None", bad)).is_err(), "{bad}");
+        }
+        assert!(parse(&host.replace("owned;", "")).is_err());
+        assert_ne!(d.pattern, parse(&host.replace("-7", "-8")).unwrap().pattern);
     }
 
     #[test]

@@ -2,6 +2,8 @@
 // cargo test --test preview -- --include-ignored for the real preview comparison.
 #![forbid(unsafe_code)]
 
+mod state;
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};

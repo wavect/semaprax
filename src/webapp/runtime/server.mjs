@@ -260,6 +260,9 @@ function loadAudit() {
 }
 load(); loadAuth(); loadAudit();
 let setupOpen = SETUP && auth.pw.size === 0;
+// Only startup validation or a complete publication establishes readiness.
+// A probe itself never reads storage, issues a cookie or refreshes a session.
+let storageReady = true;
 if (migrationPending) persistState();
 
 // ---- http helpers ----
@@ -419,6 +422,9 @@ function referrer(t, id) {
   return null;
 }
 function persistState() {
+  // Synchronous publication covers serialization, staging and both flushes.
+  // Leave readiness false on either side of the snapshot rename on failure.
+  storageReady = false;
   const db = databaseText(), authBytes = authText(), auditBytes = log.map((e) => e.line + "\n").join("");
   const mirrors = [[dbFile, db], [authFile, authBytes, 0o600], [auditFile, auditBytes]];
   let committed = false;
@@ -437,6 +443,7 @@ function persistState() {
     syncPublication(stateFile);
     for (const [file] of mirrors) fs.renameSync(file + ".tmp", file);
     syncPublication(stateFile);
+    storageReady = true;
   } catch (e) { e.committed = committed; throw e; }
   finally { for (const [file] of [...mirrors, [stateFile]]) { try { fs.unlinkSync(file + ".tmp"); } catch { /* no stage remains */ } } }
 }
@@ -980,6 +987,11 @@ async function route(req, res, p) {
       (projection !== undefined && projection !== S.projectionDigest)) {
     return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
       undefined, { "x-semaprax-source-mismatch": "1" });
+  }
+  if (p.length === 1 && p[0] === "~ready") {
+    if (req.method !== "GET" && req.method !== "HEAD")
+      return send(res, 405, "", undefined, { allow: "GET, HEAD" });
+    return send(res, storageReady ? 204 : 503);
   }
   if (p.length === 2 && p[0] === "session" && p[1] === "csrf" && req.method === "GET") {
     const csrf = protection.issue(req);

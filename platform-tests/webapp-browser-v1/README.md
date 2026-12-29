@@ -955,13 +955,17 @@ WORK="$(mktemp -d)"
 cd platform-tests/webapp-browser-v1
 SEMAPRAX_TICKETS_ROOT="$WORK/tickets" SEMAPRAX_WORKBOARD_ROOT="$WORK/board" \
   ./node_modules/.bin/playwright test tests/recovery.spec.mjs tests/workboard.spec.mjs \
-  --workers=1 -g 'Tickets |review a committed task action'
+  --workers=1 -g 'Tickets |review a committed task action|locks a saving draft'
 ```
 
 The [Tickets cases](tests/recovery.spec.mjs) interrupt a CSRF request,
 lose a real create response, and inject a mirror rename failure in a
 test-only Node child after publishing the authoritative snapshot.
-They check the stored rows and audit entries. The Workboard case
+They check the stored rows, audit entries, disabled controls and draft
+recovery. [Workboard](tests/workboard.spec.mjs) holds two PUT responses.
+One simulates a field error to check focus after unlocking. The second
+confirms an actual save after Cancel and verifies that the late response
+leaves a new draft untouched. A separate Workboard case
 replaces a real action response with the committed 503 envelope and
 checks the read-only review and rejection of a string-valued marker.
 

@@ -1,3 +1,9 @@
+## Web form progress
+
+- [Create and Save](docs/WEBAPP-PROJECTION-V3.md#pending-operations)
+  now disable the submitted fields while the browser waits. Failed saves
+  that leave the draft open restore editing (#3579).
+
 ## Inline Rust diagnostics and builder I/O
 
 - [Editor diagnostics](crates/semaprax-inline/README.md#preview-the-inline-rust-api)

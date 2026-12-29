@@ -1138,6 +1138,25 @@ function formView(e, row, current, proposal) {
     preview.append(h("h2", {}, "Draft preview"), customView(e, r));
     preview.hidden = false;
   };
+  // Keep the progress message outside the busy subtree. Snapshot only
+  // controls changed here, including passwords, never the field values.
+  const progress = h("div", { role: "status", hidden: true });
+  const lockDraft = () => {
+    const controls = Array.from(form.elements).filter(control => !control.disabled);
+    form.setAttribute("aria-busy", "true");
+    for (const control of controls) control.disabled = true;
+    progress.hidden = false;
+    progress.textContent = "Saving…";
+    return () => {
+      // An uncertain create can detach this form for Return to draft.
+      // Release that same form, never a replacement editor or its values.
+      if (!current() || progress.hidden) return;
+      for (const control of controls) control.disabled = false;
+      form.removeAttribute("aria-busy");
+      progress.textContent = "";
+      progress.hidden = true;
+    };
+  };
   const submit = (ev) => {
     ev.preventDefault();
     if (!ev.currentTarget.isConnected || !visible.current() || visible.busy) return;
@@ -1147,15 +1166,19 @@ function formView(e, row, current, proposal) {
     if (errors.length) return;
     let body = rt.toJSON(e, { ...r, id: undefined });
     if (pw && pw.value) body = body.slice(0, -1) + ',"password":' + JSON.stringify(pw.value) + "}";
+    const unlock = lockDraft();
     mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
       if (res.status === 200 || res.status === 201) {
         location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
-      } else if (row && !isAcc && res.status === 412) {
+        return;
+      }
+      unlock(); // Server errors may focus an invalid field immediately.
+      if (row && !isAcc && res.status === 412) {
         show([{ field: "", message: res.data?.error || "This row changed." }]);
         general.append(compareChanges(e, row, current, reapply));
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
-    }, row && { entity: e, row });
+    }, row && { entity: e, row }).finally(unlock);
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
@@ -1184,7 +1207,7 @@ function formView(e, row, current, proposal) {
     refresh();
   }
   const editor = h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${rowLabel(e, row)}` : "New " + e.name),
-    proposal && h("p", { role: "status", tabindex: "-1" }, "Edits reapplied. Review the draft and choose Save to submit it."), form);
+    proposal && h("p", { role: "status", tabindex: "-1" }, "Edits reapplied. Review the draft and choose Save to submit it."), form, progress);
   return editor;
 }
 

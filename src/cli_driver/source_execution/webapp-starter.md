@@ -92,3 +92,18 @@ outside this project. See `docs/WEBAPP-PROJECTION-V3.md` in the
 [SEMAPRAX repository](https://github.com/wavect/semaprax) at your compiler
 revision for **Initialize the first account offline**, **Direct HTTPS**,
 **Back up and restore** and **Explicit field migration**.
+
+## Check a replacement HTTPS certificate
+
+Before restarting, run this check as the service user. Substitute your
+deployed origin and replacement files. Use only the three options shown
+after `--check-https`.
+
+```sh
+node site/server.mjs --check-https --https-origin https://app.example \
+  --tls-cert /etc/workboard/chain.pem --tls-key /etc/workboard/key.pem
+```
+
+Check for success and review the certificate expiry in UTC before
+restarting. The check runs offline without opening a listener or accessing
+the data directory. Verify client trust and port availability separately.

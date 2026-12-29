@@ -864,6 +864,30 @@ fn crew_staffed(role: Role, seats: i64) -> bool
 }
 
 #[test]
+fn readiness_is_public_in_both_api_inventories() {
+    for (name, source) in [("plain", DESK), ("accounts", V2)] {
+        let path = write_temp(&format!("ready-{name}"), source);
+        let listing = generate(&path).unwrap().api;
+        assert!(listing.contains("GET|HEAD /api/~ready"), "{listing}");
+        let doc: serde_json::Value = serde_json::from_str(&api_json(&path).unwrap()).unwrap();
+        assert_eq!(
+            doc["routes"]["readiness"],
+            serde_json::json!({"method":"GET","path":"/api/~ready","status":204,
+                "head":true,"unavailable":503,"authentication":"none"})
+        );
+        let session = &doc["preconditions"]["session"];
+        if name == "accounts" {
+            assert_eq!(
+                session["except"],
+                serde_json::json!(["csrf", "login", "session", "readiness"])
+            );
+        } else {
+            assert!(session.is_null());
+        }
+    }
+}
+
+#[test]
 fn api_listing_and_parameter_help_name_exact_options() {
     let projection = generate(&write_temp("api", V2)).unwrap();
     assert!(projection.api.starts_with(

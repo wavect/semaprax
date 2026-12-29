@@ -56,6 +56,8 @@ fn routes(accounts: bool) -> Value {
         "labels":{"method":"GET","path":"/api/~labels","status":200,
                   "query":{"entity":"one_or_more_distinct_paths"},"invalid_query":400},
         "dashboard":{"method":"GET","path":"/api/~dashboard","status":200},
+        "readiness":{"method":"GET","path":"/api/~ready","status":204,
+                     "head":true,"unavailable":503,"authentication":"none"},
         "page": {"method":"GET","path":"/api/{entity}/page","status":200,
                  "query":{"limit":{"required":true,"min":1,"max":100},
                           "after":"exclusive_positive_i64","q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false","filter.{ref_field}":"positive_i64"},
@@ -123,7 +125,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
     let session = model.login.as_ref().map(|_| {
         json!({
             "header":"X-Semaprax-Session","required":false,"from":"session",
-            "except":["csrf","login","session"],"mismatch":401,
+            "except":["csrf","login","session","readiness"],"mismatch":401,
         })
     });
     let mut contract = json!({

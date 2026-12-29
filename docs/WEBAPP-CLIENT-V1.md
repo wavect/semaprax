@@ -169,6 +169,7 @@ source and compiler when the contract changes.
 | --- | --- | --- | --- |
 | List readable rows | `GET /api/{entity}` | 200, array | `list()` or `filtered(&filters)` |
 | Export filtered rows | `GET /api/{entity}?format=csv` | 200, CSV text | `csv(&filters)` |
+| [Readiness](WEBAPP-PROJECTION-V3.md#check-readiness) | `GET` or `HEAD /api/~ready` | 204, empty, no session required | HTTP only |
 | Dashboard totals | `GET /api/~dashboard` | 200, [all entity tiles](WEBAPP-VIEWS-V1.md#dashboard-response) | HTTP only |
 | Display labels | `GET /api/~labels?entity={entity}` | 200, [one label group](WEBAPP-PROJECTION-V3.md#display-labels) | `labels()` |
 | Read a page | `GET /api/{entity}/page?limit=N` | 200, rows and cursor | `page(limit, after, &filters)` |

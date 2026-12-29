@@ -1,0 +1,11 @@
+[package]
+name = "semaprax-calculator-inline"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[workspace]
+
+[build-dependencies]
+semaprax-inline = { path = "../../../crates/semaprax-inline" }

@@ -1092,7 +1092,15 @@ bytes, and `descriptor_digest` for the checked interface.
 
 This is standalone v8 evidence only. The Project, workspace and graph
 slots carry synthetic values bound to stdin with separate digest domains.
-They confer no Project authority. A preview grants no build authority.
+Each is the lowercase `sha256:` digest of the ASCII domain
+`semaprax.standalone-owned-rust-sdk.v1`, NUL, the slot name (`project`,
+`workspace` or `graph`), NUL and the full ASCII `source_digest` including
+its prefix. They confer no Project authority. Preview replays the
+descriptor without checking native tools or emitting a provider. The
+build checks provider generation, target and publication separately.
+Invalid flags, duplicate IDs and unordered selections return `SPX-B112`
+and exit 2 before reading stdin. The scalar callback and capability
+options are unavailable on both routes.
 
 #### Standalone scalar SDK from stdin
 

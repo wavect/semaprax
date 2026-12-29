@@ -12,6 +12,9 @@ use serde_json::json;
 use std::io::Read;
 use std::path::Path;
 
+#[path = "owned_cli.rs"]
+pub(super) mod owned;
+
 // Match the public SDK's admission envelope before retaining selections or stdin.
 const MAX_SOURCE: usize = 16_777_216;
 
@@ -151,6 +154,13 @@ fn source(input: impl Read) -> std::io::Result<Option<String>> {
         return Ok(None);
     }
     Ok(String::from_utf8(bytes).ok())
+}
+
+fn read_input(diagnostics: Diagnostics) -> Result<String, ExitCode> {
+    const INPUT_ERROR: &str = "expected bounded UTF-8 source on stdin";
+    source(std::io::stdin().lock())
+        .map_err(|_| Diagnostics::Text.fail("", &[], INPUT_ERROR))?
+        .ok_or_else(|| diagnostics.fail("", &[], INPUT_ERROR))
 }
 
 fn signature_json(
@@ -437,10 +447,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>, preview: bool) -> Result
         eprintln!("SPX-B112: invalid Native Rust SDK {mode} options");
         ExitCode::from(2)
     })?;
-    const INPUT_ERROR: &str = "expected bounded UTF-8 source on stdin";
-    let text = source(std::io::stdin().lock())
-        .map_err(|_| Diagnostics::Text.fail("", &[], INPUT_ERROR))?
-        .ok_or_else(|| diagnostics.fail("", &[], INPUT_ERROR))?;
+    let text = read_input(diagnostics)?;
     let failed = |errors: Vec<Diagnostic>| {
         let message = if preview {
             "Native Rust SDK preview failed"

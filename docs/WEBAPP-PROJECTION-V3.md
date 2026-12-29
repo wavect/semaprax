@@ -570,6 +570,24 @@ may still commit. Late responses cannot redirect a newer view or display an
 old error there. After a network failure inspect the current data before
 retrying manually. The client never automatically resubmits a write.
 
+### Browser request deadlines
+
+Use a recent browser with [`AbortSignal.timeout()`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static)
+support. The generated browser client gives each fetch its own
+`AbortSignal.timeout(30_000)`, including time spent reading the response
+body. The timer counts active time and can pause while the page is in
+the back-forward cache. CSRF discovery and the subsequent write each
+get 30 seconds, so one user action can take longer.
+
+A timeout stops the browser waiting. The server may still finish the
+request. If CSRF discovery timed out, the write was never sent. After
+dispatch, use [**Review current data**](#review-a-write-after-an-interrupted-request)
+to check the result with GET requests before considering another write.
+
+A stalled sign-in may already have set a session cookie. Reload and
+check the active account before entering credentials again. For a stalled
+sign-out, use [**Check session**](#when-sign-out-cannot-be-confirmed).
+
 ### Review a write after an interrupted request
 
 For a create, edit, row action or delete, the browser distinguishes three

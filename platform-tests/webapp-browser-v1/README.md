@@ -875,6 +875,23 @@ They check the stored rows and audit entries. The Workboard case
 replaces a real action response with the committed 503 envelope and
 checks the read-only review and rejection of a string-valued marker.
 
+## Browser request deadlines
+
+From the repository root with the pinned Playwright dependency and
+Chromium installed, generate Tickets and run the focused replay.
+
+```sh
+WORK="$(mktemp -d)"
+"$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$WORK/tickets"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_TICKETS_ROOT="$WORK/tickets" ./node_modules/.bin/playwright test \
+  tests/deadline.spec.mjs tests/recovery.spec.mjs --workers=1 -g deadline
+```
+
+The [browser deadline](../../docs/WEBAPP-PROJECTION-V3.md#browser-request-deadlines)
+applies separately to each fetch through body consumption. Recovery
+must distinguish a stalled CSRF check from a write already sent.
+
 ## Ordered string expressions
 
 The browser and server use the same runtime for SEMAPRAX string

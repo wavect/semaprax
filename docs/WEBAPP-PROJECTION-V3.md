@@ -145,6 +145,23 @@ initialization. There is no HTTP fallback. The server uses
 [Node HTTPS](https://nodejs.org/api/https.html) with TLS 1.2 or newer.
 Clients still need to validate the trust chain and hostname.
 
+Before deployment or rotation, run the offline check as the service
+account against the proposed certificate and key. Use exactly these
+options, even while the old service is running.
+
+```sh
+node server.mjs --check-https --https-origin https://app.example.org:8443 \
+  --tls-cert /run/workboard/chain.pem --tls-key /run/workboard/key.pem
+```
+
+This runs the startup HTTPS checks without opening a listener or accessing
+application data. Success prints `HTTPS configuration valid, leaf expires <ISO UTC>`
+with the leaf expiry formatted by `Date.toISOString()` and exits 0.
+Invalid usage, origin, certificate or key exits 2. The check cannot verify
+client trust in the chain, port availability, DNS or routing. After a
+successful check, [restart](#stop-and-restart) with the checked files and
+verify the served certificate from a client before resuming traffic.
+
 Every request needs the configured Host including any nondefault port.
 If Origin is supplied it must exactly match. Forwarding headers confer
 no trust. The session and CSRF cookie names become `__Host-sid` and

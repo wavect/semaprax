@@ -187,13 +187,14 @@ SEMAPRAX_WORKBOARD_ROOT="$d/board" SEMAPRAX_TEST_CERT="$d/cert.pem" \
   SEMAPRAX_TEST_KEY="$d/key.pem" ./node_modules/.bin/playwright test tests/https.spec.mjs --workers=1
 ```
 
-The [Node fixture](https.mjs) verifies the loopback server against the
-temporary certificate. It checks startup refusal, Host, Origin, cookie
-scope, session changes and CSRF. The [Chromium test](tests/https.spec.mjs)
+The [Node fixture](https.mjs) exercises the [offline HTTPS check](../../docs/WEBAPP-PROJECTION-V3.md#direct-https)
+with the temporary certificate and checks the live loopback server.
+It covers startup refusal, Host, Origin, cookie scope, session changes
+and CSRF. The [Chromium test](tests/https.spec.mjs)
 allows that ephemeral public key, then signs in, saves a task and signs
 out under the delivered policy. Chromium does not test public CA trust.
-Both passed locally on macOS with the Workboard schema from the CLI
-built at `36a40f168` and the runtime files from `0e25d7286`.
+Before preflight coverage, both passed locally on macOS with the
+Workboard schema from the CLI built at `36a40f168` and the runtime files from `0e25d7286`.
 No external service was deployed.
 
 ## Session lifetime

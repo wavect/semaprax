@@ -6,6 +6,9 @@ semaprax! {
     owned;
     private fn measure(text: &str) -> i64 { str_len_bytes(text) }
     fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+    fn choose_payload(first: bool, a: &[u8], b: &[u8]) -> Vec<u8> {
+        if first { bytes_copy(a) } else { bytes_copy(b) }
+    }
     fn empty(text: &str) -> bool { str_is_empty(text) }
     fn length(text: &str) -> i64 { measure(text) }
     fn size(input: &[u8]) -> u64 { byte_len(input) }
@@ -29,7 +32,9 @@ fn main() -> Result<(), packet::CallError> {
     assert_eq!(packet::copy(&maximum)?, maximum);
     maximum.push(0);
     assert!(packet::copy(&maximum).is_err());
-    let answer = packet::copy(b"42")?;
+    assert_eq!(packet::choose_payload(true, b"left", b"right")?, b"left");
+    assert!(packet::choose_payload(false, &maximum[..65_536], b"x").is_err());
+    let answer = packet::choose_payload(false, b"ignored", b"42")?;
     assert_eq!(answer, b"42");
     println!("{}", String::from_utf8(answer).unwrap());
     Ok(())

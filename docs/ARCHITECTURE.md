@@ -5256,10 +5256,15 @@ These areas are deliberately outside the public compiler contract:
   renders a same-thread unique Rust owner and FnMut adapter for the actual
   source-created native receiver; each call owns a fresh checked status context;
 - [`crates/semaprax-inline`](../crates/semaprax-inline/README.md) is a standalone
-  Cargo build dependency. It parses one literal declaration from the selected
-  Rust input, delegates verification and native publication to the operator's
-  explicit single-source SDK builder, and binds the invocation to the generated
-  module in private Cargo scratch. The application, tools and output directory
+  Cargo build dependency. It parses one declaration from the selected Rust
+  file and binds its tokens to a generated module in private Cargo scratch.
+  The explicit single-source builder checks scalar blocks and their import
+  signatures. Rust checks the actual callback paths or closures. An `owned;`
+  block instead selects the standalone v8 package in `owned_cli.rs`. Its
+  short functions call the generated safe methods. Descriptor replay and
+  publication live in `semaprax-native-rust-owned-data-package`, which also
+  renders the read-only preview signatures. Standalone source digests do
+  not authenticate a Project. The application, tools and output directory
   share the Rust host's trust boundary.
 - `crates/semaprax-native-rust-interop-builder/src/public_sdk/indexed.rs`:
   narrow public RI-04 admission for one checked scalar Rust import. It replays

@@ -206,8 +206,12 @@ fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
             "set SEMAPRAX_INLINE_BUILDER to an absolute file path",
         ))?;
     let mut cmd = Command::new(builder);
-    cmd.env_clear()
-        .args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
+    cmd.env_clear();
+    if decl.owned.is_some() {
+        cmd.args(["preview-owned", "--stdin", "--diagnostic-json"]);
+    } else {
+        cmd.args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
+    }
     selections(&mut cmd, &decl);
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -247,7 +251,20 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         println!("cargo:rerun-if-env-changed={name}");
         cmd.env(name, configured(name));
     }
-    cmd.args(["source", "--stdin", "--diagnostic-json"]);
+    let owned = decl.owned.is_some();
+    #[cfg(windows)]
+    if owned {
+        for name in ["INCLUDE", "LIB"] {
+            println!("cargo:rerun-if-env-changed={name}");
+            let value = env::var_os(name).unwrap_or_else(|| panic!("SPX-INLINE001 set {name}"));
+            cmd.env(name, value);
+        }
+    }
+    cmd.args([
+        if owned { "owned" } else { "source" },
+        "--stdin",
+        "--diagnostic-json",
+    ]);
     selections(&mut cmd, decl);
 
     // OUT_DIR belongs to this Cargo build. Only replace our private SDK
@@ -292,10 +309,21 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
     // Never relay a tool's stdout as Cargo instructions.
     let result: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("SPX-INLINE003 malformed SDK result");
+    let (schema, package) = if owned {
+        (
+            "semaprax.standalone-owned-rust-sdk-result.v1",
+            "semaprax-generated-native-rust-owned-data-sdk",
+        )
+    } else {
+        (
+            "semaprax.native-rust-sdk-result.v1",
+            "semaprax-generated-native-rust-sdk",
+        )
+    };
     assert!(
-        result["schema"] == "semaprax.native-rust-sdk-result.v1"
+        result["schema"] == schema
             && result["target_triple"] == target
-            && result["crate_name"] == "semaprax-generated-native-rust-sdk",
+            && result["crate_name"] == package,
         "SPX-INLINE003 unexpected SDK result or target"
     );
 }
@@ -371,6 +399,47 @@ fn connector(bindings: &[declaration::Binding], adapter: bool, checks: &mut Stri
     )
 }
 
+// Only emit Rust identifiers admitted by the closed declaration grammar.
+// Each wrapper goes through the generated safe method, including its
+// argument budget, context lifetime, settlement and result validation.
+fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -> String {
+    use std::fmt::Write as _;
+    fn ty(spelling: &str) -> &'static str {
+        match spelling {
+            "&[u8]" => "&[::core::primitive::u8]",
+            "&str" => "&::core::primitive::str",
+            "i64" => "::core::primitive::i64",
+            "u64" => "::core::primitive::u64",
+            "bool" => "::core::primitive::bool",
+            "Vec<u8>" => "::std::vec::Vec<::core::primitive::u8>",
+            _ => unreachable!("checked owned-data type"),
+        }
+    }
+    let mut out = format!("pub use {root}::CallError;\n");
+    // On these restricted names, only underscore and the separator need
+    // escaping in the v8 stable-ID encoding.
+    let prefix = module.replace('_', "_underscore_");
+    for function in functions {
+        let name = &function.name;
+        let suffix = name.replace('_', "_underscore_");
+        let mut signature = String::new();
+        let mut arguments = String::new();
+        for (i, parameter) in function.params.iter().enumerate() {
+            write!(signature, "arg_{i}: {},", ty(parameter)).unwrap();
+            write!(arguments, "arg_{i},").unwrap();
+        }
+        let result = ty(function.result);
+        writeln!(
+            out,
+            "pub fn {name}({signature}) -> ::core::result::Result<{result}, CallError> {{
+            {root}::NativeRustOwnedDataSdk::new()?.spx_{prefix}_dot_{suffix}({arguments})
+        }}"
+        )
+        .unwrap();
+    }
+    out
+}
+
 fn compile(source: &str, adapter: bool) {
     let relative = Path::new(source);
     let manifest = configured("CARGO_MANIFEST_DIR");
@@ -397,7 +466,12 @@ fn compile(source: &str, adapter: bool) {
     // Keep the matcher identical across both routes. In the adapter the
     // SDK is included once, in the dependency. $crate resolves there even
     // when the consumer renames the dependency in its Cargo manifest.
-    let sdk = format!(r#"include!(concat!(env!("OUT_DIR"), "/{SDK}/src/lib.rs"));"#);
+    let library = if decl.owned.is_some() {
+        "lib.rs"
+    } else {
+        "src/lib.rs"
+    };
+    let sdk = format!(r#"include!(concat!(env!("OUT_DIR"), "/{SDK}/{library}"));"#);
     let name = &decl.name;
     let before = if adapter {
         format!("#[doc(hidden)] pub mod __semaprax_sdk {{ {sdk} }}\n#[macro_export]")
@@ -416,15 +490,13 @@ fn compile(source: &str, adapter: bool) {
                 "self::__semaprax_sdk",
             )
         };
-        // Re-export the existing checked free functions. Keep the error
-        // types accessible for pattern matching without string parsing.
-        format!(
-            "#[allow(dead_code, unused_imports)] mod {name} {{
-                {inner}
-                pub use {root}::exports::*;
-                pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};
-            }}"
-        )
+        let items = if let Some(functions) = &decl.owned {
+            owned_exports(name, functions, root)
+        } else {
+            format!("pub use {root}::exports::*;
+                pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};")
+        };
+        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {inner} {items} }}")
     } else if !decl.bindings.is_empty() {
         let items = if adapter {
             "pub use $crate::__semaprax_sdk::*;"
@@ -449,9 +521,11 @@ macro_rules! semaprax {{
     );
     fs::write(out.join("semaprax_inline.rs"), wrapper)
         .expect("SPX-INLINE003 cannot write bindings");
-    println!(
-        "cargo:rustc-link-search=native={}",
-        text(&out.join(SDK).join("native"))
-    );
-    println!("cargo:rustc-link-lib=static=semaprax_native_rust_sdk");
+    let (dir, archive) = if decl.owned.is_some() {
+        (out.join(SDK), "semaprax_native_rust_owned_data_sdk")
+    } else {
+        (out.join(SDK).join("native"), "semaprax_native_rust_sdk")
+    };
+    println!("cargo:rustc-link-search=native={}", text(&dir));
+    println!("cargo:rustc-link-lib=static={archive}");
 }

@@ -804,3 +804,20 @@ export SEMAPRAX_TICKETS_ROOT="$(mktemp -d)/tickets"
 "$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$SEMAPRAX_TICKETS_ROOT"
 (cd platform-tests/webapp-browser-v1 && npx playwright test tests/controls.spec.mjs)
 ```
+
+## Stop and restart under load
+
+With the generated Tickets directory above, run this check from the
+repository root. It uses disposable loopback servers and includes a
+ten-second wait for a deliberately stalled request.
+
+```sh
+node platform-tests/webapp-browser-v1/drain.mjs "$SEMAPRAX_TICKETS_ROOT"
+```
+
+The check pauses a create request after the server accepts its headers.
+It requests shutdown, checks that a second writer cannot start, finishes
+the request and pipelines a second create. After restart it checks the
+saved rows and audit count. It also checks idle shutdown and forced timeout.
+See [operator guidance](../../docs/WEBAPP-PROJECTION-V3.md#stop-and-restart)
+before retrying a request with an unknown outcome.

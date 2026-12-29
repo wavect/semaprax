@@ -37,6 +37,13 @@ fn source_requires_explicit_disjoint_bounded_selections() {
         vec!["--export", "a"],
         vec!["--stdin", "--import", "b"],
         vec!["--stdin", "--export", "a", "--stdin"],
+        vec![
+            "--stdin",
+            "--export",
+            "a",
+            "--diagnostic-json",
+            "--diagnostic-json",
+        ],
         vec!["--stdin", "--export", "a", "--export", "a"],
         vec!["--stdin", "--export", "a", "--import", "a"],
         vec!["--stdin", "--export", "a", "--import", "b", "--import", "b"],
@@ -118,6 +125,34 @@ fn source_refuses_invalid_input_and_unknown_selections_without_disclosure() {
             .unwrap();
         assert_eq!(code.len(), 8);
         assert!(code.starts_with("SPX-"));
+        assert!(!output.exists());
+    }
+}
+
+#[test]
+fn source_diagnostic_json_locates_bad_argument_without_publishing() {
+    let (_root, output) = absolute_missing("secret-path");
+    let source = std::str::from_utf8(CALLBACK)
+        .unwrap()
+        .replace("apply(19, 23)", "// secret café\r\n    apply(true, 23)");
+    let start = source.find("true").unwrap();
+    let expected = serde_json::json!({
+        "code": "SPX-T205",
+        "schema": "semaprax.native-rust-sdk-diagnostic.v1",
+        "span": {"end": start + "true".len(), "start": start},
+    });
+    let args = [SELECTION, &["--diagnostic-json"]].concat();
+    for (options, message) in [
+        (args.as_slice(), format!("{expected}\n")),
+        (
+            SELECTION,
+            "SPX-T205: Native Rust SDK source build failed\n".to_owned(),
+        ),
+    ] {
+        let result = build(&output, options, source.as_bytes());
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        assert_eq!(stderr(&result), message);
         assert!(!output.exists());
     }
 }

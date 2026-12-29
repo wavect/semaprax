@@ -353,6 +353,36 @@ fn refuse_callback_modes_and_builds(flag: &str) {
 }
 
 #[test]
+fn preview_diagnostic_json_preserves_report_and_locates_parse_failure() {
+    let source = "module secret; // café\r\n@id(\"secret.apply\") fn apply unexpected";
+    let start = source.find("unexpected").unwrap();
+    let expected = json!({
+        "code": "SPX-P106",
+        "schema": "semaprax.native-rust-sdk-diagnostic.v1",
+        "span": {"end": source.len(), "start": start},
+    });
+    let report = [ARGS, &["--json"]].concat();
+    let args = [&["--diagnostic-json"][..], report.as_slice()].concat();
+    assert_eq!(success(&args, MIXED), success(&report, MIXED));
+    let refused = preview(&args, source.as_bytes());
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert_eq!(stderr(&refused), format!("{expected}\n"));
+}
+
+#[test]
+fn preview_diagnostic_json_uses_null_for_missing_capability() {
+    let args = [&ARGS[..7], &["--diagnostic-json"]].concat();
+    let refused = preview(&args, MIXED.as_bytes());
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert_eq!(
+        stderr(&refused),
+        "{\"code\":\"SPX-B107\",\"schema\":\"semaprax.native-rust-sdk-diagnostic.v1\",\"span\":null}\n"
+    );
+}
+
+#[test]
 fn preview_cli_refuses_authority_bytes_and_extra_flags() {
     let root = TestRoot::new();
     let path = root.0.join("secret");
@@ -361,6 +391,8 @@ fn preview_cli_refuses_authority_bytes_and_extra_flags() {
         &["--output", secret][..],
         &["--manifest-path", secret],
         &["--json", "--json"],
+        &["--diagnostic-json", "--diagnostic-json"],
+        &["--diagnostic-json", "--json", "--rust-host"],
         &["--rust-host", "--rust-host"],
         &["--rust-host", "--json"],
         &["--json", "--rust-host"],

@@ -7,6 +7,8 @@ use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
 syn::custom_keyword!(permit);
 syn::custom_keyword!(uses);
+syn::custom_keyword!(requires);
+syn::custom_keyword!(ensures);
 
 fn plain(name: &str) -> bool {
     name.len() <= 128
@@ -198,6 +200,22 @@ fn signature(
     Ok((id, format!("fn {function}({params}) -> {result}")))
 }
 
+fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
+    let tokens = group.parse::<TokenStream>()?;
+    if tokens.is_empty() || !permitted(tokens.clone()) {
+        return Err(group.error(BODY));
+    }
+    Ok(tokens)
+}
+
+// Keep the delimiters in the generated source. They separate a predicate
+// from the next clause and give diagnostics a group to map back to Rust.
+fn predicate(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    let group;
+    parenthesized!(group in input);
+    expression(&group)
+}
+
 pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declaration> {
     if !plain(&name) || name.len() + "inline.".len() > 128 {
         return Err(input.error(BODY));
@@ -243,20 +261,25 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         if exports.len() >= 32 || exports.contains(&id) || imports.contains(&id) {
             return Err(input.error(BODY));
         }
-        let clause = if input.peek(uses) {
+        let mut clauses = if input.peek(uses) {
             input.parse::<uses>()?;
             let effects = effect_set(input, Some(&capabilities))?.join(", ");
             format!(" uses {{ {effects} }}")
         } else {
             String::new()
         };
+        while input.peek(requires) {
+            input.parse::<requires>()?;
+            write!(clauses, " requires ({})", predicate(input)?).unwrap();
+        }
+        while input.peek(ensures) {
+            input.parse::<ensures>()?;
+            write!(clauses, " ensures ({})", predicate(input)?).unwrap();
+        }
         let body;
         braced!(body in input);
-        let tokens = body.parse::<TokenStream>()?;
-        if tokens.is_empty() || !permitted(tokens.clone()) {
-            return Err(body.error(BODY));
-        }
-        writeln!(source, "\n@id(\"{id}\")\n{sig}{clause} {{ {tokens} }}").unwrap();
+        let tokens = expression(&body)?;
+        writeln!(source, "\n@id(\"{id}\")\n{sig}{clauses} {{ {tokens} }}").unwrap();
         exports.push(id);
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
@@ -279,6 +302,51 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn contract_predicates_keep_their_order_and_matcher() {
+        let host = r#"semaprax! {
+            mod math;
+            fn divide(x: i64, y: i64) -> i64
+                requires (y != 0) requires (x > 0)
+                ensures (result >= 0) ensures (result <= x)
+            { x / y }
+            fn zero() -> i64 ensures (result == 0) { 0 }
+        }"#;
+        let d = parse(host).unwrap();
+        assert_eq!(d.exports, ["math.divide", "math.zero"]);
+        assert!(d.source.contains(concat!(
+            "fn divide(x: i64, y: i64) -> i64 requires (y != 0) requires (x > 0) ",
+            "ensures (result >= 0) ensures (result <= x) { x / y }",
+        )));
+        assert!(d.source.contains("fn zero() -> i64 ensures (result == 0) { 0 }"));
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.pattern, d.pattern);
+        assert_eq!(rebound.source, d.source);
+        let edited = parse(&host.replace("y != 0", "y > 0")).unwrap();
+        assert_ne!(d.pattern, edited.pattern);
+    }
+
+    #[test]
+    fn contract_predicates_require_ordered_nonempty_scalar_groups() {
+        for clause in [
+            "requires",
+            "requires true",
+            "ensures { true }",
+            "requires ()",
+            "ensures (/* empty */)",
+            "ensures (true) requires (true)",
+            "requires (true) uses { host.math }",
+            "requires ($x:expr)",
+            "ensures (check!(result))",
+            "requires (x; true)",
+            "ensures (\"true\")",
+            "requires (x > 0);",
+        ] {
+            let host = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 {clause} {{ x }} }}");
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{clause}");
+        }
+    }
 
     #[test]
     fn scalar_block_preserves_the_literal_matcher_and_selection_order() {

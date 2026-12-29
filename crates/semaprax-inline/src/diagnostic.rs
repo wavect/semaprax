@@ -4,21 +4,33 @@ use serde_json::Value;
 
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 
-// Only map positions in the user's function bodies. The adapter supplies a
-// module, IDs and an entry, and normalizes whitespace and parameter lists.
-// Pair the top-level bodies in declaration order, then match the exact
+// Only map positions in the user's contracts and bodies. The adapter supplies
+// a module, IDs and an entry, and normalizes whitespace and parameter lists.
+// Pair the expression groups in declaration order, then match the exact
 // nested token at the diagnostic's first byte. Never guess across a rewrite.
-fn body_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usize, usize)> {
-    fn bodies(tokens: TokenStream) -> impl Iterator<Item = Group> {
+fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usize, usize)> {
+    fn expressions(tokens: TokenStream) -> impl Iterator<Item = Group> {
         // Imported signatures are top-level in the host but nested in the
         // generated interface. A capability set is never an expression body.
         let mut in_function = false;
+        let mut saw_parameters = false;
         let mut effect_set = false;
         tokens.into_iter().filter_map(move |token| {
             let previous_was_effect = effect_set;
             effect_set = false;
             match token {
-                TokenTree::Ident(id) if id == "fn" => in_function = true,
+                TokenTree::Ident(id) if id == "fn" => {
+                    in_function = true;
+                    saw_parameters = false;
+                }
+                // The first group is the signature. All later top-level
+                // parentheses in this function are requires/ensures clauses.
+                TokenTree::Group(g) if in_function && g.delimiter() == Delimiter::Parenthesis => {
+                    if saw_parameters {
+                        return Some(g);
+                    }
+                    saw_parameters = true;
+                }
                 TokenTree::Ident(id) if id == "uses" || id == "effects" => effect_set = true,
                 TokenTree::Punct(p) if p.as_char() == ';' => in_function = false,
                 TokenTree::Group(g)
@@ -58,7 +70,7 @@ fn body_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usi
         }
         None
     }
-    for (spx, rust) in bodies(source.parse().ok()?).zip(bodies(host.clone())) {
+    for (spx, rust) in expressions(source.parse().ok()?).zip(expressions(host.clone())) {
         if spx.span().byte_range().contains(&offset) {
             let at = locate(spx, rust, offset)?.start();
             return Some((at.line, at.column + 1));
@@ -109,7 +121,7 @@ pub(super) fn describe(
     let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next()?.chars().count() + 1;
     let local = format!("SEMAPRAX {line}:{column}");
-    if let Some((row, col)) = host.and_then(|tokens| body_location(source, tokens, start)) {
+    if let Some((row, col)) = host.and_then(|tokens| expression_location(source, tokens, start)) {
         return Some(format!("{path}:{row}:{col} ({local}) {hint}"));
     }
     if let Some((first_line, first_column)) = raw_start {
@@ -149,11 +161,38 @@ mod tests {
 }"#;
         let decl = crate::declaration::parse(host).unwrap();
         let token = decl.source.find("false").unwrap();
-        let locate = |start| body_location(&decl.source, decl.host_tokens.as_ref().unwrap(), start);
+        let locate =
+            |start| expression_location(&decl.source, decl.host_tokens.as_ref().unwrap(), start);
         assert_eq!(locate(token), Some((7, 38)));
         for injected in ["math.host", "math.main", "host.math", "InlineHost"] {
             assert_eq!(locate(decl.source.find(injected).unwrap()), None);
         }
+    }
+
+    #[test]
+    fn contract_positions_skip_signatures_and_capability_sets() {
+        let host = r#"semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(n: i64) -> i64 effects { host.math } failure infallible;
+    fn apply(value: i64) -> i64 uses { host.math }
+        requires (value > 0)
+        requires ((before > 0) && true)
+        ensures (result == after)
+    { twice(value) + 2 }
+    fn next() -> bool { false }
+}"#;
+        let decl = crate::declaration::parse(host).unwrap();
+        let locate = |needle: &str| {
+            let start = decl.source.find(needle).unwrap();
+            expression_location(&decl.source, decl.host_tokens.as_ref().unwrap(), start)
+        };
+        assert_eq!(locate("value: i64"), None);
+        assert_eq!(locate("host.math"), None);
+        assert_eq!(locate("before"), Some((7, 20)));
+        assert_eq!(locate("after"), Some((8, 28)));
+        assert_eq!(locate("twice ("), Some((9, 7)));
+        assert_eq!(locate("false"), Some((10, 25)));
     }
 
     #[test]

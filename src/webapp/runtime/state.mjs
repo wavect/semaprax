@@ -41,7 +41,8 @@ export function loadState(bytes, tables, enums, account, migrate) {
   for (const [path, table] of tables) {
     const source = sourceTables.find((e) => e.path === path);
     const rows = new Map(); let next = 1n;
-    for (const original of db.rows[path] || []) {
+    // A newly added entity can share a name with an Object prototype property.
+    for (const original of Object.hasOwn(db.rows, path) ? db.rows[path] || [] : []) {
       let input = original;
       const mismatch = table.ent.fields.some((f) => !Object.hasOwn(original, f.name)) || Object.keys(original).some((f) => f !== "id" && !table.ent.fields.some((d) => d.name === f));
       if ((changed || mismatch) && !migrate) throw new Error(`database fields changed in ${path}; restart with --migrate`);
@@ -74,7 +75,7 @@ export function loadState(bytes, tables, enums, account, migrate) {
       if (errors.length || row.id === undefined || row.id <= 0n || rows.has(row.id)) throw new Error(`invalid stored row ${path}: ${JSON.stringify(errors)}`);
       rows.set(row.id, row); if (row.id >= next) next = row.id + 1n;
     }
-    const storedNext = BigInt(numberText(db.next[path] ?? "1"));
+    const storedNext = BigInt(numberText(Object.hasOwn(db.next, path) ? db.next[path] ?? "1" : "1"));
     // After allocating i64::MAX the server persists its successor as a
     // decimal string. This is an exhausted cursor, never a row ID. Keep
     // it even if the last row was deleted, so IDs cannot be reused.
@@ -148,6 +149,8 @@ function auditEntry(line, previous, account, tables, passwords) {
   return n;
 }
 
+const emptyTables = entities => new Map(entities.map(ent => [ent.path, { ent, rows: new Map(), next: 1n }]));
+
 // A recovery copy is an export of a current publication, never a migration.
 // Re-encoding the validated tables also detects missing fields, table loss
 // and cursors that the more permissive legacy loader would silently repair.
@@ -155,10 +158,14 @@ export function recoverySnapshot(text, entities, enums, account, databaseText) {
   const state = JSON.parse(text);
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every(v => typeof v === "string"))
     throw new Error("invalid publication");
-  const tables = new Map(entities.map(ent => [ent.path, { ent, rows: new Map(), next: 1n }]));
+  const tables = emptyTables(entities);
   loadState(state.db, tables, enums, account, false);
   if (databaseText(tables) !== state.db) throw new Error("expected current database");
 
+  return sessionFreeSnapshot(state, account, tables);
+}
+
+function sessionFreeSnapshot(state, account, tables) {
   const auth = JSON.parse(state.auth);
   if (auth.version !== 2 || !object(auth.passwords) || !object(auth.sessions))
     throw new Error("invalid auth snapshot");
@@ -175,4 +182,88 @@ export function recoverySnapshot(text, entities, enums, account, databaseText) {
   }
   const clean = JSON.stringify({ version: 2, passwords: auth.passwords, sessions: {} }) + "\n";
   return JSON.stringify({ version: 1, db: state.db, auth: clean, audit: state.audit }) + "\n";
+}
+
+// A backup carries only storage descriptors. Reconstruct the compiler's
+// closed shapes before replay, never trusting extra entity properties as
+// keys, rules, migrations or other executable parts of the current app.
+function historicalSchema(schema) {
+  const require = ok => { if (!ok) throw new Error("invalid historical schema"); };
+  const identifier = name => typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+  require(object(schema) && Array.isArray(schema.entities) && schema.entities.length && object(schema.enums));
+  const enums = Object.create(null);
+  for (const name of Object.keys(schema.enums).sort()) {
+    const cases = schema.enums[name];
+    require(identifier(name) && Array.isArray(cases) && cases.every(identifier) && new Set(cases).size === cases.length);
+    enums[name] = cases;
+  }
+  const paths = new Set();
+  for (const ent of schema.entities) {
+    require(object(ent) && identifier(ent.path) && ent.path === ent.path.toLowerCase() &&
+      !["audit", "session"].includes(ent.path) && !paths.has(ent.path) && Array.isArray(ent.fields));
+    paths.add(ent.path);
+  }
+  const entities = schema.entities.map(({ path, fields }) => {
+    const names = new Set(["id", "password"]);
+    return { path, fields: fields.map(field => {
+      require(object(field) && identifier(field.name) && !names.has(field.name));
+      const { name, type } = field;
+      names.add(name);
+      if (type === "ref") {
+        require(paths.has(field.ref) && name === field.ref + "_id");
+        return { name, type, ref: field.ref };
+      }
+      if (type === "enum") {
+        require(identifier(field.enum) && Object.hasOwn(enums, field.enum));
+        return { name, type, enum: field.enum };
+      }
+      require(["int", "float", "bool", "string", "char"].includes(type));
+      require(type !== "int" || !name.endsWith("_id") || !paths.has(name.slice(0, -3)));
+      return { name, type };
+    }) };
+  });
+  // recoverySnapshot compares the canonical encoding, including every
+  // descriptor and enum, against the original database bytes.
+  return { entities, enums };
+}
+
+function migrationReport(before, after, changed) {
+  const fields = table => new Map(table?.ent.fields.map(f => [f.name, f]) ?? []);
+  return [...new Set([...before.keys(), ...after.keys()])].sort().map(path => {
+    const old = before.get(path), current = after.get(path);
+    const from = fields(old), to = fields(current);
+    const rows = old?.rows.size ?? 0;
+    return {
+      path, status: !old ? "added" : !current ? "removed" : "retained", rows,
+      added: [...to.keys()].filter(name => !from.has(name)).sort(),
+      removed: [...from.keys()].filter(name => !to.has(name)).sort(),
+      retyped: [...to.keys()].filter(name => from.has(name) &&
+        JSON.stringify(from.get(name)) !== JSON.stringify(to.get(name))).sort(),
+      transformed: changed && rows && current ? (current.ent.migrations || []).map(m => m.field).sort() : [],
+    };
+  });
+}
+
+export function migrateSnapshot(text, entities, enums, account, databaseText) {
+  const state = JSON.parse(text);
+  const old = historicalSchema(JSON.parse(state.db).schema);
+  let before;
+  const canonical = recoverySnapshot(text, old.entities, old.enums, account, tables => {
+    before = tables;
+    return databaseText(tables, old.enums);
+  });
+  if (canonical !== text) throw new Error("expected a canonical session-free backup");
+
+  const after = emptyTables(entities);
+  const changed = loadState(state.db, after, enums, account, true);
+  if (account) {
+    const previous = before.get(account.entity), current = after.get(account.entity);
+    if (!previous?.ent.fields.some(f => f.name === account.login && f.type === "string") ||
+        previous.rows.size !== current?.rows.size) throw new Error("account binding changed");
+    for (const [id, row] of previous.rows) {
+      if (row[account.login] !== current.rows.get(id)?.[account.login]) throw new Error("account login changed");
+    }
+  }
+  const copy = sessionFreeSnapshot({ ...state, db: databaseText(after) }, account, after);
+  return { copy, changed, entities: migrationReport(before, after, changed) };
 }

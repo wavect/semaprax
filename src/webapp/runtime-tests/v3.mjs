@@ -1,7 +1,7 @@
-import { div, evalComputed, withCollectionRollups, withRollups } from "./runtime.js";
+import { div, toJSON, evalComputed, withCollectionRollups, withRollups } from "./runtime.js";
 import assert from "node:assert/strict";
 import { security } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors } from "./state.mjs";
+import { loadState, migrateSnapshot, stateSchema, constraintErrors } from "./state.mjs";
 let now = 0;
 const guard = security({ now: () => now });
 const anonymous = { headers: {} }, issued = guard.issue(anonymous);
@@ -53,6 +53,51 @@ const protoBytes = JSON.stringify({ version: 2, schema: stateSchema([protoBefore
 const protoTarget = new Map([["proto", { ent: protoAfter, rows: new Map(), next: 1n }]]);
 assert.equal(loadState(protoBytes, protoTarget, {}, null, true), true);
 assert.deepEqual(protoTarget.get("proto").rows.get(1n), Object.assign(Object.create(null), JSON.parse('{"__proto__":"text!","marker":"new"}'), { id: 1n }));
+// Offline review replays canonical historical storage, then runs the new
+// app's transformations once. No account may inherit another login's hash.
+{
+  const account = { entity: "member", login: "email" };
+  const email = { name: "email", type: "string" };
+  const previous = { path: "member", fields: [email, field("score"), protoField] };
+  const db = { version: 2, schema: stateSchema([previous], {}), next: { member: "19" },
+    rows: { member: [JSON.parse('{"id":"7","email":"a@example.test","score":"42","__proto__":"old"}')] } };
+  const auth = JSON.stringify({ version: 2, passwords: { 7: "a".repeat(32) + ":" + "b".repeat(64) }, sessions: {} }) + "\n";
+  const audit = '{"seq":1,"at":"2026-01-01T00:00:00.000Z","by":null,"entity":"member","id":7,"action":"create","changes":{"password":[null,"changed"]}}\n';
+  const backup = () => JSON.stringify({ version: 1, db: JSON.stringify(db) + "\n", auth, audit }) + "\n";
+  function encode(tables, enums = {}) {
+    const next = Object.create(null), rows = Object.create(null);
+    for (const [path, table] of tables) {
+      next[path] = String(table.next);
+      rows[path] = [...table.rows.values()].map(row => JSON.parse(toJSON(table.ent, row, { strInts: true })));
+    }
+    const schema = stateSchema([...tables.values()].map(t => t.ent), enums);
+    return JSON.stringify({ version: 2, schema, next, rows }) + "\n";
+  }
+  let calls = 0;
+  const current = { path: "member", fields: [email, { name: "score", type: "string" }],
+    migrations: [{ field: "score", inputs: [field("score")], value: old => { calls++; return String(old.score); } }] };
+  const review = (text, ent = current) => migrateSnapshot(text, [ent], {}, account, encode);
+  const plan = review(backup());
+  assert.equal(plan.changed, true);
+  assert.deepEqual(plan.entities, [{ path: "member", status: "retained", rows: 1,
+    added: [], removed: ["__proto__"], retyped: ["score"], transformed: ["score"] }]);
+  const saved = JSON.parse(plan.copy);
+  assert.equal(saved.auth, auth);
+  assert.equal(saved.audit, audit);
+  assert.equal(JSON.parse(saved.db).next.member, "19");
+  assert.deepEqual(JSON.parse(saved.db).rows.member, [{ id: "7", email: "a@example.test", score: "42" }]);
+  const replay = review(plan.copy);
+  assert.equal(replay.changed, false);
+  assert.equal(replay.copy, plan.copy);
+  assert.deepEqual(replay.entities[0].transformed, []);
+  assert.equal(calls, 1);
+  assert.throws(() => review(backup().trimEnd()), /canonical/);
+  assert.throws(() => review(backup(), { ...current, rules: [{ text: "blocked", test: () => false }] }), /constraints/);
+  assert.throws(() => review(backup(), { ...current, migrations: [...current.migrations,
+    { field: "email", inputs: [], value: () => "b@example.test" }] }), /login changed/);
+  previous.fields[2] = { ...protoField, unexpected: true };
+  assert.throws(() => review(backup()), /schema changed/);
+}
 // A request sees all children, even when only some parents are selected.
 {
   const a = 2n ** 53n, b = a + 1n, max = 2n ** 63n - 1n;

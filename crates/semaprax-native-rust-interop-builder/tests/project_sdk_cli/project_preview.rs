@@ -468,6 +468,7 @@ fn project_preview_rust_state_rejects_empty_conflicting_and_build_modes() {
 
 fn refuse_project_callback_modes_and_builds(pure: &TestRoot, manifest: &Path, flag: &str) {
     for mode in [
+        "--rust-api",
         "--rust-named",
         "--rust-state",
         "--rust-callbacks",
@@ -534,4 +535,76 @@ fn named_template_project_refuses_empty_hosts_conflicts_and_builds() {
         "SPX-B112: Project Native Rust SDK preview failed\n"
     );
     refuse_project_callback_modes_and_builds(&pure, &manifest, "--rust-named");
+}
+
+fn rust_api(manifest: &Path, module: &str, body: &str) -> String {
+    let api: Value = serde_json::from_str(&success(manifest, &["--json"])).unwrap();
+    let target = api["target_triple"].as_str().unwrap();
+    let digest = api["descriptor_digest"].as_str().unwrap();
+    assert_eq!(digest.strip_prefix("sha256:").unwrap().len(), 64);
+    let text = success(manifest, &["--rust-api"]);
+    assert_eq!(text, format!("Rust API {module} {target} {digest}\n{body}"));
+    digest.to_owned()
+}
+
+#[test]
+fn rust_api_project_binds_stable_export_order_to_the_linked_descriptor() {
+    let root = TestRoot::new();
+    let manifest = calculator(&root);
+    let body = concat!(
+        "capabilities []\n",
+        "export calculator.add named::add {left:i64, right:i64} -> i64 batch::add crossings<=1 fresh<=4096\n",
+        "export calculator.divide named::divide {left:i64, right:i64} -> i64 batch::divide crossings<=1 fresh<=4096\n",
+        "export calculator.is-negative named::spx_calculator_dot_is_hyphen_negative {value:i64} -> bool batch::spx_calculator_dot_is_hyphen_negative crossings<=1 fresh<=4096\n",
+        "export calculator.multiply named::multiply {left:i64, right:i64} -> i64 batch::multiply crossings<=1 fresh<=4096\n",
+        "export calculator.not named::not {value:bool} -> bool batch::not crossings<=1 fresh<=4096\n",
+        "export calculator.subtract named::subtract {left:i64, right:i64} -> i64 batch::subtract crossings<=1 fresh<=4096\n",
+    );
+    let digest = rust_api(&manifest, "calculator.app", body);
+    let core = root.0.join("src/core.spx");
+    let original = fs::read_to_string(&core).unwrap();
+    fs::write(&core, original.replace("left + right", "right + left")).unwrap();
+    assert_ne!(digest, rust_api(&manifest, "calculator.app", body));
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(root.0.join("src")).unwrap().count(), 3);
+}
+
+#[test]
+fn rust_api_project_uses_generated_fields_and_qualifies_colliding_tails() {
+    let root = TestRoot::new();
+    let manifest = callback_project(&root);
+    rust_api(
+        &manifest,
+        "callback.app",
+        concat!(
+            "capabilities [host.adjust]\n",
+            "export callback.apply named::apply {left:i64, right:i64} -> i64 batch::apply crossings<=2 fresh<=2048\n",
+            "import callback.host.adjust Callbacks.adjust callback_args::adjust {value:i64} -> i64 failure=status(callback.host.v1)\n",
+        ),
+    );
+    let app = root.0.join("src/app.spx");
+    let source = super::CALLBACK_APP
+        .replace("callback.host.adjust", "callback.host.apply")
+        .replace("value: i64", "raw: i64")
+        .replace("left", "dyn");
+    let program = semaprax::parse(&source, &app).unwrap();
+    fs::write(&app, semaprax::format::canonical(&program)).unwrap();
+    rust_api(
+        &manifest,
+        "callback.app",
+        concat!(
+            "capabilities [host.adjust]\n",
+            "export callback.apply named::spx_callback_dot_apply {spx_64796e:i64, right:i64} -> i64 batch::spx_callback_dot_apply crossings<=2 fresh<=2048\n",
+            "import callback.host.apply QualifiedCallbacks.spx_callback_dot_host_dot_apply callback_args::spx_callback_dot_host_dot_apply {spx_726177:i64} -> i64 failure=status(callback.host.v1)\n",
+        ),
+    );
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(root.0.join("src")).unwrap().count(), 2);
+}
+
+#[test]
+fn rust_api_project_rejects_duplicate_conflicting_and_build_modes() {
+    let root = TestRoot::new();
+    let manifest = calculator(&root);
+    refuse_project_callback_modes_and_builds(&root, &manifest, "--rust-api");
 }

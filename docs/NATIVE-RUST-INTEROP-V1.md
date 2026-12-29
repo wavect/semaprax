@@ -1066,7 +1066,7 @@ rust`. The builder remains the sole owner of fresh-child admission, held-path
 authentication, tool execution, and publication.
 
 For one standalone source, use
-`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] --output <fresh-absolute-path>`.
+`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] [--diagnostic-json] --output <fresh-absolute-path>`.
 The options may appear in any order. Supply `--stdin` and `--output` once
 each. Repeat the selection options once per ID, with 1–32 exports, 0–32
 imports and 0–64 capabilities. Each value is one argument of 1–128 ASCII
@@ -1090,12 +1090,22 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--diagnostic-json] [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
 nor a manifest. It prepares the selected preview once without starting
 native tools or staging files. The default report shows the current host
 target, module, required capabilities and Rust signatures by stable ID.
+
+For either stdin command, supply `--diagnostic-json` once to receive a
+redacted diagnostic on stderr for rejected input or a builder refusal.
+Success output and the choice of preview report are unchanged. The record
+is one compact JSON object plus LF with ordered keys `code` (the first
+diagnostic code), `schema` (`semaprax.native-rust-sdk-diagnostic.v1`) and
+`span`. The span is `null` without a usable stdin location. Otherwise its
+ordered keys `end` and `start` give the exclusive end and inclusive start
+as zero-based UTF-8 byte offsets in the original input. No source excerpt,
+filename or tool output is included. Option and stream errors remain text.
 
 Supply `--json` once for one compact UTF-8 object plus LF. The schema is
 `semaprax.native-rust-sdk-preview.v1`. Its keys in order are

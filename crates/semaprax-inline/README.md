@@ -107,6 +107,13 @@ outside the block can also rebuild the SDK. Cargo's normal file freshness
 rules and a trusted output directory are assumed. The helper adds no
 network fetches. Use locked offline Cargo with dependencies already cached.
 
+The helper requires a builder that supports `--diagnostic-json`.
+For example, removing the final `2` from the calculator expression reports
+`src/main.rs:27:1 (SEMAPRAX 20:1) SPX-P201` at the closing brace.
+Positions count lines and Unicode characters from one. Escaped Rust strings
+show only the decoded SEMAPRAX position. A failure without a source span
+reports its code alone. The helper never echoes the builder's stderr.
+
 | Diagnostic | Action |
 | --- | --- |
 | `SPX-INLINE001` | Check package-relative input, absolute tool paths, output directory and host target. |

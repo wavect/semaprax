@@ -67,6 +67,8 @@ echo "stale matcher rejected (SPX-INLINE004)"
 expect_value 43
 sed 's/twice(value) + 2/twice(value) +/' "$scratch/original.rs" > src/main.rs
 expect_rejection 'malformed SPX'
+grep -Fq 'src/main.rs:27:1 (SEMAPRAX 20:1) SPX-P201' "$scratch/err"
+echo 'located SPX-P201 at src/main.rs:27:1'
 sed 's/capabilities \["host\.math"\];/capabilities [];/' "$scratch/original.rs" > src/main.rs
 expect_rejection 'missing host.math'
 cp "$scratch/original.rs" src/main.rs

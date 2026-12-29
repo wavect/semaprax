@@ -160,7 +160,8 @@ source and compiler when the contract changes.
 - `routes` supplies shared templates. Substitute the entity's exact path
   segment and a positive decimal row ID. The `list`, `page` and `window`
   query templates advertise `filter.{bool_field}` as `true_or_false`.
-  Substitute the wire name of a stored boolean. `preconditions`, `authority` and
+  They also advertise `filter.{ref_field}` as `positive_i64`. Substitute
+  the stored field's wire name. `preconditions`, `authority` and
   `wire` describe request requirements and representation limits.
 
 | Operation | Method and path | Success | Rust builder |
@@ -390,9 +391,28 @@ let inactive = web::member::Filters {
 assert_eq!(web::member::filtered(&inactive).path(), "/api/member?filter.active=false");
 ```
 
+For TeamDesk, use the same project ID in the list and the CSV export.
+The generated `ReferenceId` checks positivity once and preserves every
+digit of an `i64`. Zero and negative inputs return `client::Error::InvalidId`.
+
+```rust
+use web::{client, expense};
+
+let project = expense::Filters {
+    project_id: Some(client::ReferenceId::new(27)?),
+    ..Default::default()
+};
+assert_eq!(expense::filtered(&project).path(), "/api/expense?filter.project_id=27");
+assert_eq!(expense::csv(&project).path(), "/api/expense?format=csv&filter.project_id=27");
+```
+
+The same `Filters` value works for cursor pages and sorted windows.
+The filter matches the ID on readable rows. The target's own read
+policy still controls whether the server sends a label.
+
 Regenerate the server and client together. An older server rejects the
 new explicit filter. When updating an exhaustive Rust `Filters` literal
-for an entity with stored booleans, add the new fields or finish the
+for an entity with stored booleans or references, add the new fields or finish the
 literal with `..Default::default()` to preserve the previous selection.
 
 Send each request through your own transport and cap the response
@@ -451,7 +471,7 @@ individual row sizes and total calls. The row count alone cannot bound
 the size of a single string.
 
 `Filters::default()` selects no filters. The `search` member holds text
-for `q`. A stored enum or boolean named `search` gets the Rust filter
+for `q`. A stored enum, boolean or reference named `search` gets the Rust filter
 name `spx_736561726368` and the wire key `filter.search`. The corresponding
 row field keeps its original name.
 

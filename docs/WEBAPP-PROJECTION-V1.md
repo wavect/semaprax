@@ -172,8 +172,8 @@ The basename, output directory and title override do not enter it.
   remove `.writer-lock` before restarting. Automatic stale-claim takeover is
   deliberately unsupported.
 - A browser UI with hash routing: a dashboard of row counts per entity and
-  per enumeration value; list pages with search, sorting, enum and
-  boolean filters, and 25-row pagination; detail pages with reference links and
+  per enumeration value; list pages with search, sorting, filters for enums,
+  booleans and references, and 25-row pagination; detail pages with reference links and
   back-references; and forms with typed inputs and the same validation as
   the server.
 

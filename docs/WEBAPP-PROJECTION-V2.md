@@ -112,7 +112,7 @@ runtime files implement:
   values. Password changes are logged only as `changed`.
   `GET /api/<entity>/<id>/history` returns one row's entries. `GET /api/audit`
   returns all of them to accounts that may write the account entity.
-- **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum and boolean filters.
+- **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum, boolean and reference filters.
   It writes an `id` column, then the fields, then the computed fields, with
   RFC 4180 quoting. A leading `=`, `+`, `-`, `@`, tab, or carriage return
   that is not a plain number is prefixed with `'`, so spreadsheets do not run
@@ -165,6 +165,21 @@ Empty values, `0`, `1`, mixed case, duplicate keys and explicit filters
 on computed booleans return HTTP 400. The server applies all filters to
 readable rows before determining the page, total or reference labels.
 
+To list expenses for project 27 in TeamDesk, request
+`GET /api/expense?filter.project_id=27`. Combine references such as
+`filter.project_id=27&filter.member_id=4` to require both matches.
+The server compares the stored ID on each readable expense. It does
+not need to load the project or disclose its label. An inaccessible
+project can still be referenced by a readable expense. A valid ID
+with no matching readable rows returns an empty selection.
+
+Only fields marked `ref` in the API accept this ID filter. Use decimal
+digits from 1 through 9223372036854775807 without leading zeros.
+A sign, space, fraction, empty value, overflow or an explicit filter
+on an ordinary integer such as `day` gives HTTP 400. A bare
+`project_id=27` is ignored on lists and exports. Use the explicit
+`filter.` prefix on every route.
+
 On full lists, the original bare field spelling still works for
 ordinary enums such as `stage=Open`. If an enum is named `format`,
 bare values other than `csv` retain the legacy filter behavior.
@@ -180,7 +195,7 @@ Use `GET /api/task/page?limit=25&filter.stage=Open&q=review` to fetch up to
 `/api/{entity}/page`. It accepts a required `limit` from 1 through 100,
 an optional exclusive `after` row ID, an optional `q` for case-insensitive
 substring search over stored strings and optional `filter.<field>` keys
-for stored enum and boolean fields. All filters must match. Case names are exact.
+for stored enum, boolean and reference fields. All filters must match. Case names are exact.
 Both numbers use positive decimal digits without leading zeros. The ID
 must fit a signed 64-bit integer. Encode query components as UTF-8. A
 literal plus is `%2B` and an unescaped plus means a space. Unknown or

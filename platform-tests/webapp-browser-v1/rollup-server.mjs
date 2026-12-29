@@ -74,7 +74,10 @@ async function checkProjectFilter(item, owner) {
   const rows = JSON.parse(all);
   assert.equal(rows.length, 27);
   assert.deepEqual(rows.filter(row => row.project_id === item.project_id), [item]);
+  assert.equal(await request("expense?project_id=" + item.project_id), all);
   const body = await request("expense?" + filter);
+  assert.equal(await request("expense?" + filter + "&filter.member_id=" + owner.id), body);
+  assert.equal(await request("expense?" + filter + "&filter.member_id=1"), "[]");
   const matches = JSON.parse(body);
   assert.deepEqual(matches, [item]);
   console.log(`TeamDesk ${filter} returns ${matches.length}/${rows.length} readable expenses, ${Buffer.byteLength(body)}/${Buffer.byteLength(all)} JSON bytes`);

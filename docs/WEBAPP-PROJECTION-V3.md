@@ -241,6 +241,17 @@ and outgoing labels load independently because those rows may have
 no link to the current parent. The row, links and history can reflect
 different moments in time.
 
+Choose **View all** in a populated group to open the corresponding list
+with only that reference selected. For example, on milestone 7, the task
+list starts at page 1 with `filter.milestone_id=7`. This replaces prior
+search, sort and filters for the list. The browser requests a new window
+and its page labels. It does not need the full milestone collection.
+
+Edit the reference ID to change the selection, or clear it for all IDs.
+While an ID is invalid, the browser clears the old results and disables
+CSV export. A valid selection applies to the whole filtered export,
+including matches outside the displayed page.
+
 ### Pending operations
 
 A view allows one pending create, save or delete. Navigation or a session

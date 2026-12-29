@@ -107,10 +107,11 @@ try {
   await stop(fixture);
 }
 
-// A coprime stride shuffles storage order. Equal keys span page boundaries,
+// A reverse run wraps both prefix sizes before the shuffled odd IDs arrive.
+// The selector must switch to heap order. Equal keys span page boundaries,
 // so breaking ties by ID (or reversing ties for desc) changes the wire rows.
 const shuffled = Array.from({ length: 109 }, (_, i) => {
-  const n = (i * 43) % 109;
+  const n = i < 55 ? 108 - i * 2 : (i * 43 % 54) * 2 + 1;
   const stage = n % 2 ? "Done" : "Open";
   return {
     id: id(n + 2), title: ["Tea 雪", "Tea Z", "Tea a", "Other"][n % 4],

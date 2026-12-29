@@ -462,15 +462,67 @@ function compareColumn(a, b) {
   return failedA || failedB ? failedA - failedB : a < b ? -1 : a > b ? 1 : 0;
 }
 
+// Only rows in the first page * size positions can reach the requested
+// window. Keep the worst retained row at the root of a max-heap. Collection
+// order breaks ties even for descending keys and unordered restored IDs.
+function storedPrefix(limit, field, direction) {
+  const heap = [];
+  let reverse = true, built = false;
+  const order = (a, b) => direction * compareColumn(a.row[field], b.row[field]) || a.index - b.index;
+  function sink(i, entry) {
+    for (let child = 2 * i + 1; child < heap.length; child = 2 * i + 1) {
+      if (child + 1 < heap.length && order(heap[child], heap[child + 1]) < 0) child++;
+      if (order(entry, heap[child]) >= 0) break;
+      heap[i] = heap[child];
+      i = child;
+    }
+    heap[i] = entry;
+  }
+  return {
+    add(row, index) {
+      // Newest-first IDs often arrive in strict reverse order. Then the
+      // oldest slot is always worst. Even one tie ends this shortcut.
+      if (reverse && index && direction * compareColumn(row[field], heap[(index - 1) % limit].row[field]) >= 0)
+        reverse = false;
+      if (index < limit) {
+        heap.push({ row, index });
+        return;
+      }
+      if (reverse) {
+        const oldest = heap[index % limit];
+        oldest.row = row;
+        oldest.index = index;
+        return;
+      }
+      // Build only on overflow. A huge page number never sizes an allocation.
+      if (!built) {
+        for (let i = Math.floor(limit / 2) - 1; i >= 0; i--) sink(i, heap[i]);
+        built = true;
+      }
+      // A new tie always follows the retained row.
+      if (direction * compareColumn(row[field], heap[0].row[field]) >= 0) return;
+      const entry = heap[0];
+      entry.row = row;
+      entry.index = index;
+      sink(0, entry);
+    },
+    window(start) {
+      return heap.sort(order).slice(start).map((entry) => entry.row);
+    },
+  };
+}
+
 function listWindow(req, res, t, c) {
   if (req.method !== "GET") return fail(res, 405, "method not allowed");
   const query = collectionQuery(req.url, t.ent, "window");
   if (!query) return fail(res, 400, "invalid window query");
   const { number, sort, computed, direction } = query, size = 25;
+  const prefix = sort && !computed && number * size < t.rows.size && storedPrefix(number * size, sort, direction);
   let total = 0, rows = [];
   for (const row of t.rows.values()) {
     if (!canR(c, t, row) || !query.matches(row)) continue;
-    if (sort) rows.push(row);
+    if (prefix) prefix.add(row, total);
+    else if (sort) rows.push(row);
     else if (total < number * size) {
       // Keep only the latest nonempty block up through the requested
       // page. This is also the clamped last page if the request overshot.
@@ -480,7 +532,8 @@ function listWindow(req, res, t, c) {
     total++;
   }
   const page = Math.min(number, Math.max(1, Math.ceil(total / size)));
-  if (sort) {
+  if (prefix) rows = prefix.window((page - 1) * size);
+  else if (sort) {
     let key = (row) => row[sort];
     if (computed) {
       rows = rt.withCollectionRollups(t.ent, rows, children);

@@ -42,7 +42,7 @@ async function staleTicket(page, check) {
   async function stored(fields) {
     const response = await page.request.get(row);
     expect(response.status()).toBe(200);
-    expect(await response.json()).toEqual({ id: "1", ...fields });
+    expect(await response.json()).toEqual({ id: 1, ...fields });
     const tag = response.headers()["x-semaprax-row"];
     expect(tag).toMatch(/^[a-f0-9]{64}$/);
     return tag;

@@ -1,0 +1,103 @@
+//! Translate only a closed, redacted failure record. Child output must
+//! never be replayed as Cargo directives or printed as a source excerpt.
+use serde_json::Value;
+
+pub(super) fn describe(
+    stderr: &[u8],
+    path: &str,
+    raw_start: Option<(usize, usize)>,
+    source: &str,
+) -> Option<String> {
+    if stderr.len() > 256 {
+        return None;
+    }
+    let record: Value = serde_json::from_slice(stderr).ok()?;
+    if record.as_object()?.len() != 3
+        || record["schema"] != "semaprax.native-rust-sdk-diagnostic.v1"
+        || format!("{record}\n").as_bytes() != stderr
+    {
+        return None;
+    }
+    let code = record["code"].as_str()?;
+    let tail = code.strip_prefix("SPX-")?;
+    if !(4..=8).contains(&tail.len()) || !tail.is_ascii() {
+        return None;
+    }
+    let (area, number) = tail.split_at(tail.len() - 3);
+    if !area.bytes().all(|c| c.is_ascii_uppercase()) || !number.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let span = record.get("span")?;
+    let hint = format!("{code} (run `semaprax explain {code}`)");
+    if span.is_null() {
+        return Some(hint);
+    }
+    if span.as_object()?.len() != 2 {
+        return None;
+    }
+    let start = usize::try_from(span["start"].as_u64()?).ok()?;
+    let end = usize::try_from(span["end"].as_u64()?).ok()?;
+    source.get(start..end)?;
+    let prefix = &source[..start];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next()?.chars().count() + 1;
+    let local = format!("SEMAPRAX {line}:{column}");
+    if let Some((first_line, first_column)) = raw_start {
+        let row = first_line + line - 1;
+        let col = if line == 1 {
+            first_column + column - 1
+        } else {
+            column
+        };
+        Some(format!("{path}:{row}:{col} ({local}) {hint}"))
+    } else {
+        Some(format!("{local} {hint}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn error(span: Value, code: &str) -> String {
+        let value =
+            json!({"code": code, "schema":"semaprax.native-rust-sdk-diagnostic.v1", "span":span});
+        format!("{value}\n")
+    }
+
+    #[test]
+    fn report_scalar_columns_in_both_files() {
+        let source = "雪x\r\nαy";
+        for (start, pos) in [(3, "8:15 (SEMAPRAX 1:2)"), (8, "9:2 (SEMAPRAX 2:2)")] {
+            let bytes = error(json!({"start":start,"end":start+1}), "SPX-T203");
+            let msg = describe(bytes.as_bytes(), "src/main.rs", Some((8, 14)), source).unwrap();
+            assert!(
+                msg.starts_with(&format!("src/main.rs:{pos} SPX-T203 ")),
+                "{msg}"
+            );
+            let cooked = describe(bytes.as_bytes(), "src/main.rs", None, source).unwrap();
+            assert!(cooked.starts_with("SEMAPRAX ") && !cooked.contains("main.rs"));
+        }
+        let bytes = error(Value::Null, "SPX-B107");
+        assert_eq!(
+            describe(bytes.as_bytes(), "x", Some((8, 1)), source).unwrap(),
+            "SPX-B107 (run `semaprax explain SPX-B107`)"
+        );
+    }
+
+    #[test]
+    fn never_relay_arbitrary_builder_output_or_broken_ranges() {
+        for bytes in [
+            "cargo:warning=anything".to_string(),
+            error(Value::Null, "SPX-P106\ncargo:error=bad"),
+            error(json!({"start":2,"end":3}), "SPX-P106"),
+            error(json!({"start":3,"end":0}), "SPX-P106"),
+            error(json!({"start":0,"end":4}), "SPX-P106"),
+            error(Value::Null, "SPX-P106").replace("{", "{\"code\":\"SPX-P105\","),
+        ] {
+            assert_eq!(describe(bytes.as_bytes(), "x", None, "雪"), None);
+        }
+    }
+}

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod declaration;
+mod diagnostic;
 
 use declaration::Declaration;
 use std::io::{Read, Write};
@@ -44,7 +45,7 @@ fn tool(name: &str) -> PathBuf {
     path
 }
 
-fn generate(decl: &Declaration, out: &Path, target: &str) {
+fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
     let mut cmd = Command::new(tool("SEMAPRAX_INLINE_BUILDER"));
     cmd.env_clear().current_dir(out).env("TMPDIR", out);
     for name in ["CLANG", "RUSTC", "SEMAPRAX_ARCHIVER"] {
@@ -55,7 +56,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str) {
         println!("cargo:rerun-if-env-changed={name}");
         cmd.env(name, configured(name));
     }
-    cmd.args(["source", "--stdin"]);
+    cmd.args(["source", "--stdin", "--diagnostic-json"]);
     for (flag, ids) in [
         ("--export", &decl.exports),
         ("--import", &decl.imports),
@@ -81,6 +82,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str) {
         .arg(&sdk)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .expect("SPX-INLINE001 cannot start native SDK builder");
     let sent = child
@@ -91,10 +93,13 @@ fn generate(decl: &Declaration, out: &Path, target: &str) {
     let output = child
         .wait_with_output()
         .expect("SPX-INLINE003 SDK builder interrupted");
-    assert!(
-        sent.is_ok() && output.status.success(),
-        "SPX-INLINE003 native SDK build refused"
-    );
+    if sent.is_err() || !output.status.success() {
+        let reason = diagnostic::describe(&output.stderr, file, decl.raw_start, &decl.source)
+            .unwrap_or_else(|| {
+                "native SDK build refused. Check the builder version and configured tools".into()
+            });
+        panic!("SPX-INLINE003 {reason}");
+    }
     // Never relay a tool's stdout as Cargo instructions.
     let result: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("SPX-INLINE003 malformed SDK result");
@@ -148,7 +153,7 @@ pub fn build(source: &str) {
     );
     let decl = declaration::parse(&rust).unwrap_or_else(|e| panic!("SPX-INLINE002 {e}"));
     let out = configured("OUT_DIR");
-    generate(&decl, &out, &target);
+    generate(&decl, &out, &target, text(relative));
 
     // Literal tokens bind rustc's invocation to the very declaration we
     // compiled. This matcher lives only in private Cargo scratch, outside

@@ -176,9 +176,39 @@ Inputs can be `i64`, `bool`, `&str` or `&[u8]`. The borrowed types lower to
 `borrow str` and `borrow Slice<u8>`. Results can be `bool`, `i64`,
 `u64` (SEMAPRAX `usize`, as returned by `byte_len(input)`), `Vec<u8>`
 (SEMAPRAX `Bytes`), `Option<Vec<u8>>` or `Result<Vec<u8>, i64>`.
+A [`String` result](#return-checked-utf-8-text) selects the UTF-8 profile.
 The combined borrowed input limit is 65,536 bytes per call, including
 arguments a branch does not read. A returned vector owns its bytes
 independently of the inputs. This form excludes contracts, imports and permits.
+
+#### Return checked UTF-8 text
+
+Add a `String` result in an `owned;` block to receive an independent Rust
+string. Both `packet::greeting()?` and `session.greeting()?` return a
+`String` after the outer `CallError` check. A returned string remains valid
+after the session is dropped. Use `Vec<u8>` for binary data.
+
+```rust
+semaprax! {
+    mod packet;
+    owned;
+    private fn label() -> String { "ready\0雪🌍" }
+    fn greeting() -> String { label() }
+    fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+}
+```
+
+A `String` result on any function, including a private helper, selects
+[the UTF-8 SDK](../../docs/NATIVE-RUST-INTEROP-V1.md#standalone-utf-8-results-from-stdin)
+for the block. The v10 profile accepts a single string literal or a direct
+call to a retained function for the result. Write a Rust string literal
+as the entire body. Its decoded value is escaped for SEMAPRAX, including
+embedded NUL. The checked SDK rejects String intrinsics such as
+`string_from_str` and `string_concat`. Borrowed text still uses `&str`.
+
+With the [native tools configured](#run-the-example) and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --utf8-only` from the checkout root
+to replay the [complete Rust caller](../../examples/calculator-rust/inline-functions/utf8.rs).
 
 #### Return optional bytes or a domain error
 
@@ -210,7 +240,7 @@ assert_eq!(session.checked_copy(true, b"ab")?, Ok(b"ab".to_vec()));
 
 With the [preview tool](#preview-the-inline-rust-api), use `--source`
 to inspect the lowered module including private helpers. For owned blocks,
-`--rust-api` returns the exact `preview-owned` JSON with public exports
+`--rust-api` returns the exact `preview-owned` or `preview-owned-utf8` JSON with public exports
 sorted by ID. The signatures describe the underlying SDK methods.
 The inline helper generates the short free functions and `Session` methods
 during the Cargo build. `--bindings` returns the v1 report with empty capabilities
@@ -666,6 +696,7 @@ builder environment. Scalar and literal blocks use
 `preview --stdin --rust-api --diagnostic-json` with the selected IDs and
 capabilities. [Owned blocks](#borrow-text-and-return-owned-bytes) use
 `preview-owned --stdin --diagnostic-json` with sorted public export IDs.
+A block with `String` results selects `preview-owned-utf8` with the same flags.
 Only the resulting SEMAPRAX module goes to the builder's stdin.
 Successful stdout matches the corresponding
 [direct API preview](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
@@ -915,7 +946,8 @@ Cargo build scripts and configured tools are trusted. The helper starts
 the explicit local builder with a cleared environment, the native tool
 paths, a private temporary directory and platform startup settings where
 needed. The builder receives the decoded or lowered SEMAPRAX source over
-stdin. The helper selects `owned --stdin` for owned blocks and
+stdin. The helper selects `owned-utf8 --stdin` for blocks returning
+`String`, `owned --stdin` for other owned blocks and
 `source --stdin` for scalar and literal blocks.
 It produces a fresh SDK below Cargo's `OUT_DIR`. The helper checks
 the returned target and emits a Rust macro matching the declaration's

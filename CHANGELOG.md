@@ -1,5 +1,8 @@
 ## Standalone UTF-8 Rust SDKs
 
+- In an inline `owned;` block, [return a Rust string](crates/semaprax-inline/README.md#return-checked-utf-8-text)
+  from a literal or a direct call. Both free functions and session methods
+  preserve embedded NUL and Unicode (#3586).
 - [Preview or build a Rust SDK](docs/NATIVE-RUST-INTEROP-V1.md#standalone-utf-8-results-from-stdin)
   with checked `String` results alongside byte vectors and scalars. The
   separate UTF-8 commands preserve the v8 byte interface (#3585).

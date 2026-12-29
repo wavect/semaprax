@@ -853,6 +853,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
         "--rust-api",
         "--read-only",
         "--graph",
+        "--pin-projection",
     ];
     for option in ["--title", "--output", "-o"] {
         for next in switches.into_iter().map(Some).chain([None]) {
@@ -1017,6 +1018,104 @@ fn webapp_graph_rejects_invalid_programs_and_mixed_options_without_publication()
             assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{args:?}");
             unchanged(&root, tickets.as_bytes());
         }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_pinned_rust_clients_match_the_whole_application_before_selection() {
+    use semaprax::webapp::{generate_with_options, ProjectionOptions};
+
+    let root = fixture();
+    let board = include_bytes!("../../examples/webapp/workboard.spx");
+    let path = root.join("app.spx");
+    fs::write(&path, board).unwrap();
+    let source = source_digest(board);
+    let pin = |options| {
+        let app = generate_with_options(&path, &options).unwrap();
+        let (_, suffix) = app.files[0]
+            .1
+            .rsplit_once("export const projectionDigest = ")
+            .unwrap();
+        serde_json::from_str::<String>(suffix.split_once(';').unwrap().0).unwrap()
+    };
+    let default = pin(ProjectionOptions::default());
+    let title = "Planning 雪";
+    let named = pin(ProjectionOptions::default().with_title(title).unwrap());
+    assert_ne!(default, named);
+    let plain = stable(
+        &root,
+        &["app.spx", "--rust-client"],
+        &["--rust-client", "app.spx"],
+    );
+    assert!(!plain.contains("X-Semaprax-Projection") && !plain.contains(&default));
+
+    for (options, expected, modules, writable) in [
+        (&[][..], &default, &["member", "task"][..], true),
+        (&["--entity", "task"][..], &default, &["task"][..], true),
+        (&["--title", title][..], &named, &["member", "task"][..], true),
+        (
+            &["--read-only", "--title", title][..],
+            &named,
+            &["member", "task"][..],
+            false,
+        ),
+        (
+            &["--entity", "task", "--title", title, "--read-only"][..],
+            &named,
+            &["task"][..],
+            false,
+        ),
+    ] {
+        let first = [&["app.spx", "--rust-client", "--pin-projection"][..], options].concat();
+        let second = [options, &["--pin-projection", "--rust-client", "app.spx"]].concat();
+        let rust = stable(&root, &first, &second);
+        assert!(rust.contains(&source) && rust.contains(expected));
+        assert!(rust.contains("X-Semaprax-Source") && rust.contains("X-Semaprax-Projection"));
+        assert_eq!(entity_modules(&rust), modules);
+        assert_eq!(rust.contains("pub fn create("), writable);
+        unchanged(&root, board);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_pinned_rust_clients_reject_conflicts_without_publication() {
+    let root = fixture();
+    let board = include_bytes!("../../examples/webapp/workboard.spx");
+    fs::write(root.join("app.spx"), board).unwrap();
+    for options in [
+        &["--pin-projection"][..],
+        &["--pin-projection", "--read-only"],
+        &["--pin-projection", "--title", "Desk"],
+        &["--pin-projection", "--api"],
+        &["--pin-projection", "--api", "--json"],
+        &["--pin-projection", "--rust-api"],
+        &["--graph", "--pin-projection"],
+        &["--rust-client", "--title", "Desk"],
+        &["--rust-client", "--pin-projection", "--pin-projection"],
+        &["--rust-client", "--pin-projection", "--api"],
+        &["--rust-client", "--pin-projection", "--json"],
+        &["--rust-client", "--pin-projection", "-o", "out"],
+        &["--output", "out", "--pin-projection", "--rust-client"],
+        &["--rust-client", "--entity", "--pin-projection"],
+    ] {
+        let args = [&["app.spx"][..], options].concat();
+        let out = webapp(&root, &args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+        unchanged(&root, board);
+    }
+    for (option, value, code) in [
+        ("--title", "", "SPX-WA106"),
+        ("--entity", "absent", "SPX-WA107"),
+    ] {
+        let args = ["app.spx", "--pin-projection", "--rust-client", option, value];
+        let out = webapp(&root, &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(code), "{out:?}");
+        unchanged(&root, board);
     }
     fs::remove_dir_all(root).unwrap();
 }

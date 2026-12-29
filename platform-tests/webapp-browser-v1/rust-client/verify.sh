@@ -16,6 +16,16 @@ project() {
 }
 cp examples/webapp/workboard.spx "$root/workboard.spx"
 project "$root/workboard.spx" web
+# Same source and task selection, with two distinct presentation options.
+pin() {
+    name="$1"
+    shift
+    "$SEMAPRAX_BIN" webapp "$root/workboard.spx" --rust-client --entity task --pin-projection "$@" >"$root/client/src/$name.rs"
+}
+pin pinned
+pin pinned_reader --read-only
+pin retitled --title "Operations board"
+"$SEMAPRAX_BIN" webapp "$root/workboard.spx" --title "Operations board" -o "$root/retitled"
 # A different checked action body with the very same request shape and route.
 sed 's/points: points + input_amount,/points: points + (input_amount - 1),/' \
     "$root/workboard.spx" >"$root/other.spx"
@@ -41,4 +51,4 @@ cargo build --offline --locked --jobs 1
 "$CARGO_TARGET_DIR/debug/reader"
 node labeled.mjs "$root/lesson" "$CARGO_TARGET_DIR/debug/labeled" "$root/lesson.spx"
 node workboard.mjs "$root/web" "$CARGO_TARGET_DIR/debug/workboard-client" \
-    "$root/workboard.spx" "$root/other.spx"
+    "$root/workboard.spx" "$root/other.spx" "$root/retitled"

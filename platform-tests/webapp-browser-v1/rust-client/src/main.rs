@@ -2,6 +2,9 @@
 
 mod other;
 mod pages;
+mod pinned;
+mod pinned_reader;
+mod retitled;
 mod web;
 
 use std::io::{self, Write};
@@ -38,6 +41,46 @@ macro_rules! transport {
 }
 transport!(web, transport);
 transport!(other, old_transport);
+transport!(pinned, writer);
+transport!(pinned_reader, reader);
+transport!(retitled, stale_writer);
+
+// Both writers get the very same row guard. Only their deployment pins differ.
+fn deployment_check(id: i64) {
+    assert_eq!(pinned::SOURCE_DIGEST, retitled::SOURCE_DIGEST);
+    assert_eq!(pinned::PROJECTION_DIGEST, pinned_reader::PROJECTION_DIGEST);
+    assert_ne!(pinned::PROJECTION_DIGEST, retitled::PROJECTION_DIGEST);
+    let read = pinned_reader::task::get(id)
+        .unwrap()
+        .send_with(reader)
+        .unwrap();
+    assert_eq!(read.points, 7);
+    assert!(matches!(
+        retitled::task::get(id).unwrap().send_with(stale_writer),
+        Err(retitled::client::SendError::SourceChanged)
+    ));
+    let mut previous = None;
+    let live = pinned::task::snapshot_with(id, |out| {
+        let response = writer(out)?;
+        previous = Some(
+            retitled::task::snapshot(id, response.status, &response.body, response.row.as_deref())
+                .unwrap(),
+        );
+        Ok::<_, io::Error>(response)
+    })
+    .unwrap();
+    let previous = previous.unwrap();
+    let mut fields = previous.fields();
+    fields.points = 8;
+    assert!(matches!(
+        previous.replace(&fields).unwrap().send_with(stale_writer),
+        Err(retitled::client::SendError::SourceChanged)
+    ));
+    let mut fields = live.fields();
+    fields.points = 8;
+    let updated = live.replace(&fields).unwrap().send_with(writer).unwrap();
+    assert_eq!(updated.points, 8);
+}
 
 type Failure = SendError<io::Error>;
 
@@ -104,7 +147,10 @@ fn concurrent_edits() -> Result<(), Failure> {
     assert_eq!((updated.id, updated.points), (id, 7));
     let final_row = task::snapshot_with(id, transport)?;
     assert_eq!(*final_row.row(), updated);
-    final_row.delete()?.send_with(transport)?;
+    deployment_check(id);
+    let updated_row = task::snapshot_with(id, transport)?;
+    assert_eq!(updated_row.row().points, 8);
+    updated_row.delete()?.send_with(transport)?;
     assert!(matches!(
         task::snapshot_with(id, transport),
         Err(SendError::Client(Error::Status(404)))

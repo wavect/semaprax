@@ -645,10 +645,15 @@ application schema. It also generates selected Lesson and Node clients
 and builds the consumers offline in one private target directory. The [Workboard driver](rust-client/workboard.mjs)
 provides the loopback transport. Only the driver handles passwords, session
 cookies and CSRF tokens. The Rust client sends method, relative path,
-JSON bytes, a source precondition and an optional row precondition over
-pipes. The driver validates the complete header list and route before
+JSON bytes, a source precondition and any projection and row preconditions
+over pipes. The task-only reader and writer opt into `--pin-projection`.
+The driver compares both with the full Workboard schema. A second writer
+uses identical source and a different title. Its GET and guarded PUT
+must return marked 412s. The driver checks the unchanged row and history
+before a matching writer submits the same edit with the same row guard.
+Exactly one update must appear in history. The driver validates the complete header list and route before
 forwarding the values. The same [Rust callback](../../docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)
-handles reads, actions and guarded edits. A marked 412 reports a source
+handles reads, actions and guarded edits. A marked 412 reports a deployment
 change. An unmarked 412 preserves the ordinary HTTP error. The test checks exact integers above 2⁵³, actions, CRUD and unchanged
 history after denied requests. A restricted viewer requests a sorted
 [window](../../docs/WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)

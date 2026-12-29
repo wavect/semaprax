@@ -1,4 +1,4 @@
-// node workboard.mjs /absolute/generated/workboard /absolute/workboard-client /absolute/workboard.spx /absolute/other.spx
+// node workboard.mjs /absolute/generated/workboard /absolute/workboard-client /absolute/workboard.spx /absolute/other.spx /absolute/retitled
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -6,14 +6,21 @@ import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
 import { start, stop } from "../tests/fixture.mjs";
 
-const [, , root, binary, source, other] = process.argv;
-assert.ok([root, binary, source, other].every(isAbsolute));
+const [, , root, binary, source, other, retitled] = process.argv;
+assert.ok([root, binary, source, other, retitled].every(isAbsolute));
 const sourceHeader = "X-Semaprax-Source";
 const revision = (path) => "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex");
 const current = revision(source), stale = revision(other);
 assert.notEqual(current, stale);
+const schema = (dir) => import(pathToFileURL(dir + "/schema.js"));
+const live = await schema(root), previous = await schema(retitled);
+assert.equal(live.sourceDigest, current);
+assert.equal(previous.sourceDigest, current);
+const active = live.projectionDigest, changed = previous.projectionDigest;
+assert.notEqual(active, changed);
 const fixture = await start(root);
 const pin = "x-semaprax-session";
 const rowHeader = "X-Semaprax-Row", guardHeader = "X-Semaprax-If-Row";
@@ -90,20 +97,27 @@ try {
     ["PUT", shared, 412, owner, 2], ["DELETE", shared, 412, owner, 2],
     ["POST", guarded, 403, viewer, 2], ["POST", guarded, 412, owner, 2],
     ["GET", shared, 200], ["POST", guarded, 412, owner, 3, stale], ["POST", guarded, 200, owner, 3],
-    ["GET", shared, 200], ["DELETE", shared, 204, owner, 7], ["GET", shared, 404],
+    ["GET", shared, 200],
+    ["GET", shared, 200, owner, undefined, current, active],
+    ["GET", shared, 412, owner, undefined, current, changed],
+    ["GET", shared, 200, owner, undefined, current, active],
+    ["PUT", shared, 412, owner, 7, current, changed],
+    ["PUT", shared, 200, owner, 7, current, active],
+    ["GET", shared, 200], ["DELETE", shared, 204, owner, 8], ["GET", shared, 404],
   ];
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const exit = once(child, "close");
   let index = 0;
   for await (const line of createInterface({ input: child.stdout })) {
     const [method, path, body, headers] = JSON.parse(line);
-    const [verb, endpoint, status, actor = owner, version, expected = current] = sequence[index++];
+    const [verb, endpoint, status, actor = owner, version, expected = current, projection] = sequence[index++];
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
     if (path === guarded) assert.equal(body, '{"input_amount":4}');
     if (path === done) assert.equal(body, "{}");
     const required = [[sourceHeader, expected]];
+    if (projection !== undefined) required.push(["X-Semaprax-Projection", projection]);
     if (version !== undefined) {
       assert.ok(versions.has(version));
       required.push([guardHeader, versions.get(version)]);
@@ -126,7 +140,7 @@ try {
     const before = denied && await snapshot(target);
     const response = await call(auth, verb, endpoint, body, status);
     const mismatch = response.headers.get("X-Semaprax-Source-Mismatch");
-    assert.equal(mismatch, expected === stale ? "1" : null);
+    assert.equal(mismatch, expected === stale || projection === changed ? "1" : null);
     const payload = Buffer.from(await response.arrayBuffer());
     const text = payload.toString("utf8");
     if (endpoint.startsWith(list + "?format=csv")) {
@@ -139,6 +153,11 @@ try {
       const points = JSON.parse(text).points;
       if (versions.has(points)) assert.equal(digest, versions.get(points));
       versions.set(points, digest);
+      if (points === 8) {
+        const history = JSON.parse(await read(shared + "/history"));
+        assert.equal(history.length, 4);
+        assert.deepEqual(history.at(-1).changes, { points: [7, 8] });
+      }
       if (points === 7) {
         assert.notEqual(digest, versions.get(3));
         const history = JSON.parse(await read(shared + "/history"));

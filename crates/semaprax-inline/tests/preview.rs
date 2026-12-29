@@ -446,3 +446,108 @@ fn local_bindings_map_the_second_initializer_and_nested_tail_to_rust() {
         refused(bad, &format!("SPX-INLINE003 <stdin>:{location} (SEMAPRAX "));
     }
 }
+
+const JSON_PREVIEW: &[&str] = &["preview", "--rust-api", "--diagnostic-json"];
+
+fn json_failure(
+    output: Output,
+    code: &str,
+    sdk: Option<&str>,
+    rust: Option<(usize, usize)>,
+    semaprax: Option<(usize, usize)>,
+) {
+    use serde_json::json;
+    let position = |(line, column)| json!({"line": line, "column": column});
+    let expected = json!({
+        "schema": "semaprax.inline-diagnostic.v1",
+        "code": code,
+        "sdk_code": sdk,
+        "rust": rust.map(position),
+        "semaprax": semaprax.map(position),
+    });
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), format!("{expected}\n"));
+}
+
+#[test]
+fn json_diagnostic_rejects_bad_flags_without_entering_report_mode() {
+    for args in [
+        &["preview", "--diagnostic-json"][..],
+        &["preview", "--diagnostic-json", "--rust-api"],
+        &["preview", "--rust-api", "--diagnostic-json", "--diagnostic-json"],
+        &["preview", "--rust-api", "--diagnostic-json", "--output", "sdk"],
+    ] {
+        let out = inline(args, b"", None);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(out.stderr.starts_with(b"usage: semaprax-inline preview"));
+    }
+}
+
+#[test]
+fn json_diagnostic_redacts_host_configuration_and_unrecognized_child_errors() {
+    let bad = inline(JSON_PREVIEW, b"fn PRIVATE_MARKER(", None);
+    json_failure(bad, "SPX-INLINE002", None, None, None);
+    let absent = inline(JSON_PREVIEW, HOST.as_bytes(), None);
+    json_failure(absent, "SPX-INLINE001", None, None, None);
+
+    // This executable rejects the SDK's --stdin grammar with plain usage text.
+    // The parent must neither copy that text nor invent an SDK location.
+    let incompatible = Path::new(env!("CARGO_BIN_EXE_semaprax-inline"));
+    let child = inline(JSON_PREVIEW, HOST.as_bytes(), Some(incompatible));
+    json_failure(child, "SPX-INLINE003", None, None, None);
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn json_diagnostic_preserves_sdk_preview_and_maps_repeated_contracts_and_locals() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Path::new(&path);
+    let preview = |host: &str| inline(JSON_PREVIEW, host.as_bytes(), Some(builder));
+    let plain = inline(PREVIEW, CALLBACK.as_bytes(), Some(builder));
+    let report = preview(CALLBACK);
+    for out in [&plain, &report] {
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert!(out.stdout.starts_with(b"Rust API inline.math "));
+    }
+    assert_eq!(report.stdout, plain.stdout);
+
+    let contract = CALLBACK.replace(
+        "uses { host.math } {",
+        "uses { host.math }\n        requires (value >= 0)\n        requires (value <= missing_limit)\n    {",
+    );
+    let local = CALLBACK.replace(
+        "twice(value) + 2",
+        "let doubled = twice(value);\n        let adjusted = doubled + missing_limit;\n        adjusted",
+    );
+    for (host, column, generated) in [(contract, 28, 89), (local, 34, 104)] {
+        json_failure(
+            preview(&host),
+            "SPX-INLINE003",
+            Some("SPX-T202"),
+            Some((7, column)),
+            Some((12, generated)),
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn json_diagnostic_counts_utf8_scalars_and_omits_cooked_rust_positions() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let raw = HOST.replace("twice(value) + 2", r#"string_len("雪") + missing_limit"#);
+    let (prefix, rest) = raw.split_once("source r#\"").unwrap();
+    let (source, suffix) = rest.split_once("\"#;").unwrap();
+    let literal = serde_json::to_string(source).unwrap();
+    let cooked = format!("{prefix}source {literal};{suffix}");
+    for (host, rust) in [(raw, Some((27, 23))), (cooked, None)] {
+        json_failure(
+            inline(JSON_PREVIEW, host.as_bytes(), Some(Path::new(&path))),
+            "SPX-INLINE003",
+            Some("SPX-T202"),
+            rust,
+            Some((19, 23)),
+        );
+    }
+}

@@ -70,6 +70,33 @@ fn provider_binding_is_exact_unique_and_descriptor_specific() {
 }
 
 #[test]
+fn standalone_signature_preview_matches_source_and_rejects_descriptor_drift() {
+    let bytes = descriptor_bytes("owned-bytes");
+    let digest = descriptor_digest(&bytes);
+    let selected = ["fixture.value".to_owned()];
+    let rows = preview_standalone_signatures(&bytes, &digest, &selected).unwrap();
+    let signature = "pub fn spx_fixture_dot_value(&mut self)->Result<Vec<u8>,CallError>";
+    assert_eq!(rows, vec![(selected[0].clone(), signature.to_owned())]);
+    let descriptor = descriptor::replay(&bytes, &digest, &selected).unwrap();
+    let sources = render::render_sources(
+        &descriptor,
+        HostTarget::X86_64LinuxGnu,
+        PackageMode::StandaloneEvidence,
+    );
+    assert!(sources.lib_rs.contains(&format!("{signature}{{")));
+    assert!(preview_standalone_signatures(&bytes, "wrong", &selected).is_err());
+    assert!(preview_standalone_signatures(&bytes, &digest, &[]).is_err());
+
+    let utf8 = utf8_descriptor_bytes();
+    assert!(preview_standalone_signatures(
+        &utf8,
+        &utf8_descriptor_digest(&utf8),
+        &["fixture.count".to_owned(), "fixture.text".to_owned()],
+    )
+    .is_err());
+}
+
+#[test]
 fn standalone_source_and_manifest_shape_remain_frozen_while_project_mode_is_additive() {
     let bytes = descriptor_bytes("owned-bytes");
     let digest = descriptor_digest(&bytes);

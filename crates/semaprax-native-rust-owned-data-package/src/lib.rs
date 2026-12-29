@@ -376,6 +376,29 @@ pub fn provider_sha256(bytes: &[u8]) -> String {
     raw_sha256(bytes)
 }
 
+/// Replay the standalone descriptor and return each stable ID and exact Rust
+/// method signature in descriptor order. This does not authenticate a provider
+/// or require a native target, build tools or publication authority.
+pub fn preview_standalone_signatures(
+    descriptor: &[u8],
+    digest: &str,
+    selected: &[String],
+) -> Result<Vec<(String, String)>, PackageError> {
+    let descriptor = descriptor::replay(descriptor, digest, selected)?;
+    if !mode_accepts_descriptor(PackageMode::StandaloneEvidence, descriptor.schema) {
+        return Err(PackageError::descriptor());
+    }
+    Ok(descriptor
+        .exports
+        .into_iter()
+        .map(|export| {
+            let mut signature = String::new();
+            render::render_signature(&mut signature, &export);
+            (export.stable_id, signature)
+        })
+        .collect())
+}
+
 pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBundle, PackageError> {
     let target = HostTarget::current().ok_or_else(PackageError::tool)?;
     if plan.provider_c.is_empty()

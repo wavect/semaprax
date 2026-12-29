@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::descriptor::{json_string, Descriptor, ParameterKind, ResultKind};
+use super::descriptor::{json_string, Descriptor, Export, ParameterKind, ResultKind};
 use super::{
     descriptor_digest_for_schema, raw_sha256, HostTarget, PackageError, PackageMode,
     NATIVE_RUST_NESTED_OWNED_RECORD_SDK_SCHEMA, NATIVE_RUST_OWNED_DATA_SDK_SCHEMA,
@@ -34,22 +34,22 @@ pub(crate) fn render_sources(
     }
 }
 
+pub(super) fn render_signature(output: &mut String, export: &Export) {
+    write!(output, "pub fn {}(&mut self", export.rust_method_name).unwrap();
+    for (index, parameter) in export.parameters.iter().enumerate() {
+        write!(output, ",arg_{index}:{}", rust_parameter(parameter.kind)).unwrap();
+    }
+    write!(output, ")->Result<{},CallError>", rust_result(export.result)).unwrap();
+}
+
 fn render_lib(descriptor: &Descriptor) -> String {
     let mut output = String::from(
         "#[path=\"owned_data_ffi.rs\"]mod ffi;\nmod safe_api{#![forbid(unsafe_code)]\nuse super::ffi;\n#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub enum CallError{SemanticFailure,AdapterRejected,HostFailure}\npub struct NativeRustOwnedDataSdk{context:ffi::Context}\nimpl NativeRustOwnedDataSdk{pub fn new()->Result<Self,CallError>{Ok(Self{context:ffi::Context::new().map_err(Self::map_failure)?})}\n",
     );
     output.push_str("fn map_failure(value:ffi::Failure)->CallError{match value{ffi::Failure::Semantic=>CallError::SemanticFailure,ffi::Failure::Adapter=>CallError::AdapterRejected,ffi::Failure::Host=>CallError::HostFailure}}\n");
     for export in &descriptor.exports {
-        write!(output, "pub fn {}(&mut self", export.rust_method_name).unwrap();
-        for (index, parameter) in export.parameters.iter().enumerate() {
-            write!(output, ",arg_{index}:{}", rust_parameter(parameter.kind)).unwrap();
-        }
-        write!(
-            output,
-            ")->Result<{},CallError>{{self.context.invoke(|context|{{",
-            rust_result(export.result)
-        )
-        .unwrap();
+        render_signature(&mut output, export);
+        output.push_str("{self.context.invoke(|context|{");
         match export.result {
             ResultKind::I64 | ResultKind::Bool | ResultKind::Usize => {
                 write!(output, "context.call_{}(", export.rust_method_name).unwrap();

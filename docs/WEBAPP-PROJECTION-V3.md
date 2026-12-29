@@ -49,8 +49,14 @@ the view and offers **Reload page**. Reloading fetches the application
 again. No pending action is replayed. A separately opened CSV URL uses
 the ordinary HTTP behavior without the custom headers.
 
-Generated Rust clients retain the source check alone. They cannot detect
-a title or runtime change from that check. Both digests are public.
+Generated Rust clients check only the source by default. Use
+[`--rust-client --pin-projection`](WEBAPP-CLIENT-V1.md#pin-the-deployed-projection)
+with the deployed title to send both headers. The digest covers the
+whole app even for a read-only client or a subset of entities. A marked
+412 requires deployment review before another write. Never replay the
+refused request.
+
+Both digests are public.
 Clients can omit either header and older servers can ignore them.
 Deploy the generated files together. Comparing the declared digests
 cannot detect mixed files served with the same schema, authenticate

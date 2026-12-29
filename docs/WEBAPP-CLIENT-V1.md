@@ -16,8 +16,9 @@ semaprax webapp examples/webapp/workboard.spx --rust-client
 
 Each command verifies the same single source as the [webapp generator](WEBAPP-PROJECTION-V1.md)
 and writes one projection to stdout. Use the JSON and Rust modes separately.
-Omit `--title` and `-o`/`--output` for both. Conflicting modes and `--json`
-without `--api` are usage errors (exit 2). Neither mode starts a server,
+Omit `-o`/`--output` for both. For a [pinned Rust client](#pin-the-deployed-projection),
+use `--title` to match a custom application title. Conflicting modes and `--json` without
+`--api` are usage errors (exit 2). Neither mode starts a server,
 runs Cargo, sends a request or writes an application directory. Check the exit status before replacing a previous artifact.
 Library users can call `semaprax::webapp::api_json(&path)` or
 `semaprax::webapp::rust_client(&path)`. Both recheck the source snapshot
@@ -124,11 +125,11 @@ The digest always covers the original source file. Selection changes
 client output only. The server still enforces access to every route.
 
 Choose one output mode from `--api`, `--api --json`, `--rust-api` and
-`--rust-client`. Both Rust modes reject `--json`, `--title` and output
-directories. Mixed or repeated output modes are usage errors.
-Unknown and repeated paths give `SPX-WA107`. An absent value, a missing
-output mode, or combining a selection with `--title` or `-o` is a usage
-error. Library callers can use
+`--rust-client`. Both Rust modes reject `--json` and output directories.
+Only `--rust-client --pin-projection` accepts a selection with `--title`.
+Unknown and repeated paths give `SPX-WA107`. Missing values and selections
+with `-o` are usage errors. Supply exactly one output mode.
+Library callers can use
 `project_client(&path, ClientProjection::Rust, &["task", "comment"])`
 from `semaprax::webapp`. The other formats are `Api` and `ApiJson`.
 An empty slice selects everything and omits the JSON `selection` key.
@@ -290,8 +291,9 @@ fn rename<E>(
 For a single read use `task::get(id)?.send_with(send)`. The callback
 gets a borrowed `Outgoing`. Send its `method`, relative `path`, optional
 `body` bytes and every pair in `headers()` to your chosen origin. The
-first pair pins the SEMAPRAX source. A guarded write adds the row
-precondition. The callback supplies the [session and CSRF information](#keep-transport-and-authority-separate)
+first pair pins the SEMAPRAX source. A [pinned client](#pin-the-deployed-projection)
+adds the projection second. A guarded write puts the row precondition
+last. The callback supplies the [session and CSRF information](#keep-transport-and-authority-separate)
 and limits response bytes before buffering them.
 
 Return a `client::Response` from that exchange. Set `status` to the HTTP
@@ -305,7 +307,7 @@ first occurrence.
 | --- | --- |
 | Local validation fails before dispatch | `SendError::Client(error)` with no transport call |
 | Transport returns an error | `SendError::Transport(error)` preserves the host error |
-| HTTP 412 with source mismatch marker `1` | `SendError::SourceChanged` |
+| HTTP 412 with source or projection mismatch marker `1` | `SendError::SourceChanged` |
 | Any other response carrying that marker header | `SendError::Client(Error::InvalidResponse)` |
 | HTTP 412 without a marker | `SendError::Client(Error::Status(412))` |
 | Successful HTTP status | Existing body, ID and snapshot checks apply |
@@ -710,7 +712,7 @@ fn increase(
 ```
 
 Send the result with `send_with` or `send_with_async` to include the
-source and row headers. The guarded action requires `X-Semaprax-If-Row`.
+source, any projection pin and the row header. The guarded action requires `X-Semaprax-If-Row`.
 A missing, malformed or stale row digest gives HTTP 412 without a write
 or audit entry. Review a fresh snapshot before deciding what to do next.
 
@@ -722,21 +724,46 @@ selects the guarded route.
 
 ## Check the deployed source
 
-Forward `request.source_header()` on every generated Rust request.
-It returns `("X-Semaprax-Source", web::SOURCE_DIGEST)`. Both `Request<T>`
-and `Guarded<T>` expose this method. A guarded write also needs
-`request.header()` for the stored row. A transport can attach both
-pairs alongside its session and CSRF headers.
+By default `--rust-client` still checks the source alone. Forward
+`request.source_header()` on every generated Rust request. It returns
+`("X-Semaprax-Source", web::SOURCE_DIGEST)`. Both `Request<T>` and
+`Guarded<T>` expose this method. A guarded write also needs
+`request.header()` for the stored row.
 
-A server enforcing the [source precondition](WEBAPP-PROJECTION-V3.md#application-source-changes)
-returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` on a mismatch.
-The [callback API](#use-one-rust-transport) returns `SourceChanged` for this pair.
-When using the low-level API, check headers yourself. The body decoder reports
-`Error::Status(412)` for a source mismatch and for a stale row. On a
-source mismatch, review the new application and regenerate the Rust
-client before submitting another write. Never copy a different digest
-into a stale request to make it pass. Servers predating this precondition
-may ignore the header.
+### Pin the deployed projection
+
+To detect a change of title or bundled runtime even when the source
+matches, generate the app and client with the same compiler, source and
+title. For example, from the repository root run
+
+```sh
+app=examples/webapp/workboard.spx
+work="$(mktemp -d)"
+semaprax webapp "$app" -o "$work/board" --title 'New Workboard'
+semaprax webapp "$app" --rust-client --pin-projection --title 'New Workboard' --entity task
+```
+
+Omit `--title` on both commands for the default title. The generator
+computes `web::PROJECTION_DIGEST` from the complete application using
+the same checked snapshot as the Rust types, before applying any
+`--entity` selections. The pin also works with `--read-only`. It is
+available only with `--rust-client`.
+
+Forward every pair from `Outgoing::headers()` in both synchronous and
+asynchronous transports. For a low-level transport, add the generated
+`client::PROJECTION_HEADER` pair
+(`"X-Semaprax-Projection"`, `web::PROJECTION_DIGEST`) after the source
+header and before any row header. Keep the session and CSRF checks.
+
+A server enforcing [both preconditions](WEBAPP-PROJECTION-V3.md#application-source-changes)
+returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` if either fails.
+The [callback API](#use-one-rust-transport) returns `SendError::SourceChanged`
+for either mismatch. Check the marker yourself with the low-level API.
+The body decoder reports `Error::Status(412)` for a deployment mismatch
+and for a stale row. On a marked refusal, review the deployment,
+regenerate the client and read current data before deciding on a new
+write. Never replay the refused write or replace its digest to make it
+pass. Older servers may ignore an unfamiliar header.
 
 ## Keep transport and authority separate
 

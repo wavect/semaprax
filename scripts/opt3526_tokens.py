@@ -71,10 +71,19 @@ fn main() -> i64 { 0 }
 }
 '''
 status = callback.replace("failure infallible;", 'failure status "host.math.v1";')
+local_bindings = status.replace(
+    "{ twice(value) + 2 }",
+    """{
+    let doubled = twice(value);
+    let adjusted = doubled + 2;
+    if doubled > 0 { adjusted } else { twice(1) }
+}""",
+)
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
     ("status", status, block(directory / "status.rs"), 1, 1),
+    ("locals", local_bindings, block(directory / "locals.rs"), 1, 1),
 ]
 for name, explicit, short, exports, imports in pairs:
     api = preview(short)

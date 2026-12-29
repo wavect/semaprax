@@ -400,3 +400,49 @@ fn callback_contracts_keep_predicates_pure_and_map_repeated_clauses() {
         "SPX-INLINE003",
     );
 }
+
+#[test]
+fn local_bindings_reject_malformed_statements_before_builder_lookup() {
+    for body in [
+        "let mut sum = a + b; sum",
+        "let sum = ; sum",
+        "let sum = a + b",
+        "let sum = a + b;",
+        "let sum = a + b; sum = 0; sum",
+        r#"let sum = include!("PRIVATE_MARKER"); sum"#,
+    ] {
+        let host = BLOCK.replace("a + b", body);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+    let predicate = BLOCK.replace("-> i64 {", "-> i64 requires (let sum = a + b; sum > 0) {");
+    refused(inline(PREVIEW, predicate.as_bytes(), None), "SPX-INLINE002");
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn local_bindings_map_the_second_initializer_and_nested_tail_to_rust() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(Path::new(&path)));
+    let host = CALLBACK.replace(
+        "twice(value) + 2",
+        "let doubled = twice(value);
+        let adjusted = doubled + 2;
+        if doubled > 0 { adjusted } else { twice(1) }",
+    );
+    let out = preview(&host);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let api = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(api.contains("export math.apply named::apply {value:i64} -> i64 "));
+    assert!(api.contains("import math.twice Callbacks.twice "));
+
+    for (from, to, location) in [
+        ("doubled + 2", "doubled + missing_limit", "7:34"),
+        ("{ adjusted }", "{ missing_limit }", "8:26"),
+    ] {
+        let bad = preview(&host.replace(from, to));
+        let error = std::str::from_utf8(&bad.stderr).unwrap();
+        assert!(error.contains("SPX-T202"), "{error}");
+        assert!(!error.contains("missing_limit"));
+        refused(bad, &format!("SPX-INLINE003 <stdin>:{location} (SEMAPRAX "));
+    }
+}

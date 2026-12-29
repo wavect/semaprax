@@ -459,37 +459,6 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn owned_inline_session_constructs_once_and_dispatches_through_the_retained_sdk() {
-        let decl = declaration::parse(
-            "semaprax! { mod data_api; owned;
-                private fn identity(x: i64) -> i64 { x }
-                fn initial() -> i64 { identity(42) }
-                fn copy_bytes(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
-            }",
-        )
-        .unwrap();
-        let functions = decl.owned.as_deref().unwrap();
-        for root in ["self::__semaprax_sdk", "$crate::__semaprax_sdk"] {
-            let code = owned_exports(&decl.name, functions, root);
-            assert_eq!(code.matches("NativeRustOwnedDataSdk::new()").count(), 1);
-            assert!(code.contains(&format!(
-                "pub struct Session({root}::NativeRustOwnedDataSdk);"
-            )));
-            assert!(code.contains("self.0.spx_data_underscore_api_dot_initial()"));
-            assert!(
-                code.contains("self.0.spx_data_underscore_api_dot_copy_underscore_bytes(arg_0,)")
-            );
-            assert!(code.contains("Session::new()?.copy_bytes(arg_0,)"));
-            assert!(!code.contains("identity"));
-        }
-    }
-}
-
 fn compile(source: &str, adapter: bool) {
     let relative = Path::new(source);
     let manifest = configured("CARGO_MANIFEST_DIR");
@@ -578,4 +547,35 @@ macro_rules! semaprax {{
     };
     println!("cargo:rustc-link-search=native={}", text(&dir));
     println!("cargo:rustc-link-lib=static={archive}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_inline_session_constructs_once_and_dispatches_through_the_retained_sdk() {
+        let decl = declaration::parse(
+            "semaprax! { mod data_api; owned;
+                private fn identity(x: i64) -> i64 { x }
+                fn initial() -> i64 { identity(42) }
+                fn copy_bytes(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+            }",
+        )
+        .unwrap();
+        let functions = decl.owned.as_deref().unwrap();
+        for root in ["self::__semaprax_sdk", "$crate::__semaprax_sdk"] {
+            let code = owned_exports(&decl.name, functions, root);
+            assert_eq!(code.matches("NativeRustOwnedDataSdk::new()").count(), 1);
+            assert!(code.contains(&format!(
+                "pub struct Session({root}::NativeRustOwnedDataSdk);"
+            )));
+            assert!(code.contains("self.0.spx_data_underscore_api_dot_initial()"));
+            assert!(
+                code.contains("self.0.spx_data_underscore_api_dot_copy_underscore_bytes(arg_0,)")
+            );
+            assert!(code.contains("Session::new()?.copy_bytes(arg_0,)"));
+            assert!(!code.contains("identity"));
+        }
+    }
 }

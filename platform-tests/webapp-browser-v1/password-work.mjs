@@ -58,7 +58,7 @@ async function request(base, path, status, cookie = "", method = "GET", body) {
     retry: res.headers.get("retry-after") };
 }
 
-async function exercise(child, base) {
+async function exercise(child, base, mode) {
   const receive = async () => (await once(child, "message", { signal: AbortSignal.timeout(10000) }))[0];
   const control = command => {
     const reply = receive();
@@ -74,6 +74,23 @@ async function exercise(child, base) {
   }
   const login = ({ email, password }, status) =>
     request(base, "session", status, "", "POST", { login: email, password });
+  if (mode === "setup") {
+    const first = await hold(() => request(base, "member", 401, "", "POST", member));
+    await request(base, "member", 201, "", "POST", actor);
+    child.send("release");
+    await first();
+    const state = JSON.parse(readFileSync(join(root, "first", "state.json"), "utf8"));
+    assert.deepEqual(JSON.parse(state.db).rows.member.map(row => row.email), [actor.email]);
+    assert.deepEqual(Object.keys(JSON.parse(state.auth).passwords), ["1"]);
+    assert.equal(state.audit.trimEnd().split("\n").length, 1);
+    return;
+  }
+  if (mode === "restart") {
+    await login(member, 401);
+    const fresh = await login(changed, 200);
+    assert.equal((await request(base, "session", 200, fresh.cookie)).value.id, 2);
+    return;
+  }
   const writer = (await login(actor, 200)).cookie;
   assert.match(writer, /^sid=[0-9a-f]{64}$/);
   assert.equal((await request(base, "member", 201, writer, "POST", member)).value.id, 2);
@@ -123,9 +140,10 @@ async function exercise(child, base) {
   assert.equal((await request(base, "session", 200, fresh.cookie)).value.id, 2);
 }
 
-async function serve() {
+async function serve(mode) {
+  const args = mode === "setup" ? ["--setup", "--data", join(root, "first")] : ["--data", data];
   const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, script,
-    "--data", data, "--port", "0"], { stdio: ["ignore", "pipe", "inherit", "ipc"] });
+    ...args, "--port", "0"], { stdio: ["ignore", "pipe", "inherit", "ipc"] });
   const closed = once(child, "close");
   try {
     const base = await new Promise((ok, fail) => {
@@ -139,7 +157,7 @@ async function serve() {
         if (match) { clearTimeout(timer); ok(match[1] + "/api/"); }
       });
     });
-    await exercise(child, base);
+    await exercise(child, base, mode);
   } finally {
     if (child.connected) child.send("semaprax.webapp.stop.v1");
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
@@ -153,8 +171,10 @@ try {
   assert.ifError(init.error);
   assert.equal(init.status, 0);
   writeFileSync(preload, observer);
-  await serve();
-  console.log("Workboard stale login, revoked writer and two-slot password admission passed");
+  await serve("setup");
+  await serve("ordinary");
+  await serve("restart");
+  console.log("Workboard setup race, stale login, revoked writer, two-slot admission and restart passed");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

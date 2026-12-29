@@ -183,10 +183,17 @@ From this directory, point `BOARD` at a generated Workboard application
 and run the following separately.
 
 ```sh
+node password-work.mjs "$BOARD"
 node session-age.mjs "$BOARD"
 node session-life.mjs "$BOARD"
 node action-server.mjs "$BOARD"
 ```
+
+[Password work](password-work.mjs) delays real scrypt callbacks in the
+child process. It checks concurrent setup, password replacement, a stale
+login, a signed-out writer and sign-in after restart. With two derivations
+held, a session read completes and a third derivation is refused before
+it starts. The fixture measures no throughput or response-time threshold.
 
 [Session age](session-age.mjs) supplies a clock only to the fixture child.
 A session survives restart one millisecond before its deadline and fails

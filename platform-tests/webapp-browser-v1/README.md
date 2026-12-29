@@ -226,6 +226,17 @@ Run the [browser cases](tests/session-all.spec.mjs) with two browser contexts.
 SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/session-all.spec.mjs --workers=1
 ```
 
+The [Workboard history cases](tests/history-session.spec.mjs) dispatch
+synthetic `pagehide` and `pageshow` events with `persisted: true`. They
+exercise clearing private state, ignoring late results and checking the
+session again before showing private data without replaying mutations.
+These events cannot establish whether a browser actually admits a page
+to its back/forward cache.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/history-session.spec.mjs --workers=1
+```
+
 [Session age](session-age.mjs) supplies a clock only to the fixture child.
 A session survives restart one millisecond before its deadline and fails
 at the deadline. The fixture checks legacy password preservation, rejected

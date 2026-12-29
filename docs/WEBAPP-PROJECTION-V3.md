@@ -458,6 +458,18 @@ Apps without accounts do not use this header.
 
 ## Browser route and session state
 
+In generated apps with accounts, the browser can keep a page in memory
+for Back or Forward navigation. On `pagehide` with `persisted: true`,
+the app clears the private view, form controls, loaded rows and session
+binding. It ignores late results from work started before the page was
+hidden. **Unsaved drafts are lost** on history restoration.
+
+On `pageshow` with `persisted: true`, the app makes a fresh
+`GET /api/session` before showing any private view. The current cookies
+may now belong to a different account. Restoration never repeats a write,
+sign-in or sign-out. Hiding the page cannot undo a request already sent.
+Ordinary hash navigation and apps without accounts are unchanged.
+
 Each hash navigation stages its account, setup flag, readable rows and indexes
 together. Apps with accounts check the session first. The client then selects
 reads from the route and schema, without reusing rows from a previous view.

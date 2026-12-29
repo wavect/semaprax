@@ -387,7 +387,7 @@ Only after the SDK accepts the preview does this read-only command
 write one compact JSON line followed by LF.
 
 ```json
-{"schema":"semaprax.inline-bindings.v1","module":"math","capabilities":["host.math"],"bindings":[{"name":"twice","path":"crate::host::double","parameters":["i64"],"result":"i64","fallible":true},{"name":"notify","path":"crate::host::record","parameters":["i64"],"result":"unit","fallible":false}]}
+{"bindings":[{"fallible":true,"name":"twice","parameters":["i64"],"path":"crate::host::double","result":"i64"},{"fallible":false,"name":"notify","parameters":["i64"],"path":"crate::host::record","result":"unit"}],"capabilities":["host.math"],"module":"math","schema":"semaprax.inline-bindings.v1"}
 ```
 
 Bindings follow declaration order and parameters keep their original

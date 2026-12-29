@@ -693,6 +693,15 @@ The scalar fixture builds a draft with
 escaped names, an integer above 2⁵³, Unicode, a float and an enum.
 No browser installation is needed.
 
+### Session management from Rust
+
+The [session driver](rust-client/sessions.mjs) provides the HTTP transport
+for the [Rust consumer](rust-client/src/bin/session_client.rs). Use
+[`--sessions`](../../docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
+to generate session review and, for writers, account-wide revocation.
+The driver keeps cookies and supplies CSRF protection. Forward the
+generated source, optional projection and session headers exactly once.
+
 ### Page labels from Rust
 
 The [read-only consumer](rust-client/src/bin/reader.rs) uses offline

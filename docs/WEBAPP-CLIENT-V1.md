@@ -187,7 +187,7 @@ source and compiler when the contract changes.
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
-| [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | HTTP only |
+| [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
 
 Check for `routes.links.query.limit` before requesting a preview. Older
 servers reject the query. Use a literal decimal from 0 through 25 with
@@ -294,7 +294,8 @@ gets a borrowed `Outgoing`. Send its `method`, relative `path`, optional
 `body` bytes and every pair in `headers()` to your chosen origin. The
 first pair pins the SEMAPRAX source. A [pinned client](#pin-the-deployed-projection)
 adds the projection second. A guarded write puts the row precondition
-last. The callback supplies the [session and CSRF information](#keep-transport-and-authority-separate)
+last. [Session requests](#manage-sessions-from-rust) put their session pin
+last. The callback supplies the remaining [session and CSRF information](#keep-transport-and-authority-separate)
 and limits response bytes before buffering them.
 
 Return a `client::Response` from that exchange. Set `status` to the HTTP
@@ -754,7 +755,7 @@ Forward every pair from `Outgoing::headers()` in both synchronous and
 asynchronous transports. For a low-level transport, add the generated
 `client::PROJECTION_HEADER` pair
 (`"X-Semaprax-Projection"`, `web::PROJECTION_DIGEST`) after the source
-header and before any row header. Keep the session and CSRF checks.
+header and before any row or session header. Keep the session and CSRF checks.
 
 A server enforcing [both preconditions](WEBAPP-PROJECTION-V3.md#application-source-changes)
 returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` if either fails.
@@ -765,6 +766,50 @@ and for a stale row. On a marked refusal, review the deployment,
 regenerate the client and read current data before deciding on a new
 write. Never replay the refused write or replace its digest to make it
 pass. Older servers may ignore an unfamiliar header.
+
+## Manage sessions from Rust
+
+Add `--sessions` to `--rust-api` or `--rust-client` for an application with
+accounts. An application without accounts gives `SPX-WA108`. Entity
+selection is independent of session access. Use `--read-only` for review
+alone. Only `--rust-client` also accepts `--pin-projection`.
+
+```sh
+app=examples/webapp/workboard.spx
+semaprax webapp "$app" --rust-api --sessions --read-only --entity task
+semaprax webapp "$app" --rust-client --sessions --pin-projection --entity task
+```
+
+Pass the `X-Semaprax-Session` value from `GET /api/session` to
+`web::client::sessions`. Both builders require exactly 64 lowercase hex
+digits or return `Error::InvalidSession` before dispatch.
+
+| Builder | Result | Operation on `/api/session/all` |
+| --- | --- | --- |
+| `review(pin: &str)` | `Result<Request<Summary>, Error>` | GET the account's active session count and this session's timestamps |
+| `end_all(pin: &str)` | `Result<Request<()>, Error>` | DELETE all sessions for this account, including this one. Writer clients only |
+
+`Summary` exposes `active`, `issued_at` and `expires_at` as `u64`. The two
+timestamps are Unix milliseconds exactly eight hours apart.
+
+Forward `Outgoing::headers()` once in order, with the source first,
+optional projection next and `X-Semaprax-Session` last. Low-level callers
+can obtain that last pair from `Request::session_header()`, which returns
+`Option<(&'static str, &str)>`. Never append a second pin. The transport
+still owns credentials, cookies and the CSRF token required for DELETE.
+
+An empty 204 confirms revocation. A nonempty 204 gives
+`Error::InvalidResponse`. Only a DELETE 503 with the following server
+response gives `Error::SessionsEnded`.
+
+```json
+{"error":"sessions ended; restart repairs persistence mirrors","committed":true}
+```
+
+Revocation succeeded in that case. Ask the operator to restart the server
+to repair the mirrors. Other 503 replies, including malformed bodies, give
+`Error::Status(503)`. After an uncertain outcome, check the current session
+with a fresh GET. Do not retry DELETE automatically.
 
 ## Keep transport and authority separate
 

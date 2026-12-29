@@ -95,9 +95,9 @@ function listener() {
 }
 const { server, origin: tlsOrigin } = INIT ? {} : listener();
 let origin = tlsOrigin;
-// Keep the byte limit but prevent header-count truncation from hiding a
-// duplicate Host or Origin from the pinned listener.
-if (secure || SETUP) server.maxHeadersCount = 0;
+// Retain the byte limit on every listener. Header-count truncation could
+// otherwise hide a duplicate origin or a late deployment precondition.
+if (server) server.maxHeadersCount = 0;
 const protection = security({ secure });
 const { sid, sessionCookie } = protection;
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -965,11 +965,13 @@ function dashboardTile(t, c) {
 }
 
 async function route(req, res, p) {
-  // Check the optional source precondition before issuing a CSRF seed,
+  // Check the optional deployment preconditions before issuing a CSRF seed,
   // accepting credentials or dispatching an action. Node joins duplicate
   // custom headers with a comma, which cannot match the generated digest.
   const source = req.headers["x-semaprax-source"];
-  if (source !== undefined && source !== S.sourceDigest) {
+  const projection = req.headers["x-semaprax-projection"];
+  if ((source !== undefined && source !== S.sourceDigest) ||
+      (projection !== undefined && projection !== S.projectionDigest)) {
     return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
       undefined, { "x-semaprax-source-mismatch": "1" });
   }

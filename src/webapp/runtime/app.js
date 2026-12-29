@@ -31,12 +31,14 @@ function boundHeaders(pin) {
   if (!validPin(pin)) throw new Error("invalid session precondition");
   return { [sessionHeader]: pin };
 }
-// The source pin applies even before a session exists and before CSRF
+// Both pins apply even before a session exists and before CSRF
 // issuance. Report mismatches only at the still-current view's boundary.
 class SourceMismatch extends Error {}
 async function sourceFetch(url, options = {}) {
-  if (!/^sha256:[0-9a-f]{64}$/.test(S.sourceDigest)) throw new SourceMismatch();
-  const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest };
+  for (const digest of [S.sourceDigest, S.projectionDigest]) {
+    if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new SourceMismatch();
+  }
+  const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest, "x-semaprax-projection": S.projectionDigest };
   const response = await fetch(url, { ...options, headers, redirect: "error" });
   if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1") {
     // Consume the server's small refusal before discarding the view.

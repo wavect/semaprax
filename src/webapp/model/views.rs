@@ -228,9 +228,9 @@ pub(super) struct WindowFields {
     pub(super) workflows: BTreeSet<String>,
 }
 
-// Bind before client selection removes target modules. Keep the same table
+// Bind both directions before client selection removes modules. Keep the same table
 // and first three board tags as runtime.js, without parsing emitted JS.
-pub(super) fn bind_window_labels(entities: &mut [Entity], windows: Vec<WindowFields>) {
+pub(super) fn bind_reference_labels(entities: &mut [Entity], windows: Vec<WindowFields>) {
     let targets: BTreeMap<_, _> = entities
         .iter()
         .enumerate()
@@ -241,6 +241,7 @@ pub(super) fn bind_window_labels(entities: &mut [Entity], windows: Vec<WindowFie
             )
         })
         .collect();
+    let mut incoming: Vec<Vec<_>> = entities.iter().map(|_| Vec::new()).collect();
     for (entity, window) in entities.iter_mut().zip(windows) {
         let mut shown = window.columns;
         let all = shown.is_empty();
@@ -261,6 +262,12 @@ pub(super) fn bind_window_labels(entities: &mut [Entity], windows: Vec<WindowFie
         }
         for f in &entity.fields {
             if let Some(target) = &f.reference {
+                // Unlike window labels, links include every stored reference in schema order.
+                incoming[targets[target].0].push(super::IncomingLink {
+                    entity: entity.path.clone(),
+                    field: f.name.clone(),
+                    id_label: targets[&entity.path].1,
+                });
                 if all || shown.contains(&f.name) {
                     entity.window_labels.push(super::WindowLabel {
                         field: f.name.clone(),
@@ -273,5 +280,8 @@ pub(super) fn bind_window_labels(entities: &mut [Entity], windows: Vec<WindowFie
         entity
             .window_labels
             .sort_by_key(|item| targets[&item.target].0);
+    }
+    for (entity, groups) in entities.iter_mut().zip(incoming) {
+        entity.incoming = groups;
     }
 }

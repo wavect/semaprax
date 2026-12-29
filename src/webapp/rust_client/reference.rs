@@ -50,6 +50,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String
     if model.entities.iter().any(has_reference_filter) {
         out.push_str("  client::ReferenceId::new(id:i64)? for positive reference filters\n");
     }
+    if model.entities.iter().any(|e| !e.incoming.is_empty()) {
+        out.push_str("  links(id:i64, limit:u8)? -> Vec<client::LinkGroup> for listed groups\n");
+    }
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str("  labeled_window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::LabeledWindow<Row>\n  .window and .label(row_index:usize, Column) -> Option<&str> for listed columns\n");
     }
@@ -93,6 +96,14 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String
             write!(out, ", {name}:Option<{ty}>").unwrap();
         }
         out.push_str("}\n");
+        if !e.incoming.is_empty() {
+            let groups = e
+                .incoming
+                .iter()
+                .map(|link| format!("{}.{}", link.entity, link.field))
+                .collect::<Vec<_>>();
+            writeln!(out, "  links groups: {}", groups.join(", ")).unwrap();
+        }
         if !e.window_labels.is_empty() {
             let columns = e
                 .window_labels

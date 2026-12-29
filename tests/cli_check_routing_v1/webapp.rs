@@ -710,6 +710,54 @@ fn read_only_rust_projections_keep_typed_reads_and_omit_write_support() {
 }
 
 #[test]
+fn selected_rust_links_keep_schema_order_without_child_modules() {
+    let root = fixture();
+    let source = b"module lessons;
+record Topic { title: string, }
+record Lesson { title: string, topic_id: i64, }
+record Entry { topic_id: i64, }
+record Note { points: i64, }
+fn note_topic_id(points: i64) -> i64 { points }
+";
+    fs::write(root.join("app.spx"), source).unwrap();
+    for flags in [&[][..], &["--read-only"][..]] {
+        for (module, groups) in [
+            ("topic", Some("lesson.topic_id, entry.topic_id")),
+            ("lesson", None),
+        ] {
+            let selected = |mode| {
+                let mut args = vec!["app.spx", mode, "--entity", module];
+                args.extend_from_slice(flags);
+                let out = webapp(&root, &args);
+                assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+                String::from_utf8(out.stdout).unwrap()
+            };
+            let api = selected("--rust-api");
+            let client = selected("--rust-client");
+            assert_eq!(entity_modules(&client), [module]);
+            assert_eq!(api.lines().filter(|l| l.starts_with("mod ")).count(), 1);
+            let count = usize::from(groups.is_some());
+            let (_, body) = client.split_once(&format!("pub mod {module} {{")).unwrap();
+            assert_eq!(body.matches("client::__spx_links!(").count(), count);
+            for marker in ["pub struct LinkGroup", "pub fn links("] {
+                assert_eq!(client.matches(marker).count(), count, "{marker}");
+            }
+            assert_eq!(
+                api.matches("links(id:i64, limit:u8)? -> Vec<client::LinkGroup>")
+                    .count(),
+                count
+            );
+            let listed = api
+                .lines()
+                .filter_map(|line| line.strip_prefix("  links groups: "));
+            assert!(listed.eq(groups), "{api}");
+            unchanged(&root, source);
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn selected_rust_windows_expose_only_displayed_references_without_target_modules() {
     let root = fixture();
     let browser = "platform-tests/webapp-browser-v1";
@@ -750,6 +798,10 @@ fn selected_rust_windows_expose_only_displayed_references_without_target_modules
         assert_eq!(client.matches("client::__spx_labeled!(").count(), 1);
         let body = body.split("\npub mod ").next().unwrap();
         assert!(body.contains("client::__spx_labeled!("));
+        if module == "node" {
+            assert!(body.contains("client::__spx_links!("));
+            assert!(entity.contains("  links groups: node.node_id\n"));
+        }
         unchanged(&root, &source);
     }
     fs::remove_dir_all(root).unwrap();

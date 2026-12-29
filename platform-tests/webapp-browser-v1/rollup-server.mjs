@@ -117,6 +117,27 @@ async function checkProjectFilter(item, owner) {
     await request(path + "filter.day=2", "GET", undefined, 400);
   }
 }
+// Single-project reads supply the full wire rows in insertion order. Use
+// stable full sorts as an independent oracle for the bounded window path.
+async function checkExpenseWindows(parents, failed, valid) {
+  assert.equal(await request("expense"), "[]");
+  assert.equal(parents[1].expenses, 12);
+  for (const [filter, matches] of [["&q=window", parents], ["", [failed, valid, ...parents]]]) {
+    const key = row => row.expenses.error === "non_finite" ? Infinity : row.expenses;
+    for (const dir of ["asc", "desc"]) {
+      const sorted = matches.slice().sort((a, b) => dir === "asc" ? key(a) - key(b) : key(b) - key(a));
+      if (filter) assert.equal(key(sorted[24]), key(sorted[25]), "tie across page boundary");
+      else assert.deepEqual(sorted.at(dir === "asc" ? -1 : 0).expenses, { error: "non_finite" });
+      for (const requested of [1, 2, 99]) {
+        const page = Math.min(requested, Math.ceil(matches.length / 25));
+        const rows = sorted.slice((page - 1) * 25, page * 25);
+        const path = "project/window?sort=expenses&dir=" + dir + "&page=" + requested + filter;
+        assert.equal(await request(path), JSON.stringify({ page, total: matches.length, rows }), path);
+      }
+    }
+  }
+}
+
 async function check(amount) {
   const first = await request("project/1"), second = await request("project/2");
   assert.equal(await request("project"), "[" + first + "," + second + "]");
@@ -176,6 +197,7 @@ try {
   await check(12.5);
   const invoiceHeader = await checkPaidFilters();
   await request("session", "POST", { login: viewer.email, password });
+  const viewerSid = sid;
   assert.equal(await request("invoice?filter.paid=false"), "[]");
   assert.equal(await request("invoice?format=csv&filter.paid=false"), invoiceHeader);
   assert.deepEqual(JSON.parse(await request("invoice/page?limit=1&filter.paid=false")), { rows: [], next_after: null });
@@ -220,7 +242,8 @@ try {
     }));
     const item = { ...expense, project_id: project.id, description: "Window" };
     // Hidden children on opposite pages still contribute to parent totals.
-    if (i >= 24) await create("expense", { ...item, amount: 10 });
+    // Tie projects 1 and 25 at the largest sum for ascending windows.
+    if (i === 1 || i >= 24) await create("expense", { ...item, amount: 10 });
     expenses.push(JSON.parse(await create("expense", { ...item, member_id: owner.id, amount: budget })));
     projects.push(project.id);
   }
@@ -267,6 +290,8 @@ try {
       }
     }
   }
+  sid = viewerSid;
+  await checkExpenseWindows(parents, failed, valid);
   console.log("TeamDesk project rollups passed for JSON, CSV, filters, edits and hidden expenses");
 } finally {
   await stop(fixture);

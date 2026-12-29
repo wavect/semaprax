@@ -4,11 +4,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const script = resolve(process.argv[2], "server.mjs");
-const dir = mkdtempSync(join(import.meta.dirname, ".session-age-"));
+const dir = mkdtempSync(join(tmpdir(), "semaprax-session-age-"));
 const clock = join(dir, "clock.mjs"), state = join(dir, "data", "state.json");
 const setTime = time => writeFileSync(join(dir, "now"), String(time));
 const snapshot = () => JSON.parse(readFileSync(state, "utf8"));

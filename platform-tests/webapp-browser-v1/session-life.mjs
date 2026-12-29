@@ -9,11 +9,15 @@ const api = fixture.baseURL + "api/";
 const state = () => readFileSync(join(fixture.dataDir, "state.json"), "utf8");
 const sessions = () => Object.keys(JSON.parse(JSON.parse(state()).auth).sessions);
 
+const local = (path, options) => fetch(api + path, {
+  ...options, redirect: "error", signal: AbortSignal.timeout(10000),
+});
+
 async function mutate(method, path, body, status, cookie) {
-  const csrf = await fetch(api + "session/csrf", { headers: cookie ? { cookie } : {} });
+  const csrf = await local("session/csrf", { headers: cookie ? { cookie } : {} });
   assert.equal(csrf.status, 200);
   const seed = csrf.headers.get("set-cookie").split(";")[0];
-  const response = await fetch(api + path, {
+  const response = await local(path, {
     method, body: JSON.stringify(body),
     headers: {
       cookie: [cookie, seed].filter(Boolean).join("; "),
@@ -27,9 +31,10 @@ async function mutate(method, path, body, status, cookie) {
 
 async function current(cookie, email) {
   assert.ok(cookie);
-  const response = await fetch(api + "session", { headers: { cookie } });
+  const response = await local("session", { headers: { cookie } });
   assert.equal(response.status, email ? 200 : 401);
   if (email) assert.equal((await response.json()).email, email);
+  else await response.text();
 }
 
 try {

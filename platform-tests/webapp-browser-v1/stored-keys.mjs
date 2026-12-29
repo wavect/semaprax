@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const generated = file => import(pathToFileURL(resolve(process.argv[2], file)));
 const rt = await generated("runtime.js");
-const { loadState } = await generated("state.mjs");
+const { loadState, constraintErrors } = await generated("state.mjs");
 const { entities, enums, account } = await generated("schema.js");
 const member = entities.find(e => e.path === "member");
 const task = entities.find(e => e.path === "task");
@@ -91,6 +91,23 @@ for (const others of [rows, new Map(rows.map(row => [row.id, row]))]) {
   assert.deepEqual(rt.keyErrors(keys, candidate, others), expected);
   assert.deepEqual(rt.keyErrors(keys, candidate, others, new Set(["points"])), expected.slice(0, 1));
   assert.deepEqual(rt.keyErrors(keys, { ...rows[2], points: 12n }, others), []);
+}
+
+// A proposed change can appear on either side of a pairwise rule.
+const left = { ...task, constraints: [
+  { other: "member", name: "capacity", fields: ["points"], test: (a, b) => a.points <= b.capacity },
+] };
+const tables = new Map([
+  ["task", { ent: left, rows: new Map([[1n, { id: 1n, points: 2n }]]) }],
+  ["member", { ent: member, rows: new Map([[1n, { id: 1n, capacity: 3n }]]) }],
+]);
+assert.deepEqual(constraintErrors(tables), []);
+for (const [path, row] of [["task", { id: 1n, points: 4n }], ["member", { id: 1n, capacity: 1n }]]) {
+  const change = { path, id: 1n, row };
+  assert.equal(constraintErrors(tables, change).length, 1);
+  assert.deepEqual(constraintErrors(tables, { ...change, row: null }), []);
+  assert.deepEqual(constraintErrors(tables), []);
+  assert.equal(tables.get(path).rows.size, 1);
 }
 
 const inputs = Array.from({ length: 64 }, (_, i) => work(i + 1, i));

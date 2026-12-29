@@ -394,7 +394,7 @@ function validate(t, input, old, c) {
   }
   errors.push(...rt.evalRules(t.ent, row, bad));
   if (old) row.id = old.id;
-  errors.push(...rt.keyErrors(rt.keysOf(t.ent, ACCOUNT), row, [...t.rows.values()], bad));
+  errors.push(...rt.keyErrors(rt.keysOf(t.ent, ACCOUNT), row, t.rows, bad));
   errors.push(...rt.stepErrors(t.ent, enums, row, old, bad));
   let pw = null;
   if (t === accT) {

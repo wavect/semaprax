@@ -2,11 +2,18 @@
 import * as rt from "./runtime.js";
 export const stateSchema = (entities, enums) => ({ entities: entities.map((e) => ({ path: e.path, fields: e.fields })), enums });
 export function constraintErrors(tables, change = null) {
+  // Constraints read the current tables. Only the proposed change needs
+  // a private overlay, and only if a constraint can observe that table.
   const rows = new Map();
-  for (const [path, t] of tables) {
-    const values = new Map(t.rows);
-    if (change?.path === path) { if (change.row === null) values.delete(change.id); else values.set(change.id, change.row); }
-    rows.set(path, values);
+  for (const [path, t] of tables) for (const rule of t.ent.constraints || []) {
+    rows.set(path, t.rows);
+    rows.set(rule.other, tables.get(rule.other)?.rows);
+  }
+  if (change && rows.get(change.path)) {
+    const values = new Map(rows.get(change.path));
+    if (change.row === null) values.delete(change.id);
+    else values.set(change.id, change.row);
+    rows.set(change.path, values);
   }
   const errors = [];
   for (const [path, t] of tables) for (const rule of t.ent.constraints || []) {
@@ -78,10 +85,16 @@ export function loadState(bytes, tables, enums, account, migrate) {
   }
   // Removing populated entities needs a dedicated data export instead of silent data loss.
   for (const [path, rows] of Object.entries(db.rows)) if (!staged.has(path) && rows.length) throw new Error(`cannot remove populated entity ${path}`);
-  for (const [path, t] of staged) for (const row of t.rows.values()) {
-    const errors = [...rt.evalRules(t.ent, row), ...rt.keyErrors(rt.keysOf(t.ent, account), row, [...t.rows.values()])];
-    for (const field of t.ent.fields) if (field.type === "ref" && !staged.get(field.ref)?.rows.has(row[field.name])) errors.push({ field: field.name, message: "missing reference" });
-    if (errors.length) throw new Error(`stored constraints fail ${path}: ${JSON.stringify(errors)}`);
+  for (const [path, t] of staged) {
+    const keys = rt.keysOf(t.ent, account);
+    const conflict = rt.firstKeyConflict(keys, t.rows);
+    let index = 0;
+    for (const row of t.rows.values()) {
+      const errors = rt.evalRules(t.ent, row);
+      if (index++ === conflict) errors.push(...rt.keyErrors(keys, row, t.rows));
+      for (const field of t.ent.fields) if (field.type === "ref" && !staged.get(field.ref)?.rows.has(row[field.name])) errors.push({ field: field.name, message: "missing reference" });
+      if (errors.length) throw new Error(`stored constraints fail ${path}: ${JSON.stringify(errors)}`);
+    }
   }
   const errors = constraintErrors(staged);
   if (errors.length) throw new Error(`stored cross-row constraints fail: ${JSON.stringify(errors)}`);

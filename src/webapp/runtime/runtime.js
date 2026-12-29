@@ -231,6 +231,31 @@ const keyVal = (k, r) => {
   try { return { value: k.value(r) }; }
   catch (e) { return { error: e instanceof Trap ? e.code : "error" }; }
 };
+// A stored row is compared with the whole table, including later rows.
+// Report the first member of a duplicate pair. A trap anywhere affects
+// even the first candidate. Keys are pure, so only the earliest affected
+// row needs the full diagnostic pass in keyErrors.
+export function firstKeyConflict(keys, rows) {
+  let first = rows.size;
+  for (const key of keys) {
+    const seen = new Map();
+    let index = 0;
+    for (const row of rows.values()) {
+      const result = keyVal(key, row);
+      if (result.error) return 0;
+      const value = result.value;
+      // Map treats NaN as equal to itself, whereas keyErrors uses ===.
+      if (!Number.isNaN(value)) {
+        const previous = seen.get(value);
+        if (previous === undefined) seen.set(value, index);
+        else if (previous === 0) return 0;
+        else first = Math.min(first, previous);
+      }
+      index++;
+    }
+  }
+  return first;
+}
 // A failed constraint evaluation is never evidence of uniqueness.
 export function keyErrors(keys, row, others, bad = new Set()) {
   const out = [];
@@ -238,7 +263,9 @@ export function keyErrors(keys, row, others, bad = new Set()) {
     if (k.fields.some((f) => bad.has(f))) continue;
     const v = keyVal(k, row), field = k.fields[0] ?? "";
     if (v.error) { out.push({ field, message: `key ${k.name} failed: ${v.error}` }); continue; }
-    for (const o of others) {
+    // Take a fresh iterator for each key. The server owns a Map, the
+    // browser owns an array, and neither needs to copy the whole table.
+    for (const o of others instanceof Map ? others.values() : others) {
       if (o.id === row.id) continue;
       const w = keyVal(k, o);
       if (w.error) { out.push({ field, message: `stored key ${k.name} failed: ${w.error}` }); break; }

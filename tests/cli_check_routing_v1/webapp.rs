@@ -82,6 +82,8 @@ fn inventory(example: &str, module: &str) -> Value {
         ("session", "GET", "/api/session", 200),
         ("login", "POST", "/api/session", 200),
         ("logout", "DELETE", "/api/session", 204),
+        ("sessions", "GET", "/api/session/all", 200),
+        ("logout_all", "DELETE", "/api/session/all", 204),
     ] {
         assert_eq!(routes[name]["method"], method);
         assert_eq!(routes[name]["path"], path);
@@ -161,6 +163,20 @@ fn inventory(example: &str, module: &str) -> Value {
     );
     assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
+    assert_eq!(
+        pre["session"]["required_on"],
+        json!(["sessions", "logout_all"])
+    );
+    for name in ["sessions", "logout_all"] {
+        assert_eq!(routes[name]["authentication"], "signed_in");
+    }
+    assert_eq!(routes["logout_all"]["scope"], "current_account");
+    assert_eq!(
+        routes["sessions"]["response"],
+        json!({
+            "active":"positive_integer", "issuedAt":"unix_ms", "expiresAt":"unix_ms"
+        })
+    );
     assert_eq!(
         pre["row_match"],
         json!({"header":"X-Semaprax-If-Row","detail_header":"X-Semaprax-Row",
@@ -1378,5 +1394,27 @@ fn webapp_starter_rejects_mixed_modes_and_missing_or_flag_destinations() {
         );
         unchanged(&root, source);
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_session_management_is_absent_without_accounts() {
+    let root = fixture();
+    let source = include_bytes!("../../examples/webapp/tickets.spx");
+    fs::write(root.join("app.spx"), source).unwrap();
+    let out = webapp(&root, &["app.spx", "--api", "--json"]);
+    assert!(out.status.success(), "{out:?}");
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(doc["account"].is_null());
+    for name in ["session", "sessions", "logout", "logout_all"] {
+        assert!(doc["routes"].get(name).is_none());
+    }
+    assert!(doc["preconditions"]["session"].is_null());
+    let out = webapp(&root, &["app.spx", "--api"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("/api/session/all"));
+    unchanged(&root, source);
     fs::remove_dir_all(root).unwrap();
 }

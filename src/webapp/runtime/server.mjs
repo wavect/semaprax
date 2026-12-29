@@ -372,6 +372,42 @@ const saveFailure = res => fail(res, 500, "could not persist");
 const sessionSaveFailure = (res, committed) => committed
   ? fail(res, 503, "session change committed; restart repairs persistence mirrors")
   : saveFailure(res);
+// A password check can already be in flight when the account ends all
+// sessions. Bind it to the last successful revocation on this row object.
+// Ordinary account edits replace the object and invalidate it separately.
+const lastRevocation = new WeakMap();
+function accountSessions(req, res) {
+  if (req.url !== "/api/session/all") return fail(res, 404, "not found");
+  const c = who(req);
+  if (!c?.u || req.headers[sessionHeader] === undefined || !matchesSession(req, c))
+    return fail(res, 401, "sign in required");
+  if (req.method !== "GET" && req.method !== "DELETE")
+    return send(res, 405, "", undefined, { allow: "GET, DELETE" });
+  if (req.method === "DELETE" && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+  if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0")
+    return fail(res, 400, "expected no body");
+  const id = String(c.u.id);
+  if (req.method === "GET") {
+    const current = auth.sess.get(sha(sid(req))), now = Date.now();
+    if (!activeSession(current, now)) return fail(res, 401, "sign in required");
+    let active = 0;
+    for (const record of auth.sess.values()) {
+      if (record.id === id && activeSession(record, now)) active++;
+    }
+    const { issuedAt } = current;
+    return send(res, 200, JSON.stringify({ active, issuedAt, expiresAt: issuedAt + SESSION_MS }));
+  }
+  const restore = revokeSessions(id);
+  try { saveAuth(); } catch (error) {
+    if (!error.committed) { restore(); return saveFailure(res); }
+    lastRevocation.set(c.u, {});
+    return send(res, 503, '{"error":"sessions ended; restart repairs persistence mirrors","committed":true}');
+  }
+  lastRevocation.set(c.u, {});
+  // Leave the cookie untouched. Another tab may already have replaced it.
+  return send(res, 204);
+}
+
 async function session(req, res) {
   const m = req.method;
   if (m === "GET") {
@@ -409,11 +445,13 @@ async function session(req, res) {
   let row = null;
   if (typeof login === "string") for (const r of accT.rows.values()) if (r[ACCOUNT.login] === login) { row = r; break; }
   const stored = row && auth.pw.get(String(row.id));
+  const revision = lastRevocation.get(row);
   const ok = await verifyPassword(b && b.password, stored);
   if (ok === null) return passwordBusy(res);
   // Account writes replace the row object. An edit, even disable followed
   // by re-enable, invalidates a check that started on an earlier revision.
-  if (!ok || !row || accT.rows.get(row.id) !== row || auth.pw.get(String(row.id)) !== stored || !allowed(row))
+  if (!ok || !row || accT.rows.get(row.id) !== row || lastRevocation.get(row) !== revision ||
+      auth.pw.get(String(row.id)) !== stored || !allowed(row))
     return fail(res, 401, "invalid sign-in");
   const tok = crypto.randomBytes(32).toString("hex");
   auth.sess.set(sha(tok), { id: String(row.id), issuedAt: Date.now() });
@@ -1035,6 +1073,7 @@ async function route(req, res, p) {
     const csrf = protection.issue(req);
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
+  if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "all") return accountSessions(req, res);
   if (ACCOUNT && p.length === 1 && p[0] === "session") return session(req, res);
   const c = who(req);
   if (!c) return fail(res, 401, "sign in required");

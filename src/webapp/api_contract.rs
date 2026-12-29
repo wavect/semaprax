@@ -83,6 +83,11 @@ fn routes(accounts: bool) -> Value {
         routes["login"] = json!({"method":"POST","path":"/api/session","status":200,
                                  "body":["login","password"]});
         routes["logout"] = json!({"method":"DELETE","path":"/api/session","status":204});
+        routes["sessions"] = json!({"method":"GET","path":"/api/session/all","status":200,
+            "authentication":"signed_in","response":{"active":"positive_integer",
+                "issuedAt":"unix_ms","expiresAt":"unix_ms"}});
+        routes["logout_all"] = json!({"method":"DELETE","path":"/api/session/all","status":204,
+            "authentication":"signed_in","scope":"current_account","committed_mirror_failure":503});
     }
     routes
 }
@@ -126,6 +131,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         json!({
             "header":"X-Semaprax-Session","required":false,"from":"session",
             "except":["csrf","login","session","readiness"],"mismatch":401,
+            "required_on":["sessions","logout_all"],
         })
     });
     let mut contract = json!({

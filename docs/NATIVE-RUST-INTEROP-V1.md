@@ -1065,6 +1065,37 @@ path-, source-, and tool-output-free. A Project with a profile is refused with
 rust`. The builder remains the sole owner of fresh-child admission, held-path
 authentication, tool execution, and publication.
 
+#### Standalone owned data from stdin
+
+Use the [owned-byte consumer](../examples/owned-data-rust/README.md) to
+preview the Rust methods and build their SDK from the same source.
+
+```text
+semaprax-native-rust-sdk preview-owned --stdin --export <id> ... [--diagnostic-json]
+semaprax-native-rust-sdk owned --stdin --export <id> ... [--diagnostic-json] --output <fresh-absolute-path>
+```
+
+Supply 1–32 unique export IDs in sorted order, one `--export` per ID.
+Both commands accept up to 16 MiB of UTF-8 on stdin. The optional
+`--diagnostic-json` requests redacted diagnostics on stderr. Both JSON
+reports include `source_digest`, the `sha256:` digest of the exact input
+bytes, and `descriptor_digest` for the checked interface.
+
+- `preview-owned` accepts no output path. Its schema is
+  `semaprax.standalone-owned-rust-sdk-preview.v1`. Each entry in
+  `exports` contains `id` and `signature`. The latter is the exact generated
+  method declaration up to the first opening brace, of the form
+  `pub fn …(&mut self,…)->Result<…,CallError>`.
+- `owned` publishes to a fresh absolute path. Its receipt uses schema
+  `semaprax.standalone-owned-rust-sdk-result.v1` and adds `crate_name`,
+  `manifest_digest` and `target_triple` to the two digests.
+
+This is standalone v8 evidence only. The Project, workspace and graph
+slots carry synthetic values bound to stdin with separate digest domains.
+They confer no Project authority. A preview grants no build authority.
+
+#### Standalone scalar SDK from stdin
+
 For one standalone source, use
 `semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] [--diagnostic-json] --output <fresh-absolute-path>`.
 The options may appear in any order. Supply `--stdin` and `--output` once

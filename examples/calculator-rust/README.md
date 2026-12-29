@@ -371,6 +371,9 @@ bind_host(&mut host)
 
 ### Look up Rust names before building
 
+For a `semaprax!` block, [preview the Rust file directly](../../crates/semaprax-inline/README.md#preview-the-inline-rust-api).
+The helper reads the module and selections from the declaration.
+
 Run either command from the repository root to inspect the generated
 names without building an SDK.
 

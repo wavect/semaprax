@@ -5,6 +5,41 @@ The [working calculator](../../examples/calculator-rust/inline/src/main.rs)
 calls `sdk.apply(20)`. SEMAPRAX calls Rust's `twice` function and adds 2
 with checked arithmetic. The program prints `42`.
 
+## Preview the inline Rust API
+
+Before building the application, inspect its export signatures, callback
+fields, required capabilities and crossing bounds. From the repository
+root, build the helper once with a populated offline Cargo cache.
+
+```sh
+cargo build --locked --offline --manifest-path crates/semaprax-inline/Cargo.toml \
+  --bin semaprax-inline --target-dir target/inline-tools
+```
+
+With a trusted `semaprax-native-rust-sdk` from this revision on your
+`PATH`, set its absolute path and pass the entire UTF-8 Rust file on stdin.
+
+```sh
+export SEMAPRAX_INLINE_BUILDER="$(command -v semaprax-native-rust-sdk)"
+target/inline-tools/debug/semaprax-inline preview --rust-api \
+  < examples/calculator-rust/inline-safe/src/main.rs
+```
+
+Look for the `math.apply` export, `host.double` import and `host.math`
+capability. The command accepts one literal `semaprax!` declaration under
+the [same input limits](#input-limits) as the Cargo helper. It clears the
+builder environment and runs `preview --stdin --rust-api --diagnostic-json`
+with the selected IDs and capabilities. Only the decoded SEMAPRAX module
+goes to the builder's stdin. Successful stdout matches the
+[direct API preview](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
+byte for byte. Malformed or duplicate declarations and missing required
+capabilities fail without a partial report.
+
+Preview runs no Cargo commands, expands no macros, follows no Rust modules
+and writes no SDK. It neither executes nor type-checks Rust callbacks.
+The application still needs to supply the callbacks and explicitly grant
+the required capabilities at runtime.
+
 ## Run the example
 
 Use a local checkout, a populated offline Cargo cache and an installed
@@ -163,6 +198,8 @@ reports its code alone. The helper never echoes the builder's stderr.
 | `SPX-INLINE002` | Check the declaration grammar, one-block rule and parser limits. |
 | `SPX-INLINE003` | Check the builder diagnostic, source, selections and toolchain. |
 | `SPX-INLINE004` | The Rust invocation differs from the generated matcher. Rebuild the correct input through Cargo. |
+
+## Input limits
 
 The host file limit is 17 MiB, with up to 65,536 tokens, 64 levels of
 groups and a 512-token limit on unbroken nested syntax runs. The decoded

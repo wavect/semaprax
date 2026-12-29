@@ -68,7 +68,11 @@ export function loadState(bytes, tables, enums, account, migrate) {
       rows.set(row.id, row); if (row.id >= next) next = row.id + 1n;
     }
     const storedNext = BigInt(numberText(db.next[path] ?? "1"));
-    if (storedNext < 1n || storedNext > 9223372036854775807n) throw new Error(`invalid next id ${path}`);
+    // After allocating i64::MAX the server persists its successor as a
+    // decimal string. This is an exhausted cursor, never a row ID. Keep
+    // it even if the last row was deleted, so IDs cannot be reused.
+    if (db.next[path] !== "9223372036854775808" && (storedNext < 1n || storedNext > 9223372036854775807n))
+      throw new Error(`invalid next id ${path}`);
     if (storedNext > next) next = storedNext;
     staged.set(path, { ent: table.ent, rows, next });
   }

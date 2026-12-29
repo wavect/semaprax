@@ -69,7 +69,7 @@ function checkSnapshots() {
   assert.equal(db.next.task, exhausted);
   assert.equal(db.rows.task[0].id, max);
   assert.equal(load(db).next, BigInt(exhausted));
-  for (const invalid of ["0", "9223372036854775809"]) {
+  for (const invalid of ["0", "9223372036854775809", "0" + exhausted, { source: exhausted }]) {
     const copy = structuredClone(db);
     copy.next.task = invalid;
     assert.throws(() => load(copy), /invalid next id task/);

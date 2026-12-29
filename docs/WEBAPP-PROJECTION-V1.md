@@ -155,7 +155,12 @@ The basename, output directory and title override do not enter it.
 - Persistence publishes one fsynced atomic `DIR/state.json` snapshot containing
   rows, auth, and audit, then refreshes the `db.json`, `auth.json`, and
   `audit.jsonl` mirrors. Startup repairs mirrors from the snapshot. IDs are
-  monotonic and never reused. Before publication, write failure returns 500
+  monotonic and never reused. After allocating ID `9223372036854775807`,
+  the entity stores the decimal string `"9223372036854775808"` as its
+  exhausted next counter. Further valid creates return 507 without changing
+  state or audit, including after deletion and restart. Row IDs remain
+  positive signed 64-bit integers.
+  Before publication, write failure returns 500
   and preserves the previous state. After publication, a mirror failure returns
   503 with `committed:true`; restart recovers that mutation and its one audit fact.
   Staged files are flushed before rename. POSIX also flushes the containing

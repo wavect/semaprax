@@ -315,6 +315,7 @@ fn preview_cli_rust_callbacks_refuse_other_modes_and_builds() {
 
 fn refuse_callback_modes_and_builds(flag: &str) {
     for mode in [
+        "--rust-api",
         "--rust-named",
         "--rust-state",
         "--rust-callbacks",
@@ -480,8 +481,7 @@ fn main() -> i64 { 0 }
     );
 }
 
-#[test]
-fn call_plan_keeps_exact_limit_and_marks_one_more_inconclusive() {
+fn crossing_limit_fixture(mode: &str) -> String {
     use std::fmt::Write as _;
     let mut source = String::from(
         r#"module expansion;
@@ -516,7 +516,7 @@ fn main() -> i64 { 0 }
 "#,
     );
     let args = [
-        "--call-plan",
+        mode,
         "--stdin",
         "--export",
         "over.limit",
@@ -527,7 +527,12 @@ fn main() -> i64 { 0 }
         "--capability",
         "host.math",
     ];
-    let plan: Value = serde_json::from_str(&success(&args, &source)).unwrap();
+    success(&args, &source)
+}
+
+#[test]
+fn call_plan_keeps_exact_limit_and_marks_one_more_inconclusive() {
+    let plan: Value = serde_json::from_str(&crossing_limit_fixture("--call-plan")).unwrap();
     let exports = plan["exports"].as_array().unwrap();
     assert_eq!(exports.len(), 2);
     assert_eq!(exports[0]["id"], "layer.step12");
@@ -632,4 +637,70 @@ fn named_template_source_refuses_empty_hosts_conflicts_and_builds() {
         "SPX-B112: Native Rust SDK preview failed\n"
     );
     refuse_callback_modes_and_builds("--rust-named");
+}
+
+#[test]
+fn rust_api_binds_checked_identity_and_canonical_order_without_tools() {
+    let api: Value = serde_json::from_str(&success(&[ARGS, &["--json"]].concat(), MIXED)).unwrap();
+    let mut args = [ARGS, &["--rust-api"]].concat();
+    let text = success(&args, MIXED);
+    args.swap(4, 6);
+    assert_eq!(text, success(&args, MIXED));
+    assert_eq!(
+        text,
+        format!(
+            concat!(
+                "Rust API calculator.functions {} {}\n",
+                "capabilities [host.math]\n",
+                "export calculator.apply named::apply {{value:i64}} -> i64 batch::apply crossings<=3 fresh<=1365\n",
+                "import host.adjust Callbacks.adjust callback_args::adjust {{value:i64}} -> i64 failure=status(host.math.v1)\n",
+                "import host.double Callbacks.double callback_args::double {{value:i64}} -> i64 failure=infallible\n"
+            ),
+            api["target_triple"].as_str().unwrap(),
+            api["descriptor_digest"].as_str().unwrap()
+        )
+    );
+}
+
+#[test]
+fn rust_api_escapes_fields_and_qualifies_all_imports_on_one_collision() {
+    let mut args = [ARGS, &["--rust-api"]].concat();
+    args[4] = "host.apply";
+    let source = MIXED
+        .replace("host.double", "host.apply")
+        .replace("host.math.v1", "infallible")
+        .replace("twice(value: i64)", "twice()")
+        .replace("adjust(value: i64)", "adjust(dyn: i64, positive: bool)")
+        .replace("apply(value: i64)", "apply(dyn: i64)")
+        .replace("adjust(twice(value))", "adjust(twice(), dyn > 0)");
+    let text = success(&args, &source);
+    assert!(text.ends_with(concat!(
+        "export calculator.apply named::spx_calculator_dot_apply {spx_64796e:i64} -> i64 batch::spx_calculator_dot_apply crossings<=3 fresh<=1365\n",
+        "import host.adjust QualifiedCallbacks.spx_host_dot_adjust callback_args::spx_host_dot_adjust {spx_64796e:i64, positive:bool} -> i64 failure=status(infallible)\n",
+        "import host.apply QualifiedCallbacks.spx_host_dot_apply callback_args::spx_host_dot_apply {} -> i64 failure=infallible\n"
+    )), "{text}");
+}
+
+#[test]
+fn rust_api_distinguishes_exact_capacity_from_inconclusive_bounds() {
+    let text = crossing_limit_fixture("--rust-api");
+    assert!(
+        text.contains(concat!(
+        "export layer.step12 named::step12 {n:i64} -> i64 batch::step12 crossings<=4096 fresh<=1\n",
+        "export over.limit named::limit {n:i64} -> i64 batch::limit crossings=? fresh=?\n"
+    )),
+        "{text}"
+    );
+}
+
+#[test]
+fn rust_api_refuses_conflicts_builds_and_missing_grants() {
+    refuse_callback_modes_and_builds("--rust-api");
+    let missing = preview(&[&ARGS[..7], &["--rust-api"]].concat(), MIXED.as_bytes());
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert_eq!(
+        stderr(&missing),
+        "SPX-B107: Native Rust SDK preview failed\n"
+    );
 }

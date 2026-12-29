@@ -962,3 +962,107 @@ fn private_fn_keeps_transitive_callbacks_checked_and_reports_the_helper_location
         "SPX-INLINE003",
     );
 }
+
+const BRANCH_ARMS: &str = r#"semaprax! {
+    mod math;
+    permit { host.events }
+    import rust fn record(value: i64) -> ()
+        effects { host.events }
+        failure status "host.events.v1";
+    import rust fn notify(value: i64) -> unit
+        effects { host.events }
+        failure infallible;
+    fn apply(value: i64) -> i64 uses { host.events } {
+        let result_value = if value == 0 { 40 } else {
+            record(value);
+            let adjusted = value + 1;
+            if adjusted > 1 { notify(adjusted); adjusted } else { 0 }
+        };
+        result_value + 2
+    }
+}"#;
+
+#[test]
+fn branch_arm_statements_stay_local_to_conditional_bodies() {
+    for replacement in [
+        "adjusted = 0; adjusted",
+        "notify!(adjusted); adjusted",
+        "unknown(adjusted); adjusted",
+        "notify(adjusted);",
+        "let other = adjusted;",
+        "{ notify(adjusted); adjusted }",
+    ] {
+        let host = BRANCH_ARMS.replace("notify(adjusted); adjusted", replacement);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+    for clause in ["requires", "ensures"] {
+        let host = BRANCH_ARMS.replace(
+            "uses { host.events } {",
+            &format!("uses {{ host.events }} {clause} (if true {{ let ok = true; ok }} else {{ false }}) {{"),
+        );
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn branch_arm_preview_matches_lowered_unit_calls_and_checks_skipped_code() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Path::new(&path);
+    let explicit = r#"module inline.math;
+
+permit { host.events }
+
+@id("math.host")
+interface InlineHost permits { host.events } {
+    @id("math.record")
+    import rust fn record(value: i64) -> unit effects { host.events } failure status "host.events.v1";
+    @id("math.notify")
+    import rust fn notify(value: i64) -> unit effects { host.events } failure infallible;
+}
+
+@id("math.apply")
+fn apply(value: i64) -> i64 uses { host.events } { let result_value = if value == 0 { 40 } else { let _ = record (value); let adjusted = value + 1; if adjusted > 1 { let _ = notify (adjusted); adjusted } else { 0 } }; result_value + 2 }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+    let mut direct = Command::new(builder);
+    direct.env_clear().args([
+        "preview",
+        "--stdin",
+        "--rust-api",
+        "--diagnostic-json",
+        "--export",
+        "math.apply",
+        "--import",
+        "math.record",
+        "--import",
+        "math.notify",
+        "--capability",
+        "host.events",
+    ]);
+    let reference = run(direct, explicit.as_bytes());
+    assert!(
+        reference.status.success() && reference.stderr.is_empty(),
+        "{reference:?}"
+    );
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(builder));
+    let out = preview(BRANCH_ARMS);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.stdout, reference.stdout);
+
+    // The branch cannot execute, but the SDK must still resolve its bindings
+    // and type-check the arguments of its nested unit call.
+    let skipped = BRANCH_ARMS.replace("value == 0", "true");
+    for (from, to, code) in [
+        ("value + 1", "value + missing_limit", "SPX-T202"),
+        ("notify(adjusted)", "notify(false)", "SPX-B107"),
+    ] {
+        let bad = preview(&skipped.replace(from, to));
+        let error = String::from_utf8_lossy(&bad.stderr);
+        assert!(error.contains(code), "{error}");
+        assert!(!error.contains("missing_limit"));
+        refused(bad, "SPX-INLINE003");
+    }
+}

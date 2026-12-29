@@ -70,9 +70,41 @@ fn concurrent_edits() -> Result<(), Failure> {
         second.delete()?.send_with(transport),
         Err(SendError::Client(Error::Status(412)))
     ));
-    let latest = task::snapshot_with(id, transport)?;
+    let input = add_points::Input { input_amount: 4 };
+    // A readable but unwritable row must not reveal that the guard is stale.
+    for status in [403, 412] {
+        assert!(matches!(
+            add_points::guarded(&second, &input)?.send_with(transport),
+            Err(SendError::Client(Error::Status(code))) if code == status
+        ));
+    }
+    // Decode the same authorized GET in both clients to isolate source drift.
+    let mut previous = None;
+    let latest = task::snapshot_with(id, |out| {
+        let response = transport(out)?;
+        previous = Some(
+            other::task::snapshot(id, response.status, &response.body, response.row.as_deref())
+                .unwrap(),
+        );
+        Ok::<_, io::Error>(response)
+    })?;
     assert_eq!(latest.row().points, 3);
-    latest.delete()?.send_with(transport)?;
+    use other::task::actions::add_points as old;
+    let stale = old::guarded(&previous.unwrap(), &old::Input { input_amount: 4 }).unwrap();
+    let action = add_points::guarded(&latest, &input)?;
+    assert_eq!(action.header(), latest.delete()?.header());
+    assert_eq!(action.header(), stale.header());
+    assert_ne!(action.source_header(), stale.source_header());
+    assert_eq!(action.expected_status(), 200);
+    assert!(matches!(
+        stale.send_with(old_transport),
+        Err(other::client::SendError::SourceChanged)
+    ));
+    let updated = action.send_with(transport)?;
+    assert_eq!((updated.id, updated.points), (id, 7));
+    let final_row = task::snapshot_with(id, transport)?;
+    assert_eq!(*final_row.row(), updated);
+    final_row.delete()?.send_with(transport)?;
     assert!(matches!(
         task::snapshot_with(id, transport),
         Err(SendError::Client(Error::Status(404)))

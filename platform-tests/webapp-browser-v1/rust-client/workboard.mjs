@@ -62,7 +62,7 @@ try {
   const list = "/api/task", row = list + "/1", add = row + "/actions/add_points", done = row + "/actions/complete";
   const read = async (path) => (await call(owner, "GET", path, null, 200)).text();
   const snapshot = async (target) => [await read(target), await read(target + "/history")];
-  const shared = list + "/6";
+  const shared = list + "/6", guarded = shared + "/actions/add_points/guarded";
   const versions = new Map();
   const page = list + "/page?limit=1";
   const filters = "&q=snow%20%E9%9B%AA%26%2B%3F%23%25&filter.stage=Open&filter.review=Open";
@@ -88,7 +88,9 @@ try {
     ["POST", list, 201], ["GET", shared, 200], ["GET", shared, 200],
     ["PUT", shared, 403, viewer, 2], ["PUT", shared, 200, owner, 2],
     ["PUT", shared, 412, owner, 2], ["DELETE", shared, 412, owner, 2],
-    ["GET", shared, 200], ["DELETE", shared, 204, owner, 3], ["GET", shared, 404],
+    ["POST", guarded, 403, viewer, 2], ["POST", guarded, 412, owner, 2],
+    ["GET", shared, 200], ["POST", guarded, 412, owner, 3, stale], ["POST", guarded, 200, owner, 3],
+    ["GET", shared, 200], ["DELETE", shared, 204, owner, 7], ["GET", shared, 404],
   ];
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const exit = once(child, "close");
@@ -99,6 +101,7 @@ try {
     assert.deepEqual([method, path], [verb, endpoint]);
     if (method === "GET" || method === "DELETE") assert.equal(body, null);
     if (path === add) assert.equal(body, '{"input_amount":9007199254740993}');
+    if (path === guarded) assert.equal(body, '{"input_amount":4}');
     if (path === done) assert.equal(body, "{}");
     const required = [[sourceHeader, expected]];
     if (version !== undefined) {
@@ -109,7 +112,17 @@ try {
     assert.deepEqual(headers, required);
     const auth = { ...actor, ...Object.fromEntries(headers) };
     const denied = [400, 403, 412].includes(status);
-    const target = endpoint === shared ? shared : row;
+    const target = endpoint === shared || endpoint === guarded ? shared : row;
+    if (endpoint === guarded && status === 200) {
+      // Only a valid guard can perform this exact, otherwise permitted action.
+      const unchanged = await snapshot(shared);
+      for (const extra of [{}, { [guardHeader]: "invalid" }]) {
+        const refused = await call({ ...owner, [sourceHeader]: current, ...extra }, verb, endpoint, body, 412);
+        assert.equal(refused.headers.get("X-Semaprax-Source-Mismatch"), null);
+        await refused.text();
+        assert.deepEqual(await snapshot(shared), unchanged);
+      }
+    }
     const before = denied && await snapshot(target);
     const response = await call(auth, verb, endpoint, body, status);
     const mismatch = response.headers.get("X-Semaprax-Source-Mismatch");
@@ -126,6 +139,15 @@ try {
       const points = JSON.parse(text).points;
       if (versions.has(points)) assert.equal(digest, versions.get(points));
       versions.set(points, digest);
+      if (points === 7) {
+        assert.notEqual(digest, versions.get(3));
+        const history = JSON.parse(await read(shared + "/history"));
+        assert.deepEqual(history.map((e) => [e.action, e.by, e.changes]), [
+          ["create", 1, { title: [null, "Shared"], points: [null, 2], stage: [null, "Open"], review: [null, "Open"] }],
+          ["update", 1, { points: [2, 3] }],
+          ["update", 1, { points: [3, 7] }],
+        ]);
+      }
       if (points === 3) {
         assert.notEqual(digest, versions.get(2));
         const history = JSON.parse(await read(shared + "/history"));

@@ -64,13 +64,20 @@ fn shared_status_conversions_stay_private_and_scale_to_selection_limits() {
             let has_imports = usize::from(!selected.is_empty());
             count("fnfrom_inner(", 1);
             count("implNativeRustSdkCallError{fnfrom_inner(", 1);
-            count("inner::NativeRustCallError::Semantic", 1);
+            count(
+                "Error::Semantic{domain_id,code,class,retryable}=>Self::Semantic",
+                1,
+            );
             count("fninto_inner(", has_imports);
             count(
                 "impl<T>NativeRustSdkImportResult<T>{fninto_inner(",
                 has_imports,
             );
-            count("inner::NativeRustImportResult::Status", has_imports);
+            count("Self::Status{code,class,retryable}=>Status", has_imports);
+            for variant in ["Semantic", "Contract", "Import", "Adapter"] {
+                count(&format!("Class::{variant}=>{variant}"), 1);
+                count(&format!("{variant}=>Class::{variant}"), has_imports);
+            }
 
             count("NativeRustSdkCallError::from_inner", exports.len());
             count(".into_inner()", selected.len());

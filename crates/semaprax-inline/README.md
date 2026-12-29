@@ -706,6 +706,11 @@ all three optional values are null. An escaped source literal or an
 unmatched generated token can leave only the SEMAPRAX position. The
 report omits source excerpts and raw builder stderr.
 
+Inside `Some(bytes_copy(missing))`, a diagnostic on `missing` points to
+that identifier in Rust even though the generated variant contains a
+type path and a field name. The same mapping applies to `Ok` and `Err`.
+The generated type, field label and braces have no Rust position.
+
 ## Run the example
 
 Use a local checkout, a populated offline Cargo cache and an installed
@@ -853,6 +858,14 @@ Cargo tracks the input file, builder and configured tools. Changing Rust
 outside the block can also rebuild the SDK. Cargo's normal file freshness
 rules and a trusted output directory are assumed. The helper adds no
 network fetches. Use locked offline Cargo with dependencies already cached.
+
+Both preview and Cargo drain the builder's stdout and stderr while
+sending the module. They require a complete input transfer and successful
+exit before using the report. The helper buffers stdout in full. It keeps
+at most 257 bytes from stderr to distinguish a complete diagnostic of up
+to 256 bytes from an oversized one. It drains the rest without retaining
+it. This assumes a trusted builder that terminates and closes its pipes.
+There is no helper deadline or process-tree supervision.
 
 The helper requires a builder that supports `--diagnostic-json`.
 For example, removing the final `2` from the calculator expression reports

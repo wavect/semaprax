@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 
+pub(super) const MAX_RECORD: usize = 256;
+
 // Only map positions in the user's contracts and bodies. The adapter supplies
 // a module, IDs and an entry, and normalizes whitespace and parameter lists.
 // Pair the expression groups in declaration order, then match the exact
@@ -56,8 +58,68 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         if spx.span_close().byte_range().start == offset {
             return Some(rust.span_close());
         }
-        let mut generated = spx.stream().into_iter().peekable();
-        let mut authored = rust.stream().into_iter();
+        locate_tokens(spx.stream(), rust.stream(), offset)
+    }
+
+    // A constructor occupies the entire tail of its block. Verify the
+    // generated type, variant and field before pairing payload tokens.
+    // The injected type path, field label and braces have no Rust span.
+    fn locate_variant(
+        ty: proc_macro2::Ident,
+        mut generated: impl Iterator<Item = TokenTree>,
+        name: proc_macro2::Ident,
+        mut authored: impl Iterator<Item = TokenTree>,
+        offset: usize,
+    ) -> Option<proc_macro2::Span> {
+        let (prefix, field) = match (ty.to_string().as_str(), name.to_string().as_str()) {
+            ("Option", "None") => ("<Bytes>::", None),
+            ("Option", "Some") => ("<Bytes>::", Some("value")),
+            ("Result", "Ok") => ("<Bytes, i64>::", Some("value")),
+            ("Result", "Err") => ("<Bytes, i64>::", Some("error")),
+            _ => return None,
+        };
+        for part in prefix.parse::<TokenStream>().ok()? {
+            if generated.next()?.to_string() != part.to_string() {
+                return None;
+            }
+        }
+        let TokenTree::Ident(variant) = generated.next()? else {
+            return None;
+        };
+        let TokenTree::Group(fields) = generated.next()? else {
+            return None;
+        };
+        if variant != name || fields.delimiter() != Delimiter::Brace || generated.next().is_some() {
+            return None;
+        }
+        let mut parts = fields.stream().into_iter();
+        if let Some(label) = field {
+            let TokenTree::Group(args) = authored.next()? else {
+                return None;
+            };
+            if args.delimiter() != Delimiter::Parenthesis
+                || authored.next().is_some()
+                || !matches!(parts.next()?, TokenTree::Ident(id) if id == label)
+                || !matches!(parts.next()?, TokenTree::Punct(p) if p.as_char() == ':')
+            {
+                return None;
+            }
+            if fields.span().byte_range().contains(&offset) {
+                return locate_tokens(parts.collect(), args.stream(), offset);
+            }
+        } else if parts.next().is_some() || authored.next().is_some() {
+            return None;
+        }
+        (variant.span().byte_range().start == offset).then(|| name.span())
+    }
+
+    fn locate_tokens(
+        spx: TokenStream,
+        rust: TokenStream,
+        offset: usize,
+    ) -> Option<proc_macro2::Span> {
+        let mut generated = spx.into_iter().peekable();
+        let mut authored = rust.into_iter();
         while let Some(token) = generated.next() {
             // Only lowering a unit statement can introduce `let _ =`.
             // No host location exists for this prefix. Resume pairing
@@ -72,6 +134,11 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                 continue;
             }
             let original = authored.next()?;
+            if let (TokenTree::Ident(ty), TokenTree::Ident(name)) = (&token, &original) {
+                if ty == "Option" || ty == "Result" {
+                    return locate_variant(ty.clone(), generated, name.clone(), authored, offset);
+                }
+            }
             if !token.span().byte_range().contains(&offset) {
                 continue;
             }
@@ -135,7 +202,7 @@ pub(super) fn parse(
     source: &str,
     host: Option<&TokenStream>,
 ) -> Option<Detail> {
-    if stderr.len() > 256 {
+    if stderr.len() > MAX_RECORD {
         return None;
     }
     let record: Value = serde_json::from_slice(stderr).ok()?;
@@ -296,6 +363,46 @@ mod tests {
         assert_eq!(locate("delta"), Some((7, 25)));
         assert_eq!(locate("missing"), Some((8, 20)));
         assert_eq!(locate("answer"), Some((9, 9)));
+    }
+
+    #[test]
+    fn variant_payloads_pair_only_authored_tokens_in_the_selected_arm() {
+        let host = r#"semaprax! {
+    mod packet;
+    owned;
+    fn read(ok: bool, input: &[u8]) -> Option<Vec<u8>> {
+        if ok { Some(bytes_copy(input)) } else { None }
+    }
+    fn check(ok: bool, x: &[u8]) -> Result<Vec<u8>, i64> {
+        if ok { Ok(bytes_copy(x)) } else { Err(why(missing)) }
+    }
+}"#;
+        let decl = crate::declaration::parse(host).unwrap();
+        let locate = |needle: &str| {
+            let offset = decl.source.find(needle).unwrap();
+            expression_location(&decl.source, decl.host_tokens.as_ref().unwrap(), offset)
+        };
+        for needle in [
+            "Option<Bytes>::",
+            "Result<Bytes, i64>::",
+            "value:",
+            "error:",
+            "{ value:",
+            "{ error:",
+        ] {
+            assert_eq!(locate(needle), None, "{needle}");
+        }
+        for (needle, line, col) in [
+            ("Some", 5, 17),
+            ("None", 5, 50),
+            ("bytes_copy", 5, 22),
+            ("Ok", 8, 17),
+            ("Err", 8, 44),
+            ("why", 8, 48),
+            ("missing", 8, 52),
+        ] {
+            assert_eq!(locate(needle), Some((line, col)), "{needle}");
+        }
     }
 
     #[test]

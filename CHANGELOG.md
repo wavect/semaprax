@@ -1,3 +1,10 @@
+## Inline Rust diagnostics and builder I/O
+
+- [Editor diagnostics](crates/semaprax-inline/README.md#preview-the-inline-rust-api)
+  locate authored tokens inside `Some`, `Ok` and `Err` payloads (#3577).
+  Cargo drains both builder outputs during source transfer and bounds the
+  diagnostic bytes retained by both build and preview (#3578).
+
 ## Optional and fallible bytes in inline Rust
 
 - [Return optional bytes or a domain error](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)

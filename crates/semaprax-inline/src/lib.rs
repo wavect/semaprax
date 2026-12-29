@@ -135,19 +135,52 @@ impl std::error::Error for PreviewError {}
 /// Only the decoded SEMAPRAX source and selections reach the trusted builder
 /// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
 pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
-    preview(input).map_err(|error| PreviewError(error).to_string())
+    preview(input)
+        .map(|(_, report)| report)
+        .map_err(|error| PreviewError(error).to_string())
 }
 
 /// As with [preview_rust_api], buffer the entire successful response before
 /// publishing any bytes. Report a write error separately from SDK refusal.
 pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let report = preview(input).map_err(PreviewError)?;
+    let (_, report) = preview(input).map_err(PreviewError)?;
     output
         .write_all(&report)
         .map_err(|_| PreviewError(PreviewFailure::Write))
 }
 
-fn preview(input: impl Read) -> Result<Vec<u8>, PreviewFailure> {
+/// Write a single semaprax.inline-bindings.v1 record after SDK acceptance.
+/// Only this report includes the declared Rust paths. Rust resolves and type
+/// checks them when building the host, never during preview.
+pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
+    let (decl, _) = preview(input).map_err(PreviewError)?;
+    let bindings: Vec<_> = decl
+        .bindings
+        .iter()
+        .map(|binding| {
+            serde_json::json!({
+                "name": binding.name,
+                "path": binding.path,
+                "parameters": binding.parameters,
+                "result": binding.result,
+                "fallible": binding.fallible,
+            })
+        })
+        .collect();
+    let mut report = serde_json::json!({
+        "schema": "semaprax.inline-bindings.v1",
+        "module": decl.name,
+        "capabilities": decl.capabilities,
+        "bindings": bindings,
+    })
+    .to_string();
+    report.push('\n');
+    output
+        .write_all(report.as_bytes())
+        .map_err(|_| PreviewError(PreviewFailure::Write))
+}
+
+fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
     let decl = read_declaration(input).map_err(PreviewFailure::Input)?;
     let builder = env::var("SEMAPRAX_INLINE_BUILDER")
         .ok()
@@ -185,7 +218,7 @@ fn preview(input: impl Read) -> Result<Vec<u8>, PreviewFailure> {
             decl.host_tokens.as_ref(),
         )));
     }
-    Ok(output.stdout)
+    Ok((decl, output.stdout))
 }
 
 fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {

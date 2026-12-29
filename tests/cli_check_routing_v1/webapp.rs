@@ -21,6 +21,13 @@ fn stable(root: &Path, first: &[&str], second: &[&str]) -> String {
     text
 }
 
+fn entity_modules(rust: &str) -> Vec<&str> {
+    rust.lines()
+        .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(" {"))
+        .filter(|name| !matches!(*name, "client" | "enums" | "actions"))
+        .collect()
+}
+
 fn unchanged(root: &Path, source: &[u8]) {
     assert_eq!(fs::read(root.join("app.spx")).unwrap(), source);
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
@@ -150,6 +157,16 @@ fn inventory(example: &str, module: &str) -> Value {
         &["--rust-client", "app.spx"],
     );
     assert!(rust.contains(&format!("pub const SOURCE_DIGEST: &str = \"{digest}\";")));
+    if module == "workboard" {
+        for absent in [
+            "LabeledWindow",
+            "__spx_labeled",
+            "labeled_window",
+            "labels=page",
+        ] {
+            assert!(!rust.contains(absent), "{absent}");
+        }
+    }
     let member = rust.split_once("pub mod member {").unwrap().1;
     let member = member.split_once("pub mod ").unwrap().0;
     assert!(member.contains("pub fn get("));
@@ -403,12 +420,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
         )));
         assert!(rust.contains("pub mod client {"));
         assert!(rust.contains("pub project_id: i64,"));
-        let modules: Vec<_> = rust
-            .lines()
-            .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(" {"))
-            .filter(|name| !matches!(*name, "client" | "enums" | "actions"))
-            .collect();
-        assert_eq!(modules, selected);
+        assert_eq!(entity_modules(&rust), selected);
         for name in full["enums"].as_object().unwrap().keys() {
             assert_eq!(
                 rust.contains(&format!("pub enum {name} {{")),
@@ -501,6 +513,7 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     );
     unchanged(&root, board);
     assert!(text.starts_with(&format!("Rust API workboard {}\n", source_digest(board))));
+    assert!(!text.contains("labeled_window") && !text.contains("LabeledWindow"));
     let (legend, entities) = text.split_once("mod member [read-only]\n").unwrap();
     for op in ["list", "get", "window", "replace"] {
         assert!(legend.contains(op), "{legend}");
@@ -577,6 +590,50 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     assert!(selected.contains("enum enums::Priority {"));
     assert!(!selected.contains("enum enums::Role {"));
     assert!(!selected.contains("actions::"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn selected_rust_windows_expose_only_displayed_references_without_target_modules() {
+    let root = fixture();
+    let browser = "platform-tests/webapp-browser-v1";
+    for (path, module, column) in [
+        (format!("{browser}/lesson.spx"), "lesson", "topic_id"),
+        (format!("{browser}/links.spx"), "node", "node_id"),
+        (
+            "examples/webapp/repairs.spx".into(),
+            "repair",
+            "technician_id",
+        ),
+    ] {
+        let source = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+        fs::write(root.join("app.spx"), &source).unwrap();
+        let selected = |mode| {
+            stable(
+                &root,
+                &["app.spx", mode, "--entity", module],
+                &["--entity", module, mode, "app.spx"],
+            )
+        };
+        let api = selected("--rust-api");
+        let (legend, entity) = api.split_once(&format!("mod {module} ")).unwrap();
+        assert!(legend.contains("labeled_window("));
+        assert!(legend.contains("client::LabeledWindow<Row>"));
+        assert_eq!(api.lines().filter(|l| l.starts_with("mod ")).count(), 1);
+        let columns: Vec<_> = entity
+            .lines()
+            .filter_map(|line| line.strip_prefix("  labeled_window columns: "))
+            .collect();
+        assert_eq!(columns, [column]);
+
+        let client = selected("--rust-client");
+        assert_eq!(entity_modules(&client), [module]);
+        let (_, body) = client.split_once(&format!("pub mod {module} {{")).unwrap();
+        assert_eq!(client.matches("client::__spx_labeled!(").count(), 1);
+        let body = body.split("\npub mod ").next().unwrap();
+        assert!(body.contains("client::__spx_labeled!("));
+        unchanged(&root, &source);
+    }
     fs::remove_dir_all(root).unwrap();
 }
 

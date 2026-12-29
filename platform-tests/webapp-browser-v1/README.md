@@ -379,6 +379,31 @@ See the [recorded samples](evidence/f9e03519a-rollups.json). The timing
 excludes HTTP, permission checks, parent filtering, storage and browser
 work. Other data distributions and machines can give different timings.
 
+## Stored reference filters
+
+Run `node rollup-server.mjs "$OUT_DIR"` on the generated TeamDesk app.
+At `54a5aca63`, project 27 had two expenses. The administrator could
+read both in successive cursor pages. A restricted agent could read
+just one of them.
+
+| Request by the same agent | Rows | JSON bytes |
+| --- | ---: | ---: |
+| `/api/expense` | 27 | 3,015 |
+| `/api/expense?filter.project_id=27` | 1 | 113 |
+
+Selecting the project reduced the uncompressed body by 96.3% in this
+fixture. The check compares the result with filtering the readable list
+locally. It also checks CSV, paging, sorted labels, multiple references
+and invalid IDs. The server still scans rows. The comparison excludes
+headers and says nothing about latency. The previous server at
+`072cc1205` returned HTTP 400 for the filtered cursor request.
+
+For the generated browser, run
+`SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" ./node_modules/.bin/playwright test tests/links.spec.mjs -g 'stored reference filters' --workers=1`.
+The check opens a customer's contacts, inspects the requests, downloads
+a filtered CSV and verifies that invalid IDs disable export. The browser
+and Rust client checks used the compiler built at `3372a43f3`.
+
 ## Stored boolean filters
 
 Run `node rollup-server.mjs "$OUT_DIR"` on the generated TeamDesk app.
@@ -475,7 +500,9 @@ with a readable lesson pointing at a hidden topic and two lessons sharing
 a visible topic. It checks the Rust request path and source precondition,
 adds the session cookie and passes the unmodified response to the
 [consumer](rust-client/src/bin/labeled.rs). The two topic IDs differ by
-one above JavaScript's safe integer range. The consumer also checks a
+one above JavaScript's safe integer range. The consumer requests each
+ID separately and checks the exact lesson IDs. For the hidden topic,
+the lesson remains readable and the label stays absent. It also checks a
 synthetic Node self-link and rejects a rounded numeric label. The
 [TeamDesk cases](rust-client/src/bin/teamdesk.rs) exercise both full
 and task-only clients against the same valid and malformed windows.

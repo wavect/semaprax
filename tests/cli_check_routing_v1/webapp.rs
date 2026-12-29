@@ -94,7 +94,10 @@ fn inventory(example: &str, module: &str) -> Value {
         routes["list"]["query"]["filter.{bool_field}"],
         "true_or_false"
     );
-    assert_eq!(routes["list"]["query"]["filter.{ref_field}"], "positive_i64");
+    assert_eq!(
+        routes["list"]["query"]["filter.{ref_field}"],
+        "positive_i64"
+    );
     assert_eq!(routes["list"]["reserved"], json!(["q", "format"]));
     assert_eq!(routes["list"]["invalid_query"], 400);
     assert_eq!(

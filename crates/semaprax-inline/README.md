@@ -150,7 +150,25 @@ fn main() -> Result<(), packet::CallError> {
 }
 ```
 
-Each public call creates a fresh SDK. For example, `packet::copy` returns
+For a single call, use a free function such as `packet::copy`. Each free
+function creates a fresh SDK instance. For repeated calls, create a mutable
+session and use the same short names as methods. For example, replace
+`main` above with this version.
+
+```rust
+fn main() -> Result<(), packet::CallError> {
+    let mut session = packet::Session::new()?;
+    let bytes = session.copy(b"ab")?;
+    assert_eq!(session.length("é")?, 2);
+    assert_eq!(bytes, b"ab");
+    Ok(())
+}
+```
+
+A session reuses one safe SDK instance. Each method takes `&mut self`
+and settles its own native resources before returning, even on failure.
+Keep the session on one thread (`!Send` and `!Sync`). It uses no global
+session state and captures no host callbacks. Both forms of `copy` return
 `Result<Vec<u8>, packet::CallError>`. The error implements `Debug`.
 Use `private fn` for helpers that stay inside SEMAPRAX.
 
@@ -165,7 +183,9 @@ imports and permits.
 With the [preview tool](#preview-the-inline-rust-api), use `--source`
 to inspect the lowered module including private helpers. For owned blocks,
 `--rust-api` returns the exact `preview-owned` JSON with public exports
-sorted by ID. `--bindings` returns the v1 report with empty capabilities
+sorted by ID. The signatures describe the underlying SDK methods.
+The inline helper generates the short free functions and `Session` methods
+during the Cargo build. `--bindings` returns the v1 report with empty capabilities
 and bindings. The same `--diagnostic-json` option applies.
 
 With the [native tools configured](#run-the-example) and an absolute
@@ -548,17 +568,20 @@ target/inline-tools/debug/semaprax-inline preview --rust-api \
 Look for the `math.apply` export, `host.double` import and `host.math`
 capability. The command accepts one top-level `semaprax!` declaration under
 the [same input limits](#input-limits) as the Cargo helper. It clears the
-builder environment. For scalar blocks it runs `preview --stdin --rust-api --diagnostic-json`
-with the selected IDs and capabilities. Only the resulting SEMAPRAX module
-goes to the builder's stdin. Successful stdout matches the
+builder environment. Scalar and literal blocks use
+`preview --stdin --rust-api --diagnostic-json` with the selected IDs and
+capabilities. [Owned blocks](#borrow-text-and-return-owned-bytes) use
+`preview-owned --stdin --diagnostic-json` with sorted public export IDs.
+Only the resulting SEMAPRAX module goes to the builder's stdin.
+Successful stdout matches the corresponding
 [direct API preview](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
 byte for byte. Malformed or duplicate declarations and missing required
 capabilities fail without a partial report.
 
 Preview runs no Cargo commands, expands no macros, follows no Rust modules
 and writes no SDK. It neither executes nor type-checks Rust callbacks.
-The application still needs to supply the callbacks and explicitly grant
-the required capabilities at runtime.
+For blocks with imports, the application still needs to supply the callbacks
+and explicitly grant the required capabilities at runtime.
 
 ### Preview Rust bindings
 
@@ -788,7 +811,9 @@ expressions, multiple native SDKs or Project dependencies.
 Cargo build scripts and configured tools are trusted. The helper starts
 the explicit local builder with a cleared environment, the native tool
 paths, a private temporary directory and platform startup settings where
-needed. The builder receives the decoded SEMAPRAX source over stdin.
+needed. The builder receives the decoded or lowered SEMAPRAX source over
+stdin. The helper selects `owned --stdin` for owned blocks and
+`source --stdin` for scalar and literal blocks.
 It produces a fresh SDK below Cargo's `OUT_DIR`. The helper checks
 the returned target and emits a Rust macro matching the declaration's
 literal tokens. The matcher contains the source in Cargo scratch. Keep

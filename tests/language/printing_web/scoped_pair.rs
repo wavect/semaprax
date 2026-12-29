@@ -47,7 +47,10 @@ fn ordered_results_and_stable_graph() {
     let serial = codegen::emit_c(&parse(&plain, path).unwrap()).unwrap();
     assert!(!serial.contains("spx_pair_scope"));
     for tls in ["_Thread_local", "thread_local", "__thread"] {
-        assert!(!c.contains(tls), "unexpected TLS in standalone pair C: {tls}");
+        assert!(
+            !c.contains(tls),
+            "unexpected TLS in standalone pair C: {tls}"
+        );
     }
 }
 

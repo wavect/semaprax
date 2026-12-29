@@ -41,7 +41,9 @@ async function checkPaidFilters() {
     const filter = "filter.paid=" + paid;
     const matches = rows.filter(row => row.paid === paid);
     assert.equal(matches.length, paid ? 2 : 26);
-    assert.deepEqual(JSON.parse(await request("invoice?" + filter)), matches);
+    const body = await request("invoice?" + filter);
+    assert.deepEqual(JSON.parse(body), matches);
+    console.log(`TeamDesk ${filter} returns ${matches.length}/${rows.length} invoices, ${Buffer.byteLength(body)}/${Buffer.byteLength(all)} JSON bytes`);
     const selected = lines.filter((_, i) => rows[i].paid === paid);
     assert.equal(await request("invoice?format=csv&" + filter), [header, ...selected, ""].join("\r\n"));
     const cursor = "invoice/page?limit=1&" + filter;
@@ -64,7 +66,6 @@ async function checkPaidFilters() {
     }
   }
   await request("project?filter.over_budget=false", "GET", undefined, 400);
-  console.log("TeamDesk invoices: " + rows.length + " unfiltered, " + rows.filter(row => !row.paid).length + " unpaid");
   return header + "\r\n";
 }
 async function check(amount) {

@@ -408,6 +408,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
             });
         let text = scoped(&["--api", "--json"]);
         assert_eq!(text, format!("{expected}\n"));
+        assert!(plain.contains("filter.<bool field>=true|false"));
         let lines: Vec<_> = plain
             .lines()
             .filter(|line| {

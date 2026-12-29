@@ -66,6 +66,27 @@ try {
     assert.ok(!bytes.includes("Hidden title"));
     run(["--decode", id], bytes);
   }
+  // Compare one ordinary filtered window with a complete preview of the same
+  // two readable lessons. Count raw response bodies, without HTTP headers.
+  async function measure(args, expectedPath, status = 200) {
+    const [verb, route, pin] = JSON.parse(run(args));
+    assert.deepEqual([verb, route, pin], ["GET", expectedPath, header]);
+    const response = await local(route, { method: verb, headers });
+    assert.equal(response.status, status);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.ok(!bytes.includes("Hidden title"));
+    run([...args, String(response.status)], bytes);
+    return bytes.length;
+  }
+  const preview = (id, limit, status) => measure(
+    ["--links", id, String(limit)], `/api/topic/${id}/links?limit=${limit}`, status,
+  );
+  await preview(hidden, 25, 404);
+  const window = await measure(["--window", visible], "/api/lesson/window?page=1&filter.topic_id=" + visible);
+  const counts = await preview(visible, 0);
+  const first = await preview(visible, 1);
+  const complete = await preview(visible, 25);
+  console.log("Lesson response body bytes", JSON.stringify({ window, counts, first, complete }));
 } finally {
   await stop(fixture);
 }

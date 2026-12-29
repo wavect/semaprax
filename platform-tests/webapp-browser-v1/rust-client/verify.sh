@@ -30,6 +30,7 @@ project "$here/rust-client/edge.spx" edge_web
 cp "$here/lesson.spx" "$root/lesson.spx"
 "$SEMAPRAX_BIN" webapp "$root/lesson.spx" -o "$root/lesson"
 "$SEMAPRAX_BIN" webapp "$root/lesson.spx" --rust-client --entity lesson >"$root/client/src/lesson_web.rs"
+"$SEMAPRAX_BIN" webapp "$root/lesson.spx" --rust-client --read-only --entity topic >"$root/client/src/topic_web.rs"
 "$SEMAPRAX_BIN" webapp "$here/links.spx" --rust-client --entity node >"$root/client/src/node_web.rs"
 cd "$root/client"
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"

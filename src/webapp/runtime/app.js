@@ -1071,16 +1071,30 @@ function signIn() {
     ev.preventDefault();
     if (changingSession || !login.isConnected) return;
     changingSession = true;
-    ++seq;
+    const mine = ++seq;
+    let dispatched = false;
     try {
-      const res = await api("POST", "/api/session", null, JSON.stringify({ login: login.value, password: pw.value }));
+      const res = await api("POST", "/api/session", null,
+        JSON.stringify({ login: login.value, password: pw.value }), () => {
+          if (mine !== seq || !login.isConnected) return false;
+          dispatched = true;
+          return true;
+        });
+      if (!res || mine !== seq) return;
       if (res.status !== 200) {
         err.textContent = res.data?.error || "sign-in failed (" + res.status + ")";
         return;
       }
     } catch (error) {
+      if (mine !== seq) return;
       if (error instanceof SourceMismatch) return requireReload();
-      err.textContent = "Cannot reach the server";
+      if (dispatched) {
+        // The browser may have received a session cookie before the
+        // response body failed. Never invite an automatic resubmission.
+        login.value = pw.value = "";
+        return unconfirmedSession("Sign-in not confirmed. You may already be signed in.");
+      }
+      err.textContent = "Cannot reach the server. No sign-in request was sent.";
       return;
     } finally { changingSession = false; }
     clearSession();
@@ -1091,20 +1105,20 @@ function signIn() {
       h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, "Sign in")))));
   login.focus();
 }
-// A stale view can get 401 while the browser still holds a valid session.
-// Discover the current account only on request. Never replay the DELETE.
-function unconfirmedSignOut() {
+// Discover the current account only on request. Never replay a session change.
+function unconfirmedSession(message) {
   const mine = ++seq, hash = location.hash;
   clearSession();
   const check = h("button", { type: "button", onclick: () => {
     if (mine === seq && hash === location.hash && check.isConnected) void route();
   } }, "Check session");
   $main.replaceChildren(h("div", { class: "flash", role: "alert" },
-    "Sign-out not confirmed. You may still be signed in. ", check));
+    message, " ", check));
   check.focus();
 }
 async function signOut(event) {
   if (changingSession || !ME || !event.currentTarget.isConnected) return;
+  const unconfirmedSignOut = () => unconfirmedSession("Sign-out not confirmed. You may still be signed in.");
   const pin = PIN;
   changingSession = true;
   const mine = ++seq;

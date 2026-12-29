@@ -40,6 +40,53 @@ does not authenticate a user, identify a compiler or runtime version,
 or verify that a server is running unmodified code. A client with the
 same source still needs compatible generated code.
 
+## Direct HTTPS
+
+For a single server with an operator-managed key and certificate, run
+the generated application over HTTPS. This example binds all IPv4
+interfaces on port 8443. Replace the example hostname and paths.
+
+```sh
+node server.mjs --host 0.0.0.0 --data /srv/workboard/data \
+  --https-origin https://app.example.org:8443 \
+  --tls-cert /run/workboard/chain.pem --tls-key /run/workboard/key.pem
+```
+
+1. For an account app, create the first account over a private loopback
+   connection with `--setup` before exposing the service. Stop the setup
+   process. Reuse its data directory. Setup grants unrestricted access
+   before the first password. Restrict access to that host during setup.
+2. Use a dedicated hostname and the exact HTTPS origin without a trailing
+   slash, credentials, query, fragment or default port. The origin supplies
+   the listening port (443 by default). The bind address remains loopback
+   unless `--host` selects another address. Restrict inbound traffic to
+   the intended interface and port.
+3. Give the service account exclusive write access to its data directory.
+   Keep the PEM private key separate from the app and data. Limit key read
+   access to the service account. Provide the leaf certificate first in
+   the chain. Rotate certificates and restart the service before expiry.
+
+All three HTTPS flags are required together. An invalid configuration,
+an expired or mismatched leaf, a missing subject alternative name for
+the host, a bad key, `--port` or `--setup` refuses startup before data
+initialization. There is no HTTP fallback. The server uses
+[Node HTTPS](https://nodejs.org/api/https.html) with TLS 1.2 or newer.
+Clients still need to validate the trust chain and hostname.
+
+Every request needs the configured Host including any nondefault port.
+If Origin is supplied it must exactly match. Forwarding headers confer
+no trust. The session and CSRF cookie names become `__Host-sid` and
+`__Host-csrfSeed`. Both have [Secure, Path=/ and no Domain](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes)
+in addition to HttpOnly and SameSite=Strict. HTTP cookie names are ignored.
+The server sends a same-origin content security policy, disables framing
+and referrers, and sets one year of HSTS. Plan for continued HTTPS on
+this hostname before enabling HSTS.
+
+HTTPS does not add authentication to an app without accounts. The server
+still has one local writer, process-local rate limits and operator-managed
+backups. It provides no certificate automation, distributed coordination
+or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
+
 ## Sign-in and CSRF
 
 The generated server accepts at most five sign-in attempts per login and twenty

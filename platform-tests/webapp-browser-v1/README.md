@@ -87,6 +87,34 @@ before and after a workflow transition, an overflowing sum and a switch
 to a reader with limited visibility. Flags isolates Boolean counts and
 checks that HTML-like strings stay plain text.
 
+## Direct HTTPS
+
+From the repository root with Node 22+, OpenSSL 3, the pinned Playwright
+dependencies and Chromium installed, run the two checks in sequence.
+Use a private temporary directory and delete the test key after the run.
+
+```sh
+umask 077
+d=$(mktemp -d)
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$d/board"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+  -keyout "$d/key.pem" -out "$d/cert.pem"
+cd platform-tests/webapp-browser-v1
+node https.mjs "$d/board" "$d/cert.pem" "$d/key.pem"
+SEMAPRAX_WORKBOARD_ROOT="$d/board" SEMAPRAX_TEST_CERT="$d/cert.pem" \
+  SEMAPRAX_TEST_KEY="$d/key.pem" ./node_modules/.bin/playwright test tests/https.spec.mjs --workers=1
+```
+
+The [Node fixture](https.mjs) verifies the loopback server against the
+temporary certificate. It checks startup refusal, Host, Origin, cookie
+scope, session changes and CSRF. The [Chromium test](tests/https.spec.mjs)
+allows that ephemeral public key, then signs in, saves a task and signs
+out under the delivered policy. Chromium does not test public CA trust.
+Both passed locally on macOS with the Workboard schema from the CLI
+built at `36a40f168` and the runtime files from `0e25d7286`.
+No external service was deployed.
+
 ## Application source changes
 
 Generate two Workboard applications with the same action signature and

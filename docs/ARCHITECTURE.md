@@ -5949,6 +5949,10 @@ row-aware write policies. `webapp/runtime/runtime.js` owns the shared
 only on exact `false`, while the generated server retains the concrete
 post-validation permission check and re-resolves the principal after body
 reads. The partial preview grants no write authority.
+For [direct HTTPS](WEBAPP-PROJECTION-V3.md#direct-https), `server.mjs` reads
+the operator-selected PEM files and configures the listener before opening
+application data. `security.mjs` checks the pinned origin, sets browser
+policies and separates HTTPS cookies from development cookies.
 The embedded `security.mjs` owns bounded sign-in budgets and session-bound CSRF,
 and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected

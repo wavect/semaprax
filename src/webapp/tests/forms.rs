@@ -103,6 +103,7 @@ fn forms_refuse_ambiguous_names_accounts_and_dynamic_labels() {
 fn controls_and_hints_are_ordered_optional_metadata_only() {
     let plain = r#"module desk;
 record Task { title: string, done: bool, mail: string, phone: string, link: string, query: string, notes: string, }
+fn task_valid(title: string) -> bool requires string_len(title) > 0 { true }
 "#;
     let metadata = r#"
 record TaskControls { notes: string, title: string, query: string, mail: string, link: string, phone: string, }
@@ -167,7 +168,10 @@ fn controls_reject_ambiguous_or_dynamic_metadata() {
 fn task_{name}() -> {record} {{ {record} {{ title: \"text\" }} }}"
         );
         let check = |case: &str, body: String, code: &str| {
-            let path = write_temp(&format!("controls-{name}-{case}"), &format!("{ENTITY}{body}"));
+            let path = write_temp(
+                &format!("controls-{name}-{case}"),
+                &format!("{ENTITY}{body}"),
+            );
             let errors = generate(&path).unwrap_err();
             assert_eq!(errors[0].code, code, "{name}-{case}: {errors:?}");
         };

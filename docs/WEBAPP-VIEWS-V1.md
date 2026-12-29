@@ -415,6 +415,40 @@ and saving use the original line endings. Changing the text uses the
 control's current value, including any LF line breaks. Clearing the
 control sends an empty value through the usual checks.
 
+## Choose controls and field help
+
+In [Tickets](../examples/webapp/tickets.spx), a new message starts with a
+text area. The note code stays on a single line even though its name
+contains `note`. The contact field requests an email keyboard.
+
+```spx
+record TicketControls {
+    contact: string,
+    message: string,
+    note_code: string,
+}
+
+fn ticket_controls() -> TicketControls
+{
+    TicketControls { contact: "email", message: "multiline", note_code: "text" }
+}
+```
+
+Select any subset of stored string fields. Use `text`, `multiline`,
+`email`, `tel`, `url` or `search`. The last four set the keyboard hint on a
+text input so the browser preserves whitespace. Put validation in the
+record's `requires` clauses. Omitted fields keep their default controls,
+and stored line breaks still take precedence when editing.
+
+For help beside a field, pair `TicketHints` with `ticket_hints()` in the
+same way. Each entry is a nonblank string and can describe any stored
+field, including a checkbox. The browser renders help as plain text and
+links it to the input with `aria-describedby`.
+
+Both pairs are optional. Use a pure, parameterless function returning a
+direct record constructor with literal strings. Neither pair changes the
+stored data or API. Account fields keep the built-in controls and help.
+
 ## Set editable starting values
 
 Workboard starts each new task at three points. Enter a title to see

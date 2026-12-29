@@ -793,3 +793,14 @@ tokens and 211 cl100k_base tokens per generated module on Workboard,
 TeamDesk, task-only TeamDesk and the edge fixture. Both renderers used
 the same checked inputs with the local `53471376b` compiler library and
 `tiktoken` 0.12.0 `encode_ordinary`.
+
+## Tickets form controls
+
+After installing Chromium and the pinned dependency above, run from the
+repository root to check labels, help, validation and multiline edits.
+
+```sh
+export SEMAPRAX_TICKETS_ROOT="$(mktemp -d)/tickets"
+"$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$SEMAPRAX_TICKETS_ROOT"
+(cd platform-tests/webapp-browser-v1 && npx playwright test tests/controls.spec.mjs)
+```

@@ -113,3 +113,10 @@ create a **Repair** using both. Set `estimated` to 8, `spent` to 3 and
 to **List**. The [table](../../docs/WEBAPP-VIEWS-V1.md#choose-table-columns)
 shows 5 under **Hours left**. Select that heading to sort. Search for
 `axle` to find the repair even though the table omits the notes.
+
+## Tickets
+
+[tickets.spx](tickets.spx) is a local example of
+[form controls and accessible field help](../../docs/WEBAPP-VIEWS-V1.md#choose-controls-and-field-help).
+Generate it with `semaprax webapp examples/webapp/tickets.spx -o ./tickets`.
+It has no account model. Use Workboard for the authenticated example.

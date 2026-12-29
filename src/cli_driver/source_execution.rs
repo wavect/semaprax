@@ -1423,7 +1423,7 @@ mod webapp_report;
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     use webapp_report::app_value;
     let (mut source, mut output, mut title) = (None, None, None);
-    let (mut api, mut json, mut mode, mut read_only) = (false, false, None, false);
+    let mut flags = webapp_report::Selectors::default();
     let (mut entities, mut args) = (Vec::new(), args.iter().map(String::as_str));
     while let Some(arg) = args.next() {
         match arg {
@@ -1432,10 +1432,13 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
             }
             "--title" if title.is_none() => title = Some(app_value(args.next())?),
             "--entity" => entities.push(webapp_report::entity(args.next())?),
-            "--api" if !api => api = true,
-            "--json" if !json => json = true,
-            "--read-only" if !read_only => read_only = true,
-            "--rust-client" | "--rust-api" | "--graph" if mode.is_none() => mode = Some(arg),
+            "--api" if !flags.api => flags.api = true,
+            "--json" if !flags.json => flags.json = true,
+            "--read-only" if !flags.read_only => flags.read_only = true,
+            "--pin-projection" if !flags.pin => flags.pin = true,
+            "--rust-client" | "--rust-api" | "--graph" if flags.mode.is_none() => {
+                flags.mode = Some(arg)
+            }
             option if option.starts_with('-') || source.is_some() => {
                 eprintln!("unknown or repeated webapp option `{option}`");
                 return Err(2);
@@ -1444,19 +1447,13 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
         }
     }
     let source = source.ok_or_else(webapp_report::usage)?;
-    if read_only || json || mode.is_some() || !entities.is_empty() {
-        let has_app = output.is_some() || title.is_some();
-        return webapp_report::print(&source, (api, json, mode, read_only), has_app, &entities);
+    if flags.is_report() || !entities.is_empty() {
+        return webapp_report::print(&source, flags, output.is_some(), title, &entities);
     }
-    let mut options = semaprax::webapp::ProjectionOptions::default();
-    if let Some(title) = title {
-        options = options
-            .with_title(title)
-            .map_err(|error| report(&[error], false))?;
-    }
+    let options = webapp_report::options(title)?;
     let projection = semaprax::webapp::generate_with_options(&source, &options)
         .map_err(|errors| report(&errors, false))?;
-    if api {
+    if flags.api {
         print!("{}", projection.api);
         return Ok(());
     }

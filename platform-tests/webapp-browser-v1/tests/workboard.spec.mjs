@@ -861,3 +861,80 @@ test("reapply a draft to each reviewed row before explicitly saving", async ({ p
     expect(audit).toContain('"title":["Estimate","Local estimate"]');
   } finally { await stop(fixture); }
 });
+
+test("Workboard locks a saving draft, restores error focus and ignores a late PUT after Cancel", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = path => new URL(path, fixture.baseURL).href;
+  const title = page.getByLabel("Task title"), points = page.getByLabel("Story points");
+  const form = page.locator("form").filter({ has: title });
+  const controls = [title, points, page.getByLabel("Delivery stage"), page.getByLabel("Review status"),
+    form.locator('button[type="submit"]')];
+  const saving = page.getByText("Saving…", { exact: true });
+  const writes = [];
+  const submit = async status => {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForFunction(() => !!window.releasePut);
+    expect(await page.evaluate(() => window.putStatus)).toBe(status);
+    await expect(form).toHaveAttribute("aria-busy", "true");
+    await expect(saving).toBeVisible();
+    for (const control of controls) await expect(control).toBeDisabled();
+    await form.evaluate(node => node.requestSubmit());
+  };
+  const release = () => page.evaluate(() => {
+    window.releasePut();
+    delete window.releasePut;
+  });
+  const enabled = async () => {
+    await expect(form).not.toHaveAttribute("aria-busy", "true");
+    await expect(saving).toBeHidden();
+    for (const control of controls) await expect(control).toBeEnabled();
+  };
+  try {
+    await createTask(page, url, "Estimate", 3);
+    await page.goto(url("#/task/1/edit"));
+    await title.fill("Submitted");
+    await points.fill("5");
+    page.on("request", req => {
+      if (req.method() === "PUT") writes.push([req.url(), req.postDataJSON()]);
+    });
+    // Hold each response after the network round trip. The second PUT commits
+    // on the server before Cancel takes us back to the detail page.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = async (path, opts) => {
+        const response = await original(path, opts);
+        if (opts?.method !== "PUT") return response;
+        const body = await response.text();
+        window.putStatus = response.status;
+        await new Promise(resolve => { window.releasePut = resolve; });
+        return { status: response.status, headers: response.headers, text: async () => body };
+      };
+    });
+    const message = "Recheck the estimate.";
+    await page.route(url("api/task/1"), route => route.fulfill({
+      status: 400, json: { errors: [{ field: "points", message }] },
+    }), { times: 1 });
+    await submit(400);
+    await release();
+    await expect(points).toBeFocused();
+    await expect(points).toHaveAttribute("aria-invalid", "true");
+    await expect(points).toHaveAccessibleDescription(message);
+    await expect(points).toHaveValue("5");
+    await expect(title).toHaveValue("Submitted");
+    await enabled();
+
+    await points.fill("6");
+    await submit(200);
+    await page.getByRole("link", { name: "Cancel", exact: true }).click();
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 6");
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await title.fill("New draft");
+    await release();
+    await enabled();
+    await expect(page).toHaveURL(url("#/task/1/edit"));
+    await expect(title).toHaveValue("New draft");
+    expect(writes).toEqual([5, 6].map(points => [url("api/task/1"),
+      { title: "Submitted", points, stage: "Open", review: "Open" }]));
+  } finally { await stop(fixture); }
+});

@@ -5,6 +5,8 @@ use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, To
 pub(super) struct Declaration {
     pub(super) name: String,
     pub(super) source: String,
+    /// One-based Rust line and scalar column immediately after the opening quote.
+    pub(super) raw_start: Option<(usize, usize)>,
     pub(super) exports: Vec<String>,
     pub(super) imports: Vec<String>,
     pub(super) capabilities: Vec<String>,
@@ -68,12 +70,27 @@ pub(super) fn parse(text: &str) -> Result<Declaration, String> {
     Ok(declaration)
 }
 
-fn literal(input: ParseStream<'_>) -> syn::Result<String> {
+fn literal(input: ParseStream<'_>) -> syn::Result<LitStr> {
     let value: LitStr = input.parse()?;
     if !value.suffix().is_empty() {
         return Err(input.error(BODY));
     }
-    Ok(value.value())
+    Ok(value)
+}
+
+// Only map a raw literal whose exact token body agrees with the SDK input.
+// syn strips the file BOM before lexing. Span columns count Unicode scalars
+// from zero, and every character of the opening delimiter is ASCII.
+fn raw_start(literal: &LitStr, source: &str) -> Option<(usize, usize)> {
+    let span = literal.span();
+    let token = span.source_text()?;
+    let (hashes, rest) = token.strip_prefix('r')?.split_once('"')?;
+    if !hashes.bytes().all(|b| b == b'#') || rest.strip_suffix(hashes)?.strip_suffix('"')? != source
+    {
+        return None;
+    }
+    let start = span.start();
+    (start.line != 0).then_some((start.line, start.column + hashes.len() + 3))
 }
 
 fn field(input: ParseStream<'_>, expected: &str) -> syn::Result<()> {
@@ -89,9 +106,10 @@ fn selection(input: ParseStream<'_>, key: &str, limit: usize) -> syn::Result<Vec
     bracketed!(list in input);
     let mut values = Vec::new();
     while !list.is_empty() {
-        let id = literal(&list)?;
+        let id = literal(&list)?.value();
         if values.len() >= limit
             || id.is_empty()
+            || id.starts_with('-')
             || id.len() > 128
             || !id.bytes().all(|b| {
                 b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
@@ -124,13 +142,15 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         field(input, "source")?;
-        let source = literal(input)?;
+        let token = literal(input)?;
+        let source = token.value();
         input.parse::<Token![;]>()?;
         if source.len() > 16_777_216 || source.trim().is_empty() {
             return Err(input.error(BODY));
         }
         Ok(Self {
             name,
+            raw_start: raw_start(&token, &source),
             source,
             exports,
             imports,
@@ -191,12 +211,41 @@ mod tests {
             ("\"math.apply\",", ""),
             ("host.double", "math.apply"),
             ("host.double", "BAD"),
+            ("host.double", "-host.double"),
+            ("host.math", "--help"),
+            ("math.apply", "-math.apply"),
             ("host.double", ""),
             ("a \"quoted\" } $name:tt", " "),
             ("$name:tt\"#;", "$name:tt\"#; $rest:tt;"),
         ] {
             assert_eq!(parse(&HOST.replace(old, new)).err().as_deref(), Some(BODY));
         }
+    }
+
+    #[test]
+    fn raw_origin_tracks_the_selected_token_across_unicode_and_crlf() {
+        let host = concat!(
+            "const OTHER: &str = r###\"\r\nα\"###;\r\n",
+            "semaprax! { mod math; exports [\"math.apply\"]; imports []; capabilities [];\r\n",
+            "/*🦀é*/ source r###\"\r\nα\"###; }",
+        );
+        let declaration = parse(host).unwrap();
+        assert_eq!(declaration.source, "\r\nα");
+        assert_eq!(declaration.raw_start, Some((4, 20)));
+    }
+
+    #[test]
+    fn raw_origin_counts_delimiters_and_excludes_the_file_bom() {
+        let prefix = "semaprax! { mod m; exports [\"a-b\"]; imports []; capabilities []; source ";
+        for hashes in ["", "#", "##"] {
+            let text = format!("\u{feff}{prefix}r{hashes}\"x\"{hashes}; }}");
+            assert_eq!(
+                parse(&text).unwrap().raw_start,
+                Some((1, prefix.len() + hashes.len() + 3))
+            );
+        }
+        let cooked = format!("{prefix}\"x\\n\"; }}");
+        assert_eq!(parse(&cooked).unwrap().raw_start, None);
     }
 
     #[test]

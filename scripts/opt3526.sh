@@ -25,32 +25,38 @@ cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
 cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
 cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
 cp "$example/src/main.rs" "$scratch/original.rs"
+cp "$example/callback.rs" "$scratch/callback.rs"
 cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 cd "$scratch/$example"
 
-cp "$scratch/original.rs" src/main.rs
-actual=$(cargo run --offline --locked --quiet --jobs 1)
-if [[ $actual != 42 ]]; then
-    echo "Expected 42, got '$actual'." >&2
-    exit 1
-fi
-echo "inline-functions result $actual"
+replay_caller() {
+    local name=$1 source=$2 edit=$3 actual deps bridges
+    cp "$source" src/main.rs
+    actual=$(cargo run --offline --locked --quiet --jobs 1)
+    if [[ $actual != 42 ]]; then
+        echo "Expected 42, got '$actual'." >&2
+        exit 1
+    fi
+    echo "$name result $actual"
 
-# Change only the second function. The original bridge must reject the
-# entire declaration before linking, without Cargo refreshing the matcher.
-deps="$CARGO_TARGET_DIR/debug/deps"
-bridges=("$deps"/libmath_bridge-*.rlib)
-if [[ ${#bridges[@]} != 1 || ! -f ${bridges[0]} ]]; then
-    echo "Expected one math_bridge rlib in $deps." >&2
-    exit 1
-fi
-sed 's/n > 0/n >= 0/' "$scratch/original.rs" > src/main.rs
-if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
-    --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
-    -o "$scratch/stale.rmeta" 2>"$scratch/stale.err" ||
-    ! grep -Fq SPX-INLINE004 "$scratch/stale.err"; then
-    echo 'Expected SPX-INLINE004 for a stale bridge matcher.' >&2
-    cat "$scratch/stale.err" >&2
-    exit 1
-fi
-echo 'stale matcher rejected (SPX-INLINE004)'
+    # Check the edited declaration against this bridge without invoking Cargo again.
+    deps="$CARGO_TARGET_DIR/debug/deps"
+    bridges=("$deps"/libmath_bridge-*.rlib)
+    if [[ ${#bridges[@]} != 1 || ! -f ${bridges[0]} ]]; then
+        echo "Expected one math_bridge rlib in $deps." >&2
+        exit 1
+    fi
+    sed "$edit" "$source" > src/main.rs
+    if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+        --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+        -o "$scratch/stale.rmeta" 2>"$scratch/stale.err" ||
+        ! grep -Fq SPX-INLINE004 "$scratch/stale.err"; then
+        echo "Expected SPX-INLINE004 for a stale $name bridge matcher." >&2
+        cat "$scratch/stale.err" >&2
+        exit 1
+    fi
+    echo "$name stale matcher rejected (SPX-INLINE004)"
+}
+
+replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
+replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'

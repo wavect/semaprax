@@ -184,7 +184,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all six callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all seven callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -195,6 +195,54 @@ and 66 tokens for this callback block, compared with 477 bytes and 136
 tokens for its explicit equivalent. Both encodings agree. The comparison
 covers the declarations through the closing newline and verifies identical
 SDK API previews. It excludes the trusted host implementation and grants.
+
+### Bind imports to functions in the caller
+
+When every callback has a fixed Rust implementation, put `bind` after
+each failure policy. The [complete caller](../../examples/calculator-rust/inline-functions/bound.rs)
+defines `host::double` and `host::record` in the application crate.
+
+```rust
+use math_bridge::semaprax;
+
+semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure status "host.math.v1" bind crate::host::double;
+    import rust fn notify(value: i64) -> ()
+        effects { host.math }
+        failure infallible bind crate::host::record;
+    fn apply(value: i64) -> i64 uses { host.math } {
+        let result_value = twice(value);
+        notify(result_value);
+        result_value + 2
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut sdk = math::connect(&["host.math"])?;
+    println!("{}", sdk.apply(20)?);
+    Ok(())
+}
+```
+
+Bind every import in the block or omit all bindings and supply
+`math::Functions` manually as above. Each path starts with `crate::`
+followed by one to eight plain identifiers using lowercase ASCII letters,
+digits and underscores. Rust resolves the paths in the caller and checks
+them as safe function pointers. Here `double` must match
+`fn(i64) -> Result<i64, math::ImportError>` and `record` must match
+`fn(i64) -> ()`.
+
+The generated `math::connect` still requires explicit runtime grants.
+Review the Rust functions as trusted host code. The [SDK preview](#preview-the-inline-rust-api)
+is unchanged by binding. It omits the Rust paths and `connect` helper
+and never runs the functions.
+
+With the [native tools configured](#run-the-example) and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --bound-only` from the repository root.
 
 ### Reuse a callback result
 

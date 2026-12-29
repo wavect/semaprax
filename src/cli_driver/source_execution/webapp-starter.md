@@ -11,6 +11,18 @@ Run all commands from this project directory on a trusted machine.
 Keep the port private and do not forward it. Anyone who can reach the
 server during setup has full access until the first password is saved.
 
+Before starting Node, check the eight site files against the source with
+the same trusted compiler. Keep the directory and its parent private and
+unchanged through launch. The check writes nothing and loads no JavaScript.
+
+```sh
+semaprax webapp workboard.spx --verify-site site
+```
+
+Continue only if verification succeeds. On `SPX-WA104`, inspect the site
+for missing, extra, linked or changed files. Regenerate in a fresh
+directory and verify again before starting the server.
+
 ```sh
 node site/server.mjs --host 127.0.0.1 --port 0 --data data --setup
 ```
@@ -59,17 +71,22 @@ the server before replacing the generated files.
 semaprax webapp workboard.spx --api
 semaprax webapp workboard.spx --graph
 semaprax webapp workboard.spx -o site
+semaprax webapp workboard.spx --verify-site site
 ```
 
-After successful generation, restart with the same data and reload the
-browser. If the stored schema changed, review the migration and test it
-on a backup copy before using `--migrate` on live data. Removed fields
+If you customize the title, pass the same `--title` value to generation
+and verification. Keep the source filename unchanged. After both commands
+succeed, restart with the same data and reload the browser.
+
+If the stored schema changed, review the migration and test it on a
+backup copy before using `--migrate` on live data. Removed fields
 can lose data. New, renamed or retyped fields may need migration functions.
 
 ## Deploying beyond loopback
 
-For a fresh deployment, provision the first account offline with
-`--init-account` and protected JSON on stdin. Start HTTPS separately
+Verify the deployed copy before running Node. For a fresh deployment,
+provision the first account offline with `--init-account` and protected
+JSON on stdin. Start HTTPS separately
 with a dedicated origin, certificate and private key. Keep secrets
 outside this project. See `docs/WEBAPP-PROJECTION-V3.md` in the
 [SEMAPRAX repository](https://github.com/wavect/semaprax) at your compiler

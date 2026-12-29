@@ -118,6 +118,31 @@ After editing, stop the server and run
 `semaprax webapp workboard.spx -o site` from the project directory.
 Check stored data compatibility before restarting.
 
+## Verify a site before launch
+
+Run `semaprax webapp <file> --verify-site <dir> [--title text]` before
+deployment and again on the deployed copy before starting Node. Use the
+same trusted compiler, source basename, source bytes and title as generation.
+For a starter with the default title, run this from the project directory.
+
+```sh
+semaprax webapp workboard.spx --verify-site site
+```
+
+The compiler regenerates the expected [output](#output) in memory and
+compares all eight direct file names and contents byte for byte, including
+the source filename comment in `schema.js`. It loads no JavaScript and
+writes nothing. Only `--title` can accompany this check.
+
+Missing, extra, linked, non-regular or changed entries fail with
+`SPX-WA104` and exit status 1. Keep data and backups outside the site.
+On failure, stop deployment, inspect the mismatch and regenerate into
+a fresh directory before checking again.
+
+Use trusted parent directories and keep paths and contents stable through
+launch. A successful comparison cannot authenticate the source or tell
+you which code a running process loaded.
+
 ## Output
 
 The `-o` directory (default `webapp`) receives `schema.js`, the only

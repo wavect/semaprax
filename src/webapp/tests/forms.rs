@@ -146,8 +146,65 @@ fn task_hints() -> TaskHints {
 }
 
 #[test]
+fn rule_messages_preserve_checked_rules_api_and_constructor_identity() {
+    let plain = format!(
+        r#"{ENTITY}
+record TaskHints {{ title: string, }}
+fn task_hints() -> TaskHints {{ TaskHints {{ title: "Short title" }} }}
+"#
+    );
+    let metadata = r#"
+@id("desk.errors")
+record TaskErrors { done: string, title: string, }
+@id("desk.messages")
+fn task_errors() -> TaskErrors {
+    TaskErrors { title: "Enter a \"title\" & <text>", done: "Check this field" }
+}
+"#;
+    let messages = r#",
+    ruleMessages: [
+      { name: "done", text: "Check this field" },
+      { name: "title", text: "Enter a \"title\" & <text>" },
+    ]"#;
+    let source = format!("{plain}{metadata}");
+    let path = write_temp("rule-messages", &source);
+    let original = generate(&write_temp("rule-messages-plain", &plain)).unwrap();
+    let projected = generate(&path).unwrap();
+    assert_eq!(projected.counts.rules, 1);
+    assert_eq!(projected.counts, original.counts);
+    assert_eq!(projected.api, original.api);
+    assert_eq!(projected.files[1..], original.files[1..]);
+    let body = schema_body(&projected, &source);
+    assert_eq!(body.matches(messages).count(), 1, "{body}");
+    assert_eq!(
+        body.replacen(messages, "", 1),
+        schema_body(&original, &plain)
+    );
+
+    let (program, canonical) = crate::parse_canonical(&source, &path).unwrap();
+    let formatted = write_temp("rule-messages-formatted", &canonical);
+    let (reparsed, again) = crate::parse_canonical(&canonical, &formatted).unwrap();
+    assert_eq!(again, canonical);
+    let revision = crate::graph::revision(&program);
+    assert_eq!(revision, crate::graph::revision(&reparsed));
+    let graph: serde_json::Value = serde_json::from_str(&graph_json(&formatted).unwrap()).unwrap();
+    assert_eq!(graph["revision"], revision);
+    let nodes = graph["nodes"].as_array().unwrap();
+    let node = |name: &str| nodes.iter().find(|node| node["name"] == name).unwrap();
+    assert_eq!(node("TaskErrors")["id"], "desk.errors");
+    let builder = node("task_errors");
+    assert_eq!(builder["id"], "desk.messages");
+    assert_eq!(builder["body"]["tail"]["kind"], "construct_record");
+    assert_eq!(builder["body"]["tail"]["record"], "desk.errors");
+}
+
+#[test]
 fn controls_preserve_scalar_computations_and_unpaired_records() {
-    for (record, name) in [("TaskControls", "controls"), ("TaskHints", "hints")] {
+    for (record, name) in [
+        ("TaskControls", "controls"),
+        ("TaskHints", "hints"),
+        ("TaskErrors", "errors"),
+    ] {
         let source = format!(
             "{ENTITY}record {record} {{ label: string, }}
 fn task_{name}(title: string) -> string {{ title }}"
@@ -156,13 +213,18 @@ fn task_{name}(title: string) -> string {{ title }}"
         assert_eq!(projected.counts.entities, 2);
         assert!(projected.api.contains(&format!("task_{name} label:string")));
         assert!(schema(&projected).contains(&format!("name: \"{name}\", type: \"string\"")));
-        assert!(!schema(&projected).contains(&format!("{name}: [")));
+        let key = if name == "errors" { "ruleMessages" } else { name };
+        assert!(!schema(&projected).contains(&format!("{key}: [")));
     }
 }
 
 #[test]
 fn controls_reject_ambiguous_or_dynamic_metadata() {
-    for (record, name) in [("TaskControls", "controls"), ("TaskHints", "hints")] {
+    for (record, name) in [
+        ("TaskControls", "controls"),
+        ("TaskHints", "hints"),
+        ("TaskErrors", "errors"),
+    ] {
         let pair = format!(
             "record {record} {{ title: string, }}
 fn task_{name}() -> {record} {{ {record} {{ title: \"text\" }} }}"

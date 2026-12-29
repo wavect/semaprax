@@ -126,7 +126,7 @@ fn bounded_collection_outcome_graph_and_hostile_ownership_are_authenticated() {
             diagnostic.code == "SPX-O101"
                 && diagnostic.message == "use of resource `value` after ownership was moved"
                 && diagnostic.help.as_deref()
-                    == Some("borrow the resource if the callee does not need ownership")
+                    == Some("borrow the resource if the callee does not need ownership; `consume` takes `value` as `own` because line 49, column 12 matches it with `match own`; a mode that is not written is chosen from the body")
         }),
         "{diagnostics:?}"
     );

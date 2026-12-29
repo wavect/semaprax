@@ -33,6 +33,8 @@ mod sha256;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
+#[path = "wasm/calculator_profiles.rs"]
+mod calculator_profiles;
 #[path = "wasm/internal_strings_v1.rs"]
 mod internal_strings_v1;
 #[path = "wasm/internal_strings_web_v1.rs"]

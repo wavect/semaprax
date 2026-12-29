@@ -415,7 +415,17 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
             _ => unreachable!("checked owned-data type"),
         }
     }
-    let mut out = format!("pub use {root}::CallError;\n");
+    // Keep storage with its Rust owner. The SDK's invocation guard still
+    // closes the context before any result is visible, including errors.
+    let mut out = format!(
+        "pub use {root}::CallError;
+         pub struct Session({root}::NativeRustOwnedDataSdk);
+         impl Session {{
+             pub fn new() -> ::core::result::Result<Self, CallError> {{
+                 {root}::NativeRustOwnedDataSdk::new().map(Self)
+             }}"
+    );
+    let mut functions_out = String::new();
     // On these restricted names, only underscore and the separator need
     // escaping in the v8 stable-ID encoding.
     let prefix = module.replace('_', "_underscore_");
@@ -431,13 +441,53 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
         let result = ty(function.result);
         writeln!(
             out,
+            "pub fn {name}(&mut self, {signature}) -> ::core::result::Result<{result}, CallError> {{
+                self.0.spx_{prefix}_dot_{suffix}({arguments})
+            }}"
+        )
+        .unwrap();
+        writeln!(
+            functions_out,
             "pub fn {name}({signature}) -> ::core::result::Result<{result}, CallError> {{
-            {root}::NativeRustOwnedDataSdk::new()?.spx_{prefix}_dot_{suffix}({arguments})
-        }}"
+                Session::new()?.{name}({arguments})
+            }}"
         )
         .unwrap();
     }
+    out.push_str("}\n");
+    out.push_str(&functions_out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_inline_session_constructs_once_and_dispatches_through_the_retained_sdk() {
+        let decl = declaration::parse(
+            "semaprax! { mod data_api; owned;
+                private fn identity(x: i64) -> i64 { x }
+                fn initial() -> i64 { identity(42) }
+                fn copy_bytes(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+            }",
+        )
+        .unwrap();
+        let functions = decl.owned.as_deref().unwrap();
+        for root in ["self::__semaprax_sdk", "$crate::__semaprax_sdk"] {
+            let code = owned_exports(&decl.name, functions, root);
+            assert_eq!(code.matches("NativeRustOwnedDataSdk::new()").count(), 1);
+            assert!(code.contains(&format!(
+                "pub struct Session({root}::NativeRustOwnedDataSdk);"
+            )));
+            assert!(code.contains("self.0.spx_data_underscore_api_dot_initial()"));
+            assert!(
+                code.contains("self.0.spx_data_underscore_api_dot_copy_underscore_bytes(arg_0,)")
+            );
+            assert!(code.contains("Session::new()?.copy_bytes(arg_0,)"));
+            assert!(!code.contains("identity"));
+        }
+    }
 }
 
 fn compile(source: &str, adapter: bool) {

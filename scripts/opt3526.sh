@@ -5,8 +5,8 @@ set -euo pipefail
 if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
       $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --private-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--private-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --private-only && $1 != --owned-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--private-only|--owned-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -50,7 +50,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,private.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,private.rs,owned.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -154,4 +154,8 @@ if [[ $# == 0 || $1 == --closures-only ]]; then
 fi
 if [[ $# == 0 || $1 == --private-only ]]; then
     replay_caller inline-private "$scratch/private.rs" 's/private fn double/fn double/'
+fi
+if [[ $# == 0 || $1 == --owned-only ]]; then
+    # Change only the private helper body, leaving the public signatures intact.
+    replay_caller inline-owned "$scratch/owned.rs" 's/str_len_bytes(text)/str_len_bytes(text) + 1/'
 fi

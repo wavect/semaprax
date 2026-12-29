@@ -357,3 +357,46 @@ fn main() -> i64 { 0 }
         refused(bad, &format!("SPX-INLINE003 {location} {code}"));
     }
 }
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn callback_contracts_keep_predicates_pure_and_map_repeated_clauses() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(Path::new(&path)));
+    let host = CALLBACK.replace(
+        "uses { host.math } {",
+        r#"uses { host.math }
+        requires (value >= 0)
+        requires (value <= 20)
+        ensures (result >= 2)
+        ensures (result <= 42)
+    {"#,
+    );
+    let out = preview(&host);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let api = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(api.contains("\ncapabilities [host.math]\n"));
+    assert!(api.contains("export math.apply named::apply {value:i64} -> i64 "));
+    assert!(api.contains("import math.twice Callbacks.twice "));
+
+    // Both unknown identifiers are at column 28, in different repeated clauses.
+    for (predicate, invalid, line) in [
+        ("value <= 20", "value <= missing_limit", 7),
+        ("result <= 42", "result <= missing_limit", 9),
+    ] {
+        let bad = preview(&host.replace(predicate, invalid));
+        let error = std::str::from_utf8(&bad.stderr).unwrap();
+        assert!(error.contains("SPX-T202"), "{error}");
+        assert!(!error.contains("missing_limit"));
+        refused(bad, &format!("SPX-INLINE003 <stdin>:{line}:28 (SEMAPRAX "));
+    }
+    for (predicate, scalar) in [("value >= 0", "value"), ("result >= 2", "result")] {
+        refused(preview(&host.replace(predicate, scalar)), "SPX-C101");
+    }
+
+    // The function's uses clause permits this callback in its body only.
+    refused(
+        preview(&host.replace("value <= 20", "twice(value) <= 40")),
+        "SPX-INLINE003",
+    );
+}

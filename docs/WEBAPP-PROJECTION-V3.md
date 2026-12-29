@@ -278,7 +278,8 @@ existing, trusted parent.
 node server.mjs --data DIR --backup-to BACKUP_DIR
 ```
 
-No other flags are accepted. The command opens no listener and leaves
+For an [upgrade](#migrate-to-a-fresh-directory), add only `--for-migration`.
+The command opens no listener and leaves
 `DIR` unchanged. It reads one committed `state.json` snapshot (database
 v2 and auth v2) and checks the schema, rows, constraints, next IDs and
 password record format. It never falls back to mirrors. It drops sessions
@@ -335,6 +336,50 @@ reactivate accounts disabled since the snapshot and reinstate old passwords.
 Reapply revocations and rotate affected credentials before exposing the
 service. Stop the local check and [start HTTPS](#direct-https) with
 `--data NEW_DIR`.
+
+### Migrate to a fresh directory
+
+Keep both generated sites. Verify each with `--verify-site` against its
+own source, compiler and title. Rehearse with the old site reading the live
+data and the new site reading only the resulting backup. These commands
+open no listener. Use fresh destinations under trusted parents.
+
+```sh
+node old/server.mjs --data LIVE --backup-to BACKUP --for-migration
+node new/server.mjs --plan-migration BACKUP --expect-migration-sha256 MIGRATION_HEX
+```
+
+The backup adds `migration_sha256=<hex>` after the ordinary receipt.
+This domain-separated digest binds the SHA-256 of the exact session-free
+snapshot to the old account entity and login field. Save it independently
+with the ordinary digest. Supply its digits as `MIGRATION_HEX`. Keep the
+ordinary `sha256` for same-version restore.
+
+Planning takes no `--data` and writes no destination. It uses historical
+field descriptors and [explicit migration functions](#explicit-field-migration),
+checks the resulting rows and all ordinary constraints, and refuses login
+value changes. Password hashes and audit history carry over. Sessions do
+not. Review the single JSON line with schema `semaprax.webapp-migration.v1`.
+
+- Check `changed` and each entry in `entities` for `path`, `status`
+  (`retained`, `added` or `removed`), `rows` and the field lists `added`,
+  `removed`, `retyped` and `transformed`.
+- Check `source_digest` and `projection_digest` against the intended site.
+  Retain `input_sha256`, `output_sha256` and the reviewed `plan_sha256`.
+  Supply the latter as `PLAN_HEX` when applying the plan.
+
+```sh
+node new/server.mjs --migrate-from BACKUP --expect-migration-sha256 MIGRATION_HEX \
+  --expect-plan PLAN_HEX --data NEW_DIR
+```
+
+Success returns the same JSON and writes only `state.json` in the fresh
+directory. Start the new site there on loopback. Verify sign-in, data,
+audit history and role or policy changes, even when the schema is unchanged.
+For cutover, stop writes and repeat the entire sequence with a final backup,
+new destinations and a newly reviewed plan. Keep the old site and data
+private. Switching back can lose later writes and restore revoked access
+or old passwords. Reconcile changes before rollback.
 
 ## Sign-in and CSRF
 
@@ -846,7 +891,8 @@ are not added by this contract. Checking is quadratic for same-table constraints
 ## Explicit field migration
 
 New databases save envelope version 2 with stored field descriptors and enums.
-A changed schema refuses startup until the operator supplies `--migrate`.
+Ordinary startup refuses a changed schema. Use the [fresh-directory workflow](#migrate-to-a-fresh-directory)
+or opt into in-place migration with `--migrate`.
 A missing, renamed, or retyped field requires a pure
 `<entity>_migrate_<destination>` function returning that field's exact type.
 Parameters `old_<field>` declare the previous scalar types. Zero parameters

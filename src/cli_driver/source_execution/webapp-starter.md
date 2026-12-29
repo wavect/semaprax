@@ -97,8 +97,9 @@ revocations and rotate affected credentials before exposing the service.
 
 ## Inspect and regenerate
 
-Edit `workboard.spx`. Inspect the HTTP API and semantic graph, then stop
-the server before replacing the generated files.
+For a stored schema change, keep the old site and follow the upgrade
+steps below. For other changes, edit `workboard.spx`, inspect the API
+and graph, then stop the server before replacing the generated files.
 
 ```sh
 semaprax webapp workboard.spx --api
@@ -111,9 +112,36 @@ If you customize the title, pass the same `--title` value to generation
 and verification. Keep the source filename unchanged. After both commands
 succeed, restart with the same data and reload the browser.
 
-If the stored schema changed, review the migration and test it on a
-restored copy before using `--migrate` on live data. Removed fields
-can lose data. New, renamed or retyped fields may need migration functions.
+## Rehearse a schema upgrade
+
+Verify `site/` against the old source before editing. Generate the new
+site separately and verify it against the updated source. New, renamed
+or retyped fields may need migration functions. Removed fields can lose
+data. Use fresh paths and an existing private `backups/` directory.
+
+```sh
+semaprax webapp workboard.spx -o next-site
+semaprax webapp workboard.spx --verify-site next-site
+node site/server.mjs --data data --backup-to backups/trial --for-migration
+node next-site/server.mjs --plan-migration backups/trial --expect-migration-sha256 MIGRATION_HEX
+```
+
+Save the backup receipt independently. Replace `MIGRATION_HEX` with the
+digits from `migration_sha256`. Review the JSON plan, including affected
+fields and row counts. Use its `plan_sha256` digits for `PLAN_HEX`.
+
+```sh
+node next-site/server.mjs --migrate-from backups/trial --expect-migration-sha256 MIGRATION_HEX \
+  --expect-plan PLAN_HEX --data backups/trial-data
+node next-site/server.mjs --host 127.0.0.1 --port 0 --data backups/trial-data
+```
+
+The new copy retains password hashes and starts without sessions.
+Sign in again and check data, audit history and permissions.
+Stop writes before repeating the backup,
+plan and migration for cutover with fresh paths and newly reviewed digests.
+Keep the old site and data private. Rolling back can lose newer writes
+and reinstate old credentials.
 
 ## Deploying beyond loopback
 

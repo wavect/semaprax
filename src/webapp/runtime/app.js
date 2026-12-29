@@ -95,6 +95,7 @@ function destination(hash) {
   if (extra !== undefined || (action !== undefined && action !== "edit")) return {};
   if (!path && id === undefined) return { kind: "dashboard" };
   if (path === "~audit" && id === undefined) return { kind: "audit", path };
+  if (ACC && path === "~sessions" && id === undefined) return { kind: "sessions", path };
   if (!Object.hasOwn(ents, path)) return {};
   const e = ents[path];
   if (!id && !action) return { kind: "list", path, e };
@@ -192,6 +193,17 @@ async function loadRoute(target, me, setup, pin, current) {
     if (!current() || (ACC && status === 401)) return null;
     if (status !== 200) throw new Error("invalid dashboard (" + status + ")");
     return { rows, index, tiles: dashboardData(data) };
+  }
+  if (kind === "sessions") {
+    if (!me) return { rows, index }; // Setup is not a signed-in session.
+    const { status, data } = await api("GET", "/api/session/all", pin);
+    if (!current() || status === 401) return null;
+    const require = ok => { if (!ok) throw new Error("invalid session summary (" + status + ")"); };
+    require(status === 200 && exactKeys(data, "active", "issuedAt", "expiresAt"));
+    const active = decodeCount(data.active, require);
+    const issuedAt = decodeCount(data.issuedAt, require), expiresAt = decodeCount(data.expiresAt, require);
+    require(active > 0 && issuedAt < expiresAt && expiresAt <= 8_640_000_000_000_000);
+    return { rows, index, sessions: { active, issuedAt, expiresAt } };
   }
   if (kind === "list") {
     // Reuse search terms only for the same session. Labels belong to this
@@ -1169,7 +1181,7 @@ function signIn() {
         // The browser may have received a session cookie before the
         // response body failed. Never invite an automatic resubmission.
         login.value = pw.value = "";
-        return unconfirmedSession("Sign-in not confirmed. You may already be signed in.");
+        return sessionNotice("Sign-in not confirmed. You may already be signed in.");
       }
       err.textContent = "Cannot reach the server. No sign-in request was sent.";
       return;
@@ -1183,7 +1195,7 @@ function signIn() {
   login.focus();
 }
 // Discover the current account only on request. Never replay a session change.
-function unconfirmedSession(message) {
+function sessionNotice(message) {
   const mine = ++seq, hash = location.hash;
   clearSession();
   const check = h("button", { type: "button", onclick: () => {
@@ -1193,17 +1205,36 @@ function unconfirmedSession(message) {
     message, " ", check));
   check.focus();
 }
-async function signOut(event) {
+function sessionReview({ active, issuedAt, expiresAt }, current) {
+  const time = ms => {
+    const date = new Date(ms);
+    return h("time", { datetime: date.toISOString() }, date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" }));
+  };
+  return h("div", {}, h("h1", {}, "Active sessions"),
+    h("p", {}, "Active sessions: " + active),
+    h("p", {}, "This session started ", time(issuedAt), " and expires ", time(expiresAt), "."),
+    h("p", {}, "Use Sign out to end only this session. Ending all sessions signs you out of this account on every device, including this one."),
+    h("button", { type: "button", class: "del", onclick: event => {
+      if (current()) void signOut(event, true);
+    } }, "End all sessions"));
+}
+
+async function signOut(event, all = false) {
   if (changingSession || !ME || !event.currentTarget.isConnected) return;
-  const unconfirmedSignOut = () => unconfirmedSession("Sign-out not confirmed. You may still be signed in.");
-  const pin = PIN;
+  const unconfirmedSignOut = () => sessionNotice(all
+    ? "Ending all sessions not confirmed. You may still be signed in."
+    : "Sign-out not confirmed. You may still be signed in.");
+  const pin = PIN, hash = location.hash;
   changingSession = true;
   const mine = ++seq;
   clearSession();
   try {
-    const res = await api("DELETE", "/api/session", pin);
+    const res = await api("DELETE", all ? "/api/session/all" : "/api/session", pin, undefined,
+      () => mine === seq && (!all || hash === location.hash));
     if (mine !== seq) return;
-    if (res.status !== 204) return unconfirmedSignOut();
+    if (all && res?.status === 503 && res.data?.committed === true)
+      return sessionNotice("All sessions ended. The change was committed. Ask the operator to restart the server to repair persistence mirrors.");
+    if (res?.status !== 204) return unconfirmedSignOut();
   } catch (err) {
     if (mine !== seq) return;
     if (err instanceof SourceMismatch) return requireReload();
@@ -1216,7 +1247,8 @@ async function signOut(event) {
 // ---- router ----
 function drawNav(cur) {
   $nav.replaceChildren(link("#/", "Dashboard", cur === "" ? "on" : ""), ...entities.map((e) => link("#/" + e.path, e.name, cur === e.path ? "on" : "")),
-    ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []));
+    ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []),
+    ...(ME ? [link("#/~sessions", "Sessions", cur === "~sessions" ? "on" : "")] : []));
   $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
 }
 let seq = 0, reloadRequired = false;
@@ -1239,7 +1271,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
-  let tiles, links, listing;
+  let tiles, links, listing, sessions;
   try {
     let setup = false, me = null, pin = null;
     if (ACC) {
@@ -1257,7 +1289,7 @@ async function route() {
     if (!data) return signIn();
     if (!sameSession(me, setup, pin)) clearSession();
     PIN = pin; ME = me; SETUP = setup;
-    D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing;
+    D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing; sessions = data.sessions;
   } catch (err) {
     if (current()) unavailable(err);
     return;
@@ -1266,6 +1298,7 @@ async function route() {
   drawNav(path || "");
   let view;
   if (kind === "dashboard") view = dashboard(tiles);
+  else if (kind === "sessions" && ME) view = sessionReview(sessions, current);
   else if (kind === "audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
   else if (kind === "list") view = listView(e, listing, current);

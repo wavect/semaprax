@@ -394,6 +394,23 @@ can fail and the argument type each handler receives. The Project
 command shows the [same format](../../docs/NATIVE-RUST-INTEROP-V1.md#preview-the-generated-rust-api)
 for the exports and imports selected by the manifest.
 
+For the same selections, replace `--rust-api` with `--call-plan` for JSON
+or omit it for positional signatures. The table compares the cost of
+reading those two outputs separately with reading the Rust API alone.
+Use the separate reports when you need the original parameter names,
+revision metadata or positional signatures.
+
+| Selection | Output | Bytes | o200k_base | cl100k_base |
+| --- | --- | ---: | ---: | ---: |
+| Mixed | Signatures + plan | 1,557 | 484 | 483 |
+| Mixed | Rust API | 444 | 133 | 133 |
+| Project | Signatures + plan | 3,574 | 1,196 | 1,200 |
+| Project | Rust API | 819 | 239 | 239 |
+
+Measured with SDK builder `655352135` and compiler library `53471376b`
+on `aarch64-apple-darwin`. Counts include each stdout's final newline.
+Token counts use tiktoken 0.12.0 `encode_ordinary` on each output.
+
 ### Check capacity before calling Rust
 
 From the repository root, ask the SDK builder about one call in either

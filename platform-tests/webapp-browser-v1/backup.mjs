@@ -1,0 +1,172 @@
+// node backup.mjs /path/to/generated/workboard (Node.js 22+)
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const script = resolve(process.argv[2], "server.mjs");
+const root = mkdtempSync(join(tmpdir(), "semaprax-backup-"));
+const data = join(root, "live"), backup = join(root, "copy");
+const email = "worker@example.test", password = randomBytes(24).toString("hex");
+const task = { title: "Work", points: 7, stage: "Open", review: "Open" };
+const read = (dir, file = "state.json") => readFileSync(join(dir, file), "utf8");
+const checkSecret = text => assert.ok(!text.includes(password), "plaintext password leaked");
+
+function run(dir, flags, success, input = "") {
+  const result = spawnSync(process.execPath, [script, "--data", dir, ...flags], { input, encoding: "utf8", timeout: 10000 });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  checkSecret(result.stdout + result.stderr);
+  assert.equal(result.status === 0, success, flags.join(" ") + " exit " + result.status);
+}
+function refuse(dir, dest, ...flags) {
+  const exists = existsSync(dest);
+  run(dir, ["--backup-to", dest, ...flags], false);
+  assert.equal(existsSync(dest), exists);
+}
+
+async function serve(dir, check) {
+  const child = spawn(process.execPath, [script, "--data", dir, "--port", "0"],
+    { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const closed = once(child, "close");
+  let output = "";
+  try {
+    const base = await new Promise((ok, fail) => {
+      const timer = setTimeout(() => fail(new Error("server startup timed out")), 10000);
+      child.once("error", fail);
+      child.once("exit", () => { clearTimeout(timer); fail(new Error("server exited before startup")); });
+      child.stderr.on("data", chunk => { output += chunk; });
+      child.stdout.on("data", chunk => {
+        output += chunk;
+        const match = /listening on (http:\/\/127\.0\.0\.1:\d+)\//.exec(output);
+        if (match) { clearTimeout(timer); ok(match[1] + "/api/"); }
+      });
+    });
+    await check(base);
+  } finally {
+    if (child.connected) child.send("semaprax.webapp.stop.v1");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    try { assert.deepEqual(await closed, [0, null]); } finally { clearTimeout(timer); }
+    checkSecret(output);
+  }
+}
+
+async function request(base, path, status, cookie = "", method = "GET", body) {
+  const headers = { cookie };
+  if (method !== "GET") {
+    const seed = await request(base, "session/csrf", 200, cookie);
+    headers.cookie = [cookie, seed.cookie].filter(Boolean).join("; ");
+    headers["x-csrf-token"] = seed.value.token;
+    headers["content-type"] = "application/json";
+  }
+  const res = await fetch(base + path, {
+    method, headers, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+  const text = await res.text();
+  checkSecret(text);
+  assert.equal(res.status, status, method + " " + path + " returned " + res.status);
+  return { value: text && JSON.parse(text), cookie: res.headers.get("set-cookie")?.split(";")[0] };
+}
+async function login(base) {
+  const { cookie } = await request(base, "session", 200, "", "POST", { login: email, password });
+  assert.match(cookie, /^sid=[0-9a-f]{64}$/);
+  return cookie;
+}
+
+function checkCopy(state) {
+  assert.deepEqual(readdirSync(backup), ["state.json"]);
+  const dir = lstatSync(backup), file = lstatSync(join(backup, "state.json"));
+  assert.ok(dir.isDirectory() && file.isFile());
+  if (process.platform !== "win32") {
+    assert.equal(dir.mode & 0o777, 0o700);
+    assert.equal(file.mode & 0o777, 0o600);
+  }
+  const copy = JSON.parse(read(backup));
+  const auth = JSON.parse(state.auth);
+  assert.equal(Object.keys(auth.sessions).length, 1);
+  assert.deepEqual(JSON.parse(copy.auth), { ...auth, sessions: {} });
+  assert.equal(copy.version, state.version);
+  assert.equal(copy.db, state.db);
+  assert.equal(copy.audit, state.audit);
+}
+
+function checkRefusals(state) {
+  const rejected = join(root, "rejected"), existing = join(root, "existing");
+  mkdirSync(existing);
+  refuse(data, existing);
+  assert.deepEqual(readdirSync(existing), []);
+  refuse(data, join(data, "inside"));
+  for (const flags of [["--setup"], ["--migrate"], ["--init-account"], ["--port", "0"], ["--host", "127.0.0.1"], ["--self-test"]]) {
+    refuse(data, rejected, ...flags);
+  }
+
+  const bad = join(root, "invalid");
+  refuse(bad, rejected);
+  assert.ok(!existsSync(bad));
+  mkdirSync(bad);
+  // Even valid mirrors cannot stand in for the committed snapshot.
+  for (const [file, value] of [["db.json", state.db], ["auth.json", state.auth], ["audit.jsonl", state.audit]]) {
+    writeFileSync(join(bad, file), value);
+  }
+  refuse(bad, rejected);
+  const schema = JSON.parse(state.db), invalid = JSON.parse(state.db);
+  schema.schema.entities.pop();
+  invalid.rows.task[0].points = "-1";
+  for (const bytes of [
+    "{", JSON.stringify({ ...state, version: 99 }),
+    JSON.stringify({ ...state, db: JSON.stringify(schema) }),
+    JSON.stringify({ ...state, db: JSON.stringify(invalid) }),
+    JSON.stringify({ ...state, auth: "{" }),
+    JSON.stringify({ ...state, audit: "not json\n" }),
+  ]) {
+    writeFileSync(join(bad, "state.json"), bytes);
+    refuse(bad, rejected);
+    assert.equal(read(bad), bytes);
+  }
+}
+
+try {
+  run(data, ["--init-account"], true, JSON.stringify({ email, active: true, viewer: false, password }));
+  let original, first, history;
+  await serve(data, async base => {
+    original = await login(base);
+    first = (await request(base, "task", 201, original, "POST", task)).value;
+    // Leave a gap so recomputing next from the surviving rows would reuse ID 2.
+    await request(base, "task", 201, original, "POST", { ...task, title: "Discard" });
+    await request(base, "task/2", 204, original, "DELETE");
+    history = (await request(base, "audit", 200, original)).value;
+    assert.equal(history.length, 4);
+    const bytes = read(data), state = JSON.parse(bytes);
+    const lock = join(".writer-lock", "owner.json"), owner = read(data, lock);
+    const mirrors = ["db.json", "auth.json", "audit.jsonl"];
+    for (const file of mirrors) writeFileSync(join(data, file), "stale");
+    run(data, ["--backup-to", backup], true);
+    checkCopy(state);
+    checkRefusals(state);
+    assert.equal(read(data), bytes);
+    assert.equal(read(data, lock), owner);
+    for (const file of mirrors) assert.equal(read(data, file), "stale");
+
+    const update = await request(base, "task/1", 200, original, "PUT", { ...task, points: 12 });
+    assert.equal(update.value.points, 12);
+    refuse(data, backup);
+    checkCopy(state);
+  });
+
+  await serve(backup, async base => {
+    await request(base, "session", 401, original);
+    const fresh = await login(base);
+    assert.deepEqual((await request(base, "task/1", 200, fresh)).value, first);
+    assert.deepEqual((await request(base, "audit", 200, fresh)).value, history);
+    const next = await request(base, "task", 201, fresh, "POST", { ...task, title: "Restored" });
+    assert.equal(next.value.id, 3);
+    const audit = (await request(base, "audit", 200, fresh)).value;
+    assert.equal(audit.at(-1).seq, history.at(-1).seq + 1);
+  });
+  console.log("Workboard live backup, refusal cases, restored sessions, rows, audit and IDs passed");
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

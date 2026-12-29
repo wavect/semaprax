@@ -1,6 +1,7 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
 // node server.mjs --data DIR --backup-to NEW_DIR
 // node server.mjs --init-account --data EMPTY_DIR < account.json
+// node server.mjs --check-https --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
 // node server.mjs --self-test-offline       (verify pure schema/runtime behavior without IO)
@@ -26,10 +27,10 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https"]);
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --data DIR --backup-to NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -44,6 +45,8 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+const CHECK_HTTPS = optionsSeen.has("check-https");
+if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
 if (optionsSeen.has("backup-to")) {
   if (optionsSeen.size !== 2 || !optionsSeen.has("data")) usage();
@@ -89,7 +92,14 @@ function listener() {
       console.error("HTTPS certificate must be current and cover the configured origin");
       process.exit(2);
     }
-    return { origin, server: https.createServer({ cert, key, minVersion: "TLSv1.2" }) };
+    // Construct the real TLS context before reporting success so a mismatched
+    // private key fails the same way during a rotation check and startup.
+    const server = https.createServer({ cert, key, minVersion: "TLSv1.2" });
+    if (CHECK_HTTPS) {
+      console.log("HTTPS configuration valid, leaf expires " + new Date(leaf.validTo).toISOString());
+      process.exit(0);
+    }
+    return { origin, server };
   } catch {
     console.error("invalid HTTPS origin, certificate or private key");
     process.exit(2);

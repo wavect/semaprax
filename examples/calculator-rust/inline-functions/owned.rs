@@ -36,6 +36,21 @@ fn main() -> Result<(), packet::CallError> {
     assert!(packet::choose_payload(false, &maximum[..65_536], b"x").is_err());
     let answer = packet::choose_payload(false, b"ignored", b"42")?;
     assert_eq!(answer, b"42");
+
+    let mut session = packet::Session::new()?;
+    assert_eq!(session.length(text)?, 10_i64);
+    assert!(!session.empty(text)?);
+    let first = session.copy(&copied)?;
+    assert_eq!(session.size(&first)?, 4_u64);
+    // Both borrowed slices count toward the limit, even the unselected one.
+    assert!(session
+        .choose_payload(false, &maximum[..65_536], b"x")
+        .is_err());
+    let mut second = session.choose_payload(true, &first, b"ignored")?;
+    assert_eq!(second, first);
+    second.fill(0);
+    assert_eq!(first, [0, 0xff, 0x80, 42]);
+    assert_eq!(session.copy(&answer)?, b"42");
     println!("{}", String::from_utf8(answer).unwrap());
     Ok(())
 }

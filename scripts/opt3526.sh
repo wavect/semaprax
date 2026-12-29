@@ -102,6 +102,33 @@ replay_caller() {
             exit 1
         fi
         echo "$name incompatible Rust signature rejected"
+    elif [[ $name == inline-owned ]]; then
+        # The macro input stays identical. Check each constraint independently
+        # so a single E0277 cannot hide a missing thread-safety boundary.
+        local probe code needle
+        for probe in Send Sync measure; do
+            cp "$source" src/main.rs
+            if [[ $probe == measure ]]; then
+                code=E0599
+                needle='session.measure("x")'
+                echo 'fn probe(session: &mut packet::Session) { let _ = session.measure("x"); }' >> src/main.rs
+            else
+                code=E0277
+                needle='require::<packet::Session>()'
+                echo "fn probe() { fn require<T: $probe>() {} require::<packet::Session>(); }" >> src/main.rs
+            fi
+            if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+                --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+                -o "$scratch/$probe.rmeta" 2>"$scratch/$probe.err" ||
+                grep -Fq SPX-INLINE004 "$scratch/$probe.err" ||
+                ! grep -Fq "error[$code]" "$scratch/$probe.err" ||
+                ! grep -Fq "$needle" "$scratch/$probe.err"; then
+                echo "Expected rustc to reject the Session $probe probe with $code." >&2
+                cat "$scratch/$probe.err" >&2
+                exit 1
+            fi
+            echo "$name Session $probe rejected ($code)"
+        done
     elif [[ $name == inline-private ]]; then
         # Restore the exact declaration and change only the Rust call site.
         sed 's/math::apply(20)/math::double(20)/' "$source" > src/main.rs

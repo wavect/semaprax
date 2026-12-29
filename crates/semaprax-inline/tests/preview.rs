@@ -749,3 +749,116 @@ mod starter {
         assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
     }
 }
+
+const BINDINGS: &[&str] = &["preview", "--bindings"];
+const JSON_BINDINGS: &[&str] = &["preview", "--bindings", "--diagnostic-json"];
+const BOUND: &str = include_str!("../../../examples/calculator-rust/inline-functions/bound.rs");
+
+#[test]
+fn bindings_report_requires_one_mode_and_an_accepting_builder() {
+    for args in [
+        &["preview", "--bindings", "--rust-api"][..],
+        &["preview", "--rust-api", "--bindings"],
+        &["preview", "--bindings", "--bindings"],
+        &["preview", "--diagnostic-json", "--bindings"],
+        &[
+            "preview",
+            "--bindings",
+            "--diagnostic-json",
+            "--diagnostic-json",
+        ],
+    ] {
+        let out = inline(args, b"", None);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.starts_with(b"usage:"));
+    }
+    for (builder, code) in [
+        (None, "SPX-INLINE001"),
+        (
+            Some(Path::new(env!("CARGO_BIN_EXE_semaprax-inline"))),
+            "SPX-INLINE003",
+        ),
+    ] {
+        json_failure(
+            inline(JSON_BINDINGS, BOUND.as_bytes(), builder),
+            code,
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn bindings_report_keeps_declaration_order_and_omits_unbound_imports() {
+    use serde_json::json;
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Some(Path::new(&path));
+    let expected = json!({
+        "schema": "semaprax.inline-bindings.v1",
+        "module": "math",
+        "capabilities": ["host.math"],
+        "bindings": [
+            {"name":"twice","path":"crate::host::double","parameters":["i64"],"result":"i64","fallible":true},
+            {"name":"notify","path":"crate::host::record","parameters":["i64"],"result":"unit","fallible":false}
+        ]
+    });
+    let mut unbound = expected.clone();
+    unbound["bindings"] = json!([]);
+    let mut pure = unbound.clone();
+    pure["capabilities"] = json!([]);
+    for (host, report) in [(BOUND, expected), (CALLBACK, unbound), (BLOCK, pure)] {
+        for args in [BINDINGS, JSON_BINDINGS] {
+            let out = inline(args, host.as_bytes(), builder);
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap(),
+                format!("{report}\n")
+            );
+        }
+    }
+
+    let bound = CALLBACK.replace("infallible;", "infallible bind crate::host::double;");
+    let wrong = bound.replace("twice(value) + 2", "missing + 2");
+    let error = inline(JSON_BINDINGS, wrong.as_bytes(), builder);
+    json_failure(
+        error,
+        "SPX-INLINE003",
+        Some("SPX-T202"),
+        Some((6, 9)),
+        Some((12, 50)),
+    );
+    refused(inline(BINDINGS, wrong.as_bytes(), builder), "SPX-INLINE003");
+}
+
+#[cfg(unix)]
+#[test]
+fn bindings_report_keeps_private_paths_out_of_builder_arguments_and_source() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = env::temp_dir().join(format!("inline-bindings-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let builder = root.join("inspect");
+    fs::write(&builder, br#"#!/bin/sh
+[ "$*" = "preview --stdin --rust-api --diagnostic-json --export math.apply --import math.twice --capability host.math" ] || exit 1
+source=$(/bin/cat)
+case "$source" in *private_marker*|*crate::*|*" bind "*) exit 1;; esac
+case "$source" in *"import rust fn twice"*) printf 'SDK accepted\n';; *) exit 1;; esac
+"#).unwrap();
+    fs::set_permissions(&builder, fs::Permissions::from_mode(0o700)).unwrap();
+    let host = CALLBACK.replace(
+        "infallible;",
+        "infallible bind crate::host::private_marker;",
+    );
+    let api = inline(PREVIEW, host.as_bytes(), Some(&builder));
+    let report = inline(BINDINGS, host.as_bytes(), Some(&builder));
+    fs::remove_dir_all(root).unwrap();
+    assert!(api.status.success() && api.stderr.is_empty(), "{api:?}");
+    assert_eq!(api.stdout, b"SDK accepted\n");
+    assert!(
+        report.status.success() && report.stderr.is_empty(),
+        "{report:?}"
+    );
+    let doc: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(doc["bindings"][0]["path"], "crate::host::private_marker");
+}

@@ -35,10 +35,18 @@ pub struct Outgoing<'a> {
 
 impl<'a> Outgoing<'a> {
     pub fn headers(&self) -> impl Iterator<Item = (&'static str, &'a str)> {
+// @pinned
+        let pins: [(&'static str, &'a str); 2] = [self.source, PROJECTION_HEADER];
+        IntoIterator::into_iter(pins).chain(self.row)
+// @unpinned
         std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
+// @common
     }
 }
 
+// @pinned
+pub const PROJECTION_HEADER: (&str, &str) = ("X-Semaprax-Projection", super::PROJECTION_DIGEST);
+// @common
 pub const SOURCE_MISMATCH_HEADER: &str = "X-Semaprax-Source-Mismatch";
 
 pub struct Response {

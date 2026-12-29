@@ -169,6 +169,30 @@ fn projection_digest_tracks_source_title_and_body_but_not_filename() {
 }
 
 #[test]
+fn pinned_rust_client_uses_the_full_titled_projection_for_selected_entities() {
+    let path = write_temp("pinned-rust-client", DESK);
+    let options = ProjectionOptions::default().with_title("Desk 雪").unwrap();
+    let app = generate_with_options(&path, &options).unwrap();
+    let pin = projection_pin(&source_pin(DESK), schema_body(&app, DESK));
+    for reader in [false, true] {
+        let client = pinned_rust_client(&path, &["project"], reader, &options).unwrap();
+        assert!(client.contains(&format!("pub const PROJECTION_DIGEST: &str = {pin:?};")));
+        assert!(client.contains("pub mod project {"));
+        assert!(!client.contains("pub mod time_entry {"));
+        assert!(client.contains("X-Semaprax-Projection"));
+        let error = pinned_rust_client(&path, &["project", "project"], reader, &options);
+        assert_eq!(error.unwrap_err()[0].code, "SPX-WA107");
+    }
+    for client in [
+        rust_client(&path).unwrap(),
+        rust_reader(&path, &[]).unwrap(),
+    ] {
+        assert!(!client.contains("PROJECTION_DIGEST"));
+        assert!(!client.contains("X-Semaprax-Projection"));
+    }
+}
+
+#[test]
 fn projection_digest_frames_each_runtime_name_and_content_in_order() {
     let source = source_pin("abc");
     let digest = |runtime: &[(&str, &str)]| projection_digest(&source, "body", runtime);

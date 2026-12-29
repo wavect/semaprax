@@ -203,6 +203,17 @@ fn projection_digest(source_digest: &str, body: &str, runtime: &[(&str, &str)]) 
     )
 }
 
+fn pinned_schema(
+    model: &model::Model,
+    module: &str,
+    digest: &str,
+    options: &ProjectionOptions,
+) -> (String, Counts, String) {
+    let (body, counts) = emit::schema(model, module, &options.title(module));
+    let pin = projection_digest(digest, &body, &RUNTIME_FILES);
+    (body, counts, pin)
+}
+
 /// Project one source file with explicit presentation metadata.
 pub fn generate_with_options(
     source_path: &Path,
@@ -210,8 +221,7 @@ pub fn generate_with_options(
 ) -> Result<Projection, Vec<Diagnostic>> {
     project(source_path, |model, program, digest| {
         let module = program.module.as_str();
-        let title = options.title(module);
-        let (body, counts) = emit::schema(&model, module, &title);
+        let (body, counts, pin) = pinned_schema(&model, module, digest, options);
         let api = emit::api(&model);
         let mut schema = String::from(SCHEMA_HEADER);
         schema.push_str("// Source: ");
@@ -230,7 +240,6 @@ pub fn generate_with_options(
         schema.push_str(digest);
         schema.push('\n');
         schema.push_str(&body);
-        let pin = projection_digest(digest, &body, &RUNTIME_FILES);
         schema.push_str("export const projectionDigest = ");
         schema.push_str(&translate::js_string(&pin));
         schema.push_str(";\n");
@@ -257,11 +266,33 @@ pub fn rust_client(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
     project_client(source_path, ClientProjection::Rust, &[])
 }
 
+/// Generate a Rust client whose outgoing headers pin the complete application,
+/// including its presentation options and runtime, before selecting entities.
+pub fn pinned_rust_client(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+    options: &ProjectionOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
+        let (_, _, pin) = pinned_schema(&model, module, digest, options);
+        select_entities(&mut model, entities)?;
+        Ok(rust_client::render(
+            &model,
+            module,
+            digest,
+            read_only,
+            Some(&pin),
+        ))
+    })
+}
+
 /// Generate only the GET builders after verifying the complete application.
 /// This limits the generated interface. The server still enforces access.
 pub fn rust_reader(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
     selected_client(source_path, entities, |model, module, digest| {
-        rust_client::render(model, module, digest, true)
+        rust_client::render(model, module, digest, true, None)
     })
 }
 
@@ -297,7 +328,7 @@ pub fn project_client(
             ClientProjection::ApiJson => {
                 api_contract::render(model, module, digest, !entities.is_empty())
             }
-            ClientProjection::Rust => rust_client::render(model, module, digest, false),
+            ClientProjection::Rust => rust_client::render(model, module, digest, false, None),
         },
     )
 }
@@ -315,24 +346,29 @@ fn selected_client(
 ) -> Result<String, Vec<Diagnostic>> {
     project(source_path, |mut model, program, digest| {
         let module = program.module.as_str();
-        if !entities.is_empty() {
-            // Validate against the completed model. Keep login metadata and
-            // reference targets even if their entity modules are omitted.
-            let mut pending = entities.iter().copied().collect::<BTreeSet<_>>();
-            model.entities.retain(|e| pending.remove(e.path.as_str()));
-            if !pending.is_empty() || model.entities.len() != entities.len() {
-                return Err(vec![Diagnostic::error(
-                    "SPX-WA107",
-                    "webapp entity selection contains an unknown or repeated path",
-                    Span::default(),
-                )
-                .with_help(
-                    "use each exact entity path from `webapp <file> --api` at most once",
-                )]);
-            }
-        }
+        select_entities(&mut model, entities)?;
         Ok(render(&model, module, digest))
     })
+}
+
+fn select_entities(model: &mut model::Model, entities: &[&str]) -> Result<(), Vec<Diagnostic>> {
+    if !entities.is_empty() {
+        // Validate against the completed model. Keep login metadata and
+        // reference targets even if their entity modules are omitted.
+        let mut pending = entities.iter().copied().collect::<BTreeSet<_>>();
+        model.entities.retain(|e| pending.remove(e.path.as_str()));
+        if !pending.is_empty() || model.entities.len() != entities.len() {
+            return Err(vec![Diagnostic::error(
+                "SPX-WA107",
+                "webapp entity selection contains an unknown or repeated path",
+                Span::default(),
+            )
+            .with_help(
+                "use each exact entity path from `webapp <file> --api` at most once",
+            )]);
+        }
+    }
+    Ok(())
 }
 
 /// Inspect the complete module under the same binding and snapshot checks as generation.

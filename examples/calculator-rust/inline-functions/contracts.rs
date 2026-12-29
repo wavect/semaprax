@@ -11,7 +11,7 @@ semaprax! {
     }
 }
 
-fn assert_contract_failure(error: math::Error) {
+fn assert_contract_failure(error: math::Error, expected_code: u32) {
     assert!(matches!(
         error,
         math::Error::Call(math::CallError::Semantic {
@@ -19,14 +19,20 @@ fn assert_contract_failure(error: math::Error) {
             class: math::StatusClass::Contract,
             code,
             retryable: false,
-        }) if code.get() == 1
+        }) if code.get() == expected_code
     ));
 }
 
 fn main() -> Result<(), math::Error> {
-    assert_contract_failure(math::divide(84, 0).expect_err("precondition must precede division"));
+    assert_contract_failure(
+        math::divide(84, 0).expect_err("precondition must precede division"),
+        1,
+    );
     // Deliberately violate the postcondition with a valid, nonzero divisor.
-    assert_contract_failure(math::divide(-84, 2).expect_err("negative result must not escape"));
+    assert_contract_failure(
+        math::divide(-84, 2).expect_err("negative result must not escape"),
+        2,
+    );
     println!("{}", math::divide(84, 2)?);
     Ok(())
 }

@@ -617,7 +617,7 @@ fn run_native_program(
     let scratch = compile_native(&c_source)?;
     // The program takes its flags before its arguments, and opens the
     // directories and reads the named variables itself.
-    let status = Command::new(scratch.path())
+    let status = native_child::command(scratch.path(), &grants.env)
         .args(grants.arguments())
         .args(arguments)
         .status()

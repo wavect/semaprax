@@ -42,6 +42,8 @@ mod lint;
 mod native_output_tests;
 #[path = "native_scratch.rs"]
 mod native_scratch;
+#[path = "cli_driver/native_child.rs"]
+mod native_child;
 #[path = "cli_driver/native_test.rs"]
 mod native_test;
 #[path = "cli_driver/options.rs"]

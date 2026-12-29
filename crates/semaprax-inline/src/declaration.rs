@@ -4,6 +4,15 @@ use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, To
 
 mod shorthand;
 
+/// Rust-only wiring in import declaration order. The SDK sees no host paths.
+pub(super) struct Binding {
+    pub(super) name: String,
+    pub(super) path: String,
+    pub(super) parameters: Vec<String>,
+    pub(super) result: String,
+    pub(super) fallible: bool,
+}
+
 pub(super) struct Declaration {
     pub(super) shorthand: bool,
     pub(super) host_tokens: Option<TokenStream>,
@@ -13,6 +22,7 @@ pub(super) struct Declaration {
     pub(super) raw_start: Option<(usize, usize)>,
     pub(super) exports: Vec<String>,
     pub(super) imports: Vec<String>,
+    pub(super) bindings: Vec<Binding>,
     pub(super) capabilities: Vec<String>,
     pub(super) pattern: String,
 }
@@ -166,6 +176,7 @@ impl syn::parse::Parse for Declaration {
             source,
             exports,
             imports,
+            bindings: Vec::new(),
             capabilities,
             pattern: String::new(),
         })
@@ -196,6 +207,7 @@ mod tests {
         assert_eq!(d.name, "math");
         assert_eq!(d.exports, ["math.apply"]);
         assert_eq!(d.imports, ["host.double"]);
+        assert!(d.bindings.is_empty());
         assert_eq!(d.capabilities, ["host.math"]);
         assert_eq!(d.source, r#"a "quoted" } $name:tt"#);
         let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();

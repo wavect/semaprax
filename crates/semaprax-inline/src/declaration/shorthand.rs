@@ -1,10 +1,11 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
-use super::{field, literal, Declaration, BODY};
+use super::{field, literal, Binding, Declaration, BODY};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
+syn::custom_keyword!(bind);
 syn::custom_keyword!(permit);
 syn::custom_keyword!(uses);
 syn::custom_keyword!(unit);
@@ -47,24 +48,27 @@ fn scalar(input: ParseStream<'_>) -> syn::Result<String> {
     Ok(ty)
 }
 
-fn parameters(input: ParseStream<'_>) -> syn::Result<String> {
+fn parameters(input: ParseStream<'_>) -> syn::Result<(String, Vec<String>)> {
     let args;
     parenthesized!(args in input);
     let mut names = Vec::new();
     let mut fields = Vec::new();
+    let mut types = Vec::new();
     while !args.is_empty() {
         let name = args.parse::<Ident>()?.to_string();
         if names.len() >= 8 || !plain(&name) || names.contains(&name) {
             return Err(args.error(BODY));
         }
         args.parse::<Token![:]>()?;
-        fields.push(format!("{name}: {}", scalar(&args)?));
+        let ty = scalar(&args)?;
+        fields.push(format!("{name}: {ty}"));
+        types.push(ty);
         names.push(name);
         if !args.is_empty() {
             args.parse::<Token![,]>()?;
         }
     }
-    Ok(fields.join(", "))
+    Ok((fields.join(", "), types))
 }
 
 // Check the token alphabet before stringifying. In particular a dollar
@@ -198,12 +202,34 @@ fn import_result(input: ParseStream<'_>) -> syn::Result<String> {
     Ok("unit".into())
 }
 
+// Do not accept general Rust paths: generics, raw identifiers, qualified
+// names and macro tokens must never enter generated host code.
+fn binding_path(input: ParseStream<'_>) -> syn::Result<String> {
+    input.parse::<bind>()?;
+    input.parse::<Token![crate]>()?;
+    let mut path = String::from("crate");
+    for _ in 0..8 {
+        input.parse::<Token![::]>()?;
+        let segment = input.parse::<Ident>()?.to_string();
+        if !plain(&segment) || matches!(segment.as_str(), "union" | "macro_rules" | "raw" | "safe")
+        {
+            return Err(input.error(BODY));
+        }
+        path.push_str("::");
+        path.push_str(&segment);
+        if !input.peek(Token![::]) {
+            return Ok(path);
+        }
+    }
+    Err(input.error(BODY))
+}
+
 // Imports and exports share one direct-name namespace and scalar parameters.
 fn signature(
     input: ParseStream<'_>,
     module: &str,
     callbacks: bool,
-) -> syn::Result<(String, String)> {
+) -> syn::Result<(String, String, Vec<String>)> {
     input.parse::<Token![fn]>()?;
     let function = input.parse::<Ident>()?.to_string();
     if !direct(&function)
@@ -212,10 +238,10 @@ fn signature(
     {
         return Err(input.error(BODY));
     }
-    let params = parameters(input)?;
+    let (params, types) = parameters(input)?;
     input.parse::<Token![->]>()?;
     let sig = format!("fn {function}({params})");
-    Ok((function, sig))
+    Ok((function, sig, types))
 }
 
 fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
@@ -280,6 +306,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     }
     let mut source = format!("module inline.{name};\n");
     let mut imports = Vec::new();
+    let mut bindings = Vec::new();
     let mut units = Vec::new();
     let mut capabilities = Vec::new();
     if input.peek(permit) {
@@ -294,11 +321,11 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         while !input.is_empty() && !input.peek(Token![fn]) {
             field(input, "import")?;
             field(input, "rust")?;
-            let (function, sig) = signature(input, &name, true)?;
+            let (function, sig, parameters) = signature(input, &name, true)?;
             let id = format!("{name}.{function}");
             let result = import_result(input)?;
             if result == "unit" {
-                units.push(function);
+                units.push(function.clone());
             }
             if imports.len() >= 32 || imports.contains(&id) {
                 return Err(input.error(BODY));
@@ -306,6 +333,15 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             field(input, "effects")?;
             let effects = effect_set(input, Some(&capabilities))?.join(", ");
             let policy = failure(input)?;
+            if input.peek(bind) {
+                bindings.push(Binding {
+                    name: function,
+                    path: binding_path(input)?,
+                    parameters,
+                    result: result.clone(),
+                    fallible: policy != "infallible",
+                });
+            }
             input.parse::<Token![;]>()?;
             writeln!(
                 source,
@@ -314,14 +350,14 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             .unwrap();
             imports.push(id);
         }
-        if imports.is_empty() {
+        if imports.is_empty() || (!bindings.is_empty() && bindings.len() != imports.len()) {
             return Err(input.error(BODY));
         }
         source.push_str("}\n");
     }
     let mut exports = Vec::new();
     while !input.is_empty() {
-        let (function, sig) = signature(input, &name, !imports.is_empty())?;
+        let (function, sig, _) = signature(input, &name, !imports.is_empty())?;
         let id = format!("{name}.{function}");
         let result = scalar(input)?;
         if exports.len() >= 32 || exports.contains(&id) || imports.contains(&id) {
@@ -364,6 +400,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         raw_start: None,
         exports,
         imports,
+        bindings,
         capabilities,
         pattern: String::new(),
     })
@@ -588,6 +625,85 @@ mod callbacks {
             }
         }
     "#;
+
+    #[test]
+    fn bindings_are_typed_in_order_and_only_change_the_rust_matcher() {
+        let host = NOTIFY
+            .replace("value: i64", "value: i64, urgent: bool")
+            .replace("notify(_if1)", "notify(_if1, true)")
+            .replace("notify(_if2 + _if1)", "notify(_if2 + _if1, false)");
+        let unbound = parse(&host).unwrap();
+        assert!(unbound.bindings.is_empty());
+        let bound = host
+            .replace("log.v1\";", "log.v1\" bind crate :: logger :: record;")
+            .replacen("infallible;", "infallible bind crate::flush;", 1)
+            .replace("infallible;", "infallible bind crate::logger::get;");
+        let d = parse(&bound).unwrap();
+        assert_eq!(d.source, unbound.source);
+        assert_eq!(d.imports, unbound.imports);
+        assert_eq!(d.bindings.len(), 3);
+        let first = &d.bindings[0];
+        assert_eq!(first.name, "notify");
+        assert_eq!(first.path, "crate::logger::record");
+        assert_eq!(first.parameters, ["i64", "bool"]);
+        assert_eq!(first.result, "unit");
+        assert!(first.fallible);
+        assert_eq!(d.bindings[1].path, "crate::flush");
+        assert!(!d.bindings[1].fallible);
+        assert!(d.bindings[1].parameters.is_empty());
+        assert_eq!(d.bindings[2].name, "read");
+        assert_eq!(d.bindings[2].result, "i64");
+        let edited = parse(&bound.replace("record", "other")).unwrap();
+        assert_eq!(edited.source, d.source);
+        assert_ne!(edited.pattern, d.pattern);
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.bindings[0].path, first.path);
+    }
+
+    #[test]
+    fn bindings_require_complete_local_paths_on_every_import() {
+        let host = BLOCK
+            .replace("infallible;", "infallible bind crate::double;")
+            .replace("flag.v1\";", "flag.v1\" bind crate::is_set;");
+        let d = parse(&host).unwrap();
+        assert_eq!(d.bindings[1].result, "bool");
+        for clause in [" bind crate::double", " bind crate::is_set"] {
+            assert_eq!(
+                parse(&host.replace(clause, "")).err().as_deref(),
+                Some(BODY)
+            );
+        }
+        let with_path = |path: &str| parse(&host.replace("crate::double", path));
+        assert!(with_path("crate::a::b::c::d::e::f::g::h").is_ok());
+        assert!(with_path(&format!("crate::{}", "x".repeat(128))).is_ok());
+        assert!(with_path(&format!("crate::{}", "x".repeat(129))).is_err());
+        for path in [
+            "",
+            "crate",
+            "crate::",
+            "double",
+            "::crate::double",
+            "self::double",
+            "crate::a::b::c::d::e::f::g::h::i",
+            "crate::A",
+            "crate::r#fn",
+            "crate::unsafe",
+            "crate::super::f",
+            "crate::gen",
+            "crate::ffi",
+            "crate::_",
+            "crate::f()",
+            "crate::f!()",
+            "crate::f::<i64>",
+            "crate::$f",
+            "$crate::f",
+            "crate::f bind crate::g",
+            "crate::f; let x = 0",
+            "crate::f + 1",
+        ] {
+            assert_eq!(with_path(path).err().as_deref(), Some(BODY), "{path}");
+        }
+    }
 
     #[test]
     fn unit_statements_preserve_order_and_both_result_spellings() {

@@ -65,9 +65,10 @@ async function call(status, path, body, method = body === undefined ? "GET" : "P
 }
 
 // The server receives the headers, then another request finishes first.
-async function hold(path, body = "{}") {
+async function hold(path, body = "{}", guard) {
   const req = request(base + path, { method: "POST", headers: {
-    ...await credentials(), expect: "100-continue", "content-length": Buffer.byteLength(body),
+    ...await credentials(), ...(guard === undefined ? {} : { "X-Semaprax-If-Row": guard }),
+    expect: "100-continue", "content-length": Buffer.byteLength(body),
   } });
   req.setTimeout(10000, () => req.destroy(new Error("pending action timed out")));
   const ready = once(req, "continue");
@@ -154,9 +155,20 @@ try {
   assert.equal(snapshot(), signedOut);
   await login();
 
-  // The pending argument is applied to the row at dispatch time.
-  const third = "/api/task/3", pending = await hold(third + "/actions/add_points", amount);
+  // Both actions review the same row. Only the ordinary action may apply
+  // its argument after the PUT completes while their bodies are pending.
+  const third = "/api/task/3", verb = third + "/actions/add_points";
+  const detail = await fetch(base + third, { headers: { cookie: sid }, redirect: "error" });
+  assert.equal(detail.status, 200);
+  const guard = detail.headers.get("X-Semaprax-Row");
+  assert.match(guard, /^[0-9a-f]{64}$/);
+  await detail.text();
+  const guarded = await hold(verb + "/guarded", amount, guard);
+  const pending = await hold(verb, amount);
   await call(200, third, row("9007199254740995", "Later"), "PUT");
+  const afterPut = snapshot();
+  await guarded(412);
+  assert.equal(snapshot(), afterPut);
   const latest = await pending(200);
   assert.match(latest, /"points":9007199254740997,/);
   assert.equal(JSON.parse(latest).title, "Later");

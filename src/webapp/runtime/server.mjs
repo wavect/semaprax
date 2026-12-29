@@ -523,11 +523,11 @@ function page(req, res, t, c) {
 
 const rowTag = (t, row) => sha(rt.rowMatchInput(t.ent, row));
 
-// This optional precondition grants no access. Check it only against a
+// This precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
-function rowChanged(req, res, t, cur) {
+function rowChanged(req, res, t, cur, required = false) {
   const match = req.headers["x-semaprax-if-row"];
-  if (match === undefined || match === rowTag(t, cur)) return false;
+  if (match === undefined ? !required : match === rowTag(t, cur)) return false;
   fail(res, 412, "This row changed. Reload to review the latest values before trying again.");
   return true;
 }
@@ -564,7 +564,10 @@ async function api(req, res, parts, c) {
   const links = parts.length === 3 && parts[2] === "links";
   // Only a declared verb at the canonical endpoint is a mutation. Never
   // route an unknown action through the ordinary update or delete handlers.
-  const action = parts.length === 4 && parts[2] === "actions" && t !== accT &&
+  // A distinct path prevents an older server from accepting a guarded
+  // request as an unconditional action if it ignores the row header.
+  const guarded = parts.length === 5 && parts[4] === "guarded";
+  const action = (parts.length === 4 || guarded) && parts[2] === "actions" && t !== accT &&
     req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
   if ((parts.length > 3 && !action) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
@@ -612,7 +615,7 @@ async function api(req, res, parts, c) {
   cur = hasId ? t.rows.get(id) : null;
   if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
   if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
-  if (m === "PUT" && rowChanged(req, res, t, cur)) return;
+  if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
   if (action) {
     let args;
     if (action.inputs?.length) {

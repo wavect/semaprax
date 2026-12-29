@@ -24,6 +24,7 @@ for (const [i, entity] of entities.entries()) {
   assert.deepEqual(descriptor.actions, (entity.actions || []).map(({ name, inputs }) => ({
     name, inputs: inputs || [], method: "POST", status: 200,
     path: "/api/" + entity.path + "/{id}/actions/" + name,
+    guarded_path: "/api/" + entity.path + "/{id}/actions/" + name + "/guarded",
   })));
 }
 console.log(app.module, "contract matches", entities.length, "generated entities");

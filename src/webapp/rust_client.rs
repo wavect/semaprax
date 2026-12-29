@@ -71,6 +71,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str) -> String {
         writes: model.entities.iter().filter(|e| !account(model, e)).count() > 1,
     };
     shared.emit(&mut out);
+    if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+        out.push_str(ACTION_REQUESTS);
+    }
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
     let enums = super::api_contract::exposed_enums(model);
     let shared_enums = enums.len() > 1;
@@ -509,6 +512,20 @@ const WRITE_END: &str = r#"        }
 }
 "#;
 
+const ACTION_REQUESTS: &str = r#"macro_rules! __spx_action {
+    ($verb:literal) => {
+        pub fn request(id: i64, input: &Input) -> Result<client::Request<Row>, client::Error> {
+            client::action(PATH, id, $verb, input)
+        }
+        pub fn guarded(snapshot: &client::Snapshot<Row>, input: &Input) -> Result<client::Guarded<Row>, client::Error> {
+            let path = ::std::concat!($verb, "/guarded");
+            Ok(snapshot.guard(client::action(PATH, snapshot.row().id, path, input)?))
+        }
+    }
+}
+pub(super) use __spx_action;
+"#;
+
 fn action(out: &mut String, verb: &str, inputs: &[Field]) {
     writeln!(out, "pub mod {} {{", ident(verb)).unwrap();
     out.push_str(
@@ -520,10 +537,5 @@ pub struct Input {
     for input in inputs {
         field(out, input, Side::Action);
     }
-    out.push_str("}\npub fn request(id: i64, input: &Input) -> Result<client::Request<Row>, client::Error> {\n");
-    writeln!(
-        out,
-        "    client::action::<Row>(PATH, id, {verb:?}, input)\n}}\n}}"
-    )
-    .unwrap();
+    writeln!(out, "}}\nclient::__spx_action!({verb:?});\n}}").unwrap();
 }

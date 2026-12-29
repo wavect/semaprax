@@ -154,17 +154,25 @@ fn inventory(example: &str, module: &str) -> Value {
     assert!(!member.contains("pub fn snapshot("));
     assert!(!member.contains("pub struct Fields"));
     let actions = entity(&doc, "task")["actions"].as_array().unwrap();
-    assert_eq!(rust.matches("pub fn guarded(").count(), actions.len());
+    let helpers = usize::from(!actions.is_empty());
+    assert_eq!(rust.matches("pub fn guarded(").count(), helpers);
+    assert_eq!(rust.matches("pub fn request(").count(), helpers);
+    assert_eq!(
+        rust.matches("client::__spx_action!(").count(),
+        actions.len()
+    );
+    if !actions.is_empty() {
+        let guarded = rust.split_once("pub fn guarded(").unwrap().1;
+        assert!(guarded.contains("&client::Snapshot<Row>"));
+        assert!(guarded.contains("&Input"));
+        assert!(guarded.contains("Result<client::Guarded<Row>, client::Error>"));
+    }
     for action in actions {
         let name = action["name"].as_str().unwrap();
         let marker = format!("pub mod {name} {{");
         let body = rust.split_once(marker.as_str()).unwrap().1;
         let body = body.split("pub mod ").next().unwrap();
-        assert!(body.contains("pub fn request("));
-        let guarded = body.split_once("pub fn guarded(").unwrap().1;
-        assert!(guarded.contains("&client::Snapshot<Row>"));
-        assert!(guarded.contains("&Input"));
-        assert!(guarded.contains("Result<client::Guarded<Row>, client::Error>"));
+        assert!(body.contains(&format!("client::__spx_action!({name:?});")));
     }
     for private in [
         "TaskView",

@@ -116,6 +116,9 @@ source and compiler when the contract changes.
 - Each `entities` entry gives the record name, route segment `path`, stored
   `fields`, read-only `computed` fields and named `actions`. Each action has
   its own ordered `inputs`, method, `path`, `guarded_path` and success status.
+  In `preconditions.row_match`, `required_on` names the exception to the
+  optional default. Only `guarded_action` requires a row digest. If an
+  older contract lacks `guarded_path`, treat guarded actions as unavailable.
 - A `ref` field names its target entity path in `ref`. An `enum` field names
   a case list in `enums`. Only payload-free variants used in the wire types
   appear there. Helper functions, policy bodies, presentation records and

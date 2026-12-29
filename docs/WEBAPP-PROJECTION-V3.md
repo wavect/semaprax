@@ -690,12 +690,20 @@ including matches outside the displayed page.
 
 ### Pending operations
 
-A view allows one pending create, save or delete. Navigation or a session
-change invalidates its outstanding callbacks. The client checks again after
-obtaining the CSRF token and before sending the write. A write already sent
-may still commit. Late responses cannot redirect a newer view or display an
-old error there. After a network failure inspect the current data before
-retrying manually. The client never automatically resubmits a write.
+A view allows one pending create, save or delete. When you choose
+**Create** or **Save**, the form disables its fields and submit button,
+sets `aria-busy="true"` and displays **Saving…** throughout preflight
+and while waiting for the response. If a failure leaves the draft open,
+you can edit it again.
+
+**Cancel**, navigation and **Sign out** remain available. Leaving the view
+or changing sessions invalidates pending callbacks. The client checks
+again after obtaining the CSRF token and before sending the write.
+After dispatch, leaving the page cannot cancel a save the server has
+accepted. Late responses cannot redirect a newer view or display an old
+error there. The client never automatically resubmits a write.
+[Review the stored data](#review-a-write-after-an-interrupted-request)
+before retrying an unconfirmed change.
 
 ### Browser request deadlines
 

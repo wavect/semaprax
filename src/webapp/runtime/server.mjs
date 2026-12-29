@@ -173,6 +173,13 @@ function syncPublication(file, directory = dir) {
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
+// Keep any BOM in the text, as with the original UTF-8 file reads. Never
+// silently replace malformed bytes in a value that may later be published.
+function decodeStorage(bytes) {
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { throw new Error("invalid UTF-8 in stored data"); }
+}
+
 // Read exactly one committed file. The writer publishes by rename and
 // never edits its contents in place. Do not initialize or lock the source.
 function copySnapshot(source, destination, expected) {
@@ -201,7 +208,7 @@ function copySnapshot(source, destination, expected) {
   // Check and decode one read. Never reopen the path to publish the copy.
   const bytes = fs.readFileSync(file);
   if (restoring && sha(bytes) !== expected) throw new Error("unexpected backup digest");
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const text = decodeStorage(bytes);
   const copy = recoverySnapshot(text, entities, enums, ACCOUNT, databaseText);
 
   // Backup may strip sessions. Restore must reproduce the verified bytes exactly.
@@ -262,7 +269,7 @@ function writeAtomic(file, text, directory = dir) {
 // state.json is the publication boundary, including all required audit facts.
 // Legacy files remain readable mirrors; a restart repairs them from this snapshot.
 if (fs.existsSync(stateFile)) {
-  const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  const state = JSON.parse(decodeStorage(fs.readFileSync(stateFile)));
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every((v) => typeof v === "string")) throw new Error("corrupt state snapshot");
   writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth); writeAtomic(auditFile, state.audit);
 }
@@ -274,7 +281,7 @@ if (ACCOUNT && !accT) throw new Error(`schema: account entity ${ACCOUNT.entity} 
 let migrationPending = false;
 function load() {
   if (!fs.existsSync(dbFile)) return;
-  const bytes = fs.readFileSync(dbFile, "utf8");
+  const bytes = decodeStorage(fs.readFileSync(dbFile));
   const changed = loadState(bytes, tables, enums, ACCOUNT, MIGRATE);
   if (changed) {
     const backup = path.join(dir, "db.before-" + sha(bytes) + ".json");
@@ -301,7 +308,7 @@ function activeSession(session, now) {
 }
 function loadAuth() {
   if (!fs.existsSync(authFile)) return;
-  const o = JSON.parse(fs.readFileSync(authFile, "utf8"));
+  const o = JSON.parse(decodeStorage(fs.readFileSync(authFile)));
   if (o.version !== undefined && o.version !== 1 && o.version !== 2) throw new Error("unsupported auth version");
   for (const [k, v] of Object.entries(o.passwords || {})) auth.pw.set(k, v);
   if (!accT || o.version !== 2) return;
@@ -334,7 +341,7 @@ const saveAuth = () => persistState();
 const log = []; let seq = 1;
 function loadAudit() {
   if (!fs.existsSync(auditFile)) return;
-  const text = fs.readFileSync(auditFile, "utf8");
+  const text = decodeStorage(fs.readFileSync(auditFile));
   if (text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n"); // a torn last line stays unparsed
   for (const line of text.split("\n")) {
     let o; try { o = rt.parseJSON(line); } catch { continue; }

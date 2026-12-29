@@ -40,6 +40,37 @@ does not authenticate a user, identify a compiler or runtime version,
 or verify that a server is running unmodified code. A client with the
 same source still needs compatible generated code.
 
+## Initialize the first account offline
+
+On a fresh deployment with accounts, provision the first user before
+starting the HTTPS service. Run as the service user with a private data
+directory and redirect a protected, short-lived secret file into stdin.
+For example, with the [Workboard schema](../examples/webapp/workboard.spx),
+
+```sh
+umask 077
+node server.mjs --init-account --data /srv/workboard/data < /run/secrets/first-account.json
+```
+
+Supply one UTF-8 JSON object of at most 1 MiB. Include every stored
+account field and a strong, unique `password`. Omit `id`, computed
+fields and other keys. For Workboard, set `email` to the operator's
+email, `active` to `true` and `viewer` to `false`. A different schema
+can grant different rights. Initialization checks the account's sign-in
+rule, field types, keys, references, workflows and constraints. It does
+not infer an administrator role. If references require prerequisite rows,
+use [local setup](#loopback-setup) to create them first.
+
+The command requires a new or empty directory and an exclusive writer
+claim. Only `--data` can accompany `--init-account`. A terminal, invalid
+UTF-8, duplicate names, ineligible accounts or existing state all fail.
+No port opens. The server publishes the row, salted password hash and
+audit entry together, creates no session and exits. The password appears
+in neither output nor audit. Other stored account fields appear in the
+audit as usual. Remove the bootstrap secret after use. On a committed
+mirror failure restart normally with the same directory to repair the
+mirrors. Never delete existing state to retry initialization.
+
 ## Loopback setup
 
 For an account app, run `node server.mjs --setup --port 0 --data DIR` on
@@ -72,9 +103,9 @@ node server.mjs --host 0.0.0.0 --data /srv/workboard/data \
   --tls-cert /run/workboard/chain.pem --tls-key /run/workboard/key.pem
 ```
 
-1. For an account app, finish [loopback setup](#loopback-setup) and
-   verify that you can sign in. Stop the setup process before starting
-   HTTPS with the same data directory.
+1. For an account app, [initialize offline](#initialize-the-first-account-offline)
+   or finish [loopback setup](#loopback-setup) and stop that process.
+   Start HTTPS with the same data directory and verify sign-in.
 2. Use a dedicated hostname and the exact HTTPS origin without a trailing
    slash, credentials, query, fragment or default port. The origin supplies
    the listening port (443 by default). The bind address remains loopback

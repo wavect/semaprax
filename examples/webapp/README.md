@@ -4,7 +4,9 @@
 two coordinated workflows and typed task cards. The same source generates
 the browser UI and local server.
 
-From the repository root with SEMAPRAX and Node.js 22 or later, run
+For deployment, [initialize the first account offline](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
+and start the server over HTTPS. For a local walkthrough from the
+repository root with SEMAPRAX and Node.js 22 or later, run
 
 ```sh
 WORKBOARD="$(mktemp -d)"

@@ -1,4 +1,5 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
+// node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
 // node server.mjs --self-test-offline       (verify pure schema/runtime behavior without IO)
@@ -22,10 +23,10 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account"]);
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -40,6 +41,8 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+const INIT = optionsSeen.has("init-account");
+if (INIT && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== 2 || process.stdin.isTTY)) usage();
 if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
@@ -81,7 +84,7 @@ function listener() {
     process.exit(2);
   }
 }
-const { server, origin: tlsOrigin } = listener();
+const { server, origin: tlsOrigin } = INIT ? {} : listener();
 let origin = tlsOrigin;
 // Keep the byte limit but prevent header-count truncation from hiding a
 // duplicate Host or Origin from the pinned listener.
@@ -89,7 +92,7 @@ if (secure || SETUP) server.maxHeadersCount = 0;
 const protection = security({ secure });
 const { sid, sessionCookie } = protection;
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
-fs.mkdirSync(path.resolve(opt.data), { recursive: true });
+fs.mkdirSync(path.resolve(opt.data), { recursive: true, ...(INIT && { mode: 0o700 }) });
 const dir = fs.realpathSync(path.resolve(opt.data)), dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
 // One exclusive claim over the canonical directory. A crash leaves a conservative
 // stale claim: the operator may remove it only after confirming its PID is dead.
@@ -101,10 +104,14 @@ fs.writeFileSync(lockOwner, JSON.stringify({ pid: process.pid, token: lockToken 
 process.on("exit", () => {
   try { if (JSON.parse(fs.readFileSync(lockOwner, "utf8")).token === lockToken) { fs.unlinkSync(lockOwner); fs.rmdirSync(lockDir); } } catch { /* retain an uncertain claim */ }
 });
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
+if (INIT && fs.readdirSync(dir).some(name => name !== ".writer-lock")) {
+  console.error("account initialization requires an empty data directory");
+  process.exit(1);
+}
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(INIT ? 1 : 0));
 // Only a spawning parent with an explicit private IPC channel can request this.
 // Windows kill(SIGTERM) is forced termination and cannot run exit cleanup.
-if (process.connected) process.on("message", (message) => {
+if (!INIT && process.connected) process.on("message", (message) => {
   if (message === "semaprax.webapp.stop.v1") process.exit(0);
 });
 // Node cannot open directory descriptors on Windows. Flush the published
@@ -714,21 +721,26 @@ function rowChanged(req, res, t, cur, required = false) {
   return true;
 }
 
-// Action arguments form one flat JSON object. JSON.parse merges duplicate
+// Actions and account initialization take a flat object. JSON.parse merges duplicate
 // keys, including differently escaped spellings. Count the original member
 // separators outside strings as well as checking every decoded name and type.
-function actionInputs(fields, text) {
+function flatObject(text, count) {
   let members = 0, quoted = false;
   for (let i = 0; i < text.length; i++) {
     if (quoted && text[i] === "\\") i++;
     else if (text[i] === '"') quoted = !quoted;
     else if (!quoted && text[i] === ":") members++;
   }
-  if (members !== fields.length) return null;
+  if (members !== count) return null;
   let input;
   try { input = rt.parseJSON(text); } catch { return null; }
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).length !== fields.length) return null;
+      Object.keys(input).length !== count) return null;
+  return input;
+}
+function actionInputs(fields, text) {
+  const input = flatObject(text, fields.length);
+  if (!input) return null;
   for (const f of fields) {
     if (!Object.hasOwn(input, f.name)) return null;
     if ((f.type === "int" || f.type === "float") && !rt.isJSONNumber(input[f.name])) return null;
@@ -919,6 +931,49 @@ async function route(req, res, p) {
     return send(res, 200, "[" + log.map((e) => e.line).join(",") + "]");
   }
   return api(req, res, p, c);
+}
+
+// One offline operator action under the ordinary writer claim. Never
+// project input, validation details or parse errors back into deployment logs.
+async function initializeAccount() {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > LIMIT) return false;
+    chunks.push(chunk);
+  }
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+  const input = flatObject(text, accT.ent.fields.length + 1);
+  if (!input || !Object.hasOwn(input, "password")) return false;
+  const operator = { u: null, free: true };
+  const { row, errors, pw } = validate(accT, input, null, operator);
+  if (errors.length || pw === null) return false;
+  row.id = accT.next;
+  if (!allowed(row) || constraintErrors(tables, { path: accT.ent.path, id: row.id, row }).length) return false;
+
+  // The directory was empty. Exit on either outcome, with no live state
+  // to roll back. Only the atomic snapshot can make this account durable.
+  auth.pw.set(String(row.id), hashPw(pw));
+  accT.rows.set(row.id, row);
+  accT.next++;
+  log.push(audit(operator, accT, row.id, "create", null, row, true));
+  persistState();
+  return true;
+}
+if (INIT) {
+  try {
+    if (await initializeAccount()) {
+      console.log("first account created");
+      process.exit(0);
+    }
+    console.error("expected a valid, sign-in eligible first account and password on stdin");
+  } catch (error) {
+    console.error(error?.committed
+      ? "account committed; restart to repair persistence mirrors"
+      : "account initialization failed");
+  }
+  process.exit(1);
 }
 
 server.on("request", (req, res) => {

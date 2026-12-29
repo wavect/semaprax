@@ -87,6 +87,22 @@ before and after a workflow transition, an overflowing sum and a switch
 to a reader with limited visibility. Flags isolates Boolean counts and
 checks that HTML-like strings stay plain text.
 
+## First account
+
+With Node.js 22 or later, pass the generated Workboard directory to
+each check. Both use private temporary data and clean it up on exit.
+
+```sh
+node platform-tests/webapp-browser-v1/init-account.mjs "$BOARD"
+node platform-tests/webapp-browser-v1/setup.mjs "$BOARD"
+```
+
+The [offline initializer](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
+check observes snapshot publication and socket creation, inspects the
+redacted audit and signs in after a restart. The setup check needs IPv4
+and IPv6 loopback. It exercises host and origin restrictions, failed
+publication and deletion of the last password-bearing account.
+
 ## Direct HTTPS
 
 From the repository root with Node 22+, OpenSSL 3, the pinned Playwright

@@ -117,12 +117,14 @@ if (INIT && fs.readdirSync(dir).some(name => name !== ".writer-lock")) {
   console.error("account initialization requires an empty data directory");
   process.exit(1);
 }
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(INIT ? 1 : 0));
-// Only a spawning parent with an explicit private IPC channel can request this.
-// Windows kill(SIGTERM) is forced termination and cannot run exit cleanup.
+// Offline initialization may be waiting for stdin. It has no listener to drain.
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, INIT ? () => process.exit(1) : shutdown);
+// Windows process termination cannot run cleanup. A spawning parent can
+// request the same drain through its explicit private IPC channel.
 if (!INIT && process.connected) process.on("message", (message) => {
-  if (message === "semaprax.webapp.stop.v1") process.exit(0);
+  if (message === "semaprax.webapp.stop.v1") shutdown();
 });
+
 // Node cannot open directory descriptors on Windows. Flush the published
 // file there; staged bytes are already flushed before the atomic rename.
 // POSIX also flushes the containing directory. Every flush error propagates.
@@ -1041,18 +1043,61 @@ if (INIT) {
   process.exit(1);
 }
 
-server.on("request", (req, res) => {
-  if ((secure || SETUP) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
+// A disconnected peer can leave a password derivation in flight. Conversely,
+// returning from a handler does not mean its response has left the server.
+// Keep the writer claim until both have settled and the listener has closed.
+let drainTimer, closed = false, handlers = 0, responses = 0;
+function checkDrain() {
+  if (!drainTimer) return;
+  // Once all sockets are gone even a queued pipelined response whose
+  // peer vanished before socket assignment cannot have pending output.
+  if (closed && !handlers) process.exit(0);
+  if (!closed && !responses) server.closeIdleConnections();
+}
+function closeListener() {
+  server.close(() => { closed = true; checkDrain(); });
+  console.error("server draining");
+}
+function shutdown() {
+  if (drainTimer || process.exitCode) return;
+  drainTimer = setTimeout(() => {
+    console.error("server shutdown timed out");
+    process.exit(1);
+  }, 10000);
+  // A hostname lookup can still be pending. In that case the listening
+  // callback closes the server, or listenError reports the startup failure.
+  if (server.listening) closeListener();
+}
+async function dispatch(req, res) {
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
-  if (parts[0] === "api") return route(req, res, parts.slice(1)).catch((e) => { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); });
+  if (parts[0] === "api") return route(req, res, parts.slice(1));
   const name = parts.length === 0 ? "index.html" : parts.length === 1 ? parts[0] : "";
   if ((req.method === "GET" || req.method === "HEAD") && STATIC.has(name)) {
-    return fs.readFile(path.join(here, name), (e, buf) => (e ? fail(res, 404, "not found") : send(res, 200, req.method === "HEAD" ? "" : buf, TYPES[path.extname(name)])));
+    let buf;
+    try { buf = await fs.promises.readFile(path.join(here, name)); }
+    catch { return fail(res, 404, "not found"); }
+    return send(res, 200, req.method === "HEAD" ? "" : buf, TYPES[path.extname(name)]);
   }
   fail(res, 404, "not found");
+}
+
+server.on("request", async (req, res) => {
+  responses++;
+  res.once("close", () => { responses--; checkDrain(); });
+  if ((secure || SETUP) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
+  // An existing connection can pipeline another request after server.close().
+  if (drainTimer) {
+    res.setHeader("Connection", "close");
+    return fail(res, 503, "server shutting down");
+  }
+  handlers++;
+  try { await dispatch(req, res); }
+  catch (e) { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); }
+  finally { handlers--; checkDrain(); }
 });
 const listenError = (error) => {
+  clearTimeout(drainTimer);
   const code = error?.code;
   if (code === "EPERM" || code === "EACCES") {
     console.error(`${code}: listen denied. --self-test-offline is schema-only; full server/browser acceptance still required.`);
@@ -1065,6 +1110,7 @@ const listenError = (error) => {
 server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
+  if (drainTimer) return closeListener();
   if (SETUP) {
     const { address, port } = server.address();
     const host = address === "::1" ? "[::1]" : address;

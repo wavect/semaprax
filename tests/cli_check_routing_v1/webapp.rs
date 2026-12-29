@@ -674,6 +674,8 @@ fn read_only_rust_projections_keep_typed_reads_and_omit_write_support() {
             assert!(!rust.contains(absent), "{absent}");
         }
         if !selection.is_empty() {
+            assert!(api.contains("technician_id:Option<client::ReferenceId>"));
+            assert!(rust.contains("pub technician_id: Option<client::ReferenceId>"));
             assert!(api.contains("labeled_window columns: technician_id"));
             assert!(rust.contains("pub fn labeled_window("));
             assert!(rust.contains("client::__spx_labeled!("));
@@ -720,6 +722,8 @@ fn selected_rust_windows_expose_only_displayed_references_without_target_modules
         };
         let api = selected("--rust-api");
         let (legend, entity) = api.split_once(&format!("mod {module} ")).unwrap();
+        assert!(legend.contains("client::ReferenceId::new(id:i64)?"));
+        assert!(entity.contains(&format!("{column}:Option<client::ReferenceId>")));
         assert!(legend.contains("labeled_window("));
         assert!(legend.contains("client::LabeledWindow<Row>"));
         assert_eq!(api.lines().filter(|l| l.starts_with("mod ")).count(), 1);

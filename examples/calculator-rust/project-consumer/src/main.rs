@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    batch, batch_into, exports, named, preflight, remaining_crossings, NativeRustSdk,
-    NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
+    batch, batch_into, checked_callback, exports, named, preflight, remaining_crossings,
+    NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -39,6 +39,17 @@ fn main() -> Result<(), exports::Error> {
         Err(preflight::PreflightError::Call(error)) if error == status
     ));
     assert_eq!(named::divide { right: 2, left: 84 }.call(&mut sdk), Ok(42));
+
+    {
+        let mut divide = checked_callback::divide(&mut sdk);
+        assert_eq!(divide(84, 2), Ok(42));
+        assert!(matches!(
+            divide(84, 0),
+            Err(preflight::PreflightError::Call(error)) if error == status
+        ));
+    }
+    assert_eq!(checked_callback::not(&mut sdk)(true), Ok(false));
+    assert_eq!(remaining_crossings(&sdk), 4091);
 
     let mut divisions = [
         named::divide { right: 2, left: 84 },

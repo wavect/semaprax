@@ -1,7 +1,7 @@
 use core::num::NonZeroU32;
 use semaprax_generated_native_rust_sdk::{
-    bind_host, named, preflight, Callbacks, Functions, ImportError, NativeRustSdk,
-    NativeRustSdkAdmissionError, NativeRustSdkCallError, NativeRustSdkImportResult,
+    bind_host, checked_callback, named, preflight, Callbacks, Functions, ImportError,
+    NativeRustSdk, NativeRustSdkAdmissionError, NativeRustSdkCallError, NativeRustSdkImportResult,
     NativeRustSdkImports, NativeRustSdkStatusClass, RustHost,
 };
 use std::io::Write as _;
@@ -291,8 +291,23 @@ fn crossing_budget() -> Result<(), Error> {
         std::panic::set_hook(hook);
         assert_eq!(result, Err(NativeRustSdkCallError::HostPanicked));
         assert_eq!(remaining_crossings(&sdk), 4091);
-        for _ in 0..1363 {
+        for _ in 0..1362 {
             assert_eq!(sdk.apply(20)?, 42);
+        }
+        assert_eq!(remaining_crossings(&sdk), 5);
+        {
+            let before = effects.get();
+            let mut apply = checked_callback::apply(&mut sdk);
+            assert_eq!(apply(20), Ok(42));
+            assert_eq!(effects.get(), before + 2);
+            assert_eq!(
+                apply(7),
+                Err(preflight::PreflightError::Insufficient {
+                    required: 3,
+                    remaining: 2,
+                })
+            );
+            assert_eq!(effects.get(), before + 2);
         }
         // Only entry and double fit. A rejection can follow a host effect.
         assert_eq!(remaining_crossings(&sdk), 2);
@@ -365,7 +380,19 @@ fn preflight_exact_fit() -> Result<(), Error> {
         ));
     }
     assert_eq!(remaining_crossings(&sdk), 4092);
-    for _ in 0..1363 {
+    {
+        let mut apply = checked_callback::apply(&mut sdk);
+        for _ in 0..3 {
+            assert_eq!(
+                apply(0),
+                Err(preflight::PreflightError::Call(
+                    NativeRustSdkCallError::HostFailed
+                ))
+            );
+        }
+    }
+    assert_eq!(remaining_crossings(&sdk), 4086);
+    for _ in 0..1361 {
         assert_eq!(sdk.apply(20)?, 42);
     }
     assert_eq!(remaining_crossings(&sdk), 3);

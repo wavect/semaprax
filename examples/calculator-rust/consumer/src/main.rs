@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    batch, batch_into, exports, named, preflight, remaining_crossings, NativeRustSdk,
-    NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
+    batch, batch_into, checked_callback, exports, named, preflight, remaining_crossings,
+    NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -39,6 +39,14 @@ fn main() -> Result<(), exports::Error> {
         Err(preflight::PreflightError::Call(error)) if error == status
     ));
     assert_eq!(named::divide { right: 2, left: 84 }.call(&mut sdk), Ok(42));
+
+    let negative = checked_callback::spx_calculator_dot_is_hyphen_negative(&mut sdk);
+    let signs = [-1, 0]
+        .into_iter()
+        .map(negative)
+        .collect::<Result<Vec<_>, _>>();
+    assert_eq!(signs, Ok(vec![true, false]));
+    assert_eq!(remaining_crossings(&sdk), 4092);
 
     let mut divisions = [
         named::divide { right: 2, left: 84 },

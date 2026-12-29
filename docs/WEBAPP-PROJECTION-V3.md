@@ -176,6 +176,24 @@ still has one local writer, process-local rate limits and operator-managed
 backups. It provides no certificate automation, distributed coordination
 or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
 
+## Require row guards
+
+Add `--require-row-guards` to the HTTP or [HTTPS startup command](#direct-https)
+to require a stored-row digest for edits, deletes and actions. This
+serving-only option is off by default. Upgrade clients before enabling it.
+After deployment checks, API GET responses advertise the requirement with
+`X-Semaprax-Require-Row: 1`. Once detected, the generated browser checks
+and locks **Require unchanged row** for the lifetime of the document.
+A full reload discovers the serving policy again.
+
+For Rust clients, use [snapshot replacement or deletion](WEBAPP-CLIENT-V1.md#edit-a-row-from-rust)
+and the [guarded action builder](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust).
+Forward every generated header. An ordinary action still gets 428 even
+with a digest. After a [428 or row mismatch](WEBAPP-PROJECTION-V1.md#output),
+read the current row and review the intended change before resubmitting.
+The guard covers only stored values on that row. Keep access, session,
+CSRF and deployment checks in place.
+
 ## Check readiness
 
 Send `GET` or `HEAD` to `/api/~ready` and route traffic only on 204.

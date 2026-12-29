@@ -268,11 +268,18 @@ the basename or output directory.
   server compares the digest before applying the action. A missing,
   malformed or stale digest returns 412 without changing the row or history.
   Older servers reject this path. Never fall back to the ordinary action
-  path, which ignores the row header and acts on the latest row.
-- The row header remains optional for PUT and DELETE. It grants no
-  permissions and detects only differences in stored values. Reverting to
-  the same values matches again. Password-only changes and changes to other
-  rows are outside this comparison.
+  path. By default it ignores the row header and acts on the latest row.
+- By default the row header is optional for PUT and DELETE. With
+  [`--require-row-guards`](WEBAPP-PROJECTION-V3.md#require-row-guards),
+  a missing header on either row operation returns 428 after access checks.
+  The ordinary action path also returns 428 even with a header. Use the
+  guarded path. A missing header there still returns 412. A malformed or
+  stale digest on a guarded operation still returns 412. These refusals
+  leave the row and history unchanged. Creation and session routes are
+  unaffected.
+- A guard grants no permissions and detects only differences in stored
+  values. Reverting to the same values matches again. Password-only changes
+  and changes to other rows are outside this comparison.
 - Persistence publishes one fsynced atomic `DIR/state.json` snapshot containing
   rows, auth, and audit, then refreshes the `db.json`, `auth.json`, and
   `audit.jsonl` mirrors. Startup repairs mirrors from the snapshot. IDs are

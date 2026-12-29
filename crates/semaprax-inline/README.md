@@ -100,6 +100,37 @@ generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
 `SEMAPRAX_INLINE_BUILDER` configured and
 `python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
 
+### Keep a helper private
+
+Use `private fn` for a helper that other SEMAPRAX functions can call
+without adding a Rust SDK entry point. The [complete caller](../../examples/calculator-rust/inline-functions/private.rs)
+prints 42 from `math::apply(20)?`.
+
+```rust
+semaprax! {
+    mod math;
+    private fn double(x: i64) -> i64 { x + x }
+    fn apply(x: i64) -> i64 { double(x) + 2 }
+}
+```
+
+Ordinary `fn` still selects an export. Keep at least one export and at
+most 32 functions including helpers. Both forms keep their stable IDs,
+share the same namespace with imports and use the same checked bodies.
+Rust cannot call `math::double` through this bridge. The selection
+controls the generated API and provides no source confidentiality.
+
+For a helper that calls Rust, declare the callback effects in its
+`uses` clause. The single-file checker can derive an omitted `uses`
+on a caller of the helper from permitted effects. An explicitly
+narrower caller fails with `SPX-E102`. Runtime grants remain mandatory.
+
+With the native tools configured and an absolute `TMPDIR`, run
+`bash scripts/opt3526.sh --private-only`. The [measurement](../../scripts/opt3526_tokens.py)
+accepts `--private-only` after the executable path. The block above
+takes 121 bytes and 46 tokens, compared with 288 bytes and 93 tokens
+for the literal with the same SDK API preview. Both encodings agree.
+
 ## Check arguments and results at the boundary
 
 Use a parenthesized `requires` clause to check arguments before execution.
@@ -184,7 +215,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all seven callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all eight callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free

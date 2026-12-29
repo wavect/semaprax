@@ -79,12 +79,35 @@ local_bindings = status.replace(
     if doubled > 0 { adjusted } else { twice(1) }
 }""",
 )
+private_helper = '''semaprax! {
+    mod math;
+    exports ["math.apply"];
+    imports [];
+    capabilities [];
+    source r#"module inline.math;
+
+@id("math.double")
+fn double(x: i64) -> i64 { x + x }
+
+@id("math.apply")
+fn apply(x: i64) -> i64 { double(x) + 2 }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+}
+'''
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
     ("status", status, block(directory / "status.rs"), 1, 1),
     ("locals", local_bindings, block(directory / "locals.rs"), 1, 1),
+    ("private", private_helper, block(directory / "private.rs"), 1, 0),
 ]
+if sys.argv[2:] == ["--private-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "private"]
+elif sys.argv[2:]:
+    sys.exit("Expected a semaprax-inline executable and optional --private-only.")
 for name, explicit, short, exports, imports in pairs:
     api = preview(short)
     if (api != preview(explicit) or api.count(b"\nexport ") != exports

@@ -862,3 +862,55 @@ case "$source" in *"import rust fn twice"*) printf 'SDK accepted\n';; *) exit 1;
     let doc: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
     assert_eq!(doc["bindings"][0]["path"], "crate::host::private_marker");
 }
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn private_fn_keeps_transitive_callbacks_checked_and_reports_the_helper_location() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(Path::new(&path)));
+    let host = r#"semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(value: i64) -> i64 effects { host.math } failure infallible;
+    private fn checked(x: i64) -> i64 uses { host.math } requires (x > 0) {
+        twice(x)
+    }
+    fn apply(value: i64) -> i64 uses { host.math } { checked(value) + 2 }
+}"#;
+    let out = preview(host);
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    let api = std::str::from_utf8(&out.stdout).unwrap();
+    assert_eq!(api.matches("\nexport ").count(), 1);
+    assert!(api.contains("export math.apply ") && api.contains("import math.twice "));
+    assert!(!api.contains("math.checked"));
+    // A direct Rust import requires its effects on the helper. Ordinary
+    // calls may derive a missing uses clause from the permitted callee.
+    refused(
+        preview(&host.replace("uses { host.math } requires", "requires")),
+        "SPX-B107",
+    );
+    let derived = preview(&host.replace("uses { host.math } { checked", "{ checked"));
+    assert!(
+        derived.status.success() && derived.stderr.is_empty(),
+        "{derived:?}"
+    );
+    assert_eq!(derived.stdout, out.stdout);
+    // An explicitly narrower caller must fail even with both effects
+    // permitted and selected for the SDK.
+    let both = host.replace("host.math", "host.audit, host.math");
+    let complete = preview(&both);
+    assert!(complete.status.success(), "{complete:?}");
+    let narrow = both.replace(
+        "uses { host.audit, host.math } { checked",
+        "uses { host.audit } { checked",
+    );
+    refused(preview(&narrow), "SPX-E102");
+    refused(
+        preview(&host.replace("twice(x)", "missing")),
+        "SPX-INLINE003 <stdin>:6:9 ",
+    );
+    refused(
+        preview(&host.replace("requires (x > 0)", "requires (twice(x) > 0)")),
+        "SPX-INLINE003",
+    );
+}

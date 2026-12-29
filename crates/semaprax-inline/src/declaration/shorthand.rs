@@ -1,12 +1,13 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
-use super::{field, literal, Binding, Declaration, Target, BODY};
+use super::{field, literal, Binding, Declaration, OwnedFn, Target, BODY};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
 syn::custom_keyword!(bind);
 syn::custom_keyword!(permit);
+syn::custom_keyword!(owned);
 syn::custom_keyword!(private);
 syn::custom_keyword!(uses);
 syn::custom_keyword!(unit);
@@ -45,15 +46,55 @@ fn direct(name: &str) -> bool {
         )
 }
 
-fn scalar(input: ParseStream<'_>) -> syn::Result<String> {
-    let ty = input.parse::<Ident>()?.to_string();
-    if !matches!(ty.as_str(), "i64" | "bool") {
-        return Err(input.error(BODY));
+fn scalar(input: ParseStream<'_>) -> syn::Result<&'static str> {
+    match input.parse::<Ident>()?.to_string().as_str() {
+        "i64" => Ok("i64"),
+        "bool" => Ok("bool"),
+        _ => Err(input.error(BODY)),
     }
-    Ok(ty)
 }
 
-fn parameters(input: ParseStream<'_>) -> syn::Result<(String, Vec<String>)> {
+// Return the Rust wrapper type and the corresponding SEMAPRAX spelling.
+// Only the explicit owned block admits borrowed inputs and owned results.
+fn parameter_type(input: ParseStream<'_>, data: bool) -> syn::Result<(&'static str, &'static str)> {
+    if data && input.peek(Token![&]) {
+        input.parse::<Token![&]>()?;
+        if input.peek(syn::token::Bracket) {
+            let element;
+            syn::bracketed!(element in input);
+            field(&element, "u8")?;
+            if !element.is_empty() {
+                return Err(element.error(BODY));
+            }
+            return Ok(("&[u8]", "borrow Slice<u8>"));
+        }
+        field(input, "str")?;
+        return Ok(("&str", "borrow str"));
+    }
+    let ty = scalar(input)?;
+    Ok((ty, ty))
+}
+
+fn result_type(input: ParseStream<'_>, data: bool) -> syn::Result<(&'static str, &'static str)> {
+    if data {
+        let ident = input.fork().parse::<Ident>()?;
+        if ident == "Vec" {
+            input.parse::<Ident>()?;
+            input.parse::<Token![<]>()?;
+            field(input, "u8")?;
+            input.parse::<Token![>]>()?;
+            return Ok(("Vec<u8>", "Bytes"));
+        }
+        if ident == "u64" {
+            input.parse::<Ident>()?;
+            return Ok(("u64", "usize"));
+        }
+    }
+    let ty = scalar(input)?;
+    Ok((ty, ty))
+}
+
+fn parameters(input: ParseStream<'_>, data: bool) -> syn::Result<(String, Vec<&'static str>)> {
     let args;
     parenthesized!(args in input);
     let mut names = Vec::new();
@@ -65,8 +106,8 @@ fn parameters(input: ParseStream<'_>) -> syn::Result<(String, Vec<String>)> {
             return Err(args.error(BODY));
         }
         args.parse::<Token![:]>()?;
-        let ty = scalar(&args)?;
-        fields.push(format!("{name}: {ty}"));
+        let (ty, source) = parameter_type(&args, data)?;
+        fields.push(format!("{name}: {source}"));
         types.push(ty);
         names.push(name);
         if !args.is_empty() {
@@ -202,7 +243,7 @@ fn import_result(input: ParseStream<'_>) -> syn::Result<String> {
     } else if input.peek(unit) {
         input.parse::<unit>()?;
     } else {
-        return scalar(input);
+        return scalar(input).map(str::to_owned);
     }
     Ok("unit".into())
 }
@@ -257,20 +298,27 @@ fn binding_target(input: ParseStream<'_>) -> syn::Result<Target> {
 }
 
 // Imports, exports and helpers share one direct-name namespace and scalar parameters.
+#[derive(Clone, Copy, PartialEq)]
+enum Profile {
+    Scalar,
+    Callbacks,
+    Owned,
+}
+
 fn signature(
     input: ParseStream<'_>,
     module: &str,
-    callbacks: bool,
-) -> syn::Result<(String, String, Vec<String>)> {
+    profile: Profile,
+) -> syn::Result<(String, String, Vec<&'static str>)> {
     input.parse::<Token![fn]>()?;
     let function = input.parse::<Ident>()?.to_string();
     if !direct(&function)
         || module.len() + 1 + function.len() > 128
-        || (callbacks && function == "host")
+        || (profile == Profile::Callbacks && function == "host")
     {
         return Err(input.error(BODY));
     }
-    let (params, types) = parameters(input)?;
+    let (params, types) = parameters(input, profile == Profile::Owned)?;
     input.parse::<Token![->]>()?;
     let sig = format!("fn {function}({params})");
     Ok((function, sig, types))
@@ -376,7 +424,17 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     let mut bindings = Vec::new();
     let mut units = Vec::new();
     let mut capabilities = Vec::new();
-    if input.peek(permit) {
+    let profile = if input.peek(owned) {
+        input.parse::<owned>()?;
+        input.parse::<Token![;]>()?;
+        Profile::Owned
+    } else if input.peek(permit) {
+        Profile::Callbacks
+    } else {
+        Profile::Scalar
+    };
+    let mut wrappers = (profile == Profile::Owned).then(Vec::new);
+    if profile == Profile::Callbacks {
         input.parse::<permit>()?;
         capabilities = effect_set(input, None)?;
         let permits = capabilities.join(", ");
@@ -388,7 +446,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         while !input.is_empty() && !starts_function(input) {
             field(input, "import")?;
             field(input, "rust")?;
-            let (function, sig, parameters) = signature(input, &name, true)?;
+            let (function, sig, parameters) = signature(input, &name, profile)?;
             let id = format!("{name}.{function}");
             let result = import_result(input)?;
             if result == "unit" {
@@ -404,7 +462,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
                 bindings.push(Binding {
                     name: function,
                     target: binding_target(input)?,
-                    parameters,
+                    parameters: parameters.into_iter().map(str::to_owned).collect(),
                     result: result.clone(),
                     fallible: policy != "infallible",
                 });
@@ -431,14 +489,17 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         if hidden {
             input.parse::<private>()?;
         }
-        let (function, sig, _) = signature(input, &name, !imports.is_empty())?;
+        let (function, sig, params) = signature(input, &name, profile)?;
         let id = format!("{name}.{function}");
-        let result = scalar(input)?;
+        let (rust_result, result) = result_type(input, profile == Profile::Owned)?;
         if exports.len() + helpers.len() >= 32
             || exports.contains(&id)
             || helpers.contains(&id)
             || imports.contains(&id)
         {
+            return Err(input.error(BODY));
+        }
+        if profile == Profile::Owned && !input.peek(syn::token::Brace) {
             return Err(input.error(BODY));
         }
         let mut clauses = if input.peek(uses) {
@@ -468,13 +529,25 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             helpers.push(id);
         } else {
             exports.push(id);
+            if let Some(methods) = &mut wrappers {
+                methods.push(OwnedFn {
+                    name: function,
+                    params,
+                    result: rust_result,
+                });
+            }
         }
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
     if exports.is_empty() || source.len() > 16_777_216 {
         return Err(input.error(BODY));
     }
+    if wrappers.is_some() {
+        // Only the v8 descriptor selection is ordered by stable ID.
+        exports.sort_unstable();
+    }
     Ok(Declaration {
+        owned: wrappers,
         shorthand: true,
         host_tokens: None,
         name,
@@ -491,6 +564,92 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn owned_inline_preserves_source_and_wrapper_order_but_sorts_selection() {
+        let host = r#"semaprax! {
+            mod packet;
+            owned;
+            fn length(text: &str) -> i64 { let size = str_len_bytes(text); size }
+            private fn size(data: &[u8]) -> u64 { byte_len(data) }
+            fn copy(input: &[u8]) -> Vec<u8> { bytes_copy(input) }
+            fn check(n: i64, valid: bool) -> bool { valid && n > 0 }
+            fn count(input: &[u8]) -> u64 { size(input) }
+        }"#;
+        let d = parse(host).unwrap();
+        assert_eq!(
+            d.exports,
+            [
+                "packet.check",
+                "packet.copy",
+                "packet.count",
+                "packet.length"
+            ]
+        );
+        assert!(d
+            .source
+            .starts_with("module inline.packet;\n\n@id(\"packet.length\")"));
+        assert!(d
+            .source
+            .contains("fn length(text: borrow str) -> i64 { let size = "));
+        assert!(d
+            .source
+            .contains("fn size(data: borrow Slice<u8>) -> usize"));
+        assert!(d
+            .source
+            .contains("fn copy(input: borrow Slice<u8>) -> Bytes"));
+        assert!(d
+            .source
+            .ends_with("@id(\"packet.main\")\nfn main() -> i64 { 0 }\n"));
+        assert_eq!(d.pattern, d.host_tokens.unwrap().to_string());
+        assert_ne!(
+            d.pattern,
+            parse(&host.replace("byte_len", "other")).unwrap().pattern
+        );
+        let methods = d.owned.unwrap();
+        assert_eq!(methods.len(), 4);
+        for (method, (name, params, result)) in methods.iter().zip([
+            ("length", &["&str"][..], "i64"),
+            ("copy", &["&[u8]"][..], "Vec<u8>"),
+            ("check", &["i64", "bool"][..], "bool"),
+            ("count", &["&[u8]"][..], "u64"),
+        ]) {
+            assert_eq!(method.name, name);
+            assert_eq!(method.params, params);
+            assert_eq!(method.result, result);
+        }
+        assert!(parse(&host.replace("owned;", "")).is_err());
+    }
+
+    #[test]
+    fn owned_inline_requires_closed_types_pure_bodies_and_public_exports() {
+        for invalid in [
+            "owned; fn f() -> i64 { 0 }",
+            "permit { host.math } fn f() -> i64 { 0 }",
+            "import rust fn f() -> i64 effects { host.math } failure infallible;",
+            "fn f() -> bool requires (true) { true }",
+            "fn f() -> bool ensures (result) { true }",
+            "fn f() -> bool uses { host.math } { true }",
+            "fn f(x: u64) -> u64 { x }",
+            "fn f(x: &mut [u8]) -> i64 { 0 }",
+            "fn f(x: &[u8; 2]) -> i64 { 0 }",
+            "fn f(x: Vec<u8>) -> Vec<u8> { x }",
+            "fn f(x: &str) -> &str { x }",
+            "fn f() -> Vec<i64> { 0 }",
+            "fn f() -> usize { 0 }",
+            "fn f() -> i64 { other!() }",
+            "fn f() -> i64 { $x }",
+            "fn new() -> i64 { 0 }",
+            "fn spx_hidden() -> i64 { 0 }",
+            "private fn f() -> i64 { 0 }",
+            "private fn f() -> i64 { 0 } fn f() -> i64 { 0 }",
+        ] {
+            let host = format!("semaprax! {{ mod packet; owned; {invalid} }}");
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{invalid}");
+        }
+        let scalar = parse("semaprax! { mod packet; fn owned() -> i64 { 0 } }").unwrap();
+        assert!(scalar.owned.is_none());
+    }
 
     #[test]
     fn private_fn_changes_selection_and_matcher_only() {

@@ -27,7 +27,14 @@ impl Binding {
     }
 }
 
+pub(crate) struct OwnedFn {
+    pub name: String,
+    pub params: Vec<&'static str>,
+    pub result: &'static str,
+}
+
 pub(super) struct Declaration {
+    pub(super) owned: Option<Vec<OwnedFn>>,
     pub(super) shorthand: bool,
     pub(super) host_tokens: Option<TokenStream>,
     pub(super) name: String,
@@ -42,7 +49,7 @@ pub(super) struct Declaration {
 }
 
 const INVALID: &str = "expected one unconditional top-level semaprax! { ... } declaration";
-const BODY: &str = "expected mod followed by scalar functions with optional permit and Rust imports, or literal exports, imports, capabilities and source in order, with valid SDK selections";
+const BODY: &str = "expected mod followed by scalar functions with optional permit and Rust imports, an owned block, or literal exports, imports, capabilities and source in order, with valid SDK selections";
 const COMPLEX: &str = "Rust input exceeds inline syntax limits";
 
 // Bound recursion before asking syn to build a Rust AST. A group limit alone
@@ -196,7 +203,10 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         input.parse::<Token![;]>()?;
-        if shorthand::starts_function(input) || input.peek(shorthand::permit) {
+        if shorthand::starts_function(input)
+            || input.peek(shorthand::permit)
+            || input.peek(shorthand::owned)
+        {
             return shorthand::parse(input, name);
         }
         let exports = selection(input, "exports", 32)?;
@@ -213,6 +223,7 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         Ok(Self {
+            owned: None,
             shorthand: false,
             host_tokens: None,
             name,

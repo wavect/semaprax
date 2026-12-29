@@ -25,8 +25,13 @@ def harness(unit):
     source = started(unit)
     source = replace(source, "static int once(int64_t *out) {",
                      "static int bind_scope;\nstatic int once(int64_t *out) {")
-    source = replace(source, "spx_pair_owner = &spx_scope;",
-                     "spx_pair_owner = bind_scope ? &spx_scope : NULL;")
+    # Keep the original #3501 compiler replayable alongside #3502. Refuse
+    # ambiguous output instead of disabling both possible bindings.
+    bindings = [name for name in ("spx_pair_owner", "spx_ctx.pair_scope")
+                if f"{name} = &spx_scope;" in source]
+    need(len(bindings) == 1, "expected one standalone pair binding")
+    source = replace(source, f"{bindings[0]} = &spx_scope;",
+                     f"{bindings[0]} = bind_scope ? &spx_scope : NULL;")
     return replace(source, "int main(void) {", """int main(int argc, char **argv) {
     if (argc != 2) abort();
     bind_scope = strcmp(argv[1], "bound") == 0;

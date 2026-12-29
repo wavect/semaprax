@@ -66,7 +66,18 @@ def prepare(args, work, active, prior, env):
                         flags=flags[:-3]),
     }
     for arm in ARMS:
-        arms[arm]["binary"] = identity(work / arm)
+        arms[arm]["source_tokens"] = (bend if arm == "bend" else spx)["tokens"]
+        path = work / arm
+        arms[arm]["binary"] = identity(path)
+        # Compare segment accounting separately from file length. These
+        # exact archived executables are arm64 Mach-O and use Apple size.
+        listing = subprocess.check_output(["/usr/bin/size", "-m", path],
+                                          env=env, text=True, timeout=15)
+        segments = re.findall(r"^Segment (\w+): (\d+)", listing, re.MULTILINE)
+        need(any(k == "__TEXT" for k, _ in segments), "missing Mach-O segments")
+        arms[arm]["segments"] = {k: int(v) for k, v in segments}
+        arms[arm]["tls_sections"] = re.findall(r"Section (__thread_\w+):", listing)
+
     return dict(expected=expected, splits=len(inputs), arms=arms)
 
 
@@ -103,6 +114,7 @@ def run(args):
     prior = json.loads(PREVIOUS.read_bytes())
     clang = Path(shutil.which("clang") or "").absolute()
     need(clang.is_file(), "missing clang")
+    need(platform.system() == "Darwin" and platform.machine() == "arm64", "arm64 macOS required")
     wrapper = root / "clang"
     wrapper.write_text(WRAPPER)
     wrapper.chmod(0o700)
@@ -118,6 +130,8 @@ def run(args):
                   compiler=identity(args.semaprax), clang=version.decode().splitlines()[0],
                   platform=platform.system(), release=platform.release(), machine=platform.machine(),
                   python=platform.python_version(), bendrts=env["BENDRTS"], schedules={})
+    need(report["clang"] == prior["clang"], "Clang version drift")
+    need(report["bendrts"] == active["bendrts"], "Bend thread setting drift")
     for schedule in ORIGINAL:
         report["schedules"][schedule] = prepare(
             args, root / schedule, active["schedules"][schedule], prior["schedules"][schedule], env)

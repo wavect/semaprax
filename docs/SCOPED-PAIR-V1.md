@@ -221,3 +221,12 @@ scratch directory, run the following from the repository root.
 python3 -IB benchmarks/bend2-law-v1/standalone_pair.py \
   --scratch "$SCRATCH" --semaprax "$SPX" --revision "$BUILD_REVISION"
 ```
+
+### Invocation context measurements
+
+At `e740d1b88`, all 15 focused pair cases passed on macOS arm64. The
+dispatch probe rejected a non-null scope in an otherwise zero context,
+checked that each worker child had a null scope, and ran the unbound
+control with one fresh worker per split. Both pair executables fell from
+52,776 to 36,104 bytes. The [fresh-process comparison](BEND2-REVIEW.md#standalone-pair-entry-29-december-2026)
+includes the same Bend inputs and the previous SEMAPRAX executables.

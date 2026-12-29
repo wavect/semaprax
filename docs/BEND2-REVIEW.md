@@ -388,3 +388,55 @@ python3 -IB "$B/pair_binding.py" --compact | cmp - "$B/evidence/pair-binding-cos
 [Worker reuse](../benchmarks/bend2-law-v1/WORKER-REUSE.md) measures a
 different cost. Repeated dispatch got faster in a private trial, but the
 single-dispatch started median grew and serial execution still won.
+
+## Standalone pair entry, 29 December 2026
+
+[Issue #3502](https://github.com/wavect/semaprax/issues/3502) moves the
+worker binding from thread-local storage into the invocation context.
+On this arm64 Mac the previous executable had a 16,384-byte Mach-O
+`__DATA` segment containing only `__thread_vars` and `__thread_bss`.
+The new executable has neither section and omits that segment. The file
+shrunk by 16,672 bytes, or 31.6%. Segment sizes and file lengths differ
+because the latter include other changes such as link metadata.
+
+The [comparison](../benchmarks/bend2-law-v1/compare_pair_entries.py)
+uses the [two split schedules above](#entering-the-fork-once-and-on-every-iteration).
+The [receipt](../benchmarks/bend2-law-v1/evidence/pair-entries-v1.json)
+records six fresh process samples per cell, in all six orders after one
+warmup per executable and schedule. All 42 runs returned the expected
+word and newline with empty stderr. Times include process startup, output
+capture and exit. Parentheses give the minimum and maximum in milliseconds.
+
+| Compiler and revision | cl100k / o200k source tokens | Executable bytes | One split, median ms | 32 splits, median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Bend `6dda2093a` | 245 / 244 | 71,704 | 2.864 (2.433–6.598) | 2.626 (2.547–8.182) |
+| SEMAPRAX `39a7b7ff0` | 228 / 228 | 52,776 | 2.622 (2.200–4.965) | 2.507 (2.429–5.257) |
+| SEMAPRAX `e740d1b88` | 228 / 228 | 36,104 | 2.464 (2.285–3.710) | 2.445 (2.239–3.673) |
+
+Only the new SEMAPRAX executables were rebuilt. The driver verified
+the archived Bend and previous SEMAPRAX executables by hash before
+running fresh copies. Source counts come from the pinned #3391 inputs.
+Bend used Clang `-O3` and two runtime threads. SEMAPRAX used `-O2` and
+the [standalone dispatch policy](SCOPED-PAIR-V1.md#worker-lifetime).
+The new medians were lower in both schedules. The ranges overlap and
+six samples cannot establish a lasting speed advantage. This comparison
+covers neither serial execution nor throughput on larger computations.
+
+[Rattle #1800](https://github.com/anthropics/rattle/issues/1800) asks
+about proving termination of an empty thread scope. The SEMAPRAX
+zero-split regression checks return and zero thread starts on one concrete
+loop. It supplies no termination proof. [Bend PR #2441](https://github.com/bendlang/bend/pull/2441)
+concerns the lifetime of a join node after dispatch. The SEMAPRAX worker
+uses one stack job at a time. The caller waits for the worker to release
+that job before returning, even when the left call fails. The timing
+run does not exercise the multi-worker scenario discussed in that PR.
+
+To repeat on the original Mac, use the trusted scratch archives from
+`active_pair.py` and `standalone_pair.py` at the recorded revisions.
+The driver requires their exact binaries and an empty output directory.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/compare_pair_entries.py \
+  --archive "$ACTIVE_PAIR_ARCHIVE" --previous "$STANDALONE_PAIR_ARCHIVE" \
+  --scratch "$SCRATCH" --semaprax "$SPX" --revision "$BUILD_REVISION"
+```

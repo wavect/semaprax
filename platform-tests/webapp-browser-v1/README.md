@@ -920,8 +920,11 @@ SEMAPRAX_WORKBOARD_ROOT="$WORK/board" SEMAPRAX_TICKETS_ROOT="$WORK/tickets" \
 ```
 
 After **Compare changes**, **Reapply my edits** must send no request.
-Check that a conflict leaves the draft and original guard intact. After
-a successful merge, **Save** must use the [reviewed row's guard](../../docs/WEBAPP-PROJECTION-V1.md#output)
+Check that unresolved conflicts preserve the draft and original guard.
+Each conflicting field must offer **Keep mine** and **Use latest** with
+no default. Editing that field or comparing again must clear its choice.
+After explicit choices and another **Reapply my edits**, **Save** must
+use the [reviewed row's guard](../../docs/WEBAPP-PROJECTION-V1.md#output)
 so a further edit can still trigger 412 without adding history.
 
 ## Review a write after an interrupted request

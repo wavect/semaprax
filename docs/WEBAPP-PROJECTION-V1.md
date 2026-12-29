@@ -240,8 +240,16 @@ the basename or output directory.
   in the opened row, your current draft and the reviewed GET response.
   It keeps your edits and takes the reviewed values for fields you left
   unchanged. If both sides changed a field to the same value, they agree.
-  Different edits to the same field block the entire merge, even on
-  separate lines of a string.
+- If the edits disagree, a message such as **Both edits changed Message**
+  identifies the first conflict. Each conflicting field has its own group
+  of radio buttons with the field name as its legend. Review the exact
+  encoded draft and latest values shown as text. Choose **Keep mine** or
+  **Use latest** for every conflict. Neither option is preselected. Each
+  choice covers the whole field, even for edits on separate lines.
+- Choose **Reapply my edits** again. The browser accepts choices only for
+  the exact draft values you reviewed. Editing a conflicting field clears
+  its choice. Comparing again clears all choices. Until every conflict is
+  resolved, the draft and original guard stay intact.
 - Reapplying also stops if the draft is invalid, the form cannot represent
   the combined values or the displayed policy denies the write. The server
   checks current permissions again on every save. A refusal keeps

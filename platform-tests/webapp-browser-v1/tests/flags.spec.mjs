@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { start, stop } from "./fixture.mjs";
@@ -67,5 +68,36 @@ test("summary counts true flags and renders hostile markup as text", async ({ pa
     expect(await stored.json()).toEqual({ id: 3, active: false, note: "Changed" });
     await page.goto(url("#/"));
     await expect(page.locator(".summary .big")).toHaveText("1");
+  } finally { await stop(fixture); }
+});
+
+test("stored boolean filters select the same flags in the window and CSV", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_FLAGS_ROOT to the flags.spx projection");
+  const flag = [
+    { id: "1", active: false, note: "Disabled" },
+    { id: "2", active: true, note: "Enabled" },
+  ];
+  const fixture = await start(resolve(root), { version: 1, rows: { flag }, next: { flag: "3" } });
+  const url = path => new URL(path, fixture.baseURL).href;
+  try {
+    await page.goto(url("#/flag"));
+    const filter = page.getByRole("combobox", { name: "filter active" });
+    await expect(filter.locator("option")).toHaveText(["active: all", "true", "false"]);
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    const csv = page.getByRole("link", { name: "Export CSV" });
+    for (const value of ["false", "true", ""]) {
+      const suffix = value ? "&filter.active=" + value : "";
+      const result = page.waitForResponse(url("api/flag/window?page=1" + suffix));
+      await filter.selectOption(value);
+      expect((await result).status()).toBe(200);
+      const expected = flag.filter(row => !value || String(row.active) === value);
+      await expect(rows).toContainText(expected.map(row => row.note));
+      await expect(rows).toHaveCount(expected.length);
+      await expect(csv).toHaveAttribute("href", "/api/flag?format=csv" + suffix);
+      const [download] = await Promise.all([page.waitForEvent("download"), csv.click()]);
+      expect(readFileSync(await download.path(), "utf8")).toBe("id,active,note\r\n" +
+        expected.map(row => `${row.id},${row.active},${row.note}\r\n`).join(""));
+    }
   } finally { await stop(fixture); }
 });

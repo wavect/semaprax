@@ -409,12 +409,19 @@ async function exportCsv(url, filename, current) {
 }
 
 const LS = Object.create(null); // per-entity list state
-function readWindow(e, state, pin) {
-  const params = new URLSearchParams({ page: String(state.page) });
+const filterable = (f) => f.type === "enum" || f.type === "bool";
+function addFilters(params, e, state) {
   if (state.q) params.set("q", state.q);
   for (const f of e.fields) {
-    if (f.type === "enum" && state.filters[f.name]) params.set("filter." + f.name, state.filters[f.name]);
+    const value = state.filters[f.name];
+    if (!filterable(f) || !value) continue; // "false" is a selection, "" means all.
+    const bare = params.has("format") && f.type === "enum" && f.name !== "q" && f.name !== "format";
+    params.set(bare ? f.name : "filter." + f.name, value);
   }
+}
+function readWindow(e, state, pin) {
+  const params = new URLSearchParams({ page: String(state.page) });
+  addFilters(params, e, state);
   if (state.sort) {
     params.set("sort", state.sort);
     params.set("dir", state.dir > 0 ? "asc" : "desc");
@@ -531,10 +538,7 @@ function listView(e, listing, current) {
     const shown = serial;
     const fresh = () => active() && shown === serial;
     const qs = new URLSearchParams({ format: "csv" });
-    if (S.q) qs.set("q", S.q);
-    for (const [k, v] of Object.entries(S.filters)) {
-      if (v) qs.set(k === "q" || k === "format" ? "filter." + k : k, v);
-    }
+    addFilters(qs, e, S);
     const url = `/api/${e.path}?${qs}`;
     csv.href = url;
     csv.onclick = (event) => {
@@ -562,8 +566,8 @@ function listView(e, listing, current) {
     e.view && view(":cards", "Cards"), view("", "List"), workflows.map((f) => view(f.name, workflows.length === 1 ? "Board" : "Board by " + f.name)));
   const bar = h("div", { class: "bar filters" }, switcher,
     strs.length > 0 && h("input", { type: "search", placeholder: "Search " + strs.map((f) => f.name).join(", "), value: S.q, "aria-label": "search", oninput: (ev) => { if (active()) { S.q = ev.target.value; reset(); } } }),
-    e.fields.filter((f) => f.type === "enum").map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { if (active()) { S.filters[f.name] = ev.target.value; reset(); } } },
-      h("option", { value: "" }, `${f.name}: all`), enums[f.enum].map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
+    e.fields.filter(filterable).map((f) => h("select", { "aria-label": "filter " + f.name, onchange: (ev) => { if (active()) { S.filters[f.name] = ev.target.value; reset(); } } },
+      h("option", { value: "" }, `${f.name}: all`), (f.type === "bool" ? ["true", "false"] : enums[f.enum]).map((c) => h("option", { value: c, selected: S.filters[f.name] === c }, c)))),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
   draw();
   return h("div", {}, h("h1", {}, e.name + " list"), bar, box);

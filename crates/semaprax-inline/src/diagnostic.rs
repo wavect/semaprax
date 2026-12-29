@@ -23,10 +23,10 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                     in_function = true;
                     saw_parameters = false;
                 }
-                // The first group is the signature. All later top-level
-                // parentheses in this function are requires/ensures clauses.
+                // The first group holds parameters. A later empty group
+                // is a Rust unit result. Contract predicates are nonempty.
                 TokenTree::Group(g) if in_function && g.delimiter() == Delimiter::Parenthesis => {
-                    if saw_parameters {
+                    if saw_parameters && !g.stream().is_empty() {
                         return Some(g);
                     }
                     saw_parameters = true;
@@ -54,7 +54,22 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         if spx.span_close().byte_range().start == offset {
             return Some(rust.span_close());
         }
-        for (token, original) in spx.stream().into_iter().zip(rust.stream()) {
+        let mut generated = spx.stream().into_iter().peekable();
+        let mut authored = rust.stream().into_iter();
+        while let Some(token) = generated.next() {
+            // Only lowering a unit statement can introduce `let _ =`.
+            // No host location exists for this prefix. Resume pairing
+            // at the original call, including all of its arguments.
+            if matches!(&token, TokenTree::Ident(id) if id == "let")
+                && matches!(generated.peek(), Some(TokenTree::Ident(id)) if id == "_")
+            {
+                generated.next();
+                if !matches!(generated.next(), Some(TokenTree::Punct(p)) if p.as_char() == '=') {
+                    return None;
+                }
+                continue;
+            }
+            let original = authored.next()?;
             if !token.span().byte_range().contains(&offset) {
                 continue;
             }
@@ -253,6 +268,32 @@ mod tests {
                 "{needle}"
             );
         }
+    }
+
+    #[test]
+    fn unit_callbacks_preserve_contract_argument_and_tail_locations() {
+        let host = r#"semaprax! {
+    mod math;
+    permit { host.events }
+    import rust fn record(x: i64) -> () effects { host.events } failure infallible;
+    fn apply(value: i64) -> i64 uses { host.events } requires (check) {
+        record(first);
+        let y = value + delta;
+        record(y + missing);
+        answer
+    }
+}"#;
+        let decl = crate::declaration::parse(host).unwrap();
+        let locate = |needle| {
+            let at = decl.source.find(needle).unwrap();
+            expression_location(&decl.source, decl.host_tokens.as_ref().unwrap(), at)
+        };
+        assert_eq!(locate("check"), Some((5, 64)));
+        assert_eq!(locate("let _"), None);
+        assert_eq!(locate("first"), Some((6, 16)));
+        assert_eq!(locate("delta"), Some((7, 25)));
+        assert_eq!(locate("missing"), Some((8, 20)));
+        assert_eq!(locate("answer"), Some((9, 9)));
     }
 
     #[test]

@@ -37,11 +37,15 @@ done
 cat >> expansion.spx <<'SPX'
 @id("over.limit")
 fn over_limit(n: i64) -> i64 uses { host.math } { twice(layer_12(n)) }
+@id("expansion.zero")
+fn zero() -> i64 { 42 }
+@id("expansion.identity")
+fn identity(sdk: i64) -> i64 { sdk }
 @id("expansion.main")
 fn main() -> i64 { 0 }
 SPX
 # Supply the exports in reverse ID order to catch a swapped proof.
-selection=(--stdin --export over.limit --export layer.step12 --import host.double --capability host.math)
+selection=(--stdin --export over.limit --export layer.step12 --export expansion.zero --export expansion.identity --import host.double --capability host.math)
 "$sdk" preview --call-plan "${selection[@]}" < expansion.spx > plan.json
 "$sdk" source "${selection[@]}" --output "$root/callback-sdk" < expansion.spx > sdk.json
 python3 -IB - <<'PY'
@@ -49,7 +53,7 @@ import json
 from pathlib import Path
 plan = json.loads(Path("plan.json").read_bytes())
 assert [(row["id"], row["crossings_upper"]) for row in plan["exports"]] == [
-    ("layer.step12", 4096), ("over.limit", None)
+    ("expansion.identity", 1), ("expansion.zero", 1), ("layer.step12", 4096), ("over.limit", None)
 ]
 PY
 cat > consumer/src/main.rs <<'RUST'
@@ -68,6 +72,11 @@ fn main() {
         },
     };
     let mut sdk = NativeRustSdk::new(host, &["host.math"]).unwrap();
+    // A parameter named sdk must not capture the adapter's SDK binding.
+    let mut pure = NativeRustSdk::new(Functions { double: |value| value }, &["host.math"]).unwrap();
+    assert_eq!(checked_callback::zero(&mut pure)(), Ok(42));
+    assert_eq!(checked_callback::identity(&mut pure)(17), Ok(17));
+    assert_eq!(remaining_crossings(&pure), 4094);
     assert_eq!(batch::limit(&mut sdk, &[]), Ok(vec![]));
     assert_eq!(batch::limit(&mut sdk, &[named::limit { n: 42 }]), Err(BatchError::Inconclusive));
     let mut output = [-1];

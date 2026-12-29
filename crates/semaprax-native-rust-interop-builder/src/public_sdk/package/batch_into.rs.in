@@ -21,8 +21,8 @@ impl ::std::error::Error for BatchError{
 fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
 match self{Self::Call{error,..}=>Some(error),_=>None}
 }}
-macro_rules! batch_call {
-($method:ident,$ty:ty,$cost:expr;$($field:ident),*)=>{
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($field:ident:$input:ty),*)=>{
 pub fn $method<H:super::NativeRustSdkImports>(
 sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method],output:&mut [$ty]
 )->Result<(),BatchError>{
@@ -40,5 +40,5 @@ Err(error)=>return Err(BatchError::Call{completed,error}),
 Ok(())
 }
 }}
-spx_batch_exports!();
+spx_scalar_exports!();
 }

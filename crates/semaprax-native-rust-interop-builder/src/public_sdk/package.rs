@@ -564,38 +564,6 @@ fn validate_named(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Result<(), Diagnostic> {
-    validate_named(facts)?;
-    let start = output.len();
-    output.push_str(
-        "pub mod named{\n#![forbid(unsafe_code)]\n#![allow(non_camel_case_types,non_snake_case)]\n",
-    );
-    for export in &facts.exports {
-        let method = &export.public_method;
-        write!(output, "pub struct {method}{{").expect("writing generated Rust cannot fail");
-        let mut args = String::new();
-        for parameter in &export.parameters {
-            let field = named_field(&parameter.name);
-            write!(output, "pub {field}: {},", named_type(parameter.ty))
-                .expect("writing generated Rust cannot fail");
-            args.push_str(",self.");
-            args.push_str(&field);
-        }
-        writeln!(
-            output,
-            "}}\nimpl {method}{{pub fn call<H:super::NativeRustSdkImports>(self,sdk:&mut super::NativeRustSdk<H>)->::core::result::Result<{},super::preflight::PreflightError>{{super::preflight::{method}(sdk{args})}}}}",
-            named_type(export.result)
-        )
-        .expect("writing generated Rust cannot fail");
-        if let Some(name) = direct_name(facts, &export.id) {
-            writeln!(output, "pub use self::{method} as {name};")
-                .expect("writing generated Rust cannot fail");
-        }
-    }
-    output.push_str("}\n");
-    finish_argument_module(output, start)
-}
-
 fn validate_callback_args(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
     let invalid = || sdk_error("Native Rust SDK callback argument replay failed");
     if facts.imports.len() > MAX_IMPORTS {
@@ -659,7 +627,7 @@ pub(super) fn render_callback_args(
 
 // Each invocation fixes its own method, field order and held bound. There
 // is no public constructor for a cheaper estimate or an unchecked dispatch.
-pub(super) fn render_batch(
+pub(super) fn render_calls(
     output: &mut String,
     facts: &DescriptorFacts,
     bounds: &[u16; MAX_EXPORTS],
@@ -667,15 +635,16 @@ pub(super) fn render_batch(
     validate_bounds(facts, bounds)?;
     validate_named(facts)?;
     let start = output.len();
-    // Both facades expand the same method, bound and alias inventory. The
-    // macros have no value-level names that could shadow an export alias.
-    output.push_str("macro_rules! spx_batch_exports {()=>{\n");
+    // A single typed inventory drives named arguments, checked callbacks
+    // and both batch APIs. Each module supplies its own private expansion.
+    // The callback delegates to preflight, so it never caches the budget.
+    output.push_str("macro_rules! spx_scalar_exports {()=>{\n");
     for (export, &bound) in facts.exports.iter().zip(bounds) {
         let method = &export.public_method;
         let fields = export
             .parameters
             .iter()
-            .map(|p| named_field(&p.name))
+            .map(|p| format!("{}: {}", named_field(&p.name), named_type(p.ty)))
             .collect::<Vec<_>>()
             .join(",");
         let cost = if bound == INCONCLUSIVE {
@@ -685,7 +654,7 @@ pub(super) fn render_batch(
         };
         writeln!(
             output,
-            "batch_call!({method},{},{cost};{fields});",
+            "spx_export!({method},{},{cost};{fields});",
             named_type(export.result)
         )
         .expect("writing generated Rust cannot fail");
@@ -695,6 +664,7 @@ pub(super) fn render_batch(
         }
     }
     output.push_str("}}\n");
+    output.push_str(include_str!("package/checked_callback.rs.in"));
     output.push_str(
         r#"macro_rules! spx_admit_batch {
 ($sdk:ident,$items:ident,$cost:expr)=>{
@@ -728,8 +698,8 @@ impl<T: ::core::fmt::Debug> ::std::error::Error for BatchError<T>{
 fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
 match self{Self::Call{error,..}=>Some(error),_=>None}
 }}
-macro_rules! batch_call {
-($method:ident,$ty:ty,$cost:expr;$($field:ident),*)=>{
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($field:ident:$input:ty),*)=>{
 pub fn $method<H:super::NativeRustSdkImports>(
 sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method]
 )->Result<Vec<$ty>,BatchError<$ty>>{
@@ -745,7 +715,7 @@ Err(error)=>return Err(BatchError::Call{completed,error}),
 Ok(completed)
 }
 }}
-spx_batch_exports!();
+spx_scalar_exports!();
 }
 "#,
     );

@@ -483,6 +483,12 @@ fn direct_sdk_qualified_hosts_use_every_encoded_field_only_when_needed() {
     }
 }
 
+fn render_named(output: &mut String, descriptor: &DescriptorFacts) -> Result<(), Diagnostic> {
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..descriptor.exports.len()].fill(1);
+    render_calls(output, descriptor, &bounds)
+}
+
 #[test]
 fn named_sdk_forwards_declared_fields_in_order_only_through_preflight() {
     let mut descriptor = facts(&["app.divide", "app.flush"], &["host.adjust"]);
@@ -505,22 +511,32 @@ fn named_sdk_forwards_declared_fields_in_order_only_through_preflight() {
     assert_eq!(output, replay);
     assert_eq!(output.matches("pub mod named").count(), 1);
     assert!(output.contains(concat!(
-        "pub struct spx_app_dot_divide{pub left: ::core::primitive::i64,",
-        "pub right: ::core::primitive::i64,pub enabled: ::core::primitive::bool,}"
+        "spx_export!(spx_app_dot_divide,::core::primitive::i64,Some(1);",
+        "left: ::core::primitive::i64,right: ::core::primitive::i64,enabled: ::core::primitive::bool);"
     )));
-    assert!(output.contains(concat!(
-        "impl spx_app_dot_divide{pub fn call<H:super::NativeRustSdkImports>",
-        "(self,sdk:&mut super::NativeRustSdk<H>)->::core::result::Result<",
-        "::core::primitive::i64,super::preflight::PreflightError>{",
-        "super::preflight::spx_app_dot_divide(sdk,self.left,self.right,self.enabled)}}"
+    assert!(output.contains("spx_export!(spx_app_dot_flush,(),Some(1););"));
+    let (named, rest) = output.split_once("pub mod checked_callback{").unwrap();
+    assert!(named.contains("pub struct $method{$(pub $field:$input,)*}"));
+    assert!(named.contains(concat!(
+        "impl $method{\npub fn call<H:super::NativeRustSdkImports>",
+        "(self,sdk:&mut super::NativeRustSdk<H>)\n->::core::result::Result<",
+        "$ty,super::preflight::PreflightError>{\n",
+        "super::preflight::$method(sdk,$(self.$field),*)"
     )));
-    assert!(output.contains("pub struct spx_app_dot_flush{}"));
-    assert!(output.contains(
-        "Result<(),super::preflight::PreflightError>{super::preflight::spx_app_dot_flush(sdk)}}"
-    ));
+    let (callback, _) = rest.split_once("macro_rules! spx_admit_batch").unwrap();
+    assert!(callback.contains("#![forbid(unsafe_code)]"));
+    assert!(callback.contains(concat!(
+        "pub fn $method<H:super::NativeRustSdkImports>(sdk:&mut super::NativeRustSdk<H>)\n",
+        "->impl ::core::ops::FnMut($($input),*)->::core::result::Result<",
+        "$ty,super::preflight::PreflightError> + '_{\n",
+        "move |$($field),*|super::preflight::$method(sdk,$($field),*)"
+    )));
+    for module in [named, callback] {
+        assert_eq!(module.matches("spx_scalar_exports!();").count(), 1);
+        assert!(!module.contains("sdk."));
+    }
     assert!(output.contains("pub use self::spx_app_dot_divide as divide;"));
     assert!(output.contains("pub use self::spx_app_dot_flush as flush;"));
-    assert!(!output.contains("sdk."));
     assert!(!output.contains("spx_host_dot_adjust"));
 }
 
@@ -541,14 +557,9 @@ fn named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases() {
     assert!(!output.contains("pub use "));
     for export in &descriptor.exports {
         let method = &export.public_method;
-        assert_eq!(output.matches(&format!("pub struct {method}{{")).count(), 1);
-        assert_eq!(
-            output
-                .matches(&format!("super::preflight::{method}(sdk,"))
-                .count(),
-            1
-        );
+        assert_eq!(output.matches(&format!("spx_export!({method},")).count(), 1);
     }
+    assert_eq!(output.matches("super::preflight::$method(sdk,").count(), 2);
     let names = [
         "spx_64796e",
         "spx_7370785f363437393665",
@@ -556,15 +567,14 @@ fn named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases() {
         "spx_e99baa",
         "plain_2",
     ];
-    for field in names {
-        assert!(output.contains(&format!("pub {field}: ::core::primitive::i64,")));
-    }
+    let fields = names
+        .map(|name| format!("{name}: ::core::primitive::i64"))
+        .join(",");
     assert!(output.contains(&format!(
-        "spx_a_dot_apply(sdk,self.{})",
-        names.join(",self.")
+        "spx_export!(spx_a_dot_apply,::core::primitive::i64,Some(1);{fields});"
     )));
-    assert!(!output.contains("pub dyn:"));
-    assert!(!output.contains("pub _x:"));
+    assert!(!output.contains("dyn:"));
+    assert!(!output.contains("_x:"));
 }
 
 #[test]
@@ -721,12 +731,12 @@ fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
     let mut bounds = [0; MAX_EXPORTS];
     bounds[..4].copy_from_slice(&[3, 4096, 4097, 1]);
     let mut body = String::new();
-    render_batch(&mut body, &descriptor, &bounds).unwrap();
+    render_calls(&mut body, &descriptor, &bounds).unwrap();
     assert!(body.contains("pub mod batch{\n#![forbid(unsafe_code)]"));
     let (_, into) = body
         .split_once("pub mod batch_into{\n#![forbid(unsafe_code)]")
         .unwrap();
-    assert_eq!(body.matches("spx_batch_exports!();").count(), 2);
+    assert_eq!(body.matches("spx_scalar_exports!();").count(), 4);
     assert_eq!(
         body.matches("spx_admit_batch!(sdk,items,$cost);").count(),
         2
@@ -735,22 +745,22 @@ fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
     assert!(!into.contains("Vec"));
     assert!(into.contains("Ok(value)=>*slot=value"));
     assert!(body.contains(
-        "batch_call!(spx_app_dot_core,::core::primitive::i64,Some(3);value,spx_64796e);"
+        "spx_export!(spx_app_dot_core,::core::primitive::i64,Some(3);value: ::core::primitive::i64,spx_64796e: ::core::primitive::bool);"
     ));
-    assert!(body.contains("batch_call!(spx_app_dot_flush,(),Some(4096););"));
-    assert!(body.contains("batch_call!(spx_left_dot_check,::core::primitive::i64,None;value);"));
-    assert!(body.contains("batch_call!(spx_right_dot_check,::core::primitive::i64,Some(1);value);"));
+    assert!(body.contains("spx_export!(spx_app_dot_flush,(),Some(4096););"));
+    assert!(body.contains("spx_export!(spx_left_dot_check,::core::primitive::i64,None;value: ::core::primitive::i64);"));
+    assert!(body.contains("spx_export!(spx_right_dot_check,::core::primitive::i64,Some(1);value: ::core::primitive::i64);"));
     assert_eq!(body.matches("pub use self::").count(), 1);
     assert!(body.contains("pub use self::spx_app_dot_core as core;"));
 
     let prefix = MAX_GENERATED_RUST_BYTES - body.len();
     let mut text = "x".repeat(prefix);
-    render_batch(&mut text, &descriptor, &bounds).unwrap();
+    render_calls(&mut text, &descriptor, &bounds).unwrap();
     assert!(text.ends_with(&body));
     assert_eq!(text.len(), MAX_GENERATED_RUST_BYTES);
     text.truncate(prefix);
     text.push('y');
-    let err = render_batch(&mut text, &descriptor, &bounds).unwrap_err();
+    let err = render_calls(&mut text, &descriptor, &bounds).unwrap_err();
     assert_eq!(err.code, "SPX-B112");
     assert_eq!(text, format!("{}y", "x".repeat(prefix)));
 
@@ -758,10 +768,10 @@ fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
     for (index, bad) in [(0, 0), (3, 4098), (4, 1)] {
         let mut invalid = bounds;
         invalid[index] = bad;
-        assert!(render_batch(&mut text, &descriptor, &invalid).is_err());
+        assert!(render_calls(&mut text, &descriptor, &invalid).is_err());
         assert_eq!(text, "unchanged");
     }
     descriptor.exports[0].parameters[1].name = "value".into();
-    assert!(render_batch(&mut text, &descriptor, &bounds).is_err());
+    assert!(render_calls(&mut text, &descriptor, &bounds).is_err());
     assert_eq!(text, "unchanged");
 }

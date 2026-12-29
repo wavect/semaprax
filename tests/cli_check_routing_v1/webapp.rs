@@ -135,8 +135,12 @@ fn inventory(example: &str, module: &str) -> Value {
     );
     assert_eq!(pre["csrf"]["header"], "X-CSRF-Token");
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
-    assert_eq!(pre["row_match"]["header"], "X-Semaprax-If-Row");
-    assert_eq!(pre["row_match"]["detail_header"], "X-Semaprax-Row");
+    assert_eq!(
+        pre["row_match"],
+        json!({"header":"X-Semaprax-If-Row","detail_header":"X-Semaprax-Row",
+            "required":false,"applies_to":["update","delete","guarded_action"],
+            "required_on":["guarded_action"],"mismatch":412})
+    );
     unchanged(&root, &source);
     let rust = stable(
         &root,
@@ -149,6 +153,19 @@ fn inventory(example: &str, module: &str) -> Value {
     assert!(member.contains("pub fn get("));
     assert!(!member.contains("pub fn snapshot("));
     assert!(!member.contains("pub struct Fields"));
+    let actions = entity(&doc, "task")["actions"].as_array().unwrap();
+    assert_eq!(rust.matches("pub fn guarded(").count(), actions.len());
+    for action in actions {
+        let name = action["name"].as_str().unwrap();
+        let marker = format!("pub mod {name} {{");
+        let body = rust.split_once(marker.as_str()).unwrap().1;
+        let body = body.split("pub mod ").next().unwrap();
+        assert!(body.contains("pub fn request("));
+        let guarded = body.split_once("pub fn guarded(").unwrap().1;
+        assert!(guarded.contains("&client::Snapshot<Row>"));
+        assert!(guarded.contains("&Input"));
+        assert!(guarded.contains("Result<client::Guarded<Row>, client::Error>"));
+    }
     for private in [
         "TaskView",
         "TaskChanges",
@@ -200,7 +217,8 @@ fn webapp_client_projections_bind_workboard_actions_and_teamdesk_fields() {
         assert_eq!(
             action,
             &json!({"name":name, "method":"POST", "status":200,
-            "path":format!("/api/task/{{id}}/actions/{name}"), "inputs": inputs})
+            "path":format!("/api/task/{{id}}/actions/{name}"),
+            "guarded_path":format!("/api/task/{{id}}/actions/{name}/guarded"), "inputs": inputs})
         );
     }
     let desk = inventory(
@@ -479,6 +497,11 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     assert!(text
         .lines()
         .any(|line| line == "enum enums::Stage {Open, Done}"));
+    assert!(legend.contains("actions::<verb>::request(id, &Input)? -> Row"));
+    assert!(legend.contains(concat!(
+        "actions::<verb>::guarded(&client::Snapshot<Row>, &Input)?",
+        " -> client::Guarded<Row>"
+    )));
     let (member, task) = entities.split_once("mod task [read-write]\n").unwrap();
     assert!(!member.contains("Fields {") && !member.contains("actions::"));
     assert!(!member.contains("password:"));
@@ -542,6 +565,7 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     assert!(selected.contains("Computed {remaining:i64, overrun:bool, weight:i64, open:bool}"));
     assert!(selected.contains("enum enums::Priority {"));
     assert!(!selected.contains("enum enums::Role {"));
+    assert!(!selected.contains("actions::"));
     fs::remove_dir_all(root).unwrap();
 }
 

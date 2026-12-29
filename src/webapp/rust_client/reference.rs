@@ -44,6 +44,9 @@ pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) ->
         .any(|e| !account(model, e) && !e.action_inputs.is_empty())
     {
         out.push_str("  actions::<verb>::request(id, &Input)? -> Row for listed actions\n");
+        out.push_str(
+            "  actions::<verb>::guarded(&client::Snapshot<Row>, &Input)? -> client::Guarded<Row>\n",
+        );
     }
     for (name, cases) in exposed_enums(model) {
         let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();

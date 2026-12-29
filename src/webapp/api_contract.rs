@@ -30,6 +30,7 @@ fn entity(e: &Entity) -> Value {
                 "name": name,
                 "method": "POST",
                 "path": format!("/api/{}/{{id}}/actions/{name}", e.path),
+                "guarded_path": format!("/api/{}/{{id}}/actions/{name}/guarded", e.path),
                 "status": 200,
                 "inputs": fields(inputs),
             })
@@ -133,7 +134,8 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
             "session":session,
             "row_match":{"header":"X-Semaprax-If-Row","required":false,
                          "detail_header":"X-Semaprax-Row",
-                         "applies_to":["update","delete"],"mismatch":412}
+                         "applies_to":["update","delete","guarded_action"],
+                         "required_on":["guarded_action"],"mismatch":412}
         },
         "authority":{
             "authentication":if model.login.is_some() { "session_cookie_or_setup" } else { "none" },

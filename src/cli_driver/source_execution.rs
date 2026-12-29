@@ -1422,6 +1422,9 @@ mod webapp_report;
 
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     use webapp_report::app_value;
+    if args.first().is_some_and(|arg| arg == "--new") {
+        return webapp_report::starter(&args[1..]);
+    }
     let (mut source, mut output, mut title) = (None, None, None);
     let mut flags = webapp_report::Selectors::default();
     let (mut entities, mut args) = (Vec::new(), args.iter().map(String::as_str));

@@ -1,4 +1,4 @@
-//! Read-only selectors cannot also request an application output directory.
+//! Separate starter creation and read-only reports from application generation.
 use semaprax::webapp::{self, ClientProjection, ProjectionOptions};
 use std::path::Path;
 
@@ -11,6 +11,7 @@ pub(super) fn usage() -> u8 {
     eprintln!(
         "       semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--entity <path>]..."
     );
+    eprintln!("       semaprax webapp --new <fresh-directory>");
     2
 }
 
@@ -21,7 +22,7 @@ pub(super) fn app_value(arg: Option<&str>) -> Result<&str, u8> {
         None
         | Some(
             "-o" | "--output" | "--title" | "--entity" | "--api" | "--json" | "--rust-client"
-            | "--rust-api" | "--read-only" | "--graph" | "--pin-projection",
+            | "--rust-api" | "--read-only" | "--graph" | "--pin-projection" | "--new",
         ) => Err(usage()),
         Some(value) => Ok(value),
     }
@@ -84,5 +85,45 @@ pub(super) fn print(
     }
     .map_err(|errors| super::report(&errors, false))?;
     print!("{text}");
+    Ok(())
+}
+
+// The caller selects an existing, trusted parent. Claim a fresh leaf and
+// never delete an uncertain partial result or merge into an older project.
+pub(super) fn starter(args: &[String]) -> Result<(), u8> {
+    use semaprax::diagnostic::Diagnostic;
+    use std::{fs, io::Write};
+    let [destination] = args else {
+        return Err(usage());
+    };
+    let root = Path::new(destination);
+    if root.file_name().is_none()
+        || destination.starts_with('-')
+        || destination.chars().any(char::is_control)
+    {
+        return Err(usage());
+    }
+    let failure = |error: std::io::Error| {
+        let diagnostic = Diagnostic::io("SPX-WA104", format!("cannot create Web starter: {error}"))
+            .with_help("use a fresh directory under an existing writable parent; inspect any partial output before retrying");
+        super::report(&[diagnostic], false)
+    };
+    fs::create_dir(root).map_err(failure)?;
+    for (name, contents) in [
+        (".gitignore", "/site/\n/data/\n/backups/\n"),
+        ("README.md", include_str!("webapp-starter.md")),
+        (
+            "workboard.spx",
+            include_str!("../../../examples/webapp/workboard.spx"),
+        ),
+    ] {
+        fs::File::create_new(root.join(name))
+            .and_then(|mut file| file.write_all(contents.as_bytes()))
+            .map_err(failure)?;
+    }
+    let app = webapp::generate(&root.join("workboard.spx"))
+        .map_err(|errors| super::report(&errors, false))?;
+    webapp::write(&root.join("site"), &app).map_err(|error| super::report(&[error], false))?;
+    println!("Created Workboard. Open README.md in the new directory for setup and deployment.");
     Ok(())
 }

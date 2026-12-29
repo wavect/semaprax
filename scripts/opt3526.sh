@@ -2,10 +2,11 @@
 # Replay the inline functions and bridge in one clean Cargo target. Set TMPDIR to SSD scratch.
 set -euo pipefail
 
-if [[ ${1:-} == --starter-only && $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
+if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
+      $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
 elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --bound-only && $1 != --private-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--bound-only|--private-only|--starter-only /path/to/semaprax-inline]" >&2
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--bound-only|--private-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -27,7 +28,13 @@ trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch" CARGO_TARGET_DIR="$scratch/target"
 example=examples/calculator-rust/inline-functions
 helper=crates/semaprax-inline
-if [[ ${1:-} == --starter-only ]]; then
+if [[ ${1:-} == --callback-starter-only ]]; then
+    bound="$example/bound.rs"
+    example="new callbacks"
+    "$starter" new "$scratch/$example" --helper "$PWD/$helper" --callbacks
+    cp "$scratch/$example/src/main.rs" "$scratch/bound.rs"
+    cmp "$bound" "$scratch/bound.rs"
+elif [[ ${1:-} == --starter-only ]]; then
     example="new calculator"
     "$starter" new "$scratch/$example" --helper "$PWD/$helper"
     cp "$scratch/$example/src/main.rs" "$scratch/original.rs"
@@ -122,7 +129,7 @@ if [[ $# == 0 || $1 == --unit-only ]]; then
     # Change only the argument sent to the second callback.
     replay_caller inline-unit "$scratch/unit.rs" 's/notify(value);/notify(value + 1);/'
 fi
-if [[ $# == 0 || $1 == --bound-only ]]; then
+if [[ $# == 0 || $1 == --bound-only || $1 == --callback-starter-only ]]; then
     replay_caller inline-bound "$scratch/bound.rs" 's/bind crate::host::record;/bind crate::host::other;/'
 fi
 if [[ $# == 0 || $1 == --private-only ]]; then

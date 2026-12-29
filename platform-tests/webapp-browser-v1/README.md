@@ -395,6 +395,21 @@ cp -R "$here/src" "$out/src"
 The probe counts decoded rows. The caller owns the already buffered
 response and must still limit bytes and individual row sizes.
 
+In the local #3488 comparison, both clients used the same Workboard
+source and locked dependencies. Each oversized response contained 4,096
+rows. Both decoders rejected it. The probe counted calls to the test
+row's ID deserializer.
+
+| Request | Rows decoded at `44786261f` | With the limit enforced during decoding |
+| --- | ---: | ---: |
+| Cursor limit 1 | 4,096 | 1 |
+| Cursor limit 100 | 4,096 | 100 |
+| Window | 26 | 25 |
+
+The generated Workboard module grew from 33,798 to 35,026 bytes.
+With tiktoken 0.12.0, that adds 342 o200k_base and 345 cl100k_base tokens.
+The generator harness used the `53471376b` compiler library.
+
 ## Rust request buffer
 
 The [capacity probe](measure-body-buffer.rs) compares the original

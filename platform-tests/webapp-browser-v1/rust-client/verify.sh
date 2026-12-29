@@ -27,6 +27,7 @@ project "$here/rust-client/edge.spx" edge_web
 cd "$root/client"
 export CARGO_TARGET_DIR="$root/target" TMPDIR="$root"
 cargo build --offline --locked --jobs 1
+"$CARGO_TARGET_DIR/debug/page_bounds"
 "$CARGO_TARGET_DIR/debug/edge"
 "$CARGO_TARGET_DIR/debug/teamdesk"
 node workboard.mjs "$root/web" "$CARGO_TARGET_DIR/debug/workboard-client" \

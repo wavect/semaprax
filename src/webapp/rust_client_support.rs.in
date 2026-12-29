@@ -530,28 +530,37 @@ impl<T: ColumnValue> ColumnValue for Computed<T> {
 const WINDOW_SIZE: u64 = 25;
 const MAX_PAGE: u32 = i32::MAX as u32;
 
-// Stop at the first excess row even when the response lies about its total.
+// The request supplies the cap. Return without requesting another element
+// when full. serde_json then requires the closing ] before accepting the list.
+use ::serde::de::{self, DeserializeSeed, Visitor};
+use std::marker::PhantomData;
+
+struct TakeRows<R>(usize, PhantomData<R>);
+impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for TakeRows<R> {
+    type Value = Vec<Object<R>>;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "at most {} rows", self.0)
+    }
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut rows = Vec::new();
+        while rows.len() < self.0 {
+            let Some(row) = seq.next_element()? else { break };
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+}
+impl<'de, R: ::serde::Deserialize<'de>> DeserializeSeed<'de> for TakeRows<R> {
+    type Value = Vec<Object<R>>;
+    fn deserialize<D: ::serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_seq(self)
+    }
+}
+
 struct WindowRows<R>(Vec<Object<R>>);
 impl<'de, R: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for WindowRows<R> {
     fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Rows<R>(std::marker::PhantomData<R>);
-        impl<'de, R: ::serde::Deserialize<'de>> ::serde::de::Visitor<'de> for Rows<R> {
-            type Value = WindowRows<R>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("at most 25 rows")
-            }
-            fn visit_seq<A: ::serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let mut rows = Vec::new();
-                while let Some(row) = seq.next_element()? {
-                    if rows.len() == WINDOW_SIZE as usize {
-                        return Err(::serde::de::Error::custom("too many rows"));
-                    }
-                    rows.push(row);
-                }
-                Ok(WindowRows(rows))
-            }
-        }
-        d.deserialize_seq(Rows(std::marker::PhantomData))
+        TakeRows(WINDOW_SIZE as usize, PhantomData).deserialize(d).map(Self)
     }
 }
 
@@ -630,26 +639,49 @@ pub struct Page<R> {
     pub next_after: Option<i64>,
 }
 
-fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>, Error> {
-    #[derive(::serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct WirePage<T> {
-        rows: Vec<Object<T>>,
-        // Require an explicit cursor key, even when its value is null.
-        #[serde(deserialize_with = "::serde::Deserialize::deserialize")]
-        next_after: Option<i64>,
+// A seed carries the request limit into the rows array in either key order.
+struct CursorPage<R>(TakeRows<R>);
+impl<'de, R: ::serde::Deserialize<'de>> Visitor<'de> for CursorPage<R> {
+    type Value = Page<R>;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a cursor page")
     }
-    let Object(wire) = ::serde_json::from_slice::<Object<WirePage<R>>>(bytes)
-        .map_err(|_| Error::InvalidResponse)?;
+    fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Page<R>, M::Error> {
+        #[derive(::serde::Deserialize)]
+        #[serde(field_identifier, rename_all = "snake_case")]
+        enum Key { Rows, NextAfter }
+        let mut seed = Some(self.0);
+        let (mut rows, mut next) = (None, None);
+        while let Some(key) = map.next_key()? {
+            match key {
+                Key::Rows => {
+                    let take = seed.take().ok_or_else(|| de::Error::duplicate_field("rows"))?;
+                    rows = Some(map.next_value_seed(take)?);
+                }
+                Key::NextAfter if next.is_none() => next = Some(map.next_value()?),
+                Key::NextAfter => return Err(de::Error::duplicate_field("next_after")),
+            }
+        }
+        let rows = rows.ok_or_else(|| de::Error::missing_field("rows"))?;
+        Ok(Page {
+            rows: rows.into_iter().map(|Object(row)| row).collect(),
+            next_after: next.ok_or_else(|| de::Error::missing_field("next_after"))?,
+        })
+    }
+}
+
+fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>, Error> {
     let Paging::Cursor(limit) = request.paging else {
         return Err(Error::InvalidResponse);
     };
     let limit = usize::from(limit);
-    if wire.rows.len() > limit {
-        return Err(Error::InvalidResponse);
-    }
+    let mut json = ::serde_json::Deserializer::from_slice(bytes);
+    let visitor = CursorPage(TakeRows::<R>(limit, PhantomData));
+    let wire = ::serde::Deserializer::deserialize_map(&mut json, visitor)
+        .map_err(|_| Error::InvalidResponse)?;
+    json.end().map_err(|_| Error::InvalidResponse)?;
     let mut previous = request.id.unwrap_or(0);
-    for Object(row) in &wire.rows {
+    for row in &wire.rows {
         if row.id() <= previous {
             return Err(Error::InvalidResponse);
         }
@@ -661,10 +693,7 @@ fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result
     {
         return Err(Error::InvalidResponse);
     }
-    Ok(Page {
-        rows: wire.rows.into_iter().map(|Object(row)| row).collect(),
-        next_after: wire.next_after,
-    })
+    Ok(wire)
 }
 
 fn component(path: &mut String, text: &str) {

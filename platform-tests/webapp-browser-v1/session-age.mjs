@@ -49,7 +49,7 @@ async function call(path, status, options) {
   const res = await fetch(base + path, { ...options, redirect: "error", signal: AbortSignal.timeout(10000) });
   const text = await res.text();
   assert.equal(res.status, status, path + " " + text);
-  return { text, cookie: res.headers.get("set-cookie")?.split(";")[0] };
+  return { text, cookie: res.headers.get("set-cookie")?.split(";")[0], pin: res.headers.get("x-semaprax-session") };
 }
 async function post(path, status, body) {
   const seed = await call("session/csrf", 200);
@@ -107,6 +107,21 @@ try {
     const next = await login();
     const record = { id: "1", issuedAt: end };
     assert.deepEqual(auth().sessions, { [digest(fresh)]: record, [digest(next)]: record });
+
+    // Count only live sessions even when the expired entries are still in
+    // memory, and leave the authoritative state untouched on both reads.
+    setTime(end + 1);
+    const latest = await login();
+    const before = snapshot(), { pin } = await access(latest, 200);
+    const summary = async () => JSON.parse((await call("session/all", 200, {
+      headers: { cookie: latest, "x-semaprax-session": pin },
+    })).text);
+    const cutoff = end + (end - start);
+    setTime(cutoff - 1);
+    assert.deepEqual(await summary(), { active: 3, issuedAt: end + 1, expiresAt: cutoff + 1 });
+    setTime(cutoff);
+    assert.deepEqual(await summary(), { active: 1, issuedAt: end + 1, expiresAt: cutoff + 1 });
+    assert.deepEqual(snapshot(), before);
   });
   console.log("Workboard session expiry, restart, migration and timestamp checks passed");
 } finally {

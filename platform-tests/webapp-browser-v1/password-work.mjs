@@ -41,8 +41,9 @@ const observer = `
   });
 `;
 
-async function request(base, path, status, cookie = "", method = "GET", body) {
+async function request(base, path, status, cookie = "", method = "GET", body, pin) {
   const headers = { cookie };
+  if (pin) headers["x-semaprax-session"] = pin;
   if (method !== "GET") {
     const seed = await request(base, "session/csrf", 200, cookie);
     headers.cookie = [cookie, seed.cookie].filter(Boolean).join("; ");
@@ -55,7 +56,7 @@ async function request(base, path, status, cookie = "", method = "GET", body) {
   const text = await res.text();
   assert.equal(res.status, status, method + " " + path + " returned " + res.status);
   return { value: text && JSON.parse(text), cookie: res.headers.get("set-cookie")?.split(";")[0],
-    retry: res.headers.get("retry-after") };
+    pin: res.headers.get("x-semaprax-session"), retry: res.headers.get("retry-after") };
 }
 
 async function exercise(child, base, mode) {
@@ -83,6 +84,25 @@ async function exercise(child, base, mode) {
     assert.deepEqual(JSON.parse(state.db).rows.member.map(row => row.email), [actor.email]);
     assert.deepEqual(Object.keys(JSON.parse(state.auth).passwords), ["1"]);
     assert.equal(state.audit.trimEnd().split("\n").length, 1);
+    return;
+  }
+  if (mode === "revoke") {
+    const signedIn = await login(actor, 200);
+    const { pin } = await request(base, "session", 200, signedIn.cookie);
+    // Hold two correct password checks across the same publication.
+    // Only the check for the affected account may be invalidated.
+    const revoked = await hold(() => login(actor, 401));
+    const unaffected = await hold(() => login(changed, 200));
+    await request(base, "session/all", 204, signedIn.cookie, "DELETE", undefined, pin);
+    child.send("release");
+    const denied = await revoked();
+    assert.equal(denied.cookie, undefined);
+    assert.deepEqual(denied.value, { error: "invalid sign-in" });
+    const allowed = await unaffected();
+    assert.equal((await request(base, "session", 200, allowed.cookie)).value.id, 2);
+    await request(base, "session", 401, signedIn.cookie);
+    const again = await login(actor, 200);
+    assert.equal((await request(base, "session", 200, again.cookie)).value.id, 1);
     return;
   }
   if (mode === "restart") {
@@ -174,7 +194,8 @@ try {
   await serve("setup");
   await serve("ordinary");
   await serve("restart");
-  console.log("Workboard setup race, stale login, revoked writer, two-slot admission and restart passed");
+  await serve("revoke");
+  console.log("Workboard setup race, stale login, revoked writer, two-slot admission, restart and sign-in across account revocation passed");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

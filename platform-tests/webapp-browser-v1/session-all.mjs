@@ -95,6 +95,9 @@ try {
     await call(method, "session/all", 401, { cookie: second.cookie, pin: first.pin });
   }
   await call("DELETE", "session/all", 403, { ...first, csrf: false });
+  await call("DELETE", "session/all?account=1", 404, first);
+  await call("DELETE", "session/all", 400, { ...first, body: { id: 1 } });
+  await call("POST", "session/all", 405, first);
   assert.equal(state(), before);
 
   const blocker = join(fixture.dataDir, "state.json.tmp");

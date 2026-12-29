@@ -65,6 +65,11 @@ fn inventory(example: &str, module: &str) -> Value {
         json!({"entity":"member","login":"email","password":{"write_only":true,"min_bytes":8,"required_on_create_outside_setup":true}})
     );
     let routes = &doc["routes"];
+    let human = webapp(&root, &["app.spx", "--api"]);
+    assert!(human.status.success());
+    assert!(String::from_utf8(human.stdout)
+        .unwrap()
+        .contains("GET|DELETE /api/session/all (signed in, X-Semaprax-Session required)"));
     for (name, method, path, status) in [
         ("list", "GET", "/api/{entity}", 200),
         ("dashboard", "GET", "/api/~dashboard", 200),

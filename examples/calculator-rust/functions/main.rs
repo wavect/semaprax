@@ -375,11 +375,13 @@ fn preflight_exact_fit() -> Result<(), Error> {
 }
 
 fn batch_calls() -> Result<(), Error> {
-    use semaprax_generated_native_rust_sdk::{batch, batch::BatchError, remaining_crossings};
+    use semaprax_generated_native_rust_sdk::{
+        batch, batch::BatchError, batch_into, remaining_crossings,
+    };
     use std::cell::RefCell;
 
     let events = RefCell::new(Vec::new());
-    let callbacks = Callbacks {
+    let callbacks = || Callbacks {
         double: |value: i64| {
             events.borrow_mut().push(("double", value));
             if value == 0 {
@@ -393,7 +395,7 @@ fn batch_calls() -> Result<(), Error> {
             NativeRustSdkImportResult::Success(value + 2)
         },
     };
-    let mut sdk = NativeRustSdk::new(callbacks, &["host.math"])?;
+    let mut sdk = NativeRustSdk::new(callbacks(), &["host.math"])?;
     let input = |value| named::apply { value };
     assert!(matches!(batch::apply(&mut sdk, &[]), Ok(v) if v.is_empty()));
     assert_eq!(remaining_crossings(&sdk), 4096);
@@ -433,6 +435,58 @@ fn batch_calls() -> Result<(), Error> {
         .iter()
         .copied()
         .eq((1..=1363).flat_map(|v| [("double", v), ("adjust", v * 2)])));
+
+    events.borrow_mut().clear();
+    let mut sdk = NativeRustSdk::new(callbacks(), &["host.math"])?;
+    let mut output = [-1; 1364];
+    let items = [input(20), input(0), input(7)];
+    assert!(matches!(
+        batch_into::apply(&mut sdk, &items, &mut output),
+        Err(batch_into::BatchError::Call {
+            completed: 1,
+            error: NativeRustSdkCallError::HostFailed,
+        })
+    ));
+    assert_eq!(output[0], 42);
+    assert!(output[1..].iter().all(|&value| value == -1));
+    assert_eq!(
+        &*events.borrow(),
+        &[("double", 20), ("adjust", 40), ("double", 0)]
+    );
+    assert_eq!(remaining_crossings(&sdk), 4091);
+
+    // Both checks would refuse the batch. The output length takes priority.
+    let before = output;
+    assert!(matches!(
+        batch_into::apply(&mut sdk, &inputs, &mut output[..1363]),
+        Err(batch_into::BatchError::OutputTooShort {
+            requested: 1364,
+            available: 1363,
+        })
+    ));
+    assert_eq!(output, before);
+    assert!(matches!(
+        batch_into::apply(&mut sdk, &inputs, &mut output),
+        Err(batch_into::BatchError::Insufficient {
+            requested: 1364,
+            maximum: 1363,
+        })
+    ));
+    assert_eq!(output, before);
+    assert_eq!(remaining_crossings(&sdk), 4091);
+    assert_eq!(events.borrow().len(), 3);
+
+    batch_into::apply(&mut sdk, &inputs[..1363], &mut output).unwrap();
+    assert!(output[..1363]
+        .iter()
+        .copied()
+        .eq((1..=1363).map(|v| v * 2 + 2)));
+    assert_eq!(output[1363], -1);
+    let before = output;
+    batch_into::apply(&mut sdk, &[], &mut output).unwrap();
+    assert_eq!(output, before);
+    assert_eq!(remaining_crossings(&sdk), 2);
+    assert_eq!(events.borrow().len(), 3 + 2 * 1363);
     Ok(())
 }
 

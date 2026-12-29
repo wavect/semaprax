@@ -40,6 +40,26 @@ does not authenticate a user, identify a compiler or runtime version,
 or verify that a server is running unmodified code. A client with the
 same source still needs compatible generated code.
 
+## Loopback setup
+
+For an account app, run `node server.mjs --setup --port 0 --data DIR` on
+a trusted machine. Keep the port private and do not forward it. Anyone
+who can connect has [full access](WEBAPP-PROJECTION-V2.md#runtime-behavior)
+until the server saves the first password.
+
+Setup accepts only `--host 127.0.0.1` (the default), `--host ::1` or
+`--host localhost`. The last binds directly to `127.0.0.1`. The server
+rejects other hosts and incompatible HTTPS options before opening the
+data directory.
+
+Open the printed numeric HTTP URL exactly as shown and create the first
+account with a password. With `--port 0` the URL includes the port assigned
+by the OS. Each request needs one `Host`
+matching that URL's authority and, if supplied, one `Origin` matching
+its origin. Use a request path beginning with a single slash. Absolute
+URLs, network paths, backslashes and fragments are rejected. The HTTP
+listener sends no HSTS header.
+
 ## Direct HTTPS
 
 For a single server with an operator-managed key and certificate, run
@@ -52,10 +72,9 @@ node server.mjs --host 0.0.0.0 --data /srv/workboard/data \
   --tls-cert /run/workboard/chain.pem --tls-key /run/workboard/key.pem
 ```
 
-1. For an account app, create the first account over a private loopback
-   connection with `--setup` before exposing the service. Stop the setup
-   process. Reuse its data directory. Setup grants unrestricted access
-   before the first password. Restrict access to that host during setup.
+1. For an account app, finish [loopback setup](#loopback-setup) and
+   verify that you can sign in. Stop the setup process before starting
+   HTTPS with the same data directory.
 2. Use a dedicated hostname and the exact HTTPS origin without a trailing
    slash, credentials, query, fragment or default port. The origin supplies
    the listening port (443 by default). The bind address remains loopback

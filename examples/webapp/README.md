@@ -12,10 +12,12 @@ semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
 node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
 ```
 
-Open the printed URL. Under **Member**, create an active member with an
-email and a password of at least eight UTF-8 bytes. Leave **viewer** off
-for this first member, then sign in. Keep
-setup private. Access is unrestricted until the first password is set.
+Open the printed numeric URL exactly as shown. Keep the
+[loopback setup port](../../docs/WEBAPP-PROJECTION-V3.md#loopback-setup)
+private. Anyone who can reach it has full access until the first password
+is saved. Under **Member**, create an active member with an email and a
+password of at least eight UTF-8 bytes. Leave **viewer** off for this first
+member, then sign in.
 
 Choose **+ New Task**. Enter a **Task title**, then change **Story points**
 from 3 to 8. The draft card highlights as you type. Choose **Create**.

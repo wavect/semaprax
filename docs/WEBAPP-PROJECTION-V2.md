@@ -90,9 +90,13 @@ runtime files implement:
   eight hours](WEBAPP-PROJECTION-V3.md#session-lifetime). Deleting the account,
   replacing its password or making it ineligible for sign-in ends its sessions.
   All sign-in credential failures return one generic 401.
-- **First run:** `node server.mjs --setup` serves unauthenticated requests
-  with every permission until any account has a password. Without `--setup`,
-  an empty system returns 401.
+- **First run:** On a trusted machine, run `node server.mjs --setup` and
+  open the [printed loopback URL](WEBAPP-PROJECTION-V3.md#loopback-setup).
+  If no account has a password at startup, anyone who can reach the server
+  has every permission until the first password commits. A failed write
+  leaves setup open. Once closed, setup stays closed for that process even
+  if the last account is deleted. Without `--setup`, an empty system returns
+  401.
 - **Permissions:** unreadable rows are absent from lists, CSV, the dashboard,
   and reference selects, and requesting one is 404. A forbidden write is 403.
   A create checks the new row, an update checks the old and the new row, and

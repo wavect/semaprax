@@ -902,9 +902,9 @@ fn child_status(stderr: &[u8]) -> Option<String> {
 }
 
 fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Result<Transcript> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     // The line adapter reads the entire bounded snapshot before writing.
-    let mut child = Command::new(path)
+    let mut child = super::super::native_child::command(path, &[])
         .args(&input.arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

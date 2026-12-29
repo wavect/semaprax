@@ -52,15 +52,17 @@ pub(super) fn run(path: &Path, options: &cli::execution::ExecutionOptions) -> Re
                 options.json,
             )
         })?;
-        let status = Command::new(scratch.path()).status().map_err(|error| {
-            report(
-                &[Diagnostic::io(
-                    "SPX-I101",
-                    format!("cannot run fused artifact: {error}"),
-                )],
-                options.json,
-            )
-        })?;
+        let status = native_child::command(scratch.path(), &[])
+            .status()
+            .map_err(|error| {
+                report(
+                    &[Diagnostic::io(
+                        "SPX-I101",
+                        format!("cannot run fused artifact: {error}"),
+                    )],
+                    options.json,
+                )
+            })?;
         // A language failure is status 1 on every `run` route.
         match child_result_code(&status) {
             0 => Ok(()),

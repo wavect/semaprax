@@ -133,7 +133,7 @@ fn run_compiled(
             };
             if !limits.wasm {
                 return Ok(run(
-                    std::process::Command::new(scratch.path()),
+                    native_child::command(scratch.path(), &[]),
                     std::process::Stdio::null(),
                 ));
             }

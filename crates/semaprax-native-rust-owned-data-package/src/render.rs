@@ -39,7 +39,12 @@ pub(super) fn render_signature(output: &mut String, export: &Export) {
     for (index, parameter) in export.parameters.iter().enumerate() {
         write!(output, ",arg_{index}:{}", rust_parameter(parameter.kind)).unwrap();
     }
-    write!(output, ")->Result<{},CallError>", rust_result(export.result)).unwrap();
+    write!(
+        output,
+        ")->Result<{},CallError>",
+        rust_result(export.result)
+    )
+    .unwrap();
 }
 
 fn render_lib(descriptor: &Descriptor) -> String {
@@ -292,6 +297,8 @@ pub(crate) fn render_manifest(
     output.push_str(",\"nonclaims\":[\"no_raw_handle_or_context_public_api\",\"no_allocator_transfer\",\"no_allocator_oom_abort_or_panic_recovery_proof\",\"no_send_sync\"");
     if mode == PackageMode::StandaloneEvidence {
         output.push_str(",\"no_project_v8_activation\"");
+    } else if mode == PackageMode::StandaloneUtf8Evidence {
+        output.push_str(",\"no_project_v10_activation\"");
     }
     output.push_str("]}\n");
     output
@@ -371,25 +378,17 @@ pub(crate) fn verify_manifest(
             "no_send_sync",
             "no_project_v8_activation",
         ],
-        PackageMode::ProjectV8 => &[
+        PackageMode::StandaloneUtf8Evidence => &[
             "no_raw_handle_or_context_public_api",
             "no_allocator_transfer",
             "no_allocator_oom_abort_or_panic_recovery_proof",
             "no_send_sync",
+            "no_project_v10_activation",
         ],
-        PackageMode::ProjectV9FlatRecord => &[
-            "no_raw_handle_or_context_public_api",
-            "no_allocator_transfer",
-            "no_allocator_oom_abort_or_panic_recovery_proof",
-            "no_send_sync",
-        ],
-        PackageMode::ProjectV10OwnedUtf8 => &[
-            "no_raw_handle_or_context_public_api",
-            "no_allocator_transfer",
-            "no_allocator_oom_abort_or_panic_recovery_proof",
-            "no_send_sync",
-        ],
-        PackageMode::ProjectV11NestedRecord => &[
+        PackageMode::ProjectV8
+        | PackageMode::ProjectV9FlatRecord
+        | PackageMode::ProjectV10OwnedUtf8
+        | PackageMode::ProjectV11NestedRecord => &[
             "no_raw_handle_or_context_public_api",
             "no_allocator_transfer",
             "no_allocator_oom_abort_or_panic_recovery_proof",
@@ -453,16 +452,20 @@ pub(crate) fn verify_manifest(
     Ok(())
 }
 
-const fn descriptor_bound(mode: PackageMode) -> bool {
+pub(super) const fn descriptor_bound(mode: PackageMode) -> bool {
     matches!(
         mode,
-        PackageMode::ProjectV8 | PackageMode::ProjectV10OwnedUtf8
+        PackageMode::ProjectV8
+            | PackageMode::ProjectV10OwnedUtf8
+            | PackageMode::StandaloneUtf8Evidence
     )
 }
 
 const fn manifest_schema(mode: PackageMode) -> &'static str {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => NATIVE_RUST_OWNED_UTF8_SDK_SCHEMA,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            NATIVE_RUST_OWNED_UTF8_SDK_SCHEMA
+        }
         PackageMode::ProjectV11NestedRecord => NATIVE_RUST_NESTED_OWNED_RECORD_SDK_SCHEMA,
         _ => NATIVE_RUST_OWNED_DATA_SDK_SCHEMA,
     }
@@ -470,7 +473,9 @@ const fn manifest_schema(mode: PackageMode) -> &'static str {
 
 const fn descriptor_schema(mode: PackageMode) -> &'static str {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => super::PUBLIC_OWNED_UTF8_API_SCHEMA,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            super::PUBLIC_OWNED_UTF8_API_SCHEMA
+        }
         PackageMode::ProjectV11NestedRecord => super::PUBLIC_NESTED_OWNED_RECORD_API_SCHEMA,
         _ => super::PUBLIC_OWNED_DATA_API_SCHEMA,
     }

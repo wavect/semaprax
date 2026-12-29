@@ -253,3 +253,150 @@ fn windows_publication_freezes_the_explicit_toolchain_environment() {
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod v1_archive;
+
+#[test]
+fn standalone_utf8_preview_replays_only_the_v10_profile() {
+    let bytes = utf8_descriptor_bytes();
+    let digest = utf8_descriptor_digest(&bytes);
+    let selected = ["fixture.count".to_owned(), "fixture.text".to_owned()];
+    let rows = preview_standalone_utf8_signatures(&bytes, &digest, &selected).unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                selected[0].clone(),
+                "pub fn spx_fixture_dot_count(&mut self)->Result<i64,CallError>".to_owned()
+            ),
+            (
+                selected[1].clone(),
+                "pub fn spx_fixture_dot_text(&mut self)->Result<String,CallError>".to_owned()
+            ),
+        ]
+    );
+    assert!(preview_standalone_utf8_signatures(&bytes, &digest, &selected[..1]).is_err());
+    assert!(
+        preview_standalone_utf8_signatures(&bytes, &descriptor_digest(&bytes), &selected).is_err()
+    );
+    assert!(preview_standalone_signatures(&bytes, &digest, &selected).is_err());
+    let v8 = descriptor_bytes("owned-bytes");
+    assert!(preview_standalone_utf8_signatures(
+        &v8,
+        &descriptor_digest(&v8),
+        &["fixture.value".into()]
+    )
+    .is_err());
+}
+
+#[test]
+fn standalone_utf8_rejects_unbound_providers_and_bound_v8_before_publication() {
+    if HostTarget::current().is_none() {
+        return;
+    }
+    let mode = PackageMode::StandaloneUtf8Evidence;
+    let unbound = || {
+        let bytes = utf8_descriptor_bytes();
+        let digest = utf8_descriptor_digest(&bytes);
+        let provider = b"int x;";
+        PackagePlan::new(
+            bytes,
+            digest,
+            vec!["fixture.count".into(), "fixture.text".into()],
+            provider.to_vec(),
+            provider_sha256(provider),
+            mode,
+        )
+    };
+    let output = Path::new("unused");
+    for error in [
+        build_bound_standalone(unbound(), output).unwrap_err(),
+        build_and_publish(unbound(), output).unwrap_err(),
+    ] {
+        assert_eq!(error.kind(), PackageErrorKind::Provider);
+    }
+
+    let bytes = descriptor_bytes("owned-bytes");
+    let digest = descriptor_digest(&bytes);
+    let provider = format!("#define SPX_OWNED_DATA_DESCRIPTOR_DIGEST_V1 \"{digest}\"\n");
+    let sha = provider_sha256(provider.as_bytes());
+    let plan = PackagePlan::new(
+        bytes,
+        digest,
+        vec!["fixture.value".into()],
+        provider.into_bytes(),
+        sha,
+        mode,
+    );
+    assert_eq!(
+        build_bound_standalone(plan, output).unwrap_err().kind(),
+        PackageErrorKind::Descriptor
+    );
+}
+
+#[test]
+fn standalone_utf8_manifest_requires_binding_and_no_project_activation() {
+    let mode = PackageMode::StandaloneUtf8Evidence;
+    let project = PackageMode::ProjectV10OwnedUtf8;
+    let bytes = utf8_descriptor_bytes();
+    let digest = utf8_descriptor_digest(&bytes);
+    let descriptor = descriptor::replay(
+        &bytes,
+        &digest,
+        &["fixture.count".into(), "fixture.text".into()],
+    )
+    .unwrap();
+    let target = HostTarget::X86_64LinuxGnu;
+    let archive = target.archive_name();
+    let sources = render::render_sources(&descriptor, target, mode);
+    let project_sources = render::render_sources(&descriptor, target, project);
+    assert_eq!(sources.lib_rs, project_sources.lib_rs);
+    assert_eq!(sources.ffi_rs, project_sources.ffi_rs);
+    assert_eq!(
+        manifest_name(mode),
+        "semaprax.native-rust-owned-utf8-sdk.json"
+    );
+    assert_eq!(manifest_digest_domain(mode), UTF8_MANIFEST_DIGEST_DOMAIN);
+    let files = [
+        ("Cargo.toml", sources.cargo_toml.as_bytes()),
+        ("build.rs", sources.build_rs.as_bytes()),
+        ("lib.rs", sources.lib_rs.as_bytes()),
+        ("owned_data_ffi.rs", sources.ffi_rs.as_bytes()),
+        (archive, b"archive".as_slice()),
+        ("descriptor.json", bytes.as_slice()),
+    ];
+    let sha = provider_sha256(b"provider");
+    let manifest =
+        |profile| render::render_manifest(target, &bytes, &digest, archive, profile, &sha, files);
+    let verify = |text: &str, profile| {
+        render::verify_manifest(
+            text.as_bytes(),
+            target,
+            &bytes,
+            &digest,
+            archive,
+            profile,
+            &sha,
+            files,
+        )
+    };
+    let standalone = manifest(mode);
+    let normal = manifest(project);
+    let value: Value = serde_json::from_str(&standalone).unwrap();
+    assert_eq!(value["schema"], NATIVE_RUST_OWNED_UTF8_SDK_SCHEMA);
+    assert_eq!(value["descriptor"]["schema"], PUBLIC_OWNED_UTF8_API_SCHEMA);
+    assert_eq!(value["provider"]["descriptor_digest"], digest);
+    assert_eq!(value["provider"]["source_sha256"], sha);
+    assert_eq!(
+        standalone.replace(",\"no_project_v10_activation\"", ""),
+        normal
+    );
+    verify(&standalone, mode).unwrap();
+    verify(&normal, project).unwrap();
+    assert!(verify(&normal, mode).is_err());
+    assert!(verify(&standalone, project).is_err());
+    assert!(verify(
+        &standalone.replace("no_project_v10_activation", "no_project_v8_activation"),
+        mode
+    )
+    .is_err());
+    assert!(verify(&standalone.replace(&sha, "wrong"), mode).is_err());
+}

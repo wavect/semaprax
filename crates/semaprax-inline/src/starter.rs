@@ -25,7 +25,12 @@ fn bridge_manifest(helper: &str) -> io::Result<String> {
     Ok(manifest.replace(original, &quoted))
 }
 
-pub(super) fn create(destination: &str, helper: &str) -> io::Result<()> {
+pub(super) enum Example {
+    Pure,
+    Callbacks,
+}
+
+pub(super) fn create(destination: &str, helper: &str, example: Example) -> io::Result<()> {
     let root = Path::new(helper).components().as_path();
     if !root.symlink_metadata()?.is_dir()
         || !root.join("Cargo.toml").symlink_metadata()?.is_file()
@@ -35,10 +40,14 @@ pub(super) fn create(destination: &str, helper: &str) -> io::Result<()> {
         return Err(io::Error::other("invalid local helper"));
     }
     let bridge = bridge_manifest(helper)?;
+    let caller = match example {
+        Example::Pure => template!("src/main.rs"),
+        Example::Callbacks => template!("bound.rs"),
+    };
     let files = [
         ("Cargo.toml", template!("Cargo.toml")),
         ("Cargo.lock", template!("Cargo.lock")),
-        ("src/main.rs", template!("src/main.rs")),
+        ("src/main.rs", caller),
         ("bridge/Cargo.toml", bridge.as_str()),
         ("bridge/build.rs", template!("bridge/build.rs")),
         ("bridge/src/lib.rs", template!("bridge/src/lib.rs")),

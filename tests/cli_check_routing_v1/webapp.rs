@@ -87,13 +87,14 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(
         routes["page"]["query"],
         json!({"limit":{"required":true,"min":1,"max":100},"after":"exclusive_positive_i64",
-            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false"})
+            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false","filter.{ref_field}":"positive_i64"})
     );
     assert_eq!(routes["list"]["query"]["filter.{enum_field}"], "case");
     assert_eq!(
         routes["list"]["query"]["filter.{bool_field}"],
         "true_or_false"
     );
+    assert_eq!(routes["list"]["query"]["filter.{ref_field}"], "positive_i64");
     assert_eq!(routes["list"]["reserved"], json!(["q", "format"]));
     assert_eq!(routes["list"]["invalid_query"], 400);
     assert_eq!(
@@ -124,7 +125,7 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(
         routes["window"]["query"],
         json!({"page":{"required":true,"min":1,"max":2147483647},
-            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false",
+            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false","filter.{ref_field}":"positive_i64",
             "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort","labels":"page"})
     );
     assert_eq!(
@@ -409,6 +410,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
         let text = scoped(&["--api", "--json"]);
         assert_eq!(text, format!("{expected}\n"));
         assert!(plain.contains("filter.<bool field>=true|false"));
+        assert!(plain.contains("filter.<ref field>=positive_i64"));
         let lines: Vec<_> = plain
             .lines()
             .filter(|line| {

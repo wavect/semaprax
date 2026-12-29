@@ -151,7 +151,7 @@ pub(super) fn api(model: &Model) -> String {
             "auth: POST /api/session {{\"login\": <{entity}.{login}>, \"password\"}} (also accepts \"{login}\" as the login key) sets the session cookie; GET /api/session; DELETE /api/session; first run: --setup\n"
         ));
     }
-    out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&filter.<bool field>=true|false&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links; GET /api/audit; GET /api/~dashboard; GET /api/~labels?entity=<entity>\n");
+    out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&filter.<bool field>=true|false&filter.<ref field>=positive_i64&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links; GET /api/audit; GET /api/~dashboard; GET /api/~labels?entity=<entity>\n");
     out.push_str(
         "window: append &labels=page for readable labels of displayed references on this page\n",
     );

@@ -403,6 +403,13 @@ function reverseLinks(res, parent, id, c) {
   return send(res, 200, "[" + groups.join(",") + "]");
 }
 
+// Both cursors and stored references use positive signed 64-bit IDs.
+// Bound the spelling before conversion and keep all 64 bits for matching.
+function queryId(value) {
+  if (!/^[1-9]\d{0,18}$/.test(value) || (value.length === 19 && value > "9223372036854775807")) return null;
+  return BigInt(value);
+}
+
 function collectionQuery(url, ent, mode) {
   const pairs = queryPairs(url);
   if (!pairs) return null;
@@ -427,8 +434,8 @@ function collectionQuery(url, ent, mode) {
       if (!/^(?:[1-9]\d?|100)$/.test(value)) return null;
       limit = Number(value);
     } else if (mode === "page" && key === "after") {
-      if (!/^[1-9]\d{0,18}$/.test(value) || (value.length === 19 && value > "9223372036854775807")) return null;
-      after = BigInt(value);
+      after = queryId(value);
+      if (after === null) return null;
     } else if (key === "q") {
       q = value.toLowerCase();
     } else if (mode === "list" && key === "format" && value === "csv") {
@@ -440,7 +447,11 @@ function collectionQuery(url, ent, mode) {
       if (mode !== "list" && !explicit) return null;
       const name = explicit ? key.slice(7) : key;
       const field = ent.fields.find((f) => f.name === name);
-      if (explicit && field?.type === "bool") {
+      if (explicit && field?.type === "ref") {
+        const id = queryId(value);
+        if (id === null) return null;
+        filters.set(name, id);
+      } else if (explicit && field?.type === "bool") {
         if (value !== "true" && value !== "false") return null;
         filters.set(name, value === "true");
       } else if (field?.type === "enum") {

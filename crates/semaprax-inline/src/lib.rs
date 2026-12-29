@@ -226,7 +226,9 @@ fn compile(source: &str, adapter: bool) {
     } else {
         String::new()
     };
-    let expansion = if decl.shorthand {
+    // Effectful blocks use the full SDK so callers must supply the host
+    // implementation and runtime grants before any callback can run.
+    let expansion = if decl.shorthand && decl.imports.is_empty() && decl.capabilities.is_empty() {
         let (inner, root) = if adapter {
             (String::new(), "$crate::__semaprax_sdk")
         } else {

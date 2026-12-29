@@ -421,7 +421,9 @@ mod callbacks {
     fn require_both_sides_and_bound_import_count() {
         let block = |n| {
             let imports = (0..n)
-                .map(|i| format!("import rust fn f{i}() -> bool effects {{ a }} failure infallible;"))
+                .map(|i| {
+                    format!("import rust fn f{i}() -> bool effects {{ a }} failure infallible;")
+                })
                 .collect::<String>();
             format!("semaprax! {{ mod m; permit {{ a }} {imports} fn g() -> bool {{ true }} }}")
         };

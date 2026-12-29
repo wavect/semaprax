@@ -44,8 +44,8 @@ Renaming the module or function changes its ID.
 Bodies are SEMAPRAX expressions. The helper accepts scalar operands,
 calls, parentheses, comparisons, arithmetic, boolean operators and
 `if` expressions. The SDK checks types, effects and arithmetic. No Rust
-expression is evaluated by the helper. This form selects no imports or
-capabilities. Use the literal form below for custom IDs and callbacks.
+expression is evaluated by the helper. The pure block above selects no imports or
+capabilities. Use the literal form below for custom IDs.
 Each call uses the SDK's checked free export with fresh admission.
 
 An SDK error at a matched body token includes the Rust location and
@@ -62,6 +62,63 @@ SDK API previews byte for byte. It excludes caller code, Cargo setup and
 generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
 `SEMAPRAX_INLINE_BUILDER` configured and
 `python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
+
+## Call a Rust function from the block
+
+The [callback example](../../examples/calculator-rust/inline-functions/callback.rs)
+uses the same bridge. The caller supplies the Rust implementation and
+grants the capability when creating the SDK.
+
+```rust
+use math_bridge::semaprax;
+
+semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure infallible;
+    fn apply(value: i64) -> i64 uses { host.math } { twice(value) + 2 }
+}
+
+fn twice(value: i64) -> i64 {
+    value.checked_mul(2).expect("host doubling overflow")
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let host = math::Functions { twice };
+    let mut sdk = math::NativeRustSdk::new(host, &["host.math"])?;
+    println!("{}", sdk.apply(20)?);
+    Ok(())
+}
+```
+
+The block selects `math.twice` and `math.apply` in `inline.math`. It
+reserves `math.host` for the interface and `math.main` for the private
+entry. Imported and exported functions share a name space. Select 1–32
+imports after a nonempty `permit` set. Each import declares a nonempty
+`effects` set and either `failure infallible;` or a status domain such
+as `failure status "host.math.v1";`. A status callback supplied to
+`Functions` returns `Result<T, math::ImportError>`. Functions using
+an effect declare it in `uses`.
+List each set once in sorted order with no duplicates. Effects and
+uses must be subsets of the selected capabilities.
+
+The helper never infers a runtime grant. With no grant, SDK admission
+fails before the Rust callback runs. The callback runs with the Rust
+process's authority. A later checked failure does not undo its effects.
+
+`bash scripts/opt3526.sh` runs both callers in a disposable copy of
+the same package. It checks the missing grant, overflow and successful
+result, then asks Rust to reject the old bridge after changing only
+the failure policy. Use the literal form for custom IDs, effect-free
+imports or a more complex module.
+
+The [same measurement](../../scripts/opt3526_tokens.py) counts 227 bytes
+and 66 tokens for this callback block, compared with 477 bytes and 136
+tokens for its explicit equivalent. Both encodings agree. The comparison
+covers the declarations through the closing newline and verifies identical
+SDK API previews. It excludes the trusted host implementation and grants.
 
 ## Preview the inline Rust API
 

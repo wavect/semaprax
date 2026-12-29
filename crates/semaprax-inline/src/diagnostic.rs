@@ -10,9 +10,26 @@ use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 // nested token at the diagnostic's first byte. Never guess across a rewrite.
 fn body_location(source: &str, host: &TokenStream, offset: usize) -> Option<(usize, usize)> {
     fn bodies(tokens: TokenStream) -> impl Iterator<Item = Group> {
-        tokens.into_iter().filter_map(|token| match token {
-            TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => Some(g),
-            _ => None,
+        // Imported signatures are top-level in the host but nested in the
+        // generated interface. A capability set is never an expression body.
+        let mut in_function = false;
+        let mut effect_set = false;
+        tokens.into_iter().filter_map(move |token| {
+            let previous_was_effect = effect_set;
+            effect_set = false;
+            match token {
+                TokenTree::Ident(id) if id == "fn" => in_function = true,
+                TokenTree::Ident(id) if id == "uses" || id == "effects" => effect_set = true,
+                TokenTree::Punct(p) if p.as_char() == ';' => in_function = false,
+                TokenTree::Group(g)
+                    if g.delimiter() == Delimiter::Brace && in_function && !previous_was_effect =>
+                {
+                    in_function = false;
+                    return Some(g);
+                }
+                _ => {}
+            }
+            None
         })
     }
     fn locate(spx: Group, rust: Group, offset: usize) -> Option<proc_macro2::Span> {
@@ -117,6 +134,26 @@ mod tests {
         let value =
             json!({"code": code, "schema":"semaprax.native-rust-sdk-diagnostic.v1", "span":span});
         format!("{value}\n")
+    }
+
+    #[test]
+    fn callbacks_and_effect_sets_do_not_shift_the_next_body() {
+        let host = r#"semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(n: i64) -> i64 effects { host.math } failure infallible;
+    fn zero() -> i64 { 0 }
+    fn choose(n: i64) -> i64 uses { host.math } {
+        if n > 0 { twice(n) } else { false }
+    }
+}"#;
+        let decl = crate::declaration::parse(host).unwrap();
+        let token = decl.source.find("false").unwrap();
+        let locate = |start| body_location(&decl.source, decl.host_tokens.as_ref().unwrap(), start);
+        assert_eq!(locate(token), Some((7, 38)));
+        for injected in ["math.host", "math.main", "host.math", "InlineHost"] {
+            assert_eq!(locate(decl.source.find(injected).unwrap()), None);
+        }
     }
 
     #[test]

@@ -8,6 +8,9 @@ keeps the FFI in a separate [Cargo dependency](../../crates/semaprax-inline/READ
 
 For a [pure function block](inline-functions/src/main.rs), write the function bodies
 directly inside `semaprax!` and call `math::add(19, 23)?` from Rust.
+The [callback block](inline-functions/callback.rs) declares `import rust fn`
+beside its caller and supplies a Rust implementation at SDK admission.
+Run both examples with [the bridge replay](../../scripts/opt3526.sh).
 
 This standalone example has two phases. The setup package calls the public
 SEMAPRAX Native Rust SDK builder for `../calculator.spx`. The consumer package

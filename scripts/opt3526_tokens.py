@@ -20,10 +20,15 @@ def preview(block: str) -> bytes:
 if version("tiktoken") != "0.12.0":
     sys.exit("Install tiktoken 0.12.0 for the recorded comparison.")
 root = Path(__file__).resolve().parents[1]
-example = root / "examples/calculator-rust/inline-functions/src/main.rs"
-host = example.read_text(encoding="utf-8")
-start = host.index("semaprax! {")
-short = host[start : host.index("\n}\n", start) + 3]
+directory = root / "examples/calculator-rust/inline-functions"
+
+
+def block(path: Path) -> str:
+    host = path.read_text(encoding="utf-8")
+    start = host.index("semaprax! {")
+    return host[start : host.index("\n}\n", start) + 3]
+
+
 literal = '''semaprax! {
     mod math;
     exports ["math.add", "math.positive"];
@@ -42,10 +47,40 @@ fn main() -> i64 { 0 }
 "#;
 }
 '''
-api = preview(short)
-if not api or api != preview(literal) or api.count(b"\nexport ") != 2:
-    sys.exit("Expected byte-identical API previews of the two exports.")
+callback = '''semaprax! {
+    mod math;
+    exports ["math.apply"];
+    imports ["math.twice"];
+    capabilities ["host.math"];
+    source r#"module inline.math;
+
+permit { host.math }
+
+@id("math.host")
+interface InlineHost permits { host.math } {
+    @id("math.twice")
+    import rust fn twice(value: i64) -> i64 effects { host.math } failure infallible;
+}
+
+@id("math.apply")
+fn apply(value: i64) -> i64 uses { host.math } { twice(value) + 2 }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+}
+'''
+pairs = [
+    ("functions", literal, block(directory / "src/main.rs"), 2, 0),
+    ("callback", callback, block(directory / "callback.rs"), 1, 1),
+]
+for name, explicit, short, exports, imports in pairs:
+    api = preview(short)
+    if (api != preview(explicit) or api.count(b"\nexport ") != exports
+            or api.count(b"\nimport ") != imports):
+        sys.exit(f"Expected matching SDK API previews for {name}.")
 encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
-print("declaration bytes o200k_base cl100k_base")
-for label, text in [("literal", literal), ("functions", short)]:
-    print(label, len(text.encode()), *(len(e.encode_ordinary(text)) for e in encodings))
+print("declaration form bytes o200k_base cl100k_base")
+for name, explicit, short, _, _ in pairs:
+    for label, text in [("literal", explicit), ("block", short)]:
+        print(name, label, len(text.encode()), *(len(e.encode_ordinary(text)) for e in encodings))

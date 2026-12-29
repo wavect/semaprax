@@ -342,11 +342,18 @@ fn main() -> i64 { 0 }
         preview(&CALLBACK.replace("uses { host.math }", "")),
         "SPX-INLINE003",
     );
-    let bad = preview(&CALLBACK.replace("twice(value) + 2", "false"));
-    let error = String::from_utf8_lossy(&bad.stderr);
-    assert!(
-        error.contains("SPX-T103") && error.contains("(SEMAPRAX 12:"),
-        "{error}"
-    );
-    refused(bad, "SPX-INLINE003 <stdin>:6:9 ");
+    // T103 spans the complete block including the opening brace. The
+    // other errors start at a concrete token on the next Rust line.
+    for (expr, code, location) in [
+        ("false", "SPX-T103", "<stdin>:5:52 (SEMAPRAX 12:48)"),
+        ("missing + 2", "SPX-T202", "<stdin>:6:9 (SEMAPRAX 12:50)"),
+        (
+            "twice(false) + 2",
+            "SPX-B107",
+            "<stdin>:6:15 (SEMAPRAX 12:57)",
+        ),
+    ] {
+        let bad = preview(&CALLBACK.replace("twice(value) + 2", expr));
+        refused(bad, &format!("SPX-INLINE003 {location} {code}"));
+    }
 }

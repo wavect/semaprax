@@ -68,6 +68,38 @@ async function checkPaidFilters() {
   await request("project?filter.over_budget=false", "GET", undefined, 400);
   return header + "\r\n";
 }
+async function checkProjectFilter(item, owner) {
+  const filter = "filter.project_id=" + item.project_id;
+  const all = await request("expense");
+  const rows = JSON.parse(all);
+  assert.equal(rows.length, 27);
+  assert.deepEqual(rows.filter(row => row.project_id === item.project_id), [item]);
+  const body = await request("expense?" + filter);
+  const matches = JSON.parse(body);
+  assert.deepEqual(matches, [item]);
+  console.log(`TeamDesk ${filter} returns ${matches.length}/${rows.length} readable expenses, ${Buffer.byteLength(body)}/${Buffer.byteLength(all)} JSON bytes`);
+  const csv = (await request("expense?format=csv")).split("\r\n");
+  const line = csv[1 + rows.findIndex(row => row.id === item.id)];
+  assert.equal(await request("expense?format=csv&" + filter), [csv[0], line, ""].join("\r\n"));
+  assert.deepEqual(JSON.parse(await request("expense/page?limit=1&" + filter)), {
+    rows: [item], next_after: null,
+  });
+  const window = "expense/window?page=2&sort=amount&dir=desc&labels=page&";
+  assert.deepEqual(JSON.parse(await request(window + filter)), {
+    page: 1, total: 1, rows: [item], labels: [
+      { entity: "member", labels: [{ id: owner.id, label: owner.name }] },
+      { entity: "project", labels: [{ id: item.project_id, label: "Window 24" }] },
+      { entity: "vendor", labels: [{ id: 1, label: "Supplier" }] },
+    ],
+  });
+  assert.equal(await request("expense?filter.project_id=9223372036854775807"), "[]");
+  for (const path of ["expense?", "expense?format=csv&", "expense/page?limit=1&", window]) {
+    for (const bad of ["", "0", "01", "-1", "%2B1", "1+", "1.0", "9223372036854775808", "1&filter.%70roject_id=2"]) {
+      await request(path + "filter.project_id=" + bad, "GET", undefined, 400);
+    }
+    await request(path + "filter.day=2", "GET", undefined, 400);
+  }
+}
 async function check(amount) {
   const first = await request("project/1"), second = await request("project/2");
   assert.equal(await request("project"), "[" + first + "," + second + "]");
@@ -176,7 +208,18 @@ try {
     projects.push(project.id);
   }
   await create("expense", { ...expense, member_id: owner.id, amount: 20, description: "Unrelated" });
+  // Admin sees both expenses for this project. The agent sees only the second.
+  const cursor = "expense/page?limit=1&filter.project_id=" + projects[24];
+  const first = JSON.parse(await request(cursor));
+  assert.equal(first.rows.length, 1);
+  assert.equal(first.rows[0].project_id, projects[24]);
+  assert.equal(first.rows[0].member_id, 1);
+  assert.equal(first.next_after, first.rows[0].id);
+  assert.deepEqual(JSON.parse(await request(cursor + "&after=" + first.next_after)), {
+    rows: [expenses[24]], next_after: null,
+  });
   await request("session", "POST", { login: agent.email, password });
+  await checkProjectFilter(expenses[24], owner);
   const parents = [];
   for (const id of projects) parents.push(JSON.parse(await request("project/" + id)));
   assert.equal(parents[24].expenses, 11);

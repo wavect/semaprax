@@ -139,16 +139,45 @@ function databaseText() {
   }
   return `{"version":2,"schema":${JSON.stringify(stateSchema(entities, enums))},"next":{${next.join(",")}},"rows":{${rows.join(",")}}}\n`;
 }
-// auth.json: passwords (account id -> "salt:scrypt" hex) and sessions (sha256(token) -> account id). Never served.
+// auth.json v2 adds the issue time to each token digest. Never give an
+// undated session a fresh lifetime when restarting or upgrading.
 const auth = { pw: new Map(), sess: new Map() };
+const SESSION_MS = 8 * 60 * 60 * 1000;
+const allowed = (r) => { try { return ACCOUNT.allowed(r) === true; } catch { return false; } };
+function activeSession(session, now) {
+  return Number.isSafeInteger(session?.issuedAt) && session.issuedAt >= 0 &&
+    session.issuedAt <= now && now - session.issuedAt < SESSION_MS;
+}
 function loadAuth() {
   if (!fs.existsSync(authFile)) return;
   const o = JSON.parse(fs.readFileSync(authFile, "utf8"));
+  if (o.version !== undefined && o.version !== 1 && o.version !== 2) throw new Error("unsupported auth version");
   for (const [k, v] of Object.entries(o.passwords || {})) auth.pw.set(k, v);
-  for (const [k, v] of Object.entries(o.sessions || {})) auth.sess.set(k, v);
+  if (!accT || o.version !== 2) return;
+  const now = Date.now();
+  for (const [digest, record] of Object.entries(o.sessions || {})) {
+    if (!/^[0-9a-f]{64}$/.test(digest) || !activeSession(record, now)) continue;
+    const { id, issuedAt } = record;
+    if (typeof id !== "string" || !/^[1-9][0-9]{0,18}$/.test(id) || !auth.pw.has(id)) continue;
+    const account = accT.rows.get(BigInt(id));
+    if (account && allowed(account)) auth.sess.set(digest, { id, issuedAt });
+  }
+}
+function revokeSessions(id) {
+  const revoked = [];
+  for (const [digest, record] of auth.sess) {
+    if (record.id !== id) continue;
+    revoked.push([digest, record]);
+    auth.sess.delete(digest);
+  }
+  return () => { for (const [digest, record] of revoked) auth.sess.set(digest, record); };
 }
 const sorted = (m) => Object.fromEntries([...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-const authText = () => JSON.stringify({ version: 1, passwords: sorted(auth.pw), sessions: sorted(auth.sess) }) + "\n";
+function authText() {
+  const now = Date.now();
+  for (const [digest, record] of auth.sess) if (!activeSession(record, now)) auth.sess.delete(digest);
+  return JSON.stringify({ version: 2, passwords: sorted(auth.pw), sessions: sorted(auth.sess) }) + "\n";
+}
 const saveAuth = () => persistState();
 // audit.jsonl: ordered audit mirror; state.json binds it to the row/auth publication.
 const log = []; let seq = 1;
@@ -198,13 +227,16 @@ function readBody(req, res) {
 
 // ---- accounts, sessions, permissions ----
 
-const allowed = (r) => { try { return ACCOUNT.allowed(r) === true; } catch { return false; } };
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
 // The caller: {u: account row} when signed in, {free: true} without accounts or in setup mode, null -> 401.
 function who(req) {
   if (!ACCOUNT) return { u: null, free: true };
-  const tok = sid(req), id = tok && auth.sess.get(sha(tok)), u = id && accT.rows.get(BigInt(id));
-  if (u && allowed(u)) return { u, free: false };
+  const tok = sid(req), digest = tok && sha(tok), record = digest && auth.sess.get(digest);
+  if (record) {
+    const u = activeSession(record, Date.now()) && accT.rows.get(BigInt(record.id));
+    if (u && allowed(u)) return { u, free: false };
+    auth.sess.delete(digest);
+  }
   if (SETUP && auth.pw.size === 0) return { u: null, free: true, setup: true };
   return null;
 }
@@ -270,7 +302,7 @@ async function session(req, res) {
   const ok = checkPw(b && b.password, row && auth.pw.get(String(row.id)));
   if (!ok || !row || !allowed(row)) return fail(res, 401, "invalid sign-in");
   const tok = crypto.randomBytes(32).toString("hex");
-  auth.sess.set(sha(tok), String(row.id));
+  auth.sess.set(sha(tok), { id: String(row.id), issuedAt: Date.now() });
   try { saveAuth(); } catch (e) {
     if (!e.committed) auth.sess.delete(sha(tok));
     return fail(res, e.committed ? 503 : 500, e.committed ? "session change committed; restart repairs persistence mirrors" : "could not persist: " + e.message);
@@ -731,11 +763,15 @@ async function api(req, res, parts, c) {
       if (constraints.length) return verrs(res, constraints);
       const why = referrer(t, id);
       if (why) return fail(res, 409, why);
-      const key = String(id), pw = auth.pw.get(key), sess = [...auth.sess].filter(([, v]) => v === key);
+      const key = String(id), pw = t === accT ? auth.pw.get(key) : undefined;
+      const restore = t === accT ? revokeSessions(key) : null;
       t.rows.delete(id);
-      const isAcc = t === accT && (pw !== undefined || sess.length > 0);
-      if (isAcc) { auth.pw.delete(key); sess.forEach(([k]) => auth.sess.delete(k)); }
-      if (!commit(res, () => { t.rows.set(id, cur); if (pw !== undefined) auth.pw.set(key, pw); sess.forEach(([k, v]) => auth.sess.set(k, v)); }, audit(c, t, id, "delete", cur, null))) return;
+      if (t === accT) auth.pw.delete(key);
+      if (!commit(res, () => {
+        t.rows.set(id, cur);
+        if (pw !== undefined) auth.pw.set(key, pw);
+        restore?.();
+      }, audit(c, t, id, "delete", cur, null))) return;
       return send(res, 204);
     }
   }
@@ -775,7 +811,12 @@ async function api(req, res, parts, c) {
   if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
   const key = String(row.id), oldPw = auth.pw.get(key);
   if (pw !== null) auth.pw.set(key, hashPw(pw));
-  const undoPw = () => { if (pw === null) return; if (oldPw === undefined) auth.pw.delete(key); else auth.pw.set(key, oldPw); };
+  const restore = hasId && t === accT && (pw !== null || !allowed(row)) ? revokeSessions(key) : null;
+  const undoPw = () => {
+    restore?.();
+    if (pw === null) return;
+    if (oldPw === undefined) auth.pw.delete(key); else auth.pw.set(key, oldPw);
+  };
   if (hasId) {
     t.rows.set(id, row);
     if (!commit(res, () => { t.rows.set(id, cur); undoPw(); }, audit(c, t, id, "update", cur, row, pw !== null))) return;

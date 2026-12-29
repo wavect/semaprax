@@ -232,3 +232,121 @@ fn main() -> i64 { 0 }
         refused(bad, "SPX-INLINE003 <stdin>:3:");
     }
 }
+
+const CALLBACK: &str = r#"semaprax! {
+    mod math;
+    permit { host.math }
+    import rust fn twice(value: i64) -> i64 effects { host.math } failure infallible;
+    fn apply(value: i64) -> i64 uses { host.math } {
+        twice(value) + 2
+    }
+}"#;
+
+#[test]
+fn callback_block_requires_explicit_authority_and_unambiguous_names() {
+    refused(inline(PREVIEW, CALLBACK.as_bytes(), None), "SPX-INLINE001");
+    let permit = "permit { host.math }";
+    let effects = "effects { host.math }";
+    let uses = "uses { host.math }";
+    let failure = "failure infallible";
+    for (from, to) in [
+        (permit, ""),
+        (permit, "permit {}"),
+        (permit, "permit { host.math, host.math }"),
+        (permit, "permit { host.math, host.audit }"),
+        (effects, ""),
+        (effects, "effects {}"),
+        (effects, "effects { host.other }"),
+        (effects, "effects { host.math, host.math }"),
+        (uses, "uses {}"),
+        (uses, "uses { host.other }"),
+        (failure, ""),
+        (failure, "failure status"),
+        (failure, r#"failure status concat!("PRIVATE_MARKER")"#),
+        ("fn twice", "fn host"),
+        ("fn twice", "fn apply"),
+        ("fn twice", "fn main"),
+        ("fn twice", "fn spx_twice"),
+        ("import rust fn", "import c fn"),
+    ] {
+        let host = CALLBACK.replace(from, to);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+    let import = CALLBACK
+        .lines()
+        .find(|line| line.contains("import rust"))
+        .unwrap();
+    for imports in [String::new(), format!("{import}\n{import}")] {
+        let host = CALLBACK.replace(import, &imports);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn callback_block_matches_sdk_failure_policies_and_maps_the_original_body() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let builder = Path::new(&path);
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(builder));
+    let explicit = r#"module inline.math;
+
+permit { host.math }
+
+@id("math.host")
+interface InlineHost permits { host.math } {
+    @id("math.twice")
+    import rust fn twice(value: i64) -> i64 effects { host.math } failure infallible;
+}
+
+@id("math.apply")
+fn apply(value: i64) -> i64 uses { host.math } { twice (value) + 2 }
+
+@id("math.main")
+fn main() -> i64 { 0 }
+"#;
+    for (policy, expected) in [
+        ("infallible", "infallible"),
+        (r#"status "host.math.v1""#, "status(host.math.v1)"),
+    ] {
+        let mut direct = Command::new(builder);
+        direct.env_clear().args([
+            "preview",
+            "--stdin",
+            "--rust-api",
+            "--diagnostic-json",
+            "--export",
+            "math.apply",
+            "--import",
+            "math.twice",
+            "--capability",
+            "host.math",
+        ]);
+        let reference = run(direct, explicit.replace("infallible", policy).as_bytes());
+        assert!(
+            reference.status.success() && reference.stderr.is_empty(),
+            "{reference:?}"
+        );
+        let out = preview(&CALLBACK.replace("infallible", policy));
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, reference.stdout);
+        let api = std::str::from_utf8(&out.stdout).unwrap();
+        assert!(api.contains("\ncapabilities [host.math]\n"));
+        assert!(api.contains("export math.apply named::apply {value:i64} -> i64 "));
+        assert!(api.contains(&format!(
+            "import math.twice Callbacks.twice callback_args::twice {{value:i64}} -> i64 failure={expected}\n"
+        )));
+    }
+
+    // The block cannot infer a function's authority from the imported signature.
+    refused(
+        preview(&CALLBACK.replace("uses { host.math }", "")),
+        "SPX-INLINE003",
+    );
+    let bad = preview(&CALLBACK.replace("twice(value) + 2", "false"));
+    let error = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        error.contains("SPX-T103") && error.contains("(SEMAPRAX 12:"),
+        "{error}"
+    );
+    refused(bad, "SPX-INLINE003 <stdin>:6:9 ");
+}

@@ -243,6 +243,30 @@ const CALLBACK: &str = r#"semaprax! {
 }"#;
 
 #[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn bound_paths_stay_local_to_the_rust_caller_and_preserve_sdk_diagnostics() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |host: &str| inline(PREVIEW, host.as_bytes(), Some(Path::new(&path)));
+    // No Rust host function is defined in this input. Preview must never
+    // resolve or evaluate the path, or include it in the SDK response.
+    let bound = CALLBACK.replace("infallible;", "infallible bind crate::local::double;");
+    let reference = preview(CALLBACK);
+    let output = preview(&bound);
+    assert!(reference.status.success() && reference.stderr.is_empty());
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    assert_eq!(output.stdout, reference.stdout);
+    let wrong = bound.replace("twice(value) + 2", "twice(value) + missing");
+    refused(preview(&wrong), "SPX-INLINE003 <stdin>:6:24 ");
+    refused(
+        preview(&bound.replace("uses { host.math }", "")),
+        "SPX-INLINE003",
+    );
+}
+
+#[test]
 fn callback_block_requires_explicit_authority_and_unambiguous_names() {
     refused(inline(PREVIEW, CALLBACK.as_bytes(), None), "SPX-INLINE001");
     let permit = "permit { host.math }";

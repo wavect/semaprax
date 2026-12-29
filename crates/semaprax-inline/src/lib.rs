@@ -266,6 +266,50 @@ pub fn build_adapter(source: &str) {
     compile(source, true);
 }
 
+// Keep each pointer type beside its named field. Descriptor order need
+// not match source order. The caller's rustc resolves crate:: paths while
+// $crate in an exported matcher still names the trusted bridge dependency.
+fn connector(bindings: &[declaration::Binding]) -> String {
+    use std::fmt::Write as _;
+    fn ty(name: &str) -> &'static str {
+        match name {
+            "unit" => "()",
+            "i64" => "::core::primitive::i64",
+            "bool" => "::core::primitive::bool",
+            _ => unreachable!("checked import signature"),
+        }
+    }
+    let mut fields = String::new();
+    for binding in bindings {
+        let parameters = binding
+            .parameters
+            .iter()
+            .map(|name| ty(name))
+            .collect::<Vec<_>>()
+            .join(",");
+        let result = ty(&binding.result);
+        let output = if binding.fallible {
+            format!("::core::result::Result<{result}, ImportError>")
+        } else {
+            result.into()
+        };
+        writeln!(
+            fields,
+            "{}: {{ let target: fn({parameters}) -> {output} = {}; target }},",
+            binding.name, binding.path
+        )
+        .unwrap();
+    }
+    // No borrow of the grant slice escapes admission, including on Rust 2024.
+    format!(
+        "pub fn connect(capabilities: &[&::core::primitive::str])
+            -> ::core::result::Result<NativeRustSdk<impl NativeRustSdkImports + use<>>, NativeRustSdkAdmissionError>
+        {{
+            NativeRustSdk::new(Functions {{ {fields} }}, capabilities)
+        }}"
+    )
+}
+
 fn compile(source: &str, adapter: bool) {
     let relative = Path::new(source);
     let manifest = configured("CARGO_MANIFEST_DIR");
@@ -319,6 +363,14 @@ fn compile(source: &str, adapter: bool) {
                 pub use {root}::{{NativeRustSdkCallError as CallError, NativeRustSdkStatusClass as StatusClass}};
             }}"
         )
+    } else if !decl.bindings.is_empty() {
+        let items = if adapter {
+            "pub use $crate::__semaprax_sdk::*;"
+        } else {
+            sdk.as_str()
+        };
+        let connect = connector(&decl.bindings);
+        format!("#[allow(dead_code, unused_imports)] mod {name} {{ {items} {connect} }}")
     } else if adapter {
         format!("use $crate::__semaprax_sdk as {name};")
     } else {

@@ -191,7 +191,7 @@ static int create_probe(pthread_t *worker, const pthread_attr_t *attr,
                         void *(*call)(void *), void *input) {
     ++attempts;
     if (live) abort();
-    if (mode() == 'F') return EAGAIN;
+    if (mode() == 'F' || (mode() == 'R' && attempts == 2)) return EAGAIN;
     int rc = pthread_create(worker, attr, call, input);
     if (!rc) ++live;
     return rc;
@@ -236,8 +236,8 @@ fn scoped_worker_exhaustion_preserves_serial_order_without_replaying_children() 
         let instrumented = c
             .replace(signature, &format!("{signature}\n    atomic_fetch_add(spx_param_0 == 1 ? &right_entries : &left_entries, 1);"))
             .replace("if (ctx->trace == NULL && sizeof(struct spx_context)", "if (mode() != 'S' && ctx->trace == NULL && sizeof(struct spx_context)")
-            .replace("pthread_create(&worker,", "create_probe(&worker,")
-            .replace("pthread_join(worker,", "join_probe(worker,")
+            .replace("pthread_create(", "create_probe(")
+            .replace("pthread_join(", "join_probe(")
             .replace("int main(void) {", "int main(void) { alarm(15); if (atexit(report)) abort();");
         let fixture = Fixture::new(&source);
         let exe = fixture.root.join("pair-exhaustion");
@@ -280,7 +280,7 @@ fn scoped_worker_exhaustion_preserves_serial_order_without_replaying_children() 
     }
 }
 
-/// Bend #2382, reduced to one split. The same loop runs all six paths.
+/// Bend #2382, reduced to one split. Compare serial, bound and unbound dispatch.
 #[cfg(unix)]
 #[test]
 fn reachable_pair_dispatches_only_on_taken_iterations() {
@@ -332,40 +332,53 @@ fn main() -> i64 { walk(0, 0) }
         c.matches("spx_status = spx_scoped_pair(spx_ctx,").count(),
         1
     );
-    // Check the precise summand on each entry, too. Each right-hand
-    // worker must have joined before the following split can start.
+    // Check the summand and execution thread on every entry. With reuse
+    // refused (R), only the first right call should run on a worker.
+    let bind = "spx_pair_owner = &spx_scope;";
+    assert_eq!(c.matches(bind).count(), 1);
     let entry = r#"
     int index = atomic_fetch_add(spx_param_0 > 0 ? &left_entries : &right_entries, 1);
     int expected = atoi(getenv("PAIR_TAKEN")) == 1 ? 17 : 32 - index;
     if (spx_param_0 != expected && spx_param_0 != -expected) abort();
+    int on_worker = spx_param_0 < 0 && mode() != 'S' && (mode() != 'R' || index == 0);
+    if (on_worker == on_entry_thread) abort();
 "#;
     let instrumented = c
-        .replace(walk, &format!("{walk}\n    spx_param_0 = atoi(getenv(\"PAIR_TAKEN\")); spx_param_1 = mode() == 'W';"))
+        .replace(walk, &format!("{walk}\n    spx_param_0 = atoi(getenv(\"PAIR_TAKEN\")); spx_param_1 = mode() != 'S';"))
         .replace(leaf, &format!("{leaf}{entry}"))
-        .replace("pthread_create(&worker,", "create_probe(&worker,")
-        .replace("pthread_join(worker,", "join_probe(worker,")
-        .replace("int main(void) {", "int main(void) { alarm(15); if (atexit(report)) abort();");
+        .replace(bind, "spx_pair_owner = mode() == 'U' ? NULL : &spx_scope;")
+        .replace("pthread_create(", "create_probe(")
+        .replace("pthread_join(", "join_probe(")
+        .replace("int main(void) {", "int main(void) { on_entry_thread = 1; alarm(15); if (atexit(report)) abort();");
     let fixture = Fixture::new(source);
     let exe = fixture.root.join("pair-reachability");
-    codegen::compile_native_executable(&format!("{DISPATCH_PROBE}{instrumented}"), &exe).unwrap();
+    let probe = format!("{DISPATCH_PROBE}static _Thread_local int on_entry_thread;\n{instrumented}");
+    codegen::compile_native_executable(&probe, &exe).unwrap();
 
     // Independent word arithmetic without the source's split or remainder.
     let expected = (1..=32)
         .rev()
         .fold(1_u32, |acc, n| acc.wrapping_mul(31).wrapping_add(n));
     for taken in [0, 1, 32] {
-        for mode in ["S", "W"] {
+        let bound = taken.min(2);
+        // Unbound calls retain one fresh worker per split. Refuse only
+        // attempt two so any retry during the remaining splits is visible.
+        for (mode, attempts, joins) in [
+            ("S", 0, 0),
+            ("W", bound, bound),
+            ("U", taken, taken),
+            ("R", bound, taken.min(1)),
+        ] {
             let out = std::process::Command::new(&exe)
                 .env("PAIR_MODE", mode)
                 .env("PAIR_TAKEN", taken.to_string())
                 .output()
                 .unwrap();
-            let workers = if mode == "W" { taken } else { 0 };
             assert!(out.status.success(), "{mode}/{taken} {out:?}");
             assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
             assert_eq!(
                 out.stderr,
-                format!("dispatch={workers},{workers},{taken},{taken}\n").as_bytes(),
+                format!("dispatch={attempts},{joins},{taken},{taken}\n").as_bytes(),
                 "{mode}/{taken}"
             );
         }

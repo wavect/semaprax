@@ -7,6 +7,7 @@ use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
 syn::custom_keyword!(permit);
 syn::custom_keyword!(uses);
+syn::custom_keyword!(unit);
 syn::custom_keyword!(requires);
 syn::custom_keyword!(ensures);
 
@@ -182,7 +183,22 @@ fn failure(input: ParseStream<'_>) -> syn::Result<String> {
     }
 }
 
-// Imports and exports share one direct-name namespace and scalar signature.
+fn import_result(input: ParseStream<'_>) -> syn::Result<String> {
+    if input.peek(syn::token::Paren) {
+        let group;
+        parenthesized!(group in input);
+        if !group.is_empty() {
+            return Err(group.error(BODY));
+        }
+    } else if input.peek(unit) {
+        input.parse::<unit>()?;
+    } else {
+        return scalar(input);
+    }
+    Ok("unit".into())
+}
+
+// Imports and exports share one direct-name namespace and scalar parameters.
 fn signature(
     input: ParseStream<'_>,
     module: &str,
@@ -190,14 +206,16 @@ fn signature(
 ) -> syn::Result<(String, String)> {
     input.parse::<Token![fn]>()?;
     let function = input.parse::<Ident>()?.to_string();
-    let id = format!("{module}.{function}");
-    if !direct(&function) || id.len() > 128 || (callbacks && function == "host") {
+    if !direct(&function)
+        || module.len() + 1 + function.len() > 128
+        || (callbacks && function == "host")
+    {
         return Err(input.error(BODY));
     }
     let params = parameters(input)?;
     input.parse::<Token![->]>()?;
-    let result = scalar(input)?;
-    Ok((id, format!("fn {function}({params}) -> {result}")))
+    let sig = format!("fn {function}({params})");
+    Ok((function, sig))
 }
 
 fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
@@ -208,12 +226,26 @@ fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
     Ok(tokens)
 }
 
-// A semicolon can end only a leading, immutable binding. Nested groups
-// stay intact, so the scalar token checks still reject statements inside
-// initializers, conditions, branches and contract predicates.
-fn export_body(input: ParseStream<'_>) -> syn::Result<String> {
+// A statement is either an immutable binding or a complete direct call
+// to a declared unit import. Leave argument types, arity and effects to
+// the SDK. Nested groups still forbid statements.
+fn export_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String> {
     let mut body = String::new();
-    while input.peek(Token![let]) {
+    while input.peek(Token![let])
+        || (input.peek(Ident) && input.peek2(syn::token::Paren) && input.peek3(Token![;]))
+    {
+        if !input.peek(Token![let]) {
+            let name = input.parse::<Ident>()?.to_string();
+            let args = input.parse::<TokenTree>()?;
+            input.parse::<Token![;]>()?;
+            if !units.contains(&name) || !permitted(TokenStream::from(args.clone())) {
+                return Err(input.error(BODY));
+            }
+            // Shorthand excludes "_" everywhere. SEMAPRAX gives repeated
+            // ignored bindings fresh names, skipping all user identifiers.
+            write!(body, "let _ = {name} {args}; ").unwrap();
+            continue;
+        }
         input.parse::<Token![let]>()?;
         let name = input.parse::<Ident>()?.to_string();
         if !plain(&name) || input.peek(Token![==]) || input.peek(Token![=>]) {
@@ -248,6 +280,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     }
     let mut source = format!("module inline.{name};\n");
     let mut imports = Vec::new();
+    let mut units = Vec::new();
     let mut capabilities = Vec::new();
     if input.peek(permit) {
         input.parse::<permit>()?;
@@ -261,7 +294,12 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         while !input.is_empty() && !input.peek(Token![fn]) {
             field(input, "import")?;
             field(input, "rust")?;
-            let (id, sig) = signature(input, &name, true)?;
+            let (function, sig) = signature(input, &name, true)?;
+            let id = format!("{name}.{function}");
+            let result = import_result(input)?;
+            if result == "unit" {
+                units.push(function);
+            }
             if imports.len() >= 32 || imports.contains(&id) {
                 return Err(input.error(BODY));
             }
@@ -271,7 +309,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             input.parse::<Token![;]>()?;
             writeln!(
                 source,
-                "    @id(\"{id}\")\n    import rust {sig} effects {{ {effects} }} failure {policy};"
+                "    @id(\"{id}\")\n    import rust {sig} -> {result} effects {{ {effects} }} failure {policy};"
             )
             .unwrap();
             imports.push(id);
@@ -283,7 +321,9 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     }
     let mut exports = Vec::new();
     while !input.is_empty() {
-        let (id, sig) = signature(input, &name, !imports.is_empty())?;
+        let (function, sig) = signature(input, &name, !imports.is_empty())?;
+        let id = format!("{name}.{function}");
+        let result = scalar(input)?;
         if exports.len() >= 32 || exports.contains(&id) || imports.contains(&id) {
             return Err(input.error(BODY));
         }
@@ -304,8 +344,12 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
         let body;
         braced!(body in input);
-        let tokens = export_body(&body)?;
-        writeln!(source, "\n@id(\"{id}\")\n{sig}{clauses} {{ {tokens} }}").unwrap();
+        let tokens = export_body(&body, &units)?;
+        writeln!(
+            source,
+            "\n@id(\"{id}\")\n{sig} -> {result}{clauses} {{ {tokens} }}"
+        )
+        .unwrap();
         exports.push(id);
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
@@ -527,6 +571,78 @@ mod callbacks {
             fn zero() -> i64 { 0 }
         }
     "#;
+
+    const NOTIFY: &str = r#"
+        semaprax! {
+            mod events;
+            permit { host.log }
+            import rust fn notify(value: i64) -> () effects { host.log } failure status "host.log.v1";
+            import rust fn flush() -> unit effects { host.log } failure infallible;
+            import rust fn read() -> i64 effects { host.log } failure infallible;
+            fn apply(_if1: i64) -> i64 uses { host.log } {
+                notify(_if1);
+                let _if2 = read();
+                flush();
+                notify(_if2 + _if1);
+                _if2
+            }
+        }
+    "#;
+
+    #[test]
+    fn unit_statements_preserve_order_and_both_result_spellings() {
+        let d = parse(NOTIFY).unwrap();
+        assert_eq!(d.imports, ["events.notify", "events.flush", "events.read"]);
+        assert!(d
+            .source
+            .contains("import rust fn notify(value: i64) -> unit effects"));
+        assert!(d.source.contains(concat!(
+            "{ let _ = notify (_if1); let _if2 = read (); ",
+            "let _ = flush (); let _ = notify (_if2 + _if1); _if2 }",
+        )));
+        assert_eq!(d.source.matches("notify (").count(), 2);
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.source, d.source);
+        let named = parse(&NOTIFY.replace("-> ()", "-> unit")).unwrap();
+        assert_eq!(named.source, d.source);
+        assert_ne!(named.pattern, d.pattern);
+    }
+
+    #[test]
+    fn only_direct_unit_import_calls_are_statements() {
+        for replacement in [
+            "read();",
+            "apply(_if1);",
+            "other();",
+            "notify!(_if1);",
+            "notify($x);",
+            "notify({ read(); 1 });",
+            "notify(unsafe { 1 });",
+            "notify(_);",
+            "let _ = notify(_if1);",
+            "host::notify(_if1);",
+            "(notify(_if1));",
+            "1 + notify(_if1);",
+            "if true { flush(); };",
+            "notify(_if1);;",
+        ] {
+            let input = NOTIFY.replace("notify(_if1);", replacement);
+            assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{replacement}");
+        }
+        for (old, new) in [
+            ("value: i64", "value: ()"),
+            ("value: i64", "value: unit"),
+            ("_if1: i64", "_if1: unit"),
+            ("-> i64 uses", "-> () uses"),
+            ("-> i64 uses", "-> unit uses"),
+            ("-> ()", "-> (i64)"),
+            ("-> ()", "-> (,)"),
+            ("notify(_if2 + _if1);\n                _if2", "flush();"),
+        ] {
+            let input = NOTIFY.replace(old, new);
+            assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{new}");
+        }
+    }
 
     #[test]
     fn selections_bind_the_declared_interface_and_failure_policies() {

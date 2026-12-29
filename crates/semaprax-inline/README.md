@@ -437,6 +437,72 @@ With the [native tools configured](#run-the-example) and an absolute
 `TMPDIR`, run `bash scripts/opt3526.sh --closures-only` from the repository
 root to replay the [closure example](../../examples/calculator-rust/inline-functions/closures.rs).
 
+### Share mutable host state across callbacks
+
+In a scalar block, put `state crate::Host;` immediately after `permit`
+and bind every import. Each callback receives `&mut Host` before its
+declared arguments. This lets a method and a closure share one object
+without capturing local variables.
+
+```rust
+use math_bridge::semaprax;
+
+pub struct Host {
+    events: Vec<i64>,
+}
+
+impl Host {
+    fn twice(&mut self, value: i64) -> i64 {
+        value.saturating_mul(2)
+    }
+}
+
+semaprax! {
+    mod math;
+    permit { host.math }
+    state crate::Host;
+    import rust fn twice(value: i64) -> i64
+        effects { host.math }
+        failure infallible bind crate::Host::twice;
+    import rust fn notify(value: i64) -> ()
+        effects { host.math }
+        failure infallible bind { |host, x| host.events.push(x) };
+    fn apply(value: i64) -> i64 uses { host.math } {
+        let doubled = twice(value);
+        notify(doubled);
+        doubled + 2
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut host = Host { events: Vec::new() };
+    {
+        let mut sdk = math::connect(&mut host, &["host.math"])?;
+        assert_eq!(sdk.apply(20)?, 42);
+        assert_eq!(sdk.apply(3)?, 8);
+    }
+    assert_eq!(host.events, [40, 6]);
+    Ok(())
+}
+```
+
+The state path starts with `crate::`, followed by zero to seven lowercase
+module segments and an ASCII UpperCamelCase type name, such as
+`crate::app::EventLog`. You can also bind an ordinary function such as
+`crate::host::double` if its first parameter is `&mut Host`.
+
+The connection borrows only the host. Reuse it for successive calls,
+then drop it before accessing the host directly or connecting again.
+Every connection still requires explicit grants. Callbacks run with the
+Rust process's authority. In this example, if `doubled + 2` overflows,
+the event already appended by `notify` remains. Check the host state
+before retrying a failed operation.
+
+The state declaration changes only the Rust adapter. The SEMAPRAX source,
+SDK API and native ABI stay the same. With the [native tools configured](#run-the-example)
+and an absolute `TMPDIR`, run `bash scripts/opt3526.sh --state-only` from
+the repository root to replay the [state example](../../examples/calculator-rust/inline-functions/state.rs).
+
 ### Reuse a callback result
 
 Bind the result of a Rust call before using it twice. In this example the
@@ -634,10 +700,14 @@ order. Both `()` and `unit` appear as `"unit"`. Without explicit bindings,
 never sends them to the SDK builder. Rust resolves the paths and checks
 the signatures when you build the caller.
 
-Only blocks containing a closure use `semaprax.inline-bindings.v2`.
-Each closure has `"path":null`. Paths in the same block remain strings.
-All other fields and ordering stay the same. Blocks with only paths or
-no bindings keep `semaprax.inline-bindings.v1`.
+Blocks with [host state](#share-mutable-host-state-across-callbacks) use
+`semaprax.inline-bindings.v3`. The report adds a top-level `state` string
+such as `"state":"crate::Host"`. Each `parameters` array lists only the
+declared arguments, excluding the Rust receiver.
+
+Without `state`, blocks containing a closure use `semaprax.inline-bindings.v2`.
+Blocks with only paths or no bindings keep `semaprax.inline-bindings.v1`.
+In both v2 and v3, closures have `"path":null` and Rust paths remain strings.
 
 ### Inspect the SEMAPRAX source
 
@@ -646,7 +716,7 @@ function `semaprax_inline::write_source(input, output)` with the same
 configured builder. Only after the SDK preview succeeds do you receive
 the exact SEMAPRAX bytes sent to it, decoded from the literal or lowered
 from shorthand. The helper adds no SDK report or trailing newline.
-Rust-only `bind` clauses and host items are absent.
+Rust-only `state` and `bind` clauses and host items are absent.
 
 Treat the source and its graph as private. They can include authored text
 and private helpers. From a trusted checkout with `semaprax` on `PATH`,

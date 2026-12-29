@@ -1403,3 +1403,68 @@ fn owned_inline_withholds_output_until_the_sdk_accepts_the_module() {
         );
     }
 }
+
+const OWNED_VARIANTS: &str = r#"semaprax! {
+    mod packet;
+    owned;
+    fn parse(input: &[u8], valid: bool) -> Result<Vec<u8>, i64> {
+        if valid { Ok(bytes_copy(input)) } else { Err(-7) }
+    }
+    fn maybe(input: &[u8], keep: bool) -> Option<Vec<u8>> {
+        if keep { Some(bytes_copy(input)) } else { None }
+    }
+    fn absent() -> Option<Vec<u8>> { None }
+}"#;
+
+#[test]
+fn owned_inline_variants_refuse_wrong_types_constructors_and_unsafe_tokens_locally() {
+    for (from, to) in [
+        ("Option<Vec<u8>>", "Option<i64>"),
+        ("Result<Vec<u8>, i64>", "Result<Vec<u8>, u64>"),
+        ("Some(bytes_copy(input))", "Ok(bytes_copy(input))"),
+        ("Err(-7)", "None"),
+        ("Err(-7)", "Err(unsafe { -7 })"),
+        (
+            "Some(bytes_copy(input))",
+            "Some(unsafe { bytes_copy(input) })",
+        ),
+    ] {
+        let host = OWNED_VARIANTS.replace(from, to);
+        assert_ne!(host, OWNED_VARIANTS);
+        refused(inline(PREVIEW, host.as_bytes(), None), "SPX-INLINE002");
+    }
+}
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn owned_inline_variants_lower_tails_and_preserve_nested_rust_results() {
+    use serde_json::json;
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let preview = |args: &[&str]| {
+        let out = inline(args, OWNED_VARIANTS.as_bytes(), Some(Path::new(&path)));
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let source = preview(SOURCE_PREVIEW);
+    let compact = source.split_whitespace().collect::<String>();
+    for expected in [
+        "fnabsent()->Option<Bytes>{Option<Bytes>::None{}}",
+        "ifkeep{Option<Bytes>::Some{value:bytes_copy(input)}}else{Option<Bytes>::None{}}",
+        "ifvalid{Result<Bytes,i64>::Ok{value:bytes_copy(input)}}else{Result<Bytes,i64>::Err{error:-7}}",
+    ] {
+        assert!(compact.contains(expected), "{source}");
+    }
+    let report: serde_json::Value = serde_json::from_str(&preview(PREVIEW)).unwrap();
+    assert_eq!(
+        report["schema"],
+        "semaprax.standalone-owned-rust-sdk-preview.v1"
+    );
+    assert_eq!(
+        report["exports"],
+        json!([
+            {"id":"packet.absent","signature":"pub fn spx_packet_dot_absent(&mut self)->Result<Option<Vec<u8>>,CallError>"},
+            {"id":"packet.maybe","signature":"pub fn spx_packet_dot_maybe(&mut self,arg_0:&[u8],arg_1:bool)->Result<Option<Vec<u8>>,CallError>"},
+            {"id":"packet.parse","signature":"pub fn spx_packet_dot_parse(&mut self,arg_0:&[u8],arg_1:bool)->Result<Result<Vec<u8>,i64>,CallError>"}
+        ])
+    );
+}

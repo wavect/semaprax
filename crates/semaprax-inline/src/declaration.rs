@@ -1,8 +1,11 @@
-//! Read a single literal declaration without expanding macros or following modules.
+//! Read a single inline declaration without expanding macros or following modules.
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, Token};
 
+mod shorthand;
+
 pub(super) struct Declaration {
+    pub(super) shorthand: bool,
     pub(super) name: String,
     pub(super) source: String,
     /// One-based Rust line and scalar column immediately after the opening quote.
@@ -14,7 +17,7 @@ pub(super) struct Declaration {
 }
 
 const INVALID: &str = "expected one unconditional top-level semaprax! { ... } declaration";
-const BODY: &str = "expected mod, exports, imports, capabilities and source in order, with literal strings and valid SDK selections";
+const BODY: &str = "expected mod followed by scalar functions or literal exports, imports, capabilities and source in order, with valid SDK selections";
 const COMPLEX: &str = "Rust input exceeds inline syntax limits";
 
 // Bound recursion before asking syn to build a Rust AST. A group limit alone
@@ -64,8 +67,8 @@ pub(super) fn parse(text: &str) -> Result<Declaration, String> {
         return Err(INVALID.into());
     }
     let mut declaration: Declaration = item.mac.parse_body().map_err(|_| BODY)?;
-    // Only stringify after consuming the entire closed grammar. No free
-    // punctuation, expressions or metavariables can enter the macro matcher.
+    // Only stringify after consuming the entire closed grammar. Neither
+    // syntax permits a macro metavariable in the generated matcher.
     declaration.pattern = item.mac.tokens.to_string();
     Ok(declaration)
 }
@@ -135,6 +138,9 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         input.parse::<Token![;]>()?;
+        if input.peek(Token![fn]) {
+            return shorthand::parse(input, name);
+        }
         let exports = selection(input, "exports", 32)?;
         let imports = selection(input, "imports", 32)?;
         let capabilities = selection(input, "capabilities", 64)?;
@@ -149,6 +155,7 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         Ok(Self {
+            shorthand: false,
             name,
             raw_start: raw_start(&token, &source),
             source,
@@ -180,6 +187,7 @@ mod tests {
     #[test]
     fn only_a_direct_declaration_supplies_the_matcher() {
         let d = parse(HOST).unwrap();
+        assert!(!d.shorthand);
         assert_eq!(d.name, "math");
         assert_eq!(d.exports, ["math.apply"]);
         assert_eq!(d.imports, ["host.double"]);

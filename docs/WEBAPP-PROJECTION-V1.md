@@ -134,8 +134,10 @@ compares all eight direct file names and contents byte for byte, including
 the source filename comment in `schema.js`. It loads no JavaScript and
 writes nothing. Only `--title` can accompany this check.
 
-Missing, extra, linked, non-regular or changed entries fail with
-`SPX-WA104` and exit status 1. Keep data and backups outside the site.
+Missing, extra, redirected, non-regular or changed entries fail with
+`SPX-WA104` and exit status 1. Symbolic links are refused, including
+the site directory itself. A regular file can have other hard links.
+Keep those aliases stable too. Keep data and backups outside the site.
 On failure, stop deployment, inspect the mismatch and regenerate into
 a fresh directory before checking again.
 

@@ -61,6 +61,8 @@ fn webapp_verify_site_checks_every_byte_and_exact_inventory_without_repair() {
     check(&root, VERIFY, 1);
     semaprax::webapp::write(&site, &projection).unwrap();
     check(&root, VERIFY, 0);
+    fs::copy(root.join("workboard.spx"), root.join("renamed.spx")).unwrap();
+    check(&root, &["renamed.spx", "--verify-site", "site"], 1);
     assert_eq!(projection.files.len(), 8);
     for (name, text) in &projection.files {
         let path = site.join(name);

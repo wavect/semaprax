@@ -78,6 +78,10 @@ for visibility in crate private; do
     declaration='mod math;'
     if [[ $visibility == crate ]]; then declaration='pub(crate) mod math;'; fi
     sed "s/pub mod math;/$declaration/" src/lib.rs > "$variant/src/lib.rs"
+    if [[ $visibility == crate ]]; then
+        # A private module cannot be re-exported at crate visibility (E0365).
+        echo 'pub(crate) use math as shared_math;' >> "$variant/src/lib.rs"
+    fi
     cmp src/main.rs "$variant/src/main.rs"
     "$starter" preview --source < "$variant/src/lib.rs" > "$scratch/$visibility.spx"
     cmp "$scratch/public.spx" "$scratch/$visibility.spx"

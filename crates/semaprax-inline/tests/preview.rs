@@ -594,6 +594,8 @@ fn json_diagnostic_counts_utf8_scalars_and_omits_cooked_rust_positions() {
 }
 
 mod starter {
+    mod library;
+
     use super::*;
     use std::path::PathBuf;
 

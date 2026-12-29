@@ -46,6 +46,52 @@ fn assert_no_borrowed_host(lib: &str) {
 }
 
 #[test]
+fn shared_status_conversions_stay_private_and_scale_to_selection_limits() {
+    let exports: Vec<_> = (0..MAX_EXPORTS).map(|i| format!("app.run{i}")).collect();
+    let imports: Vec<_> = (0..MAX_IMPORTS).map(|i| format!("host.call{i}")).collect();
+    let exports: Vec<_> = exports.iter().map(String::as_str).collect();
+    let imports: Vec<_> = imports.iter().map(String::as_str).collect();
+
+    for selected in [&imports[..0], &imports[..1], &imports[..]] {
+        let descriptor = facts(&exports, selected);
+        // Exercise both render paths independently of indexed plan admission.
+        for indexed in [None, Some(IndexedSources::Multiple(&[], &[], None))] {
+            let lib = render_lib(&descriptor, &[], &[], indexed);
+            let source: String = lib.split_whitespace().collect();
+            let count = |needle: &str, expected| {
+                assert_eq!(source.matches(needle).count(), expected, "{needle}");
+            };
+            let has_imports = usize::from(!selected.is_empty());
+            count("fnfrom_inner(", 1);
+            count("implNativeRustSdkCallError{fnfrom_inner(", 1);
+            count("inner::NativeRustCallError::Semantic", 1);
+            count("fninto_inner(", has_imports);
+            count(
+                "impl<T>NativeRustSdkImportResult<T>{fninto_inner(",
+                has_imports,
+            );
+            count("inner::NativeRustImportResult::Status", has_imports);
+
+            count("NativeRustSdkCallError::from_inner", exports.len());
+            count(".into_inner()", selected.len());
+            for export in &descriptor.exports {
+                let method = &export.inner_method;
+                count(
+                    &format!(
+                        "self.bridge.{method}(arg_0).map_err(NativeRustSdkCallError::from_inner)"
+                    ),
+                    1,
+                );
+            }
+            for import in &descriptor.imports {
+                let method = &import.public_method;
+                count(&format!("self.0.{method}(arg_0).into_inner()"), 1);
+            }
+        }
+    }
+}
+
+#[test]
 fn direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures() {
     let mut empty = facts(&["app.answer"], &[]);
     empty.exports[0].parameters.clear();

@@ -12,33 +12,49 @@ Its two workflows demonstrate how to save a coordinated change.
 
 ## Application source changes
 
-An open page can outlive a deployment. Even with the same account,
-row and request body, an action can have a different meaning after
-its SEMAPRAX definition changes. To bind a request to the loaded
-source, send `X-Semaprax-Source` with the exact `sourceDigest` from
-`schema.js`. This is the `sha256:` prefix and 64 lowercase hexadecimal
-digits from the original source bytes.
+An open page can outlive a deployment. An action can change meaning
+after a source edit. Even with identical source, a new title or generated
+runtime can leave a page out of date. Two optional API request headers
+bind the request to values exported by the loaded `schema.js`.
 
-The server checks the optional header before dispatching any API
-request, including CSRF discovery, sign-in and sign-out. A mismatched,
-malformed or repeated value gives HTTP 412 with
+| Header | Schema value | Detects changes to |
+| --- | --- | --- |
+| `X-Semaprax-Source` | `sourceDigest` | Original SEMAPRAX source bytes |
+| `X-Semaprax-Projection` | `projectionDigest` | Source, emitted schema body (including the title) and bundled runtime files |
+
+Both values use `sha256:` followed by 64 lowercase hexadecimal digits.
+For `projectionDigest`, start the SHA-256 input with the ASCII bytes of
+`semaprax.webapp.projection.v1` and one zero byte. Append the following
+UTF-8 items in order, prefixing **each** with its byte length as an
+unsigned 64-bit big-endian integer.
+
+1. The full `sourceDigest` string, including `sha256:`.
+2. The emitted schema body, excluding the header, source filename comment
+   and digest exports.
+3. For each [runtime file](../src/webapp.rs) in `RUNTIME_FILES` order,
+   its name and then its contents as two separately prefixed items.
+
+Before dispatching any API request, including CSRF discovery, sign-in
+and sign-out, the server checks every supplied header above. A mismatched,
+malformed or repeated value for either gives HTTP 412 with
 `X-Semaprax-Source-Mismatch: 1` and
 `{"error":"Application changed. Reload this page."}`. No handler runs.
-A stale row can also give 412 and omits that marker. A matching
-digest still requires the ordinary credentials, CSRF, session, row
-checks and permissions for the operation.
+A stale row can also give 412 and omits that marker. Matching digests
+still require the ordinary credentials, CSRF, session, row checks and
+permissions for the operation.
 
-The generated browser sends the digest on every API fetch, including
+The generated browser sends both headers on every API fetch, including
 CSV downloads. On a marked refusal in the current view, it discards
 the view and offers **Reload page**. Reloading fetches the application
 again. No pending action is replayed. A separately opened CSV URL uses
 the ordinary HTTP behavior without the custom headers.
 
-The digest is public. HTTP clients can omit it, and older servers can
-ignore it. It detects a changed source on an enforcing server. It
-does not authenticate a user, identify a compiler or runtime version,
-or verify that a server is running unmodified code. A client with the
-same source still needs compatible generated code.
+Generated Rust clients retain the source check alone. They cannot detect
+a title or runtime change from that check. Both digests are public.
+Clients can omit either header and older servers can ignore them.
+Deploy the generated files together. Comparing the declared digests
+cannot detect mixed files served with the same schema, authenticate
+a client or prove the running code is unmodified.
 
 ## Initialize the first account offline
 

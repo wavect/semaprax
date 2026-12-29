@@ -205,9 +205,9 @@ verify that a request cannot commit after its session ends during a body read.
 
 ## Application source changes
 
-Generate two Workboard applications with the same action signature and
-different checked bodies. Run from the repository root with the browser
-dependencies installed as above.
+Generate three Workboard applications. One changes the checked action
+body and one changes only the title. Run from the repository root with
+the browser dependencies installed as above.
 
 ```sh
 WORK="$(mktemp -d)"
@@ -215,8 +215,10 @@ sed 's/points: points + input_amount,/points: points + (input_amount - 1),/' \
   examples/webapp/workboard.spx > "$WORK/previous.spx"
 "$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORK/current"
 "$SEMAPRAX_BIN" webapp "$WORK/previous.spx" -o "$WORK/previous"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORK/retitled" --title 'New Workboard'
 cd platform-tests/webapp-browser-v1
 SEMAPRAX_WORKBOARD_ROOT="$WORK/current" SEMAPRAX_OLD_WORKBOARD_ROOT="$WORK/previous" \
+SEMAPRAX_RETITLED_WORKBOARD_ROOT="$WORK/retitled" \
   ./node_modules/.bin/playwright test tests/source.spec.mjs --workers=1
 ```
 
@@ -224,6 +226,11 @@ The [browser case](tests/source.spec.mjs) loads the earlier schema once
 against the current server. It also switches the CSRF request to the
 other server after a current page has rendered. The browser must stop
 and offer a reload, without sending or retrying the pending write.
+The retitled build has the same source digest and a different projection
+digest. A browser using the stale schema must get the same marked 412
+and reload prompt even though its source header matches. See the
+[header checks](../../docs/WEBAPP-PROJECTION-V3.md#application-source-changes).
+
 The [Rust fixture](rust-client/verify.sh) uses both source revisions
 to send identical action bytes to the same server and checks row and
 history preservation after a refusal.

@@ -39,6 +39,8 @@ fn f64_tan(value: f64) -> f64
 /// pieces, of which 33 bits each times `turns` are exact. Above, `size` is four
 /// digits `a` to `d` to the base `2^24`, and only the digits of `2 / pi` that
 /// matter modulo four turns are multiplied: seven places behind the point.
+/// Odd quadrants swap the reduced sine and cosine. Skip only the polynomial
+/// for the opposite part so tangent retains both compensated remainders.
 const CIRCLE_PART_SOURCE: &str = r#"
 @id("MODULE.f64_circle_part")
 fn f64_circle_part(value: f64, part: i64) -> f64
@@ -110,12 +112,22 @@ fn f64_circle_part(value: f64, part: i64) -> f64
     let s = near * near;
     let half = 0.5 * s;
     let line = 1.0 - half;
-    let sine_rest = near * s * (-0.16666666666666666 + s * (0.008333333333333333 + s * (-0.0001984126984126984 + s * (2.7557319223985893e-6 + s * (-2.505210838544172e-8 + s * (1.6059043836821613e-10 + s * (-7.647163731819816e-13 + s * (2.8114572543455206e-15)))))))) + rest * line;
-    let cosine_rest = ((1.0 - line) - half) + (s * s * (0.041666666666666664 + s * (-0.001388888888888889 + s * (2.48015873015873e-5 + s * (-2.755731922398589e-7 + s * (2.08767569878681e-9 + s * (-1.1470745597729725e-11 + s * (4.779477332387385e-14 + s * (-1.5619206968586225e-16)))))))) - near * rest);
-    let sine = near + sine_rest;
-    let cosine = line + cosine_rest;
     let quarter = turns - f64_floor(turns * 0.25) * 4.0;
     let odd = quarter == 1.0 || quarter == 3.0;
+    let sine_part = if odd { 1 } else { 0 };
+    let cosine_part = if odd { 0 } else { 1 };
+    let sine_rest = if part == cosine_part {
+        0.0
+    } else {
+        near * s * (-0.16666666666666666 + s * (0.008333333333333333 + s * (-0.0001984126984126984 + s * (2.7557319223985893e-6 + s * (-2.505210838544172e-8 + s * (1.6059043836821613e-10 + s * (-7.647163731819816e-13 + s * (2.8114572543455206e-15)))))))) + rest * line
+    };
+    let cosine_rest = if part == sine_part {
+        0.0
+    } else {
+        ((1.0 - line) - half) + (s * s * (0.041666666666666664 + s * (-0.001388888888888889 + s * (2.48015873015873e-5 + s * (-2.755731922398589e-7 + s * (2.08767569878681e-9 + s * (-1.1470745597729725e-11 + s * (4.779477332387385e-14 + s * (-1.5619206968586225e-16)))))))) - near * rest)
+    };
+    let sine = near + sine_rest;
+    let cosine = line + cosine_rest;
     if part == 0 {
         let found = if odd { cosine } else { sine };
         return if (quarter >= 2.0) == (value < 0.0) { found } else { -found };

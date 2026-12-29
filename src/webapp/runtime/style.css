@@ -31,6 +31,7 @@ button:disabled { opacity:.5; cursor:default; }
 form { display:grid; gap:12px; max-width:560px; }
 label { display:grid; gap:3px; font-weight:600; } label input[type=checkbox] { justify-self:start; width:auto; }
 input:not([type=checkbox]),select,textarea { width:100%; font-weight:400; }
+.field-hint { margin-top:3px; font-size:.9rem; overflow-wrap:anywhere; }
 .err { color:var(--err); font-weight:400; font-size:.9rem; }
 .changes { color:var(--fg); margin-top:8px; overflow-wrap:anywhere; }
 .changes h3 { font-size:1rem; margin:12px 0 4px; }

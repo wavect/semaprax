@@ -53,9 +53,11 @@ test("Tickets keeps hints, validation and multiline values attached to the right
 
     await contact.fill("missing-at");
     await button("Create").click();
+    await expect(contact).toBeFocused();
     for (const [control, hint, rule] of [
       [contact, contactHint, /string_contains/], [message, messageHint, /string_len/],
     ]) {
+      await expect(control).toHaveAttribute("aria-invalid", "true");
       await expect(control).toHaveAttribute("aria-describedby", /\S+\s+\S+/);
       await expect(control).toHaveAccessibleDescription(rule);
       await expect(control).toHaveAccessibleDescription(new RegExp(hint.replaceAll(".", "\\.")));

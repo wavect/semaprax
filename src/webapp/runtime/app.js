@@ -857,6 +857,8 @@ function formView(e, row, current) {
   // the controls, including deliberate clears, zero and unchecked boxes.
   const defaults = !row && !isAcc && e.defaults
     ? new Map(e.defaults.map(({ name, value }) => [name, value])) : null;
+  const modes = new Map(isAcc ? [] : e.controls?.map(({ name, mode }) => [name, mode]));
+  const hints = new Map(isAcc ? [] : e.hints?.map(({ name, text }) => [name, text]));
   const normalized = new Map();
   const inputFor = (f) => {
     const v = row ? row[f.name] : defaults?.get(f.name);
@@ -876,7 +878,14 @@ function formView(e, row, current) {
       if (area.value !== v) normalized.set(f.name, area.value);
       return area;
     }
-    if (f.type === "string" && /body|details|description|text|note/.test(f.name)) return h("textarea", { rows: 4, value: v ?? "" });
+    if (f.type === "string") {
+      const mode = modes.get(f.name);
+      if (mode === "multiline" || (!mode && /body|details|description|text|note/.test(f.name)))
+        return h("textarea", { rows: 4, value: v ?? "" });
+      // Keep strings exact. An email or URL input can trim whitespace
+      // before validation, whereas inputmode only suggests a keyboard.
+      if (mode) return h("input", { type: "text", inputmode: mode, value: v ?? "" });
+    }
     return h("input", { type: "text", value: v ?? "" });
   };
   // Only arrange the controls here. Decoding, checks and wire order
@@ -884,12 +893,13 @@ function formView(e, row, current) {
   for (const f of e.fields) {
     ctl[f.name] = inputFor(f); errBox[f.name] = h("div", { class: "err" });
   }
-  const fields = e.form && !isAcc
-    ? e.form.map(({ name, label }, i) => {
-      const error = "form-error-" + i;
+  const fields = !isAcc && (e.form || hints.size)
+    ? (e.form || e.fields).map(({ name, label }, i) => {
+      const error = "form-error-" + i, hint = "form-hint-" + i;
+      const help = hints.has(name) && h("div", { id: hint, class: "field-hint" }, hints.get(name));
       errBox[name].id = error;
-      ctl[name].setAttribute("aria-describedby", error);
-      return h("div", {}, h("label", {}, label, ctl[name]), errBox[name]);
+      ctl[name].setAttribute("aria-describedby", help ? hint + " " + error : error);
+      return h("div", {}, h("label", {}, label ?? name, ctl[name]), help, errBox[name]);
     })
     : e.fields.map(({ name }) => h("label", {}, name, ctl[name], errBox[name]));
   const pw = isAcc && h("input", { type: "password", autocomplete: "new-password", placeholder: row ? "leave empty to keep" : "" });
@@ -897,10 +907,13 @@ function formView(e, row, current) {
   const general = h("div", { class: "err", "aria-live": "polite" });
   const show = (errors) => {
     general.replaceChildren(); Object.values(errBox).forEach((b) => b.replaceChildren());
+    for (const control of Object.values(ctl)) control.removeAttribute("aria-invalid");
     for (const er of errors) {
       const box = errBox[er.field];
+      if (ctl[er.field]) ctl[er.field].setAttribute("aria-invalid", "true");
       if (box) box.append(h("div", {}, er.message)); else general.append(h("div", {}, (er.field ? er.field + ": " : "") + er.message));
     }
+    if (hints.size) form.querySelector('[aria-invalid="true"]')?.focus();
   };
   const draft = () => {
     const raw = Object.create(null);

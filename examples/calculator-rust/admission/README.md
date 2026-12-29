@@ -107,3 +107,31 @@ Removing the appended batch module and its doc comment reproduced the
 earlier mixed facade at `b63aaa4f3` and both six-export calculator
 facades at `b0c3b8448` byte for byte. The focused builder used compiler
 library `53471376b`. This comparison measures code size only.
+
+## Reusing storage between batches
+
+The same [paired caller](batch.rs) runs ten pairs of 64 inputs through
+the mixed callback SDK. Each pair calls `batch::apply` and
+`batch_into::apply` with the same inputs and checks every result against
+`2 * value + 2`. Input values change between pairs. The run at
+`3ff498079` consumed 3,840 of the SDK's 4,096 crossings.
+
+The ten returned vectors each held 512 bytes of results, for 5,120
+bytes across all ten batches. The slice path reused one 512-byte array
+for all ten batches. Both paths wrote the same number of values.
+These counts use `size_of_val` on initialized results. They exclude
+allocator overhead, callback memory and SDK internals. They measure
+neither peak memory nor elapsed time.
+
+| Generated Rust facade | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Mixed callbacks, vector only | 13,365 | 3,890 | 3,996 |
+| Mixed callbacks, both APIs | 15,230 | 4,396 | 4,501 |
+| Calculator, vector only | 19,037 | 5,436 | 5,602 |
+| Calculator, both APIs | 20,902 | 5,942 | 6,107 |
+
+The table compares complete generated `src/lib.rs` files at `94641e66d`
+and `ea145e23c` using tiktoken 0.12.0 `encode_ordinary`. The six-export
+source and Project calculators had matching counts. The descriptor,
+inner Rust and FFI files were byte-identical across versions for each
+of the three SDKs. Both local builders used compiler library `53471376b`.

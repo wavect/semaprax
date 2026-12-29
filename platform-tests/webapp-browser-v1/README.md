@@ -151,7 +151,9 @@ also checks private file permissions on POSIX.
 
 The [backup check](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
 copies a running application's committed state with stale mirrors,
-then starts a second server from the copy. It checks sign-in, session
+checks the exported digest and restores into a fresh directory. It starts
+a second server there and verifies the archive stays unchanged. It checks
+sign-in, session
 removal, audit, the next ID, and invalid inputs. The ID check creates the
 last signed 64-bit ID and verifies exhaustion after restart and deletion.
 

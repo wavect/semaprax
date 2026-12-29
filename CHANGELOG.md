@@ -1,3 +1,10 @@
+## Offline Web recovery
+
+- Generated servers print the SHA-256 of each exported snapshot. Use
+  [offline restore](docs/WEBAPP-PROJECTION-V3.md#restore-a-private-copy)
+  to check the saved digest and restore into a fresh directory without
+  starting a writer in the backup (#3573).
+
 ## Bounded Rust page decoding
 
 - [Rust Web clients](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)

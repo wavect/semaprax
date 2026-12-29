@@ -1,5 +1,6 @@
 // node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
 // node server.mjs --data DIR --backup-to NEW_DIR
+// node server.mjs --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR
 // node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --check-https --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
@@ -30,7 +31,7 @@ const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
 const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https"]);
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -38,7 +39,7 @@ for (let i = 2; i < process.argv.length; i++) {
   if (!process.argv[i].startsWith("--") || optionsSeen.has(name)) usage();
   optionsSeen.add(name);
   if (flags.has(name)) continue;
-  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name) && name !== "backup-to") usage();
+  if (!Object.hasOwn(opt, name) && !tlsFlags.includes(name) && !["backup-to", "restore-from", "expect-sha256"].includes(name)) usage();
   const value = process.argv[++i];
   if (!value || value.startsWith("--")) usage();
   opt[name] = value;
@@ -48,14 +49,28 @@ const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
+const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+if (optionsSeen.has("restore-from") || optionsSeen.has("expect-sha256")) {
+  if (optionsSeen.size !== 3 || !optionsSeen.has("data") || !optionsSeen.has("restore-from") ||
+      !/^[0-9a-f]{64}$/.test(opt["expect-sha256"])) usage();
+  try { copySnapshot(opt["restore-from"], opt.data, opt["expect-sha256"]); }
+  catch {
+    console.error("restore failed; check the backup, saved digest, app version and fresh destination");
+    process.exit(1);
+  }
+  console.log("restore complete; verify the new copy locally before deployment");
+  process.exit(0);
+}
 if (optionsSeen.has("backup-to")) {
   if (optionsSeen.size !== 2 || !optionsSeen.has("data")) usage();
-  try { backup(opt.data, opt["backup-to"]); }
+  let digest;
+  try { digest = copySnapshot(opt.data, opt["backup-to"]); }
   catch {
     console.error("backup failed; use a current snapshot and a fresh destination outside the source directory");
     process.exit(1);
   }
   console.log("backup complete; restored users must sign in again");
+  console.log("sha256=" + digest);
   process.exit(0);
 }
 if (INIT && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== 2 || process.stdin.isTTY)) usage();
@@ -116,7 +131,6 @@ let origin = tlsOrigin;
 if (server) server.maxHeadersCount = 0;
 const protection = security({ secure });
 const { sid, sessionCookie } = protection;
-const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 fs.mkdirSync(path.resolve(opt.data), { recursive: true, ...(INIT && { mode: 0o700 }) });
 const dir = fs.realpathSync(path.resolve(opt.data)), dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
 // One exclusive claim over the canonical directory. A crash leaves a conservative
@@ -161,18 +175,37 @@ function syncPublication(file, directory = dir) {
 
 // Read exactly one committed file. The writer publishes by rename and
 // never edits its contents in place. Do not initialize or lock the source.
-function backup(source, destination) {
-  const live = fs.realpathSync.native(path.resolve(source));
+function copySnapshot(source, destination, expected) {
+  const restoring = expected !== undefined;
+  const root = path.resolve(source);
+  if (restoring && !fs.lstatSync(root).isDirectory()) throw new Error("expected a backup directory");
+  const live = fs.realpathSync.native(root);
+  if (restoring) {
+    const names = fs.readdirSync(live);
+    if (names.length !== 1 || names[0] !== "state.json") throw new Error("invalid backup inventory");
+  }
   const target = path.resolve(destination);
   const parent = fs.realpathSync.native(path.dirname(target));
+  if (restoring) {
+    // The archive has no subdirectories. Also catch alternate spellings
+    // of the directory on case-insensitive filesystems.
+    const a = fs.statSync(live, { bigint: true }), b = fs.statSync(parent, { bigint: true });
+    if (a.dev === b.dev && a.ino === b.ino) throw new Error("destination inside backup");
+  }
   const relative = path.relative(live, parent);
   if (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
     throw new Error("destination inside source");
   const file = path.join(live, "state.json");
-  if (!fs.lstatSync(file).isFile()) throw new Error("expected a regular snapshot");
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || (restoring && info.nlink !== 1)) throw new Error("expected a regular snapshot");
+  // Check and decode one read. Never reopen the path to publish the copy.
   const bytes = fs.readFileSync(file);
+  if (restoring && sha(bytes) !== expected) throw new Error("unexpected backup digest");
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   const copy = recoverySnapshot(text, entities, enums, ACCOUNT, databaseText);
+
+  // Backup may strip sessions. Restore must reproduce the verified bytes exactly.
+  if (restoring && text !== copy) throw new Error("expected a canonical recovery copy");
 
   // The trusted parent must already exist. Claim a fresh directory only
   // after validation, excluding a normal writer until the file is complete.
@@ -189,6 +222,7 @@ function backup(source, destination) {
     syncPublication(result, target);
     syncPublication(result, parent);
   }
+  return expected ?? sha(copy);
 }
 
 // Under the single-writer claim in a trusted directory, track only paths

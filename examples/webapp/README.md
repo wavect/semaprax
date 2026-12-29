@@ -84,9 +84,16 @@ node "$WORKBOARD/app/server.mjs" --data "$WORKBOARD/data" --backup-to "$WORKBOAR
 ```
 
 Keep the copy private. It includes member details, password hashes and
-audit history. To try a restore, stop the walkthrough server and run
-`node "$WORKBOARD/app/server.mjs" --data "$WORKBOARD/backup"`. The app
-rebuilds the mirrors. Sign in again and check the tasks and members.
+audit history. Store the 64 digits after `sha256=` separately in a trusted
+record. To rehearse recovery, substitute that value for `HEX` and run the
+second command only if the restore succeeded.
+
+```sh
+node "$WORKBOARD/app/server.mjs" --restore-from "$WORKBOARD/backup" --expect-sha256 HEX --data "$WORKBOARD/restored" &&
+  node "$WORKBOARD/app/server.mjs" --data "$WORKBOARD/restored" --port 0
+```
+
+Sign in again on the new loopback port and check the tasks and members.
 Follow the [restore precautions](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
 before serving over HTTPS.
 

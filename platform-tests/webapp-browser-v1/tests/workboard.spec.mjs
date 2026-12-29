@@ -478,6 +478,49 @@ test("read only the signed-in route data and reject invalid detail responses", a
   } finally { await stop(fixture); }
 });
 
+async function unconfirmedSignOut(page) {
+  await expect(page.getByRole("alert")).toContainText("Sign-out not confirmed");
+  await expect(page.locator("#who")).toBeEmpty();
+  await expect(page.locator("#nav")).toBeEmpty();
+  await expect(page.locator(".view-title, .hist, .signin")).toHaveCount(0);
+  const check = page.getByRole("button", { name: "Check session", exact: true });
+  await expect(check).toBeVisible();
+  return check;
+}
+
+test("check session after a lost sign-out reply without replaying DELETE", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = path => new URL(path, fixture.baseURL).href;
+  const session = url("api/session"), requests = [];
+  try {
+    await createTask(page, url, "Private task", 3);
+    await page.goto(url("#/task/1"));
+    await expect(page.locator(".hist > li")).toHaveCount(1);
+    page.on("request", req => {
+      if (req.url().startsWith(url("api/"))) requests.push([req.method(), req.url()]);
+    });
+    let revoked = false;
+    await page.route(session, async route => {
+      expect(route.request().method()).toBe("DELETE");
+      const response = await route.fetch();
+      expect(response.status()).toBe(204);
+      revoked = true;
+      await route.abort("failed");
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Sign out" }).click();
+    const check = await unconfirmedSignOut(page);
+    expect(revoked).toBe(true);
+    expect(requests).toEqual([["GET", session + "/csrf"], ["DELETE", session]]);
+    requests.length = 0;
+    const [checked] = await Promise.all([page.waitForResponse(session), check.click()]);
+    expect(checked.status()).toBe(401);
+    await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+    expect(requests).toEqual([["GET", session]]);
+    expect((await page.request.get(url("api/task/1"))).status()).toBe(401);
+  } finally { await stop(fixture); }
+});
+
 test("pin reads, actions and sign-out to the session displayed in each tab", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
   const fixture = await start(resolve(root));
@@ -524,7 +567,8 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
       expect(stale).toMatch(/^[a-f0-9]{64}$/);
       expect(response.request().headers()[pin]).toBe(stale);
       expect(live).not.toBe(stale);
-      await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+      if (response.request().method() === "DELETE") await unconfirmedSignOut(page);
+      else await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
       await expect(page.locator("#who")).toBeEmpty();
       await expect(page.locator("#nav")).toBeEmpty();
       await expect(page.locator(".view-title")).toHaveCount(0);
@@ -580,8 +624,25 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     await expect(page.locator("#who")).toContainText(second);
     await expect(page.locator(".hist > li")).toHaveCount(1);
     const again = await replace(owner);
+    const requests = [];
+    const record = req => {
+      if (req.url().startsWith(url("api/"))) requests.push([req.method(), req.url()]);
+    };
+    page.on("request", record);
     const [logout] = await Promise.all([observe("DELETE", session), signOut(page).click()]);
     await refused(logout, next, owner, again);
+    expect(requests).toEqual([["GET", session + "/csrf"], ["DELETE", session]]);
+    requests.length = 0;
+    const check = page.getByRole("button", { name: "Check session", exact: true });
+    const [checked] = await Promise.all([observe("GET", session), check.click()]);
+    expect(checked.status()).toBe(200);
+    expect(checked.headers()[pin]).toBe(again);
+    await expect(page.locator("#who")).toContainText(owner);
+    expect(requests[0]).toEqual(["GET", session]);
+    expect(requests.every(([method]) => method === "GET")).toBe(true);
+    page.off("request", record);
+    expect(await current(owner)).toBe(again);
+    expect(await stored()).toEqual(before);
 
     // Hold the real response before the route can request its collection.
     await page.evaluate(() => {

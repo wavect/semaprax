@@ -365,6 +365,20 @@ token for an entity mutation, the client clears the displayed state and shows
 sign-in. It never retries the mutation. Reload to check the active account and
 row before submitting again.
 
+### When sign-in cannot be confirmed
+
+A browser can receive a session cookie even if it cannot read the rest
+of the sign-in response. After an interrupted credential POST the page
+clears the credential fields, removes the form and shows **Sign-in not
+confirmed**. Choose **Check session** to discover the current account
+using GET requests only. Check which account appears, especially when
+another tab can change it. If no session is active, a fresh form appears.
+The browser never repeats the credential POST automatically.
+
+If the initial CSRF request fails, the page keeps the form and explains
+that it did not send the credentials. An ordinary server refusal still
+displays the sign-in error. A deployment mismatch requires a reload.
+
 ### When sign-out cannot be confirmed
 
 A restart can preserve the login while invalidating a tab's session header.
@@ -584,9 +598,9 @@ request. If CSRF discovery timed out, the write was never sent. After
 dispatch, use [**Review current data**](#review-a-write-after-an-interrupted-request)
 to check the result with GET requests before considering another write.
 
-A stalled sign-in may already have set a session cookie. Reload and
-check the active account before entering credentials again. For a stalled
-sign-out, use [**Check session**](#when-sign-out-cannot-be-confirmed).
+Use **Check session** after a stalled
+[sign-in](#when-sign-in-cannot-be-confirmed) or
+[sign-out](#when-sign-out-cannot-be-confirmed).
 
 ### Review a write after an interrupted request
 

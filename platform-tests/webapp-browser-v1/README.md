@@ -875,6 +875,16 @@ They check the stored rows and audit entries. The Workboard case
 replaces a real action response with the committed 503 envelope and
 checks the read-only review and rejection of a string-valued marker.
 
+## Recover an interrupted sign-in
+
+From `platform-tests/webapp-browser-v1`, set `SEMAPRAX_WORKBOARD_ROOT` to
+the generated Workboard directory and run
+`./node_modules/.bin/playwright test tests/signin.spec.mjs --workers=1`.
+The [sign-in replay](tests/signin.spec.mjs) interrupts CSRF discovery,
+checks a normal rejection, aborts a login before delivery and fails body
+consumption after a real session cookie arrives. It counts every POST and
+checks the account shown after read-only session discovery.
+
 ## Browser request deadlines
 
 From the repository root with the pinned Playwright dependency and

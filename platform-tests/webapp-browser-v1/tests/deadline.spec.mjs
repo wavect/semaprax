@@ -51,7 +51,7 @@ async function expectDeadline(page, path, control) {
   return failed.url();
 }
 
-test("Tickets retries a timed-out list and never downloads a stalled CSV prefix", async ({ page }) => {
+test("Tickets deadline retries a timed-out list and never downloads a stalled CSV prefix", async ({ page }) => {
   const root = process.env.SEMAPRAX_TICKETS_ROOT;
   test.skip(!root, "set SEMAPRAX_TICKETS_ROOT to the tickets.spx projection");
   const ticket = { id: "1", contact: "owner@example.test", message: "Initial message", note_code: "A1", urgent: false };

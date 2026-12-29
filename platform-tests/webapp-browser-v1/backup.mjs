@@ -1,26 +1,39 @@
 // node backup.mjs /path/to/generated/workboard (Node.js 22+)
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const script = resolve(process.argv[2], "server.mjs");
 const root = mkdtempSync(join(tmpdir(), "semaprax-backup-"));
 const data = join(root, "live"), backup = join(root, "copy");
+const restored = join(root, "restored"), receipt = join(root, "trusted.sha256");
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const email = "worker@example.test", password = randomBytes(24).toString("hex");
 const task = { title: "Work", points: 7, stage: "Open", review: "Open" };
 const read = (dir, file = "state.json") => readFileSync(join(dir, file), "utf8");
 const checkSecret = text => assert.ok(!text.includes(password), "plaintext password leaked");
 
 function run(dir, flags, success, input = "") {
-  const result = spawnSync(process.execPath, [script, "--data", dir, ...flags], { input, encoding: "utf8", timeout: 10000 });
+  return offline(["--data", dir, ...flags], success, input);
+}
+function offline(flags, success, input = "") {
+  const result = spawnSync(process.execPath, [script, ...flags], { cwd: root, input, encoding: "utf8", timeout: 10000 });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   checkSecret(result.stdout + result.stderr);
-  assert.equal(result.status === 0, success, flags.join(" ") + " exit " + result.status);
+  const output = result.stdout + result.stderr;
+  assert.ok(!output.includes("listening on") && !output.includes(email) && !output.includes(root));
+  assert.ok(!/[0-9a-f]{32}:[0-9a-f]{64}/.test(output), "password hash leaked");
+  assert.equal(result.status === 0, success, "unexpected offline exit " + result.status);
+  if (!success) {
+    assert.equal(result.stdout, "");
+    assert.ok(!/[0-9a-f]{64}/i.test(output), "digest or token leaked on refusal");
+  }
+  return result.stdout;
 }
 function refuse(dir, dest, ...flags) {
   const exists = existsSync(dest);
@@ -76,14 +89,25 @@ async function login(base) {
   return cookie;
 }
 
-function checkCopy(state) {
-  assert.deepEqual(readdirSync(backup), ["state.json"]);
-  const dir = lstatSync(backup), file = lstatSync(join(backup, "state.json"));
+function saveBackup(destination) {
+  const stdout = run(data, ["--backup-to", destination], true);
+  const hash = digest(readFileSync(join(destination, "state.json")));
+  assert.equal(stdout, "backup complete; restored users must sign in again\nsha256=" + hash + "\n");
+  return hash;
+}
+
+function checkPrivateCopy(path) {
+  assert.deepEqual(readdirSync(path), ["state.json"]);
+  const dir = lstatSync(path), file = lstatSync(join(path, "state.json"));
   assert.ok(dir.isDirectory() && file.isFile());
   if (process.platform !== "win32") {
     assert.equal(dir.mode & 0o777, 0o700);
     assert.equal(file.mode & 0o777, 0o600);
+    assert.equal(file.nlink, 1);
   }
+}
+function checkCopy(state) {
+  checkPrivateCopy(backup);
   const copy = JSON.parse(read(backup));
   const auth = JSON.parse(state.auth);
   assert.equal(Object.keys(auth.sessions).length, 1);
@@ -139,6 +163,85 @@ function checkRefusals(state) {
   }
 }
 
+function checkRestore(later) {
+  const hash = readFileSync(receipt, "utf8"), bytes = read(backup);
+  assert.equal(hash, digest(bytes));
+  const args = (source = backup, dir = restored, expected = hash) =>
+    ["--restore-from", source, "--expect-sha256", expected, "--data", dir];
+  const refuseRestore = flags => {
+    const before = readdirSync(root).sort();
+    offline(flags, false);
+    assert.deepEqual(readdirSync(root).sort(), before);
+    assert.deepEqual(readdirSync(backup), ["state.json"]);
+    assert.equal(read(backup), bytes);
+    assert.equal(readFileSync(receipt, "utf8"), hash);
+  };
+  const existing = join(root, "existing");
+  refuseRestore(args(backup, existing));
+  assert.deepEqual(readdirSync(existing), []);
+  refuseRestore(args(backup, join(backup, "nested")));
+  refuseRestore(args(backup, join(root, "missing-parent", "new")));
+  refuseRestore(args(join(root, "missing-backup")));
+  // The newer export is also valid, but the separately kept receipt binds only the first.
+  const laterHash = digest(read(later));
+  assert.notEqual(laterHash, hash);
+  refuseRestore(args(later));
+  assert.equal(digest(read(later)), laterHash);
+  for (const extra of [["--setup"], ["--migrate"], ["--init-account"], ["--self-test"],
+    ["--port", "0"], ["--host", "127.0.0.1"], ["--backup-to", join(root, "other")],
+    ["--expect-sha256", hash], ["--restore-from", backup], ["--data", restored]]) {
+    refuseRestore([...args(), ...extra]);
+  }
+  refuseRestore(["--restore-from", backup, "--data", restored]);
+  refuseRestore(["--expect-sha256", hash, "--data", restored]);
+  refuseRestore(["--restore-from", backup, "--expect-sha256", hash]);
+  for (const invalid of [hash.slice(1), hash + "0", hash.toUpperCase(), "z".repeat(64)]) {
+    refuseRestore(args(backup, restored, invalid));
+  }
+
+  const bad = join(root, "candidate"), file = join(bad, "state.json");
+  mkdirSync(bad);
+  const state = JSON.parse(bytes), invalid = JSON.parse(state.db);
+  invalid.rows.task[0].points = "-1";
+  // A matching digest does not authorize migration, repair, or session stripping.
+  for (const candidate of [
+    "{", bytes + " ", read(data), JSON.stringify({ ...state, version: 99 }) + "\n",
+    JSON.stringify({ ...state, db: JSON.stringify(invalid) + "\n" }) + "\n",
+    JSON.stringify({ ...state, audit: state.audit.trimEnd() }) + "\n",
+    JSON.stringify({ ...state, extra: true }) + "\n",
+  ]) {
+    writeFileSync(file, candidate);
+    refuseRestore(args(bad, restored, digest(candidate)));
+    assert.equal(read(bad), candidate);
+  }
+  writeFileSync(file, bytes);
+  writeFileSync(join(bad, ".extra"), "keep");
+  refuseRestore(args(bad));
+  assert.equal(read(bad, ".extra"), "keep");
+  rmSync(join(bad, ".extra"));
+  if (process.platform !== "win32") {
+    const alias = join(root, "linked-backup");
+    symlinkSync(backup, alias, "dir");
+    refuseRestore(args(alias));
+    const duplicate = join(root, "hard-linked-state");
+    linkSync(file, duplicate);
+    refuseRestore(args(bad));
+    assert.equal(readFileSync(duplicate, "utf8"), bytes);
+    assert.equal(lstatSync(file).nlink, 2);
+    rmSync(duplicate);
+    rmSync(file);
+    symlinkSync(join(backup, "state.json"), file);
+    refuseRestore(args(bad));
+    assert.ok(lstatSync(file).isSymbolicLink());
+  }
+
+  offline(args(), true);
+  checkPrivateCopy(restored);
+  assert.equal(read(restored), bytes);
+  refuseRestore(args());
+  assert.equal(read(restored), bytes);
+}
+
 try {
   run(data, ["--init-account"], true, JSON.stringify({ email, active: true, viewer: false, password }));
   let original, first, history;
@@ -154,7 +257,7 @@ try {
     const lock = join(".writer-lock", "owner.json"), owner = read(data, lock);
     const mirrors = ["db.json", "auth.json", "audit.jsonl"];
     for (const file of mirrors) writeFileSync(join(data, file), "stale");
-    run(data, ["--backup-to", backup], true);
+    writeFileSync(receipt, saveBackup(backup), { mode: 0o600, flag: "wx" });
     checkCopy(state);
     checkRefusals(state);
     assert.equal(read(data), bytes);
@@ -167,7 +270,11 @@ try {
     checkCopy(state);
   });
 
-  await serve(backup, async base => {
+  const live = read(data), later = join(root, "later");
+  saveBackup(later);
+  checkRestore(later);
+  assert.equal(read(data), live);
+  await serve(restored, async base => {
     await request(base, "session", 401, original);
     const fresh = await login(base);
     assert.deepEqual((await request(base, "task/1", 200, fresh)).value, first);
@@ -177,6 +284,9 @@ try {
     const audit = (await request(base, "audit", 200, fresh)).value;
     assert.equal(audit.at(-1).seq, history.at(-1).seq + 1);
   });
+  checkPrivateCopy(backup);
+  assert.equal(digest(read(backup)), readFileSync(receipt, "utf8"));
+  assert.equal(read(data), live);
   console.log("Workboard live backup, refusal cases, restored sessions, rows, audit and IDs passed");
 } finally {
   rmSync(root, { recursive: true, force: true });

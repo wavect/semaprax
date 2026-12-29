@@ -318,6 +318,32 @@ saved 99.38% of the uncompressed incoming link body on this fixture.
 Exact totals still require a scan. The limit bounds the number of labels
 per field, and individual label sizes can vary. This measures no latency.
 
+### Rust incoming links
+
+The [authenticated Lesson driver](rust-client/labeled.mjs) compares
+the same two readable lessons using the original HTTP bodies. The
+[consumer](rust-client/src/bin/labeled.rs) uses a read-only Topic module
+without a Lesson module to request related labels. The ordinary filtered
+window uses the Lesson module. Both requests are bound to the same source.
+
+| Response | Bytes |
+| --- | ---: |
+| Filtered window with both rows | 171 |
+| Both labels and count (`limit=25`) | 117 |
+| First label and count | 89 |
+| Count only | 62 |
+
+Replay with [the client fixture](rust-client/verify.sh) and the locked
+offline dependencies. Locally the focused `labeled` and `teamdesk` binaries
+ran on macOS with Node v24.15.0. HTTP headers and latency are excluded.
+The label and count responses omit row fields.
+
+Using the [token procedure](#generated-rust-size) with tiktoken 0.12.0,
+the read-only Topic client grew from 6,080 to 6,706 o200k_base tokens.
+The full TeamDesk client grew from 18,155 to 19,060. The Lesson-only
+client stayed byte-identical at 9,449 tokens. The baseline CLI built at
+`36a40f168`. The generator at `8e09a2883` reused that compiler library.
+
 ## Display label reads
 
 Run the two measurements above for forms and destinations with the

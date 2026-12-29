@@ -59,6 +59,7 @@ and server still control authorization and access.
   Each row field has a corresponding `Column` variant.
 - A `labeled_window columns` line lists the reference columns that
   [support label lookup](#read-a-window-with-reference-labels).
+- A `links groups` line lists incoming entity and field pairs in response order.
 - A read-only account module lists `Stored` and has no `Fields` type
   or write methods. A read-write module exposes write builders to
   the caller. It cannot grant permission to execute a write.
@@ -367,6 +368,42 @@ IDs and rejects extra fields. Entities without a stored string field
 require the exact `#<id>` fallback. HTTP callers can request
 [multiple groups](WEBAPP-PROJECTION-V3.md#display-labels) in one read.
 
+## Read related labels and counts from Rust
+
+Generate a client for the parent alone. For example, the Lesson app
+defines a Topic with related Lesson records.
+
+```sh
+semaprax webapp platform-tests/webapp-browser-v1/lesson.spx --rust-client --read-only --entity topic
+```
+
+With the [same caller-supplied transport](#use-one-rust-transport), ask
+for five labels per field. For counts alone pass zero.
+
+```rust
+let groups = topic::links(topic_id, 5)?.send_with(&mut send)?;
+for group in groups {
+    println!("{}.{} ({})", group.entity, group.field, group.total);
+    for label in group.labels {
+        println!("{} {}", label.id, label.label);
+    }
+}
+```
+
+Each `client::LinkGroup` holds the child route and field as static strings,
+a readable total (`u64`) and a `Vec<client::Label>` in collection order.
+Both Rust modes emit `links` only for parents with incoming fields, including
+self-references. The generator retains these facts even when the child
+module is omitted. A nonpositive ID gives `InvalidId`. A limit above 25
+gives `InvalidLimit`. The builder always supplies a limit.
+
+The decoder requires the [complete ordered group list](WEBAPP-PROJECTION-V3.md#incoming-links).
+It reads at most 25 labels per group, checks the exact requested count,
+rejects totals above 2⁵³ − 1 and requires distinct positive IDs within
+each group. It verifies numeric fallback labels. The server controls
+visibility and display text. Set transport byte limits for long labels.
+For full rows, select the child module too and filter by the parent's ID.
+
 ## Filter and export from Rust
 
 Pass the same typed filters to a complete list, CSV export or page.
@@ -590,7 +627,8 @@ example, `type` becomes `spx_74797065`. Wire names remain unchanged.
 and `labels` builders return `Request<String>` and `Request<Vec<client::Label>>`.
 Other request builders return `Result<Request<T>, client::Error>`, with
 `T` equal to `Row`, `client::Page<Row>`, `client::Window<Row>` or `()`
-for delete. A nonpositive path ID gives `InvalidId`. Serialization errors such
+for delete. The `links` builder returns a request for `Vec<client::LinkGroup>`.
+A nonpositive path ID gives `InvalidId`. Serialization errors such
 as nonfinite floats and nonpositive references give `InvalidBody`.
 
 The request builder accepts up to 1,048,576 encoded JSON bytes, including

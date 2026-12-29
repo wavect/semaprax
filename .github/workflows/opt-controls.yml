@@ -728,6 +728,7 @@ jobs:
             public_sdk::package::direct_tests::named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases
             public_sdk::package::direct_tests::named_sdk_forwards_declared_fields_in_order_only_through_preflight
             public_sdk::package::direct_tests::named_sdk_refuses_repeated_fields_and_rolls_back_one_byte_over_limit
+            public_sdk::package::direct_tests::preflight_sdk_batch_replays_bounds_fields_and_rollback
             public_sdk::package::direct_tests::preflight_sdk_requires_exact_bounds_and_omits_ambiguous_aliases
             public_sdk::package::direct_tests::preflight_sdk_wraps_each_encoded_export_and_preserves_direct_names
             public_sdk::package::preview::tests::preview_native_rust_sdk_matches_mixed_package_and_omissions

@@ -414,15 +414,10 @@ Self::Call(error)=>Some(error),
     output.push_str("}\n");
 }
 
-// Called only for a replayed, non-indexed descriptor with the corresponding
-// Phase A counts in export order. Keep the checked methods as the only dispatch
-// path and avoid any private helper names that could collide with an export.
-pub(super) fn render_preflight(
-    output: &mut String,
-    facts: &DescriptorFacts,
-    bounds: &[u16; MAX_EXPORTS],
-) -> Result<(), Diagnostic> {
-    const INCONCLUSIVE: u16 = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 + 1;
+// Phase A saturates every bound above the bridge budget at this sentinel.
+const INCONCLUSIVE: u16 = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 + 1;
+
+fn validate_bounds(facts: &DescriptorFacts, bounds: &[u16; MAX_EXPORTS]) -> Result<(), Diagnostic> {
     let count = facts.exports.len();
     if count == 0
         || count > MAX_EXPORTS
@@ -433,6 +428,18 @@ pub(super) fn render_preflight(
     {
         return Err(sdk_error("Native Rust SDK call plan replay failed"));
     }
+    Ok(())
+}
+
+// Called only for a replayed, non-indexed descriptor with the corresponding
+// Phase A counts in export order. Keep the checked methods as the only dispatch
+// path and avoid any private helper names that could collide with an export.
+pub(super) fn render_preflight(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    bounds: &[u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    validate_bounds(facts, bounds)?;
     let start = output.len();
     output.push_str(
         r#"/// Refuse before dispatch when the crossing budget cannot be confirmed.
@@ -538,7 +545,7 @@ fn valid_argument_fields(params: &[Parameter]) -> bool {
         })
 }
 
-pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Result<(), Diagnostic> {
+fn validate_named(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
     // Descriptor replay bounds this to 32 exports with eight parameters each.
     // Validate before appending. The two injective encodings and direct_name
     // then leave no order-dependent collision resolution to the Rust compiler.
@@ -554,7 +561,11 @@ pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Resu
             return Err(sdk_error("Native Rust SDK named argument replay failed"));
         }
     }
+    Ok(())
+}
 
+pub(super) fn render_named(output: &mut String, facts: &DescriptorFacts) -> Result<(), Diagnostic> {
+    validate_named(facts)?;
     let start = output.len();
     output.push_str(
         "pub mod named{\n#![forbid(unsafe_code)]\n#![allow(non_camel_case_types,non_snake_case)]\n",
@@ -639,6 +650,89 @@ pub(super) fn render_callback_args(
         .expect("writing generated Rust cannot fail");
         if let Some(names) = &aliases {
             writeln!(output, "pub use self::{method} as {};", names[i])
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    finish_argument_module(output, start)
+}
+
+// Each invocation fixes its own method, field order and held bound. There
+// is no public constructor for a cheaper estimate or an unchecked dispatch.
+pub(super) fn render_batch(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    bounds: &[u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    validate_bounds(facts, bounds)?;
+    validate_named(facts)?;
+    let start = output.len();
+    output.push_str(
+        r#"/// Check the whole slice before entry. Host effects are never rolled back.
+pub mod batch{
+#![forbid(unsafe_code)]
+#[derive(Debug,Eq,PartialEq)]
+pub enum BatchError<T>{
+Inconclusive,
+Insufficient{requested:usize,maximum:u32},
+Call{completed:Vec<T>,error:super::NativeRustSdkCallError},
+}
+impl<T> ::core::fmt::Display for BatchError<T>{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+match self{
+Self::Inconclusive=>f.write_str("crossing estimate exceeds the SDK limit"),
+Self::Insufficient{requested,maximum}=>write!(f,"requested {requested} calls, capacity covers {maximum}"),
+Self::Call{completed,error}=>write!(f,"batch failed after {} completed calls ({error})",completed.len()),
+}
+}}
+impl<T: ::core::fmt::Debug> ::std::error::Error for BatchError<T>{
+fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
+match self{Self::Call{error,..}=>Some(error),_=>None}
+}}
+macro_rules! batch_call {
+($method:ident,$ty:ty,$cost:expr;$($field:ident),*)=>{
+pub fn $method<H:super::NativeRustSdkImports>(
+sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method]
+)->Result<Vec<$ty>,BatchError<$ty>>{
+if items.is_empty(){return Ok(Vec::new())}
+let cost:Option<u32>=$cost;
+let Some(cost)=cost else{return Err(BatchError::Inconclusive)};
+let maximum=super::remaining_crossings(sdk)/cost;
+let requested=items.len();
+if requested>maximum as usize{return Err(BatchError::Insufficient{requested,maximum})}
+let mut completed=Vec::with_capacity(requested);
+for _item in items{
+match sdk.$method($(_item.$field),*){
+Ok(value)=>completed.push(value),
+Err(error)=>return Err(BatchError::Call{completed,error}),
+}
+}
+Ok(completed)
+}
+}}
+"#,
+    );
+    for (export, &bound) in facts.exports.iter().zip(bounds) {
+        let method = &export.public_method;
+        let fields = export
+            .parameters
+            .iter()
+            .map(|p| named_field(&p.name))
+            .collect::<Vec<_>>()
+            .join(",");
+        let cost = if bound == INCONCLUSIVE {
+            "None".to_owned()
+        } else {
+            format!("Some({bound})")
+        };
+        writeln!(
+            output,
+            "batch_call!({method},{},{cost};{fields});",
+            named_type(export.result)
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
                 .expect("writing generated Rust cannot fail");
         }
     }

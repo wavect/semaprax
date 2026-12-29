@@ -705,3 +705,52 @@ fn callback_args_sdk_rolls_back_invalid_imports_and_byte_overflow() {
     assert!(render_callback_args(&mut output, &descriptor).is_err());
     assert_eq!(output, "unchanged");
 }
+
+#[test]
+fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
+    let mut descriptor = facts(
+        &["app.core", "app.flush", "left.check", "right.check"],
+        &["host.flush"],
+    );
+    descriptor.exports[0].parameters.push(Parameter {
+        name: "dyn".into(),
+        ty: Scalar::Bool,
+    });
+    descriptor.exports[1].parameters.clear();
+    descriptor.exports[1].result = Scalar::Unit;
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..4].copy_from_slice(&[3, 4096, 4097, 1]);
+    let mut body = String::new();
+    render_batch(&mut body, &descriptor, &bounds).unwrap();
+    assert!(body.contains("pub mod batch{\n#![forbid(unsafe_code)]"));
+    assert!(body.contains(
+        "batch_call!(spx_app_dot_core,::core::primitive::i64,Some(3);value,spx_64796e);"
+    ));
+    assert!(body.contains("batch_call!(spx_app_dot_flush,(),Some(4096););"));
+    assert!(body.contains("batch_call!(spx_left_dot_check,::core::primitive::i64,None;value);"));
+    assert!(body.contains("batch_call!(spx_right_dot_check,::core::primitive::i64,Some(1);value);"));
+    assert_eq!(body.matches("pub use self::").count(), 1);
+    assert!(body.contains("pub use self::spx_app_dot_core as core;"));
+
+    let prefix = MAX_GENERATED_RUST_BYTES - body.len();
+    let mut text = "x".repeat(prefix);
+    render_batch(&mut text, &descriptor, &bounds).unwrap();
+    assert!(text.ends_with(&body));
+    assert_eq!(text.len(), MAX_GENERATED_RUST_BYTES);
+    text.truncate(prefix);
+    text.push('y');
+    let err = render_batch(&mut text, &descriptor, &bounds).unwrap_err();
+    assert_eq!(err.code, "SPX-B112");
+    assert_eq!(text, format!("{}y", "x".repeat(prefix)));
+
+    let mut text = String::from("unchanged");
+    for (index, bad) in [(0, 0), (3, 4098), (4, 1)] {
+        let mut invalid = bounds;
+        invalid[index] = bad;
+        assert!(render_batch(&mut text, &descriptor, &invalid).is_err());
+        assert_eq!(text, "unchanged");
+    }
+    descriptor.exports[0].parameters[1].name = "value".into();
+    assert!(render_batch(&mut text, &descriptor, &bounds).is_err());
+    assert_eq!(text, "unchanged");
+}

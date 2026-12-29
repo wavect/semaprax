@@ -54,7 +54,7 @@ assert [(row["id"], row["crossings_upper"]) for row in plan["exports"]] == [
 PY
 cat > consumer/src/main.rs <<'RUST'
 use semaprax_generated_native_rust_sdk::{
-    preflight::{self, PreflightError},
+    batch::{self, BatchError}, named, preflight::{self, PreflightError},
     remaining_crossings, Functions, NativeRustSdk,
 };
 use std::cell::Cell;
@@ -68,12 +68,20 @@ fn main() {
         },
     };
     let mut sdk = NativeRustSdk::new(host, &["host.math"]).unwrap();
+    assert_eq!(batch::limit(&mut sdk, &[]), Ok(vec![]));
+    assert_eq!(batch::limit(&mut sdk, &[named::limit { n: 42 }]), Err(BatchError::Inconclusive));
+    let calls_over_budget = [named::step12 { n: 42 }, named::step12 { n: 21 }];
+    assert_eq!(batch::step12(&mut sdk, &calls_over_budget),
+        Err(BatchError::Insufficient { requested: 2, maximum: 1 }));
     assert_eq!(preflight::limit(&mut sdk, 42), Err(PreflightError::Inconclusive));
     assert_eq!(calls.get(), 0);
     assert_eq!(remaining_crossings(&sdk), 4096);
     assert_eq!(preflight::spx_layer_dot_step12(&mut sdk, 42), Ok(42));
     assert_eq!(calls.get(), 4095);
     assert_eq!(remaining_crossings(&sdk), 0);
+    assert_eq!(batch::step12(&mut sdk, &[]), Ok(vec![]));
+    assert_eq!(batch::step12(&mut sdk, &calls_over_budget[..1]),
+        Err(BatchError::Insufficient { requested: 1, maximum: 0 }));
     assert_eq!(
         preflight::step12(&mut sdk, 42),
         Err(PreflightError::Insufficient { required: 4096, remaining: 0 })

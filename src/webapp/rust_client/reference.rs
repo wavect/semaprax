@@ -3,9 +3,7 @@ use super::{account, enum_filters, ident, rust_type, Field, Model};
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
 
-const READS: &str = "\
-Reference only. Generate code with --rust-client. The server checks access.
-Row = id:i64 + Fields (or Stored) + Computed entries wrapped in client::Computed<T>.
+const READS: &str = " + Computed entries wrapped in client::Computed<T>.
 Column variants = Row field names. Filters implement Default.
 client::Request<T> builders (? propagates client::Error) and decoded T
   list(), filtered(&Filters) -> Vec<Row>   get(id:i64)? -> Row
@@ -34,29 +32,44 @@ fn fields(out: &mut String, group: &str, members: &[Field]) {
 }
 
 pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
-    let mut out = format!("Rust API {module} {digest}\n{READS}");
+    render(model, module, digest, false)
+}
+
+pub(in crate::webapp) fn reader_reference(model: &Model, module: &str, digest: &str) -> String {
+    render(model, module, digest, true)
+}
+
+fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String {
+    let flag = if reads_only { " --read-only" } else { "" };
+    let stored = if reads_only {
+        "Stored"
+    } else {
+        "Fields (or Stored)"
+    };
+    let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}. The server checks access.\nRow = id:i64 + {stored}{READS}");
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str("  labeled_window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::LabeledWindow<Row>\n  .window and .label(row_index:usize, Column) -> Option<&str> for listed columns\n");
     }
-    if model.entities.iter().any(|e| !account(model, e)) {
+    if !reads_only && model.entities.iter().any(|e| !account(model, e)) {
         out.push_str(WRITES);
     }
-    if model
-        .entities
-        .iter()
-        .any(|e| !account(model, e) && !e.action_inputs.is_empty())
+    if !reads_only
+        && model
+            .entities
+            .iter()
+            .any(|e| !account(model, e) && !e.action_inputs.is_empty())
     {
         out.push_str("  actions::<verb>::request(id, &Input)? -> Row for listed actions\n");
         out.push_str(
             "  actions::<verb>::guarded(&client::Snapshot<Row>, &Input)? -> client::Guarded<Row>\n",
         );
     }
-    for (name, cases) in exposed_enums(model) {
+    for (name, cases) in exposed_enums(model, !reads_only) {
         let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();
         writeln!(out, "enum enums::{} {{{}}}", ident(name), cases.join(", ")).unwrap();
     }
     for e in &model.entities {
-        let read_only = account(model, e);
+        let read_only = reads_only || account(model, e);
         let mode = if read_only { "read-only" } else { "read-write" };
         let name = ident(&e.path);
         write!(out, "mod {name} [{mode}]").unwrap();

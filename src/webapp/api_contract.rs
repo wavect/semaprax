@@ -85,10 +85,14 @@ fn routes(accounts: bool) -> Value {
 }
 
 // A helper may mention a private variant which never occurs on the wire.
-pub(super) fn exposed_enums(model: &Model) -> BTreeMap<&str, &[String]> {
+pub(super) fn exposed_enums(model: &Model, include_actions: bool) -> BTreeMap<&str, &[String]> {
     let mut exposed = BTreeSet::new();
     for entity in &model.entities {
-        let inputs = entity.action_inputs.iter().flat_map(|(_, fields)| fields);
+        let inputs = entity
+            .action_inputs
+            .iter()
+            .filter(|_| include_actions)
+            .flat_map(|(_, fields)| fields);
         for field in entity
             .fields
             .iter()
@@ -110,7 +114,7 @@ pub(super) fn exposed_enums(model: &Model) -> BTreeMap<&str, &[String]> {
 
 pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) -> String {
     let entities: Vec<_> = model.entities.iter().map(entity).collect();
-    let enums = exposed_enums(model);
+    let enums = exposed_enums(model, true);
     let account = model
         .login
         .as_ref()

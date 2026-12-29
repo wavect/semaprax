@@ -1,9 +1,15 @@
 use self::Error::InvalidResponse;
 use ::serde::{
     de::{self, DeserializeSeed, Visitor},
+// @reader
+    Deserialize, Deserializer,
+};
+use ::std::{cmp::Ordering, error::Error as StdError, fmt, marker::PhantomData, ops::AsyncFnOnce};
+// @writer
     ser, Deserialize, Deserializer, Serialize, Serializer,
 };
 use ::std::{cmp::Ordering, error::Error as StdError, fmt, io, marker::PhantomData, ops::AsyncFnOnce};
+// @common
 
 type Result<T, E = Error> = ::std::result::Result<T, E>;
 
@@ -149,6 +155,7 @@ impl<T> Request<T> {
     }
 }
 
+// @writer
 /// Read this response header from the same authorized GET as the row.
 pub const ROW_HEADER: &str = "X-Semaprax-Row";
 
@@ -248,6 +255,7 @@ impl<T> Guarded<T> {
     }
 }
 
+// @common
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Status(u16),
@@ -274,6 +282,7 @@ impl fmt::Display for Error {
 }
 impl StdError for Error {}
 
+// @writer
 pub(super) fn finite<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
     if !value.is_finite() {
         return Err(ser::Error::custom("expected a finite number"));
@@ -288,6 +297,7 @@ pub(super) fn reference<S: Serializer>(value: &i64, s: S) -> Result<S::Ok, S::Er
     s.serialize_i64(*value)
 }
 
+// @common
 pub(super) fn read_reference<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
     let value = i64::deserialize(d)?;
     if value <= 0 {
@@ -353,6 +363,7 @@ fn detail(path: &str, id: i64) -> Result<String> {
     Ok(format!("/api/{path}/{id}"))
 }
 
+// @writer
 #[derive(Default)]
 struct BodyBuffer {
     bytes: Vec<u8>,
@@ -392,6 +403,7 @@ fn encode(fields: &impl Serialize) -> Result<Vec<u8>> {
     Ok(body.bytes)
 }
 
+// @common
 fn decode_json<T: de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     ::serde_json::from_slice(bytes).map_err(|_| InvalidResponse)
 }
@@ -776,6 +788,7 @@ pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>> {
         ..Request::read(detail(path, id)?, row)
     })
 }
+// @writer
 pub(super) fn create<R: EntityRow>(
     path: &str,
     fields: &impl Serialize,

@@ -231,6 +231,19 @@ pub fn rust_client(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
     project_client(source_path, ClientProjection::Rust, &[])
 }
 
+/// Generate only the GET builders after verifying the complete application.
+/// This limits the generated interface. The server still enforces access.
+pub fn rust_reader(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, |model, module, digest| {
+        rust_client::render(model, module, digest, true)
+    })
+}
+
+/// Describe the read-only Rust interface for the same checked selection.
+pub fn rust_reader_api(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, rust_client::reader_reference)
+}
+
 /// Read-only output for a client of a verified Web application.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientProjection {
@@ -258,7 +271,7 @@ pub fn project_client(
             ClientProjection::ApiJson => {
                 api_contract::render(model, module, digest, !entities.is_empty())
             }
-            ClientProjection::Rust => rust_client::render(model, module, digest),
+            ClientProjection::Rust => rust_client::render(model, module, digest, false),
         },
     )
 }

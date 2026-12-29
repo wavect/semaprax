@@ -5,6 +5,7 @@
 
 mod declaration;
 mod diagnostic;
+mod input;
 
 use declaration::Declaration;
 use std::io::{Read, Write};
@@ -114,23 +115,25 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
 /// Call once from `build.rs` with the package-relative Rust source path.
 /// A missing tool, invalid selection or rejected program stops Cargo.
 pub fn build(source: &str) {
-    use std::path::Component;
+    compile(source, false);
+}
+
+/// Call from a dedicated local dependency directly below the application
+/// package. The source path is relative to that parent package. Include
+/// `semaprax_inline.rs` at the dependency's crate root and import its
+/// `semaprax!` macro in the application. Only the dependency compiles FFI.
+pub fn build_adapter(source: &str) {
+    compile(source, true);
+}
+
+fn compile(source: &str, adapter: bool) {
     let relative = Path::new(source);
-    assert!(
-        relative
-            .components()
-            .all(|c| matches!(c, Component::Normal(_))),
-        "SPX-INLINE001 expected a package-relative Rust file"
-    );
-    let package = configured("CARGO_MANIFEST_DIR").canonicalize().unwrap();
-    let input = package.join(relative);
-    let path = input
-        .canonicalize()
-        .expect("SPX-INLINE001 missing Rust file");
-    assert!(
-        path.starts_with(&package) && path.is_file(),
-        "SPX-INLINE001 invalid Rust file"
-    );
+    let manifest = configured("CARGO_MANIFEST_DIR");
+    let (input, path) = input::resolve(&manifest, source, adapter);
+    if adapter {
+        let parent = manifest.parent().unwrap().join("Cargo.toml");
+        println!("cargo:rerun-if-changed={}", text(&parent));
+    }
     println!("cargo:rerun-if-changed={}", text(&input));
     if path != input {
         println!("cargo:rerun-if-changed={}", text(&path));
@@ -155,23 +158,30 @@ pub fn build(source: &str) {
     let out = configured("OUT_DIR");
     generate(&decl, &out, &target, text(relative));
 
-    // Literal tokens bind rustc's invocation to the very declaration we
-    // compiled. This matcher lives only in private Cargo scratch, outside
-    // the SDK and the application's runtime data.
+    // Keep the matcher identical across both routes. In the adapter the
+    // SDK is included once, in the dependency. $crate resolves there even
+    // when the consumer renames the dependency in its Cargo manifest.
+    let sdk = format!(r#"include!(concat!(env!("OUT_DIR"), "/{SDK}/src/lib.rs"));"#);
+    let name = &decl.name;
+    let (before, expansion) = if adapter {
+        (
+            format!("#[doc(hidden)] pub mod __semaprax_sdk {{ {sdk} }}\n#[macro_export]"),
+            format!("use $crate::__semaprax_sdk as {name};"),
+        )
+    } else {
+        (
+            String::new(),
+            format!("#[allow(dead_code, unused_imports)] mod {name} {{ {sdk} }}"),
+        )
+    };
     let wrapper = format!(
-        r#"
+        r#"{before}
 macro_rules! semaprax {{
-    ({pattern}) => {{
-        #[allow(dead_code, unused_imports)]
-        mod {name} {{
-            include!(concat!(env!("OUT_DIR"), "/{SDK}/src/lib.rs"));
-        }}
-    }};
+    ({pattern}) => {{ {expansion} }};
     ($($other:tt)*) => {{ compile_error!("SPX-INLINE004 declaration changed after SDK generation"); }};
 }}
 "#,
         pattern = decl.pattern,
-        name = decl.name
     );
     fs::write(out.join("semaprax_inline.rs"), wrapper)
         .expect("SPX-INLINE003 cannot write bindings");

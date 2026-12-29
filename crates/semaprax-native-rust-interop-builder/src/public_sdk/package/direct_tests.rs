@@ -512,7 +512,7 @@ fn named_sdk_forwards_declared_fields_in_order_only_through_preflight() {
     assert_eq!(output.matches("pub mod named").count(), 1);
     assert!(output.contains(concat!(
         "spx_export!(spx_app_dot_divide,::core::primitive::i64,Some(1);",
-        "left: ::core::primitive::i64,right: ::core::primitive::i64,enabled: ::core::primitive::bool);"
+        "a0 left: ::core::primitive::i64,a1 right: ::core::primitive::i64,a2 enabled: ::core::primitive::bool);"
     )));
     assert!(output.contains("spx_export!(spx_app_dot_flush,(),Some(1););"));
     let (named, rest) = output.split_once("pub mod checked_callback{").unwrap();
@@ -529,7 +529,7 @@ fn named_sdk_forwards_declared_fields_in_order_only_through_preflight() {
         "pub fn $method<H:super::NativeRustSdkImports>(sdk:&mut super::NativeRustSdk<H>)\n",
         "->impl ::core::ops::FnMut($($input),*)->::core::result::Result<",
         "$ty,super::preflight::PreflightError> + '_{\n",
-        "move |$($field),*|super::preflight::$method(sdk,$($field),*)"
+        "move |$($arg),*|super::preflight::$method(sdk,$($arg),*)"
     )));
     for module in [named, callback] {
         assert_eq!(module.matches("spx_scalar_exports!();").count(), 1);
@@ -568,7 +568,10 @@ fn named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases() {
         "plain_2",
     ];
     let fields = names
-        .map(|name| format!("{name}: ::core::primitive::i64"))
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| format!("a{i} {name}: ::core::primitive::i64"))
+        .collect::<Vec<_>>()
         .join(",");
     assert!(output.contains(&format!(
         "spx_export!(spx_a_dot_apply,::core::primitive::i64,Some(1);{fields});"
@@ -745,11 +748,11 @@ fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
     assert!(!into.contains("Vec"));
     assert!(into.contains("Ok(value)=>*slot=value"));
     assert!(body.contains(
-        "spx_export!(spx_app_dot_core,::core::primitive::i64,Some(3);value: ::core::primitive::i64,spx_64796e: ::core::primitive::bool);"
+        "spx_export!(spx_app_dot_core,::core::primitive::i64,Some(3);a0 value: ::core::primitive::i64,a1 spx_64796e: ::core::primitive::bool);"
     ));
     assert!(body.contains("spx_export!(spx_app_dot_flush,(),Some(4096););"));
-    assert!(body.contains("spx_export!(spx_left_dot_check,::core::primitive::i64,None;value: ::core::primitive::i64);"));
-    assert!(body.contains("spx_export!(spx_right_dot_check,::core::primitive::i64,Some(1);value: ::core::primitive::i64);"));
+    assert!(body.contains("spx_export!(spx_left_dot_check,::core::primitive::i64,None;a0 value: ::core::primitive::i64);"));
+    assert!(body.contains("spx_export!(spx_right_dot_check,::core::primitive::i64,Some(1);a0 value: ::core::primitive::i64);"));
     assert_eq!(body.matches("pub use self::").count(), 1);
     assert!(body.contains("pub use self::spx_app_dot_core as core;"));
 

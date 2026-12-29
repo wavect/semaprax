@@ -644,7 +644,10 @@ pub(super) fn render_calls(
         let fields = export
             .parameters
             .iter()
-            .map(|p| format!("{}: {}", named_field(&p.name), named_type(p.ty)))
+            // The public field can be a Rust pattern such as None. Use a
+            // separate positional binding inside each generated closure.
+            .enumerate()
+            .map(|(i, p)| format!("a{i} {}: {}", named_field(&p.name), named_type(p.ty)))
             .collect::<Vec<_>>()
             .join(",");
         let cost = if bound == INCONCLUSIVE {
@@ -699,7 +702,7 @@ fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
 match self{Self::Call{error,..}=>Some(error),_=>None}
 }}
 macro_rules! spx_export {
-($method:ident,$ty:ty,$cost:expr;$($field:ident:$input:ty),*)=>{
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
 pub fn $method<H:super::NativeRustSdkImports>(
 sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method]
 )->Result<Vec<$ty>,BatchError<$ty>>{

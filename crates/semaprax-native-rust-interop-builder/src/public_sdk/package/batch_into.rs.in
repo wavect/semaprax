@@ -22,7 +22,7 @@ fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
 match self{Self::Call{error,..}=>Some(error),_=>None}
 }}
 macro_rules! spx_export {
-($method:ident,$ty:ty,$cost:expr;$($field:ident:$input:ty),*)=>{
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
 pub fn $method<H:super::NativeRustSdkImports>(
 sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method],output:&mut [$ty]
 )->Result<(),BatchError>{

@@ -40,7 +40,7 @@ fn over_limit(n: i64) -> i64 uses { host.math } { twice(layer_12(n)) }
 @id("expansion.zero")
 fn zero() -> i64 { 42 }
 @id("expansion.identity")
-fn identity(sdk: i64) -> i64 { sdk }
+fn identity(sdk: i64, None: i64) -> i64 { sdk - None }
 @id("expansion.main")
 fn main() -> i64 { 0 }
 SPX
@@ -72,11 +72,12 @@ fn main() {
         },
     };
     let mut sdk = NativeRustSdk::new(host, &["host.math"]).unwrap();
-    // A parameter named sdk must not capture the adapter's SDK binding.
+    // Keep sdk and the Rust pattern None as field names only.
     let mut pure = NativeRustSdk::new(Functions { double: |value| value }, &["host.math"]).unwrap();
     assert_eq!(checked_callback::zero(&mut pure)(), Ok(42));
-    assert_eq!(checked_callback::identity(&mut pure)(17), Ok(17));
-    assert_eq!(remaining_crossings(&pure), 4094);
+    assert_eq!(checked_callback::identity(&mut pure)(21, 4), Ok(17));
+    assert_eq!(named::identity { None: 4, sdk: 21 }.call(&mut pure), Ok(17));
+    assert_eq!(remaining_crossings(&pure), 4093);
     assert_eq!(batch::limit(&mut sdk, &[]), Ok(vec![]));
     assert_eq!(batch::limit(&mut sdk, &[named::limit { n: 42 }]), Err(BatchError::Inconclusive));
     let mut output = [-1];

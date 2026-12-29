@@ -613,3 +613,61 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     expect(JSON.parse(audit).map(({ action, by }) => [action, by])).toEqual([["create", 1], ["update", 2]]);
   } finally { await stop(fixture); }
 });
+
+test("review a committed task action after a mirror failure without replaying it", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = path => new URL(path, fixture.baseURL).href;
+  const task = url("api/task/1"), action = task + "/actions/add_point";
+  const actions = page.getByRole("group", { name: "Task actions" });
+  const increment = actions.getByRole("button", { name: "Add point", exact: true });
+  const review = page.getByRole("button", { name: "Review current data", exact: true });
+  const alert = page.getByRole("alert");
+  const error = "mutation committed; persistence mirror recovery required";
+  const requests = [];
+  try {
+    await createTask(page, url, "Estimate", 3);
+    await page.goto(url("#/task/1"));
+    const entries = page.locator(".hist > li");
+    await expect(entries).toHaveCount(1);
+    page.on("request", r => {
+      if (r.url().startsWith(url("api/"))) requests.push([r.method(), r.url()]);
+    });
+
+    // Commit once on the real server, replacing only the response seen by the browser.
+    await page.route(action, async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.fulfill({ status: 503, json: { error, committed: true } });
+    }, { times: 1 });
+    await increment.click();
+    await expect(alert).toContainText("Change saved");
+    await expect(actions).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
+    const beforeReview = requests.length;
+    await review.click();
+    await expect(page).toHaveURL(url("#/task/1"));
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 4");
+    await expect(entries).toHaveCount(2);
+    await expect(entries.first()).toContainText("points: 3 → 4");
+    await expect(review).toHaveCount(0);
+    const reads = requests.slice(beforeReview);
+    expect(reads.every(([method]) => method === "GET")).toBe(true);
+    expect(reads).toContainEqual(["GET", task]);
+    expect(reads).toContainEqual(["GET", task + "/history"]);
+    expect(requests.filter(([method]) => method !== "GET")).toEqual([["POST", action]]);
+
+    // A truthy string is not a commit confirmation. This response has no server write.
+    await page.route(action, route => route.fulfill({
+      status: 503, json: { error, committed: "true" },
+    }), { times: 1 });
+    await increment.click();
+    await expect(alert).toContainText("Action unavailable");
+    await expect(alert).not.toContainText("Change saved");
+    await expect(review).toHaveCount(0);
+    const history = await page.request.get(task + "/history");
+    expect(history.status()).toBe(200);
+    expect((await history.json()).map(entry => entry.action)).toEqual(["create", "update"]);
+  } finally { await stop(fixture); }
+});

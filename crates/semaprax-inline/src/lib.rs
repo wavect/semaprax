@@ -5,6 +5,7 @@
 
 mod declaration;
 mod diagnostic;
+mod exchange;
 mod input;
 
 use declaration::Declaration;
@@ -213,23 +214,15 @@ fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
         cmd.args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
     }
     selections(&mut cmd, &decl);
-    let mut child = cmd
+    let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| PreviewFailure::Tool("cannot start native SDK builder"))?;
-    // Drain both output pipes while sending a potentially large literal.
-    // Buffer the report until the builder and the entire transfer succeed.
-    let mut stdin = child.stdin.take().unwrap();
-    let source = decl.source.as_bytes();
-    let (sent, output) = std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin.write_all(source));
-        let output = child.wait_with_output();
-        (writer.join(), output)
-    });
-    let output = output.map_err(|_| PreviewFailure::Interrupted)?;
-    if !matches!(sent, Ok(Ok(()))) || !output.status.success() {
+    let (sent, output) = exchange::exchange(child, decl.source.as_bytes())
+        .map_err(|_| PreviewFailure::Interrupted)?;
+    if !sent || !output.status.success() {
         return Err(PreviewFailure::Refused(diagnostic::parse(
             &output.stderr,
             decl.raw_start,
@@ -277,7 +270,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         );
         fs::remove_dir_all(&sdk).expect("SPX-INLINE001 cannot clear previous SDK");
     }
-    let mut child = cmd
+    let child = cmd
         .arg("--output")
         .arg(&sdk)
         .stdin(Stdio::piped())
@@ -285,15 +278,9 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("SPX-INLINE001 cannot start native SDK builder");
-    let sent = child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(decl.source.as_bytes());
-    let output = child
-        .wait_with_output()
+    let (sent, output) = exchange::exchange(child, decl.source.as_bytes())
         .expect("SPX-INLINE003 SDK builder interrupted");
-    if sent.is_err() || !output.status.success() {
+    if !sent || !output.status.success() {
         let reason = diagnostic::describe(
             &output.stderr,
             file,

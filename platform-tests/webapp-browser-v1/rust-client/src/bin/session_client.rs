@@ -101,6 +101,78 @@ fn check_contract() {
     assert_eq!(delete.decode(204, b""), Ok(()));
 }
 
+fn check_outgoing() {
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+    use web::client::Response;
+
+    let pin = "a".repeat(64);
+    let other = "b".repeat(64);
+    let tag = "c".repeat(64);
+    let source = ("X-Semaprax-Source", web::SOURCE_DIGEST);
+    let projection = ("X-Semaprax-Projection", web::PROJECTION_DIGEST);
+    let session = ("X-Semaprax-Session", pin.as_str());
+    let guard = ("X-Semaprax-If-Row", tag.as_str());
+
+    let invalid = reader::task::list().send_with::<reader::client::Error>(|out| {
+        out.with_session("bad")?;
+        panic!("invalid session was accepted")
+    });
+    assert!(matches!(
+        invalid,
+        Err(reader::client::SendError::Transport(
+            reader::client::Error::InvalidSession
+        ))
+    ));
+    let conflict = sessions::review(&pin).unwrap().send_with::<Error>(|out| {
+        let bound = out.with_session(&pin)?;
+        assert!(bound.headers().eq([source, projection, session]));
+        bound.with_session(&other)?;
+        panic!("a session request was rebound")
+    });
+    assert!(matches!(
+        conflict,
+        Err(SendError::Transport(Error::InvalidSession))
+    ));
+
+    let snapshot = web::task::snapshot_with(1, |out| {
+        let bound = out.with_session(&pin)?.with_session(&pin)?;
+        assert_eq!(bound.method, "GET");
+        assert_eq!(bound.path, "/api/task/1");
+        assert!(bound.headers().eq([source, projection, session]));
+        Ok::<_, Error>(Response {
+            status: 200,
+            body: br#"{"id":1,"title":"Estimate","points":2,"stage":"Open","review":"Open"}"#
+                .to_vec(),
+            row: Some(tag.clone()),
+            source_mismatch: None,
+        })
+    })
+    .unwrap();
+    let mut fields = snapshot.fields();
+    fields.points = 3;
+    let send = snapshot
+        .replace(&fields)
+        .unwrap()
+        .send_with_async(async |out| {
+            let bound = out.with_session(&pin)?;
+            assert_eq!(bound.method, "PUT");
+            assert_eq!(bound.path, "/api/task/1");
+            assert!(bound.headers().eq([source, projection, guard, session]));
+            let body: serde_json::Value = serde_json::from_slice(bound.body.unwrap()).unwrap();
+            assert_eq!(body["points"], 3);
+            Ok::<_, Error>(Response {
+                status: 200,
+                body: br#"{"id":1,"title":"Estimate","points":3,"stage":"Open","review":"Open"}"#
+                    .to_vec(),
+                row: None,
+                source_mismatch: None,
+            })
+        });
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(std::pin::pin!(send).poll(&mut cx), Poll::Ready(Ok(row)) if row.points == 3));
+}
+
 fn check_password() {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
@@ -221,7 +293,19 @@ transport!(reader, readonly);
 fn main() {
     check_contract();
     check_password();
+    check_outgoing();
     let [live, stale]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let tasks =
+        |pin: &str| reader::task::list().send_with(|out| readonly(out.with_session(pin).unwrap()));
+    assert!(matches!(
+        tasks(&stale),
+        Err(reader::client::SendError::Client(
+            reader::client::Error::Status(401)
+        ))
+    ));
+    let rows = tasks(&live).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].id, rows[0].points), (1, 2));
     assert!(matches!(
         sessions::review(&stale).unwrap().send_with(writer),
         Err(SendError::Client(Error::Status(401)))

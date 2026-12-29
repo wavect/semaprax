@@ -11,7 +11,7 @@ import { start, stop } from "../tests/fixture.mjs";
 const [, , root, binary] = process.argv;
 assert.ok(isAbsolute(root) && isAbsolute(binary));
 const { sourceDigest, projectionDigest } = await import(pathToFileURL(join(root, "schema.js")));
-let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true });
+let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true, requireSessionPin: true });
 const session = "/api/session", endpoint = session + "/all";
 const fetchLocal = (path, options) => fetch(new URL(path, fixture.baseURL), {
   ...options, redirect: "error", signal: AbortSignal.timeout(10000),
@@ -22,9 +22,9 @@ async function csrf(cookie = "") {
   const seed = response.headers.get("set-cookie").split(";")[0];
   return { cookie: [cookie, seed].filter(Boolean).join("; "), "x-csrf-token": (await response.json()).token };
 }
-async function post(path, payload, expected) {
+async function post(path, payload, expected, extra = {}) {
   const response = await fetchLocal(path, {
-    method: "POST", headers: { ...await csrf(), "content-type": "application/json" },
+    method: "POST", headers: { ...await csrf(), ...extra, "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
   assert.equal(response.status, expected);
@@ -41,7 +41,10 @@ async function discover(cookie, expected) {
 let child;
 try {
   const email = "owner@example.test", password = randomBytes(16).toString("hex");
-  await post("/api/member", { email, password, active: true, viewer: false }, 201);
+  const setup = { "X-Semaprax-Session": await discover("", 200) };
+  assert.ok(/^[a-f0-9]{64}$/.test(setup["X-Semaprax-Session"]));
+  await post("/api/task", { title: "Estimate", points: 2, stage: "Open", review: "Open" }, 201, setup);
+  await post("/api/member", { email, password, active: true, viewer: false }, 201, setup);
   const login = async (credential = password) => {
     const headers = await post(session, { login: email, password: credential }, 200);
     const cookie = headers.get("set-cookie").split(";")[0];
@@ -51,8 +54,12 @@ try {
   };
   const first = await login(), current = await login();
   assert.ok(first.pin !== current.pin);
+  const unbound = await fetchLocal("/api/task", { headers: { cookie: current.cookie } });
+  assert.equal(unbound.status, 401);
+  await unbound.text();
   // A stale tab retains the first pin, but the browser sends the newer cookie.
   const sequence = [
+    ["GET", first.pin, 401, "/api/task"], ["GET", current.pin, 200, "/api/task"],
     ["GET", first.pin, 401], ["DELETE", first.pin, 401],
     ["DELETE", current.pin, 403], // transport deliberately withholds CSRF once
     ["GET", current.pin, 200], ["GET", current.pin, 200],
@@ -67,9 +74,9 @@ try {
     let frame;
     try { frame = JSON.parse(line); } catch { throw new Error("invalid private request frame"); }
     const [method, path, headers, body] = frame;
-    const [verb, pin, status] = sequence[index++];
+    const [verb, pin, status, target = endpoint] = sequence[index++];
     const changing = verb === "POST";
-    assert.ok(method === verb && path === (changing ? session + "/password" : endpoint),
+    assert.ok(method === verb && path === (changing ? session + "/password" : target),
       "unexpected generated session request");
     const expected = changing ? JSON.stringify({ current_password: password, new_password: replacement }) : null;
     assert.ok(body === expected, "unexpected generated session body");

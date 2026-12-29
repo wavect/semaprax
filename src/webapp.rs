@@ -405,7 +405,7 @@ fn project<T>(
     Ok(result)
 }
 
-pub use output::write;
+pub use output::{verify_site, write};
 
 /// `team.desk` becomes `Desk`: the last module segment, capitalised.
 fn default_title(module: &str) -> String {

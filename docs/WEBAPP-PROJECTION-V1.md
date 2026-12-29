@@ -22,6 +22,26 @@ summary is the `web` topic of the [agent quick reference](AGENT-QUICK-REFERENCE.
 (`semaprax help language web`). The token benchmark that motivated it is
 [benchmarks/webapp-tokens-v1](../benchmarks/webapp-tokens-v1/README.md).
 
+## Inspect a checked module
+
+Use `semaprax webapp examples/webapp/tickets.spx --graph` to inspect the
+complete source graph on stdout, including presentation records, their
+constructors, and helper bodies. This read-only form accepts no other
+options. For a smaller inventory of HTTP operations, use `--api` instead.
+
+Without a source `main`, the document schema is `semaprax.webapp.graph.v1`.
+Its `node_schema` identifies the ordinary graph version that defines the
+nodes and type facts. The view is `{"kind":"library"}` and `entrypoint`
+is null. The revision covers the original canonical module and compiler
+prelude. The resolver checks a private entry in memory and excludes it
+from the node set. A module with its own valid `main` produces the
+ordinary executable graph byte for byte.
+
+Web binding, type checking and the final source snapshot check must all
+succeed before the command prints anything to stdout. No output directory
+is created. This report grants no execution authority. The ordinary
+`semaprax graph` command still requires an executable entry point.
+
 ## Input
 
 The module must verify under the ordinary verifier. `SPX-T105` (no `main`) is

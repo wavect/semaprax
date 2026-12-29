@@ -852,6 +852,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
         "--rust-client",
         "--rust-api",
         "--read-only",
+        "--graph",
     ];
     for option in ["--title", "--output", "-o"] {
         for next in switches.into_iter().map(Some).chain([None]) {
@@ -894,17 +895,45 @@ fn webapp_graph_preserves_main_free_source_revisions_and_constructor_identities(
             "record TicketControls",
             "@id(\"desk.controls\")\nrecord TicketControls",
         )
-        .replace("fn ticket_controls", "@id(\"desk.build\")\nfn ticket_controls");
+        .replace(
+            "fn ticket_controls",
+            "@id(\"desk.build\")\nfn ticket_controls",
+        );
     let graph = |source: &str| {
         fs::write(root.join("app.spx"), source).unwrap();
         let out = webapp(&root, &["app.spx", "--graph"]);
         assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
         same_result(&out, &webapp(&root, &["--graph", "app.spx"]));
         let program = semaprax::parse(source, "app.spx").unwrap();
-        let expected = semaprax::graph::to_json(&program).unwrap();
+        let expected = semaprax::webapp::graph_json(&root.join("app.spx")).unwrap();
         assert_eq!(out.stdout, expected.as_bytes());
         let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(doc["revision"], semaprax::graph::revision(&program));
+        assert_eq!(doc["schema"], "semaprax.webapp.graph.v1");
+        assert_eq!(doc["view"], json!({"kind":"library"}));
+        assert_eq!(doc.get("entrypoint"), Some(&Value::Null));
+        assert!(!expected.contains("spx.web.entry."));
+
+        // An independently resolved executable must agree on every real
+        // declaration, body, type fact, prelude and identity policy.
+        let executable = format!("{source}\n@id(\"test.run\") fn main() -> i64 {{ 0 }}\n");
+        let entered = semaprax::parse(&executable, "app.spx").unwrap();
+        let executable_graph = semaprax::graph::to_json(&entered).unwrap();
+        let mut reference: Value = serde_json::from_str(&executable_graph).unwrap();
+        reference["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|n| n["id"] != "test.run");
+        reference["node_schema"] = reference["schema"].take();
+        for field in ["schema", "view", "entrypoint", "revision"] {
+            reference[field] = doc[field].clone();
+        }
+        assert_eq!(reference, doc);
+        fs::write(root.join("app.spx"), &executable).unwrap();
+        let with_entry = webapp(&root, &["app.spx", "--graph"]);
+        assert!(with_entry.status.success(), "{with_entry:?}");
+        assert_eq!(with_entry.stdout, executable_graph.as_bytes());
+        fs::write(root.join("app.spx"), source).unwrap();
         assert!(doc["nodes"]
             .as_array()
             .unwrap()
@@ -946,7 +975,10 @@ fn webapp_graph_rejects_invalid_programs_and_mixed_options_without_publication()
     let root = fixture();
     let tickets = include_str!("../../examples/webapp/tickets.spx");
     for (bad, code) in [
-        (tickets.replace("\"multiline\"", "\"password\""), "SPX-WA102"),
+        (
+            tickets.replace("\"multiline\"", "\"password\""),
+            "SPX-WA102",
+        ),
         (
             format!("{tickets}\nfn ticket_score() -> i64 {{ false }}\n"),
             "SPX-T103",
@@ -956,7 +988,10 @@ fn webapp_graph_rejects_invalid_programs_and_mixed_options_without_publication()
         let out = webapp(&root, &["app.spx", "--graph"]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         assert!(out.stdout.is_empty(), "{code}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains(code), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(code),
+            "{out:?}"
+        );
         unchanged(&root, bad.as_bytes());
     }
     fs::write(root.join("app.spx"), tickets).unwrap();

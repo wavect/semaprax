@@ -197,7 +197,10 @@ fn projection_digest(source_digest: &str, body: &str, runtime: &[(&str, &str)]) 
         item(name);
         item(content);
     }
-    format!("sha256:{}", crate::digest_hex::encode_bytes(&hash.finalize()))
+    format!(
+        "sha256:{}",
+        crate::digest_hex::encode_bytes(&hash.finalize())
+    )
 }
 
 /// Project one source file with explicit presentation metadata.

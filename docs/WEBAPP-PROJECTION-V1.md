@@ -112,9 +112,11 @@ that header; otherwise the command fails with `SPX-WA104` and writes
 nothing.
 
 The schema exports the same digest as `sourceDigest`. The browser
-uses it for the [source precondition](WEBAPP-PROJECTION-V3.md#application-source-changes).
-The original source bytes determine the value, including whitespace.
-The basename, output directory and title override do not enter it.
+sends it alongside the [projection precondition](WEBAPP-PROJECTION-V3.md#application-source-changes).
+The original source bytes determine `sourceDigest`, including whitespace.
+The separate `projectionDigest` also covers the generated schema body,
+including the title, and the bundled runtime. Neither digest includes
+the basename or output directory.
 
 `node server.mjs [--port N] [--host H] [--data DIR]` serves:
 

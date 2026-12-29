@@ -197,6 +197,45 @@ fn descriptor_and_generated_source_replay_reject_every_bound_family() {
 }
 
 #[test]
+fn equality_guard_generation_and_exact_replay_reject_inverted_comparison() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    let source = SOURCE.replace(
+        "host_add(left, right) + right",
+        "if left == right { host_add(left, right) } else { host_add(left, right) + right }",
+    );
+    let program = crate::parse(&source, Path::new("equality-guard.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let prepared = prepare_native_rust_interop(&program, render_spec(&spec).as_bytes()).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+    let replay = |c: &str| {
+        replay_generated_exact(
+            &spec,
+            &closure,
+            &prepared.exports,
+            &prepared.imports,
+            &prepared.generated_header,
+            c,
+            &prepared.generated_rust,
+            &prepared.private_ffi_source,
+        )
+    };
+    let c = &prepared.generated_c;
+    replay(c).unwrap();
+    // Invert only the source comparison, leaving the outer C truth test intact.
+    let (_, branch) = c.split_once("if(0!=(").unwrap();
+    let (condition, _) = branch.split_once(")){").unwrap();
+    let offset = c.len() - branch.len() + condition.find(" == ").unwrap() + 1;
+    let mut changed = c.clone();
+    changed.replace_range(offset..offset + 1, "!");
+    assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+}
+
+#[test]
 fn exact_replayers_reject_every_generated_and_descriptor_byte_substitution() {
     let (program, spec_source) = fixture();
     let prepared = prepare_native_rust_interop(&program, spec_source.as_bytes()).unwrap();

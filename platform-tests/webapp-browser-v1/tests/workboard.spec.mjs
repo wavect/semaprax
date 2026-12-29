@@ -732,3 +732,62 @@ test("review a committed task action after a mirror failure without replaying it
     expect((await history.json()).map(entry => entry.action)).toEqual(["create", "update"]);
   } finally { await stop(fixture); }
 });
+
+test("Workboard explains the story points rule without replacing other validation errors", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = path => new URL(path, fixture.baseURL).href;
+  const title = page.getByLabel("Task title", { exact: true });
+  const points = page.getByLabel("Story points", { exact: true });
+  const explanation = "Enter zero or more story points.";
+  const requests = [];
+  page.on("request", req => {
+    if (req.url().startsWith(url("api/"))) requests.push([req.method(), req.url()]);
+  });
+  try {
+    await createTask(page, url, "Estimate", 3);
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const rejected = await page.request.post(url("api/task"), {
+      headers: { "x-csrf-token": (await csrf.json()).token },
+      data: { title: "", points: -1, stage: "Open", review: "Open" },
+    });
+    expect(rejected.status()).toBe(400);
+    const { errors } = await rejected.json();
+    expect(errors).toEqual([
+      { field: "title", message: expect.stringMatching(/string_len\(title\) > 0/) },
+      { field: "points", message: expect.stringMatching(/points >= 0/) },
+    ]);
+
+    for (const [path, submit] of [["new", "Create"], ["1/edit", "Save"]]) {
+      await page.goto(url("#/task/" + path));
+      const button = page.getByRole("button", { name: submit, exact: true });
+      await expect(button).toBeVisible();
+      requests.length = 0;
+      await title.fill("");
+      await points.fill("-1");
+      await button.click();
+      await expect(title).toBeFocused();
+      await expect(title).toHaveAccessibleDescription(errors[0].message);
+      await expect(points).toHaveAttribute("aria-invalid", "true");
+      await expect(points).toHaveAccessibleDescription(explanation);
+
+      await title.fill("Estimate");
+      await button.click();
+      await expect(points).toBeFocused();
+      await expect(points).toHaveAccessibleDescription(explanation);
+      await expect(title).not.toHaveAttribute("aria-invalid", "true");
+      await points.fill("1.5");
+      await button.click();
+      await expect(points).toHaveAccessibleDescription("must be an integer within the signed 64-bit range");
+      expect(requests).toEqual([]);
+    }
+
+    await points.fill("0");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(url("#/task/1"));
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 0");
+    expect(requests.filter(([method]) => method !== "GET")).toEqual([["PUT", url("api/task/1")]]);
+    const stored = await page.request.get(url("api/task"));
+    expect(await stored.json()).toEqual([{ id: 1, title: "Estimate", points: 0, stage: "Open", review: "Open" }]);
+  } finally { await stop(fixture); }
+});

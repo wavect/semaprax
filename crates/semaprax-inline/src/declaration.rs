@@ -1,0 +1,232 @@
+//! Read a single literal declaration without expanding macros or following modules.
+use proc_macro2::{TokenStream, TokenTree};
+use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, Token};
+
+pub(super) struct Declaration {
+    pub(super) name: String,
+    pub(super) source: String,
+    pub(super) exports: Vec<String>,
+    pub(super) imports: Vec<String>,
+    pub(super) capabilities: Vec<String>,
+    pub(super) pattern: String,
+}
+
+const INVALID: &str = "expected one unconditional top-level semaprax! { ... } declaration";
+const BODY: &str = "expected mod, exports, imports, capabilities and source in order, with literal strings and valid SDK selections";
+const COMPLEX: &str = "Rust input exceeds inline syntax limits";
+
+// Bound recursion before asking syn to build a Rust AST. A group limit alone
+// misses long unparenthesized operator chains and nested generic arguments.
+fn budget(
+    tokens: TokenStream,
+    depth: usize,
+    inherited: usize,
+    remaining: &mut usize,
+) -> Result<(), String> {
+    if depth > 64 {
+        return Err(COMPLEX.into());
+    }
+    let mut run = inherited;
+    for token in tokens {
+        *remaining = remaining.checked_sub(1).ok_or(COMPLEX)?;
+        match token {
+            TokenTree::Punct(p) if p.as_char() == ';' => {
+                run = inherited;
+                continue;
+            }
+            TokenTree::Group(g) => budget(g.stream(), depth + 1, run, remaining)?,
+            _ => {}
+        }
+        run += 1;
+        if run > 512 {
+            return Err(COMPLEX.into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn parse(text: &str) -> Result<Declaration, String> {
+    let syntax = "invalid Rust in inline host";
+    budget(text.parse().map_err(|_| syntax)?, 0, 0, &mut 65_536)?;
+    let file = syn::parse_file(text).map_err(|_| syntax)?;
+    let mut declarations = file.items.iter().filter_map(|item| match item {
+        Item::Macro(m) if m.mac.path.is_ident("semaprax") => Some(m),
+        _ => None,
+    });
+    let item = declarations.next().ok_or(INVALID)?;
+    if declarations.next().is_some()
+        || !item.attrs.is_empty()
+        || item.ident.is_some()
+        || !matches!(item.mac.delimiter, MacroDelimiter::Brace(_))
+    {
+        return Err(INVALID.into());
+    }
+    let mut declaration: Declaration = item.mac.parse_body().map_err(|_| BODY)?;
+    // Only stringify after consuming the entire closed grammar. No free
+    // punctuation, expressions or metavariables can enter the macro matcher.
+    declaration.pattern = item.mac.tokens.to_string();
+    Ok(declaration)
+}
+
+fn literal(input: ParseStream<'_>) -> syn::Result<String> {
+    let value: LitStr = input.parse()?;
+    if !value.suffix().is_empty() {
+        return Err(input.error(BODY));
+    }
+    Ok(value.value())
+}
+
+fn field(input: ParseStream<'_>, expected: &str) -> syn::Result<()> {
+    if input.parse::<Ident>()? != expected {
+        return Err(input.error(BODY));
+    }
+    Ok(())
+}
+
+fn selection(input: ParseStream<'_>, key: &str, limit: usize) -> syn::Result<Vec<String>> {
+    field(input, key)?;
+    let list;
+    bracketed!(list in input);
+    let mut values = Vec::new();
+    while !list.is_empty() {
+        let id = literal(&list)?;
+        if values.len() >= limit
+            || id.is_empty()
+            || id.len() > 128
+            || !id.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-')
+            })
+            || values.contains(&id)
+        {
+            return Err(list.error(BODY));
+        }
+        values.push(id);
+        if !list.is_empty() {
+            list.parse::<Token![,]>()?;
+        }
+    }
+    input.parse::<Token![;]>()?;
+    Ok(values)
+}
+
+impl syn::parse::Parse for Declaration {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        input.parse::<Token![mod]>()?;
+        let name = input.parse::<Ident>()?.to_string();
+        if !name.is_ascii() || name.starts_with("r#") || name.len() > 128 {
+            return Err(input.error(BODY));
+        }
+        input.parse::<Token![;]>()?;
+        let exports = selection(input, "exports", 32)?;
+        let imports = selection(input, "imports", 32)?;
+        let capabilities = selection(input, "capabilities", 64)?;
+        if exports.is_empty() || exports.iter().any(|id| imports.contains(id)) {
+            return Err(input.error(BODY));
+        }
+        field(input, "source")?;
+        let source = literal(input)?;
+        input.parse::<Token![;]>()?;
+        if source.len() > 16_777_216 || source.trim().is_empty() {
+            return Err(input.error(BODY));
+        }
+        Ok(Self {
+            name,
+            source,
+            exports,
+            imports,
+            capabilities,
+            pattern: String::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: &str = r##"
+        // semaprax! { bogus }
+        const TEXT: &str = "semaprax! { bogus }";
+        semaprax! {
+            mod math;
+            exports ["math.apply",];
+            imports ["host.double"];
+            capabilities ["host.math"];
+            source r#"a "quoted" } $name:tt"#;
+        }
+        fn main() { println!("{}", TEXT); }
+    "##;
+
+    #[test]
+    fn only_a_direct_declaration_supplies_the_matcher() {
+        let d = parse(HOST).unwrap();
+        assert_eq!(d.name, "math");
+        assert_eq!(d.exports, ["math.apply"]);
+        assert_eq!(d.imports, ["host.double"]);
+        assert_eq!(d.capabilities, ["host.math"]);
+        assert_eq!(d.source, r#"a "quoted" } $name:tt"#);
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.source, d.source);
+        assert_eq!(rebound.pattern, d.pattern);
+        for bad in [
+            HOST.repeat(2),
+            format!("mod nested {{ {HOST} }}"),
+            HOST.replace("semaprax!", "#[cfg(unix)] semaprax!"),
+            HOST.replace("semaprax!", "other::semaprax!"),
+        ] {
+            assert_eq!(parse(&bad).err().as_deref(), Some(INVALID));
+        }
+    }
+
+    #[test]
+    fn refuses_expressions_extra_tokens_and_invalid_selections_without_echoing_input() {
+        for (old, new) in [
+            ("mod math;", "mod $x:ident;"),
+            ("mod math;", "mod r#type;"),
+            ("source", "extra; source"),
+            ("source", "source env!(\"SECRET\"); source"),
+            ("capabilities", "imports"),
+            ("\"host.math\"", "\"host.math\"suffix"),
+            ("\"host.math\"", "\"host.math\", \"host.math\""),
+            ("\"math.apply\",", ""),
+            ("host.double", "math.apply"),
+            ("host.double", "BAD"),
+            ("host.double", ""),
+            ("a \"quoted\" } $name:tt", " "),
+            ("$name:tt\"#;", "$name:tt\"#; $rest:tt;"),
+        ] {
+            assert_eq!(parse(&HOST.replace(old, new)).err().as_deref(), Some(BODY));
+        }
+    }
+
+    #[test]
+    fn bounds_explicit_selections() {
+        let ids = (0..33).map(|i| format!(r#""id.{i}","#)).collect::<String>();
+        assert_eq!(
+            parse(&HOST.replace("\"math.apply\",", &ids))
+                .err()
+                .as_deref(),
+            Some(BODY)
+        );
+        assert_eq!(
+            parse(&HOST.replace("host.math", &"x".repeat(129)))
+                .err()
+                .as_deref(),
+            Some(BODY)
+        );
+        assert!(parse(
+            &HOST
+                .replace("\"host.double\"", "")
+                .replace("\"host.math\"", "")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn bounds_rust_before_recursive_parsing() {
+        for expression in ["(".repeat(2000) + &")".repeat(2000), "!".repeat(2000)] {
+            let text = format!("fn f() {{ {expression}true }}");
+            assert_eq!(parse(&text).err().as_deref(), Some(COMPLEX));
+        }
+    }
+}

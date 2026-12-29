@@ -519,6 +519,17 @@ runs only if extraction succeeds.
 )
 ```
 
+To check both the bound and conditional examples, set `TMPDIR` to an
+absolute private scratch directory. From the repository root run
+
+```sh
+python3 scripts/opt3563.py "$PWD/target/inline-tools/debug/semaprax-inline" "$(command -v semaprax)"
+```
+
+The replay checks import types, failure policies, branch placement and
+checked addition sites in the graph. It verifies that neither the Rust
+file nor the extracted module changes during inspection.
+
 ### Read preview diagnostics as JSON
 
 Add `--diagnostic-json` to any preview command when an editor or script

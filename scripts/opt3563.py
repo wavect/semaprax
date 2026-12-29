@@ -107,7 +107,7 @@ def main():
     args = parser.parse_args()
     scratch = Path(os.environ.get("TMPDIR", ""))
     if not scratch.is_absolute() or not scratch.is_dir():
-        parser.error("set TMPDIR to an absolute scratch directory on the SSD")
+        parser.error("set TMPDIR to an absolute scratch directory")
     if not Path(os.environ.get("SEMAPRAX_INLINE_BUILDER", "")).is_absolute():
         parser.error("set SEMAPRAX_INLINE_BUILDER to the absolute SDK builder path")
     with tempfile.TemporaryDirectory(prefix="opt3563-", dir=scratch) as root:

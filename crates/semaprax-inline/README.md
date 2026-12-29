@@ -238,7 +238,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all eight callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all nine callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -323,7 +323,7 @@ Before the final expression, you can interleave immutable
 `let name = expression;` bindings with unit callback statements.
 Each runs once in order. A failure stops the function before any later
 initializer, call or branch. The final expression has no semicolon.
-Nested blocks and contract predicates still accept only expressions.
+The same rules apply [inside conditional branches](#choose-callbacks-in-a-branch).
 
 The [Rust caller](../../examples/calculator-rust/inline-functions/locals.rs)
 returns a host error for nonpositive products. Run
@@ -363,6 +363,35 @@ performed by Rust remain, even if the final addition overflows.
 
 With the [native tools configured](#run-the-example) and an absolute
 `TMPDIR`, run `bash scripts/opt3526.sh --unit-only` from the repository root.
+
+### Choose callbacks in a branch
+
+Each `if` or `else` arm can interleave immutable bindings and unit callback
+statements before its required final expression. This also works in nested
+conditionals and `let` initializers. Arbitrary statement blocks are unsupported.
+Contract predicates remain expression-only.
+
+The [branch example](../../examples/calculator-rust/inline-functions/branches.rs)
+uses the two imports above with this definition of `apply`.
+
+```rust
+fn apply(value: i64) -> i64 uses { host.events } {
+    let result_value = if value == 0 {
+        40
+    } else {
+        record(value);
+        let adjusted = value + 1;
+        if adjusted > 1 { notify(adjusted); adjusted } else { 0 }
+    };
+    result_value + 2
+}
+```
+
+Only the selected arm runs. Input `0` returns `42` without callbacks.
+For `-1`, `record(-1)` logs the call and returns a typed import error,
+stopping execution. Input `39` calls `record(39)` then `notify(40)` and
+returns `42`. Replay with `bash scripts/opt3526.sh --branches-only`
+using the same native tools and scratch directory settings.
 
 ### Handle a fallible callback
 

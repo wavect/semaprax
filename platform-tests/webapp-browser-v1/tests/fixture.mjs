@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function start(root, database) {
+export async function start(root, database, { preload } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
   if (database) writeFileSync(join(dataDir, "db.json"), JSON.stringify(database));
-  const server = spawn(process.execPath, [join(root, "server.mjs"), "--port", "0", "--host", "127.0.0.1", "--data", dataDir, "--setup"], {
+  const options = preload ? ["--import", preload.href] : [];
+  const server = spawn(process.execPath, [...options, join(root, "server.mjs"), "--port", "0", "--host", "127.0.0.1", "--data", dataDir, "--setup"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

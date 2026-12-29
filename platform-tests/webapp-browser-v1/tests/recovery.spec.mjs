@@ -1,0 +1,115 @@
+import { expect, test } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { start, stop } from "./fixture.mjs";
+
+const root = process.env.SEMAPRAX_TICKETS_ROOT;
+const ticket = { contact: "owner@example.test", message: "Initial message", note_code: "A1", urgent: false };
+const edited = { ...ticket, message: "Updated message" };
+
+async function tickets(page, check, preload) {
+  test.skip(!root, "set SEMAPRAX_TICKETS_ROOT to the tickets.spx projection");
+  const fixture = await start(root, undefined, { preload });
+  const url = path => new URL(path, fixture.baseURL).href;
+  const button = name => page.getByRole("button", { name, exact: true });
+  const alert = page.getByRole("alert"), review = button("Review current data");
+  const requests = [], errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => {
+    if (req.url().startsWith(url("api/"))) requests.push([req.method(), new URL(req.url()).pathname]);
+  });
+  const writes = () => requests.filter(([method]) => method !== "GET");
+  const state = join(fixture.dataDir, "state.json");
+  function published(rows, actions) {
+    const snapshot = JSON.parse(readFileSync(state, "utf8"));
+    expect(JSON.parse(snapshot.db).rows.ticket).toEqual(rows.map(row => ({ id: "1", ...row })));
+    const audit = snapshot.audit.trim().split("\n").map(line => JSON.parse(line));
+    expect(audit.map(({ seq, entity, id, action }) => [seq, entity, id, action]))
+      .toEqual(actions.map((action, index) => [index + 1, "ticket", 1, action]));
+    if (preload) expect(existsSync(join(fixture.dataDir, "db.json"))).toBe(false);
+  }
+  async function recover(control, detail = false) {
+    await expect(button(control)).toHaveCount(0);
+    await expect(page.locator("#main form")).toHaveCount(0);
+    await expect(review).toBeVisible();
+    const before = requests.length;
+    await review.click();
+    await expect(page).toHaveURL(url(detail ? "#/ticket/1" : "#/ticket"));
+    if (detail) await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    else await expect(page.getByRole("link", { name: "+ New Ticket", exact: true })).toBeVisible();
+    const reads = requests.slice(before);
+    expect(reads).toContainEqual(["GET", detail ? "/api/ticket/1" : "/api/ticket/window"]);
+    expect(reads.every(([method]) => method === "GET")).toBe(true);
+    await expect(review).toHaveCount(0);
+  }
+  try {
+    await page.goto(url("#/ticket/new"));
+    await page.getByLabel("Contact email", { exact: true }).fill(ticket.contact);
+    await page.getByLabel("Message", { exact: true }).fill(ticket.message);
+    await page.getByLabel("Note code", { exact: true }).fill(ticket.note_code);
+    await check({ url, button, alert, review, writes, requests, state, published, recover });
+    expect(errors).toEqual([]);
+  } finally { await stop(fixture); }
+}
+
+test("Tickets confirms published creates, edits and deletes despite mirror failure", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, writes, published, recover }) => {
+    const expected = [];
+    async function commit(method, control) {
+      const path = method === "POST" ? "/api/ticket" : "/api/ticket/1";
+      expected.push([method, path]);
+      const response = page.waitForResponse(r => r.request().method() === method && r.url() === url(path));
+      await button(control).click();
+      const result = await response;
+      expect(result.status()).toBe(503);
+      expect(await result.json()).toMatchObject({ committed: true });
+      await expect(alert).toContainText("Change saved");
+      await recover(control, method === "PUT");
+      expect(writes()).toEqual(expected);
+    }
+
+    await commit("POST", "Create");
+    published([ticket], ["create"]);
+    await page.goto(url("#/ticket/1/edit"));
+    await page.getByLabel("Message", { exact: true }).fill(edited.message);
+    await commit("PUT", "Save");
+    await expect(page.locator("#main").getByText(edited.message, { exact: true }).first()).toBeVisible();
+    published([edited], ["create", "update"]);
+    page.once("dialog", dialog => dialog.accept());
+    await commit("DELETE", "Delete");
+    published([], ["create", "update", "delete"]);
+  }, new URL("./recovery-fault.mjs", import.meta.url));
+});
+
+test("Tickets reviews a lost create reply without replaying the write", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, writes, published, recover }) => {
+    await page.route(url("api/ticket"), async route => {
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(201);
+      expect(await saved.json()).toEqual({ id: 1, ...ticket });
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Create").click();
+    await expect(alert).toContainText("Request failed");
+    await expect(alert).toContainText("may have been saved");
+    await recover("Create");
+    expect(writes()).toEqual([["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  });
+});
+
+test("Tickets retains the draft when CSRF fails before dispatch", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, review, requests, writes, state }) => {
+    await page.route(url("api/session/csrf"), route => route.abort("failed"), { times: 1 });
+    await button("Create").click();
+    await expect(alert).toContainText("No change was sent");
+    await expect(review).toHaveCount(0);
+    await expect(button("Create")).toBeEnabled();
+    await expect(page.getByLabel("Contact email", { exact: true })).toHaveValue(ticket.contact);
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue(ticket.message);
+    await expect(page.getByLabel("Note code", { exact: true })).toHaveValue(ticket.note_code);
+    expect(requests).toContainEqual(["GET", "/api/session/csrf"]);
+    expect(writes()).toEqual([]);
+    expect(existsSync(state)).toBe(false);
+  });
+});

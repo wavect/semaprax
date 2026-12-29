@@ -406,9 +406,34 @@ row's ID deserializer.
 | Cursor limit 100 | 4,096 | 100 |
 | Window | 26 | 25 |
 
-The generated Workboard module grew from 33,798 to 35,026 bytes.
-With tiktoken 0.12.0, that adds 342 o200k_base and 345 cl100k_base tokens.
-The generator harness used the `53471376b` compiler library.
+### Generated Rust size
+
+Sharing the GET builder and JSON decoding code in #3489 recovered the
+source size added by #3488. The same probe still stopped at 1, 100 and
+25 rows on oversized replies. The authenticated [Workboard client](rust-client/src/pages.rs)
+also checks method, path, status, absent body and source header on all
+seven read routes and rejects HTTP 201 on each.
+
+| Workboard generator | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| `44786261f` before the cap | 33,798 | 8,980 | 8,980 |
+| `fa4c2b3ef` bounded decoding | 35,026 | 9,322 | 9,325 |
+| `64dfa457d` shared requests | 33,583 | 8,972 | 8,976 |
+
+For each revision the local Web generator harness used the `53471376b`
+compiler library and the same Workboard source. Count all of the generated
+`web.rs` above, including the final newline, with tiktoken 0.12.0.
+
+```sh
+python3 - "$out/src/web.rs" <<'PYTHON'
+import pathlib, sys, tiktoken
+
+data = pathlib.Path(sys.argv[1]).read_bytes()
+print(len(data))
+for name in ("o200k_base", "cl100k_base"):
+    print(name, len(tiktoken.get_encoding(name).encode_ordinary(data.decode("utf-8"))))
+PYTHON
+```
 
 ## Rust request buffer
 

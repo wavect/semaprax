@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 use std::io::Write as _;
 
 use semaprax_generated_native_rust_sdk::{
-    exports, named, preflight, NativeRustSdk, NativeRustSdkCallError, NativeRustSdkImports,
-    NativeRustSdkStatusClass,
+    batch, exports, named, preflight, remaining_crossings, NativeRustSdk, NativeRustSdkCallError,
+    NativeRustSdkImports, NativeRustSdkStatusClass,
 };
 
 const OUTPUT: &[u8] = b"42\n";
@@ -39,6 +39,22 @@ fn main() -> Result<(), exports::Error> {
         Err(preflight::PreflightError::Call(error)) if error == status
     ));
     assert_eq!(named::divide { right: 2, left: 84 }.call(&mut sdk), Ok(42));
+
+    let mut divisions = [
+        named::divide { right: 2, left: 84 },
+        named::divide { right: 3, left: 27 },
+        named::divide { right: 5, left: 20 },
+    ];
+    assert!(matches!(batch::divide(&mut sdk, &divisions), Ok(values) if values == [42, 9, 4]));
+    divisions[1].right = 0;
+    let before = remaining_crossings(&sdk);
+    assert!(matches!(
+        batch::divide(&mut sdk, &divisions),
+        Err(batch::BatchError::Call { completed, error }) if completed == [42] && error == status
+    ));
+    assert_eq!(remaining_crossings(&sdk), before - 2);
+    assert!(matches!(batch::divide(&mut sdk, &divisions[2..]), Ok(values) if values == [4]));
+
     assert_eq!(failure, exports::Error::Call(status));
     assert_eq!(exports::divide(84, 2)?, 42);
 

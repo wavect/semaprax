@@ -449,6 +449,40 @@ Both pairs are optional. Use a pure, parameterless function returning a
 direct record constructor with literal strings. Neither pair changes the
 stored data or API. Account fields keep the built-in controls and help.
 
+## Explain form validation failures
+
+[Workboard](../examples/webapp/workboard.spx) rejects negative estimates
+with `requires points >= 0`. The form explains how to fix the estimate
+when a user clicks **Create** or **Save**.
+
+```spx
+record TaskErrors {
+    points: string,
+}
+
+fn task_errors() -> TaskErrors
+{
+    TaskErrors { points: "Enter zero or more story points." }
+}
+```
+
+Pair `<RecordName>Errors` with a pure, parameterless `<entity>_errors`
+function. Return a direct record constructor with a nonblank string literal
+for each selected stored field. Account entities cannot use this convention.
+Messages are public, plain text. The form associates the message with the
+control and focuses the first invalid field in display order.
+
+A local row rule reports against its first attributed field. When several
+rules fail for the same configured field, the form shows its explanation
+once. Write a message that covers all such rules. Unconfigured fields
+keep their original rule text. To try both cases, leave the title empty
+and enter `-1` for **Story points**. Change the estimate to `1.5` to see
+the separate integer decoding error.
+
+Only local rule messages change. The server still checks the original
+rules and returns the same API errors. The form also preserves errors from
+decoding, references, uniqueness, workflow steps, permissions and conflicts.
+
 ## Set editable starting values
 
 Workboard starts each new task at three points. Enter a title to see

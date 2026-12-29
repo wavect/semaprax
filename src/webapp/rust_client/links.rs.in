@@ -57,3 +57,14 @@ pub(super) fn decode_links<const N: usize>(
     }
     Ok(result)
 }
+
+macro_rules! __spx_links {
+    ($($group:expr,)+) => {
+        pub fn links(id: i64, limit: u8)
+            -> Result<client::Request<::std::vec::Vec<client::LinkGroup>>, client::Error>
+        {
+            client::links(PATH, id, limit, |req, bytes| client::decode_links(req, bytes, [$($group,)+]))
+        }
+    };
+}
+pub(super) use __spx_links;

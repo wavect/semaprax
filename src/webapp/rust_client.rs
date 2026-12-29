@@ -54,12 +54,14 @@ fn account(model: &Model, entity: &Entity) -> bool {
 
 // Only the checked-in support template has conditional sections. Authored
 // names and text never pass through this selector.
-fn support(out: &mut String, read_only: bool) {
+fn support(out: &mut String, read_only: bool, links: bool) {
     let mut emit = true;
     for line in include_str!("rust_client_support.rs.in").split_inclusive('\n') {
         match line.trim_end() {
             "// @writer" => emit = !read_only,
             "// @reader" => emit = read_only,
+            "// @links" => emit = links,
+            "// @plain" => emit = !links,
             "// @common" => emit = true,
             _ if emit => out.push_str(line),
             _ => {}
@@ -81,7 +83,11 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, read_only: bool)
     )
     .unwrap();
     writeln!(out, "{MODULE_ATTRS}\npub mod client {{").unwrap();
-    support(&mut out, read_only);
+    let links = model.entities.iter().any(|e| !e.incoming.is_empty());
+    support(&mut out, read_only, links);
+    if links {
+        out.push_str(include_str!("rust_client/links.rs.in"));
+    }
     let shared = Shared {
         reads: model.entities.len() > 1,
         references: model.entities.iter().any(has_reference_filter),
@@ -526,6 +532,18 @@ pub struct Row {
         out.push(',');
     }
     out.push_str(");\n");
+    if !entity.incoming.is_empty() {
+        out.push_str("client::__spx_links!(");
+        for link in &entity.incoming {
+            write!(
+                out,
+                "({:?},{:?},{}),",
+                link.entity, link.field, link.id_label
+            )
+            .unwrap();
+        }
+        out.push_str(");\n");
+    }
     if !entity.window_labels.is_empty() {
         out.push_str("client::__spx_labeled!(");
         for label in &entity.window_labels {

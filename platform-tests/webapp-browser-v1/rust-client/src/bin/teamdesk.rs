@@ -154,6 +154,7 @@ fn selected_task(row: &str, broken: &str) -> Result<(), selected::client::Error>
     assert_eq!(enums, ["pub enum Priority {", "pub enum TaskStatus {"]);
 
     compare_labels()?;
+    compare_links()?;
     for id in [i64::MIN, -1, 0] {
         assert_eq!(
             selected::client::ReferenceId::new(id),
@@ -455,6 +456,50 @@ fn compare_labeled_windows(
     }
     check!(selected, filters);
     check!(web, all);
+}
+
+// A task-only client still knows every incoming field. The same row ID
+// can legitimately occur in different child collections.
+fn compare_links() -> Result<(), selected::client::Error> {
+    use selected::client::Error;
+    let request = selected::task::links(7, 1)?;
+    let full = web::task::links(7, 1).unwrap();
+    assert_eq!(request.path(), "/api/task/7/links?limit=1");
+    assert_eq!(request.path(), full.path());
+    let comment =
+        r#"{"entity":"comment","field":"task_id","total":2,"labels":[{"id":7,"label":"hello"}]}"#;
+    let time =
+        r##"{"entity":"time_entry","field":"task_id","total":1,"labels":[{"id":7,"label":"#7"}]}"##;
+    let body = format!("[{comment},{time}]");
+    let groups = request.decode(200, body.as_bytes())?;
+    let all = full.decode(200, body.as_bytes()).unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].total, 2);
+    assert_eq!(groups[1].labels[0].label, "#7");
+    assert_eq!(all.len(), groups.len());
+    for (a, b) in all.iter().zip(&groups) {
+        assert_eq!((a.entity, a.field, a.total), (b.entity, b.field, b.total));
+        assert_eq!(a.labels[0].id, b.labels[0].id);
+        assert_eq!(a.labels[0].label, b.labels[0].label);
+    }
+    for bad in [
+        format!("[{time},{comment}]"),
+        format!("[{comment},{comment}]"),
+        format!("[{comment}]"),
+        format!("[{comment},{time},{time}]"),
+        body.replace("#7", "#8"),
+        body.replace("task_id", "member_id"),
+    ] {
+        assert_eq!(
+            request.decode(200, bad.as_bytes()),
+            Err(Error::InvalidResponse)
+        );
+        assert_eq!(
+            full.decode(200, bad.as_bytes()),
+            Err(web::client::Error::InvalidResponse)
+        );
+    }
+    Ok(())
 }
 
 fn compare_labels() -> Result<(), selected::client::Error> {

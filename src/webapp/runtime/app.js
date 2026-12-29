@@ -596,10 +596,18 @@ function actionControl(field) {
   return h("input", { type: "text", inputmode: field.type === "int" ? "numeric" : "decimal" });
 }
 
+// One choice for this page, including detail redraws after a successful action.
+// Never persist the preference or an opened row across document loads.
+let guardActions = false;
+
 // Check a local proposal for availability only. Send the declared arguments,
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
   if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  const guard = h("input", { type: "checkbox", checked: guardActions, autocomplete: "off" });
+  guard.addEventListener("change", () => {
+    if (guard.isConnected && visible.current()) guardActions = guard.checked;
+  });
   const buttons = e.actions.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
     const check = (args) => {
@@ -616,10 +624,20 @@ function rowActions(e, row) {
       }
     };
     const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
-    const send = (body) => mutate("POST", endpoint, body, (res) => {
-      if (res.status === 200) return route();
-      flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
-    });
+    const send = async (body) => {
+      const original = guard.checked ? { entity: e, row } : null;
+      guard.disabled = true;
+      try {
+        await mutate("POST", original ? endpoint + "/guarded" : endpoint, body, (res) => {
+          if (res.status === 200) return route();
+          if (original && res.status === 412) {
+            return flash(h("div", {}, "This row changed. Review the latest values before trying again.",
+              compareChanges(e, row, visible.current)));
+          }
+          flash(res.status === 403 ? "This action is not permitted." : "Action unavailable. Refresh to see the current row.");
+        }, original);
+      } finally { guard.disabled = false; }
+    };
     if (action.inputs?.length) return actionForm(action, label, check, send);
     const allowed = !check();
     const button = h("button", { type: "button", disabled: !allowed }, label);
@@ -631,7 +649,8 @@ function rowActions(e, row) {
     });
     return button;
   });
-  return h("div", { class: "bar row-actions", role: "group", "aria-label": e.name + " actions" }, buttons);
+  return h("div", { class: "bar row-actions", role: "group", "aria-label": e.name + " actions" },
+    h("label", {}, guard, "Require unchanged row"), buttons);
 }
 
 function actionForm(action, label, check, send) {
@@ -703,8 +722,8 @@ async function mutate(method, url, body, finish, original) {
   flash(null);
   try {
     let match;
-    if (method === "PUT" || method === "DELETE") {
-      // Only a form replacement or deletion depends on the displayed row.
+    if (method === "PUT" || method === "DELETE" || original) {
+      // Replacements, deletions and guarded actions bind the displayed row.
       // Never downgrade to an unconditional write if hashing fails.
       if (!globalThis.crypto?.subtle) {
         flash("Cannot check for newer edits. Open the app on localhost or HTTPS.");

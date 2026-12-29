@@ -360,6 +360,9 @@ test("guard typed actions against the reviewed row across authenticated tabs", a
     const audit = await history();
     expect(JSON.parse(audit).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
     expect(audit).toContain('"points":[4,9007199254740997]');
+    await expect(requireRow).toBeChecked();
+    await page.reload();
+    await expect(requireRow).not.toBeChecked();
   } finally { await stop(fixture); }
 });
 

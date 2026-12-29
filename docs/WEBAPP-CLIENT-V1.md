@@ -188,6 +188,7 @@ source and compiler when the contract changes.
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
 | [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
+| [Change own password](WEBAPP-PROJECTION-V3.md#change-your-password) with server opt-in | `POST /api/session/password` | 204 ends all sessions for this account | HTTP only |
 
 Check for `routes.links.query.limit` before requesting a preview. Older
 servers reject the query. Use a literal decimal from 0 through 25 with
@@ -829,7 +830,7 @@ no credentials, performs no I/O and retries nothing.
 3. For account-bound work, obtain `X-Semaprax-Session` from
    `GET /api/session` and echo it on dependent requests, including logout.
    The check rejects stale session state with 401. It grants no access.
-   The header is mandatory on the `sessions` and `logout_all` routes in
+   The header is mandatory on the `sessions`, `logout_all` and `change_password` routes in
    `preconditions.session.required_on` and optional on ordinary row requests.
    See [session and CSRF behavior](WEBAPP-PROJECTION-V3.md).
 4. To condition a PUT or DELETE on the row originally reviewed, supply

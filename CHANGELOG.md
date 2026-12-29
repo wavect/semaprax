@@ -1,3 +1,11 @@
+## Password changes in generated Web apps
+
+- Operators can enable `--self-service-password` so signed-in users can
+  change their own password from **Sessions**. Each change verifies the
+  current password and ends all sessions for that account (#3582).
+- Account passwords accept supplementary Unicode characters. An isolated
+  surrogate can no longer match the replacement character during login (#3583).
+
 ## Shared Rust state in inline callbacks
 
 - [Borrow one host](crates/semaprax-inline/README.md#share-mutable-host-state-across-callbacks)

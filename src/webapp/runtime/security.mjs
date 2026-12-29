@@ -36,8 +36,11 @@ export async function verifyPassword(pw, stored) {
   const valid = typeof stored === "string" && /^[0-9a-f]{32}:[0-9a-f]{64}$/i.test(stored);
   const salt = valid ? Buffer.from(stored.slice(0, 32), "hex") : Buffer.alloc(16);
   const expected = valid ? Buffer.from(stored.slice(33), "hex") : Buffer.alloc(32);
-  return derive(typeof pw === "string" ? pw : "", salt,
-    (_, hash) => crypto.timingSafeEqual(hash, expected) && valid);
+  // Do not let Node replace an isolated surrogate with U+FFFD. Still
+  // derive and compare on malformed credentials, as for unknown logins.
+  const wellFormed = typeof pw === "string" && !/[\uD800-\uDFFF]/u.test(pw);
+  return derive(wellFormed ? pw : "", salt,
+    (_, hash) => crypto.timingSafeEqual(hash, expected) && valid && wellFormed);
 }
 
 // Direct HTTPS pins the configured origin. Setup pins the bound loopback URL.

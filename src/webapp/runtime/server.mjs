@@ -1,4 +1,4 @@
-// node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate]
+// node server.mjs [--port N] [--host 127.0.0.1] [--data DIR] [--setup] [--migrate] [--self-service-password]
 // node server.mjs --data DIR --backup-to NEW_DIR
 // node server.mjs --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR
 // node server.mjs --init-account --data EMPTY_DIR < account.json
@@ -28,10 +28,10 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password"]);
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -46,6 +46,8 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+const SELF_PASSWORD = optionsSeen.has("self-service-password");
+if (SELF_PASSWORD && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
@@ -431,6 +433,49 @@ const sessionSaveFailure = (res, committed) => committed
 // sessions. Bind it to the last successful revocation on this row object.
 // Ordinary account edits replace the object and invalidate it separately.
 const lastRevocation = new WeakMap();
+// Credentials are distinct from the account row. This operator opt-in
+// authorizes only the current password holder, never arbitrary row edits.
+const validPassword = pw => typeof pw === "string" && !/[\uD800-\uDFFF]/u.test(pw) && rt.len(pw) >= 8n;
+async function changePassword(req, res) {
+  if (!SELF_PASSWORD || req.url !== "/api/session/password") return fail(res, 404, "not found");
+  if (req.method !== "POST") return send(res, 405, "", undefined, { allow: "POST" });
+  const actor = who(req);
+  const stale = () => fail(res, 401, "sign in required");
+  if (!actor?.u || req.headers[sessionHeader] === undefined || !matchesSession(req, actor)) return stale();
+  if (!protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+  const user = actor.u, id = String(user.id), stored = auth.pw.get(id);
+  const current = () => who(req)?.u === user && matchesSession(req, actor) && auth.pw.get(id) === stored;
+  const text = await readBody(req, res);
+  if (text === null) return;
+  if (!current()) return stale();
+  const body = flatObject(text, 2);
+  if (!body || !validPassword(body.current_password) || !validPassword(body.new_password) ||
+      body.new_password === body.current_password) return fail(res, 400, "invalid password change");
+  if (!protection.attempt(req.socket.remoteAddress || "", user[ACCOUNT.login]))
+    return send(res, 429, '{"error":"sign-in rate limit"}', undefined, { "retry-after": "60" });
+  const verified = await verifyPassword(body.current_password, stored);
+  if (!current()) return stale();
+  if (verified === null) return passwordBusy(res);
+  if (!verified) return fail(res, 403, "invalid current password");
+  const prepared = await preparePassword(body.new_password);
+  if (!current()) return stale();
+  if (prepared === null) return passwordBusy(res);
+
+  // Replace the object even though its public fields are unchanged. This
+  // invalidates in-flight sign-ins and administrative password updates.
+  const entry = audit(actor, accT, user.id, "update", user, user, true);
+  const restore = revokeSessions(id);
+  accT.rows.set(user.id, Object.assign(Object.create(null), user));
+  auth.pw.set(id, prepared);
+  if (!commit(res, () => {
+    auth.pw.set(id, stored);
+    accT.rows.set(user.id, user);
+    restore();
+  }, entry)) return;
+  // Do not clear a newer cookie in a different tab.
+  return send(res, 204);
+}
+
 function accountSessions(req, res) {
   if (req.url !== "/api/session/all") return fail(res, 404, "not found");
   const c = who(req);
@@ -450,6 +495,7 @@ function accountSessions(req, res) {
       if (record.id === id && activeSession(record, now)) active++;
     }
     const { issuedAt } = current;
+    if (SELF_PASSWORD) res.setHeader("X-Semaprax-Password-Change", "1");
     return send(res, 200, JSON.stringify({ active, issuedAt, expiresAt: issuedAt + SESSION_MS }));
   }
   const restore = revokeSessions(id);
@@ -539,7 +585,7 @@ function validate(t, input, old, c) {
   let pw = null;
   if (t === accT) {
     pw = input.password ?? null;
-    if (pw !== null && (typeof pw !== "string" || rt.len(pw) < 8n || /[\uD800-\uDFFF]/.test(pw))) errors.push({ field: "password", message: "must be a string of at least 8 bytes" });
+    if (pw !== null && !validPassword(pw)) errors.push({ field: "password", message: "must be a string of at least 8 bytes" });
     else if (pw === null && !old && !c.setup) errors.push({ field: "password", message: "is required" });
   }
   return { row, errors, pw };
@@ -1128,6 +1174,7 @@ async function route(req, res, p) {
     const csrf = protection.issue(req);
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
+  if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "all") return accountSessions(req, res);
   if (ACCOUNT && p.length === 1 && p[0] === "session") return session(req, res);
   const c = who(req);

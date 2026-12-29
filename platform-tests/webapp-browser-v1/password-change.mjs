@@ -81,8 +81,8 @@ function checkPublication(before) {
   const saved = JSON.parse(read());
   assert.equal(saved.db, before.db);
   const previous = JSON.parse(before.auth), auth = JSON.parse(saved.auth);
-  assert.equal(auth.passwords["1"], previous.passwords["1"]);
-  assert.notEqual(auth.passwords["2"], previous.passwords["2"]);
+  assert.ok(auth.passwords["1"] === previous.passwords["1"], "unrelated password changed");
+  assert.ok(auth.passwords["2"] !== previous.passwords["2"], "password unchanged");
   assert.deepEqual(auth.sessions, Object.fromEntries(
     Object.entries(previous.sessions).filter(([, session]) => session.id === "1")));
   redacted(saved.audit);
@@ -101,7 +101,7 @@ async function disabled() {
     await active(first, 2, false);
     const before = read();
     await post(first, 404);
-    assert.equal(read(), before);
+    assert.ok(read() === before, "unexpected persistence change");
   } finally { await stop(fixture); }
 }
 
@@ -120,11 +120,11 @@ async function enabled() {
     await post({ cookie: first.cookie, pin: second.pin }, 401);
     await post({ ...first, csrf: false }, 403);
     for (const body of [
-      "{", {}, { ...change, id: 1 }, { ...change, login: owner },
+      "{", {}, JSON.stringify(change).replace("{", '{"new_password":"ignored-value",'), { ...change, id: 1 }, { ...change, login: owner },
       { ...change, current_password: 1 }, { ...change, new_password: false },
       { ...change, new_password: "雪雪x" }, { ...change, new_password: original },
     ]) await post(first, 400, body);
-    assert.equal(read(), before);
+    assert.ok(read() === before, "unexpected persistence change");
 
     // Start with fresh rate buckets, independent of validation order above.
     fixture = await fixture.restart();
@@ -139,7 +139,7 @@ async function enabled() {
     // The five viewer attempts leave fifteen slots for this IP.
     for (let i = 0; i < 15; i++) await signIn("absent" + i + "@example.test", original, 401);
     await post(admin, 429);
-    assert.equal(read(), before);
+    assert.ok(read() === before, "unexpected persistence change");
 
     fixture = await fixture.restart();
     await post(first, 401);
@@ -150,7 +150,7 @@ async function enabled() {
     mkdirSync(blocker);
     try {
       await post(first, 500);
-      assert.equal(read(), before);
+      assert.ok(read() === before, "unexpected persistence change");
       await active(first, 2);
       await active(second, 2);
       await active(admin, 1);
@@ -174,7 +174,7 @@ async function enabled() {
     const result = await post(current, 503, { current_password: replacement, new_password: final });
     assert.equal(result.data.committed, true);
     checkPublication(previous);
-    assert.equal(read("auth.json"), previous.auth);
+    assert.ok(read("auth.json") === previous.auth, "unexpected persistence change");
     await call("GET", "session", 401, current);
     fixture = await fixture.restart();
     assert.equal(read("auth.json"), JSON.parse(read()).auth);

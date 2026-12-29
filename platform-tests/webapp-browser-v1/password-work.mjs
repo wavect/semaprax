@@ -104,7 +104,7 @@ async function exercise(child, base, mode) {
       child.send("release");
       assert.equal((await pending()).cookie, undefined);
       assert.deepEqual(await control("status"), { ...stalled, held: 0 });
-      assert.equal(snapshot(), revoked);
+      assert.ok(snapshot() === revoked, "unexpected persistence change");
       await request(base, "session", 401, signed.cookie);
     }
     await login(changed, 200);
@@ -124,7 +124,7 @@ async function exercise(child, base, mode) {
     child.send("release");
     const denied = await pending();
     assert.equal(denied.cookie, undefined);
-    assert.equal(snapshot(), published);
+    assert.ok(snapshot() === published, "unexpected persistence change");
     await request(base, "session", 401, signed.cookie);
     if (editing) await request(base, "session", 200, admin.cookie);
     await login(current, 401);
@@ -143,7 +143,7 @@ async function exercise(child, base, mode) {
       await request(base, "member", 400, admin.cookie, "POST", { ...account, password }, admin.pin);
       await request(base, "member/2", 400, admin.cookie, "PUT", { ...changed, password }, admin.pin);
     }
-    assert.equal(snapshot(), before);
+    assert.ok(snapshot() === before, "unexpected persistence change");
     await request(base, "member", 201, admin.cookie, "POST", account, admin.pin);
     // Each malformed sign-in string would encode to the account's
     // real password if Node silently replaced lone halves with U+FFFD.
@@ -157,7 +157,7 @@ async function exercise(child, base, mode) {
       await change(signed, password, supplementary, 400);
       await change(signed, account.password, password, 400);
     }
-    assert.equal(snapshot(), prior);
+    assert.ok(snapshot() === prior, "unexpected persistence change");
     await change(signed, account.password, supplementary, 204);
     await login({ ...account, password: supplementary }, 200);
     await request(base, "member/2", 200, admin.cookie, "PUT", { ...changed, password: supplementary }, admin.pin);
@@ -212,7 +212,7 @@ async function exercise(child, base, mode) {
   const denied = await stale();
   assert.equal(denied.cookie, undefined);
   assert.deepEqual(denied.value, { error: "invalid sign-in" });
-  assert.equal(snapshot(), updated);
+  assert.ok(snapshot() === updated, "unexpected persistence change");
 
   // A concurrent password-only edit does not affect the public row tag.
   // Never let an earlier request overwrite the new credential silently.
@@ -221,7 +221,7 @@ async function exercise(child, base, mode) {
   const latest = snapshot();
   child.send("release");
   await replaced();
-  assert.equal(snapshot(), latest);
+  assert.ok(snapshot() === latest, "unexpected persistence change");
 
   // Writes and unknown logins must share the same two slots. A third
   // request must finish before release, without starting another scrypt.
@@ -235,7 +235,7 @@ async function exercise(child, base, mode) {
   assert.equal(excess.retry, "1");
   assert.equal(excess.cookie, undefined);
   assert.deepEqual(await control("status"), busy);
-  assert.equal(snapshot(), latest);
+  assert.ok(snapshot() === latest, "unexpected persistence change");
 
   await request(base, "session", 204, writer, "DELETE");
   const signedOut = snapshot();
@@ -243,7 +243,7 @@ async function exercise(child, base, mode) {
   await write();
   assert.deepEqual((await unknown()).value, denied.value);
   assert.deepEqual(await control("status"), { started: busy.started, held: 0 });
-  assert.equal(snapshot(), signedOut);
+  assert.ok(snapshot() === signedOut, "unexpected persistence change");
   await request(base, "session", 401, writer);
   const fresh = await login(changed, 200);
   assert.equal((await request(base, "session", 200, fresh.cookie)).value.id, 2);

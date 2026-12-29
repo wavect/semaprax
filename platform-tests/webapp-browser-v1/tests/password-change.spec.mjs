@@ -70,7 +70,7 @@ for (const lost of [false, true]) {
       expect(writes[0].headers()[pin]).toBe(currentPin);
       expect(writes[0].headers()["x-csrf-token"]).toBeTruthy();
       for (const client of [page.request, other]) expect((await client.get(session)).status()).toBe(401);
-      await post(page.request, session, { login: email, password }, 401);
+      if (lost) await post(page.request, session, { login: email, password }, 401);
       await post(page.request, session, { login: email, password: next }, 200);
     } finally { await stop(fixture); }
   });

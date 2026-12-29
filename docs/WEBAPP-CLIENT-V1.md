@@ -71,6 +71,33 @@ An empty slice selects all entities. The reference uses the checked
 model and Rust name mapping directly. Source drift before the final
 snapshot check refuses the report.
 
+## Generate a read-only Rust client
+
+For a dashboard, add `--read-only` to either Rust command. For example,
+use the same selection to inspect the interface and generate the code.
+
+```sh
+app=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
+semaprax webapp "$app" --rust-api --read-only --entity task
+semaprax webapp "$app" --rust-client --read-only --entity task
+```
+
+Omit `--entity task` to include all entities. The library equivalents are
+`semaprax::webapp::rust_reader_api(&path, &["task"])` and
+`semaprax::webapp::rust_reader(&path, &["task"])`. Pass `&[]` for all entities.
+
+The reference lists stored columns under `Stored`. The client keeps typed
+rows, filters, pages, sorted windows, display labels, CSV, source checks
+and both transport adapters. For example, a dashboard can call
+`task::labeled_window(1, &filters, None)?` without generating project or
+member modules. Every request builder uses GET. The output omits write
+fields, encoders, actions, snapshots and guarded mutations.
+
+This flag limits the generated interface. It leaves the application,
+server permissions and credentials unchanged. Use credentials with the
+appropriate read permissions in your transport. Repeating the flag or
+combining it with a non-Rust mode is a usage error.
+
 ## Select entities
 
 Use the exact route segment shown by `--api`. For example, a TeamDesk
@@ -915,3 +942,24 @@ baseline binary came from `3964a6b69`, with identical Web sources to
 omits the labeled builder and pays only for the shared decoder changes.
 The [browser comparison](../platform-tests/webapp-browser-v1/README.md#labels-for-displayed-rows)
 measures HTTP bodies separately.
+
+### Read-only client size
+
+At `8f89a47f4`, the [offline reader](../platform-tests/webapp-browser-v1/rust-client/src/bin/reader.rs)
+checked a selected TeamDesk task window and a full Workboard client. The
+comparison below adds only `--read-only` to each `--rust-client` command.
+It measures the entire generated module including the final newline with
+tiktoken 0.12.0 `encode_ordinary`. The savings come from omitting write
+support. A consumer that needs writes should use the default client.
+
+| Input | Default bytes | Reader bytes | o200k_base default → reader | cl100k_base default → reader |
+| --- | ---: | ---: | ---: | ---: |
+| TeamDesk | 64,019 | 49,697 | 17,393 → 13,505 | 17,306 → 13,435 |
+| TeamDesk task only | 37,095 | 29,105 | 9,843 → 7,720 | 9,845 → 7,708 |
+| TeamDesk member only | 33,701 | 28,141 | 8,922 → 7,442 | 8,924 → 7,436 |
+| Workboard | 34,001 | 25,584 | 9,071 → 6,822 | 9,075 → 6,813 |
+| Repairs repair only | 35,816 | 28,159 | 9,489 → 7,447 | 9,498 → 7,441 |
+
+On these five inputs both default Rust outputs matched the prior generator
+at `e7dcc2594` byte for byte. The focused harness linked both generators
+against the existing compiler library from `53471376b`.

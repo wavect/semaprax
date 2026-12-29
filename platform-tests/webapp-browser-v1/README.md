@@ -441,6 +441,11 @@ No browser installation is needed.
 
 ### Page labels from Rust
 
+The [read-only consumer](rust-client/src/bin/reader.rs) uses offline
+responses for a selected TeamDesk task window and the full Workboard
+client. It checks GET requests, the source header, display labels,
+typed filters and asynchronous reads without sending network traffic.
+
 The [Lesson driver](rust-client/labeled.mjs) starts the generated server
 with a readable lesson pointing at a hidden topic and two lessons sharing
 a visible topic. It checks the Rust request path and source precondition,

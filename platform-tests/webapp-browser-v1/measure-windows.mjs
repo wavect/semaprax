@@ -61,11 +61,7 @@ async function measure(servers, page, sort, dir) {
   const samples = [[], []];
   let bytes;
   for (let pair = 0; pair < warmupPairs + samplePairs; pair++) {
-    const results = computed ? [
-    await measure(servers, 1, "remaining", "asc"),
-    await measure(servers, 4, "remaining", "asc"),
-    await measure(servers, 1, "remaining", "desc"),
-  ] : [];
+    const results = [];
     for (const index of pair % 2 ? [1, 0] : [0, 1]) {
       results[index] = await read(urls[index]);
       if (pair >= warmupPairs) samples[index].push(results[index].ms);

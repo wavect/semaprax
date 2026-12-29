@@ -776,10 +776,10 @@ function compareColumn(a, b) {
 // Only rows in the first page * size positions can reach the requested
 // window. Keep the worst retained row at the root of a max-heap. Collection
 // order breaks ties even for descending keys and unordered restored IDs.
-function storedPrefix(limit, field, direction) {
+function sortedPrefix(limit, direction) {
   const heap = [];
   let reverse = true, built = false;
-  const order = (a, b) => direction * compareColumn(a.row[field], b.row[field]) || a.index - b.index;
+  const order = (a, b) => direction * compareColumn(a.key, b.key) || a.index - b.index;
   function sink(i, entry) {
     for (let child = 2 * i + 1; child < heap.length; child = 2 * i + 1) {
       if (child + 1 < heap.length && order(heap[child], heap[child + 1]) < 0) child++;
@@ -790,18 +790,19 @@ function storedPrefix(limit, field, direction) {
     heap[i] = entry;
   }
   return {
-    add(row, index) {
+    add(row, index, key) {
       // Newest-first IDs often arrive in strict reverse order. Then the
       // oldest slot is always worst. Even one tie ends this shortcut.
-      if (reverse && index && direction * compareColumn(row[field], heap[(index - 1) % limit].row[field]) >= 0)
+      if (reverse && index && direction * compareColumn(key, heap[(index - 1) % limit].key) >= 0)
         reverse = false;
       if (index < limit) {
-        heap.push({ row, index });
+        heap.push({ row, index, key });
         return;
       }
       if (reverse) {
         const oldest = heap[index % limit];
         oldest.row = row;
+        oldest.key = key;
         oldest.index = index;
         return;
       }
@@ -811,9 +812,10 @@ function storedPrefix(limit, field, direction) {
         built = true;
       }
       // A new tie always follows the retained row.
-      if (direction * compareColumn(row[field], heap[0].row[field]) >= 0) return;
+      if (direction * compareColumn(key, heap[0].key) >= 0) return;
       const entry = heap[0];
       entry.row = row;
+      entry.key = key;
       entry.index = index;
       sink(0, entry);
     },
@@ -843,11 +845,15 @@ function listWindow(req, res, t, c) {
   const query = collectionQuery(req.url, t.ent, "window");
   if (!query) return fail(res, 400, "invalid window query");
   const { number, sort, computed, direction } = query, size = 25;
-  const prefix = sort && !computed && number * size < t.rows.size && storedPrefix(number * size, sort, direction);
+  // A row-local computed sort can stream through the same selector as
+  // a stored column. Keep only the selected keys, including failures.
+  // Rollups need a separate all-child reduction before computing a key.
+  const stream = computed ? !t.ent.rollups?.length : number * size < t.rows.size;
+  const prefix = sort && stream && sortedPrefix(number * size, direction);
   let total = 0, rows = [];
   for (const row of t.rows.values()) {
     if (!canR(c, t, row) || !query.matches(row)) continue;
-    if (prefix) prefix.add(row, total);
+    if (prefix) prefix.add(row, total, computed ? rt.computedValue(computed, row) : row[sort]);
     else if (sort) rows.push(row);
     else if (total < number * size) {
       // Keep only the latest nonempty block up through the requested
@@ -863,8 +869,8 @@ function listWindow(req, res, t, c) {
     let key = (row) => row[sort];
     if (computed) {
       rows = rt.withCollectionRollups(t.ent, rows, children);
-      const column = { computed: [computed] }, keys = new Map();
-      for (const row of rows) keys.set(row, rt.evalComputed(column, row)[sort]);
+      const keys = new Map();
+      for (const row of rows) keys.set(row, rt.computedValue(computed, row));
       key = (row) => keys.get(row);
     }
     // Array.sort is stable. Reverse the comparison, never the tied rows.

@@ -131,15 +131,16 @@ export const encValue = (f, v, strInts) => {
     default: return JSON.stringify(v);
   }
 };
-// Run computed fields: {name: value | {error: code}}. A throwing field never crashes.
+// The sort key and the wire column must select the same failure.
+export function computedValue(column, row) {
+  try {
+    const value = column.value(row);
+    return column.type === "float" && !Number.isFinite(value) ? { error: "non_finite" } : value;
+  } catch (e) { return { error: e instanceof Trap ? e.code : "error" }; }
+}
 export function evalComputed(ent, row) {
   const out = Object.create(null);
-  for (const c of ent.computed || []) {
-    try {
-      const v = c.value(row);
-      out[c.name] = c.type === "float" && !Number.isFinite(v) ? { error: "non_finite" } : v;
-    } catch (e) { out[c.name] = { error: e instanceof Trap ? e.code : "error" }; }
-  }
+  for (const column of ent.computed || []) out[column.name] = computedValue(column, row);
   return out;
 }
 // Encode a row as JSON text. ints are written from BigInt digits (exact). opts: {computed, strInts}.

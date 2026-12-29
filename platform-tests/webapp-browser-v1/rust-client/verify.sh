@@ -23,6 +23,8 @@ sed 's/points: points + input_amount,/points: points + (input_amount - 1),/' \
 teamdesk=benchmarks/webapp-tokens-v2/semaprax/teamdesk.spx
 project "$teamdesk" teamdesk_web
 "$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --entity task >"$root/client/src/task_web.rs"
+"$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --read-only --entity task >"$root/client/src/reader_web.rs"
+"$SEMAPRAX_BIN" webapp "$root/workboard.spx" --rust-client --read-only >"$root/client/src/board_reader_web.rs"
 project "$here/rust-client/edge.spx" edge_web
 cp "$here/lesson.spx" "$root/lesson.spx"
 "$SEMAPRAX_BIN" webapp "$root/lesson.spx" -o "$root/lesson"
@@ -34,6 +36,7 @@ cargo build --offline --locked --jobs 1
 "$CARGO_TARGET_DIR/debug/page_bounds"
 "$CARGO_TARGET_DIR/debug/edge"
 "$CARGO_TARGET_DIR/debug/teamdesk"
+"$CARGO_TARGET_DIR/debug/reader"
 node labeled.mjs "$root/lesson" "$CARGO_TARGET_DIR/debug/labeled" "$root/lesson.spx"
 node workboard.mjs "$root/web" "$CARGO_TARGET_DIR/debug/workboard-client" \
     "$root/workboard.spx" "$root/other.spx"

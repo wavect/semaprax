@@ -1074,18 +1074,32 @@ function signIn() {
       h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, "Sign in")))));
   login.focus();
 }
-async function signOut() {
-  if (changingSession || !ME) return;
+// A stale view can get 401 while the browser still holds a valid session.
+// Discover the current account only on request. Never replay the DELETE.
+function unconfirmedSignOut() {
+  const mine = ++seq, hash = location.hash;
+  clearSession();
+  const check = h("button", { type: "button", onclick: () => {
+    if (mine === seq && hash === location.hash && check.isConnected) void route();
+  } }, "Check session");
+  $main.replaceChildren(h("div", { class: "flash", role: "alert" },
+    "Sign-out not confirmed. You may still be signed in. ", check));
+  check.focus();
+}
+async function signOut(event) {
+  if (changingSession || !ME || !event.currentTarget.isConnected) return;
   const pin = PIN;
   changingSession = true;
-  ++seq;
+  const mine = ++seq;
   clearSession();
   try {
     const res = await api("DELETE", "/api/session", pin);
-    if (sessionRejected(res)) return signIn();
-    if (res.status !== 204) throw new Error("sign-out failed (" + res.status + ")");
+    if (mine !== seq) return;
+    if (res.status !== 204) return unconfirmedSignOut();
   } catch (err) {
-    return unavailable(err);
+    if (mine !== seq) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    return unconfirmedSignOut();
   } finally { changingSession = false; }
   if (location.hash !== "#/") location.hash = "#/";
   else await route();

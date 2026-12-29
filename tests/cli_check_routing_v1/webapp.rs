@@ -1072,7 +1072,12 @@ fn webapp_pinned_rust_clients_match_the_whole_application_before_selection() {
         let rust = stable(&root, &first, &second);
         assert!(rust.contains(&source) && rust.contains(expected));
         assert!(rust.contains("X-Semaprax-Source") && rust.contains("X-Semaprax-Projection"));
-        assert_eq!(entity_modules(&rust), modules);
+        // The text inventory includes nested action modules in writable clients.
+        let mut expected_modules = modules.to_vec();
+        if writable {
+            expected_modules.extend(["complete", "add_point", "add_points"]);
+        }
+        assert_eq!(entity_modules(&rust), expected_modules);
         assert_eq!(rust.contains("pub fn create("), writable);
         unchanged(&root, board);
     }

@@ -384,8 +384,20 @@ not. Review the single JSON line with schema `semaprax.webapp-migration.v1`.
 the input. The sorted `transformed` list names explicit migration steps
 run on populated tables. A step can run even when its destination field's
 type stayed the same. Review these steps on every schema change.
-The plan includes field names and counts, never individual row values.
-It omits changes to business logic and policy. Review the source as well.
+
+Two optional lists help distinguish a schema change from changes to data.
+Both are omitted when empty and covered by `plan_sha256`.
+
+- Top-level `enum_changes` lists changed enums sorted by `name`. Each
+  entry gives `before` and `after` case arrays in declaration order.
+  A missing enum on either side appears as `null`.
+- Each entity's `changed_counts` lists `{field, rows}` pairs sorted by
+  field name. Only retained fields of the same type with at least one
+  changed decoded value appear. A transformation can leave every value
+  unchanged.
+
+The plan omits individual row values and changes to business logic and
+policy. Review the source as well.
 
 `input_sha256` and `output_sha256` identify the exact input and candidate
 `state.json` bytes. The plan digest covers the UTF-8 bytes of the compact
@@ -398,8 +410,22 @@ node new/server.mjs --migrate-from BACKUP --expect-migration-sha256 MIGRATION_HE
   --expect-plan PLAN_HEX --data NEW_DIR
 ```
 
-Success returns the same JSON and writes only `state.json` in the fresh
-directory. Start the new site there on loopback. Verify sign-in, data,
+Planning and applying report operational failures with exit 1 and one
+JSON line on stderr containing `schema` (`semaprax.webapp-migration-error.v1`),
+`code` and `hint`. Invalid arguments still print usage and exit 2.
+
+| Code | What to check |
+| --- | --- |
+| `INVALID_BACKUP` | Check the backup directory and session-free snapshot. |
+| `INPUT_MISMATCH` | Verify the migration digest, backup and account configuration. |
+| `MIGRATION_FAILED` | Review historical field types and migration functions. |
+| `CONSTRAINT_FAILED` | Check migrated rows against the new rules, keys and references. |
+| `ACCOUNT_CHANGED` | Verify that account identities and login values are preserved. |
+| `PLAN_MISMATCH` | Verify the new site and review a fresh plan. |
+| `PUBLICATION_FAILED` | Files may already exist. Inspect the destination, keep it offline and retry with a fresh path. |
+
+Successful application returns the same JSON and writes only `state.json`
+in the fresh directory. Start the new site there on loopback. Verify sign-in, data,
 audit history and role or policy changes, even when the schema is unchanged.
 For cutover, stop writes and repeat the entire sequence with a final backup,
 new destinations and a newly reviewed plan. Keep the old site and data

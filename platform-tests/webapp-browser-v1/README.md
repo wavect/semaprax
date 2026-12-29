@@ -169,12 +169,17 @@ From the repository root, with an absolute compiler path and private
 node platform-tests/webapp-browser-v1/check-migration.mjs "$SEMAPRAX_BIN"
 ```
 
-It creates and verifies Workboard and compiles two updated modules.
-One adds a priority field with a default of 42. The other violates an
-existing row rule. The [live test](migration.mjs) checks the backup from
-a running server, a deterministic plan, refusal of stale inputs or plans,
-and a separate migrated database with the original credentials, history
-and next ID. The old session must fail on the new server.
+The four cases cover the original Workboard, a priority field defaulting
+to 42, a row rule violation and a new enum case combined with incremented
+points. In the last case, check the ordered cases in `enum_changes` and
+the number of affected rows in `changed_counts`. Both lists contribute
+to the [plan digest](../../docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory).
+
+The [live test](migration.mjs) uses a running server's backup. Check that
+stale inputs and plans give `INPUT_MISMATCH` and `PLAN_MISMATCH` respectively
+in a single `semaprax.webapp-migration-error.v1` JSON line on stderr with
+exit 1. The separate migrated database must preserve credentials, history
+and the next ID while rejecting the old session.
 
 ## Check readiness
 

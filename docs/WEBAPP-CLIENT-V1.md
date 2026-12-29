@@ -296,9 +296,9 @@ For a single read use `task::get(id)?.send_with(send)`. The callback
 gets a borrowed `Outgoing`. Send its `method`, relative `path`, optional
 `body` bytes and every pair in `headers()` to your chosen origin. The
 first pair pins the SEMAPRAX source. A [pinned client](#pin-the-deployed-projection)
-adds the projection second. A guarded write puts the row precondition
-last. [Session requests](#manage-sessions-from-rust) put their session pin
-last. The callback supplies the remaining [session and CSRF information](#keep-transport-and-authority-separate)
+adds the projection second. The row guard follows when present, then the
+[session pin](#bind-an-outgoing-request-to-a-session) if supplied.
+The callback supplies the remaining [session and CSRF information](#keep-transport-and-authority-separate)
 and limits response bytes before buffering them.
 
 Return a `client::Response` from that exchange. Set `status` to the HTTP
@@ -799,7 +799,7 @@ digits or return `Error::InvalidSession` before dispatch.
 timestamps are Unix milliseconds exactly eight hours apart.
 
 Forward `Outgoing::headers()` once in order, with the source first,
-optional projection next and `X-Semaprax-Session` last. Low-level callers
+then any projection and row guards, then `X-Semaprax-Session`. Low-level callers
 can obtain that last pair from `Request::session_header()`, which returns
 `Option<(&'static str, &str)>`. Never append a second pin. The transport
 still owns credentials, cookies and the CSRF token required for DELETE and POST.
@@ -816,6 +816,28 @@ Revocation succeeded in that case. Ask the operator to restart the server
 to repair the mirrors. Other 503 replies, including malformed bodies, give
 `Error::Status(503)`. After an uncertain outcome, check the current session
 with a fresh GET. Do not retry DELETE automatically.
+
+### Bind an outgoing request to a session
+
+With `--sessions`, use `Outgoing::with_session` inside the transport
+callback for reads and guarded writes alike. Keep the pin from the
+`GET /api/session` that identified the account or setup view.
+
+```rust
+use web::client::{Error, Outgoing};
+
+fn bind<'a>(request: Outgoing<'a>, pin: &'a str) -> Result<Outgoing<'a>, Error> {
+    request.with_session(pin)
+}
+```
+
+Forward the returned request's `headers()` exactly once. Applying the same
+pin again preserves the single header, including on requests built by
+`sessions`. A malformed pin or a conflict with an existing pin returns
+`Error::InvalidSession`. Stop before sending. Keep the session cookie
+and supply CSRF protection for mutations. After a 401, discover the
+session again, verify the account and reread the affected data. Never
+replay a write automatically.
 
 ### Change a password from Rust
 
@@ -863,8 +885,9 @@ no credentials, performs no I/O and retries nothing.
    `GET /api/session` and echo it on dependent requests, including logout.
    The check rejects stale session state with 401. It grants no access.
    The header is mandatory on the `sessions`, `logout_all` and `change_password` routes in
-   `preconditions.session.required_on` and optional on ordinary row requests.
-   See [session and CSRF behavior](WEBAPP-PROJECTION-V3.md).
+   `preconditions.session.required_on`. On ordinary requests and logout,
+   it is optional by default. [Server enforcement](WEBAPP-PROJECTION-V3.md#require-a-session-pin)
+   requires it even in setup.
 4. To condition a PUT or DELETE on the row originally reviewed, supply
    `X-Semaprax-If-Row` as specified by the [row digest protocol](WEBAPP-PROJECTION-V1.md).
    The digest excludes computed fields and is distinct from the source

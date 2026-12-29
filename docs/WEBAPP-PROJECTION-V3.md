@@ -617,6 +617,23 @@ token for an entity mutation, the client clears the displayed state and shows
 sign-in. It never retries the mutation. Reload to check the active account and
 row before submitting again.
 
+### Require a session pin
+
+For an account app, add `--require-session-pin` to the HTTP or
+[HTTPS startup command](#direct-https). This serving-only option is off
+by default. It requires the pin from `GET /api/session` on ordinary API
+reads, writes and logout, including during setup. Session discovery,
+sign-in, CSRF discovery, readiness and static files remain exempt.
+For ordinary mutations and logout the server checks CSRF before the
+pin. A missing, malformed or stale required pin returns 401.
+
+Upgrade clients before enabling enforcement. The generated browser sends
+the pin. Update [Rust transports](WEBAPP-CLIENT-V1.md#bind-an-outgoing-request-to-a-session)
+and other callers, including direct API downloads that previously used
+cookies alone. After a restart or account switch, discover the session
+again and review the current identity and data before submitting another
+change. Never attach a fresh pin to a queued write and replay it.
+
 ### When sign-in cannot be confirmed
 
 A browser can receive a session cookie even if it cannot read the rest
@@ -647,9 +664,9 @@ again. The browser never repeats the DELETE automatically.
 A successful sign-out with the precondition revokes the exact session on
 the server. The response omits `Set-Cookie` so a delayed response cannot
 clear another tab's newer login. The revoked cookie can remain in the
-browser until replaced or expired. Other HTTP clients may omit the
-precondition and retain the original behavior, including cookie expiry on
-sign-out. A standalone URL opened separately uses its current cookies.
+browser until replaced or expired. With enforcement off, other HTTP
+clients may omit the logout precondition and retain cookie expiry on
+sign-out. Opening an API URL separately sends cookies without a pin.
 Apps without accounts do not use this header.
 
 ## Browser route and session state

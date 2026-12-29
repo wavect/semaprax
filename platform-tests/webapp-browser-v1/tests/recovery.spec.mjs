@@ -82,7 +82,7 @@ test("Tickets confirms published creates, edits and deletes despite mirror failu
 });
 
 test("Tickets reviews a lost create reply without replaying the write", async ({ page }) => {
-  await tickets(page, async ({ url, button, alert, writes, published, recover }) => {
+  await tickets(page, async ({ url, button, alert, review, requests, writes, published }) => {
     await page.route(url("api/ticket"), async route => {
       const saved = await route.fetch();
       expect(saved.status()).toBe(201);
@@ -92,7 +92,19 @@ test("Tickets reviews a lost create reply without replaying the write", async ({
     await button("Create").click();
     await expect(alert).toContainText("Request failed");
     await expect(alert).toContainText("may have been saved");
-    await recover("Create");
+    await expect(button("Create")).toHaveCount(0);
+    await expect(page.locator("#main form")).toHaveCount(0);
+    const beforeReview = requests.length;
+    await expect(review).toBeVisible();
+    await button("Return to draft").click();
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue(ticket.message);
+    await expect(button("Create")).toBeEnabled();
+    await expect(alert).toContainText("may have been saved");
+    await review.click();
+    await expect(page).toHaveURL(url("#/ticket"));
+    await expect(page.getByRole("link", { name: "+ New Ticket", exact: true })).toBeVisible();
+    await expect(review).toHaveCount(0);
+    expect(requests.slice(beforeReview)).toContainEqual(["GET", "/api/ticket/window"]);
     expect(writes()).toEqual([["POST", "/api/ticket"]]);
     published([ticket], ["create"]);
   });

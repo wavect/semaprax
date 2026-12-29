@@ -828,3 +828,25 @@ the request and pipelines a second create. After restart it checks the
 saved rows and audit count. It also checks idle shutdown and forced timeout.
 See [operator guidance](../../docs/WEBAPP-PROJECTION-V3.md#stop-and-restart)
 before retrying a request with an unknown outcome.
+
+## Review a write after an interrupted request
+
+Generate Tickets and Workboard with the compiler under test. From the
+repository root with the browser dependencies installed, run
+
+```sh
+WORK="$(mktemp -d)"
+"$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$WORK/tickets"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$WORK/board"
+cd platform-tests/webapp-browser-v1
+SEMAPRAX_TICKETS_ROOT="$WORK/tickets" SEMAPRAX_WORKBOARD_ROOT="$WORK/board" \
+  ./node_modules/.bin/playwright test tests/recovery.spec.mjs tests/workboard.spec.mjs \
+  --workers=1 -g 'Tickets |review a committed task action'
+```
+
+The [Tickets cases](tests/recovery.spec.mjs) interrupt a CSRF request,
+lose a real create response, and inject a mirror rename failure in a
+test-only Node child after publishing the authoritative snapshot.
+They check the stored rows and audit entries. The Workboard case
+replaces a real action response with the committed 503 envelope and
+checks the read-only review and rejection of a string-valued marker.

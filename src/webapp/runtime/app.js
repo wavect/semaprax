@@ -48,7 +48,7 @@ async function sourceFetch(url, options = {}) {
   }
   return response;
 }
-async function api(method, url, pin, body, current, match) {
+async function api(method, url, pin, body, beginWrite, match) {
   // Only session discovery and explicit sign-in start outside a view.
   const unbound = url === "/api/session" && (method === "GET" || method === "POST");
   const headers = unbound ? {} : boundHeaders(pin);
@@ -57,7 +57,7 @@ async function api(method, url, pin, body, current, match) {
     const csrf = await sourceFetch("/api/session/csrf");
     if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
     headers["x-csrf-token"] = (await csrf.json()).token;
-    if (current && !current()) return null;
+    if (beginWrite && !beginWrite()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
   const r = await sourceFetch(url, { method, headers, body });
@@ -774,6 +774,46 @@ function detailView(e, row, links, current) {
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }
 
+// Review uses the ordinary route loader and its current session. A create
+// might not have returned an ID, and a deleted row can no longer be loaded.
+function reviewMutation(method, committed) {
+  const hash = location.hash;
+  const { kind, path, id } = destination(hash);
+  const target = method === "DELETE" || kind === "new" ? `#/${path}` : `#/${path}/${id}`;
+  let draft;
+  if (!committed && kind === "new") {
+    // Don't leave a non-idempotent submit under the user's pointer. Let
+    // them recover their input before leaving, without holding passwords.
+    for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
+    draft = Array.from($main.childNodes);
+    $main.replaceChildren();
+  } else if (committed || method === "POST") {
+    // A confirmed change or an uncertain action invalidates the old row.
+    // A saved account change can also revoke the session that sent it.
+    ++seq;
+    clearSession();
+  }
+  const mine = seq;
+  const active = button => mine === seq && hash === location.hash && button.isConnected;
+  const review = h("button", { type: "button", onclick: () => {
+    if (!active(review)) return;
+    if (kind === "new") delete LS[path];
+    if (target === hash) void route();
+    else location.hash = target;
+  } }, "Review current data");
+  const resume = draft && h("button", { type: "button", onclick: () => {
+    if (!active(resume)) return;
+    $main.replaceChildren(...draft);
+    flash(h("div", {}, "Your change may have been saved. Check the current data before submitting again. ", review));
+    review.focus();
+  } }, "Return to draft");
+  const message = committed
+    ? "Change saved. Do not submit it again. Ask the operator to restart the server to repair its data files."
+    : "Request failed. Your change may have been saved. Check the current data before trying again. Reviewing leaves this page.";
+  flash(h("div", {}, message, " ", review, " ", resume));
+  review.focus();
+}
+
 // A pending mutation belongs to the view that started it, even while the next
 // route is loading. Do not retry if the server may already have committed.
 let visible;
@@ -781,6 +821,12 @@ async function mutate(method, url, body, finish, original) {
   const view = visible, pin = PIN;
   if (!view.current() || view.busy) return;
   view.busy = true;
+  let dispatched = false;
+  const beginWrite = () => {
+    if (!view.current()) return false;
+    dispatched = true;
+    return true;
+  };
   flash(null);
   try {
     let match;
@@ -796,15 +842,17 @@ async function mutate(method, url, body, finish, original) {
       if (!view.current()) return;
       match = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
     }
-    const res = await api(method, url, pin, body, view.current, match);
+    const res = await api(method, url, pin, body, beginWrite, match);
     if (!res || !view.current()) return;
     if (ACC && sessionRejected(res)) return signIn();
     if (res.status === 401) return void route();
+    if (res.status === 503 && res.data?.committed === true) return reviewMutation(method, true);
     await finish(res);
   } catch (err) {
     if (!view.current()) return;
     if (err instanceof SourceMismatch) return requireReload();
-    flash("Request failed. Check the current data before trying again.");
+    if (!dispatched) return flash("Request failed. No change was sent. Check the connection and try again.");
+    reviewMutation(method, false);
   } finally { view.busy = false; }
 }
 

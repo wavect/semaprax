@@ -490,6 +490,31 @@ may still commit. Late responses cannot redirect a newer view or display an
 old error there. After a network failure inspect the current data before
 retrying manually. The client never automatically resubmits a write.
 
+### Review a write after an interrupted request
+
+For a create, edit, row action or delete, the browser distinguishes three
+outcomes. It ignores responses belonging to a view you have already left.
+
+- **No change was sent** means a check such as CSRF discovery failed
+  before dispatch. The draft stays open.
+- **Your change may have been saved** means the browser could not confirm
+  the result after dispatch. Check the latest data before retrying.
+  For a create, **Return to draft** restores the unsent form fields,
+  clearing any password. It sends nothing. Reviewing or leaving the page
+  discards the draft.
+- **Change saved** on HTTP 503 means the server explicitly reported
+  `committed: true`. The authoritative snapshot already contains the
+  write, even though a later persistence step failed. The browser removes
+  the old write controls. Do not retry. Ask the operator to
+  [restart the service](#stop-and-restart) to repair the mirrors.
+
+**Review current data** reads the collection after a create or delete
+and the current detail page after an edit or action. Normal session and
+access checks apply. The review uses GET requests only. A row might have
+changed again or no longer be readable. Inspect the audit history when
+available. Reviewing does not guarantee delivery or deduplicate a manual
+retry.
+
 ## Row-aware create preflight
 
 For a row-aware `can_write` policy, the generated server evaluates the

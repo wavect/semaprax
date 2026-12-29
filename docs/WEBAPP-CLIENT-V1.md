@@ -966,6 +966,34 @@ task-only and member-only clients each remained byte-identical.
 The consumer checks list decoding, duplicate ID rejection and the
 distinct Task and Payment CSV headers and label rules.
 
+### Sharing typed filter definitions
+
+With multiple entities, each invocation of the private read macro lists
+the Rust field, type and wire name once. The macro generates the public
+`Filters` struct and its request mapping together. A single selected
+entity still uses explicit declarations.
+
+These counts include the final LF. Each cell gives bytes, o200k_base
+tokens and cl100k_base tokens from `tiktoken` 0.12.0 `encode_ordinary`.
+Both local Web projections used the compiler library from `36a40f168`.
+
+| Generated Rust | 9b5c7055a | 3864c5bb9 |
+| --- | ---: | ---: |
+| TeamDesk | 70,372 / 19,060 / 18,975 | 67,110 / 18,258 / 18,192 |
+| TeamDesk read-only | 56,050 / 15,172 / 15,104 | 52,788 / 14,370 / 14,321 |
+| Workboard | 34,316 / 9,155 / 9,160 | 34,148 / 9,122 / 9,128 |
+| Workboard read-only | 25,899 / 6,906 / 6,898 | 25,731 / 6,873 / 6,866 |
+| Identifier fixture | 35,702 / 9,747 / 9,738 | 35,434 / 9,671 / 9,663 |
+
+Both TeamDesk modes save 802 o200k_base tokens. All five API inventories
+and three additional single-entity inventories matched byte for byte.
+The TeamDesk task client in both modes and the read-only Workboard
+member client stayed byte-identical. The locked offline consumers
+checked [escaped names and empty queries](../platform-tests/webapp-browser-v1/rust-client/src/bin/edge.rs),
+[typed reads](../platform-tests/webapp-browser-v1/rust-client/src/bin/reader.rs)
+and [TeamDesk requests](../platform-tests/webapp-browser-v1/rust-client/src/bin/teamdesk.rs).
+These comparisons measure source size only.
+
 ### Sorted window cost
 
 The window builder and decoder add support for typed sorting, validation

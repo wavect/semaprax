@@ -92,8 +92,12 @@ function listener() {
       console.error("HTTPS certificate must be current and cover the configured origin");
       process.exit(2);
     }
-    // Construct the real TLS context before reporting success so a mismatched
-    // private key fails the same way during a rotation check and startup.
+    // A TLS context can accept unrelated keys of a different algorithm.
+    // Check the configured leaf explicitly before opening application state.
+    if (!leaf.checkPrivateKey(crypto.createPrivateKey(key))) {
+      console.error("HTTPS private key must match the leaf certificate");
+      process.exit(2);
+    }
     const server = https.createServer({ cert, key, minVersion: "TLSv1.2" });
     if (CHECK_HTTPS) {
       console.log("HTTPS configuration valid, leaf expires " + new Date(leaf.validTo).toISOString());

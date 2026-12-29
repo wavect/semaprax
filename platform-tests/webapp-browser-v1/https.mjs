@@ -43,16 +43,19 @@ function startupFailures(root, cert, key) {
 function checkHttps(root, cert, key, baseURL) {
   const { origin } = new URL(baseURL);
   const dir = mkdtempSync(join(tmpdir(), "workboard-check-https-"));
-  const other = join(dir, "unrelated-private-key.pem");
+  const wrongKeys = ["ec.pem", "rsa.pem"].map(name => join(dir, name));
   try {
-    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    writeFileSync(other, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
+    // The documented fixture uses a P-256 leaf. Exercise both an unrelated
+    // key of that type and a completely different key algorithm.
+    const keys = [generateKeyPairSync("ec", { namedCurve: "prime256v1" }), generateKeyPairSync("rsa", { modulusLength: 2048 })];
+    keys.forEach(({ privateKey }, i) => writeFileSync(wrongKeys[i],
+      privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 }));
     const expires = new Date(new X509Certificate(readFileSync(cert)).validTo).toISOString();
     const flags = options(origin, cert, key);
-    const sensitive = [dir, root, cert, key, basename(other), "missing.pem", ...[cert, key, other].flatMap(file =>
+    const sensitive = [dir, root, cert, key, ...wrongKeys.map(file => basename(file)), "missing.pem", ...[cert, key, ...wrongKeys].flatMap(file =>
       readFileSync(file, "utf8").split(/\r?\n/).filter(line => line.length >= 24))];
-    function check(args, status = 2) {
-      const result = spawnSync(process.execPath, [join(root, "server.mjs"), "--check-https", ...args], {
+    function check(args, status = 2, mode = ["--check-https"]) {
+      const result = spawnSync(process.execPath, [join(root, "server.mjs"), ...mode, ...args], {
         cwd: dir, env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir },
         timeout: 5000, encoding: "utf8",
       });
@@ -62,7 +65,7 @@ function checkHttps(root, cert, key, baseURL) {
       assert.equal(result.status, status);
       assert.equal(result.stdout, status === 0 ? `HTTPS configuration valid, leaf expires ${expires}\n` : "");
       if (status === 0) assert.equal(result.stderr, "");
-      assert.deepEqual(readdirSync(dir), [basename(other)], "HTTPS check changed its working directory");
+      assert.deepEqual(readdirSync(dir).sort(), ["ec.pem", "rsa.pem"], "HTTPS check changed its working directory");
     }
     check(flags, 0);
     check([]);
@@ -79,7 +82,10 @@ function checkHttps(root, cert, key, baseURL) {
     ]) check([...flags, ...extra]);
     check(options(origin + "/", cert, key));
     check(options(origin.replace("127.0.0.1", "other.invalid"), cert, key));
-    check(options(origin, cert, other));
+    for (const wrong of wrongKeys) {
+      check(options(origin, cert, wrong));
+      check(options(origin, cert, wrong), 2, ["--data", join(dir, "absent")]);
+    }
     check(options(origin, key, key));
     check(options(origin, cert, cert));
     check(options(origin, cert, join(dir, "missing.pem")));

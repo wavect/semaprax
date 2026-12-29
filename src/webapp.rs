@@ -287,15 +287,69 @@ pub fn pinned_rust_client(
             digest,
             read_only,
             Some(&pin),
+            false,
         ))
     })
+}
+
+/// Include session-bound account operations, optionally pinned to a deployment.
+pub fn rust_session_client(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+    pin: Option<&ProjectionOptions>,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
+        let pin = pin.map(|options| pinned_schema(&model, module, digest, options).2);
+        select_entities(&mut model, entities)?;
+        require_sessions(&model)?;
+        Ok(rust_client::render(
+            &model,
+            module,
+            digest,
+            read_only,
+            pin.as_deref(),
+            true,
+        ))
+    })
+}
+
+/// Describe the same opt-in session calls without generating Rust.
+pub fn rust_session_api(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        select_entities(&mut model, entities)?;
+        require_sessions(&model)?;
+        Ok(rust_client::session_reference(
+            &model,
+            program.module.as_str(),
+            digest,
+            read_only,
+        ))
+    })
+}
+
+fn require_sessions(model: &model::Model) -> Result<(), Vec<Diagnostic>> {
+    if model.login.is_none() {
+        return Err(vec![Diagnostic::error(
+            "SPX-WA108",
+            "webapp session operations require an application with accounts",
+            Span::default(),
+        )
+        .with_help("omit --sessions for an application without accounts")]);
+    }
+    Ok(())
 }
 
 /// Generate only the GET builders after verifying the complete application.
 /// This limits the generated interface. The server still enforces access.
 pub fn rust_reader(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
     selected_client(source_path, entities, |model, module, digest| {
-        rust_client::render(model, module, digest, true, None)
+        rust_client::render(model, module, digest, true, None, false)
     })
 }
 
@@ -331,7 +385,9 @@ pub fn project_client(
             ClientProjection::ApiJson => {
                 api_contract::render(model, module, digest, !entities.is_empty())
             }
-            ClientProjection::Rust => rust_client::render(model, module, digest, false, None),
+            ClientProjection::Rust => {
+                rust_client::render(model, module, digest, false, None, false)
+            }
         },
     )
 }

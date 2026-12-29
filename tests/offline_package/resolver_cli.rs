@@ -286,14 +286,14 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         (
-            "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--entity <path>]...\n",
+            "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
         ("semaprax webapp <file> --verify-site <dir> [--title text]\n", ""),
         ("semaprax webapp --new <fresh-directory>\n", ""),
         ("semaprax webapp <file> --graph\n", ""),
         (
-            "semaprax webapp <file> (--api [--json] | (--rust-client | --rust-api) [--read-only]) [--entity <path>]...\n",
+            "semaprax webapp <file> (--api [--json] | (--rust-client | --rust-api) [--read-only] [--sessions]) [--entity <path>]...\n",
             "semaprax webapp <file> (--api [--json] | --rust-client | --rust-api) [--entity <path>]...\n",
         ),
         (

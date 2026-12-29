@@ -1,0 +1,61 @@
+// @common
+
+/// Session headers bind a request to the signed-in user. The transport
+/// supplies that user's cookie and, for DELETE, a matching CSRF token.
+pub mod sessions {
+    use super::{decode_json, Error, Object, Request, Result};
+
+    #[derive(Debug, PartialEq, Eq, ::serde::Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    pub struct Summary {
+        pub active: u64,
+        pub issued_at: u64,
+        pub expires_at: u64,
+    }
+
+    fn summary(_: &Request<Summary>, bytes: &[u8]) -> Result<Summary> {
+        const MAX_SAFE: u64 = (1 << 53) - 1;
+        let Object(value) = decode_json::<Object<Summary>>(bytes)?;
+        if !(1..=MAX_SAFE).contains(&value.active)
+            || value.expires_at > MAX_SAFE
+            || value.expires_at.checked_sub(value.issued_at) != Some(28_800_000)
+        {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(value)
+    }
+
+    fn bind<T>(pin: &str, parse: fn(&Request<T>, &[u8]) -> Result<T>) -> Result<Request<T>> {
+        if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::InvalidSession);
+        }
+        let mut request = Request::read("/api/session/all".into(), parse);
+        request.session = Some(pin.to_owned());
+        Ok(request)
+    }
+
+    pub fn review(pin: &str) -> Result<Request<Summary>> {
+        bind(pin, summary)
+    }
+// @writer
+    pub fn end_all(pin: &str) -> Result<Request<()>> {
+        let mut request = bind(pin, |_, body| {
+            body.is_empty().then_some(()).ok_or(Error::InvalidResponse)
+        })?;
+        request.method = "DELETE";
+        request.status = 204;
+        Ok(request)
+    }
+
+    pub(super) fn committed(body: &[u8]) -> bool {
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Failure {
+            error: String,
+            committed: bool,
+        }
+        matches!(decode_json::<Object<Failure>>(body), Ok(Object(f)) if f.committed
+            && f.error == "sessions ended; restart repairs persistence mirrors")
+    }
+// @common
+}

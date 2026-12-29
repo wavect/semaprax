@@ -1442,6 +1442,7 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
             "--api" if !flags.api => flags.api = true,
             "--json" if !flags.json => flags.json = true,
             "--read-only" if !flags.read_only => flags.read_only = true,
+            "--sessions" if !flags.sessions => flags.sessions = true,
             "--pin-projection" if !flags.pin => flags.pin = true,
             "--rust-client" | "--rust-api" | "--graph" if flags.mode.is_none() => {
                 flags.mode = Some(arg)

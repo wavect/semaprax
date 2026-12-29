@@ -32,21 +32,38 @@ fn fields(out: &mut String, group: &str, members: &[Field]) {
 }
 
 pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
-    render(model, module, digest, false)
+    render(model, module, digest, false, false)
 }
 
 pub(in crate::webapp) fn reader_reference(model: &Model, module: &str, digest: &str) -> String {
-    render(model, module, digest, true)
+    render(model, module, digest, true, false)
 }
 
-fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String {
+pub(in crate::webapp) fn session_reference(
+    model: &Model,
+    module: &str,
+    digest: &str,
+    reads_only: bool,
+) -> String {
+    render(model, module, digest, reads_only, true)
+}
+
+fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions: bool) -> String {
+    let extra = if sessions { " --sessions" } else { "" };
     let flag = if reads_only { " --read-only" } else { "" };
     let stored = if reads_only {
         "Stored"
     } else {
         "Fields (or Stored)"
     };
-    let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}. The server checks access.\nRow = id:i64 + {stored}{READS}");
+    let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}{extra}. The server checks access.\nRow = id:i64 + {stored}{READS}");
+    if sessions {
+        out.push_str("  client::sessions::review(pin:&str)? -> client::sessions::Summary {active:u64, issued_at:u64, expires_at:u64} (Unix ms)\n");
+        if !reads_only {
+            out.push_str("  client::sessions::end_all(pin:&str)? -> ()   Error::SessionsEnded means committed with mirror failure\n");
+        }
+        out.push_str("  Use X-Semaprax-Session from GET /api/session. Forward outgoing.headers() once. Transport supplies cookies and CSRF.\n");
+    }
     if model.entities.iter().any(has_reference_filter) {
         out.push_str("  client::ReferenceId::new(id:i64)? for positive reference filters\n");
     }

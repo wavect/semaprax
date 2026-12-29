@@ -16,6 +16,7 @@ type Result<T, E = Error> = ::std::result::Result<T, E>;
 /// A transport-independent request. The caller owns authentication, headers,
 /// network access and response size limits. No operation retries a write.
 pub struct Request<T> {
+// @session     session: Option<String>,
     method: &'static str,
     path: String,
     body: Option<Vec<u8>>,
@@ -26,6 +27,7 @@ pub struct Request<T> {
 }
 
 pub struct Outgoing<'a> {
+// @session     pub session: Option<(&'static str, &'a str)>,
     pub method: &'static str,
     pub path: &'a str,
     pub body: Option<&'a [u8]>,
@@ -41,6 +43,7 @@ impl<'a> Outgoing<'a> {
 // @unpinned
         std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
 // @common
+// @session             .chain(self.session)
     }
 }
 
@@ -99,9 +102,13 @@ fn received<E>(result: Result<Response, E>) -> Result<Response, SendError<E>> {
 }
 
 impl<T> Request<T> {
+// @session     pub fn session_header(&self) -> Option<(&'static str, &str)> {
+// @session         self.session.as_deref().map(|pin| ("X-Semaprax-Session", pin))
+// @session     }
     fn read(path: String, parse: fn(&Self, &[u8]) -> Result<T>) -> Self {
         Self {
             method: "GET",
+// @session             session: None,
             path,
             body: None,
             status: 200,
@@ -113,6 +120,7 @@ impl<T> Request<T> {
 
     fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
         Outgoing {
+// @session             session: self.session_header(),
             method: self.method,
             path: &self.path,
             body: self.body(),
@@ -157,6 +165,11 @@ impl<T> Request<T> {
     }
     pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
         if status != self.status {
+// @writer
+// @session             if status == 503 && self.method == "DELETE" && self.session.is_some() && sessions::committed(body) {
+// @session                 return Err(Error::SessionsEnded);
+// @session             }
+// @common
             return Err(Error::Status(status));
         }
         (self.parse)(self, body)
@@ -267,6 +280,10 @@ impl<T> Guarded<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Status(u16),
+// @session     InvalidSession,
+// @writer
+// @session     SessionsEnded,
+// @common
     InvalidId,
     InvalidLimit,
     InvalidPage,
@@ -279,6 +296,10 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
+// @session             Self::InvalidSession => f.write_str("invalid session binding"),
+// @writer
+// @session             Self::SessionsEnded => f.write_str("sessions ended; restart repairs persistence mirrors"),
+// @common
             Self::InvalidId => f.write_str("expected a positive row ID"),
 // @plain
             Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100"),
@@ -810,6 +831,7 @@ pub(super) fn create<R: EntityRow>(
 ) -> Result<Request<R>> {
     Ok(Request {
         method: "POST",
+// @session         session: None,
         path: format!("/api/{path}"),
         body: Some(encode(fields)?),
         status: 201,
@@ -831,6 +853,7 @@ pub(super) fn replace<R: EntityRow>(
 pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>> {
     Ok(Request {
         method: "DELETE",
+// @session         session: None,
         path: detail(path, id)?,
         body: None,
         status: 204,

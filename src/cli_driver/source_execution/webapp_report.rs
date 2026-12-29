@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 pub(super) fn usage() -> u8 {
     eprintln!("usage: semaprax webapp <file> [-o|--output dir] [--title text] [--api]");
     eprintln!(
-        "       semaprax webapp <file> (--api [--json] | (--rust-client | --rust-api) [--read-only]) [--entity <path>]..."
+        "       semaprax webapp <file> (--api [--json] | (--rust-client | --rust-api) [--read-only] [--sessions]) [--entity <path>]..."
     );
     eprintln!("       semaprax webapp <file> --graph");
     eprintln!(
-        "       semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--entity <path>]..."
+        "       semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]..."
     );
     eprintln!("       semaprax webapp <file> --verify-site <dir> [--title text]");
     eprintln!("       semaprax webapp --new <fresh-directory>");
@@ -24,7 +24,7 @@ pub(super) fn app_value(arg: Option<&str>) -> Result<&str, u8> {
         | Some(
             "-o" | "--output" | "--title" | "--entity" | "--api" | "--json" | "--rust-client"
             | "--rust-api" | "--read-only" | "--graph" | "--pin-projection" | "--new"
-            | "--verify-site",
+            | "--verify-site" | "--sessions",
         ) => Err(usage()),
         Some(value) => Ok(value),
     }
@@ -42,12 +42,18 @@ pub(super) struct Selectors<'a> {
     pub mode: Option<&'a str>,
     pub read_only: bool,
     pub pin: bool,
+    pub sessions: bool,
     pub verify: Option<&'a str>,
 }
 
 impl Selectors<'_> {
     pub(super) fn is_report(&self) -> bool {
-        self.read_only || self.pin || self.json || self.mode.is_some() || self.verify.is_some()
+        self.read_only
+            || self.sessions
+            || self.pin
+            || self.json
+            || self.mode.is_some()
+            || self.verify.is_some()
     }
 }
 
@@ -68,6 +74,11 @@ pub(super) fn print(
     title: Option<&str>,
     entities: &[&str],
 ) -> Result<(), u8> {
+    if flags.sessions
+        && (flags.verify.is_some() || !matches!(flags.mode, Some("--rust-client" | "--rust-api")))
+    {
+        return Err(usage());
+    }
     if let Some(directory) = flags.verify {
         if output
             || flags.api
@@ -91,6 +102,13 @@ pub(super) fn print(
     }
     let project = |format| webapp::project_client(source, format, entities);
     let text = match (flags.api, flags.json, flags.mode, flags.read_only) {
+        (false, false, Some("--rust-client"), reader) if flags.sessions => {
+            let pin = flags.pin.then(|| options(title)).transpose()?;
+            webapp::rust_session_client(source, entities, reader, pin.as_ref())
+        }
+        (false, false, Some("--rust-api"), reader) if flags.sessions && !flags.pin => {
+            webapp::rust_session_api(source, entities, reader)
+        }
         (false, false, Some("--rust-client"), reader) if flags.pin => {
             webapp::pinned_rust_client(source, entities, reader, &options(title)?)
         }

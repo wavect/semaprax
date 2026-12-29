@@ -52,6 +52,31 @@ async function tickets(page, check, preload) {
   } finally { await stop(fixture); }
 }
 
+async function ticketControls(page, busy) {
+  const form = page.locator("#main form");
+  const submit = form.locator('button[type="submit"]');
+  const fields = ["Contact email", "Message", "Note code", "Urgent"]
+    .map(name => form.getByLabel(name, { exact: true }));
+  const saving = page.getByText("Saving…", { exact: true });
+  if (busy) {
+    await expect(form).toHaveAttribute("aria-busy", "true");
+    await expect(saving).toBeVisible();
+    for (const control of [...fields, submit]) await expect(control).toBeDisabled();
+    // Bypass the disabled button to exercise the handler's own duplicate guard.
+    // The deadline tests inspect every fetch immediately after this event.
+    await form.dispatchEvent("submit", { bubbles: true, cancelable: true });
+    await expect(submit).toBeDisabled();
+  } else {
+    await expect(form).not.toHaveAttribute("aria-busy", "true");
+    await expect(saving).toBeHidden();
+    for (const control of [...fields, submit]) await expect(control).toBeEnabled();
+  }
+  await expect(fields[0]).toHaveValue(ticket.contact);
+  await expect(fields[1]).toHaveValue(ticket.message);
+  await expect(fields[2]).toHaveValue(ticket.note_code);
+  await expect(fields[3]).not.toBeChecked();
+}
+
 test("Tickets confirms published creates, edits and deletes despite mirror failure", async ({ page }) => {
   await tickets(page, async ({ url, button, alert, writes, published, recover }) => {
     const expected = [];
@@ -97,6 +122,7 @@ test("Tickets reviews a lost create reply without replaying the write", async ({
     const beforeReview = requests.length;
     await expect(review).toBeVisible();
     await button("Return to draft").click();
+    await ticketControls(page, false);
     await expect(page.getByLabel("Message", { exact: true })).toHaveValue(ticket.message);
     await expect(button("Create")).toBeEnabled();
     await expect(alert).toContainText("may have been saved");
@@ -168,11 +194,13 @@ test("Tickets deadline before CSRF headers leaves the draft unsent", async ({ pa
     try {
       await button("Create").click();
       await expect.poll(() => !!held).toBe(true);
+      await ticketControls(page, true);
       expect(await page.evaluate(() => window.deadline.calls)).toEqual([
         ["GET", "/api/session/csrf", 30000, 0],
       ]);
       await page.evaluate(() => window.deadline.expire());
       await expect(alert).toContainText("No change was sent");
+      await ticketControls(page, false);
       await expect(review).toHaveCount(0);
       await expect(button("Create")).toBeEnabled();
       await expect(page.getByLabel("Contact email", { exact: true })).toHaveValue(ticket.contact);
@@ -189,6 +217,7 @@ test("Tickets deadline during a committed POST body allows review without replay
   await tickets(page, async ({ button, alert, writes, published, recover }) => {
     await button("Create").click();
     await expect.poll(() => page.evaluate(() => window.deadline.bodyStatus)).toBe(201);
+    await ticketControls(page, true);
     published([ticket], ["create"]);
     expect(await page.evaluate(() => window.deadline.calls)).toEqual([
       ["GET", "/api/session/csrf", 30000, 0],

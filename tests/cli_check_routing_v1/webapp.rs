@@ -843,6 +843,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
     let source = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
     fs::write(root.join("app.spx"), source).unwrap();
     let switches = [
+        "--new",
         "--title",
         "--output",
         "-o",
@@ -1244,6 +1245,110 @@ fn webapp_output_refuses_linked_root_schema_and_late_entries_before_writing() {
         );
         fs::remove_file(&path).unwrap();
         fs::rename(target, path).unwrap();
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_starter_refused(root: &Path, destination: &str) {
+    let out = webapp(root, &["--new", destination]);
+    assert_eq!(out.status.code(), Some(1), "{destination} {out:?}");
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("SPX-WA104"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn webapp_starter_creates_only_workboard_and_the_normal_projection_once() {
+    let root = fixture();
+    let out = webapp(&root, &["--new", "my board"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    let board = root.join("my board");
+    assert_eq!(fs::read_dir(&board).unwrap().count(), 4);
+    assert_eq!(
+        fs::read(board.join("workboard.spx")).unwrap(),
+        include_bytes!("../../examples/webapp/workboard.spx")
+    );
+    for name in ["README.md", ".gitignore"] {
+        let path = board.join(name);
+        assert!(path.symlink_metadata().unwrap().is_file());
+        assert!(!fs::read_to_string(path).unwrap().trim().is_empty());
+    }
+    let out = webapp(&board, &["workboard.spx", "-o", "normal"]);
+    assert!(out.status.success(), "{out:?}");
+    let normal = board.join("normal");
+    let site = board.join("site");
+    assert_eq!(fs::read_dir(&normal).unwrap().count(), 8);
+    assert_eq!(fs::read_dir(&site).unwrap().count(), 8);
+    for entry in fs::read_dir(&normal).unwrap() {
+        let entry = entry.unwrap();
+        let generated = site.join(entry.file_name());
+        assert!(generated.symlink_metadata().unwrap().is_file());
+        assert_eq!(
+            fs::read(generated).unwrap(),
+            fs::read(entry.path()).unwrap()
+        );
+    }
+    fs::remove_dir_all(normal).unwrap();
+    assert_starter_refused(&root, "my board");
+    fs::write(board.join("workboard.spx"), "local edit").unwrap();
+    assert_starter_refused(&root, "my board");
+    assert_eq!(
+        fs::read(board.join("workboard.spx")).unwrap(),
+        b"local edit"
+    );
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_starter_requires_an_absent_destination_under_an_existing_parent() {
+    let root = fixture();
+    fs::create_dir(root.join("empty")).unwrap();
+    fs::write(root.join("file"), "keep").unwrap();
+    for destination in ["empty", "file", "missing/board"] {
+        assert_starter_refused(&root, destination);
+    }
+    assert_eq!(fs::read_dir(root.join("empty")).unwrap().count(), 0);
+    assert_eq!(fs::read(root.join("file")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_starter_rejects_mixed_modes_and_missing_or_flag_destinations() {
+    let root = fixture();
+    let source = include_bytes!("../../examples/webapp/workboard.spx");
+    fs::write(root.join("app.spx"), source).unwrap();
+    for args in [
+        &["--new"][..],
+        &["--new", ""],
+        &["--new", "--api"],
+        &["--new", "-o"],
+        &["--new", "--new"],
+        &["--new", "board", "app.spx"],
+        &["--new", "board", "--api"],
+        &["--new", "board", "--graph"],
+        &["--new", "board", "--rust-client"],
+        &["--new", "board", "--rust-api"],
+        &["--new", "board", "--title", "Desk"],
+        &["--new", "board", "--output", "out"],
+        &["app.spx", "--new", "board"],
+        &["app.spx", "--title", "--new"],
+        &["app.spx", "-o", "--new"],
+        &["app.spx", "--output", "--new"],
+    ] {
+        let out = webapp(&root, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            out.stderr.starts_with(b"usage: semaprax webapp "),
+            "{out:?}"
+        );
+        unchanged(&root, source);
     }
     fs::remove_dir_all(root).unwrap();
 }

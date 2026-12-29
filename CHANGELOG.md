@@ -1,3 +1,9 @@
+## Computed Web table columns
+
+- [Sorting by a computed field](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)
+  on an entity without rollups keeps only the best rows through the requested
+  page. Equal keys and failures retain collection order (#3580).
+
 ## Web form progress
 
 - [Create and Save](docs/WEBAPP-PROJECTION-V3.md#pending-operations)

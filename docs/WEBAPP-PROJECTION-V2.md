@@ -261,14 +261,18 @@ failures tie after valid results in ascending order and before them
 in descending order.
 
 The server scans the collection for the count. Without sorting it keeps
-up to 25 matching parents. For ID or stored-field sorts it keeps at most
+up to 25 matching parents. For ID and stored-field sorts, and for
+computed sorts on entities without rollups, it keeps at most
 `min(readable matches, 25 × requested page)` candidates. For example,
 page four needs at most 100 candidates even if 10,000 rows match.
 A deep request can still retain every match. No allocation uses the
 requested page number as its initial size.
 
-Computed sorts retain and calculate rollups for every match. Other
-requests calculate rollups only for returned rows. The existing all-child
+For a [computed sort without rollups](../platform-tests/webapp-browser-v1/README.md#computed-column-window-selection),
+the server evaluates the selected field once per match for ranking and
+encodes the returned rows normally. On entities with rollups, computed
+sorts retain every match and calculate its rollups before ranking.
+Other requests calculate rollups only for returned rows. The existing all-child
 rollup rule still applies. The candidate bound covers selection only.
 The database stays resident and response bytes and labels can be large.
 

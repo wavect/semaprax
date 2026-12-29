@@ -431,12 +431,48 @@ keeps the best prefix, breaking ties by collection order. A strict reverse
 run can replace the oldest slot directly until the first tie or reversal.
 For page one the selector holds at most 25 candidates, down from 10,000
 on these queries. This bounds candidate counts only. The server still holds
-the database. Deep pages and computed sorts can retain all matches.
+the database. Deep pages and computed sorts on entities with rollups can retain all matches.
 
 `pages.mjs` compares exact HTTP output against a full stable sort after
 a reverse run gives way to shuffled IDs above 2⁵³. `rollup-server.mjs`
 checks ties across the page boundary with hidden expenses and readable
 parent rollups.
+
+### Computed-column window selection
+
+Generate `examples/webapp/repairs.spx` at each revision. From this
+directory pass the two output directories to these checks.
+
+```sh
+node computed-windows.mjs "$BEFORE" "$AFTER"
+node computed-failures.mjs "$AFTER"
+node measure-windows.mjs --computed "$BEFORE" "$AFTER"
+```
+
+[Complete response checks](computed-windows.mjs) compare both servers
+with a stable full sort for 42 windows over 732 repairs. The checks
+include exact IDs and keys above 2⁵³, ties, reverse runs, filters,
+clamping and technician labels. A [test-only startup hook](computed-failures.mjs)
+injects two traps into the Hours left column. It checks failure order and
+one key evaluation per matching row plus one per returned row for encoding.
+
+[Local samples](evidence/68db2f725-computed-windows.json) used 10,000
+repairs with shuffled estimates and hours spent. The Node 24.15.0
+loopback GET includes body consumption and excludes server startup and
+browser rendering. Each query had four warmup pairs and twelve timed
+pairs in alternating order. All response bodies matched. Both focused
+generators used the same cached compiler library on Apple silicon.
+The emitted schemas differed only in the projection digest.
+
+| Hours left | Page | Body bytes | 94ba57779 median | 68db2f725 median |
+| --- | ---: | ---: | ---: | ---: |
+| Ascending | 1 | 3,765 | 7.559 ms | 2.022 ms |
+| Ascending | 4 | 3,778 | 6.982 ms | 2.000 ms |
+| Descending | 1 | 3,742 | 7.484 ms | 1.973 ms |
+
+On page one the selector retains at most 25 candidates and their keys.
+It still scans all readable matches. Computed sorts on entities with
+rollups still reduce all children for every matching parent.
 
 ## Incoming links
 

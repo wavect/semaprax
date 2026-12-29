@@ -1053,7 +1053,12 @@ fn webapp_pinned_rust_clients_match_the_whole_application_before_selection() {
     for (options, expected, modules, writable) in [
         (&[][..], &default, &["member", "task"][..], true),
         (&["--entity", "task"][..], &default, &["task"][..], true),
-        (&["--title", title][..], &named, &["member", "task"][..], true),
+        (
+            &["--title", title][..],
+            &named,
+            &["member", "task"][..],
+            true,
+        ),
         (
             &["--read-only", "--title", title][..],
             &named,
@@ -1067,7 +1072,11 @@ fn webapp_pinned_rust_clients_match_the_whole_application_before_selection() {
             false,
         ),
     ] {
-        let first = [&["app.spx", "--rust-client", "--pin-projection"][..], options].concat();
+        let first = [
+            &["app.spx", "--rust-client", "--pin-projection"][..],
+            options,
+        ]
+        .concat();
         let second = [options, &["--pin-projection", "--rust-client", "app.spx"]].concat();
         let rust = stable(&root, &first, &second);
         assert!(rust.contains(&source) && rust.contains(expected));
@@ -1115,11 +1124,20 @@ fn webapp_pinned_rust_clients_reject_conflicts_without_publication() {
         ("--title", "", "SPX-WA106"),
         ("--entity", "absent", "SPX-WA107"),
     ] {
-        let args = ["app.spx", "--pin-projection", "--rust-client", option, value];
+        let args = [
+            "app.spx",
+            "--pin-projection",
+            "--rust-client",
+            option,
+            value,
+        ];
         let out = webapp(&root, &args);
         assert_eq!(out.status.code(), Some(1), "{args:?} {out:?}");
         assert!(out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains(code), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(code),
+            "{out:?}"
+        );
         unchanged(&root, board);
     }
     fs::remove_dir_all(root).unwrap();

@@ -238,7 +238,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all nine callers in a disposable copy of
+`bash scripts/opt3526.sh` runs the example callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -298,6 +298,48 @@ to inspect the selected host paths.
 
 With the [native tools configured](#run-the-example) and an absolute
 `TMPDIR`, run `bash scripts/opt3526.sh --bound-only` from the repository root.
+
+### Bind short Rust closures
+
+For a small callback, replace the `twice` declaration above with an inline
+closure. You can keep `notify` bound to `crate::host::record`.
+
+```rust
+import rust fn twice(value: i64) -> i64
+    effects { host.math }
+    failure infallible bind { |x| x.saturating_mul(2) };
+```
+
+To report overflow instead, use a status policy and return
+`Result<i64, ImportError>`. The closure runs inside the generated `math`
+module. Refer to `ImportError` directly and use `crate::` for application
+items.
+
+```rust
+import rust fn twice(value: i64) -> i64
+    effects { host.math }
+    failure status "host.math.v1" bind {
+        |x| x.checked_mul(2).ok_or(ImportError {
+            code: core::num::NonZeroU32::new(17).unwrap(),
+            retryable: false,
+        })
+    };
+```
+
+Each `bind { ... }` takes exactly one synchronous Rust closure. Outer
+attributes and `$` punctuation are forbidden. Rust checks the closure
+against the import's safe function pointer type, so it cannot capture
+local variables. Review it as trusted Rust host code. You still need
+explicit grants through `math::connect`.
+
+The private bridge matcher checks the exact declaration tokens, including
+the closure body. Editing only those tokens invalidates the old matcher
+(`SPX-INLINE004`). The helper never executes the closure, sends its body to
+the SDK builder or prints it in any preview.
+
+With the [native tools configured](#run-the-example) and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --closures-only` from the repository
+root to replay the [closure example](../../examples/calculator-rust/inline-functions/closures.rs).
 
 ### Reuse a callback result
 
@@ -493,6 +535,11 @@ order. Both `()` and `unit` appear as `"unit"`. Without explicit bindings,
 never sends them to the SDK builder. Rust resolves the paths and checks
 the signatures when you build the caller.
 
+Only blocks containing a closure use `semaprax.inline-bindings.v2`.
+Each closure has `"path":null`. Paths in the same block remain strings.
+All other fields and ordering stay the same. Blocks with only paths or
+no bindings keep `semaprax.inline-bindings.v1`.
+
 ### Inspect the SEMAPRAX source
 
 Use `semaprax-inline preview --source [--diagnostic-json]` or the library
@@ -677,8 +724,9 @@ Cargo builds the generated SDK and private FFI in the bridge. Its exported
 macro matches the checked declaration and imports the SDK under the
 requested module name. The caller's unsafe-code lint remains in force.
 The bridge and native tools remain trusted dependencies. Keep the bridge
-private to this application. Its Rust metadata contains the source literal
-for matching. A Rust-only edit in the selected file can rebuild the bridge.
+private to this application. Its Rust metadata contains the declaration
+tokens for matching, including any closure bodies. A Rust-only edit in the
+selected file can rebuild the bridge.
 
 ## What Cargo runs
 

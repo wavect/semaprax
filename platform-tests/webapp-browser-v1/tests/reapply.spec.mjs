@@ -53,12 +53,15 @@ async function staleTicket(page, check) {
     await message.fill(mine);
     const openedTag = await stored(initial);
     // A separate HTTP client changes two fields while the browser is editing.
-    const csrf = await page.request.get(url("api/session/csrf"));
-    const other = await page.request.put(row, {
-      headers: { "x-csrf-token": (await csrf.json()).token, [guard]: openedTag }, data: latest,
-    });
-    expect(other.status()).toBe(200);
-    const latestTag = await stored(latest);
+    async function remote(fields, tag) {
+      const csrf = await page.request.get(url("api/session/csrf"));
+      const other = await page.request.put(row, {
+        headers: { "x-csrf-token": (await csrf.json()).token, [guard]: tag }, data: fields,
+      });
+      expect(other.status()).toBe(200);
+      return stored(fields);
+    }
+    const latestTag = await remote(latest, openedTag);
     expect(latestTag).not.toBe(openedTag);
     const committed = snapshot();
     const unchanged = () => expect(snapshot()).toBe(committed);
@@ -69,7 +72,7 @@ async function staleTicket(page, check) {
     await expect(reapply).toBeVisible();
     expect(writes).toHaveLength(1);
     unchanged();
-    await check({ changes, reapply, message, note, urgent, writes, openedTag, latestTag, save, stored, unchanged });
+    await check({ changes, reapply, message, note, urgent, writes, openedTag, latestTag, save, stored, unchanged, remote });
     expect(writes).toHaveLength(2);
     expect(errors).toEqual([]);
   } finally { await stop(fixture); }
@@ -118,5 +121,72 @@ test("Tickets reapply rejects an invalid draft and a conflict without replacing 
     await expect(message).toHaveValue(mine);
     await stored(latest);
     unchanged();
+  });
+});
+
+test("Tickets reapply requires reviewed choices for every conflicting draft value", async ({ page }) => {
+  await staleTicket(page, async ({ changes, reapply, message, note, writes, latestTag, save, stored, unchanged, remote }) => {
+    const localNote = 'Local "A"';
+    const revised = "New <b>draft</b>\nSecond line";
+    const field = name => changes.getByRole("group", { name, exact: true });
+    const mineChoice = group => group.getByRole("radio", { name: /Keep mine/ });
+    const latestChoice = group => group.getByRole("radio", { name: /Use latest/ });
+    const body = field("Message"), code = field("Note code");
+    const reviewed = async (group, draft, current) => {
+      await expect(group.locator("legend")).toBeVisible();
+      const text = await group.textContent();
+      expect(text).toContain(JSON.stringify(draft));
+      expect(text).toContain(JSON.stringify(current));
+      await expect(mineChoice(group)).not.toBeChecked();
+      await expect(latestChoice(group)).not.toBeChecked();
+    };
+
+    await note.fill(localNote);
+    await reapply.click();
+    await expect(changes).toContainText("Both edits changed Message");
+    await reviewed(body, mine, latest.message);
+    await reviewed(code, localNote, latest.note_code);
+
+    // One decision cannot silently settle another field.
+    await mineChoice(body).check();
+    await reapply.click();
+    await expect(mineChoice(body)).toBeChecked();
+    await reviewed(code, localNote, latest.note_code);
+    await expect(message).toHaveValue(mine);
+    await expect(note).toHaveValue(localNote);
+
+    // Only the decision for the changed draft must be reconsidered.
+    await latestChoice(code).check();
+    await message.fill(revised);
+    await reapply.click();
+    await reviewed(body, revised, latest.message);
+    await expect(body.locator("b").filter({ hasText: "draft" })).toHaveCount(0);
+    await expect(latestChoice(code)).toBeChecked();
+    await expect(note).toHaveValue(localNote);
+
+    // A new comparison starts a new review even for the same stored row.
+    await mineChoice(body).check();
+    await changes.getByRole("button", { name: "Compare changes" }).click();
+    await expect(body).toHaveCount(0);
+    await reapply.click();
+    await reviewed(body, revised, latest.message);
+    await reviewed(code, localNote, latest.note_code);
+    await mineChoice(body).check();
+    await latestChoice(code).check();
+    await reapply.click();
+    await expect(changes).toHaveCount(0);
+    await expect(message).toHaveValue(revised);
+    await expect(note).toHaveValue(" B\nC ");
+    expect(writes).toHaveLength(1);
+    unchanged();
+
+    // Save sends the exact reviewed CRLF and guard, so a newer edit wins.
+    const newer = { ...latest, urgent: true };
+    const newTag = await remote(newer, latestTag);
+    expect(newTag).not.toBe(latestTag);
+    await save(412, latestTag, { ...latest, message: revised });
+    await expect(message).toHaveValue(revised);
+    await expect(note).toHaveValue(" B\nC ");
+    expect(await stored(newer)).toBe(newTag);
   });
 });

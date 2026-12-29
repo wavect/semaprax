@@ -94,7 +94,7 @@ fn a_test_of_a_file_needs_no_identity_and_no_result() {
     fs::write(&path, FILE).unwrap();
     let ran = cli(root.path(), &["test", "sums.spx", "--json"]);
     assert_eq!(ran.status.code(), Some(1), "{}", stderr(&ran));
-    let report: serde_json::Value = serde_json::from_str(&stdout(&ran)).unwrap();
+    let report: serde_json::Value = serde_json::from_str(stdout(&ran)).unwrap();
     let tests = report["tests"].as_array().unwrap();
     let rows: Vec<_> = tests
         .iter()

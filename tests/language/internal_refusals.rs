@@ -99,8 +99,7 @@ fn record_text_and_row_bytes_are_read_directly_in_loops() {
     ] {
         compiles(&format!("let item = Item {{ name: \"a\" }}; let mut t = 0; for i in 0..3 {{ {view} t += string_len(text); }} t"));
     }
-    super::text_contracts::assert_outcomes(
-        r#"module refusal.loops;
+    let source = r#"module refusal.loops;
 
 @id("l.sale")
 record Sale { @id("l.sale.item") item: string, @id("l.sale.n") n: i64, }
@@ -152,13 +151,45 @@ fn past_the_end() -> i64
     for at in 0..3 { total += byte_len(rows[usize_from_i64(at)].data) as i64; }
     total
 }
-"#,
-        &[
-            ("l.copy", "copy", "66"),
-            ("l.bytes", "sizes", "465"),
-            ("l.end", "past_the_end", "semaprax.vec.v1 2"),
-        ],
-    );
+"#;
+    let cases = &[
+        ("l.copy", "copy", "66"),
+        ("l.bytes", "sizes", "465"),
+        ("l.end", "past_the_end", "semaprax.vec.v1 2"),
+    ];
+    super::text_contracts::assert_host_outcomes(source, cases);
+    // Vec<Raw> belongs to the general web package. Keep the narrower
+    // toolkit's refusal distinct from loop admission on the three engines.
+    let main = |function: &str| {
+        format!("{source}\n@id(\"c.main\")\nfn main() -> i64\n{{\n    {function}()\n}}\n")
+    };
+    let program = parse(&main("sizes"), Path::new("loops.spx")).unwrap();
+    let ids = cases
+        .iter()
+        .map(|(id, ..)| (*id).to_owned())
+        .collect::<Vec<_>>();
+    let error = semaprax::wasm::internal_strings::emit_text_toolkit_module(
+        &program,
+        &ids,
+        Default::default(),
+    )
+    .expect_err("toolkit must refuse Vec<Raw>");
+    assert_eq!(error.code, "SPX-W111");
+    assert!(error.message.contains("returns `Vec<Raw>`"), "{error}");
+    if crate::backend_tools::command_available("node") {
+        for (_, function, expected) in cases {
+            let outcomes = super::printing_web::main_calls(&main(function));
+            assert_eq!(outcomes.len(), 3);
+            for outcome in outcomes {
+                let key = if *function == "past_the_end" {
+                    "failure"
+                } else {
+                    "value"
+                };
+                assert_eq!(outcome[key], *expected, "{outcome}");
+            }
+        }
+    }
 }
 
 /// What loop admission still leaves out is a limit of the language: the code is

@@ -131,14 +131,15 @@ mod tests {
     #[test]
     fn a_file_gets_each_function_once() {
         for (name, _, _) in functions() {
-            // json_value is normalized to json_of and dispatched by argument type.
-            let argument = if name == "json_value" {
-                "json_null()"
+            // json_value(json_null()) is already known to be Json and is
+            // folded before dispatch. Exercise the typed helper directly.
+            let call = if name == "json_value" {
+                "json_of(json_null())".to_owned()
             } else {
-                ""
+                format!("{name}()")
             };
             let source = format!(
-                "module once.file;\n\n@id(\"once.main\")\nfn main() -> i64\n{{\n    let x = {name}({argument});\n    0\n}}\n"
+                "module once.file;\n\n@id(\"once.main\")\nfn main() -> i64\n{{\n    let x = {call};\n    0\n}}\n"
             );
             let program = crate::parse(&source, "once.spx").unwrap();
             let held = |function: &&crate::ast::Function| function.name == name;

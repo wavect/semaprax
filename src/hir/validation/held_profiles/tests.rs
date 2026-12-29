@@ -120,11 +120,15 @@ fn bounded_directory_prepays_actual_replacement_drop_and_declines_optional_growt
 }
 
 #[test]
-fn complete_original_generic_vector_field_source_keeps_full_t223_refusal() {
+fn generic_vector_field_accepts_scalar_elements_and_rejects_owned_text() {
     let source = ORIGINAL_UNSUPPORTED_GENERIC_VECTOR_SOURCE;
-    let parsed = crate::parse(source, "held-generic.spx").unwrap();
+    let accepted = crate::check(source, "held-generic.spx").unwrap();
+    let resolved = crate::hir::resolve(&accepted).unwrap();
+    crate::hir::validate(&resolved).unwrap();
+    let source = source.replace("Bag<i64>", "Bag<string>");
+    let parsed = crate::parse(&source, "held-generic.spx").unwrap();
     let expected = crate::verify::verify(&parsed);
-    let actual = crate::check(source, "held-generic.spx").unwrap_err();
+    let actual = crate::check(&source, "held-generic.spx").unwrap_err();
     assert_eq!(actual[0].code, "SPX-T223");
     assert_eq!(actual, expected);
 }

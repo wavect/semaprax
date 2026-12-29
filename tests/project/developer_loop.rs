@@ -616,7 +616,7 @@ fn test_third() -> i64 { 0 }
     // Two wrapper blocks and calls, then block, addition, literal and call
     // per admitted recursive frame. The host stack guard can stop early.
     let used = value["cases"][0]["fuel"]["steps_used"].as_u64().unwrap();
-    assert!((8..=1020).contains(&used) && used % 4 == 0);
+    assert!((8..=1020).contains(&used) && used.is_multiple_of(4));
     let expected = format!(
         concat!(
             r#""cases":[{{"stable_id":"test.first","name":"test_first","#,

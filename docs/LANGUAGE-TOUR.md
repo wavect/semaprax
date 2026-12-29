@@ -290,11 +290,11 @@ From [examples/explicit_mutation.spx](../examples/explicit_mutation.spx):
 fn accumulator() -> i64
 {
     let mut total = 0;
-    total = total + 5;
-    total = total * 2;
+    total += 5;
+    total *= 2;
     let base = 3;
     let mut other = base;
-    other = other + base;
+    other += base;
     total + other
 }
 ```
@@ -317,12 +317,12 @@ From [examples/field_mutation.spx](../examples/field_mutation.spx):
 fn track(flag: bool) -> i64
 {
     let mut origin = Point { x: 20, y: 2, enabled: false };
-    origin.x = origin.x + 20;
-    origin.y = origin.y + origin.x;
+    origin.x += 20;
+    origin.y += origin.x;
     let mut branch = Point { x: 0, y: 0, enabled: false };
     let delta = if flag { branch.x = 5; branch.x } else { branch.y = 6; 0 - branch.y };
     let mut counter = Counter { value: 3 };
-    counter.value = counter.value * counter.value;
+    counter.value *= counter.value;
     origin.x + origin.y + delta + counter.get()
 }
 ```
@@ -348,8 +348,8 @@ fn digit_sum(value: i64) -> i64
     let mut remaining = value;
     let mut total = 0;
     while remaining > 0 {
-        total = total + remaining % 10;
-        remaining = remaining / 10;
+        total += remaining % 10;
+        remaining /= 10;
         remaining > 0
     }
     total
@@ -408,7 +408,7 @@ From [examples/string_ops.spx](../examples/string_ops.spx):
 @id("ops.combine")
 fn combine(left: string, right: string) -> string
 {
-    string_concat(left, right)
+    left + right
 }
 ```
 

@@ -146,7 +146,10 @@ int main(void) {
         SUCCESS(CALL1(body, 10), 3, "done", 4);
         FAILURE(MIXED(0), 2);
         SUCCESS(MIXED(1), 4, "done", 4);
-        SUCCESS(CALL0(clone), 4, "done", 4);
+        /* Last use transfers the literal into the sink. Only the literal,
+         * result and provider copy allocate. The private probe above keeps
+         * its original live and verifies the independent UTF-8 clone. */
+        SUCCESS(CALL0(clone), 3, "done", 4);
         SUCCESS(CALL1(branch, 0), 3, "done", 4);
         SUCCESS(CALL1(branch, 1), 3, "done", 4);
         SUCCESS(CALL0(pressure), 20, "done", 4);

@@ -919,6 +919,7 @@ fn run_source_command(
     use interpreter::ResolvedEvaluationOutcome;
 
     let grants = &options.grants;
+    #[cfg(unix)]
     let granted = !grants.is_empty() || semaprax::source_grants::selects(&program.permits);
     let refuse = |refusal: String| refuse_grant(&refusal, options.json);
     // As the built program: the directories, then the variables, then standard
@@ -936,6 +937,8 @@ fn run_source_command(
     let opened = std::cell::RefCell::new(opened);
     let environment =
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
+    #[cfg(not(unix))]
+    let _ = environment;
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
     let https = (!options.https.hosts.is_empty())
@@ -1418,6 +1421,7 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
 mod webapp_report;
 
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
+    use webapp_report::app_value;
     let (mut source, mut output, mut title) = (None, None, None);
     let (mut api, mut json, mut rust) = (false, false, None);
     let mut entities = Vec::new();
@@ -1425,11 +1429,9 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     while let Some(arg) = args.next() {
         match arg {
             "-o" | "--output" if output.is_none() => {
-                output = Some(PathBuf::from(webapp_report::app_value(args.next())?))
+                output = Some(PathBuf::from(app_value(args.next())?))
             }
-            "--title" if title.is_none() => {
-                title = Some(webapp_report::app_value(args.next())?.to_owned())
-            }
+            "--title" if title.is_none() => title = Some(app_value(args.next())?),
             "--entity" => entities.push(webapp_report::entity(args.next())?),
             "--api" if !api => api = true,
             "--json" if !json => json = true,

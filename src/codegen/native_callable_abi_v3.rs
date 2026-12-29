@@ -1262,7 +1262,7 @@ mod tests {
         );
         assert_eq!(
             hex(&descriptor.call_contract),
-            "d6267247e7f35b9cfbcf328fa1bd8666e9cb692697fce599db161843415373d3"
+            "b585c16427227edd5975dcc92e10aa2dd4d156c827689b4eea8aaa85fbd8906f"
         );
         let capacities = descriptor_capacities(&descriptor.bytes);
         let retained_per_frame = capacities[..6]

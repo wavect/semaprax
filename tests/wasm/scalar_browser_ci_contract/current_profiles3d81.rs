@@ -58,6 +58,15 @@ pub(super) const HOSTED_CURRENT: [&str; 2] = [
     ),
 ];
 
+const NATIVE_DEC28: [&str; 2] = [
+    include_str!(
+        "../../../docs/evidence/browser-calculator-profiles-20261228/native-calculator-baseline.json"
+    ),
+    include_str!(
+        "../../../docs/evidence/browser-calculator-profiles-20261228/native-calculator-renamed.json"
+    ),
+];
+
 pub(super) const HOSTED_DEC05: [&str; 2] = [
     include_str!(
         "../../../docs/evidence/browser-calculator-profiles-20261205/calculator-baseline.json"
@@ -93,7 +102,7 @@ fn profile_role(
 }
 
 pub(super) fn latest_previous(graph: &str, role: &str) -> Option<&'static str> {
-    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, HOSTED_CURRENT) {
+    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_DEC28) {
         let previous = wire(HOSTED_DEC05[index]);
         assert_eq!(restore_bill(graph, previous), previous);
         assert_eq!(pinned(previous, role), previous);
@@ -206,6 +215,7 @@ pub(super) fn recognizes(graph: &str) -> bool {
         .chain(NATIVE_PREVIOUS_CURRENT)
         .chain(HOSTED_D18)
         .chain(HOSTED_CURRENT)
+        .chain(NATIVE_DEC28)
         .chain(HOSTED_DEC05)
         .chain(NATIVE_CURRENT)
         .any(|text| graph == wire(text))
@@ -243,7 +253,7 @@ fn restore_bill(graph: &str, previous: &str) -> String {
 }
 
 pub(super) fn pinned(graph: &str, role: &str) -> &'static str {
-    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, HOSTED_CURRENT) {
+    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_DEC28) {
         assert!(latest_previous(graph, role).is_some());
         return wire(HOSTED_CURRENT[index]);
     }
@@ -822,7 +832,7 @@ mod tests {
 #[test]
 fn latest_profiles_preserve_complete_predecessors_and_refuse_every_semantic_drift() {
     for (hosted, native, previous) in [
-        (HOSTED_CURRENT, HOSTED_CURRENT, HOSTED_DEC05),
+        (HOSTED_CURRENT, NATIVE_DEC28, HOSTED_DEC05),
         (HOSTED_DEC05, NATIVE_CURRENT, HOSTED_D18),
         (HOSTED_D18, HOSTED_D18, HOSTED_PREVIOUS_CURRENT),
         (

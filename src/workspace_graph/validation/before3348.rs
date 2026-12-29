@@ -271,7 +271,12 @@ fn previous_complete_receiver_and_3345_differential_stay_bound() {
     );
     assert_eq!(
         digest(
-            &include_str!("before3345.rs").replace("record_module_before3348(", "record_module(")
+            &crate::source_reflows::original_fixture_source(
+                "src/workspace_graph/validation/before3345.rs",
+                "c7e2ce3b17f8a2738581f637044f87cd2ed48c7f8d0bedc8047253e3a0302385",
+                include_str!("before3345.rs")
+            )
+            .replace("record_module_before3348(", "record_module(")
         ),
         "43f06051127332285601fdcec0bb07935dcc2b5097e001bc76379c4f42641cbc"
     );

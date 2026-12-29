@@ -164,9 +164,17 @@ fn unknown_match_keeps_independent_aggregate_body_refusal_without_scalar_unreach
     // String is an admitted arm result. The old scalar-domain refusal is saved,
     // but cannot manufacture an independent aggregate-result diagnostic.
     assert_eq!(current.1, vec![old.1[0].clone()]);
-    // `Bytes` and the other single owner handles are admitted arm results; a
-    // variant that owns a `string` is not.
-    let source = with_choice("match missing { _ => Option<string>::None {}, }");
+    // A refused scrutinee suppresses dependent named-type checks. A fixed
+    // byte array is independently outside the arm-result profile.
+    for body in [
+        "match missing { _ => Option<string>::None {}, }",
+        "match missing { _ => bytes_zeroed(1usize), }",
+    ] {
+        let current = receive_route(&with_choice(body), 0);
+        assert!(current.0.is_none());
+        assert_eq!(codes(&current.1), ["SPX-T202"]);
+    }
+    let source = with_choice("match missing { _ => [1u8, 2u8], }");
     let old = receive_route(&source, 3);
     let current = receive_route(&source, 0);
     assert!(current.0.is_none());

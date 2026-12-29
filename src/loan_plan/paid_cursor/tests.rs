@@ -371,7 +371,14 @@ fn complete_old_candidate_and_funded_receivers_are_exact_and_current_hooks_are_s
         ),
         "2d4dbf70b4e0555e3a95bf9a1abe19990d0239d5f34ffe5cdc140f68aa5be141"
     );
-    assert_eq!(include_str!("../paid_children.rs"), children);
+    assert_eq!(
+        crate::source_reflows::original_fixture_source(
+            "src/loan_plan/paid_children.rs",
+            "2d4dbf70b4e0555e3a95bf9a1abe19990d0239d5f34ffe5cdc140f68aa5be141",
+            include_str!("../paid_children.rs")
+        ),
+        children
+    );
     let expected = funded
         .strip_suffix("#[cfg(test)]\nmod tests;\n\n#[cfg(test)]\nmod directories_tests;\n")
         .unwrap()

@@ -403,12 +403,19 @@ pub(super) fn batch_compiled_input<'a>(
         "complete compiled marks input before fixed #913 source"
     );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+    let checkpoint = history::expected_value(
+        source,
+        "8d1919c8eb29198b0111a3759a8058ef7f2995365abea78b3a9d071f1a9a5f3d",
+        supplied,
+    )
+    .expect("complete marks history before the #913 inverse");
     let authenticate = || {
         assert_eq!(
             super::reader::read(
                 &root.join(source),
                 ACTUAL.len(),
-                "8d1919c8eb29198b0111a3759a8058ef7f2995365abea78b3a9d071f1a9a5f3d",
+                &super::digest(ACTUAL),
                 2_097_152
             )
             .unwrap(),
@@ -417,12 +424,12 @@ pub(super) fn batch_compiled_input<'a>(
         assert_eq!(
             super::reader::read(
                 &root.join("e/8d1919c8eb29198b0111a3759a8058ef7f2995365abea78b3a9d071f1a9a5f3d"),
-                ACTUAL.len(),
+                checkpoint.len(),
                 "8d1919c8eb29198b0111a3759a8058ef7f2995365abea78b3a9d071f1a9a5f3d",
                 2_097_152
             )
             .unwrap(),
-            ACTUAL
+            checkpoint
         );
         assert_eq!(
             super::reader::read(
@@ -439,7 +446,7 @@ pub(super) fn batch_compiled_input<'a>(
     let edits: Value = serde_json::from_str(r########"[[305,464,"        #[cfg(test)]\n        if direct_tests::before_selected() {\n            return self.mark_value_sources_moved_before_direct(expression, scope);\n        }\n",""],[2349,4430,"            // This is the original terminal arm, not a second validation or\n            // scratch borrower. The existing prepaid kind/Place loans, local\n            // Owned root and every semantic call retain their exact roles.\n            // Only the two first backing constructors, their push/index/pop\n            // transports and their eventual backing drops are absent.\n            ResolvedExprKind::Place(place) => {\n                let mut root = scope.take_owned();\n                let Some(binding) = root.get(&place.root) else {\n                    scope.replace_owned(root);\n                    return Ok(());\n                };\n                let (place_ty, place_ownership) = self.resolve_place(place, binding)?;\n                let should_move = self.is_owned_resource(&place_ty, place_ownership)?\n                    && Self::place_availability(binding, &place.projections)\n                        == Availability::Available;\n                if should_move {\n                    if self.binding_has_live_overlapping_loans(\n                        binding,\n                        place,\n                        &expression.id,\n                        LoanPointPhase::Before,\n                    )? {\n                        return Err(hir_error(\n                            \"SPX-T265: move or transfer would invalidate a lexical byte view\",\n                        ));\n                    }\n                    let binding = root.get_mut(&place.root)?.ok_or_else(|| {\n                        hir_error(format!(\n                            \"resolved value `{}` disappeared during ownership validation\",\n                            place.root\n                        ))\n                    })?;\n                    if place.projections.is_empty() {\n                        binding.availability = Availability::Moved;\n                    } else {\n                        scope_checkpoint::move_projection(binding, &place.projections)?;\n                    }\n                }\n                scope.replace_owned(root);\n                return Ok(());\n            }\n",""],[5960,5960,"","            | ResolvedExprKind::Place(_)\n"],[16748,16812,"\n#[cfg(test)]\nmod direct_before;\n#[cfg(test)]\nmod direct_tests;\n",""]]"########).unwrap();
     let edits = edits.as_array().unwrap();
     assert!(edits.len() <= 512);
-    let mut restored = supplied.to_owned();
+    let mut restored = checkpoint.clone();
     let mut next = restored.len();
     for edit in edits.iter().rev() {
         assert_eq!(edit.as_array().unwrap().len(), 4);

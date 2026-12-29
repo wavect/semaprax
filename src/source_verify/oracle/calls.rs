@@ -52,6 +52,7 @@ pub(super) fn oracle_call(
             crate::byte_ops::ByteOp::Len
                 | crate::byte_ops::ByteOp::Range
                 | crate::byte_ops::ByteOp::BytesAsSlice
+                | crate::byte_ops::ByteOp::StringAsStr
         )
     }) {
         if !type_arguments.is_empty() {
@@ -84,7 +85,11 @@ pub(super) fn oracle_call(
             let diagnostic = error(
                 program,
                 "SPX-T266",
-                format!("borrowed view `{name}` requires an exact admitted storage place"),
+                if op == crate::byte_ops::ByteOp::StringAsStr {
+                    format!("borrowed view `{name}` requires a named String owner or an authenticated named-record path to a String field")
+                } else {
+                    format!("borrowed view `{name}` requires an exact admitted storage place")
+                },
                 expr.span,
             );
             diagnostics.push(match args.first() {

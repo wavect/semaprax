@@ -114,7 +114,7 @@ fn main_package<T>(source: &str, check: impl FnOnce(&Path) -> T) -> T {
     result
 }
 
-fn main_calls(source: &str) -> Vec<Value> {
+pub(super) fn main_calls(source: &str) -> Vec<Value> {
     main_package(source, |web| node(web, MAIN, &[]))
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())

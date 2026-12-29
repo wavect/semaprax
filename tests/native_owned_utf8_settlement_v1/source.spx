@@ -51,7 +51,7 @@ fn callee_failure(zero: i64) -> string
 @id("s.clone")
 fn clone_value() -> string
 {
-    sink({ let a = "alpha\u{0}世界"; let b = a; let length = string_len(a); b })
+    sink({ let a = "alpha\u{0}世界"; let b = a; b })
 }
 
 @id("s.condition")

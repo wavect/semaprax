@@ -38,8 +38,11 @@ fn original_locations(project: &Project, places: &[editor::Place], declarations:
 }
 
 fn fixture() -> (Project, std::path::PathBuf) {
-    let root =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/agent-task-comparison-v1/fixture");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|root| root.join("benchmarks/agent-task-comparison-v1/fixture"))
+        .find(|root| root.join("semaprax.toml").is_file())
+        .expect("checked-in LSP fixture for both CLI crates");
     let path = root.join("src/app.spx");
     let project = Project::load(&root, &path, |_| None).unwrap().unwrap();
     (project, path)

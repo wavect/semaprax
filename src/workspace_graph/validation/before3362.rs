@@ -65,7 +65,12 @@ pub(super) fn compiler_matches(
 
 // End of the owned comparison.
 pub(super) fn previous_validation() -> String {
-    let source = include_str!("../validation.rs")
+    let authenticated = crate::source_reflows::original_fixture_source(
+        "src/workspace_graph/validation.rs",
+        "a5b75dfa82ea52fe6e8b17d68f70af9f54d583acc34985fa5d957f9e5adafd15",
+        include_str!("../validation.rs"),
+    );
+    let source = authenticated
         .strip_suffix("#[cfg(test)]\nmod before3362;\n")
         .unwrap();
     let old = include_str!("before3362.rs");
@@ -103,16 +108,20 @@ fn previous_receiver_emitter_and_measurements_remain_bound() {
         hash(&previous_validation()),
         "ebc03eba9eb025dde94272e9eb08f38b0f64f008fd0d5a3d791da69c7d2f3a40"
     );
-    let controls = include_str!("before3348.rs")
-        .replace(
-            "use super::before3362::{compiler_matches, PAIR_SETUP, PAIR_STEP};\n",
-            "",
-        )
-        .replace(
-            "let prior = super::before3362::previous_validation();\n    let current = prior",
-            "let current = include_str!(\"../validation.rs\")",
-        )
-        .replace("record_module_before3362(", "record_module(");
+    let controls = crate::source_reflows::original_fixture_source(
+        "src/workspace_graph/validation/before3348.rs",
+        "e548f8a8d666b2b21218f3364557fcb69ef5bf978dd62b994d861449297c5e19",
+        include_str!("before3348.rs"),
+    )
+    .replace(
+        "use super::before3362::{compiler_matches, PAIR_SETUP, PAIR_STEP};\n",
+        "",
+    )
+    .replace(
+        "let prior = super::before3362::previous_validation();\n    let current = prior",
+        "let current = include_str!(\"../validation.rs\")",
+    )
+    .replace("record_module_before3362(", "record_module(");
     assert_eq!(
         hash(&controls),
         "2411bf16ebd4903d029d5a853b34a288795c78defd0730efb0d79df10418a849"

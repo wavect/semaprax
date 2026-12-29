@@ -56,5 +56,9 @@ fn main() -> i64
     let d = Dog { legs: 4, bark_count: 2 };
     let p = Puppy { legs: 4, bark_count: 1, cuteness: 10 };
     let a: Animal = p;
-    if d.speak() == 6 && a.speak() == 4 && p.total() == 15 { if d.name() == "dog" && a.name() == "animal" { d.speak() } else { 0 } } else { 0 }
+    if d.speak() == 6 && a.speak() == 4 && p.total() == 15 {
+        if d.name() == "dog" && a.name() == "animal" { d.speak() } else { 0 }
+    } else {
+        0
+    }
 }

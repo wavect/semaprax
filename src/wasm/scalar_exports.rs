@@ -1020,7 +1020,9 @@ fn evaluate() -> i64 {
         let error =
             prepare(&resolve(&with_unreachable), &["scalar.evaluate".to_owned()]).unwrap_err();
         assert_eq!(error.code, "SPX-W115");
-        assert!(error.message.contains("exact reachable"));
+        assert!(error
+            .message
+            .contains("a web export takes a generic record only where its functions use it"));
     }
 
     #[test]
@@ -1041,7 +1043,7 @@ fn evaluate() -> i64 {
         .unwrap_err();
         assert_eq!(error.code, "SPX-W115");
         assert!(
-            error.message.contains("non-value scalar parameter"),
+            error.message.contains("function `scalar.evaluate` has the parameter `value: own Pair<Bytes, bool>`, which a web export does not take"),
             "{}",
             error.message
         );

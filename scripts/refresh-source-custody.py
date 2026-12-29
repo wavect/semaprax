@@ -709,11 +709,21 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     assert page.get('schema') == overlay['V20_SCHEMA']
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
+    def dense_references():
+        # Both initial packing and byte-for-byte replay must choose the
+        # first V28 stream that fits the existing one-page limit.
+        for iterations in (20, 100):
+            compact = overlay['try_encode_v28'](
+                page, lambda data, count=iterations: compress(
+                    data, numiterations=count, blocksplittingmax=0))
+            if compact is not None:
+                return compact
+        return None
+
     if dense_v28:
         # A committed V28 page must re-encode byte for byte with the same
         # compressor used below. The codec's zlib default is for small inputs.
-        compact = overlay['try_encode_v28'](
-            page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+        compact = dense_references()
         assert compact is not None, 'v28 missing fields or over page cap'
         return compact
     if retry_v24:
@@ -756,8 +766,7 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
         if 'try_encode_v28' in overlay:
             # First exhaust the available V27 encodings. The new reader can
             # recover the V27 frame before expanding any path or digest.
-            compact = overlay['try_encode_v28'](
-                page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+            compact = dense_references()
             if compact is not None:
                 return compact
         # Retain the original bytes whenever the default split budget fits.

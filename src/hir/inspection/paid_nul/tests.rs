@@ -472,6 +472,7 @@ fn reuse_source_before(path: &str, supplied: &str) -> String {
     };
     assert_eq!(supplied, compiled);
     assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
+    let physical = compiled;
     let archived;
     let compiled = if path == "src/hir/inspection/paid_nul.rs" {
         archived = crate::source_reflows::original_fixture_source(
@@ -525,7 +526,7 @@ fn reuse_source_before(path: &str, supplied: &str) -> String {
         hash(restored.as_bytes()),
         row["before_sha256"].as_str().unwrap()
     );
-    assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
+    assert_eq!(std::fs::read(root.join(path)).unwrap(), physical.as_bytes());
     assert_eq!(
         std::fs::read(root.join("src/hir/inspection/paid_nul/reuse_before/inverse.json")).unwrap(),
         packet_bytes
@@ -755,12 +756,16 @@ fn invocation_pending_reuse_authenticates_both_complete_immediate_old_sources() 
     ] {
         assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
     }
-    let before = include_str!("reuse_before.rs")
-        .replace(
-            "#[path = \"reuse_before/pending.rs\"]\nmod pending;",
-            "mod pending;",
-        )
-        .replace("#[path = \"text.rs\"]\nmod text;", "mod text;");
+    let before = crate::source_reflows::original_fixture_source(
+        "src/hir/inspection/paid_nul/reuse_before.rs",
+        "f244990419557597356086d2b3e6005f84c1d471160eb4b2e1506b1727e1ca3f",
+        include_str!("reuse_before.rs"),
+    )
+    .replace(
+        "#[path = \"reuse_before/pending.rs\"]\nmod pending;",
+        "mod pending;",
+    )
+    .replace("#[path = \"text.rs\"]\nmod text;", "mod text;");
     assert_eq!(
         before
             .matches("pub(super) fn audit_resolved_type(root:")

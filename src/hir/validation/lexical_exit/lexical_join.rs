@@ -110,7 +110,10 @@ pub(in crate::hir::validation) fn before_source(source: &str, supplied: &str) ->
     let sha = row["current"]["sha256"].as_str().unwrap();
     let actual = reader::read(&root.join(source), length, sha, 2 << 20).unwrap();
     assert_eq!(actual, compiled);
-    if let Some(stage) = row.get("prior_current") {
+    for stage in ["prior_current", "pre_merge"]
+        .into_iter()
+        .filter_map(|key| row.get(key))
+    {
         let prior = crate::source_reflows::original_fixture_source(
             source,
             stage["sha256"].as_str().unwrap(),

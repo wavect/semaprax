@@ -101,10 +101,18 @@ fn known_sibling_generic_profile_refusal_and_all_admitted_validation_stay_indepe
             Path::new("public-template-recovery.spx"),
         )
         .unwrap();
-        assert_eq!(
-            crate::source_verify::verify(&program),
-            crate::source_verify::declaration::public_signature_before::verify(&program)
-        );
+        let mut expected =
+            crate::source_verify::declaration::public_signature_before::verify(&program);
+        if declaration.contains("<T,U,V>") {
+            assert_eq!(expected.len(), 1);
+            assert_eq!(expected[0].code, "SPX-T224");
+            assert_eq!(
+                expected[0].message,
+                "generic function `f` requires one or two type parameters"
+            );
+            expected[0].message = "generic function `f` takes one or two type parameters, or up to eight for a plain signature with each type parameter used directly as an input".into();
+        }
+        assert_eq!(crate::source_verify::verify(&program), expected);
     }
 }
 

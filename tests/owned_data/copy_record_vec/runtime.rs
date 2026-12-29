@@ -39,7 +39,7 @@ pub(super) fn run(name: &str, text: &str, code: u32, value: i64, refuse: bool) {
                 let source=line.split(',').nth(1).unwrap_or("").trim();
                 let destination=line.rsplit(',').next().unwrap_or("").trim().trim_end_matches(");").trim();
                 assert!(source.starts_with('&') && destination.starts_with('&'),"bind actual Copy sort operands");
-                format!("{{ spx_vec_v1 spx_before=*({source}); uint64_t spx_next=spx_ctx->vec_next_generation; spx_sort_active=1;\n{line}\nspx_sort_active=0; if(({destination})->ptr!=spx_before.ptr || ({destination})->authority!=spx_before.authority || ({destination})->capacity!=spx_before.capacity || ({destination})->len!=spx_before.len || ({destination})->generation!=spx_next || spx_ctx->vec_next_generation!=spx_next+1 || ({source})->generation!=0)abort(); }}")
+                format!("{{ spx_vec_v1 spx_before=*({source}); uint64_t spx_next=spx_ctx->vec_next_generation; spx_sort_bytes=spx_before.len*sizeof(uint64_t); spx_sort_active=1;\n{line}\nspx_sort_active=0; if(spx_scratch || ({destination})->ptr!=spx_before.ptr || ({destination})->authority!=spx_before.authority || ({destination})->capacity!=spx_before.capacity || ({destination})->len!=spx_before.len || ({destination})->generation!=spx_next || spx_ctx->vec_next_generation!=spx_next+1 || ({source})->generation!=0)abort(); }}")
             } else {
                 line.to_owned()
             }
@@ -47,7 +47,14 @@ pub(super) fn run(name: &str, text: &str, code: u32, value: i64, refuse: bool) {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(generated.contains("spx_copy_vec_check"));
+    // Only the merge scratch may allocate inside the sort. Refuse it on
+    // the second execution to exercise the in-place insertion fallback.
     let tracked = generated
+        .replace(
+            "malloc((size_t)count * stride)",
+            "spx_sort_copy((size_t)count * stride)",
+        )
+        .replace("malloc(", "spx_test_malloc(")
         .replace("calloc(", "spx_test_calloc(")
         .replace("realloc(", "spx_test_realloc(")
         .replace(
@@ -59,9 +66,20 @@ pub(super) fn run(name: &str, text: &str, code: u32, value: i64, refuse: bool) {
         r#"#include <stdint.h>
 #include <stdlib.h>
 static uint64_t allocations=0;static unsigned spx_sort_active=0;
+static unsigned spx_deny_scratch=0;
+static size_t spx_sort_bytes=0;
+static void *spx_scratch=NULL;
+static __attribute__((unused)) void *spx_sort_copy(size_t n){{
+ if(spx_scratch || (spx_sort_active && n!=spx_sort_bytes))abort();
+ if(spx_deny_scratch)return NULL;
+ spx_scratch=malloc(n);
+ if(spx_scratch)++allocations;
+ return spx_scratch;
+}}
+static __attribute__((unused)) void *spx_test_malloc(size_t n){{if(spx_sort_active)abort();void*p=malloc(n);if(p)++allocations;return p;}}
 static __attribute__((unused)) void *spx_test_calloc(size_t n,size_t s){{if(spx_sort_active)abort();if({refuse})return NULL;void*p=calloc(n,s);if(p)++allocations;return p;}}
 static __attribute__((unused)) void *spx_test_realloc(void*p,size_t n){{if(spx_sort_active)abort();int had=p!=NULL;void*r=realloc(p,n);if(r&&!had)++allocations;return r;}}
-static __attribute__((unused)) void spx_test_free(void*p){{if(spx_sort_active)abort();if(p){{if(!allocations)abort();--allocations;free(p);}}}}
+static __attribute__((unused)) void spx_test_free(void*p){{if(spx_sort_active&&p!=spx_scratch)abort();if(p){{if(p==spx_scratch)spx_scratch=NULL;if(!allocations)abort();--allocations;free(p);}}}}
 "#,
         refuse = u8::from(refuse)
     );
@@ -77,6 +95,7 @@ int main(void) {{
  if(!spx_context_init(&c,UINT64_C(17),entries,32,NULL,NULL,NULL))return 1;
  {total_order_probe}
  for(unsigned i=0;i<3;++i){{
+  spx_deny_scratch=i==1;
   int64_t value=INT64_C(123456789);uint32_t before=c.status_arena.length;
   spx_status_token status=spx_decl_6170702e6d61696e(&c,&value);
   if({code}==0){{if(status!=SPX_STATUS_SUCCESS||value!=INT64_C({value})||c.status_arena.length!=before)return 2;}}

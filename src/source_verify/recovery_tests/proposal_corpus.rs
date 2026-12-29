@@ -58,7 +58,7 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         ("string && bool", main("    if \"a\" && true { 1 } else { 0 }"), "SPX-T250"),
         ("string + string in a contract", helper("fn f(a: string) -> i64\n    requires a + a == \"xx\"", "    1"), "SPX-T250"),
         // An unknown function has no result type.
-        ("unknown function bound, then used", main("    let x = abs(-3);\n    x + 1"), "SPX-T203"),
+        ("unknown function bound, then used", main("    let x = missing_abs(-3);\n    x + 1"), "SPX-T203"),
         ("unknown function as a string result", helper("fn f() -> string", "    to_upper(\"a\")"), "SPX-T203"),
         ("unknown function as an argument", main("    string_len(to_upper(\"a\"))"), "SPX-T203"),
         ("unknown function as a condition", main("    if is_even(4) { 1 } else { 0 }"), "SPX-T203"),
@@ -125,6 +125,24 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         let program = parse(&source, Path::new("probe.spx")).unwrap();
         let old = super::historical_diagnostics(&program);
         let current = crate::source_verify::verify(&program);
+        // The parser infers both forms before either verifier runs.
+        // Keep the original witnesses and check the same refusals on
+        // operands for which there is no such inference.
+        let invalid = match mistake {
+            "i64 index for vec_get" => Some(source.replace("values, index", "values, true")),
+            "missing element type argument" => {
+                Some(source.replace("vec_len(values)", "vec_len(1)"))
+            }
+            _ => None,
+        };
+        if let Some(invalid) = invalid {
+            assert!(old.is_empty() && current.is_empty(), "{mistake}");
+            let rejected = parse(&invalid, Path::new("probe.spx")).unwrap();
+            let prior = super::historical_diagnostics(&rejected);
+            assert_eq!(super::codes(&prior), [code], "{mistake}");
+            assert_eq!(crate::source_verify::verify(&rejected), prior, "{mistake}");
+            continue;
+        }
         let expected_old: &[&str] = match mistake {
             "string - string as a string result" | "string * integer as a string result" => {
                 &["SPX-T250", "SPX-T103", "SPX-O104"]
@@ -158,8 +176,20 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
             expected_current,
             "current {mistake}:\n{source}"
         );
-        assert_eq!(current.first(), old.first(), "first refusal: {mistake}");
-        let mut remaining = old.iter();
+        let mut expected = old.clone();
+        if mistake == "method call on a string" {
+            assert_eq!(
+                expected[0].message,
+                "method `len` requires a class receiver, found `string`"
+            );
+            expected[0].message = "`string` has no method `len`".into();
+        }
+        assert_eq!(
+            current.first(),
+            expected.first(),
+            "first refusal: {mistake}"
+        );
+        let mut remaining = expected.iter();
         for diagnostic in &current {
             assert!(
                 remaining.any(|original| original == diagnostic),
@@ -225,7 +255,9 @@ fn refused_patterns_and_signatures_excuse_only_their_own_names() {
 fn an_unknown_value_is_still_reported_when_no_refused_let_declares_it() {
     // Read before the `let` that declares it.
     assert_eq!(
-        codes(&main("    let y = x + 1;\n    let x = abs(-3);\n    y")),
+        codes(&main(
+            "    let y = x + 1;\n    let x = missing_abs(-3);\n    y"
+        )),
         ["SPX-T202", "SPX-T203"]
     );
     // Read inside the declaring initializer.
@@ -233,13 +265,13 @@ fn an_unknown_value_is_still_reported_when_no_refused_let_declares_it() {
     // Declared only inside a sibling block that has already ended.
     assert_eq!(
         codes(&main(
-            "    let a = if true { let x = abs(-3); 1 } else { 0 };\n    a + x"
+            "    let a = if true { let x = missing_abs(-3); 1 } else { 0 };\n    a + x"
         )),
         ["SPX-T203", "SPX-T202"]
     );
     // A refused `let` of another name does not excuse this one.
     assert_eq!(
-        codes(&main("    let x = abs(-3);\n    y + 1")),
+        codes(&main("    let x = missing_abs(-3);\n    y + 1")),
         ["SPX-T203", "SPX-T202"]
     );
     // A successful `let` binds normally; a later unknown name is unrelated.

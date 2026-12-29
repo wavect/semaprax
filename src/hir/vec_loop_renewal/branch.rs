@@ -239,6 +239,7 @@ fn later_owner<'a, E>(
     // binding, `branched` tells that a branch was entered, and `kept` that an
     // update in that branch is renewed, so that the binding kept its place.
     let (mut declared, mut later) = (false, false);
+    let mut consumed_later = false;
     let mut after: Option<After<'a>> = None;
     let (mut branched, mut kept) = (false, false);
     for (index, (cursor, child)) in cursors().zip(children).take(innermost + 1).enumerate() {
@@ -336,12 +337,14 @@ fn later_owner<'a, E>(
                         };
                         let owner = owner.filter(|owner| always_owns(&owner.ty));
                         if let (None, Some(owner)) = (after, owner) {
+                            let mut reached_child = false;
                             let gone = walk(
                                 &mut scratch,
                                 &site.function.body,
                                 charge,
-                                |frames, child| {
-                                    moves(frames, child, owner)
+                                |frames, operand| {
+                                    reached_child |= std::ptr::eq(operand, child);
+                                    moves(frames, operand, owner)
                                         && !(current.is_some() && in_tail(frames, parent))
                                         && !waits(site.path, frames)
                                 },
@@ -351,6 +354,16 @@ fn later_owner<'a, E>(
                                     index,
                                     named: Some(owner),
                                 });
+                            } else if !later
+                                && !branched
+                                && !reached_child
+                                && matches!(statement, ResolvedStatement::Let { .. })
+                                && gone.is_some_and(|depth| unconditional_call(&scratch[..depth]))
+                            {
+                                // Only an earlier unconditional call can settle this
+                                // declaration before entering the outer branch.
+                                // A move inside or after it still needs the reservation.
+                                consumed_later = true;
                             }
                         }
                     }
@@ -372,9 +385,11 @@ fn later_owner<'a, E>(
                         // Even if every arm of a nested branch updates it again,
                         // those arms must still agree with the outer sibling.
                         later = later
+                            && (!consumed_later || after.is_some())
                             && kept
                             && matches!(statement, ResolvedStatement::Assign { value, .. }
                                 if reopens(value));
+                        consumed_later = false;
                         if matches!(statement, ResolvedStatement::Let { .. }) {
                             after = None;
                         }
@@ -522,6 +537,20 @@ fn always_owns(ty: &ResolvedType) -> bool {
 fn reopens(value: &ResolvedExpr) -> bool {
     matches!(&value.kind, ResolvedExprKind::Call { callee, .. }
         if crate::vec_ops::by_id(callee.as_str()).is_some_and(|op| op.reopens_same_owner()))
+}
+
+fn unconditional_call(frames: &[Option<ChildCursor<'_>>]) -> bool {
+    let mut path = frames.iter().flatten().map(ChildCursor::expression);
+    let Some(mut ancestor) = path.next() else {
+        return false;
+    };
+    for next in path {
+        if conditional(ancestor, next) {
+            return false;
+        }
+        ancestor = next;
+    }
+    matches!(ancestor.kind, ResolvedExprKind::Call { .. })
 }
 
 /// Whether `expression`, at the end of the path `frames`, moves `owner` away.

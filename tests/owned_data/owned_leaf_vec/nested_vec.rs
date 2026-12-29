@@ -163,6 +163,42 @@ fn nested_vec_formats_to_a_fixed_point_with_equal_graphs() {
 }
 
 #[test]
+fn nested_row_iteration_requires_the_indexed_copy_lowering() {
+    use semaprax::ast::{ExprKind, Statement};
+    let text = main_with("let rows = grid(); for cells in rows { } 0");
+    let checked = semaprax::check(&text, "copied-rows.spx").unwrap();
+    assert!(semaprax::format::canonical(&checked).contains("vec_clone_at<Vec<i64>>"));
+    // Hide the result type during parsing, then restore the same call to
+    // verify that raw traversal cannot borrow a whole nested vector.
+    let mut raw = semaprax::parse(
+        &text.replace("let rows = grid();", "let rows = spec();"),
+        "raw-rows.spx",
+    )
+    .unwrap();
+    let main = raw.functions.iter_mut().find(|f| f.name == "main").unwrap();
+    let ExprKind::Block { statements, .. } = &mut main.body.kind else {
+        panic!("expected block")
+    };
+    let Statement::Let { value, .. } = &mut statements[0] else {
+        panic!("expected rows")
+    };
+    let ExprKind::Call { name, .. } = &mut value.kind else {
+        panic!("expected grid call")
+    };
+    assert_eq!(name, "spec");
+    *name = "grid".into();
+    let errors = semaprax::verify::verify(&raw);
+    assert!(
+        errors.iter().any(|error| error.code == "SPX-T284"
+            && error
+                .help
+                .as_deref()
+                .is_some_and(|text| text.contains("vec_row_len<Vec<i64>>(rows, row)"))),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn nested_vec_refusals_name_a_form_that_runs() {
     for (body, code, help) in [
         (
@@ -179,11 +215,6 @@ fn nested_vec_refusals_name_a_form_that_runs() {
             "let deep = vec_with_capacity<Vec<Vec<i64>>>(1usize); 0",
             "SPX-T281",
             "one flat `Vec`",
-        ),
-        (
-            "let rows = grid(); for cells in rows { } 0",
-            "SPX-T284",
-            "vec_row_len<Vec<i64>>(rows, row)",
         ),
     ] {
         let errors = semaprax::check(&main_with(body), "refused.spx").unwrap_err();

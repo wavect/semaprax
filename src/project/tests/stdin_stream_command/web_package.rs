@@ -118,7 +118,7 @@ const show=async(name,options)=>{
   }
 };
 const reads=(...steps)=>buffer=>{
-  const step=steps.shift()??0;
+  const step=steps.length ? steps.shift() : 0;
   if(step===null)throw Error('device');
   return buffer.fill(49,0,step).length&&step;
 };
@@ -246,7 +246,9 @@ fn a_streaming_command_is_the_same_program_natively_and_in_its_package() {
             let expected = outcome(Command::new(&native), arguments, &input);
             assert_eq!(expected.0, status, "{name} {arguments}");
             let mut package = Command::new("node");
-            package.arg(root.join("web/semaprax.command.js"));
+            package
+                .current_dir(root.join("web"))
+                .arg("semaprax.command.js");
             let actual = outcome(package, arguments, &input);
             assert_eq!(actual, expected, "{name} {arguments}");
         }
@@ -258,7 +260,9 @@ fn a_streaming_command_is_the_same_program_natively_and_in_its_package() {
         let failure = b"SEMAPRAX language command failed\n  language status semaprax.status.v1/semaprax.command-input.v1/3\n".to_vec();
         assert_eq!(expected, (2, Vec::new(), failure));
         let mut package = Command::new("node");
-        package.arg(root.join("web/semaprax.command.js"));
+        package
+            .current_dir(root.join("web"))
+            .arg("semaprax.command.js");
         assert_eq!(outcome(package, arguments, &root), expected);
     }
     let _ = std::fs::remove_dir_all(root);
@@ -295,7 +299,9 @@ fn a_bool_command_exits_with_zero_for_true() {
             let input = root.join("input");
             std::fs::write(&input, bytes).unwrap();
             let mut package = Command::new("node");
-            package.arg(root.join("npm/semaprax.command.js"));
+            package
+                .current_dir(root.join("npm"))
+                .arg("semaprax.command.js");
             assert_eq!(
                 outcome(package, 0, &input),
                 (status, Vec::new(), Vec::new())

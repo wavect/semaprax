@@ -3,27 +3,27 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
     let [macos, portable] = match previous {
         "sha256:a1cb0196ef7e84fc78b150168b21a1bb5b23cc72ca3453743247c7e5360ca3b3" => [
             "sha256:710700c30796da4e1166705d4df51d2fb33bd144e3172a2e0998b53f2bfee9d3",
-            "sha256:7a5528c28ef532688f1e735857989faff24fd8cbcc3f70538b1668ad9d00d086",
+            "sha256:e2a20bd7b048b0e145b7674e39769455a38f1e1bdb36d4ef828d6379ecf7156c",
         ],
         "sha256:a1f0eadf7e7f71e7d1b5c016db7b591ef0346a9a7b6f94bc384d2c366b6bcf6b" => [
             "sha256:9777130aa847af35bd989efbd0ccd42fb11b3b241909495b64f9fca820bf4178",
-            "sha256:7cd4e72f9923781b95cc0e34a718e8fd11e82bba87c9bb166b9556a8ce41d58c",
+            "sha256:c4cd68f11d1b98385408a26177cdeafdd46ee2c14a56267222ad5215c112674a",
         ],
         "sha256:3562c4b8b1deb6dea7759f52597ddcdc394003a7e453a3ce461c862fbf076105" => [
             "sha256:4ef6607ff3e10aaf9e9ecb0f2ff9b08015a9b32f2a636caa44344113a8232e48",
-            "sha256:ab2b9489d2b7e5bece81d1336c8309d74a4b76d84a2c5624a5873aaf3b3f4cb8",
+            "sha256:68b71ad314b91e4d3011cbdee5c1b84ce8b3a3da3df886b9feb0202a3df4ffd6",
         ],
         "sha256:e6fac2d40d845e127a840bddaa1fd69b930aa3b3ce21697a325791d0e7de97cc" => [
             "sha256:e87a8a1ed1f0f16fba56bc822f2cafe63a38f9b68ce29f0084e37d8baa371bb6",
-            "sha256:92af6f698eac02314a290a8d1de735b5725eb42b8203c02d8b5428170a8440bc",
+            "sha256:6445433cb052e2fb302eb2170e9c4374f114e3421adf53465e2bb1ab1ae7463f",
         ],
         "sha256:d420ee5d912069e742d065ab9f183ef4395c7816e5b3f0fda935e81ecdd792a7" => [
             "sha256:b4381b363ada2481eee810d1e081796ec789eef40fccafb0501348e4a35f6a62",
-            "sha256:8cd0df45a3e1aa246493593535cfc3000f291005213f753a66f3532225a93b83",
+            "sha256:08f1bd1931b36b78cc9148e0dafd122c1c8f3025a69d4f5494f824a786f1ae96",
         ],
         "sha256:9d8053909227718fb450912ec82d966c0d6f7058dfaac5e83ce524216639a1d1" => [
             "sha256:bcfe4141444fe9d1b119fb7fff56cdbf91bce378d4caf6b88c8ccffbfc40d9a0",
-            "sha256:0ef9c8852e1d5596f1373065df70574019450f40c90f85004b6f0dc8333f2743",
+            "sha256:ae7a7b478238698f1393f41d7f2bd924fa6845e61246762d59a734ec7c6a40a6",
         ],
         "sha256:780ce3ad9551e57b4fd00ecf91c679e70382112ae87e7d1ced2f03805201df98" => [
             "sha256:0709ca2361f9d8c0001a01be4364bb893a3f11e5336848de9a7f0be83c13344a",
@@ -31,7 +31,7 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
         ],
         "sha256:984fee4043bfb3f5d784fa11cc4132a64b39962def07ea28eefec08dce7646c8" => [
             "sha256:51aa6b4580d40cf49002caa8847c4ecb928fa9d7d7470be93c1c2ed29b2fe8bd",
-            "sha256:22bf53a04f6b50d09869f6585d9e418a15448fc98c085262b5d0e62e73f0aac7",
+            "sha256:b35b5c1a3c57a022006dc369140aca2f52064156bdb2ede03319ef1fee5ebfda",
         ],
         "sha256:1a8aa6c12947c96d1adb1ff01bf0df47b44ae3da6a7a7c00de294008e1ff3f3d" => [
             "sha256:783fe14690d04b2093e33e14c5c70735907181f288fd69e6bf1b0c6be4841802",
@@ -95,7 +95,7 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
         ],
         "sha256:382721cd8b7265ffc3491970e080791be754622451e6aa1895fbf76a95259c82" => [
             "sha256:ef418a44abbac2499e5c32649d9351cfbe83f115d54e2827fcad5b116238ecd1",
-            "sha256:b6d5b70341e48d1d71090910b86baaf136dac7a186d87cae3a53002037ff894a",
+            "sha256:597f22f4c70049221f67fda5525989c4fcfd902f4b22a2b486fbd942e328c0f7",
         ],
         "sha256:a762b6061e6a7ffa60562df25c364def7094dcf2eaa9a31e21a76e2da7e88961" => [
             "sha256:23ceaac00f3fe8532fe491474636b2cb454c7deac1e57d31dcb83066799c8c1a",
@@ -127,10 +127,10 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
             "sha256:6e06324fbe95d24cbe438125b3e5dfd074934e6a1dfb60d630e69bb0669a60ec"
         }
         "sha256:55a8cd2f4ec2381e95d03f4aee9907bcb2d22577c976f1d0dc3f5ddd13990010" => {
-            "sha256:9059e75381f2d47d26bb3f4cd6e227d5d82ed722ef42bccc26e4046b5b610d61"
+            "sha256:0409450f40729441925c03a7632c8258fc6116a798d87f183f0cf194c416e5a0"
         }
         "sha256:85e796ad0b547af7906b6ab1b2980e900a078eae3506538a92f303f729c241e4" => {
-            "sha256:442a50950ae0911ddc81d327447d899df6a3005e826d34b3fcdb558ac75f2b90"
+            "sha256:3b39e74a6a3229f0449774a820b16764449acec5e90c22e17fc6b05085478a16"
         }
         "sha256:52e1053f88f26104ebe3ae6e2dfde5bc8f20a878bf8b362b9053387bce6c9aa7" => {
             "sha256:18f61743f2b23b151652f2d00f71bc588d653a75bf4681634c89effea04354f6"

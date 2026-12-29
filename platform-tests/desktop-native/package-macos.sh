@@ -258,9 +258,9 @@ if [ "$(sorted_images "$actual_provider_images")" != "$(sorted_images "$expected
 fi
 
 actual_provider_exports=$(nm -gjU "$provider" | LC_ALL=C sort -u)
-expected_provider_exports='_spx_5a653213b03a1a7d61b5933a954200f3c0975fcc1e8124f5_execute_v3
-_spx_84dc09e6c06af70917351f0b1c505ce890c18b824a779631_descriptor_v3
-_spx_8bf5c6f35e6d3d9de4960be48d51de61f572376449412e37_settle_v3'
+expected_provider_exports='_spx_289cfbdb51e6c929cb3bd35da3738d615c4a3f05ececc545_execute_v3
+_spx_32d6f3ad71666bdfae1e91bd42a1ac7fdcd05a1174ef4342_settle_v3
+_spx_a5788f0a6ab5a30e2fbdd63b9adfe2827b8a30efb12b9b93_descriptor_v3'
 if [ "$actual_provider_exports" != "$expected_provider_exports" ]; then
   echo "private desktop provider export allowlist changed" >&2
   printf '%s\n' "$actual_provider_exports" >&2

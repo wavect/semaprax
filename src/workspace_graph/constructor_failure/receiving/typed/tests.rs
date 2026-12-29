@@ -597,7 +597,12 @@ fn typed_constructor_complete_sources_original_helpers_and_live_caller_are_exact
     assert_eq!(records.len(), sources.len());
     for (record, (path, current, original)) in records.iter().zip(sources) {
         let current = crate::source_reflows_merge::setup_typed_input(path, current);
-        let current = current.as_str();
+        let checkpoint = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            record["current_sha256"].as_str().unwrap(),
+            &current,
+        );
+        let current = checkpoint.as_deref().unwrap_or(&current);
         assert_eq!(record["source"].as_str().unwrap(), path);
         assert_eq!(
             format!(

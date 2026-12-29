@@ -3,7 +3,7 @@
 mod temp_dir;
 
 use std::process::{Command, Output};
-use temp_dir::TempDir;
+pub(super) use temp_dir::TempDir;
 
 pub(super) struct CliFixture {
     directory: TempDir,

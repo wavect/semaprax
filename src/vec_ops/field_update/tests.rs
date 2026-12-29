@@ -59,7 +59,7 @@ fn scalar_update_wrong_selector_type_nominal_shape_and_live_loan_refuse() {
         ),
         (
             "0usize, available - 1usize",
-            "0, available - 1usize",
+            "0i32, available - 1usize",
             "SPX-T205",
         ),
     ] {

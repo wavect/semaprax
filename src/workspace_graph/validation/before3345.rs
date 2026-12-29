@@ -447,7 +447,11 @@ pub(in crate::workspace_graph) fn compact(
 #[test]
 fn prior_receiver_reconstructs_complete_validation_source() {
     use sha2::{Digest, Sha256};
-    let current = include_str!("../validation.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/workspace_graph/validation.rs",
+        "a5b75dfa82ea52fe6e8b17d68f70af9f54d583acc34985fa5d957f9e5adafd15",
+        include_str!("../validation.rs"),
+    );
     let prior = include_str!("before3345.rs");
     let start = "/// Exact cross-module facts";
     let end = "fn reserve_validation_entry<T>";

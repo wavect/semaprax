@@ -1,5 +1,5 @@
-//! Complete Windows Change receipts from CI job 136483939068.
-//! The evidence body also matches the digest held by both published receipts.
+//! x86_64 Change wires. The evidence is reconstructed from the six references
+//! in the verification receipt and checked against both receipt digests.
 use crate::pin_capture::sha;
 use serde_json::Value;
 
@@ -13,27 +13,27 @@ struct Wire {
 const WIRES: [Wire; 4] = [
     Wire {
         portable: "sha256:11649876fb92a9fbb67bdfe08818c5bb020af8f015efea4b86c1458878f255c0",
-        windows: "sha256:0780af5690e2abeb3d8be736a3cc76c32657a4f6c481783e85afa885111e4762",
+        windows: "sha256:553e36649d3174db741ab015acfa821334fd85cef5b8635a5e47bff72e90fb79",
         predecessor: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/change-wire-bindings-20261104/change/portable/semaprax.workspace-semantic-change-preview.v1.json")),
-        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-windows-20261205/change/preview.json")),
+        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-x86-20261228/change/preview.json")),
     },
     Wire {
         portable: "sha256:0b26819baad36c2df5b437906fd5221c77bdcb902bdda434800d13e322574a7b",
-        windows: "sha256:471fe7dd9c7ddd470483e66ae7b365da7d40ce13a7e3b24794969e7a9750b61d",
+        windows: "sha256:e5490b161ec686a6e79af29a1d276d3666555a1b4fb888483f1b81c80e21f372",
         predecessor: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/change-wire-bindings-20261104/change/portable/semaprax.workspace-semantic-change-evidence.v1.json")),
-        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-windows-20261205/change/evidence.json")),
+        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-x86-20261228/change/evidence.json")),
     },
     Wire {
         portable: "sha256:d0c18e42c83027d031e4c92903ac27430b5aeb114814e21800b005e4982e616c",
-        windows: "sha256:07dd1b7dc4f60bd9bc96e7ef0c28111053385900deb010e045fc30456e638c97",
+        windows: "sha256:5cf5eb79d679db9d96f37632b9be523c1945db2324a20e6fcb2bbc3a1c92d8c8",
         predecessor: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/change-wire-bindings-20261104/change/portable/semaprax.workspace-semantic-change-evidence-verification.v1.json")),
-        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-windows-20261205/change/verification.json")),
+        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-x86-20261228/change/verification.json")),
     },
     Wire {
         portable: "sha256:89fcd7d1c868cd3e5f07fb3e7486c9ee17247ef03ac7a2004a29bb4491d5e544",
-        windows: "sha256:e1be6a5fb76e39c5a3b35c51a19c87bff09208274d79436863a505babb9802f0",
+        windows: "sha256:d43725bf1fed8510722512d6eb32f10d171010e749f9c2dc7c755534390abe7c",
         predecessor: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/change-wire-bindings-20261104/change/portable/semaprax.workspace-semantic-change-evidence-application.v1.json")),
-        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-windows-20261205/change/application.json")),
+        captured: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-x86-20261228/change/application.json")),
     },
 ];
 

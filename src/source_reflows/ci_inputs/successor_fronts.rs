@@ -146,7 +146,9 @@ pub(in super::super) fn batch_913_entry(source: &str, supplied: &str) -> Option<
                 "7f07e20bdc0b2797f0c2f8abc2af9c5427fef9472bdf91fa87b5cfbb30f51994",
             ),
         ] {
-            let acquired = current_source_predecessor(path, child);
+            let acquired = history::expected_value(path, child_sha, child)
+                .map(Cow::Owned)
+                .unwrap_or_else(|| current_source_predecessor(path, child));
             let archive = match &acquired {
                 Cow::Borrowed(_) => root.join(path),
                 Cow::Owned(_) => root.join(format!("e/{child_sha}")),
@@ -517,7 +519,9 @@ pub(in super::super) fn next_custody_before(owner: &str, source: &str, supplied:
             // complete current bytes in declared history. The length and
             // digest checks below authenticate the restored text.
             use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
-            if supplied != compiled {
+            // The registry revisits the interface with its exact before_text.
+            // Reconstruct from the authenticated physical file on both passes.
+            if supplied != compiled && !interface_predecessor {
                 return None;
             }
             let (part, index) = history::slot(source, row["current_sha256"].as_str().unwrap())?;

@@ -470,12 +470,31 @@ fn run_wasm(entry: &str, parsed: &semaprax::ast::Program, expected: Expected) {
     run_wasm_source(parsed, &baseline_source, expected);
 }
 
+// The shared arena may grow memory in its room helper. Compare whole bodies
+// so a growth instruction in a relay cannot replace one in the allocator.
+fn growth_bodies(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut found = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            let mut reader = body.get_operators_reader().unwrap();
+            while !reader.eof() {
+                if matches!(
+                    reader.read().unwrap(),
+                    wasmparser::Operator::MemoryGrow { .. }
+                ) {
+                    found.push(body.as_bytes());
+                }
+            }
+        }
+    }
+    found
+}
+
 fn run_wasm_source(parsed: &semaprax::ast::Program, baseline_source: &str, expected: Expected) {
     let web = crate::backend::WebProbe::build(parsed);
     let core = std::fs::read(web.root().join("app.wasm")).unwrap();
     let (memory_copies, memory_grows) = crate::backend::wasm_bulk_memory_counts(&core);
-    assert_eq!(memory_grows, 0, "owned relays must not grow Wasm memory");
-    if matches!(expected, Expected::Value(_)) {
+    if memory_grows != 0 || matches!(expected, Expected::Value(_)) {
         // `bytes_copy` legitimately uses bulk memory. Compare against the same
         // program with its owning relays bypassed so any extra aggregate-level
         // shallow copy remains observable.
@@ -492,7 +511,9 @@ fn run_wasm_source(parsed: &semaprax::ast::Program, baseline_source: &str, expec
         let baseline_core = std::fs::read(baseline_root.join("app.wasm")).unwrap();
         let (baseline_copies, baseline_grows) =
             crate::backend::wasm_bulk_memory_counts(&baseline_core);
-        assert_eq!(baseline_grows, 0);
+        assert!(baseline_grows <= 1, "only the shared arena may grow");
+        assert_eq!(memory_grows, baseline_grows);
+        assert_eq!(growth_bodies(&core), growth_bodies(&baseline_core));
         assert_eq!(
             memory_copies, baseline_copies,
             "nested owning relay lowering must not add memory.copy"

@@ -255,7 +255,12 @@ fn complete_old_order_is_exact_and_new_submodules_remain_source_bound() {
         "src/cleanup_plan/replay/factored/oracle_order.rs",
         include_str!("../oracle_order.rs"),
     );
-    let executable = include_str!("before_flat_identity.rs").replace(
+    let executable = crate::source_reflows::original_fixture_source(
+        "src/cleanup_plan/replay/factored/oracle_order/before_flat_identity.rs",
+        "9f5d603e36fe650ad7cf84c9832290df5c0ad6c5974371a7195e9cf4c560b444",
+        include_str!("before_flat_identity.rs"),
+    )
+    .replace(
         "pub(super) fn items<I: Borrow<SkeletonObservation>>(",
         "fn items<I: Borrow<SkeletonObservation>>(",
     );

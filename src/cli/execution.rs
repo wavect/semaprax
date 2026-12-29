@@ -928,7 +928,12 @@ mod tests {
             .unwrap()
             .arguments
             .is_empty());
-        assert!(parse_run(&strings(&["--", "sample.log"])).is_err());
+        let default_run = parse_run(&strings(&["--", "sample.log"])).unwrap();
+        assert_eq!(
+            default_run.input,
+            ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST))
+        );
+        assert_eq!(default_run.arguments, strings(&["sample.log"]));
         assert!(parse_test(&strings(&["--", "sample.log"])).is_err());
     }
 

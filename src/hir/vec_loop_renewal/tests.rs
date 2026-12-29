@@ -239,6 +239,11 @@ fn a_branch_update_is_renewed_only_where_its_paths_disagree() {
             format!("let z = vec_with_capacity<i64>(1usize); let r = eat(z) == 1; let u = if r {{ {PUSH} let v = if r {{ {PUSH} 0 }} else {{ 0 }}; v }} else {{ 0 }};"),
             1,
         ),
+        // A move after the join leaves z live across both updates.
+        (
+            format!("let z = vec_with_capacity<i64>(1usize); let r = true; let u = if r {{ {PUSH} let v = if r {{ {PUSH} 0 }} else {{ 0 }}; v }} else {{ 0 }}; let t = eat(z);"),
+            2,
+        ),
         // A whole replacement keeps the place of the vector.
         (
             format!("{replaced} let u = if true {{ {PUSH} 0 }} else {{ 0 }};"),

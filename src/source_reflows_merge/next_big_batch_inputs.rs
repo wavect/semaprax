@@ -340,6 +340,11 @@ pub(crate) fn file_with(
     if let Some(value) = declared_file(path, length, expected) {
         return value;
     }
+    if let Some(value) = super::main_e177_final_inputs::declared_history_inputs::expected_file(
+        path, length, expected,
+    ) {
+        return Some(value);
+    }
     if let Some(value) = invocation.combined_side_file(path, length, expected) {
         return Some(value);
     }
@@ -380,6 +385,11 @@ pub(crate) fn value_with(
     supplied: &str,
 ) -> String {
     if let Some(value) = declared_value(source, expected, supplied) {
+        return value;
+    }
+    if let Some(value) = super::main_e177_final_inputs::declared_history_inputs::expected_value(
+        source, expected, supplied,
+    ) {
         return value;
     }
     let side = invocation.combined_side_expected_value(source, expected, supplied);

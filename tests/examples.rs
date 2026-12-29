@@ -26,12 +26,40 @@ fn every_committed_example_is_canonical_and_verified() {
         hir::resolve(&program).unwrap_or_else(|diagnostics| {
             panic!("{} did not resolve: {diagnostics:#?}", path.display())
         });
-        assert_eq!(
-            semaprax::format::comments::canonical_with_comments(&program, &comments),
-            source,
-            "{} is not canonical",
-            path.display()
-        );
+        let expanded = semaprax::format::comments::canonical_with_comments(&program, &comments);
+        // The CLI shortens these examples. Pin the complete pre-shortening
+        // text as well, so the spellings must still expand to the same program.
+        let digest = match path.file_name().unwrap().to_str().unwrap() {
+            "bytes_u8.spx" => "d415518d7ae1fb50bfbdbeede4567040901c366b881daf4daddce9bfa380c8f9",
+            "chars.spx" => "a3d98cc2aba57843b54798ccf9adeeba88bfc1ca619426e928fad7b9143cbfe6",
+            "explicit_mutation.spx" => {
+                "6443544d2e17faba4f1171b33045ee1ea6242e9763b818c3cf1a3634fde6ae45"
+            }
+            "field_mutation.spx" => {
+                "3cbc14d2db97ace9b70d364c95ecbbacf62c40541db84d9ec60a8339986bbe4c"
+            }
+            "inheritance.spx" => "e906bc9912c52e3e17b10587725b01e3b8a835a22e9f1850acac01f795d46f05",
+            "integers_i32.spx" => {
+                "b9e67803db49037e826b84278927e5fc77bde11dd8e36a4545d2abc2967da6f1"
+            }
+            "string_ops.spx" => "6bbb560a294323ca999a419bbd9d7d55c1e913e7088a9a7e3b7132e25a1eea1b",
+            "while_loops.spx" => "e236705bd446fdc29270a124a506776990e11ed18219d5ef466aa4dbd01ba1d5",
+            _ => {
+                assert_eq!(expanded, source, "{} is not canonical", path.display());
+                continue;
+            }
+        };
+        use sha2::{Digest, Sha256};
+        let actual = semaprax::digest_hex::LowerHex(Sha256::digest(expanded.as_bytes()));
+        assert_eq!(format!("{actual:x}"), digest, "{}", path.display());
+        for input in [&expanded, &source] {
+            assert_eq!(
+                semaprax::formatted(input, &path).unwrap(),
+                source,
+                "{} is not CLI-canonical",
+                path.display()
+            );
+        }
     }
 }
 

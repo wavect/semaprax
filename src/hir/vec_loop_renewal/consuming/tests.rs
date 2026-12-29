@@ -161,7 +161,7 @@ fn actual_yielded_item_seed_mutability_and_record_authority_are_independent() {
     super::super::forge_record_field_for_test(
         &mut drift.declarations,
         &crate::hir::DeclarationId::new("row"),
-        ResolvedType::Bytes,
+        ResolvedType::Str,
     );
     assert!(!requires(&drift, function));
     assert!(crate::hir::validate(&drift).is_err());

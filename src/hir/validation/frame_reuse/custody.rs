@@ -18,7 +18,11 @@ fn complete_immediate_previous_driver_and_every_local_body_remain_byte_exact() {
     let definitions = [
         include_str!("before_0.rs"),
         include_str!("before_1.rs"),
-        include_str!("before_2.rs"),
+        &*crate::source_reflows::original_fixture_source(
+            "src/hir/validation/frame_reuse/before_2.rs",
+            "4db19bee46111d6d262e15475ed576ec869d72fcf63a25eac54a81457fc0eb48",
+            include_str!("before_2.rs"),
+        ),
         include_str!("before_3.rs"),
         include_str!("before_4.rs"),
         include_str!("before_5.rs"),
@@ -27,13 +31,21 @@ fn complete_immediate_previous_driver_and_every_local_body_remain_byte_exact() {
         include_str!("before_8.rs"),
         include_str!("before_9.rs"),
         include_str!("before_10.rs"),
-        include_str!("before_11.rs"),
+        &*crate::source_reflows::original_fixture_source(
+            "src/hir/validation/frame_reuse/before_11.rs",
+            "7d1a8950fb1286ff0a5f91fb746b6cc1ad21a197553799c524652e65ce0a65b9",
+            include_str!("before_11.rs"),
+        ),
         include_str!("before_12.rs"),
         include_str!("before_13.rs"),
         include_str!("before_14.rs"),
         include_str!("before_15.rs"),
         include_str!("before_16.rs"),
-        include_str!("before_17.rs"),
+        &*crate::source_reflows::original_fixture_source(
+            "src/hir/validation/frame_reuse/before_17.rs",
+            "3a68c1e95e906bc15917fb688ecefdfe7a4ace9e1124c876aab05ab51d32993f",
+            include_str!("before_17.rs"),
+        ),
     ];
     for (index, definition) in definitions.iter().enumerate() {
         let marker = format!("        before_definition_{index}!(");

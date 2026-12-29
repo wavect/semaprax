@@ -130,10 +130,12 @@ fn public_api_cli_getters_kats_and_no_write_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:0db2a5420fe0e0ebaa4db06a16142504df48bcf0c9990f7fda9d8b55ef433dd7",
             "sha256:59286957ec58ec69c8cbb641bff56dbfc8a1a744d149a72f098ede9aabd79750",
-            "sha256:ad9aa2e39162ffafdc5b16b2f52d3ac37389b540764c2b23ddf8a558a174ed8a",
+            "sha256:d5a8f87cc4e35853e1857dcca4cdbeceb4b7cc2e32b277198971b39a85bc20ee",
             concat!(
                 "semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\0",
-                include_str!("../../docs/evidence/operations-builder-20261218/x86/derivation.json")
+                include_str!(
+                    "../../docs/evidence/reporting-wire-x86-20261228/operations/derivation.json"
+                )
             )
             .as_bytes(),
         )
@@ -257,10 +259,12 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:0db2a5420fe0e0ebaa4db06a16142504df48bcf0c9990f7fda9d8b55ef433dd7",
             "sha256:59286957ec58ec69c8cbb641bff56dbfc8a1a744d149a72f098ede9aabd79750",
-            "sha256:ad9aa2e39162ffafdc5b16b2f52d3ac37389b540764c2b23ddf8a558a174ed8a",
+            "sha256:d5a8f87cc4e35853e1857dcca4cdbeceb4b7cc2e32b277198971b39a85bc20ee",
             concat!(
                 "semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\0",
-                include_str!("../../docs/evidence/operations-builder-20261218/x86/derivation.json")
+                include_str!(
+                    "../../docs/evidence/reporting-wire-x86-20261228/operations/derivation.json"
+                )
             )
             .as_bytes(),
         )
@@ -276,9 +280,9 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:b6ef2b450daa6c9a09e730e28a3079976f00fa9b37b2a6abe26e17fa91f81138",
             "sha256:14c2cfca49446f591a3fa98fedd33a4e5ed10eb8f71a99645a06a59822bd566a",
-            "sha256:67ad4fd2289ba73bae256f992752178c36c8955e2619fb76676b475f900426f2",
+            "sha256:2183a5f491f0bf441410d8a70f7db5d19bcd5d0fc129d15edd0ed5d796bd2a0c",
             include_bytes!(
-                "../../docs/evidence/reporting-wire-x86-20261207/operations/child-evidence.json"
+                "../../docs/evidence/reporting-wire-x86-20261228/operations/child-evidence.json"
             ),
         )
     );
@@ -289,8 +293,10 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:d675be31765bba093f04c3b0a89216a4ad9e1472bfffa63574b003d2e94f78bb",
             "sha256:6dac41c8d1941ddbf9f696ce2b2399fcd73825e2625dc86f01e0e650e1225627",
-            "sha256:70d46a705097f4e32c83b9e4e5b9f9f918ab1be599106827ee8c0fb051382f68",
-            include_bytes!("../../docs/evidence/operations-builder-20261218/x86/evidence.json"),
+            "sha256:14d718121234c740c0320b140c242d1d67b57617a897fe75e86fa1600e43c44f",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261228/operations/evidence.json"
+            ),
         )
     );
     assert!(bundle
@@ -321,8 +327,10 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:6d2fa7c230113135205b36e9fa1bf873e0020ff061b22795d21dad70060d65c7",
             "sha256:3e347c91faab5aeb910559f1e53eee78dd5e75b835f95606333ef43ae814aa10",
-            "sha256:1e9420a252909eafd9584438623e9253ba29dd9bf972e6bd0c10ccbfbaf33dc3",
-            include_bytes!("../../docs/evidence/operations-builder-20261218/x86/verification.json"),
+            "sha256:2888a50f2d6f90eb013d67197875762fafb3e3e0389e4efd4bed18ae5260314a",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261228/operations/verification.json"
+            ),
         )
     );
     let cli_verify = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -356,8 +364,10 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:2b21276016d0af2f15503b82d42a8ec9e462590597fed808d2273f7131ccc049",
             "sha256:c57a3a8b3d443d8e91e3a28595368e32ebbbc08d7a107b7a188764639ffa24ef",
-            "sha256:86eea9c9cda6fb74f190fd4256ecdc72fc5fa30a8dba74533c9063651065fa20",
-            include_bytes!("../../docs/evidence/operations-builder-20261218/x86/application.json"),
+            "sha256:c96eab87928d7dc12a31a48c3c7ca083b83fa8a38aa69997557162943caa0cf6",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261228/operations/application.json"
+            ),
         )
     );
     apply_fixture.assert_exclusive_reacquire();

@@ -187,6 +187,14 @@ fn complete_incoming_input(domain: &str, path: &str, current: &str) -> String {
     let Some(row) = matching.first() else {
         return current.to_owned();
     };
+    if path == "src/hir/lexical_exit/walk.rs" {
+        panic!("archived walk checkpoint cannot be supplied as live source");
+    }
+    invert_bridge(row, current)
+}
+
+fn invert_bridge(row: &serde_json::Value, current: &str) -> String {
+    assert_eq!(digest(current), row["current_sha256"]);
     let mut restored = current.to_owned();
     for edit in row["edits"].as_array().unwrap() {
         let new = edit["new"].as_str().unwrap();
@@ -221,8 +229,15 @@ fn later_incoming_bridges_preserve_complete_original_domains_and_refusals() {
         let raw = super::main7f8_source_inputs::presence_before_later_inventory(
             "incoming", path, &closure92,
         );
+        let raw = super::main_e177_final_inputs::declared_history_inputs::expected_value(
+            path,
+            row["current_sha256"].as_str().unwrap(),
+            &physical,
+        )
+        .unwrap_or(raw);
         assert_eq!(digest(&raw), row["current_sha256"]);
         let input = complete_incoming_input("incoming", path, &physical);
+        assert_eq!(invert_bridge(row, &raw), input);
         if raw != physical {
             assert!(
                 std::panic::catch_unwind(|| complete_incoming_input("incoming", path, &raw))

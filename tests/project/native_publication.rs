@@ -166,7 +166,7 @@ fn a_library_without_exports_says_how_it_is_used() {
             let message = String::from_utf8_lossy(&result.stderr);
             assert_eq!(result.status.code(), Some(1), "{project}: {message}");
             assert!(message.contains("SPX-W120"), "{message}");
-            if cfg!(windows) {
+            if cfg!(windows) && project == "std/mem" {
                 assert!(
                     message.contains(
                         "requires semaprax-full with safe handle-relative Windows authority"

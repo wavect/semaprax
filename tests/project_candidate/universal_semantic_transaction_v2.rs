@@ -468,7 +468,7 @@ fn commented_target_source_is_preserved_outside_the_edited_span() {
         .source();
     assert_eq!(candidate_target, preserved);
     let canonical = semaprax::format::canonical(&reparsed);
-    let round_trip = semaprax::check(&canonical, "src/core.spx").unwrap();
+    let round_trip = semaprax::parse(&canonical, "src/core.spx").unwrap();
     assert_eq!(semaprax::format::canonical(&round_trip), canonical);
     assert_eq!(reparsed_comments.items.len(), 6);
 
@@ -912,7 +912,7 @@ fn unicode_lone_cr_and_string_literal_slashes_are_preserved_outside_the_edited_s
         .source();
     assert_eq!(candidate_target, preserved);
     let canonical = semaprax::format::canonical(&reparsed);
-    let round_trip = semaprax::check(&canonical, "src/core.spx").unwrap();
+    let round_trip = semaprax::parse(&canonical, "src/core.spx").unwrap();
     assert_eq!(semaprax::format::canonical(&round_trip), canonical);
     assert_eq!(reparsed_comments.items.len(), 5);
 

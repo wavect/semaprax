@@ -649,6 +649,6 @@ mod tests {
         assert!(path_help("env", "var").contains(function("env_var").unwrap()));
         assert!(path_help("fs", "read_to_string").contains("file_read_text"));
         assert!(!path_help("shape", "area").contains("Here"));
-        assert!(path_help("io", "stdin").contains("`stdin_text()`"));
+        assert!(path_help("io", "stdin").contains("`let text: string = stdin_text();`"));
     }
 }

@@ -1407,6 +1407,14 @@ native test artifacts; `project/native_test.rs` selects only authenticated test
 roots and reuses the existing native source-command emitters and publication
 checks. `native_scratch.rs` owns identity-bound scratch cleanup. The route adds
 no interpreter argv/file provider or manifest capability.
+The CLI uses a shared launcher for native children of file and Project runs,
+command policy, the fused profile, HTTPS and both regular and declared native
+tests. It clears inherited variables except for `SystemRoot` on Windows for
+startup. Only an ordinary single-file run can also pass [explicitly granted
+variables](TEXT-TOOLKIT-V1.md#flags-that-grant). This limits process exposure
+without sandboxing the child or changing source capability checks. The CLI's
+own environment, build tools, Node runners and executables launched directly
+are outside this policy.
 The standalone binary supplies no private-host hooks.
 The private `source_live_cli` host supplies the versioned durable source CLI,
 held-directory checkpoint store and restart-stable clock. It derives bindings

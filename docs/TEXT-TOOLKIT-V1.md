@@ -736,6 +736,13 @@ permit the module lacks is refused. A module that permits `fs.write` or
 names it. Each refusal is one line on stderr, before `main` starts, with
 status 2.
 
+For a single file, `run --native` clears the child process environment and
+passes only variables named by validated `--allow-env` flags that are set in
+the CLI's environment. An empty value stays empty and an unset name stays
+absent. Values pass through as raw bytes for the runtime to validate. Grant
+loader or runtime settings with care, since they can affect the process
+before `main` starts. On Windows the CLI retains `SystemRoot` for startup.
+
 A path names a file in such a directory by beginning with the directory as the
 flag writes it (a `/` at the end of the flag does not count), then `/`: with
 `--allow-read /srv/data` the path is `/srv/data/a.csv`, with `--allow-write

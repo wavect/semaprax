@@ -384,21 +384,27 @@ function labels(req, res, c) {
 
 // One pass per referencing table, including the parent table itself.
 // Keep a group for every field even when no readable child matches.
-function reverseLinks(res, parent, id, c) {
+function reverseLinks(res, parent, id, c, limit) {
   const groups = [];
   for (const [path, t] of tables) {
     const fields = t.ent.fields.filter((f) => f.type === "ref" && f.ref === parent.ent.path)
-      .map((f) => ({ name: f.name, labels: [] }));
+      .map((f) => ({ name: f.name, total: 0, labels: [] }));
     if (!fields.length) continue;
     for (const row of t.rows.values()) {
       if (!canR(c, t, row)) continue;
       let pair;
-      for (const { name, labels } of fields) {
-        if (row[name] === id) labels.push(pair ??= labelPair(t, row));
+      for (const group of fields) {
+        if (row[group.name] !== id) continue;
+        group.total++;
+        // Counts stay exact after the preview fills. Avoid reading or
+        // encoding any further labels, including all of them at limit=0.
+        if (limit === undefined || group.total <= limit) group.labels.push(pair ??= labelPair(t, row));
       }
     }
-    for (const { name, labels } of fields)
-      groups.push('{"entity":' + JSON.stringify(path) + ',"field":' + JSON.stringify(name) + ',"labels":[' + labels.join(",") + ']}');
+    for (const { name, total, labels } of fields) {
+      const count = limit === undefined ? "" : ',"total":' + total;
+      groups.push('{"entity":' + JSON.stringify(path) + ',"field":' + JSON.stringify(name) + count + ',"labels":[' + labels.join(",") + ']}');
+    }
   }
   return send(res, 200, "[" + groups.join(",") + "]");
 }
@@ -656,10 +662,15 @@ async function api(req, res, parts, c) {
     req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
   if ((parts.length > 3 && !action) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
+  let linkLimit;
   if (links) {
     const path = "/api/" + parts.join("/");
     if (id > 9223372036854775807n || req.url.split("?", 1)[0] !== path) return fail(res, 404, "not found");
-    if (req.url !== path) return fail(res, 400, "invalid links query");
+    if (req.url !== path) {
+      const match = /^\?limit=([0-9]|1[0-9]|2[0-5])$/.exec(req.url.slice(path.length));
+      if (!match) return fail(res, 400, "invalid links query");
+      linkLimit = Number(match[1]);
+    }
   }
   let cur = hasId ? t.rows.get(id) : null;
   if (cur && !canR(c, t, cur)) cur = undefined; // unreadable rows are absent
@@ -670,7 +681,7 @@ async function api(req, res, parts, c) {
   } else {
     if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
-    if (links) return reverseLinks(res, t, id, c);
+    if (links) return reverseLinks(res, t, id, c, linkLimit);
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);

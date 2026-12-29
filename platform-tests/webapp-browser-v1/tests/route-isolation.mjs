@@ -66,7 +66,7 @@ export async function routeIsolation(page, baseURL) {
       });
       // Wait for a fresh filtered window before checking the live view.
       const q = mode === "success" ? "smoke" : "Browser";
-      const refreshed = page.waitForResponse(new URL("api/task/window?page=1&q=" + q + "&filter.status=Doing", baseURL).href);
+      const refreshed = page.waitForResponse(new URL("api/task/window?page=1&q=" + q + "&filter.status=Doing&labels=page", baseURL).href);
       const previous = await task.elementHandle();
       await search.fill(q);
       expect((await refreshed).status()).toBe(200);
@@ -109,7 +109,8 @@ export async function routeIsolation(page, baseURL) {
       await expect(page.getByRole("heading", { name: "New Task" })).toBeVisible();
       await expect(page.getByLabel("project_id").locator('option[value="1"]')).toHaveText("Browser Smoke Project");
     });
-    expect(await (await batch).json()).toEqual([
+    const groups = await (await batch).json();
+    expect(groups).toEqual([
       { entity: "member", labels: [{ id: 1, label: "Browser Smoke Admin" }] },
       { entity: "project", labels: [{ id: 1, label: "Browser Smoke Project" }] },
       { entity: "milestone", labels: [{ id: 1, label: "Browser milestone" }] },
@@ -129,8 +130,16 @@ export async function routeIsolation(page, baseURL) {
       '{"id":9007199254740992,"label":"Other"},{"id":9007199254740993,"label":' + JSON.stringify(hostile) +
       '}]},{"entity":"milestone","labels":[]},{"entity":"sprint","labels":[]}]';
     const mock = (route) => route.fulfill({ contentType: "application/json", body });
-    await page.route(endpoint, mock, { times: 2 });
-    await routeReads(page, baseURL, "task", ["task/window?page=1", references], async () => {
+    await page.route(endpoint, mock, { times: 1 });
+    const first = "task/window?page=1&labels=page";
+    const listURL = new URL("api/" + first, baseURL).href;
+    await page.route(listURL, async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.labels = json.labels.map(({ entity }) => ({ entity, labels: [] }));
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await routeReads(page, baseURL, "task", [first], async () => {
       await expect(task).toBeVisible();
       await expect(task.locator('a[href="#/project/1"], a[href="#/member/1"]')).toHaveCount(0);
       await expect(task.getByText("#1", { exact: true })).toHaveCount(4);
@@ -142,11 +151,16 @@ export async function routeIsolation(page, baseURL) {
       await expect(field).toHaveValue("9007199254740993");
       await expect(page.locator("form img")).toHaveCount(0);
     });
-    await routeReads(page, baseURL, "task", ["task/window?page=1", references], async () => {
+    const loaded = page.waitForResponse(listURL);
+    await routeReads(page, baseURL, "task", [first], async () => {
       await expect(task).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Project" })).toBeVisible();
       await expect(task.getByRole("link", { name: "Browser Smoke Admin" })).toBeVisible();
     });
+
+    const listing = await (await loaded).json();
+    expect(listing.labels).toEqual(groups);
+    await checkPageLabels(page, baseURL, listing, task, search, hostile);
 
     await search.fill("Browser smoke");
     await filter.selectOption("Doing");
@@ -181,5 +195,45 @@ export async function routeIsolation(page, baseURL) {
       delete window.routeProbe;
     });
     page.off("pageerror", onError);
+  }
+}
+
+// Refresh in place. A new page must replace even a previously readable label.
+async function checkPageLabels(page, baseURL, listing, task, search, hostile) {
+  const url = new URL("api/task/window?page=1&q=smoke&labels=page", baseURL).href;
+  const refresh = async (json) => {
+    await page.route(url, route => route.fulfill({ json }), { times: 1 });
+    await search.fill("smoke");
+  };
+  const [member, project, milestone, sprint] = listing.labels;
+  const withProjects = labels => [member, { ...project, labels }, milestone, sprint];
+  await refresh({ ...listing, labels: withProjects([]) });
+  await expect(task.locator('a[href="#/project/1"]')).toHaveCount(0);
+  await expect(task.getByText("#1", { exact: true })).toBeVisible();
+  await expect(task.locator('a[href="#/member/1"]')).toHaveText("Browser Smoke Admin");
+  await search.clear();
+  await expect(task.locator('a[href="#/project/1"]')).toHaveText("Browser Smoke Project");
+
+  const [row] = listing.rows;
+  const rows = [row, { ...row, id: 2, project_id: 2 }];
+  const one = { id: 1, label: hostile }, two = { id: 2, label: "Second" };
+  await refresh({ ...listing, total: 2, rows, labels: withProjects([one, two]) });
+  await expect(task.locator('a[href="#/project/1"]')).toHaveText(hostile);
+  await expect(task.locator('a[href="#/project/2"]')).toHaveText("Second");
+  await expect(task.locator("img")).toHaveCount(0);
+  await search.clear();
+  await expect(task.locator('a[href="#/project/1"]')).toHaveText("Browser Smoke Project");
+
+  for (const labels of [
+    [project, member, milestone, sprint],
+    withProjects([one, { id: 3, label: "Unrelated" }]),
+    withProjects([one, one]),
+    withProjects([two, one]),
+  ]) {
+    await refresh({ ...listing, total: 2, rows, labels });
+    await expect(page.getByRole("alert")).toContainText("Cannot reach the server");
+    await expect(page.locator("tbody, .board, .pager")).toHaveCount(0);
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(task.locator('a[href="#/project/1"]')).toHaveText("Browser Smoke Project");
   }
 }

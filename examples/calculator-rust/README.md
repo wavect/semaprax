@@ -503,6 +503,30 @@ input stays uncalled. Check host effects before deciding how to proceed.
 See the [batch contract](../../docs/NATIVE-RUST-INTEROP-V1.md#batch-calls)
 for the capacity calculation and empty slices.
 
+To reuse a buffer, replace the `match` above with this call using the
+same `calls` array. The fourth slot is spare.
+
+```rust
+use semaprax_generated_native_rust_sdk::batch_into;
+
+let mut output = [-1_i64; 4];
+match batch_into::apply(&mut sdk, &calls, &mut output) {
+    Ok(()) => println!("{:?}", &output[..calls.len()]),
+    Err(batch_into::BatchError::Call { completed, error }) => {
+        eprintln!("input {completed} failed: {error}");
+        println!("{:?}", &output[..completed]);
+    }
+    Err(_) => assert_eq!(output, [-1; 4]),
+}
+```
+
+With enough capacity, the middle call fails and leaves `[42, -1, -1, -1]`.
+Passing `&mut output[..2]` instead returns `OutputTooShort` before the
+capacity check. Both short output and insufficient capacity leave the
+buffer unchanged and run no callbacks. See
+[reusing a result slice](../../docs/NATIVE-RUST-INTEROP-V1.md#reuse-a-result-slice)
+for the error fields.
+
 ### Share mutable state across imports
 
 When two Rust methods update the same value, pass the methods themselves

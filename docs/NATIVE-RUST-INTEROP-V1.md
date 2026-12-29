@@ -685,6 +685,28 @@ stops dispatch and returns `Call { completed: Vec<T>, error: NativeRustSdkCallEr
 with the successful prefix and the original error. Even the failing call
 may have changed host state. The SDK neither rolls back effects nor retries.
 
+#### Reuse a result slice
+
+The same non-indexed scalar source and Project SDKs expose
+`batch_into::<export>(&mut sdk, &items, &mut output)` with the same encoded
+names, aliases and named arguments as `batch`. Pass an initialized
+`&mut [T]` for the export's result type. The function returns
+`Result<(), batch_into::BatchError>` without allocating a result vector.
+
+The SDK first checks the output length. A short slice returns
+`OutputTooShort { requested: usize, available: usize }` with the input
+and output lengths. Empty input always returns `Ok(())`. Otherwise the
+same whole-batch capacity check can return `Inconclusive` or
+`Insufficient { requested: usize, maximum: u32 }`. All three refusals
+leave output untouched, consume no crossings and make no host calls.
+
+Each checked call writes its result only after success, in input order.
+On success, `output[..items.len()]` holds the results and any extra slots
+retain their values. On `Call { completed: usize, error: NativeRustSdkCallError }`,
+`output[..completed]` holds the successful prefix and `output[completed..]`
+is unchanged. The error is the original call error. Actual crossing charges
+and host effects still apply, including those of the failing call.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API

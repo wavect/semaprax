@@ -1,10 +1,11 @@
 // node https.mjs /path/to/generated-workboard cert.pem key.pem (IP SAN 127.0.0.1)
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { generateKeyPairSync, X509Certificate } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { start, stop } from "./tests/fixture.mjs";
 
@@ -34,6 +35,54 @@ function startupFailures(root, cert, key) {
     reject([...args, "--setup"]);
     reject([...args, "--port", "0"]);
     reject(options(origin, cert, cert)); // readable PEM, wrong kind
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// Keep the real server on this exact origin throughout the offline checks.
+// Any attempt to start a second listener must fail or time out.
+function checkHttps(root, cert, key, baseURL) {
+  const { origin } = new URL(baseURL);
+  const dir = mkdtempSync(join(tmpdir(), "workboard-check-https-"));
+  const other = join(dir, "unrelated-private-key.pem");
+  try {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    writeFileSync(other, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
+    const expires = new Date(new X509Certificate(readFileSync(cert)).validTo).toISOString();
+    const flags = options(origin, cert, key);
+    const sensitive = [dir, root, cert, key, basename(other), "missing.pem", ...[cert, key, other].flatMap(file =>
+      readFileSync(file, "utf8").split(/\r?\n/).filter(line => line.length >= 24))];
+    function check(args, status = 2) {
+      const result = spawnSync(process.execPath, [join(root, "server.mjs"), "--check-https", ...args], {
+        cwd: dir, env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir },
+        timeout: 5000, encoding: "utf8",
+      });
+      assert.ifError(result.error);
+      const output = result.stdout + result.stderr;
+      assert.ok(!sensitive.some(value => output.includes(value)), "HTTPS check disclosed a path or PEM data");
+      assert.equal(result.status, status);
+      assert.equal(result.stdout, status === 0 ? `HTTPS configuration valid, leaf expires ${expires}\n` : "");
+      if (status === 0) assert.equal(result.stderr, "");
+      assert.deepEqual(readdirSync(dir), [basename(other)], "HTTPS check changed its working directory");
+    }
+    check(flags, 0);
+    check([]);
+    for (const i of [0, 2, 4]) {
+      const remaining = flags.toSpliced(i, 2);
+      check(remaining);
+      check([...remaining, flags[i]]);
+      check([...flags, ...flags.slice(i, i + 2)]);
+    }
+    for (const extra of [
+      ["--check-https"], ["--data", join(dir, "forbidden")], ["--host", "127.0.0.1"],
+      ["--port", "0"], ["--setup"], ["--migrate"], ["--init-account"], ["--backup-to", join(dir, "copy")],
+      ["--self-test"], ["--self-test-offline"], ["--unknown"], ["extra"],
+    ]) check([...flags, ...extra]);
+    check(options(origin + "/", cert, key));
+    check(options(origin.replace("127.0.0.1", "other.invalid"), cert, key));
+    check(options(origin, cert, other));
+    check(options(origin, key, key));
+    check(options(origin, cert, cert));
+    check(options(origin, cert, join(dir, "missing.pem")));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -129,7 +178,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [root, cert, key] = process.argv.slice(2);
   startupFailures(root, cert, key);
   const fixture = await startHttps(root, cert, key);
-  try { await exercise(fixture, readFileSync(cert)); }
-  finally { await fixture.stop(); }
+  try {
+    checkHttps(resolve(root), resolve(cert), resolve(key), fixture.baseURL);
+    await exercise(fixture, readFileSync(cert));
+  } finally { await fixture.stop(); }
   console.log("Workboard verified HTTPS passed");
 }

@@ -112,7 +112,7 @@ fn f64_circle_part(value: f64, part: i64) -> f64
     let s = near * near;
     let half = 0.5 * s;
     let line = 1.0 - half;
-    let quarter = turns - f64_floor(turns * 0.25) * 4.0;
+    let quarter = if turns < 4.0 { turns } else { turns - f64_floor(turns * 0.25) * 4.0 };
     let odd = quarter == 1.0 || quarter == 3.0;
     let sine_part = if odd { 1 } else { 0 };
     let cosine_part = if odd { 0 } else { 1 };

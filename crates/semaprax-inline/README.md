@@ -493,10 +493,36 @@ order. Both `()` and `unit` appear as `"unit"`. Without explicit bindings,
 never sends them to the SDK builder. Rust resolves the paths and checks
 the signatures when you build the caller.
 
+### Inspect the SEMAPRAX source
+
+Use `semaprax-inline preview --source [--diagnostic-json]` or the library
+function `semaprax_inline::write_source(input, output)` with the same
+configured builder. Only after the SDK preview succeeds do you receive
+the exact SEMAPRAX bytes sent to it, decoded from the literal or lowered
+from shorthand. The helper adds no SDK report or trailing newline.
+Rust-only `bind` clauses and host items are absent.
+
+Treat the source and its graph as private. They can include authored text
+and private helpers. From a trusted checkout with `semaprax` on `PATH`,
+inspect the bound example in a temporary directory. The graph command
+runs only if extraction succeeds.
+
+```sh
+(
+  set -e
+  umask 077
+  dir=$(mktemp -d ./inline-preview.XXXXXXXX)
+  trap 'rm -rf "$dir"' EXIT
+  target/inline-tools/debug/semaprax-inline preview --source \
+    < examples/calculator-rust/inline-functions/bound.rs > "$dir/math.spx"
+  semaprax graph "$dir/math.spx"
+)
+```
+
 ### Read preview diagnostics as JSON
 
-Add `--diagnostic-json` to either preview command when an editor or script
-needs a failure code and source positions. Success writes the same report
+Add `--diagnostic-json` to any preview command when an editor or script
+needs a failure code and source positions. Success writes the same
 bytes to stdout. A preview failure exits with 1, leaves stdout empty and
 writes one JSON line with sorted keys to stderr. Invalid command-line
 usage exits with 2 and writes ordinary usage text to stderr.

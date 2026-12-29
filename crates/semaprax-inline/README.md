@@ -5,6 +5,41 @@ The [working calculator](../../examples/calculator-rust/inline/src/main.rs)
 calls `sdk.apply(20)`. SEMAPRAX calls Rust's `twice` function and adds 2
 with checked arithmetic. The program prints `42`.
 
+## Create your first workspace
+
+From the checkout root, choose a fresh destination below an existing
+directory you control. The following creates a Rust calculator with a
+separate bridge crate and a pinned Cargo lock file.
+
+```sh
+cargo run --locked --offline --manifest-path crates/semaprax-inline/Cargo.toml \
+  --bin semaprax-inline -- new my-calculator --helper "$PWD/crates/semaprax-inline"
+```
+
+With a populated Cargo cache and the [native tools configured](#run-the-example),
+run the generated application. It checks the overflow case and prints `42`.
+
+```sh
+cargo run --locked --offline --manifest-path my-calculator/Cargo.toml
+```
+
+Edit `my-calculator/src/main.rs` to change the SEMAPRAX functions beside
+their Rust caller. The application declares `#![forbid(unsafe_code)]`.
+Cargo builds the checked native SDK in the separate `bridge` package.
+
+The `new` command reads no host program and invokes no build tools.
+It checks the selected helper directory, manifest and library file types.
+Only select a trusted checkout. Its absolute path is written into
+`bridge/Cargo.toml`, so update that dependency if you move the checkout.
+The starter uses the [bundled example](../../examples/calculator-rust/inline-functions)
+and creates and checks six files. Existing destinations are refused.
+Use a private parent directory without concurrent writers. Creation is
+not atomic and an interrupted run may leave a partial directory.
+
+To replay the native result and the refusal of an edited declaration
+against a stale bridge, run `bash scripts/opt3526.sh --starter-only /absolute/path/to/semaprax-inline`
+with the native tools and an absolute `TMPDIR`.
+
 ## Write functions directly in Rust
 
 For a pure calculation, write SEMAPRAX functions inside the macro. In
@@ -444,6 +479,7 @@ reports its code alone. The helper never echoes the builder's stderr.
 | `SPX-INLINE002` | Check the declaration grammar, one-block rule and parser limits. |
 | `SPX-INLINE003` | Check the builder diagnostic, source, selections and toolchain. |
 | `SPX-INLINE004` | The Rust invocation differs from the generated matcher. Rebuild the correct input through Cargo. |
+| `SPX-INLINE005` | Check the local helper and choose a fresh project directory below a writable parent. |
 
 ## Input limits
 

@@ -2,8 +2,10 @@
 # Replay the inline functions and bridge in one clean Cargo target. Set TMPDIR to SSD scratch.
 set -euo pipefail
 
-if (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only]" >&2
+if [[ ${1:-} == --starter-only && $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
+    starter=$2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -25,13 +27,19 @@ trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch" CARGO_TARGET_DIR="$scratch/target"
 example=examples/calculator-rust/inline-functions
 helper=crates/semaprax-inline
-mkdir -p "$scratch/$example/src" "$scratch/$example/bridge/src" "$scratch/$helper"
-cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
-cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
-cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
-cp "$example/src/main.rs" "$scratch/original.rs"
-cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs} "$scratch/"
-cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
+if [[ ${1:-} == --starter-only ]]; then
+    example="new calculator"
+    "$starter" new "$scratch/$example" --helper "$PWD/$helper"
+    cp "$scratch/$example/src/main.rs" "$scratch/original.rs"
+else
+    mkdir -p "$scratch/$example/src" "$scratch/$example/bridge/src" "$scratch/$helper"
+    cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
+    cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
+    cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
+    cp "$example/src/main.rs" "$scratch/original.rs"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs} "$scratch/"
+    cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
+fi
 cd "$scratch/$example"
 
 replay_caller() {
@@ -63,7 +71,9 @@ replay_caller() {
     echo "$name stale matcher rejected (SPX-INLINE004)"
 }
 
-if [[ $# == 0 ]]; then
+if [[ ${1:-} == --starter-only ]]; then
+    replay_caller inline-starter "$scratch/original.rs" 's/n > 0/n >= 0/'
+elif [[ $# == 0 ]]; then
     replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
     replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'
 fi

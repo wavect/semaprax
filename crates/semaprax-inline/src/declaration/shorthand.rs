@@ -319,7 +319,9 @@ mod tests {
             "fn divide(x: i64, y: i64) -> i64 requires (y != 0) requires (x > 0) ",
             "ensures (result >= 0) ensures (result <= x) { x / y }",
         )));
-        assert!(d.source.contains("fn zero() -> i64 ensures (result == 0) { 0 }"));
+        assert!(d
+            .source
+            .contains("fn zero() -> i64 ensures (result == 0) { 0 }"));
         let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
         assert_eq!(rebound.pattern, d.pattern);
         assert_eq!(rebound.source, d.source);

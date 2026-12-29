@@ -63,6 +63,45 @@ generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
 `SEMAPRAX_INLINE_BUILDER` configured and
 `python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
 
+## Check arguments and results at the boundary
+
+Use a parenthesized `requires` clause to check arguments before execution.
+Use `ensures` to check the returned value before the bridge publishes it.
+For example, the following function accepts nonnegative dividends and
+positive divisors.
+
+```rust
+use math_bridge::semaprax;
+
+semaprax! {
+    mod math;
+    fn divide(a: i64, b: i64) -> i64
+        requires (a >= 0)
+        requires (b > 0)
+        ensures (result >= 0)
+    {
+        a / b
+    }
+}
+```
+
+On an exported function, put any `uses { ... }` first, then all `requires`
+clauses and finally all `ensures` clauses. Each predicate uses the same
+scalar expression syntax as the body and must produce a Boolean. Only a
+postcondition can refer to the function's `result`. The verifier rejects
+Rust callbacks inside a predicate, even if the body can call them.
+A failed postcondition prevents publication of the value. It cannot undo
+effects that already happened in the body.
+
+The [native replay](../../examples/calculator-rust/inline-functions/contracts.rs)
+deliberately violates each kind of contract. A zero divisor returns
+`math::StatusClass::Contract` with code 1 before division. A negative
+quotient breaks the example's positive-result promise and returns code 2.
+Both are non-retryable. A later call with `84` and `2` returns `42`.
+Run `bash scripts/opt3526.sh --contracts-only` with the native tools
+configured to check both codes and rejection of a stale bridge after
+changing only the postcondition.
+
 ## Call a Rust function from the block
 
 The [callback example](../../examples/calculator-rust/inline-functions/callback.rs)

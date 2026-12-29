@@ -5,7 +5,9 @@ import { expect, test } from "@playwright/test";
 import { start, stop } from "./fixture.mjs";
 
 const root = process.env.SEMAPRAX_WORKBOARD_ROOT;
+const retitled = process.env.SEMAPRAX_RETITLED_WORKBOARD_ROOT;
 const previous = process.env.SEMAPRAX_OLD_WORKBOARD_ROOT;
+const projection = "x-semaprax-projection";
 const source = "x-semaprax-source", mismatch = "x-semaprax-source-mismatch";
 const message = "Application changed. Reload this page.";
 
@@ -17,10 +19,10 @@ async function refused(response) {
 
 // Node sends the array as two actual header lines. Each digest alone is
 // correct, so a first- or last-value implementation would run the action.
-function duplicate(target, headers, digest) {
+function duplicate(target, headers, pin, digest) {
   return new Promise((ok, fail) => {
     const req = request(target, { method: "POST", headers: {
-      ...headers, [source]: [digest, digest], "content-type": "application/json",
+      ...headers, [pin]: [digest, digest], "content-type": "application/json",
     } }, (res) => {
       let text = "";
       res.setEncoding("utf8");
@@ -29,16 +31,31 @@ function duplicate(target, headers, digest) {
       res.on("end", () => ok([res.statusCode, res.headers[mismatch], text]));
     });
     req.on("error", fail);
-    req.setTimeout(5000, () => req.destroy(new Error("duplicate source request timed out")));
+    req.setTimeout(5000, () => req.destroy(new Error("duplicate pin request timed out")));
     req.end("{}");
   });
 }
 
 test("bind Workboard reads, writes and CSV to the loaded source until explicit reload", async ({ page }) => {
   test.skip(!root || !previous, "set SEMAPRAX_WORKBOARD_ROOT and SEMAPRAX_OLD_WORKBOARD_ROOT to two Workboard projections");
+  await exercise(page, previous, source);
+});
+
+test("bind Workboard reads, writes and CSV to a projection of identical source until explicit reload", async ({ page }) => {
+  test.skip(!root || !retitled, "set SEMAPRAX_WORKBOARD_ROOT and SEMAPRAX_RETITLED_WORKBOARD_ROOT");
+  await exercise(page, retitled, projection);
+});
+
+async function exercise(page, staleRoot, pin) {
   const schema = (dir) => import(pathToFileURL(resolve(dir, "schema.js")).href);
-  const current = (await schema(root)).sourceDigest;
-  const old = (await schema(previous)).sourceDigest;
+  const live = await schema(root), staleSchema = await schema(staleRoot);
+  const field = pin === source ? "sourceDigest" : "projectionDigest";
+  const current = live[field], old = staleSchema[field];
+  const matchingSource = pin === projection ? { [source]: live.sourceDigest } : {};
+  if (pin === projection) {
+    expect(staleSchema.sourceDigest).toBe(live.sourceDigest);
+    expect(staleSchema.app.title).not.toBe(live.app.title);
+  }
   for (const digest of [current, old]) expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
   expect(old).not.toBe(current);
 
@@ -52,7 +69,7 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     return { "x-csrf-token": (await response.json()).token };
   };
   const write = async (target, data, digest, method = "POST") => page.request.fetch(target, {
-    method, data, headers: { ...await csrf(), ...(digest === undefined ? {} : { [source]: digest }) },
+    method, data, headers: { ...await csrf(), ...matchingSource, ...(digest === undefined ? {} : { [pin]: digest }) },
   });
   const read = async (target) => {
     const response = await page.request.get(target);
@@ -70,6 +87,14 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     expect((await write(endpoint("task"), { title: "Shared", points: 2, stage: "Open", review: "Open" })).status()).toBe(201);
 
     const before = await stored();
+    const staleHeaders = { ...matchingSource, [pin]: old };
+    for (const target of [session, session + "/csrf", row, endpoint("task?format=csv")]) {
+      const response = await page.request.get(target, { headers: staleHeaders });
+      await refused(response);
+      expect(response.headers()["set-cookie"]).toBeUndefined();
+    }
+    // A missing CSRF token would ordinarily reject this write with 403.
+    await refused(await page.request.post(action, { headers: staleHeaders, data: {} }));
     await refused(await write(session, undefined, old, "DELETE"));
     expect(await stored()).toEqual(before);
     for (const digest of [old, "invalid", current.slice(0, -1), current.toUpperCase()]) {
@@ -78,7 +103,7 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     }
     const headers = await csrf();
     const cookie = (await page.context().cookies(action)).map((c) => c.name + "=" + c.value).join("; ");
-    const [status, marker, text] = await duplicate(action, { ...headers, cookie }, current);
+    const [status, marker, text] = await duplicate(action, { ...headers, ...matchingSource, cookie }, pin, current);
     expect([status, marker, JSON.parse(text)]).toEqual([412, "1", { error: message }]);
     expect(await stored()).toEqual(before);
     // Legacy clients can still omit the optional header.
@@ -87,11 +112,14 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     expect(JSON.parse(latest[0]).points).toBe(3);
 
     const requests = [];
+    const livePins = [live.sourceDigest, live.projectionDigest];
+    for (const digest of livePins) expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     page.on("request", (req) => {
-      if (req.url().startsWith(url("api/"))) requests.push([req.method(), req.url(), req.headers()[source]]);
+      if (req.url().startsWith(url("api/")))
+        requests.push([req.method(), req.url(), req.headers()[source], req.headers()[projection]]);
     });
     await page.route(url("schema.js"), (route) => route.fulfill({
-      path: resolve(previous, "schema.js"), contentType: "text/javascript",
+      path: resolve(staleRoot, "schema.js"), contentType: "text/javascript",
     }), { times: 1 });
     const stale = page.waitForResponse(session);
     await page.goto(url("#/task/1"));
@@ -100,7 +128,7 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     const reload = page.getByRole("button", { name: "Reload page" });
     await expect(reload).toBeVisible();
     await expect(page.locator(".view-title, .hist")).toHaveCount(0);
-    expect(requests).toEqual([["GET", session, old]]);
+    expect(requests).toEqual([["GET", session, staleSchema.sourceDigest, staleSchema.projectionDigest]]);
     expect(await stored()).toEqual(latest);
 
     requests.length = 0;
@@ -116,12 +144,12 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
       page.waitForEvent("download"), page.getByRole("link", { name: "Export CSV" }).click(),
     ]);
     expect(await download.failure()).toBeNull();
-    expect(requests.every(([, , digest]) => digest === current)).toBe(true);
+    expect(requests.every(([, , src, proj]) => src === live.sourceDigest && proj === live.projectionDigest)).toBe(true);
     for (const target of [session, row, endpoint("~labels?entity=member"), row + "/history",
       session + "/csrf", endpoint("task/window?page=1"), endpoint("task?format=csv")]) {
-      expect(requests).toContainEqual(["GET", target, current]);
+      expect(requests).toContainEqual(["GET", target, ...livePins]);
     }
-    expect(requests.filter(([method]) => method !== "GET")).toEqual([["POST", action, current]]);
+    expect(requests.filter(([method]) => method !== "GET")).toEqual([["POST", action, ...livePins]]);
     const [saved, history, account] = await stored();
     expect(JSON.parse(saved).points).toBe(4);
     expect(JSON.parse(history).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
@@ -130,11 +158,11 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
     // the other real server. Don't forward the original session cookies.
     await page.goto(url("#/task/1"));
     await expect(page.locator(".hist > li")).toHaveCount(3);
-    const changed = await start(resolve(previous));
+    const changed = await start(resolve(staleRoot));
     try {
       await page.route(session + "/csrf", async (route) => {
         const response = await fetch(new URL("api/session/csrf", changed.baseURL), {
-          headers: { [source]: route.request().headers()[source] }, redirect: "error",
+          headers: { ...matchingSource, [pin]: route.request().headers()[pin] }, redirect: "error",
         });
         expect(response.status).toBe(412);
         expect(response.headers.has("set-cookie")).toBe(false);
@@ -144,7 +172,7 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
       requests.length = 0;
       await page.getByRole("button", { name: "Add point", exact: true }).click();
       await expect(reload).toBeVisible();
-      expect(requests).toEqual([["GET", session + "/csrf", current]]);
+      expect(requests).toEqual([["GET", session + "/csrf", ...livePins]]);
       expect(await stored()).toEqual([saved, history, account]);
       await reload.click();
       await expect(page.locator(".view-subtitle")).toHaveText("Points 4");
@@ -152,4 +180,4 @@ test("bind Workboard reads, writes and CSV to the loaded source until explicit r
       expect(requests.some(([method]) => method !== "GET")).toBe(false);
     } finally { await stop(changed); }
   } finally { await stop(fixture); }
-});
+}

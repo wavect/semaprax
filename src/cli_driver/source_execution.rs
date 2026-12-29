@@ -1434,7 +1434,11 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
                 output = Some(PathBuf::from(app_value(args.next())?))
             }
             "--title" if title.is_none() => title = Some(app_value(args.next())?),
-            "--entity" => entities.push(webapp_report::entity(args.next())?),
+            "--entity" => entities.push(webapp_report::operand(args.next())?),
+            "--new" => return Err(webapp_report::usage()),
+            "--verify-site" if flags.verify.is_none() => {
+                flags.verify = Some(webapp_report::operand(args.next())?)
+            }
             "--api" if !flags.api => flags.api = true,
             "--json" if !flags.json => flags.json = true,
             "--read-only" if !flags.read_only => flags.read_only = true,
@@ -1453,23 +1457,7 @@ pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
     if flags.is_report() || !entities.is_empty() {
         return webapp_report::print(&source, flags, output.is_some(), title, &entities);
     }
-    let options = webapp_report::options(title)?;
-    let projection = semaprax::webapp::generate_with_options(&source, &options)
-        .map_err(|errors| report(&errors, false))?;
-    if flags.api {
-        print!("{}", projection.api);
-        return Ok(());
-    }
-    let output = output.unwrap_or_else(|| PathBuf::from("webapp"));
-    semaprax::webapp::write(&output, &projection).map_err(|error| report(&[error], false))?;
-    println!(
-        "webapp {} -> {}: {}\nrun: node {}",
-        source.display(),
-        output.display(),
-        projection.counts.summary(),
-        output.join("server.mjs").display()
-    );
-    Ok(())
+    webapp_report::generate(&source, output, title, flags.api)
 }
 
 /// Already parsed options; route selection precedes ordinary checking/loading.

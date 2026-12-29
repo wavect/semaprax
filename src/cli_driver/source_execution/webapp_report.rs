@@ -1,6 +1,6 @@
-//! Separate starter creation and read-only reports from application generation.
+//! Webapp starter creation, read-only reports and generation.
 use semaprax::webapp::{self, ClientProjection, ProjectionOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(super) fn usage() -> u8 {
     eprintln!("usage: semaprax webapp <file> [-o|--output dir] [--title text] [--api]");
@@ -11,6 +11,7 @@ pub(super) fn usage() -> u8 {
     eprintln!(
         "       semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--entity <path>]..."
     );
+    eprintln!("       semaprax webapp <file> --verify-site <dir> [--title text]");
     eprintln!("       semaprax webapp --new <fresh-directory>");
     2
 }
@@ -22,13 +23,14 @@ pub(super) fn app_value(arg: Option<&str>) -> Result<&str, u8> {
         None
         | Some(
             "-o" | "--output" | "--title" | "--entity" | "--api" | "--json" | "--rust-client"
-            | "--rust-api" | "--read-only" | "--graph" | "--pin-projection" | "--new",
+            | "--rust-api" | "--read-only" | "--graph" | "--pin-projection" | "--new"
+            | "--verify-site",
         ) => Err(usage()),
         Some(value) => Ok(value),
     }
 }
 
-pub(super) fn entity(arg: Option<&str>) -> Result<&str, u8> {
+pub(super) fn operand(arg: Option<&str>) -> Result<&str, u8> {
     arg.filter(|value| !value.is_empty() && !value.starts_with('-'))
         .ok_or_else(usage)
 }
@@ -40,15 +42,16 @@ pub(super) struct Selectors<'a> {
     pub mode: Option<&'a str>,
     pub read_only: bool,
     pub pin: bool,
+    pub verify: Option<&'a str>,
 }
 
 impl Selectors<'_> {
     pub(super) fn is_report(&self) -> bool {
-        self.read_only || self.pin || self.json || self.mode.is_some()
+        self.read_only || self.pin || self.json || self.mode.is_some() || self.verify.is_some()
     }
 }
 
-pub(super) fn options(title: Option<&str>) -> Result<ProjectionOptions, u8> {
+fn options(title: Option<&str>) -> Result<ProjectionOptions, u8> {
     let options = ProjectionOptions::default();
     match title {
         None => Ok(options),
@@ -65,6 +68,24 @@ pub(super) fn print(
     title: Option<&str>,
     entities: &[&str],
 ) -> Result<(), u8> {
+    if let Some(directory) = flags.verify {
+        if output
+            || flags.api
+            || flags.json
+            || flags.mode.is_some()
+            || flags.pin
+            || flags.read_only
+            || !entities.is_empty()
+        {
+            return Err(usage());
+        }
+        let projection = webapp::generate_with_options(source, &options(title)?)
+            .map_err(|errors| super::report(&errors, false))?;
+        webapp::verify_site(Path::new(directory), &projection)
+            .map_err(|error| super::report(&[error], false))?;
+        println!("Verified all {} webapp files.", projection.files.len());
+        return Ok(());
+    }
     if output || (!flags.pin && title.is_some()) {
         return Err(usage());
     }
@@ -125,5 +146,30 @@ pub(super) fn starter(args: &[String]) -> Result<(), u8> {
         .map_err(|errors| super::report(&errors, false))?;
     webapp::write(&root.join("site"), &app).map_err(|error| super::report(&[error], false))?;
     println!("Created Workboard. Open README.md in the new directory for setup and deployment.");
+    Ok(())
+}
+
+pub(super) fn generate(
+    source: &Path,
+    output: Option<PathBuf>,
+    title: Option<&str>,
+    api: bool,
+) -> Result<(), u8> {
+    let options = options(title)?;
+    let projection = webapp::generate_with_options(source, &options)
+        .map_err(|errors| super::report(&errors, false))?;
+    if api {
+        print!("{}", projection.api);
+        return Ok(());
+    }
+    let output = output.unwrap_or_else(|| PathBuf::from("webapp"));
+    webapp::write(&output, &projection).map_err(|error| super::report(&[error], false))?;
+    println!(
+        "webapp {} -> {}: {}\nrun: node {}",
+        source.display(),
+        output.display(),
+        projection.counts.summary(),
+        output.join("server.mjs").display()
+    );
     Ok(())
 }

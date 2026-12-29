@@ -75,6 +75,95 @@ async function exercise(child, base, mode) {
   }
   const login = ({ email, password }, status) =>
     request(base, "session", status, "", "POST", { login: email, password });
+  const session = async account => {
+    const { cookie } = await login(account, 200);
+    const { pin } = await request(base, "session", 200, cookie);
+    assert.match(pin, /^[a-f0-9]{64}$/);
+    return { cookie, pin };
+  };
+  const change = ({ cookie, pin }, current, next, status) =>
+    request(base, "session/password", status, cookie, "POST",
+      { current_password: current, new_password: next }, pin);
+  const supplementary = "😀🚀";
+  if (mode === "self-revoke") {
+    for (const stage of [1, 2]) {
+      const signed = await session(changed);
+      const before = await control("status");
+      const pending = await hold(() => change(signed, changed.password, supplementary, 401));
+      if (stage === 2) {
+        // Arm preparation before releasing the completed verification.
+        assert.equal(await control("arm"), "armed");
+        const ready = receive();
+        child.send("release");
+        assert.equal(await Promise.race([ready, pending().then(() => "early response")]), "held");
+      }
+      const stalled = { started: before.started + stage, held: 1 };
+      assert.deepEqual(await control("status"), stalled);
+      await request(base, "session/all", 204, signed.cookie, "DELETE", undefined, signed.pin);
+      const revoked = snapshot();
+      child.send("release");
+      assert.equal((await pending()).cookie, undefined);
+      assert.deepEqual(await control("status"), { ...stalled, held: 0 });
+      assert.equal(snapshot(), revoked);
+      await request(base, "session", 401, signed.cookie);
+    }
+    await login(changed, 200);
+    return;
+  }
+  if (mode === "self-login" || mode === "self-admin") {
+    const unicode = { ...changed, password: supplementary };
+    const editing = mode === "self-admin";
+    const [current, next] = editing ? [unicode, changed] : [changed, unicode];
+    const signed = await session(current);
+    const admin = editing && await session(actor);
+    const pending = await hold(() => editing
+      ? request(base, "member/2", 409, admin.cookie, "PUT", member, admin.pin)
+      : login(current, 401));
+    await change(signed, current.password, next.password, 204);
+    const published = snapshot();
+    child.send("release");
+    const denied = await pending();
+    assert.equal(denied.cookie, undefined);
+    assert.equal(snapshot(), published);
+    await request(base, "session", 401, signed.cookie);
+    if (editing) await request(base, "session", 200, admin.cookie);
+    await login(current, 401);
+    await login(next, 200);
+    return;
+  }
+  if (mode === "self-unicode") {
+    const admin = await session(actor);
+    const account = { ...member, email: "unicode@example.test", password: "abcde\ufffd" };
+    const malformed = ["abcde\ud800", "abcde\udfff"];
+    const invalid = ["😀雪", ...malformed];
+    assert.equal(Buffer.byteLength(supplementary), 8);
+    assert.equal(Buffer.byteLength(invalid[0]), 7);
+    const before = snapshot();
+    for (const password of invalid) {
+      await request(base, "member", 400, admin.cookie, "POST", { ...account, password }, admin.pin);
+      await request(base, "member/2", 400, admin.cookie, "PUT", { ...changed, password }, admin.pin);
+    }
+    assert.equal(snapshot(), before);
+    await request(base, "member", 201, admin.cookie, "POST", account, admin.pin);
+    // Each malformed sign-in string would encode to the account's
+    // real password if Node silently replaced lone halves with U+FFFD.
+    for (const password of malformed) {
+      const denied = await login({ ...account, password }, 401);
+      assert.equal(denied.cookie, undefined);
+    }
+    const signed = await session(account);
+    const prior = snapshot();
+    for (const password of invalid) {
+      await change(signed, password, supplementary, 400);
+      await change(signed, account.password, password, 400);
+    }
+    assert.equal(snapshot(), prior);
+    await change(signed, account.password, supplementary, 204);
+    await login({ ...account, password: supplementary }, 200);
+    await request(base, "member/2", 200, admin.cookie, "PUT", { ...changed, password: supplementary }, admin.pin);
+    await login({ ...changed, password: supplementary }, 200);
+    return;
+  }
   if (mode === "setup") {
     const first = await hold(() => request(base, "member", 401, "", "POST", member));
     await request(base, "member", 201, "", "POST", actor);
@@ -162,6 +251,7 @@ async function exercise(child, base, mode) {
 
 async function serve(mode) {
   const args = mode === "setup" ? ["--setup", "--data", join(root, "first")] : ["--data", data];
+  if (mode.startsWith("self-")) args.push("--self-service-password");
   const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, script,
     ...args, "--port", "0"], { stdio: ["ignore", "pipe", "inherit", "ipc"] });
   const closed = once(child, "close");
@@ -195,7 +285,11 @@ try {
   await serve("ordinary");
   await serve("restart");
   await serve("revoke");
-  console.log("Workboard setup race, stale login, revoked writer, two-slot admission, restart and sign-in across account revocation passed");
+  await serve("self-revoke");
+  await serve("self-login");
+  await serve("self-admin");
+  await serve("self-unicode");
+  console.log("Workboard setup race, stale login, revoked writer, two-slot admission, restart, password races and Unicode passed");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

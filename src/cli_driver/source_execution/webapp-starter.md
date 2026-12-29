@@ -59,8 +59,34 @@ mkdir -p backups
 node site/server.mjs --data data --backup-to backups/before-edit
 ```
 
-Check that the command succeeded and keep the matching source and compiler
-version for recovery. Never delete `data/state.json` to force a restart.
+Check for `backup complete; restored users must sign in again` followed by
+`sha256=<64 lowercase hex>`. Save the 64 digits separately in a trusted
+record with the matching source and compiler version. This digest checks
+the published `state.json` bytes. It cannot authenticate a backup if both
+the file and record can be replaced. Never delete `data/state.json` to
+force a restart.
+
+## Restore and verify locally
+
+Use the matching generated app. Replace `HEX` with the saved digits alone.
+Keep paths stable under trusted parents and choose a fresh destination.
+The offline command accepts only these three flags and opens no listener.
+
+```sh
+node site/server.mjs --restore-from backups/before-edit --expect-sha256 HEX --data backups/restored
+```
+
+The backup must contain only the exact canonical, current, session-free
+`state.json`. Links to the backup directory or file are refused. After
+restore succeeds, start the new private copy on loopback.
+
+```sh
+node site/server.mjs --host 127.0.0.1 --port 0 --data backups/restored
+```
+
+Sign in and verify the records and audit history there. A restore can
+reactivate disabled accounts and bring back old passwords. Reapply
+revocations and rotate affected credentials before exposing the service.
 
 ## Inspect and regenerate
 
@@ -79,7 +105,7 @@ and verification. Keep the source filename unchanged. After both commands
 succeed, restart with the same data and reload the browser.
 
 If the stored schema changed, review the migration and test it on a
-backup copy before using `--migrate` on live data. Removed fields
+restored copy before using `--migrate` on live data. Removed fields
 can lose data. New, renamed or retyped fields may need migration functions.
 
 ## Deploying beyond loopback

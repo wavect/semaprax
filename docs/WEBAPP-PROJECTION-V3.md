@@ -269,7 +269,7 @@ writer continues serving. Choose a new directory outside `DIR` under an
 existing, trusted parent.
 
 ```sh
-node server.mjs --data DIR --backup-to NEW_DIR
+node server.mjs --data DIR --backup-to BACKUP_DIR
 ```
 
 No other flags are accepted. The command opens no listener and leaves
@@ -282,16 +282,45 @@ directory or a writer claim. Use only a copy that reported success. Retry
 with a new destination. Validation loads the snapshot into memory and
 checks the same constraints as startup, so allow room for a second process.
 
-Protect the copy like live data. It contains password hashes, personal
-data and audit history. Backup provides no encryption, replication or
-tamper detection.
+On success the first line remains `backup complete; restored users must sign in again`.
+The second line is `sha256=<64 lowercase hex>`, the SHA-256 digest of the
+exact `state.json` bytes published in `BACKUP_DIR`. Save the 64 digits
+separately in a trusted record alongside the matching app revision.
+Protect the backup like live data. It contains password hashes, personal
+data and audit history. The digest checks the bytes against your record.
+It cannot authenticate the backup if someone can replace both. The
+backup is unencrypted.
 
-To restore, run `node server.mjs --data NEW_DIR` with the same generated
-app on a private loopback interface. Startup rebuilds the mirrors. Sign
-in again and verify the records and audit history. Restoring can reactivate
-accounts disabled since the snapshot and reinstate old passwords. Reapply
-revocations and rotate affected credentials before exposing the service.
-Stop the local check and [start HTTPS](#direct-https) with `--data NEW_DIR`.
+### Restore a private copy
+
+Use the same generated app and replace `HEX` with the saved digits alone.
+Choose a fresh `NEW_DIR` outside the backup under an existing trusted
+parent. Keep the paths stable and the backup untouched during restore.
+
+```sh
+node server.mjs --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR
+```
+
+Restore accepts only these three flags, each once. It runs offline and
+opens no listener. The backup must be a directory containing exactly one
+regular file named `state.json`. Links to the directory or file and extra
+entries are refused. The bytes must match the saved digest and the
+canonical encoding of a current, session-free snapshot for this app.
+Restore creates a new private copy and leaves the backup unchanged.
+Use only a destination that reported success.
+
+Start the restored copy on loopback to rebuild its mirrors and inspect
+the data locally. Keep the original backup directory for future recovery.
+
+```sh
+node server.mjs --host 127.0.0.1 --port 0 --data NEW_DIR
+```
+
+Sign in again and verify the records and audit history. Restoring can
+reactivate accounts disabled since the snapshot and reinstate old passwords.
+Reapply revocations and rotate affected credentials before exposing the
+service. Stop the local check and [start HTTPS](#direct-https) with
+`--data NEW_DIR`.
 
 ## Sign-in and CSRF
 

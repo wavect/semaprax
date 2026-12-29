@@ -125,3 +125,83 @@ test("Tickets retains the draft when CSRF fails before dispatch", async ({ page 
     expect(existsSync(state)).toBe(false);
   });
 });
+
+// Trigger expiry deterministically. The browser receives a real AbortSignal on
+// each fetch, including the request that commits the ticket on the server.
+async function controlDeadlines(page) {
+  await page.addInitScript(() => {
+    const timers = new Map(), calls = [];
+    AbortSignal.timeout = ms => {
+      const controller = new AbortController();
+      timers.set(controller.signal, { controller, ms, id: timers.size });
+      return controller.signal;
+    };
+    const fetch = window.fetch.bind(window);
+    window.deadline = { calls };
+    window.fetch = async (url, options = {}) => {
+      const { method = "GET", signal } = options;
+      const path = new URL(url, location.href).pathname;
+      const timer = timers.get(signal);
+      calls.push([method, path, timer?.ms, timer?.id]);
+      const response = await fetch(url, options);
+      if (method === "POST" && path === "/api/ticket") {
+        // Headers arrived. Hold only body consumption until its own signal fires.
+        response.text = () => new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          window.deadline.bodyStatus = response.status;
+        });
+      }
+      return response;
+    };
+    window.deadline.expire = () => {
+      const last = [...timers.values()].at(-1);
+      last.controller.abort(new DOMException("Deadline expired", "TimeoutError"));
+    };
+  });
+}
+
+test("Tickets deadline before CSRF headers leaves the draft unsent", async ({ page }) => {
+  await controlDeadlines(page);
+  await tickets(page, async ({ url, button, alert, review, writes, state }) => {
+    let held;
+    await page.route(url("api/session/csrf"), route => { held = route; }, { times: 1 });
+    try {
+      await button("Create").click();
+      await expect.poll(() => !!held).toBe(true);
+      expect(await page.evaluate(() => window.deadline.calls)).toEqual([
+        ["GET", "/api/session/csrf", 30000, 0],
+      ]);
+      await page.evaluate(() => window.deadline.expire());
+      await expect(alert).toContainText("No change was sent");
+      await expect(review).toHaveCount(0);
+      await expect(button("Create")).toBeEnabled();
+      await expect(page.getByLabel("Contact email", { exact: true })).toHaveValue(ticket.contact);
+      await expect(page.getByLabel("Message", { exact: true })).toHaveValue(ticket.message);
+      await expect(page.getByLabel("Note code", { exact: true })).toHaveValue(ticket.note_code);
+      expect(writes()).toEqual([]);
+      expect(existsSync(state)).toBe(false);
+    } finally { await held?.abort(); }
+  });
+});
+
+test("Tickets deadline during a committed POST body allows review without replay", async ({ page }) => {
+  await controlDeadlines(page);
+  await tickets(page, async ({ button, alert, writes, published, recover }) => {
+    await button("Create").click();
+    await expect.poll(() => page.evaluate(() => window.deadline.bodyStatus)).toBe(201);
+    published([ticket], ["create"]);
+    expect(await page.evaluate(() => window.deadline.calls)).toEqual([
+      ["GET", "/api/session/csrf", 30000, 0],
+      ["POST", "/api/ticket", 30000, 1],
+    ]);
+    await page.evaluate(() => window.deadline.expire());
+    await expect(alert).toContainText("Request failed");
+    await expect(alert).toContainText("may have been saved");
+    await recover("Create");
+    expect(await page.evaluate(() => window.deadline.calls.slice(2))).toEqual([
+      ["GET", "/api/ticket/window", 30000, 2],
+    ]);
+    expect(writes()).toEqual([["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  });
+});

@@ -1468,3 +1468,22 @@ fn owned_inline_variants_lower_tails_and_preserve_nested_rust_results() {
         ])
     );
 }
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn owned_inline_maps_variant_payload_errors_after_unicode_comments() {
+    let path = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let option = "semaprax! { mod packet; owned; fn read(input: &[u8]) -> Option<Vec<u8>> { Some(bytes_copy(/* 雪🌍 */ missing)) } }";
+    let result = option
+        .replace("Option<Vec<u8>>", "Result<Vec<u8>, i64>")
+        .replace("Some(", "Ok(");
+    for (host, rust, lowered) in [(option, 100, 94), (result.as_str(), 103, 102)] {
+        json_failure(
+            inline(JSON_PREVIEW, host.as_bytes(), Some(Path::new(&path))),
+            "SPX-INLINE003",
+            Some("SPX-T202"),
+            Some((1, rust)),
+            Some((4, lowered)),
+        );
+    }
+}

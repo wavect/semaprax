@@ -723,6 +723,17 @@ fn preflight_sdk_batch_replays_bounds_fields_and_rollback() {
     let mut body = String::new();
     render_batch(&mut body, &descriptor, &bounds).unwrap();
     assert!(body.contains("pub mod batch{\n#![forbid(unsafe_code)]"));
+    let (_, into) = body
+        .split_once("pub mod batch_into{\n#![forbid(unsafe_code)]")
+        .unwrap();
+    assert_eq!(body.matches("spx_batch_exports!();").count(), 2);
+    assert_eq!(
+        body.matches("spx_admit_batch!(sdk,items,$cost);").count(),
+        2
+    );
+    assert!(into.contains("output:&mut [$ty]"));
+    assert!(!into.contains("Vec"));
+    assert!(into.contains("Ok(value)=>*slot=value"));
     assert!(body.contains(
         "batch_call!(spx_app_dot_core,::core::primitive::i64,Some(3);value,spx_64796e);"
     ));

@@ -667,6 +667,45 @@ pub(super) fn render_batch(
     validate_bounds(facts, bounds)?;
     validate_named(facts)?;
     let start = output.len();
+    // Both facades expand the same method, bound and alias inventory. The
+    // macros have no value-level names that could shadow an export alias.
+    output.push_str("macro_rules! spx_batch_exports {()=>{\n");
+    for (export, &bound) in facts.exports.iter().zip(bounds) {
+        let method = &export.public_method;
+        let fields = export
+            .parameters
+            .iter()
+            .map(|p| named_field(&p.name))
+            .collect::<Vec<_>>()
+            .join(",");
+        let cost = if bound == INCONCLUSIVE {
+            "None".to_owned()
+        } else {
+            format!("Some({bound})")
+        };
+        writeln!(
+            output,
+            "batch_call!({method},{},{cost};{fields});",
+            named_type(export.result)
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}}\n");
+    output.push_str(
+        r#"macro_rules! spx_admit_batch {
+($sdk:ident,$items:ident,$cost:expr)=>{
+let cost:Option<u32>=$cost;
+let Some(cost)=cost else{return Err(BatchError::Inconclusive)};
+let maximum=super::remaining_crossings($sdk)/cost;
+let requested=$items.len();
+if requested>maximum as usize{return Err(BatchError::Insufficient{requested,maximum})}
+}}
+"#,
+    );
     output.push_str(
         r#"/// Check the whole slice before entry. Host effects are never rolled back.
 pub mod batch{
@@ -695,12 +734,8 @@ pub fn $method<H:super::NativeRustSdkImports>(
 sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method]
 )->Result<Vec<$ty>,BatchError<$ty>>{
 if items.is_empty(){return Ok(Vec::new())}
-let cost:Option<u32>=$cost;
-let Some(cost)=cost else{return Err(BatchError::Inconclusive)};
-let maximum=super::remaining_crossings(sdk)/cost;
-let requested=items.len();
-if requested>maximum as usize{return Err(BatchError::Insufficient{requested,maximum})}
-let mut completed=Vec::with_capacity(requested);
+spx_admit_batch!(sdk,items,$cost);
+let mut completed=Vec::with_capacity(items.len());
 for _item in items{
 match sdk.$method($(_item.$field),*){
 Ok(value)=>completed.push(value),
@@ -710,33 +745,11 @@ Err(error)=>return Err(BatchError::Call{completed,error}),
 Ok(completed)
 }
 }}
+spx_batch_exports!();
+}
 "#,
     );
-    for (export, &bound) in facts.exports.iter().zip(bounds) {
-        let method = &export.public_method;
-        let fields = export
-            .parameters
-            .iter()
-            .map(|p| named_field(&p.name))
-            .collect::<Vec<_>>()
-            .join(",");
-        let cost = if bound == INCONCLUSIVE {
-            "None".to_owned()
-        } else {
-            format!("Some({bound})")
-        };
-        writeln!(
-            output,
-            "batch_call!({method},{},{cost};{fields});",
-            named_type(export.result)
-        )
-        .expect("writing generated Rust cannot fail");
-        if let Some(name) = direct_name(facts, &export.id) {
-            writeln!(output, "pub use self::{method} as {name};")
-                .expect("writing generated Rust cannot fail");
-        }
-    }
-    output.push_str("}\n");
+    output.push_str(include_str!("package/batch_into.rs.in"));
     finish_argument_module(output, start)
 }
 

@@ -34,6 +34,12 @@ if [[ ${1:-} == --callback-starter-only ]]; then
     "$starter" new "$scratch/$example" --helper "$PWD/$helper" --callbacks
     cp "$scratch/$example/src/main.rs" "$scratch/bound.rs"
     cmp "$bound" "$scratch/bound.rs"
+    "$starter" preview --rust-api < "$scratch/bound.rs" > "$scratch/api"
+    "$starter" preview --bindings < "$scratch/bound.rs" > "$scratch/bindings"
+    grep -Fq 'export math.apply ' "$scratch/api"
+    grep -Fq 'crate::host::double' "$scratch/bindings"
+    grep -Fq 'crate::host::record' "$scratch/bindings"
+    echo "inline-bound API and both callback paths verified"
 elif [[ ${1:-} == --starter-only ]]; then
     example="new calculator"
     "$starter" new "$scratch/$example" --helper "$PWD/$helper"

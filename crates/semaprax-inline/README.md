@@ -40,6 +40,29 @@ To replay the native result and the refusal of an edited declaration
 against a stale bridge, run `bash scripts/opt3526.sh --starter-only /absolute/path/to/semaprax-inline`
 with the native tools and an absolute `TMPDIR`.
 
+### Start with Rust callbacks
+
+Add `--callbacks` to create the same six files with an exact copy of
+[`bound.rs`](../../examples/calculator-rust/inline-functions/bound.rs) as
+`src/main.rs`. With the [preview tool](#preview-the-inline-rust-api) on
+`PATH` and the [native tools configured](#run-the-example), inspect the
+generated API and callback bindings before running the application.
+
+```sh
+semaprax-inline new my-callbacks --helper "$PWD/crates/semaprax-inline" --callbacks
+semaprax-inline preview --rust-api < my-callbacks/src/main.rs
+semaprax-inline preview --bindings < my-callbacks/src/main.rs
+cargo run --locked --offline --manifest-path my-callbacks/Cargo.toml
+```
+
+The caller checks that an empty grant fails, explicitly grants
+`host.math` with `math::connect(&["host.math"])?`, checks callback failure
+and prints `42` on success. Review the trusted Rust callbacks before
+running them. Neither preview executes them.
+
+To replay this starter with the same prerequisites and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --callback-starter-only /abs/path/to/semaprax-inline`.
+
 ## Write functions directly in Rust
 
 For a pure calculation, write SEMAPRAX functions inside the macro. In

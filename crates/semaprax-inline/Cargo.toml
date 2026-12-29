@@ -1,0 +1,15 @@
+[package]
+name = "semaprax-inline"
+version = "0.1.0"
+description = "Explicit Cargo build helper for inline native SEMAPRAX modules"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+proc-macro2 = "=1.0.107"
+serde_json = "=1.0.157"
+syn = { version = "=2.0.119", features = ["full"] }

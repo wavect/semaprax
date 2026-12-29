@@ -53,6 +53,17 @@ expect_rejection() {
 cp "$scratch/original.rs" src/main.rs
 expect_value 42
 sed 's/twice(value) + 2/twice(value) + 3/' "$scratch/original.rs" > src/main.rs
+# Compile the edited caller against the old matcher without invoking Cargo.
+# The stale declaration must fail before rustc can link the original archive.
+bindings=("$CARGO_TARGET_DIR"/debug/build/semaprax-calculator-inline-*/out/semaprax_inline.rs)
+[[ ${#bindings[@]} == 1 && -f ${bindings[0]} ]]
+if OUT_DIR=${bindings[0]%/*} "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+    -o "$scratch/stale.rmeta" 2>"$scratch/stale.err" || ! grep -Fq SPX-INLINE004 "$scratch/stale.err"; then
+    echo "Expected SPX-INLINE004 for a stale matcher." >&2
+    cat "$scratch/stale.err" >&2
+    exit 1
+fi
+echo "stale matcher rejected (SPX-INLINE004)"
 expect_value 43
 sed 's/twice(value) + 2/twice(value) +/' "$scratch/original.rs" > src/main.rs
 expect_rejection 'malformed SPX'

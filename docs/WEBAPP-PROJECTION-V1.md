@@ -161,7 +161,7 @@ the basename or output directory.
   you opened and the latest read. Integers stay exact, strings appear in
   quotes and references show their IDs. Comparing leaves your draft and
   original row guard intact. A deployment or session mismatch clears the view.
-- After a successful comparison, choose **Reapply my edits** in **Stored
+- When the comparison shows a change, choose **Reapply my edits** in **Stored
   changes**. This sends no request. The browser compares each typed field
   in the opened row, your current draft and the reviewed GET response.
   It keeps your edits and takes the reviewed values for fields you left
@@ -169,7 +169,8 @@ the basename or output directory.
   Different edits to the same field block the entire merge, even on
   separate lines of a string.
 - Reapplying also stops if the draft is invalid, the form cannot represent
-  the combined values or you no longer have write access. A refusal keeps
+  the combined values or the displayed policy denies the write. The server
+  checks current permissions again on every save. A refusal keeps
   the draft and original guard. On success, review the amended draft and
   choose **Save** explicitly. That PUT uses the reviewed row's guard.
   A further change to the stored values causes another 412. Reapplying

@@ -858,9 +858,9 @@ async function mutate(method, url, body, finish, original) {
   } finally { view.busy = false; }
 }
 
-// Keep the opened row as the write precondition. A comparison is a read
-// for this refusal only, even if the user submits again on the same route.
-function compareChanges(e, opened, current) {
+// Comparison alone never changes the draft or its guard. Only an edit
+// form can explicitly accept the reviewed row as a new baseline.
+function compareChanges(e, opened, current, reapply) {
   const result = h("div", {});
   const active = () => current() && button.isConnected;
   const compare = async () => {
@@ -883,6 +883,15 @@ function compareChanges(e, opened, current) {
           h("dt", {}, "Latest"), h("dd", {}, rt.encValue(field, latest[name]))));
       }
       result.replaceChildren(...(changes.length ? changes : ["Stored values match again."]));
+      if (reapply && changes.length) {
+        const note = h("div", { class: "err" });
+        const apply = h("button", { type: "button", onclick: () => {
+          if (!active() || !apply.isConnected || visible.busy) return;
+          const error = reapply(latest);
+          if (error) note.textContent = error;
+        } }, "Reapply my edits");
+        result.append(apply, note);
+      }
     } catch (err) {
       if (!active()) return;
       if (err instanceof SourceMismatch) return requireReload();
@@ -893,7 +902,10 @@ function compareChanges(e, opened, current) {
   return h("section", { class: "changes", "aria-label": "Stored changes" }, button, result);
 }
 
-function formView(e, row, current) {
+function formView(e, row, current, proposal) {
+  // A reapplied proposal initializes controls only. All policy, transition
+  // and request guards still use row, the exact version the user reviewed.
+  const initial = proposal ?? row;
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
   // A denial against the old values of other movable workflow fields
   // is not a proof about the full proposal. Compute legal edges once.
@@ -914,7 +926,7 @@ function formView(e, row, current) {
   const messages = new Map(isAcc ? [] : e.ruleMessages?.map(({ name, text }) => [name, text]));
   const normalized = new Map();
   const inputFor = (f) => {
-    const v = row ? row[f.name] : defaults?.get(f.name);
+    const v = initial ? initial[f.name] : defaults?.get(f.name);
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
       const cases = choices.get(f.name) || enums[f.enum];
@@ -972,7 +984,7 @@ function formView(e, row, current) {
     const raw = Object.create(null);
     for (const f of e.fields) {
       const value = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
-      raw[f.name] = normalized.has(f.name) && normalized.get(f.name) === value ? row[f.name] : value;
+      raw[f.name] = normalized.has(f.name) && normalized.get(f.name) === value ? initial[f.name] : value;
     }
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
@@ -997,6 +1009,23 @@ function formView(e, row, current) {
     if (pw && !pw.value && !row && !SETUP) errors.push({ field: "password", message: "is required" });
     if (!errors.length && !canW(e, r)) errors.push({ field: "", message: `you are not allowed to save this ${e.name}` });
     return { r, errors };
+  };
+  const reapply = (latest) => {
+    if (!canW(e, latest)) return "You cannot edit the reviewed row.";
+    // The user can keep typing while the comparison is visible.
+    const { r, errors } = draft();
+    if (errors.length) return "Check your draft before reapplying edits.";
+    const merged = Object.create(null);
+    for (const { name, label } of e.form || e.fields) {
+      const edited = r[name] !== row[name];
+      if (edited && latest[name] !== row[name] && r[name] !== latest[name])
+        return "Both edits changed " + (label || name) + ". Keep the original or latest value here before reapplying.";
+      merged[name] = edited ? r[name] : latest[name];
+    }
+    const replacement = formView(e, latest, current, merged);
+    if (!replacement) return "Cannot reapply these edits to the reviewed row. Your draft is unchanged.";
+    editor.replaceWith(replacement);
+    replacement.querySelector('[role="status"]').focus();
   };
   const preview = e.view && !isAcc && h("section", { "aria-label": "Draft preview", hidden: true });
   const clearPreview = () => {
@@ -1028,19 +1057,27 @@ function formView(e, row, current) {
         location.hash = `#/${e.path}/${row ? row.id : decode(e, res.data).id}`;
       } else if (row && !isAcc && res.status === 412) {
         show([{ field: "", message: res.data?.error || "This row changed." }]);
-        general.append(compareChanges(e, row, current));
+        general.append(compareChanges(e, row, current, reapply));
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
     }, row && { entity: e, row });
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
+  if (proposal) {
+    // A changed workflow or missing reference can make a select silently
+    // pick a different option. Verify the detached form before swapping it in.
+    const { r, errors } = draft();
+    if (errors.length || e.fields.some(f => r[f.name] !== proposal[f.name])) return null;
+  }
   if (preview) {
     form.addEventListener("input", refresh);
     form.addEventListener("change", refresh);
     refresh();
   }
-  return h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${labelOf(e.path, row.id)}` : "New " + e.name), form);
+  const editor = h("div", {}, h("h1", {}, row ? `Edit ${e.name} ${rowLabel(e, row)}` : "New " + e.name),
+    proposal && h("p", { role: "status", tabindex: "-1" }, "Edits reapplied. Review the draft and choose Save to submit it."), form);
+  return editor;
 }
 
 function del(e, row) {

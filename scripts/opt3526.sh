@@ -2,8 +2,8 @@
 # Replay the inline functions and bridge in one clean Cargo target. Set TMPDIR to SSD scratch.
 set -euo pipefail
 
-if (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only]" >&2
     exit 2
 fi
 
@@ -30,7 +30,7 @@ cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
 cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
 cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
 cp "$example/src/main.rs" "$scratch/original.rs"
-cp "$example"/{callback.rs,status.rs,contracts.rs} "$scratch/"
+cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs} "$scratch/"
 cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 cd "$scratch/$example"
 
@@ -67,11 +67,15 @@ if [[ $# == 0 ]]; then
     replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
     replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'
 fi
-if [[ ${1:-} != --contracts-only ]]; then
+if [[ $# == 0 || $1 == --status-only ]]; then
     # Keep the Rust signature identical and change only the declared status domain.
     replay_caller inline-status "$scratch/status.rs" 's/failure status "host\.math\.v1";/failure status "host.math.v2";/'
 fi
-if [[ ${1:-} != --status-only ]]; then
+if [[ $# == 0 || $1 == --contracts-only ]]; then
     # Change only the postcondition. The old bridge must reject the new promise.
     replay_caller inline-contracts "$scratch/contracts.rs" 's/ensures (result > 0)/ensures (result >= 0)/'
+fi
+if [[ $# == 0 || $1 == --locals-only ]]; then
+    # Change just one initializer while keeping every signature and use identical.
+    replay_caller inline-locals "$scratch/locals.rs" 's/let adjusted = doubled + 2;/let adjusted = doubled + 3;/'
 fi

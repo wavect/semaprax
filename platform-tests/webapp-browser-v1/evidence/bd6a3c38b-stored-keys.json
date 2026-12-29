@@ -1,0 +1,103 @@
+{
+  "node": "v24.15.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "script": {
+    "bytes": 4814,
+    "sha256": "921a6472d8d5235dab7d73ef9bf9213caa93b643b9ebe9d383fa8d83adb6e68f"
+  },
+  "files": {
+    "before": {
+      "schema.js": {
+        "bytes": 5293,
+        "sha256": "c9ce625b7c988ef84aa6ea118dd40171a19f02715e9f11d15a4352043b12121f"
+      },
+      "state.mjs": {
+        "bytes": 8606,
+        "sha256": "83f30155355f20cffff60194b09bca42556a5db59920b0f5e0a79d84a4ffb378"
+      },
+      "runtime.js": {
+        "bytes": 18892,
+        "sha256": "246e3cc0d054a2b8b98b054e8fdbcb193445e4c7631477f59bc948cfdf23086d"
+      }
+    },
+    "after": {
+      "schema.js": {
+        "bytes": 5293,
+        "sha256": "c9ce625b7c988ef84aa6ea118dd40171a19f02715e9f11d15a4352043b12121f"
+      },
+      "state.mjs": {
+        "bytes": 9062,
+        "sha256": "7365aa8906019b05300db1d2981695ae5d6bc8365a9e85b9819a5ff4fb062f74"
+      },
+      "runtime.js": {
+        "bytes": 19990,
+        "sha256": "399f30c2fdf0044d41e86ee85adab526510bece3e4aeb124a8e93f56298d6a82"
+      }
+    }
+  },
+  "rowsPerCase": 2048,
+  "warmupPairs": 2,
+  "measuredPairs": 5,
+  "firstMeasured": "before",
+  "alternating": true,
+  "duplicate": {
+    "input": {
+      "bytes": 154900,
+      "sha256": "7f8a9f172e880f9f859b4ecef54bfdace98a3d24251cf1f702eaabc605471e98"
+    },
+    "diagnostic": "stored constraints fail member: [{\"field\":\"email\",\"message\":\"email must be unique\"}]"
+  },
+  "member": {
+    "input": {
+      "bytes": 154903,
+      "sha256": "dfdec81ef21166267e95e3b7e4fc2c35b990492eee45fcc2f86d911cddc26f59"
+    },
+    "before": {
+      "samplesMs": [
+        111.62,
+        102.705,
+        87.647,
+        76.481,
+        79.326
+      ],
+      "medianMs": 87.647
+    },
+    "after": {
+      "samplesMs": [
+        6.505,
+        4.797,
+        4.576,
+        3.749,
+        4.134
+      ],
+      "medianMs": 4.576
+    }
+  },
+  "task": {
+    "input": {
+      "bytes": 163009,
+      "sha256": "6f8cbb63fd91855a93d4f53f78b23403aa824cf137ffb76b75ba4d9862aabd25"
+    },
+    "before": {
+      "samplesMs": [
+        13.838,
+        11.826,
+        12.477,
+        13.524,
+        13.171
+      ],
+      "medianMs": 13.171
+    },
+    "after": {
+      "samplesMs": [
+        5.717,
+        5.625,
+        5.584,
+        6.046,
+        6.5
+      ],
+      "medianMs": 5.717
+    }
+  }
+}

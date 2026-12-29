@@ -63,7 +63,10 @@ runtime files implement:
 - **Keys:** a duplicate value is a 400 naming the key's fields. The
   account's sign-in field is always unique. Candidate or stored-row key
   evaluation failures reject with the field and trap category; undecodable
-  input fields skip their dependent keys.
+  input fields skip their dependent keys. For a valid snapshot the loader
+  evaluates each key once per row. It records the earliest row for each
+  value and [rechecks the first affected row](../platform-tests/webapp-browser-v1/README.md#stored-key-validation)
+  with the ordinary key diagnostic order if it detects a duplicate or trap.
 - **Workflows:** rows are created in the variant's first case. An update
   that changes the field must pass the step. The UI offers only allowed next
   states.

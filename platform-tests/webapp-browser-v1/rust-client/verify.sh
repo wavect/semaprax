@@ -25,6 +25,7 @@ project "$teamdesk" teamdesk_web
 "$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --entity task >"$root/client/src/task_web.rs"
 "$SEMAPRAX_BIN" webapp "$teamdesk" --rust-client --read-only --entity task >"$root/client/src/reader_web.rs"
 "$SEMAPRAX_BIN" webapp "$root/workboard.spx" --rust-client --read-only >"$root/client/src/board_reader_web.rs"
+"$SEMAPRAX_BIN" webapp "$root/workboard.spx" --rust-client --read-only --entity member >"$root/client/src/member_reader_web.rs"
 project "$here/rust-client/edge.spx" edge_web
 cp "$here/lesson.spx" "$root/lesson.spx"
 "$SEMAPRAX_BIN" webapp "$root/lesson.spx" -o "$root/lesson"

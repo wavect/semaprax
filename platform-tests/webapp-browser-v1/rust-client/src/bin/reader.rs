@@ -5,6 +5,9 @@ mod board;
 #[path = "../reader_web.rs"]
 mod desk;
 
+#[path = "../member_reader_web.rs"]
+mod account;
+
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
 
@@ -65,6 +68,23 @@ fn workboard() {
         .unwrap();
     assert_eq!(rows[0].stage, Stage::Open);
     assert_eq!(board::member::list().method(), "GET");
+    let inactive = account::member::Filters {
+        active: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(
+        account::member::filtered(&inactive).path(),
+        "/api/member?filter.active=false"
+    );
+    let viewer = board::member::Filters {
+        active: Some(true),
+        viewer: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(
+        board::member::csv(&viewer).path(),
+        "/api/member?format=csv&filter.active=true&filter.viewer=false"
+    );
 
     let send = task::csv(&filters).send_with_async(async |get| {
         assert_eq!(get.method, "GET");

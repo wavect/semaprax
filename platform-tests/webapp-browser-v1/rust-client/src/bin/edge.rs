@@ -98,6 +98,29 @@ fn window_columns(row: &str) {
 
 fn main() -> Result<(), web::client::Error> {
     escaped_cases();
+    let mut flags = client::Filters {
+        spx_7370785f363437393665: Some(false),
+        mode: Some(Mode::Open),
+        ..Default::default()
+    };
+    let both = "filter.spx_64796e=false&filter.mode=Open";
+    assert_eq!(
+        client::filtered(&flags).path(),
+        format!("/api/client?{both}")
+    );
+    assert_eq!(
+        client::csv(&flags).path(),
+        format!("/api/client?format=csv&{both}")
+    );
+    assert_eq!(
+        client::page(1, None, &flags)?.path(),
+        format!("/api/client/page?limit=1&{both}")
+    );
+    flags.spx_7370785f363437393665 = Some(true);
+    assert_eq!(
+        client::window(1, &flags, None)?.path(),
+        "/api/client/window?page=1&filter.spx_64796e=true&filter.mode=Open"
+    );
     // The source field named like the escaped keyword must stay distinct.
     let filters = web::probe::Filters {
         search: Some("two words & q=".into()),

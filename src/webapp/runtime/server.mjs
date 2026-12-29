@@ -434,16 +434,19 @@ function collectionQuery(url, ent, mode) {
     } else if (mode === "list" && key === "format" && value === "csv") {
       csv = true;
     } else {
-      // The explicit namespace can address every enum, including q and
-      // format. Preserve ordinary bare filters on the original list route.
+      // Bare filters have legacy enum semantics only. An explicit filter
+      // must name a stored field and carry a canonical value of its type.
       const explicit = key.startsWith("filter.");
       if (mode !== "list" && !explicit) return null;
       const name = explicit ? key.slice(7) : key;
-      const field = ent.fields.find((f) => f.type === "enum" && f.name === name);
-      if (explicit && (!field || !enums[field.enum].includes(value))) return null;
-      if (!field) continue;
-      if (filters.has(name)) return null;
-      filters.set(name, value);
+      const field = ent.fields.find((f) => f.name === name);
+      if (explicit && field?.type === "bool") {
+        if (value !== "true" && value !== "false") return null;
+        filters.set(name, value === "true");
+      } else if (field?.type === "enum") {
+        if (filters.has(name) || (explicit && !enums[field.enum].includes(value))) return null;
+        filters.set(name, value);
+      } else if (explicit) return null;
     }
   }
   if (mode === "page" && limit === undefined) return null;
@@ -451,7 +454,7 @@ function collectionQuery(url, ent, mode) {
   const strings = ent.fields.filter((f) => f.type === "string");
   const matches = (row) => {
     if (q && !strings.some((f) => row[f.name].toLowerCase().includes(q))) return false;
-    for (const [name, value] of filters) if (value && row[name] !== value) return false;
+    for (const [name, value] of filters) if (value !== "" && row[name] !== value) return false;
     return true;
   };
   return { limit, after, csv, matches, number, sort, computed, direction, pageLabels: seen.has("labels") };

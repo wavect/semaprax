@@ -87,9 +87,13 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(
         routes["page"]["query"],
         json!({"limit":{"required":true,"min":1,"max":100},"after":"exclusive_positive_i64",
-            "q":"string","filter.{enum_field}":"case"})
+            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false"})
     );
     assert_eq!(routes["list"]["query"]["filter.{enum_field}"], "case");
+    assert_eq!(
+        routes["list"]["query"]["filter.{bool_field}"],
+        "true_or_false"
+    );
     assert_eq!(routes["list"]["reserved"], json!(["q", "format"]));
     assert_eq!(routes["list"]["invalid_query"], 400);
     assert_eq!(
@@ -120,7 +124,7 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(
         routes["window"]["query"],
         json!({"page":{"required":true,"min":1,"max":2147483647},
-            "q":"string","filter.{enum_field}":"case",
+            "q":"string","filter.{enum_field}":"case","filter.{bool_field}":"true_or_false",
             "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort","labels":"page"})
     );
     assert_eq!(
@@ -537,6 +541,8 @@ fn rust_api_inventory_binds_source_permissions_actions_and_selected_order() {
     let (member, task) = entities.split_once("mod task [read-write]\n").unwrap();
     assert!(!member.contains("Fields {") && !member.contains("actions::"));
     assert!(!member.contains("password:"));
+    assert!(member
+        .contains("Filters {search:Option<String>, active:Option<bool>, viewer:Option<bool>}"));
     assert!(
         task.contains("Fields {title:String, points:i64, stage:enums::Stage, review:enums::Stage}")
     );
@@ -749,6 +755,7 @@ fn rust_api_names_match_client_escapes_in_fields_actions_and_filters() {
     assert!(
         text.contains("actions::spx_756e696f6e::Input {input_weight:f64, input_mode:enums::Mode}")
     );
+    assert!(text.contains("Filters {search:Option<String>, spx_7370785f363437393665:Option<bool>, mode:Option<enums::Mode>}"));
     let (_, probe) = text.split_once("mod probe [read-write]").unwrap();
     assert!(probe
         .contains("Fields {search:enums::Mode, spx_7370785f373336353631373236333638:enums::Mode,"));

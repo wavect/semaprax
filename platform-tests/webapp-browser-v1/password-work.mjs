@@ -1,0 +1,151 @@
+// node password-work.mjs /path/to/generated/workboard (Node.js 22+)
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const script = resolve(process.argv[2], "server.mjs");
+const root = mkdtempSync(join(tmpdir(), "semaprax-password-work-"));
+const data = join(root, "data"), preload = join(root, "hold.mjs");
+const snapshot = () => readFileSync(join(data, "state.json"), "utf8");
+const actor = { email: "actor@example.test", active: true, viewer: false, password: "actor-password" };
+const member = { email: "member@example.test", active: true, viewer: false, password: "initial-password" };
+const changed = { ...member, password: "changed-password" };
+
+// Only the child loads this observer. Run the real derivation and delay
+// delivering its result, never passing credentials or derived bytes over IPC.
+const observer = `
+  import crypto from "node:crypto";
+  import { syncBuiltinESMExports } from "node:module";
+  const derive = crypto.scrypt, held = [];
+  let holdNext = false, started = 0;
+  crypto.scrypt = (...args) => {
+    started++;
+    const hold = holdNext;
+    holdNext = false;
+    const done = args.pop();
+    return derive(...args, (error, key) => {
+      if (!hold || error) return done(error, key);
+      held.push(() => done(null, key));
+      process.send("held");
+    });
+  };
+  syncBuiltinESMExports();
+  process.on("message", command => {
+    if (command === "arm") { holdNext = true; process.send("armed"); }
+    if (command === "status") process.send({ started, held: held.length });
+    if (command === "release") for (const deliver of held.splice(0)) deliver();
+  });
+`;
+
+async function request(base, path, status, cookie = "", method = "GET", body) {
+  const headers = { cookie };
+  if (method !== "GET") {
+    const seed = await request(base, "session/csrf", 200, cookie);
+    headers.cookie = [cookie, seed.cookie].filter(Boolean).join("; ");
+    headers["x-csrf-token"] = seed.value.token;
+    headers["content-type"] = "application/json";
+  }
+  const res = await fetch(base + path, {
+    method, headers, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+  const text = await res.text();
+  assert.equal(res.status, status, method + " " + path + " returned " + res.status);
+  return { value: text && JSON.parse(text), cookie: res.headers.get("set-cookie")?.split(";")[0],
+    retry: res.headers.get("retry-after") };
+}
+
+async function exercise(child, base) {
+  const receive = async () => (await once(child, "message", { signal: AbortSignal.timeout(10000) }))[0];
+  const control = command => {
+    const reply = receive();
+    child.send(command);
+    return reply;
+  };
+  async function hold(start) {
+    assert.equal(await control("arm"), "armed");
+    const ready = receive(), response = start();
+    const early = response.then(() => "request completed before scrypt release");
+    assert.equal(await Promise.race([ready, early]), "held");
+    return () => response;
+  }
+  const login = ({ email, password }, status) =>
+    request(base, "session", status, "", "POST", { login: email, password });
+  const writer = (await login(actor, 200)).cookie;
+  assert.match(writer, /^sid=[0-9a-f]{64}$/);
+  assert.equal((await request(base, "member", 201, writer, "POST", member)).value.id, 2);
+
+  // The old credential matched when this derivation started.
+  const stale = await hold(() => login(member, 401));
+  await request(base, "member/2", 200, writer, "PUT", changed);
+  const updated = snapshot();
+  child.send("release");
+  const denied = await stale();
+  assert.equal(denied.cookie, undefined);
+  assert.deepEqual(denied.value, { error: "invalid sign-in" });
+  assert.equal(snapshot(), updated);
+
+  // Writes and unknown logins must share the same two slots. A third
+  // request must finish before release, without starting another scrypt.
+  const write = await hold(() => request(base, "member/2", 401, writer, "PUT",
+    { ...member, password: "never-committed" }));
+  const unknown = await hold(() => login({ ...actor, email: "unknown@example.test" }, 401));
+  const busy = await control("status");
+  assert.equal(busy.held, 2);
+  assert.equal((await request(base, "session", 200, writer)).value.email, actor.email);
+  const excess = await login(changed, 503);
+  assert.equal(excess.retry, "1");
+  assert.equal(excess.cookie, undefined);
+  assert.deepEqual(await control("status"), busy);
+  assert.equal(snapshot(), updated);
+
+  await request(base, "session", 204, writer, "DELETE");
+  const signedOut = snapshot();
+  child.send("release");
+  await write();
+  assert.deepEqual((await unknown()).value, denied.value);
+  assert.deepEqual(await control("status"), { started: busy.started, held: 0 });
+  assert.equal(snapshot(), signedOut);
+  await request(base, "session", 401, writer);
+  const fresh = await login(changed, 200);
+  assert.equal((await request(base, "session", 200, fresh.cookie)).value.id, 2);
+}
+
+async function serve() {
+  const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, script,
+    "--data", data, "--port", "0"], { stdio: ["ignore", "pipe", "inherit", "ipc"] });
+  const closed = once(child, "close");
+  try {
+    const base = await new Promise((ok, fail) => {
+      let output = "";
+      const timer = setTimeout(() => fail(new Error("server startup timed out")), 10000);
+      child.once("error", fail);
+      child.once("exit", () => { clearTimeout(timer); fail(new Error("server exited before startup")); });
+      child.stdout.on("data", chunk => {
+        output += chunk;
+        const match = /listening on (http:\/\/127\.0\.0\.1:\d+)\//.exec(output);
+        if (match) { clearTimeout(timer); ok(match[1] + "/api/"); }
+      });
+    });
+    await exercise(child, base);
+  } finally {
+    if (child.connected) child.send("semaprax.webapp.stop.v1");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    try { assert.deepEqual(await closed, [0, null]); } finally { clearTimeout(timer); }
+  }
+}
+
+try {
+  const init = spawnSync(process.execPath, [script, "--init-account", "--data", data],
+    { input: JSON.stringify(actor), timeout: 10000 });
+  assert.ifError(init.error);
+  assert.equal(init.status, 0);
+  writeFileSync(preload, observer);
+  await serve();
+  console.log("Workboard stale login, revoked writer and two-slot password admission passed");
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

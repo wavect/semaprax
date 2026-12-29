@@ -151,13 +151,16 @@ fn main() -> Result<(), packet::CallError> {
 ```
 
 Each public call creates a fresh SDK. For example, `packet::copy` returns
-`Result<Vec<u8>, packet::CallError>`. The error supports `Debug` only.
+`Result<Vec<u8>, packet::CallError>`. The error implements `Debug`.
 Use `private fn` for helpers that stay inside SEMAPRAX.
 
 Inputs can be `i64`, `bool`, `&str` or `&[u8]`. The borrowed types lower to
 `borrow str` and `borrow Slice<u8>`. Results can be `bool`, `i64`,
 `Vec<u8>` (SEMAPRAX `Bytes`) or `u64` (SEMAPRAX `usize`, as returned by
-`byte_len(input)`). This form excludes contracts, imports and permits.
+`byte_len(input)`). The combined borrowed input limit is 65,536 bytes
+per call, including arguments a branch does not read. A returned vector
+owns its bytes independently of the inputs. This form excludes contracts,
+imports and permits.
 
 With the [preview tool](#preview-the-inline-rust-api), use `--source`
 to inspect the lowered module including private helpers. For owned blocks,

@@ -1,4 +1,4 @@
-//! Read-only client projections through the actual binary.
+//! Webapp generation and client projections through the actual binary.
 use super::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -1139,6 +1139,111 @@ fn webapp_pinned_rust_clients_reject_conflicts_without_publication() {
             "{out:?}"
         );
         unchanged(&root, board);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn workboard_projection(root: &Path) -> semaprax::webapp::Projection {
+    let source = root.join("workboard.spx");
+    fs::write(
+        &source,
+        include_bytes!("../../examples/webapp/workboard.spx"),
+    )
+    .unwrap();
+    semaprax::webapp::generate(&source).unwrap()
+}
+
+#[test]
+fn webapp_output_checks_the_complete_manifest_before_creating_directories() {
+    use semaprax::webapp::write;
+    let root = fixture();
+    let mut projection = workboard_projection(&root);
+    let parent = root.join("absent");
+    let output = parent.join("site");
+    let original = projection.files.clone();
+    for case in ["name", "order", "short", "long"] {
+        projection.files.clone_from(&original);
+        match case {
+            "name" => projection.files[7].0 = "../escaped".into(),
+            "order" => projection.files.swap(1, 2),
+            "short" => drop(projection.files.pop()),
+            "long" => projection.files.push(original[7].clone()),
+            _ => unreachable!(),
+        }
+        let error = write(&output, &projection).unwrap_err();
+        assert_eq!(error.code, "SPX-WA104", "{case}");
+        assert!(!parent.exists(), "{case}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_output_preflights_late_entries_and_replaces_hard_links_without_truncating_aliases() {
+    use semaprax::webapp::write;
+    let root = fixture();
+    let projection = workboard_projection(&root);
+    let site = root.join("site");
+    fs::create_dir(&site).unwrap();
+    let unrelated = site.join("notes.txt");
+    fs::write(&unrelated, "keep").unwrap();
+    assert_eq!(write(&site, &projection).unwrap_err().code, "SPX-WA104");
+    assert_eq!(fs::read_dir(&site).unwrap().count(), 1);
+    fs::remove_file(&unrelated).unwrap();
+    write(&site, &projection).unwrap();
+    fs::write(&unrelated, "keep").unwrap();
+
+    let first = site.join("schema.js");
+    let previous = format!("{}old schema", semaprax::webapp::SCHEMA_HEADER);
+    fs::write(&first, &previous).unwrap();
+    let last = site.join("style.css");
+    fs::remove_file(&last).unwrap();
+    fs::create_dir(&last).unwrap();
+    assert_eq!(write(&site, &projection).unwrap_err().code, "SPX-WA104");
+    assert_eq!(fs::read_to_string(&first).unwrap(), previous);
+    fs::remove_dir(&last).unwrap();
+
+    fs::hard_link(&unrelated, &last).unwrap();
+    write(&site, &projection).unwrap();
+    assert_eq!(fs::read_to_string(&unrelated).unwrap(), "keep");
+    for (name, text) in projection.files {
+        assert_eq!(fs::read_to_string(site.join(name)).unwrap(), text);
+    }
+    assert_eq!(fs::read_dir(&site).unwrap().count(), 9);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn webapp_output_refuses_linked_root_schema_and_late_entries_before_writing() {
+    use semaprax::webapp::write;
+    use std::os::unix::fs::symlink;
+    let root = fixture();
+    let projection = workboard_projection(&root);
+    let site = root.join("site");
+    let linked = root.join("linked");
+    fs::create_dir(&site).unwrap();
+    symlink(&site, &linked).unwrap();
+    assert_eq!(write(&linked, &projection).unwrap_err().code, "SPX-WA104");
+    assert_eq!(fs::read_dir(&site).unwrap().count(), 0);
+
+    write(&site, &projection).unwrap();
+    let previous = format!("{}old schema", semaprax::webapp::SCHEMA_HEADER);
+    fs::write(site.join("schema.js"), &previous).unwrap();
+    for name in ["schema.js", "style.css"] {
+        let path = site.join(name);
+        let target = root.join(name);
+        fs::rename(&path, &target).unwrap();
+        let original = fs::read(&target).unwrap();
+        symlink(&target, &path).unwrap();
+        assert_eq!(write(&site, &projection).unwrap_err().code, "SPX-WA104");
+        assert_eq!(fs::read_link(&path).unwrap(), target);
+        assert_eq!(fs::read(&target).unwrap(), original);
+        assert_eq!(
+            fs::read_to_string(site.join("schema.js")).unwrap(),
+            previous
+        );
+        fs::remove_file(&path).unwrap();
+        fs::rename(target, path).unwrap();
     }
     fs::remove_dir_all(root).unwrap();
 }

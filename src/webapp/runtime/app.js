@@ -67,7 +67,9 @@ async function api(method, url, pin, body, beginWrite, match) {
   let data = null;
   if (text) try { data = rt.parseJSON(text); } catch { /* non-JSON body */ }
   const received = unbound && method === "GET" && r.status === 200 ? r.headers?.get(sessionHeader) : null;
-  return { status: r.status, data, pin: received };
+  const passwordChange = method === "GET" && url === "/api/session/all" &&
+    r.headers?.get("x-semaprax-password-change") === "1";
+  return { status: r.status, data, pin: received, passwordChange };
 }
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
 let I = Object.create(null); // path -> Map(id -> row), or Map(id -> string) for label-only dependencies
@@ -196,14 +198,14 @@ async function loadRoute(target, me, setup, pin, current) {
   }
   if (kind === "sessions") {
     if (!me) return { rows, index }; // Setup is not a signed-in session.
-    const { status, data } = await api("GET", "/api/session/all", pin);
+    const { status, data, passwordChange } = await api("GET", "/api/session/all", pin);
     if (!current() || status === 401) return null;
     const require = ok => { if (!ok) throw new Error("invalid session summary (" + status + ")"); };
     require(status === 200 && exactKeys(data, "active", "issuedAt", "expiresAt"));
     const active = decodeCount(data.active, require);
     const issuedAt = decodeCount(data.issuedAt, require), expiresAt = decodeCount(data.expiresAt, require);
     require(active > 0 && issuedAt < expiresAt && expiresAt <= 8_640_000_000_000_000);
-    return { rows, index, sessions: { active, issuedAt, expiresAt } };
+    return { rows, index, sessions: { active, issuedAt, expiresAt, passwordChange } };
   }
   if (kind === "list") {
     // Reuse search terms only for the same session. Labels belong to this
@@ -1286,7 +1288,66 @@ function sessionNotice(message) {
     message, " ", check));
   check.focus();
 }
-function sessionReview({ active, issuedAt, expiresAt }, current) {
+function passwordForm(current) {
+  const pin = PIN;
+  const password = autocomplete => h("input", { type: "password", required: true, autocomplete });
+  const old = password("current-password"), next = password("new-password"), confirm = password("new-password");
+  const button = h("button", { type: "submit", class: "pri" }, "Change password");
+  const error = h("div", { class: "err", role: "alert" });
+  const active = () => current() && pin === PIN && button.isConnected;
+  const reset = () => { old.value = next.value = confirm.value = ""; };
+  const unconfirmed = () => sessionNotice("Password change not confirmed. Check your session before trying to sign in again.");
+  async function submit(event) {
+    event.preventDefault();
+    if (!active() || button.disabled) return;
+    error.textContent = !old.value ? "Enter your current password."
+      : rt.len(next.value) < 8n ? "New password must be at least 8 bytes."
+      : old.value === next.value ? "New password must be different from the current password."
+      : next.value !== confirm.value ? "New passwords do not match." : "";
+    if (error.textContent) {
+      reset();
+      old.focus();
+      return;
+    }
+    const body = JSON.stringify({ current_password: old.value, new_password: next.value });
+    reset();
+    for (const control of [old, next, confirm, button]) control.disabled = true;
+    let dispatched = false;
+    try {
+      const res = await api("POST", "/api/session/password", pin, body, () => {
+        if (!active()) return false;
+        dispatched = true;
+        return true;
+      });
+      if (!res || !active()) return;
+      if (res.status === 204 || sessionRejected(res)) return signIn();
+      if (res.status === 503 && res.data?.committed === true)
+        return sessionNotice("Password changed and all sessions ended. The change was committed. Ask the operator to restart the server to repair persistence mirrors.");
+      if (res.status === 400) error.textContent = "Password change rejected. Check your passwords.";
+      else if (res.status === 403 && res.data?.error === "invalid current password")
+        error.textContent = "Current password is incorrect.";
+      else if (res.status === 429 || (res.status === 503 && res.data?.error === "password service busy"))
+        error.textContent = "Password service busy. Try again later.";
+      else return unconfirmed();
+    } catch (err) {
+      if (!active()) return;
+      if (err instanceof SourceMismatch) return requireReload();
+      if (dispatched) return unconfirmed();
+      error.textContent = "Cannot reach the server. No password change was sent.";
+    } finally {
+      if (active()) {
+        reset();
+        for (const control of [old, next, confirm, button]) control.disabled = false;
+      }
+    }
+  }
+  return h("form", { onsubmit: submit, novalidate: true },
+    h("h2", {}, "Change password"),
+    h("p", {}, "Changing your password signs you out on every device, including this one."),
+    h("label", {}, "Current password", old), h("label", {}, "New password", next),
+    h("label", {}, "Confirm new password", confirm), error, button);
+}
+function sessionReview({ active, issuedAt, expiresAt, passwordChange }, current) {
   const time = ms => {
     const date = new Date(ms);
     return h("time", { datetime: date.toISOString() }, date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "long" }));
@@ -1297,7 +1358,8 @@ function sessionReview({ active, issuedAt, expiresAt }, current) {
     h("p", {}, "Use Sign out to end only this session. Ending all sessions signs you out of this account on every device, including this one."),
     h("button", { type: "button", class: "del", onclick: event => {
       if (current()) void signOut(event, true);
-    } }, "End all sessions"));
+    } }, "End all sessions"),
+    passwordChange && passwordForm(current));
 }
 
 async function signOut(event, all = false) {

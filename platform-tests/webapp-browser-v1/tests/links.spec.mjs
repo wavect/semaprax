@@ -98,8 +98,12 @@ test("detail links isolate readable children, reject malformed groups and discar
         .map(labels => contacts({ total: labels.length, labels })),
     ];
     const retry = page.getByRole("button", { name: "Retry" });
+    // Keep interception active across retries and the following history read.
+    let reply;
+    const inject = route => route.fulfill(reply);
+    await page.route(limited, inject);
     for (const json of invalid) {
-      await page.route(limited, route => route.fulfill({ json }), { times: 1 });
+      reply = { json };
       if (json === invalid[0]) await visit(1);
       else {
         const previous = await retry.elementHandle();
@@ -115,12 +119,13 @@ test("detail links isolate readable children, reject malformed groups and discar
     const hostile = "<img src=x onerror=alert(1)> & Co";
     const body = JSON.stringify(contacts({ total: 2 })).replace(JSON.stringify(item),
       '{"id":9007199254740992,"label":"Other"},{"id":9007199254740993,"label":' + JSON.stringify(hostile) + '}');
-    await page.route(limited, route => route.fulfill({ contentType: "application/json", body }), { times: 1 });
+    reply = { contentType: "application/json", body };
     await retry.click();
     await expect(page.locator('#main a[href="#/contact/9007199254740993"]')).toHaveText(hostile);
     await expect(page.locator('#main a[href="#/contact/9007199254740992"]')).toHaveText("Other");
     await expect(page.locator("#main img")).toHaveCount(0);
     await expect(history).toBeVisible();
+    await page.unroute(limited, inject);
     await page.reload();
     await expect(north).toBeVisible();
     await expect(history).toBeVisible();

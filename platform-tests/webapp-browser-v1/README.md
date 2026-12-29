@@ -298,6 +298,26 @@ SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_LINKS_ROOT="$LINKS" \
   ./node_modules/.bin/playwright test tests/links.spec.mjs --workers=1
 ```
 
+### Limiting related rows
+
+Run `node measure-links.mjs "$LINKS"` on the projection above. The fixture
+checks the exact response for 1,000 readable children with IDs above the
+safe JavaScript integer range. Run `node rollup-server.mjs "$OUT_DIR"`
+on TeamDesk to check that hidden rows stay out of both labels and totals.
+
+| Query | Labels returned | Response body bytes |
+| --- | ---: | ---: |
+| None | 1,000 | 52,048 |
+| `?limit=5` (detail page) | 5 | 321 |
+| `?limit=0` | 0 | 62 |
+| `?limit=25` | 25 | 1,361 |
+
+Measured locally on Node v24.15.0 with the Web generator and runtime at
+`4c1b152f9` and the compiler library built at `3372a43f3`. The detail page
+saved 99.38% of the uncompressed incoming link body on this fixture.
+Exact totals still require a scan. The limit bounds the number of labels
+per field, and individual label sizes can vary. This measures no latency.
+
 ## Display label reads
 
 Run the two measurements above for forms and destinations with the

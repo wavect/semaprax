@@ -92,7 +92,12 @@ The translation keeps SEMAPRAX semantics:
 - `f64` is an IEEE double, as in SEMAPRAX (`1.0 / 0.0` is infinity).
 - `&&` and `||` stay lazy, and evaluation is left to right.
 - `string_len` counts UTF-8 bytes and `string_len_chars` Unicode scalars.
-  `char` ordering compares scalar values.
+  `char` ordering compares scalar values. Ordered string expressions use
+  unsigned UTF-8 lexicographic order, which agrees with scalar order. For
+  example, U+E000 precedes U+10000. The shared runtime stops at the first
+  differing scalar without encoding both operands. This rule covers
+  SEMAPRAX expressions in the browser and server, independently of table
+  sorting.
 - A failing rule rejects the row. A computed field that traps or fails a
   precondition or postcondition is reported as `{"error": "<code>"}` and never crashes the
   server.

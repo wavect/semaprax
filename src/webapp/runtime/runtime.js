@@ -375,12 +375,24 @@ export function withCollectionRollups(ent, rows, kids) {
   });
 }
 
-// Unsigned UTF-8 lexicographic order; JavaScript's UTF-16 order differs for supplementary scalars.
+// UTF-8 byte order is scalar order. Compare only through the first
+// difference. Preserve TextEncoder's U+FFFD for an isolated surrogate.
+function scalarAt(s, index) {
+  const cp = s.codePointAt(index);
+  return cp >= 0xd800 && cp <= 0xdfff ? 0xfffd : cp;
+}
+
 export function compareStrings(a, b) {
-  const encoder = new TextEncoder(), left = encoder.encode(a), right = encoder.encode(b);
-  const shared = Math.min(left.length, right.length);
-  for (let i = 0; i < shared; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
-  return left.length < right.length ? -1 : left.length > right.length ? 1 : 0;
+  const shared = Math.min(a.length, b.length);
+  for (let i = 0; i < shared; i++) {
+    const left = a.charCodeAt(i), right = b.charCodeAt(i);
+    if (left === right && (left < 0xd800 || left > 0xdbff)) continue;
+    const x = scalarAt(a, i), y = scalarAt(b, i);
+    if (x !== y) return x < y ? -1 : 1;
+    // Equal scalars consume the same number of UTF-16 code units.
+    if (x > 0xffff) i++;
+  }
+  return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
 }
 
 // Local board switches must use the same reference set as the table.

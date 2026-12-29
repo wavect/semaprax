@@ -1,5 +1,5 @@
 //! Summarize the checked Rust surface without rendering or parsing Rust source.
-use super::{account, enum_filters, ident, rust_type, Field, Model};
+use super::{account, ident, rust_type, stored_filters, Field, Model};
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
 
@@ -86,8 +86,8 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool) -> String
             fields(&mut out, "Computed", &e.computed_fields);
         }
         out.push_str("  Filters {search:Option<String>");
-        for (_, name, ty) in enum_filters(e) {
-            write!(out, ", {name}:Option<enums::{ty}>").unwrap();
+        for (_, name, ty) in stored_filters(e) {
+            write!(out, ", {name}:Option<{}>", rust_type(ty, "")).unwrap();
         }
         out.push_str("}\n");
         if !e.window_labels.is_empty() {

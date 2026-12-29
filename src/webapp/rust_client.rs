@@ -87,6 +87,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, read_only: bool)
         writes: !read_only && model.entities.iter().filter(|e| !account(model, e)).count() > 1,
     };
     shared.emit(&mut out);
+    if model.entities.iter().any(has_bool_filter) {
+        out.push_str(BOOL_FILTER);
+    }
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str(include_str!("rust_client/labeled.rs.in"));
     }
@@ -308,21 +311,42 @@ pub fn csv(filters: &Filters) -> client::Request<::std::string::String> {
 }
 "#;
 
-fn enum_filters(entity: &Entity) -> impl Iterator<Item = (&str, String, String)> {
+// Give booleans the same wire conversion as enum cases so both read
+// builders can map Some(false) without allocating or dropping the filter.
+const BOOL_FILTER: &str = r#"pub(super) trait BoolFilter {
+    fn __wire(self) -> &'static str;
+}
+impl BoolFilter for bool {
+    fn __wire(self) -> &'static str {
+        if self { "true" } else { "false" }
+    }
+}
+"#;
+
+fn has_bool_filter(entity: &Entity) -> bool {
+    entity.fields.iter().any(|field| field.ty == Ty::Bool)
+}
+
+fn stored_filters(entity: &Entity) -> impl Iterator<Item = (&str, String, &Ty)> {
     entity.fields.iter().filter_map(|field| {
-        let Ty::Enum(ty) = &field.ty else { return None };
+        if !matches!(field.ty, Ty::Enum(_) | Ty::Bool) {
+            return None;
+        }
         let wire = field.name.as_str();
         let name = if wire == "search" {
             escaped(wire)
         } else {
             ident(wire)
         };
-        Some((wire, name, ident(ty)))
+        Some((wire, name, &field.ty))
     })
 }
 
 fn page(out: &mut String, entity: &Entity, shared_row: Option<(&str, bool)>) {
-    let filters = enum_filters(entity).collect::<Vec<_>>();
+    let filters = stored_filters(entity).collect::<Vec<_>>();
+    if has_bool_filter(entity) {
+        out.push_str("use client::BoolFilter as _;\n");
+    }
     out.push_str(
         r#"#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filters {
@@ -330,7 +354,8 @@ pub struct Filters {
 "#,
     );
     for (_, name, ty) in &filters {
-        writeln!(out, "    pub {name}: Option<super::enums::{ty}>,").unwrap();
+        let ty = rust_type(ty, "super::");
+        writeln!(out, "    pub {name}: Option<{ty}>,").unwrap();
     }
     out.push_str("}\n");
     if let Some((header, id_label)) = shared_row {

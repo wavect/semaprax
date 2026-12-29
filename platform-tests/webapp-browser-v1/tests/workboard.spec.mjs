@@ -281,6 +281,50 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
   } finally { await stop(fixture); }
 });
 
+test("require row guards for Workboard actions across redraw and reload", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root), undefined, { requireRowGuards: true });
+  const url = path => new URL(path, fixture.baseURL).href;
+  const task = url("api/task/1"), guarded = task + "/actions/add_point/guarded";
+  const guard = page.getByRole("checkbox", { name: "Require unchanged row" });
+  const reviewed = async response => {
+    expect(response.status()).toBe(200);
+    const digest = response.headers()["x-semaprax-row"];
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    await expect(guard).toBeChecked();
+    await expect(guard).toBeDisabled();
+    return digest;
+  };
+  try {
+    await createTask(page, url, "Estimate", 3);
+    const writes = [];
+    page.on("request", req => {
+      if (req.method() !== "GET") writes.push(req.url());
+    });
+    let previous;
+    for (const points of [4, 5]) {
+      const read = page.waitForResponse(task);
+      if (previous) await page.reload();
+      else await page.goto(url("#/task/1"));
+      const digest = await reviewed(await read);
+      if (previous) expect(digest).toBe(previous);
+
+      const [action, redraw] = await Promise.all([
+        page.waitForResponse(guarded),
+        page.waitForResponse(task),
+        page.getByRole("button", { name: "Add point", exact: true }).click(),
+      ]);
+      expect(action.status()).toBe(200);
+      expect(action.request().method()).toBe("POST");
+      expect(action.request().headers()["x-semaprax-if-row"]).toBe(digest);
+      await expect(page.locator(".view-subtitle")).toHaveText("Points " + points);
+      previous = await reviewed(redraw);
+      expect(previous).not.toBe(digest);
+    }
+    expect(writes).toEqual([guarded, guarded]);
+  } finally { await stop(fixture); }
+});
+
 test("guard typed actions against the reviewed row across authenticated tabs", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
   const fixture = await start(resolve(root));

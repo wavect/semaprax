@@ -15,7 +15,9 @@
 //! contract.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 use sha2::{Digest as _, Sha256};
 
@@ -26,6 +28,7 @@ use crate::{parse, patch, verify};
 mod api_contract;
 mod emit;
 mod model;
+mod output;
 mod rust_client;
 mod translate;
 
@@ -402,35 +405,7 @@ fn project<T>(
     Ok(result)
 }
 
-/// Write a projection into `output`, which must be absent, empty, or a
-/// directory this command generated before.
-pub fn write(output: &Path, projection: &Projection) -> Result<(), Diagnostic> {
-    let conflict = |detail: String| {
-        Diagnostic::io("SPX-WA104", detail)
-            .with_help("choose an empty or previously generated `-o` directory")
-    };
-    if output.exists() {
-        let mut entries = std::fs::read_dir(output)
-            .map_err(|error| conflict(format!("cannot read `{}`: {error}", output.display())))?;
-        if entries.next().is_some() {
-            let schema = std::fs::read_to_string(output.join("schema.js")).unwrap_or_default();
-            if !schema.starts_with(SCHEMA_HEADER) {
-                return Err(conflict(format!(
-                    "refusing to overwrite `{}`: it is not a generated webapp directory",
-                    output.display()
-                )));
-            }
-        }
-    }
-    std::fs::create_dir_all(output)
-        .map_err(|error| conflict(format!("cannot create `{}`: {error}", output.display())))?;
-    for (name, text) in &projection.files {
-        let path: PathBuf = output.join(name);
-        std::fs::write(&path, text)
-            .map_err(|error| conflict(format!("cannot write `{}`: {error}", path.display())))?;
-    }
-    Ok(())
-}
+pub use output::write;
 
 /// `team.desk` becomes `Desk`: the last module segment, capitalised.
 fn default_title(module: &str) -> String {

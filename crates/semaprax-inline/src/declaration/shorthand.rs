@@ -1,9 +1,12 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
-use super::{Declaration, BODY};
+use super::{field, literal, Declaration, BODY};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
+
+syn::custom_keyword!(permit);
+syn::custom_keyword!(uses);
 
 fn plain(name: &str) -> bool {
     name.len() <= 128
@@ -115,37 +118,149 @@ fn permitted(tokens: TokenStream) -> bool {
     true
 }
 
+// All three sets are explicit and strictly ordered. Only the module's
+// permit set selects capabilities for the SDK, never a union inferred here.
+fn effect_set(input: ParseStream<'_>, allowed: Option<&[String]>) -> syn::Result<Vec<String>> {
+    let list;
+    braced!(list in input);
+    let mut effects = Vec::new();
+    while !list.is_empty() {
+        let mut path = String::new();
+        loop {
+            let component = list.parse::<Ident>()?.to_string();
+            if !plain(&component) || path.len() + component.len() > 128 {
+                return Err(list.error(BODY));
+            }
+            path.push_str(&component);
+            if !list.peek(Token![.]) {
+                break;
+            }
+            list.parse::<Token![.]>()?;
+            path.push('.');
+        }
+        if effects.len() >= 64
+            || effects.last().is_some_and(|last| last >= &path)
+            || allowed.is_some_and(|set| set.binary_search(&path).is_err())
+        {
+            return Err(list.error(BODY));
+        }
+        effects.push(path);
+        if !list.is_empty() {
+            list.parse::<Token![,]>()?;
+        }
+    }
+    if effects.is_empty() {
+        return Err(list.error(BODY));
+    }
+    Ok(effects)
+}
+
+fn failure(input: ParseStream<'_>) -> syn::Result<String> {
+    field(input, "failure")?;
+    match input.parse::<Ident>()?.to_string().as_str() {
+        "infallible" => Ok("infallible".into()),
+        "status" => {
+            let domain = literal(input)?.value();
+            // The decoded value is inserted between SEMAPRAX quotes. Check
+            // it after Rust escape processing, including for raw strings.
+            if domain.len() > 128
+                || domain.starts_with('-')
+                || domain.split('.').any(|part| {
+                    part.is_empty()
+                        || !part.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-')
+                        })
+                })
+            {
+                return Err(input.error(BODY));
+            }
+            Ok(format!("status \"{domain}\""))
+        }
+        _ => Err(input.error(BODY)),
+    }
+}
+
+// Imports and exports share one direct-name namespace and scalar signature.
+fn signature(
+    input: ParseStream<'_>,
+    module: &str,
+    callbacks: bool,
+) -> syn::Result<(String, String)> {
+    input.parse::<Token![fn]>()?;
+    let function = input.parse::<Ident>()?.to_string();
+    let id = format!("{module}.{function}");
+    if !direct(&function) || id.len() > 128 || (callbacks && function == "host") {
+        return Err(input.error(BODY));
+    }
+    let params = parameters(input)?;
+    input.parse::<Token![->]>()?;
+    let result = scalar(input)?;
+    Ok((id, format!("fn {function}({params}) -> {result}")))
+}
+
 pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declaration> {
     if !plain(&name) || name.len() + "inline.".len() > 128 {
         return Err(input.error(BODY));
     }
     let mut source = format!("module inline.{name};\n");
-    let mut exports = Vec::new();
-    while !input.is_empty() {
-        input.parse::<Token![fn]>()?;
-        let function = input.parse::<Ident>()?.to_string();
-        let id = format!("{name}.{function}");
-        if !direct(&function) || id.len() > 128 || exports.len() >= 32 || exports.contains(&id) {
+    let mut imports = Vec::new();
+    let mut capabilities = Vec::new();
+    if input.peek(permit) {
+        input.parse::<permit>()?;
+        capabilities = effect_set(input, None)?;
+        let permits = capabilities.join(", ");
+        writeln!(
+            source,
+            "\npermit {{ {permits} }}\n\n@id(\"{name}.host\")\ninterface InlineHost permits {{ {permits} }} {{"
+        )
+        .unwrap();
+        while !input.is_empty() && !input.peek(Token![fn]) {
+            field(input, "import")?;
+            field(input, "rust")?;
+            let (id, sig) = signature(input, &name, true)?;
+            if imports.len() >= 32 || imports.contains(&id) {
+                return Err(input.error(BODY));
+            }
+            field(input, "effects")?;
+            let effects = effect_set(input, Some(&capabilities))?.join(", ");
+            let policy = failure(input)?;
+            input.parse::<Token![;]>()?;
+            writeln!(
+                source,
+                "    @id(\"{id}\")\n    import rust {sig} effects {{ {effects} }} failure {policy};"
+            )
+            .unwrap();
+            imports.push(id);
+        }
+        if imports.is_empty() {
             return Err(input.error(BODY));
         }
-        let params = parameters(input)?;
-        input.parse::<Token![->]>()?;
-        let result = scalar(input)?;
+        source.push_str("}\n");
+    }
+    let mut exports = Vec::new();
+    while !input.is_empty() {
+        let (id, sig) = signature(input, &name, !imports.is_empty())?;
+        if exports.len() >= 32 || exports.contains(&id) || imports.contains(&id) {
+            return Err(input.error(BODY));
+        }
+        let clause = if input.peek(uses) {
+            input.parse::<uses>()?;
+            let effects = effect_set(input, Some(&capabilities))?.join(", ");
+            format!(" uses {{ {effects} }}")
+        } else {
+            String::new()
+        };
         let body;
         braced!(body in input);
         let tokens = body.parse::<TokenStream>()?;
         if tokens.is_empty() || !permitted(tokens.clone()) {
             return Err(body.error(BODY));
         }
-        writeln!(
-            source,
-            "\n@id(\"{id}\")\nfn {function}({params}) -> {result} {{ {tokens} }}"
-        )
-        .unwrap();
+        writeln!(source, "\n@id(\"{id}\")\n{sig}{clause} {{ {tokens} }}").unwrap();
         exports.push(id);
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
-    if source.len() > 16_777_216 {
+    if exports.is_empty() || source.len() > 16_777_216 {
         return Err(input.error(BODY));
     }
     Ok(Declaration {
@@ -155,8 +270,8 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         source,
         raw_start: None,
         exports,
-        imports: Vec::new(),
-        capabilities: Vec::new(),
+        imports,
+        capabilities,
         pattern: String::new(),
     })
 }
@@ -241,5 +356,78 @@ mod tests {
         ] {
             assert!(parse(&host.replace("fn f", &format!("fn {name}"))).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod callbacks {
+    use super::super::{parse, BODY};
+
+    const BLOCK: &str = r#"
+        semaprax! {
+            mod math;
+            permit { host.flag, host.math }
+            import rust fn twice(x: i64) -> i64 effects { host.math } failure infallible;
+            import rust fn flag() -> bool effects { host.flag } failure status "host.flag.v1";
+            fn apply(x: i64) -> i64 uses { host.flag, host.math } { if flag() { twice(x) } else { x } }
+            fn zero() -> i64 { 0 }
+        }
+    "#;
+
+    #[test]
+    fn selections_bind_the_declared_interface_and_failure_policies() {
+        let d = parse(BLOCK).unwrap();
+        assert_eq!(d.capabilities, ["host.flag", "host.math"]);
+        assert_eq!(d.imports, ["math.twice", "math.flag"]);
+        assert_eq!(d.exports, ["math.apply", "math.zero"]);
+        assert!(d.source.contains(concat!(
+            "@id(\"math.host\")\ninterface InlineHost permits { host.flag, host.math } {\n",
+            "    @id(\"math.twice\")\n",
+            "    import rust fn twice(x: i64) -> i64 effects { host.math } failure infallible;\n",
+            "    @id(\"math.flag\")\n",
+            "    import rust fn flag() -> bool effects { host.flag } failure status \"host.flag.v1\";\n",
+            "}\n\n@id(\"math.apply\")\nfn apply(x: i64) -> i64 uses { host.flag, host.math } {",
+        )));
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.source, d.source);
+        assert_eq!(rebound.pattern, d.pattern);
+    }
+
+    #[test]
+    fn refuse_ambiguous_names_undeclared_effects_and_domain_injection() {
+        for (old, new) in [
+            ("permit { host.flag, host.math }", "permit {}"),
+            ("host.flag, host.math", "host.math, host.flag"),
+            ("host.flag, host.math", "host.flag, host.flag"),
+            ("effects { host.flag }", "effects { other }"),
+            ("effects { host.math }", "effects {}"),
+            ("uses { host.flag, host.math }", "uses { other }"),
+            ("failure infallible", ""),
+            ("fn twice", "fn flag"),
+            ("fn twice", "fn host"),
+            ("fn apply", "fn host"),
+            ("fn apply", "fn twice"),
+            ("host.flag.v1", "host..flag"),
+            ("host.flag.v1", "host\\x22"),
+            ("host.flag.v1", "host\\n"),
+            ("host.flag.v1", "$bad"),
+        ] {
+            let input = BLOCK.replace(old, new);
+            assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{new}");
+        }
+    }
+
+    #[test]
+    fn require_both_sides_and_bound_import_count() {
+        let block = |n| {
+            let imports = (0..n)
+                .map(|i| format!("import rust fn f{i}() -> bool effects {{ a }} failure infallible;"))
+                .collect::<String>();
+            format!("semaprax! {{ mod m; permit {{ a }} {imports} fn g() -> bool {{ true }} }}")
+        };
+        assert_eq!(parse(&block(32)).unwrap().imports.len(), 32);
+        assert!(parse(&block(33)).is_err());
+        assert!(parse(&block(0)).is_err());
+        assert!(parse(&block(1).replace("fn g() -> bool { true }", "")).is_err());
     }
 }

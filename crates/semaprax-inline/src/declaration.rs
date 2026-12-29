@@ -18,7 +18,7 @@ pub(super) struct Declaration {
 }
 
 const INVALID: &str = "expected one unconditional top-level semaprax! { ... } declaration";
-const BODY: &str = "expected mod followed by scalar functions or literal exports, imports, capabilities and source in order, with valid SDK selections";
+const BODY: &str = "expected mod followed by scalar functions with optional permit and Rust imports, or literal exports, imports, capabilities and source in order, with valid SDK selections";
 const COMPLEX: &str = "Rust input exceeds inline syntax limits";
 
 // Bound recursion before asking syn to build a Rust AST. A group limit alone
@@ -142,7 +142,7 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         input.parse::<Token![;]>()?;
-        if input.peek(Token![fn]) {
+        if input.peek(Token![fn]) || input.peek(shorthand::permit) {
             return shorthand::parse(input, name);
         }
         let exports = selection(input, "exports", 32)?;

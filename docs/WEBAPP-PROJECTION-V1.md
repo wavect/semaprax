@@ -189,13 +189,13 @@ The basename, output directory and title override do not enter it.
   failure behavior. This profile does not promise recovery from power loss.
 - The canonical data directory has one exclusive `.writer-lock` claim, acquired
   before loading state. A second writer, including through a symlink alias,
-  fails startup. Delivered SIGINT/SIGTERM and normal exit release the claim.
-  Self-test parents use an explicitly created private Node IPC channel to
-  request normal child exit, because Windows process termination cannot run
-  signal cleanup. Forced termination keeps the claim. A crash keeps
-  it: inspect `owner.json`, confirm its PID is no longer running, and only then
-  remove `.writer-lock` before restarting. Automatic stale-claim takeover is
-  deliberately unsupported.
+  fails startup. The [serving process](WEBAPP-PROJECTION-V3.md#stop-and-restart)
+  retains the claim while draining accepted requests. On normal exit or
+  its own shutdown timeout, the process removes only its matching claim.
+  A crash, external forced termination or uncertain cleanup can leave
+  `.writer-lock` behind. Inspect `.writer-lock/owner.json` and confirm
+  the recorded PID is dead and no writer remains before removing the
+  stale claim. There is no automatic takeover.
 - A browser UI with hash routing: a dashboard of row counts per entity and
   per enumeration value; list pages with search, sorting, filters for enums,
   booleans and references, and 25-row pagination; detail pages with reference links and

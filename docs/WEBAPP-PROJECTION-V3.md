@@ -137,6 +137,32 @@ still has one local writer, process-local rate limits and operator-managed
 backups. It provides no certificate automation, distributed coordination
 or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
 
+## Stop and restart
+
+1. Stop routing traffic to the HTTP or HTTPS server. Deliver `SIGTERM`
+   or `SIGINT`, or have the spawning Node parent send the string
+   `semaprax.webapp.stop.v1` over its private IPC channel. The
+   self-test parent uses this channel. Use IPC on Windows, where Node's
+   `kill("SIGTERM")` forcibly terminates the child and skips cleanup.
+   Offline commands do not use this drain protocol.
+2. Wait for process exit before starting a replacement on the same data
+   directory. Allow more than ten seconds in the supervisor. The server
+   logs `server draining`, closes the listener and retains its
+   [writer claim](WEBAPP-PROJECTION-V1.md#output). Later requests reaching the
+   handler on an existing connection get 503 with `Connection: close`.
+   The server waits for admitted handlers, even after a peer disconnects,
+   and for responses to finish or close. A completed drain exits with 0.
+3. After ten seconds the server logs `server shutdown timed out` and
+   exits with 1 if work remains. Repeated signals do not extend the timer.
+   A blocked event loop can delay it. Check for a stale claim after an
+   external kill or crash. Never remove the claim while a writer is live.
+
+Even a clean exit cannot confirm that a client received its response.
+A lost response or timeout can follow a committed write. Before retrying,
+read the current row or collection and audit history. Replaying a create
+or action can duplicate its effect. A 503 with `committed:true` confirms
+publication. Restart to repair the mirrors and do not replay that write.
+
 ## Back up and restore
 
 Run the same generated app against its data directory while its single

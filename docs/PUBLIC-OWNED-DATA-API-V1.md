@@ -366,6 +366,43 @@ thread safety, or guaranteed successful progress under contention. The same
 private runtime correction applies to v9/v10; generated C/object/archive bytes
 and integrity bindings intentionally change, not public signatures or schemas.
 
+### Initialize the active slot prefix
+
+The shared provider initializes the context header through
+`offsetof(spx_context_v1, slots)`. The header includes all counters and
+the test fault field when present. Only slots below `next_slot` may be
+inspected. Both single and batch attachment write every field before
+extending that prefix. Closing a context with live owners still fails.
+Initialization does not scrub dormant slot storage or give access to a
+previous owner's payload. This changes emitted C and dependent native
+artifacts without changing context size, alignment, capacity or ABI.
+
+For #3571, the [identity probe](../tests/public_native_rust_owned_data_sdk_v1/handle_identity.c)
+filled two allocations with different nonzero byte patterns. It checked the
+untouched array as unsigned bytes, stale handle refusal, reuse and all
+4,096 slots under Apple Clang 21 at O2 with UBSan and the test fault field.
+A separate local probe exercised the shared batch helper twice with 256
+owners in reused storage. That probe did not build a whole Project v11 SDK.
+
+To measure a provider, append [context_timing.c](../tests/public_native_rust_owned_data_sdk_v1/context_timing.c)
+to the `artifact(SOURCE)` translation unit from the
+[standalone harness](../tests/public_native_rust_owned_data_sdk_v1.rs)
+and compile with `clang -std=c11 -O2 -Wall -Wextra -Werror`.
+The probe reuses one allocation for 50,000 cycles. Each initializes the
+context, calls `frame.payload` on one byte, copies and checks the byte,
+drops the owner and closes the context.
+
+On arm64 macOS, seven alternating pairs gave a median of 640.54 ns per
+cycle (601.52–649.08) at `cba4ac201` and 34.54 ns (34.06–41.08) at
+`a84640ee9`. All checksums were 6,367,960. The context was 131,096 bytes
+with a 24-byte header. Both Rust runtime emitters were compiled directly.
+The baseline runtime matched the cached compiler's generated C exactly.
+The candidate used that same translation unit with only the emitted runtime
+replaced. This isolates the provider cost. It excludes Rust allocation,
+first use, a complete compiler rebuild and cross-platform performance.
+
+### Earlier native verification
+
 Scoped local execution of `public_native_rust_owned_data_sdk_v1` on Linux
 AArch64/Rust 1.88/Clang 14 passes nine selected tests: seven provider/SDK tests
 and two target-management support checks. The native probes exercise hostile

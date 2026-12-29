@@ -935,15 +935,7 @@ function compareChanges(e, opened, current, reapply) {
           h("dt", {}, "Latest"), h("dd", {}, rt.encValue(field, latest[name]))));
       }
       result.replaceChildren(...(changes.length ? changes : ["Stored values match again."]));
-      if (reapply && changes.length) {
-        const note = h("div", { class: "err" });
-        const apply = h("button", { type: "button", onclick: () => {
-          if (!active() || !apply.isConnected || visible.busy) return;
-          const error = reapply(latest);
-          if (error) note.textContent = error;
-        } }, "Reapply my edits");
-        result.append(apply, note);
-      }
+      if (reapply && changes.length) result.append(reapply(latest, fields, active));
     } catch (err) {
       if (!active()) return;
       if (err instanceof SourceMismatch) return requireReload();
@@ -952,6 +944,34 @@ function compareChanges(e, opened, current, reapply) {
   };
   const button = h("button", { type: "button", onclick: compare }, "Compare changes");
   return h("section", { class: "changes", "aria-label": "Stored changes" }, button, result);
+}
+
+// Keep typed values separate from the displayed text. Only a choice
+// between these exact values can resolve this field in this comparison.
+function conflictChoice(field, label, opened, value, latest) {
+  const name = "resolve-" + field.name;
+  const radio = side => h("input", { type: "radio", name, autocomplete: "off", "aria-describedby": name + side });
+  const mine = radio("-mine"), stored = radio("-stored");
+  const text = h("dd", { id: name + "-mine" });
+  const group = h("fieldset", {}, h("legend", {}, label),
+    h("dl", {}, h("dt", {}, "My draft"), text, h("dt", {}, "Latest"),
+      h("dd", { id: name + "-stored" }, rt.encValue(field, latest))),
+    h("label", {}, mine, "Keep mine"), h("label", {}, stored, "Use latest"));
+  const reset = next => {
+    value = next;
+    mine.checked = stored.checked = false;
+    group.hidden = next === opened || next === latest;
+    mine.disabled = stored.disabled = group.hidden || next === undefined;
+    text.textContent = next === undefined ? "Check your draft." : rt.encValue(field, next);
+  };
+  reset(value);
+  return {
+    field, group, reset,
+    resolve(next) {
+      if (!Object.is(value, next)) reset(next);
+      return mine.checked ? value : stored.checked ? latest : undefined;
+    },
+  };
 }
 
 function formView(e, row, current, proposal) {
@@ -1022,7 +1042,9 @@ function formView(e, row, current, proposal) {
   const pw = isAcc && h("input", { type: "password", autocomplete: "new-password", placeholder: row ? "leave empty to keep" : "" });
   if (pw) { errBox.password = h("div", { class: "err" }); fields.push(h("label", {}, "password", pw, errBox.password)); }
   const general = h("div", { class: "err", "aria-live": "polite" });
+  const conflicts = new Map();
   const show = (errors) => {
+    conflicts.clear();
     general.replaceChildren(); Object.values(errBox).forEach((b) => b.replaceChildren());
     for (const control of Object.values(ctl)) control.removeAttribute("aria-invalid");
     for (const er of errors) {
@@ -1032,12 +1054,13 @@ function formView(e, row, current, proposal) {
     }
     if (hints.size || messages.size) form.querySelector('[aria-invalid="true"]')?.focus();
   };
+  const controlValue = ({ name, type }) => {
+    const value = type === "bool" ? ctl[name].checked : ctl[name].value;
+    return normalized.has(name) && normalized.get(name) === value ? initial[name] : value;
+  };
   const draft = () => {
     const raw = Object.create(null);
-    for (const f of e.fields) {
-      const value = f.type === "bool" ? ctl[f.name].checked : ctl[f.name].value;
-      raw[f.name] = normalized.has(f.name) && normalized.get(f.name) === value ? initial[f.name] : value;
-    }
+    for (const f of e.fields) raw[f.name] = controlValue(f);
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
     // Only local row rules have authored explanations. Preserve all
@@ -1062,18 +1085,38 @@ function formView(e, row, current, proposal) {
     if (!errors.length && !canW(e, r)) errors.push({ field: "", message: `you are not allowed to save this ${e.name}` });
     return { r, errors };
   };
-  const reapply = (latest) => {
+  const reapply = (latest, byName, active) => {
+    conflicts.clear();
+    const groups = h("div", {}), note = h("div", { class: "err" });
+    const apply = h("button", { type: "button", onclick: () => {
+      if (!active() || !apply.isConnected || visible.busy) return;
+      const error = merge(latest, byName, groups);
+      if (error) note.textContent = error;
+    } }, "Reapply my edits");
+    return h("div", {}, note, groups, apply);
+  };
+  const merge = (latest, byName, groups) => {
     if (!canW(e, latest)) return "You cannot edit the reviewed row.";
     // The user can keep typing while the comparison is visible.
     const { r, errors } = draft();
     if (errors.length) return "Check your draft before reapplying edits.";
-    const merged = Object.create(null);
+    const merged = Object.create(null), pending = [], ordered = [];
     for (const { name, label } of e.form || e.fields) {
       const edited = r[name] !== row[name];
-      if (edited && latest[name] !== row[name] && r[name] !== latest[name])
-        return "Both edits changed " + (label || name) + ". Keep the original or latest value here before reapplying.";
-      merged[name] = edited ? r[name] : latest[name];
+      if (edited && latest[name] !== row[name] && r[name] !== latest[name]) {
+        if (!conflicts.has(name))
+          conflicts.set(name, conflictChoice(byName.get(name), label || name, row[name], r[name], latest[name]));
+        const choice = conflicts.get(name);
+        ordered.push(choice.group);
+        merged[name] = choice.resolve(r[name]);
+        if (merged[name] === undefined) pending.push("Both edits changed " + (label || name) + ".");
+      } else {
+        conflicts.delete(name);
+        merged[name] = edited ? r[name] : latest[name];
+      }
     }
+    groups.replaceChildren(...ordered);
+    if (pending.length) return pending.join(" ") + " Choose which values to keep, then reapply your edits.";
     const replacement = formView(e, latest, current, merged);
     if (!replacement) return "Cannot reapply these edits to the reviewed row. Your draft is unchanged.";
     editor.replaceWith(replacement);
@@ -1116,6 +1159,19 @@ function formView(e, row, current, proposal) {
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);
+  // Even an edit followed by a return to the same value needs a new
+  // decision. An unrelated edit must not erase the other reviewed choices.
+  if (row && !isAcc) {
+    const changed = event => {
+      for (const [name, choice] of conflicts) {
+        if (event.target !== ctl[name]) continue;
+        choice.reset(rt.decodeValue(choice.field, enums, controlValue(choice.field))[0]);
+        break;
+      }
+    };
+    form.addEventListener("input", changed);
+    form.addEventListener("change", changed);
+  }
   if (proposal) {
     // A changed workflow or missing reference can make a select silently
     // pick a different option. Verify the detached form before swapping it in.

@@ -24,9 +24,30 @@ export const mul = (a, b) => chk(a * b);
 export const div = (a, b) => chk(a / nz(b));
 export const rem = (a, b) => { nz(b); if (a === MIN && b === -1n) throw new Trap("overflow"); return a % b; };
 export const neg = (a) => chk(-a);
-const enc = new TextEncoder();
-export const len = (s) => BigInt(enc.encode(s).length);
-export const lenChars = (s) => { let n = 0n; for (const _ of s) n++; return n; };
+// Count exactly in Number on the supported engines, then convert once.
+// Even three bytes per UTF-16 unit is below their safe integer limit.
+const nonASCII = /[^\x00-\x7f]/, highSurrogate = /[\ud800-\udbff]/;
+export function len(s) {
+  if (!nonASCII.test(s)) return BigInt(s.length);
+  let bytes = s.length;
+  for (let i = 0; i < s.length; i++) {
+    const cp = s.codePointAt(i);
+    if (cp < 0x80) continue;
+    // A pair costs four bytes for two units. An unpaired surrogate
+    // becomes U+FFFD and costs three bytes for one, like TextEncoder.
+    bytes += cp < 0x800 ? 1 : 2;
+    if (cp > 0xffff) i++;
+  }
+  return BigInt(bytes);
+}
+export function lenChars(s) {
+  if (!highSurrogate.test(s)) return BigInt(s.length);
+  let count = s.length;
+  for (let i = 0; i < s.length; i++) {
+    if (s.codePointAt(i) > 0xffff) { count--; i++; }
+  }
+  return BigInt(count);
+}
 export const isEmpty = (s) => s.length === 0;
 export const contains = (s, t) => s.includes(t);
 export const startsWith = (s, t) => s.startsWith(t);

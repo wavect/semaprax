@@ -213,7 +213,11 @@ fn task_{name}(title: string) -> string {{ title }}"
         assert_eq!(projected.counts.entities, 2);
         assert!(projected.api.contains(&format!("task_{name} label:string")));
         assert!(schema(&projected).contains(&format!("name: \"{name}\", type: \"string\"")));
-        let key = if name == "errors" { "ruleMessages" } else { name };
+        let key = if name == "errors" {
+            "ruleMessages"
+        } else {
+            name
+        };
         assert!(!schema(&projected).contains(&format!("{key}: [")));
     }
 }

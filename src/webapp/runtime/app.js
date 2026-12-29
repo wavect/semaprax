@@ -909,6 +909,7 @@ function formView(e, row, current) {
     ? new Map(e.defaults.map(({ name, value }) => [name, value])) : null;
   const modes = new Map(isAcc ? [] : e.controls?.map(({ name, mode }) => [name, mode]));
   const hints = new Map(isAcc ? [] : e.hints?.map(({ name, text }) => [name, text]));
+  const messages = new Map(isAcc ? [] : e.ruleMessages?.map(({ name, text }) => [name, text]));
   const normalized = new Map();
   const inputFor = (f) => {
     const v = row ? row[f.name] : defaults?.get(f.name);
@@ -943,7 +944,7 @@ function formView(e, row, current) {
   for (const f of e.fields) {
     ctl[f.name] = inputFor(f); errBox[f.name] = h("div", { class: "err" });
   }
-  const fields = !isAcc && (e.form || hints.size)
+  const fields = !isAcc && (e.form || hints.size || messages.size)
     ? (e.form || e.fields).map(({ name, label }, i) => {
       const error = "form-error-" + i, hint = "form-hint-" + i;
       const help = hints.has(name) && h("div", { id: hint, class: "field-hint" }, hints.get(name));
@@ -963,7 +964,7 @@ function formView(e, row, current) {
       if (ctl[er.field]) ctl[er.field].setAttribute("aria-invalid", "true");
       if (box) box.append(h("div", {}, er.message)); else general.append(h("div", {}, (er.field ? er.field + ": " : "") + er.message));
     }
-    if (hints.size) form.querySelector('[aria-invalid="true"]')?.focus();
+    if (hints.size || messages.size) form.querySelector('[aria-invalid="true"]')?.focus();
   };
   const draft = () => {
     const raw = Object.create(null);
@@ -973,7 +974,21 @@ function formView(e, row, current) {
     }
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
-    errors.push(...rt.evalRules(e, r, bad));
+    // Only local row rules have authored explanations. Preserve all
+    // other diagnostics, even if they refer to the same field.
+    const rules = rt.evalRules(e, r, bad);
+    if (!messages.size) errors.push(...rules);
+    else {
+      const shown = new Set();
+      for (const error of rules) {
+        const { field } = error;
+        if (!messages.has(field)) errors.push(error);
+        else if (!shown.has(field)) {
+          errors.push({ field, message: messages.get(field) });
+          shown.add(field);
+        }
+      }
+    }
     if (row) r.id = row.id;
     errors.push(...rt.keyErrors(rt.keysOf(e, ACC), r, D[e.path], bad), ...rt.stepErrors(e, enums, r, row, bad));
     if (pw && pw.value && rt.len(pw.value) < 8n) errors.push({ field: "password", message: "must be at least 8 bytes" });

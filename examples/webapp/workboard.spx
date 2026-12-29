@@ -52,6 +52,10 @@ record TaskDefaults {
     points: i64,
 }
 
+record TaskErrors {
+    points: string,
+}
+
 fn member_account(email: string, active: bool) -> bool
 {
     active
@@ -119,4 +123,9 @@ fn task_form() -> TaskForm
 fn task_defaults() -> TaskDefaults
 {
     TaskDefaults { points: 3 }
+}
+
+fn task_errors() -> TaskErrors
+{
+    TaskErrors { points: "Enter zero or more story points." }
 }

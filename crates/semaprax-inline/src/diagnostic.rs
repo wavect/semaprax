@@ -196,6 +196,31 @@ mod tests {
     }
 
     #[test]
+    fn initializer_and_tail_locations_survive_statement_spacing() {
+        let host = r#"semaprax! {
+    mod math;
+    fn apply(x: i64) -> i64 requires (x > 0) {
+        let first = twice(x);
+        let next = first + missing;
+        if next > 0 { next } else { fallback }
+    }
+}"#;
+        let decl = crate::declaration::parse(host).unwrap();
+        for (needle, location) in [
+            ("twice", (4, 21)),
+            ("missing", (5, 28)),
+            ("fallback", (6, 37)),
+        ] {
+            let start = decl.source.find(needle).unwrap();
+            assert_eq!(
+                expression_location(&decl.source, decl.host_tokens.as_ref().unwrap(), start),
+                Some(location),
+                "{needle}"
+            );
+        }
+    }
+
+    #[test]
     fn report_scalar_columns_in_both_files() {
         let source = "雪x\r\nαy";
         for (start, pos) in [(3, "8:15 (SEMAPRAX 1:2)"), (8, "9:2 (SEMAPRAX 2:2)")] {

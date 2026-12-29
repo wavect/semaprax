@@ -208,6 +208,32 @@ fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
     Ok(tokens)
 }
 
+// A semicolon can end only a leading, immutable binding. Nested groups
+// stay intact, so the scalar token checks still reject statements inside
+// initializers, conditions, branches and contract predicates.
+fn export_body(input: ParseStream<'_>) -> syn::Result<String> {
+    let mut body = String::new();
+    while input.peek(Token![let]) {
+        input.parse::<Token![let]>()?;
+        let name = input.parse::<Ident>()?.to_string();
+        if !plain(&name) || input.peek(Token![==]) || input.peek(Token![=>]) {
+            return Err(input.error(BODY));
+        }
+        input.parse::<Token![=]>()?;
+        let mut initializer = TokenStream::new();
+        while !input.is_empty() && !input.peek(Token![;]) {
+            initializer.extend([input.parse::<TokenTree>()?]);
+        }
+        input.parse::<Token![;]>()?;
+        if initializer.is_empty() || !permitted(initializer.clone()) {
+            return Err(input.error(BODY));
+        }
+        write!(body, "let {name} = {initializer}; ").unwrap();
+    }
+    write!(body, "{}", expression(input)?).unwrap();
+    Ok(body)
+}
+
 // Keep the delimiters in the generated source. They separate a predicate
 // from the next clause and give diagnostics a group to map back to Rust.
 fn predicate(input: ParseStream<'_>) -> syn::Result<TokenStream> {
@@ -278,7 +304,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
         let body;
         braced!(body in input);
-        let tokens = expression(&body)?;
+        let tokens = export_body(&body)?;
         writeln!(source, "\n@id(\"{id}\")\n{sig}{clauses} {{ {tokens} }}").unwrap();
         exports.push(id);
     }
@@ -302,6 +328,64 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn immutable_locals_preserve_order_and_bind_the_matcher() {
+        let host = r#"semaprax! {
+            mod math;
+            fn twice(x: i64) -> i64 { x * 2 }
+            fn apply(x: i64) -> i64 requires (x > 0) ensures (result > 0) {
+                let first = twice(x);
+                let next = first + first;
+                if next > 0 { next } else { first }
+            }
+        }"#;
+        let d = parse(host).unwrap();
+        assert_eq!(d.exports, ["math.twice", "math.apply"]);
+        assert!(d.source.contains(concat!(
+            "fn apply(x: i64) -> i64 requires (x > 0) ensures (result > 0) { ",
+            "let first = twice (x); let next = first + first; ",
+            "if next > 0 { next } else { first } }",
+        )));
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.source, d.source);
+        assert_eq!(rebound.pattern, d.pattern);
+        let edited = parse(&host.replace("first + first", "first + x")).unwrap();
+        assert_ne!(edited.pattern, d.pattern);
+        assert!(parse("semaprax! { mod m; fn f(x: i64) -> i64 { let x = 0; x } }").is_ok());
+    }
+
+    #[test]
+    fn immutable_locals_require_a_scalar_initializer_and_tail() {
+        for body in [
+            "let mut y = x; y",
+            "let y: i64 = x; y",
+            "let (y) = x; y",
+            "let r#y = x; y",
+            "let y == x; y",
+            "let y = ; y",
+            "let y = x y",
+            "let y = x;",
+            "let y = x; y;",
+            "let y = x; y = 0; y",
+            "let y = x; x; y",
+            "let y = x; return y",
+            "let y = $value; y",
+            "let y = run!(x); y",
+            "let y = { let z = x; z }; y",
+            "let y = if true { x; x } else { 0 }; y",
+            "let y = x; fn other() -> i64 { 0 } y",
+        ] {
+            let host = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 {{ {body} }} }}");
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{body}");
+        }
+        for keyword in ["requires", "ensures"] {
+            let host = format!(
+                "semaprax! {{ mod m; fn f(x: i64) -> i64 {keyword} (let y = x; y > 0) {{ x }} }}"
+            );
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY));
+        }
+    }
 
     #[test]
     fn contract_predicates_keep_their_order_and_matcher() {
@@ -386,7 +470,7 @@ mod tests {
             "a::f()",
             "unsafe { x }",
             "[x]",
-            "let x = 0; x",
+            "let mut x = 0; x",
             "x = 0",
             "x as i64",
             "x.0",

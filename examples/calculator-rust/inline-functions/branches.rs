@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let host = || math::Functions {
         record: |value: i64| {
             events.borrow_mut().push(("record", value));
-            if value < 0 {
+            if value < 0 || value == 7 {
                 return Err(math::ImportError {
                     code,
                     retryable: false,
@@ -55,16 +55,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(sdk.apply(0)?, 42);
     assert!(events.borrow().is_empty());
 
-    assert_eq!(
-        sdk.apply(-1),
-        Err(math::NativeRustSdkCallError::Semantic {
-            domain_id: "host.events.v1",
-            class: math::NativeRustSdkStatusClass::Import,
-            code,
-            retryable: false,
-        })
-    );
-    assert_eq!(events.take(), [("record", -1)]);
+    // A successful call for 7 would also notify, so this checks that the
+    // selected host failure prevents later effects in the same arm.
+    for rejected in [-1, 7] {
+        assert_eq!(
+            sdk.apply(rejected),
+            Err(math::NativeRustSdkCallError::Semantic {
+                domain_id: "host.events.v1",
+                class: math::NativeRustSdkStatusClass::Import,
+                code,
+                retryable: false,
+            })
+        );
+        assert_eq!(events.take(), [("record", rejected)]);
+    }
 
     let answer = sdk.apply(39)?;
     assert_eq!(events.take(), [("record", 39), ("notify", 40)]);

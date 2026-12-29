@@ -257,9 +257,46 @@ fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
     Ok(tokens)
 }
 
+// Keep the original token spelling on the expression-only path. When an
+// arm contains statements, lower it in place, never before its condition.
+// Only a complete if/else expression introduces statement scopes. Parse
+// else-if chains iteratively so only nested groups consume stack depth.
+fn body_expression(tokens: TokenStream, units: &[String]) -> syn::Result<String> {
+    use syn::parse::Parser;
+
+    if !tokens.is_empty() && permitted(tokens.clone()) {
+        return Ok(tokens.to_string());
+    }
+    let conditional = |input: ParseStream<'_>| {
+        let mut out = String::new();
+        loop {
+            input.parse::<Token![if]>()?;
+            let mut condition = TokenStream::new();
+            while !input.is_empty() && !input.peek(syn::token::Brace) {
+                condition.extend([input.parse::<TokenTree>()?]);
+            }
+            if condition.is_empty() || !permitted(condition.clone()) {
+                return Err(input.error(BODY));
+            }
+            let yes;
+            braced!(yes in input);
+            let arm = function_body(&yes, units)?;
+            input.parse::<Token![else]>()?;
+            write!(out, "if {condition} {{ {arm} }} else ").unwrap();
+            if !input.peek(Token![if]) {
+                let no;
+                braced!(no in input);
+                write!(out, "{{ {} }}", function_body(&no, units)?).unwrap();
+                return Ok(out);
+            }
+        }
+    };
+    conditional.parse2(tokens)
+}
+
 // A statement is either an immutable binding or a complete direct call
 // to a declared unit import. Leave argument types, arity and effects to
-// the SDK. Nested groups still forbid statements.
+// the SDK. Both the function and each arm require a final expression.
 fn function_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String> {
     let mut body = String::new();
     while input.peek(Token![let])
@@ -288,12 +325,10 @@ fn function_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String
             initializer.extend([input.parse::<TokenTree>()?]);
         }
         input.parse::<Token![;]>()?;
-        if initializer.is_empty() || !permitted(initializer.clone()) {
-            return Err(input.error(BODY));
-        }
-        write!(body, "let {name} = {initializer}; ").unwrap();
+        let value = body_expression(initializer, units)?;
+        write!(body, "let {name} = {value}; ").unwrap();
     }
-    write!(body, "{}", expression(input)?).unwrap();
+    body.push_str(&body_expression(input.parse()?, units)?);
     Ok(body)
 }
 
@@ -502,6 +537,38 @@ mod tests {
         let edited = parse(&host.replace("first + first", "first + x")).unwrap();
         assert_ne!(edited.pattern, d.pattern);
         assert!(parse("semaprax! { mod m; fn f(x: i64) -> i64 { let x = 0; x } }").is_ok());
+    }
+
+    #[test]
+    fn branch_arm_lowering_preserves_the_matcher_and_branch_scopes() {
+        let host = r#"semaprax! {
+            mod events;
+            permit { host.events }
+            import rust fn notify(x: i64) -> () effects { host.events } failure infallible;
+            fn apply(x: i64) -> i64 uses { host.events } {
+                if x < 0 { let y = 0 - x; y }
+                else if x == 0 { notify(0); 0 }
+                else { let y = x + 1; notify(y); y }
+            }
+        }"#;
+        let d = parse(host).unwrap();
+        assert!(d.source.contains(concat!(
+            "if x < 0 { let y = 0 - x; y } else if x == 0 { let _ = notify (0); 0 } ",
+            "else { let y = x + 1; let _ = notify (y); y }"
+        )));
+        assert_eq!(d.source.matches("let _ =").count(), 2);
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.source, d.source);
+        assert_eq!(rebound.pattern, d.pattern);
+        for bad in [
+            "if x < 0 { let y = x; y }",
+            "if x < 0 { let a = x; a } else { 0 } trailing",
+            "if check!(x) { let a = x; a } else { 0 }",
+            "if x < 0 { let a = x; a } else { let y = x; }",
+        ] {
+            let code = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 {{ {bad} }} }}");
+            assert!(parse(&code).is_err(), "{bad}");
+        }
     }
 
     #[test]

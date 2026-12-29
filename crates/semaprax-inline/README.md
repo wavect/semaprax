@@ -174,11 +174,39 @@ Use `private fn` for helpers that stay inside SEMAPRAX.
 
 Inputs can be `i64`, `bool`, `&str` or `&[u8]`. The borrowed types lower to
 `borrow str` and `borrow Slice<u8>`. Results can be `bool`, `i64`,
-`Vec<u8>` (SEMAPRAX `Bytes`) or `u64` (SEMAPRAX `usize`, as returned by
-`byte_len(input)`). The combined borrowed input limit is 65,536 bytes
-per call, including arguments a branch does not read. A returned vector
-owns its bytes independently of the inputs. This form excludes contracts,
-imports and permits.
+`u64` (SEMAPRAX `usize`, as returned by `byte_len(input)`), `Vec<u8>`
+(SEMAPRAX `Bytes`), `Option<Vec<u8>>` or `Result<Vec<u8>, i64>`.
+The combined borrowed input limit is 65,536 bytes per call, including
+arguments a branch does not read. A returned vector owns its bytes
+independently of the inputs. This form excludes contracts, imports and permits.
+
+#### Return optional bytes or a domain error
+
+Add these functions inside the `owned;` block above. Use `Some(...)`,
+`None`, `Ok(...)` or `Err(...)` as the entire final expression of the
+function or of an arm in a complete `if`/`else` expression.
+
+```rust
+fn maybe_copy(keep: bool, input: &[u8]) -> Option<Vec<u8>> {
+    if keep { Some(bytes_copy(input)) } else { None }
+}
+fn checked_copy(keep: bool, input: &[u8]) -> Result<Vec<u8>, i64> {
+    if keep { Ok(bytes_copy(input)) } else { Err(-7) }
+}
+```
+
+Both free functions and session methods keep the outer `packet::CallError`
+layer. The Rust return types here are `Result<Option<Vec<u8>>, packet::CallError>`
+and `Result<Result<Vec<u8>, i64>, packet::CallError>`. In `main`, one `?`
+propagates a failed SDK call and leaves the application outcome intact.
+
+```rust
+assert_eq!(packet::maybe_copy(false, b"ab")?, None);
+assert_eq!(packet::checked_copy(false, b"ab")?, Err(-7));
+let mut session = packet::Session::new()?;
+assert_eq!(session.maybe_copy(true, b"ab")?, Some(b"ab".to_vec()));
+assert_eq!(session.checked_copy(true, b"ab")?, Ok(b"ab".to_vec()));
+```
 
 With the [preview tool](#preview-the-inline-rust-api), use `--source`
 to inspect the lowered module including private helpers. For owned blocks,

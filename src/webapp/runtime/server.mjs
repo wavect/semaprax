@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors, recoverySnapshot } from "./state.mjs";
+import { loadState, stateSchema, constraintErrors, recoverySnapshot, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -916,13 +916,7 @@ function rowChanged(req, res, t, cur, required = false) {
 // keys, including differently escaped spellings. Count the original member
 // separators outside strings as well as checking every decoded name and type.
 function flatObject(text, count) {
-  let members = 0, quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    if (quoted && text[i] === "\\") i++;
-    else if (text[i] === '"') quoted = !quoted;
-    else if (!quoted && text[i] === ":") members++;
-  }
-  if (members !== count) return null;
+  if (jsonMemberCount(text) !== count) return null;
   let input;
   try { input = rt.parseJSON(text); } catch { return null; }
   if (!input || typeof input !== "object" || Array.isArray(input) ||

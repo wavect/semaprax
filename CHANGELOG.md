@@ -5,6 +5,10 @@
   to check the saved digest and restore into a fresh directory without
   starting a writer in the backup (#3573).
 
+- Recovery checks audit fields, password redaction and missing credentials
+  for surviving accounts with password changes (#3574). Startup refuses
+  malformed UTF-8 in stored records before serving them (#3575).
+
 ## Bounded Rust page decoding
 
 - [Rust Web clients](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)

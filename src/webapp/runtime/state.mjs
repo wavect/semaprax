@@ -103,12 +103,56 @@ export function loadState(bytes, tables, enums, account, migrate) {
   return migrate && (changed || !db.schema);
 }
 
+// JSON.parse keeps only the last of duplicate names. For closed shapes
+// with scalar leaves, compare the wire count to the decoded member count.
+export function jsonMemberCount(text) {
+  let members = 0, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    if (quoted && text[i] === "\\") i++;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === ":") members++;
+  }
+  return members;
+}
+
+const object = v => v !== null && typeof v === "object" && !Array.isArray(v) && !rt.isJSONNumber(v);
+const positiveId = v => rt.isJSONNumber(v) && /^[1-9][0-9]{0,18}$/.test(numberText(v)) &&
+  BigInt(numberText(v)) <= 9223372036854775807n;
+const auditValue = v => v === null || typeof v === "boolean" || typeof v === "string" ||
+  (rt.isJSONNumber(v) && Number.isFinite(Number(numberText(v))));
+
+// Historical entity and field names may predate migrations. Check the
+// audit wire format without projecting old rows onto today's schema.
+function auditEntry(line, previous, account, tables, passwords) {
+  const event = rt.parseJSON(line);
+  if (!object(event) || Object.keys(event).length !== 7 || !object(event.changes))
+    throw new Error("invalid audit entry");
+  const { seq, at, by, entity, id, action, changes } = event;
+  const n = Number(numberText(seq));
+  if (!positiveId(seq) || !Number.isSafeInteger(n) || n <= previous ||
+      typeof at !== "string" || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at ||
+      (by !== null && !positiveId(by)) || !positiveId(id) || typeof entity !== "string" || !entity ||
+      !["create", "update", "delete"].includes(action) || jsonMemberCount(line) !== 7 + Object.keys(changes).length)
+    throw new Error("invalid audit entry");
+  for (const [field, pair] of Object.entries(changes)) {
+    if (!field || !Array.isArray(pair) || pair.length !== 2 || !pair.every(auditValue))
+      throw new Error("invalid audit change");
+    if (field !== "password") continue;
+    if (pair[0] !== null || pair[1] !== "changed" || action === "delete")
+      throw new Error("invalid password audit marker");
+    // A setup row can lack a password, and deletion removes the hash.
+    // Once set on a surviving account, a password cannot be cleared.
+    if (entity === account?.entity && tables.get(entity).rows.has(BigInt(numberText(id))) &&
+        !Object.hasOwn(passwords, numberText(id))) throw new Error("missing password record");
+  }
+  return n;
+}
+
 // A recovery copy is an export of a current publication, never a migration.
 // Re-encoding the validated tables also detects missing fields, table loss
 // and cursors that the more permissive legacy loader would silently repair.
 export function recoverySnapshot(text, entities, enums, account, databaseText) {
   const state = JSON.parse(text);
-  const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every(v => typeof v === "string"))
     throw new Error("invalid publication");
   const tables = new Map(entities.map(ent => [ent.path, { ent, rows: new Map(), next: 1n }]));
@@ -127,13 +171,7 @@ export function recoverySnapshot(text, entities, enums, account, databaseText) {
   if (state.audit && !state.audit.endsWith("\n")) throw new Error("incomplete audit");
   let previous = 0;
   for (const line of state.audit.split("\n").slice(0, -1)) {
-    const event = rt.parseJSON(line);
-    const seq = Number(numberText(event.seq)), id = numberText(event.id);
-    if (!Number.isSafeInteger(seq) || seq <= previous || !/^[1-9][0-9]{0,18}$/.test(id) ||
-        BigInt(id) > 9223372036854775807n || typeof event.entity !== "string" ||
-        !["create", "update", "delete"].includes(event.action) || !object(event.changes))
-      throw new Error("invalid audit entry");
-    previous = seq;
+    previous = auditEntry(line, previous, account, tables, auth.passwords);
   }
   const clean = JSON.stringify({ version: 2, passwords: auth.passwords, sessions: {} }) + "\n";
   return JSON.stringify({ version: 1, db: state.db, auth: clean, audit: state.audit }) + "\n";

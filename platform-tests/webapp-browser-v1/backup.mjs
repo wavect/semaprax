@@ -184,6 +184,9 @@ function checkRecoveryHistory() {
     { ...state, auth: JSON.stringify(auth) + "\n" },
     withEvent({ at: "2025-02-30T12:00:00.000Z" }),
     withEvent({ by: "1" }),
+    withEvent({ id: { source: "1" } }),
+    { ...state, audit: state.audit.replace('"by":null', '"by":9223372036854775808') },
+    { ...state, audit: state.audit.replace('"password":', '"password":[null,"hidden"],"password":') },
     withEvent({ id: String(created.id) }),
     withEvent({ seq: String(created.seq) }),
     withChanges({ password: [null, password] }),
@@ -212,7 +215,8 @@ async function checkPasswordlessHistory() {
   assert.equal(event.by, null);
   assert.ok(!Object.hasOwn(event.changes, "password"));
   event.changes.former_label = [null, "Before migration"];
-  state.audit = JSON.stringify(event) + "\n";
+  // An old actor need not still exist. Keep the exact integer token.
+  state.audit = JSON.stringify(event).replace('"by":null', '"by":9223372036854775807') + "\n";
   const bytes = JSON.stringify(state) + "\n";
   writeFileSync(join(source, "state.json"), bytes);
   run(source, ["--backup-to", copy], true);

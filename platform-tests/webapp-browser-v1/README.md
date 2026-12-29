@@ -141,6 +141,7 @@ Node.js 22 or later. Each uses private temporary data.
 ```sh
 node platform-tests/webapp-browser-v1/staging.mjs "$BOARD"
 node platform-tests/webapp-browser-v1/backup.mjs "$BOARD"
+node platform-tests/webapp-browser-v1/utf8-storage.mjs "$BOARD"
 node platform-tests/webapp-browser-v1/id-limit.mjs "$BOARD"
 ```
 
@@ -153,8 +154,10 @@ The [backup check](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
 copies a running application's committed state with stale mirrors,
 checks the exported digest and restores into a fresh directory. It starts
 a second server there and verifies the archive stays unchanged. It checks
-sign-in, session
-removal, audit, the next ID, and invalid inputs. The ID check creates the
+sign-in, session removal, audit redaction, password records, the next ID
+and invalid inputs. The [storage decoding check](utf8-storage.mjs) verifies
+that malformed bytes in snapshots or legacy mirrors stop startup. A valid
+snapshot containing U+FFFD still repairs corrupt mirrors. The ID check creates the
 last signed 64-bit ID and verifies exhaustion after restart and deletion.
 
 ## Check readiness

@@ -262,6 +262,12 @@ Those files may be incomplete or from different saves. Never delete a
 damaged snapshot to force this fallback. If an expected snapshot is
 missing or corrupt, [restore a verified backup](#back-up-and-restore).
 
+Startup rejects malformed UTF-8 in the authoritative snapshot before
+writing mirrors. If the snapshot is absent, startup also rejects malformed
+UTF-8 in legacy mirrors. A genuine Unicode replacement character (U+FFFD)
+remains valid text. When the snapshot exists, startup uses it to rebuild
+even unreadable mirror contents.
+
 ## Back up and restore
 
 Run the same generated app against its data directory while its single
@@ -281,6 +287,14 @@ An existing destination is refused. A failed write may leave an incomplete
 directory or a writer claim. Use only a copy that reported success. Retry
 with a new destination. Validation loads the snapshot into memory and
 checks the same constraints as startup, so allow room for a second process.
+
+Backup and restore check audit timestamps, increasing sequence numbers,
+numeric IDs, actions and scalar change pairs. Password changes carry only
+`[null,"changed"]`. An account that still exists and has such an entry
+must have a password record, even if disabled. Setup rows can lack
+passwords. Deleted accounts and retired fields can remain in history.
+These checks cannot establish whether the recorded history is complete,
+whether credentials are current, or whether the app can reach every row.
 
 On success the first line remains `backup complete; restored users must sign in again`.
 The second line is `sha256=<64 lowercase hex>`, the SHA-256 digest of the

@@ -131,8 +131,48 @@ pub(crate) fn revision_from_canonical_source(source: &str) -> String {
 pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
     let revision = revision(program);
     let resolved = hir::resolve(program)?;
-    to_hir_json(&resolved, &revision)
-        .and_then(|graph| session_protocol_decl::attach(program, &resolved, graph))
+    attach_source(program, &resolved, to_hir_json(&resolved, &revision))
+}
+
+/// The Web binder already checked the original source without an executable
+/// entry. HIR still requires one. Use the same private adapter as library
+/// method checking, with an identity bound to this revision. It participates
+/// in HIR verification only, never in the published node set or revision.
+pub(crate) fn web_module_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
+    if program.functions.iter().any(|f| f.name == "main") {
+        return to_json(program);
+    }
+    let revision = revision(program);
+    let id = format!("spx.web.entry.{}", revision.trim_start_matches("sha256:"));
+    let entry = format!("module spx.entry; @id(\"{id}\") fn main() -> i64 {{ 0 }}");
+    let mut entered = program.clone();
+    entered.functions.append(
+        &mut crate::parse(&entry, "entry.spx")
+            .map_err(|e| vec![e])?
+            .functions,
+    );
+    let resolved = hir::resolve(&entered)?;
+    let graph = module_json(&resolved, &revision, true);
+    let mut graph = attach_source(program, &resolved, graph)?;
+    // The node format follows the ordinary graph version. Give this
+    // entryless document its own schema so consumers fail closed.
+    if !graph.starts_with("{\"schema\":") || graph.contains(&id) {
+        return Err(vec![Diagnostic::io("SPX-G004", "invalid web module graph")]);
+    }
+    graph.replace_range(
+        ..r#"{"schema""#.len(),
+        "{\"schema\":\"semaprax.webapp.graph.v1\",\"node_schema\"",
+    );
+    Ok(graph)
+}
+
+fn attach_source(
+    program: &Program,
+    resolved: &ResolvedProgram,
+    graph: Result<String, Diagnostic>,
+) -> Result<String, Vec<Diagnostic>> {
+    graph
+        .and_then(|graph| session_protocol_decl::attach(program, resolved, graph))
         .and_then(|graph| session_protocol_follows::attach(program, graph))
         .and_then(|graph| agent_execution::attach(program, graph))
         .map(|graph| audited_calls::attach(program, graph))
@@ -3371,10 +3411,19 @@ pub(crate) fn to_hir_json(
     program: &ResolvedProgram,
     source_revision: &str,
 ) -> Result<String, Diagnostic> {
+    module_json(program, source_revision, false)
+}
+
+fn module_json(
+    program: &ResolvedProgram,
+    source_revision: &str,
+    library: bool,
+) -> Result<String, Diagnostic> {
     let static_text = hir::validate_with_static_text(program)?;
     let selected_functions = program
         .functions
         .iter()
+        .filter(|function| !library || function.id != program.entrypoint)
         .map(|function| function.id.clone())
         .chain(
             program
@@ -3388,12 +3437,17 @@ pub(crate) fn to_hir_json(
         .iter()
         .map(|declaration| declaration.id.clone())
         .collect();
+    let view = if library {
+        GraphView::Library { static_text }
+    } else {
+        GraphView::Module { static_text }
+    };
     graph_json(
         program,
         source_revision,
         &selected_functions,
         &selected_types,
-        &GraphView::Module { static_text },
+        &view,
     )
 }
 
@@ -3513,6 +3567,9 @@ fn context_hir_json(
 }
 
 enum GraphView<'a> {
+    Library {
+        static_text: bool,
+    },
     Module {
         static_text: bool,
     },
@@ -3836,7 +3893,7 @@ fn render_graph_json(
         selected_types.remove(crate::list_ops::STEP_ID);
     }
     let mut selected_interfaces = match view {
-        GraphView::Module { .. } => program
+        GraphView::Module { .. } | GraphView::Library { .. } => program
             .interfaces
             .iter()
             .map(|interface| interface.id.clone())
@@ -3913,7 +3970,7 @@ fn render_graph_json(
         portable_indexed_byte_data_json(schema, program)?,
         quote_json(&program.module),
         string_array(&program.permits),
-        quote_json(program.entrypoint.as_str()),
+        if matches!(view, GraphView::Library { .. }) { "null".to_owned() } else { quote_json(program.entrypoint.as_str()) },
         generic_instances::type_facts_json(program, selected_functions, &selected_types, concrete_ownership)?
     )
     .expect("writing to a string cannot fail");

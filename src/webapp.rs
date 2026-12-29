@@ -187,7 +187,8 @@ pub fn generate_with_options(
     source_path: &Path,
     options: &ProjectionOptions,
 ) -> Result<Projection, Vec<Diagnostic>> {
-    project(source_path, |model, module, digest| {
+    project(source_path, |model, program, digest| {
+        let module = program.module.as_str();
         let title = options.title(module);
         let (body, counts) = emit::schema(&model, module, &title);
         let api = emit::api(&model);
@@ -287,7 +288,8 @@ fn selected_client(
     entities: &[&str],
     render: impl FnOnce(&model::Model, &str, &str) -> String,
 ) -> Result<String, Vec<Diagnostic>> {
-    project(source_path, |mut model, module, digest| {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
         if !entities.is_empty() {
             // Validate against the completed model. Keep login metadata and
             // reference targets even if their entity modules are omitted.
@@ -308,9 +310,16 @@ fn selected_client(
     })
 }
 
+/// Inspect the complete module under the same binding and snapshot checks as generation.
+pub fn graph_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |_, program, _| {
+        crate::graph::web_module_json(program)
+    })
+}
+
 fn project<T>(
     source_path: &Path,
-    render: impl FnOnce(model::Model, &str, &str) -> Result<T, Vec<Diagnostic>>,
+    render: impl FnOnce(model::Model, &crate::ast::Program, &str) -> Result<T, Vec<Diagnostic>>,
 ) -> Result<T, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
@@ -327,7 +336,7 @@ fn project<T>(
     let model = model::build(&program, source)?;
     let hash = Sha256::digest(source.as_bytes());
     let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
-    let result = render(model, &program.module, &digest)?;
+    let result = render(model, &program, &digest)?;
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(result)
 }

@@ -68,6 +68,20 @@ async function checkPaidFilters() {
   await request("project?filter.over_budget=false", "GET", undefined, 400);
   return header + "\r\n";
 }
+async function checkProjectLinks(id, readable) {
+  const path = "project/" + id + "/links";
+  const groups = ["milestone", "sprint", "task", "expense", "document", "release"].map(entity => ({
+    entity, field: "project_id",
+    labels: entity === "expense" ? readable.map(row => ({ id: row.id, label: row.description })) : [],
+  }));
+  assert.equal(await request(path), JSON.stringify(groups));
+  for (const limit of [0, 1, 25]) {
+    const expected = groups.map(({ entity, field, labels }) => ({
+      entity, field, total: labels.length, labels: labels.slice(0, limit),
+    }));
+    assert.equal(await request(path + "?limit=" + limit), JSON.stringify(expected));
+  }
+}
 async function checkProjectFilter(item, owner) {
   const filter = "filter.project_id=" + item.project_id;
   const all = await request("expense");
@@ -221,7 +235,10 @@ try {
   assert.deepEqual(JSON.parse(await request(cursor + "&after=" + first.next_after)), {
     rows: [expenses[24]], next_after: null,
   });
+  await checkProjectLinks(projects[24], [first.rows[0], expenses[24]]);
   await request("session", "POST", { login: agent.email, password });
+  await checkProjectLinks(projects[24], [expenses[24]]);
+  await request("expense/" + first.rows[0].id + "/links?limit=0", "GET", undefined, 404);
   await checkProjectFilter(expenses[24], owner);
   const parents = [];
   for (const id of projects) parents.push(JSON.parse(await request("project/" + id)));

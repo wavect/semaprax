@@ -70,17 +70,93 @@ fn selections(cmd: &mut Command, decl: &Declaration) {
     }
 }
 
+/// A preview refusal. Human diagnostics and editor reports use the same
+/// checked SDK record. Never recover positions or codes from rendered text.
+pub struct PreviewError(PreviewFailure);
+
+enum PreviewFailure {
+    Input(String),
+    Tool(&'static str),
+    Interrupted,
+    Refused(Option<diagnostic::Detail>),
+    Write,
+}
+
+impl PreviewError {
+    fn code(&self) -> &'static str {
+        match self.0 {
+            PreviewFailure::Input(_) => "SPX-INLINE002",
+            PreviewFailure::Tool(_) => "SPX-INLINE001",
+            _ => "SPX-INLINE003",
+        }
+    }
+
+    /// The one-line, source-free semaprax.inline-diagnostic.v1 record.
+    pub fn diagnostic_json(&self) -> String {
+        let detail = match &self.0 {
+            PreviewFailure::Refused(d) => d.as_ref(),
+            _ => None,
+        };
+        let position = |(line, column)| serde_json::json!({"column": column, "line": line});
+        serde_json::json!({
+            "code": self.code(),
+            "rust": detail.and_then(|d| d.rust).map(position),
+            "schema": "semaprax.inline-diagnostic.v1",
+            "sdk_code": detail.map(|d| &d.code),
+            "semaprax": detail.and_then(|d| d.semaprax).map(position),
+        })
+        .to_string()
+    }
+}
+
+impl std::fmt::Display for PreviewError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{} ", self.code())?;
+        match &self.0 {
+            PreviewFailure::Input(reason) => out.write_str(reason),
+            PreviewFailure::Tool(reason) => out.write_str(reason),
+            PreviewFailure::Interrupted => out.write_str("SDK preview interrupted"),
+            PreviewFailure::Refused(Some(detail)) => out.write_str(&detail.describe("<stdin>")),
+            PreviewFailure::Refused(None) => out.write_str("native SDK preview refused"),
+            PreviewFailure::Write => out.write_str("cannot write SDK preview"),
+        }
+    }
+}
+
+impl std::fmt::Debug for PreviewError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, out)
+    }
+}
+
+impl std::error::Error for PreviewError {}
+
 /// Read one Rust host and return the configured SDK builder's Rust API preview.
-/// Only the decoded SEMAPRAX literal and selections reach the trusted builder
+/// Only the decoded SEMAPRAX source and selections reach the trusted builder
 /// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
 pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
-    let decl = read_declaration(input).map_err(|e| format!("SPX-INLINE002 {e}"))?;
+    preview(input).map_err(|error| PreviewError(error).to_string())
+}
+
+/// As with [preview_rust_api], buffer the entire successful response before
+/// publishing any bytes. Report a write error separately from SDK refusal.
+pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
+    let report = preview(input).map_err(PreviewError)?;
+    output
+        .write_all(&report)
+        .map_err(|_| PreviewError(PreviewFailure::Write))
+}
+
+fn preview(input: impl Read) -> Result<Vec<u8>, PreviewFailure> {
+    let decl = read_declaration(input).map_err(PreviewFailure::Input)?;
     let builder = env::var("SEMAPRAX_INLINE_BUILDER")
         .ok()
         .filter(|s| !s.contains(['\n', '\r']))
         .map(PathBuf::from)
         .filter(|path| path.is_absolute() && path.is_file())
-        .ok_or("SPX-INLINE001 set SEMAPRAX_INLINE_BUILDER to an absolute file path")?;
+        .ok_or(PreviewFailure::Tool(
+            "set SEMAPRAX_INLINE_BUILDER to an absolute file path",
+        ))?;
     let mut cmd = Command::new(builder);
     cmd.env_clear()
         .args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
@@ -90,7 +166,7 @@ pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| "SPX-INLINE001 cannot start native SDK builder")?;
+        .map_err(|_| PreviewFailure::Tool("cannot start native SDK builder"))?;
     // Drain both output pipes while sending a potentially large literal.
     // Buffer the report until the builder and the entire transfer succeed.
     let mut stdin = child.stdin.take().unwrap();
@@ -100,17 +176,14 @@ pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
         let output = child.wait_with_output();
         (writer.join(), output)
     });
-    let output = output.map_err(|_| "SPX-INLINE003 SDK preview interrupted")?;
+    let output = output.map_err(|_| PreviewFailure::Interrupted)?;
     if !matches!(sent, Ok(Ok(()))) || !output.status.success() {
-        let reason = diagnostic::describe(
+        return Err(PreviewFailure::Refused(diagnostic::parse(
             &output.stderr,
-            "<stdin>",
             decl.raw_start,
             &decl.source,
             decl.host_tokens.as_ref(),
-        )
-        .unwrap_or_else(|| "native SDK preview refused".into());
-        return Err(format!("SPX-INLINE003 {reason}"));
+        )));
     }
     Ok(output.stdout)
 }

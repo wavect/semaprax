@@ -467,7 +467,10 @@ fn json_failure(
     });
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
-    assert_eq!(String::from_utf8(output.stderr).unwrap(), format!("{expected}\n"));
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("{expected}\n")
+    );
 }
 
 #[test]
@@ -475,8 +478,19 @@ fn json_diagnostic_rejects_bad_flags_without_entering_report_mode() {
     for args in [
         &["preview", "--diagnostic-json"][..],
         &["preview", "--diagnostic-json", "--rust-api"],
-        &["preview", "--rust-api", "--diagnostic-json", "--diagnostic-json"],
-        &["preview", "--rust-api", "--diagnostic-json", "--output", "sdk"],
+        &[
+            "preview",
+            "--rust-api",
+            "--diagnostic-json",
+            "--diagnostic-json",
+        ],
+        &[
+            "preview",
+            "--rust-api",
+            "--diagnostic-json",
+            "--output",
+            "sdk",
+        ],
     ] {
         let out = inline(args, b"", None);
         assert_eq!(out.status.code(), Some(2), "{out:?}");

@@ -13,7 +13,7 @@ fn usage() -> ExitCode {
         "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--diagnostic-json] < source.rs"
     );
     eprintln!(
-        "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline> [--callbacks]"
+        "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline> [--callbacks | --library]"
     );
     ExitCode::from(2)
 }
@@ -33,6 +33,7 @@ fn main() -> ExitCode {
             let example = match rest {
                 [] => Example::Pure,
                 [option] if option == "--callbacks" => Example::Callbacks,
+                [option] if option == "--library" => Example::Library,
                 _ => return usage(),
             };
             create(dest, helper, example)

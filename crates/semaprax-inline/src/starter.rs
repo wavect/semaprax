@@ -28,6 +28,7 @@ fn bridge_manifest(helper: &str) -> io::Result<String> {
 pub(super) enum Example {
     Pure,
     Callbacks,
+    Library,
 }
 
 pub(super) fn create(destination: &str, helper: &str, example: Example) -> io::Result<()> {
@@ -43,15 +44,26 @@ pub(super) fn create(destination: &str, helper: &str, example: Example) -> io::R
     let caller = match example {
         Example::Pure => template!("src/main.rs"),
         Example::Callbacks => template!("bound.rs"),
+        Example::Library => template!("library/main.rs"),
     };
-    let files = [
+    let mut build = template!("bridge/build.rs").to_owned();
+    if matches!(example, Example::Library) {
+        if build.matches("src/main.rs").count() != 1 {
+            return Err(io::Error::other("unexpected bridge build script"));
+        }
+        build = build.replace("src/main.rs", "src/lib.rs");
+    }
+    let mut files = vec![
         ("Cargo.toml", template!("Cargo.toml")),
         ("Cargo.lock", template!("Cargo.lock")),
         ("src/main.rs", caller),
         ("bridge/Cargo.toml", bridge.as_str()),
-        ("bridge/build.rs", template!("bridge/build.rs")),
+        ("bridge/build.rs", build.as_str()),
         ("bridge/src/lib.rs", template!("bridge/src/lib.rs")),
     ];
+    if matches!(example, Example::Library) {
+        files.push(("src/lib.rs", template!("library/lib.rs")));
+    }
     let destination = absolute(destination)?;
     let parent = destination
         .parent()
@@ -63,7 +75,7 @@ pub(super) fn create(destination: &str, helper: &str, example: Example) -> io::R
     for directory in ["src", "bridge", "bridge/src"] {
         fs::create_dir(destination.join(directory))?;
     }
-    for (name, contents) in files {
+    for &(name, contents) in &files {
         fs::File::create_new(destination.join(name))?.write_all(contents.as_bytes())?;
     }
     for (name, contents) in files {

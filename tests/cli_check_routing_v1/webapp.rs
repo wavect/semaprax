@@ -3,6 +3,8 @@ use super::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+#[path = "webapp_rust_sessions.rs"]
+mod rust_sessions;
 #[path = "webapp_verify_site.rs"]
 mod verify_site;
 
@@ -867,6 +869,7 @@ fn webapp_option_values_cannot_consume_switches_or_publish_by_accident() {
     let source = b"module desk; record Job { points: i64, }\nfn job_double(points: i64) -> i64 { points * 2 }\n";
     fs::write(root.join("app.spx"), source).unwrap();
     let switches = [
+        "--sessions",
         "--new",
         "--verify-site",
         "--title",

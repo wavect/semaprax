@@ -1,0 +1,106 @@
+use super::*;
+
+const BOARD: &[u8] = include_bytes!("../../examples/webapp/workboard.spx");
+
+#[test]
+fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
+    let root = fixture();
+    fs::write(root.join("app.spx"), BOARD).unwrap();
+    for mode in ["--rust-client", "--rust-api"] {
+        let project = |options: &[&str]| {
+            let args = ["app.spx", mode];
+            let out = stable(
+                &root,
+                &[&args[..], options].concat(),
+                &[options, &args].concat(),
+            );
+            unchanged(&root, BOARD);
+            out
+        };
+        let plain = project(&[]);
+        assert!(!plain.contains("/api/session/all"));
+        assert!(!plain.contains("pub mod sessions") && !plain.contains("client::sessions::"));
+        for (options, writer) in [
+            (&["--sessions"][..], true),
+            (&["--sessions", "--entity", "task", "--read-only"], false),
+        ] {
+            let out = project(options);
+            if mode == "--rust-client" {
+                let (_, client) = out.split_once("pub mod client {").unwrap();
+                let (client, _) = client.split_once("pub mod enums {").unwrap();
+                let (_, sessions) = client.split_once("pub mod sessions {").unwrap();
+                assert!(sessions.contains("pub fn review(pin: &str)"));
+                assert_eq!(sessions.contains("pub fn end_all(pin: &str)"), writer);
+                if !writer {
+                    assert!(!out.contains("end_all"));
+                    assert!(out.contains("pub mod task {"));
+                    assert!(!out.contains("pub mod member {"));
+                }
+            } else {
+                assert!(out.contains("client::sessions::review"));
+                assert_eq!(out.contains("client::sessions::end_all"), writer);
+                if !writer {
+                    assert!(out.contains("mod task [read-only]"));
+                    assert!(!out.contains("mod member ["));
+                }
+            }
+        }
+        if mode == "--rust-client" {
+            let pinned = project(&["--sessions", "--pin-projection", "--title", "Desk"]);
+            assert!(pinned.contains("X-Semaprax-Projection"));
+            assert!(pinned.contains("pub fn end_all(pin: &str)"));
+        }
+        assert_eq!(project(&[]), plain);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_rust_sessions_require_an_account_even_with_a_selected_entity() {
+    let root = fixture();
+    let source = include_bytes!("../../examples/webapp/tickets.spx");
+    fs::write(root.join("app.spx"), source).unwrap();
+    for mode in ["--rust-client", "--rust-api"] {
+        let args = ["app.spx", mode, "--sessions", "--entity", "ticket"];
+        let out = webapp(&root, &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("SPX-WA108"),
+            "{out:?}"
+        );
+        unchanged(&root, source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_rust_sessions_reject_mixed_modes_and_missing_operands_without_writes() {
+    let root = fixture();
+    fs::write(root.join("app.spx"), BOARD).unwrap();
+    for args in [
+        &["--rust-client", "--sessions"][..],
+        &["app.spx", "--sessions"],
+        &["app.spx", "--sessions", "--read-only"],
+        &["app.spx", "--sessions", "--api"],
+        &["app.spx", "--api", "--json", "--sessions"],
+        &["app.spx", "--sessions", "--graph"],
+        &["app.spx", "--verify-site", "site", "--sessions"],
+        &["--new", "board", "--sessions"],
+        &["app.spx", "--rust-api", "--pin-projection", "--sessions"],
+        &["app.spx", "--rust-client", "--sessions", "--sessions"],
+        &["app.spx", "--rust-client", "--sessions", "--title", "Desk"],
+        &["app.spx", "--rust-client", "--sessions", "-o", "site"],
+        &["app.spx", "--rust-api", "--sessions", "--output", "site"],
+        &["app.spx", "--rust-client", "--entity", "--sessions"],
+        &["app.spx", "--verify-site", "--sessions"],
+        &["app.spx", "--title", "--sessions"],
+        &["app.spx", "-o", "--sessions"],
+    ] {
+        let out = webapp(&root, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+        unchanged(&root, BOARD);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

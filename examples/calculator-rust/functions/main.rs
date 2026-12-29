@@ -39,7 +39,7 @@ fn failure<T, E: std::error::Error + Send + Sync + 'static>(result: Result<T, E>
 
 #[derive(Default)]
 struct Host {
-    events: [(&'static str, i64); 9],
+    events: [(&'static str, i64); 14],
     count: usize,
 }
 
@@ -54,6 +54,14 @@ impl Host {
         if value == 0 {
             return NativeRustSdkImportResult::HostFailure;
         }
+        if value == -5 {
+            // Even an Import status needs a declared failure domain.
+            return NativeRustSdkImportResult::Status {
+                code: NonZeroU32::new(23).unwrap(),
+                class: NativeRustSdkStatusClass::Import,
+                retryable: true,
+            };
+        }
         NativeRustSdkImportResult::Success(double(value))
     }
 
@@ -62,11 +70,11 @@ impl Host {
         if value < 0 {
             return NativeRustSdkImportResult::Status {
                 code: NonZeroU32::new(23).unwrap(),
-                class: if value == -2 {
-                    NativeRustSdkStatusClass::Import
-                } else {
-                    // The bridge must reject a status outside the declared class.
-                    NativeRustSdkStatusClass::Semantic
+                class: match value {
+                    -2 => NativeRustSdkStatusClass::Import,
+                    -4 => NativeRustSdkStatusClass::Semantic,
+                    -6 => NativeRustSdkStatusClass::Contract,
+                    _ => NativeRustSdkStatusClass::Adapter,
                 },
                 retryable: true,
             };
@@ -136,17 +144,28 @@ fn shared_callbacks() -> Result<(), Error> {
     assert_eq!(host.count, 0);
     {
         let mut sdk = NativeRustSdk::new(callbacks().with_state(&mut host), &["host.math"])?;
-        assert_eq!(sdk.apply(0), Err(NativeRustSdkCallError::HostFailed));
         assert_eq!(
-            sdk.apply(-1),
-            Err(NativeRustSdkCallError::Semantic {
+            failure(sdk.apply(0), "native host failed"),
+            NativeRustSdkCallError::HostFailed
+        );
+        assert_eq!(
+            failure(
+                sdk.apply(-1),
+                "native call failed (domain=host.math.v1, class=Import, code=23, retryable=true)",
+            ),
+            NativeRustSdkCallError::Semantic {
                 domain_id: "host.math.v1",
                 code: NonZeroU32::new(23).unwrap(),
                 class: NativeRustSdkStatusClass::Import,
                 retryable: true,
-            })
+            }
         );
-        assert_eq!(sdk.apply(-2), Err(NativeRustSdkCallError::AdapterRejected));
+        for value in [-2, -3, -4, -5] {
+            assert_eq!(
+                failure(sdk.apply(value), "native adapter rejected call"),
+                NativeRustSdkCallError::AdapterRejected
+            );
+        }
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let result = sdk.apply(i64::MAX);
@@ -162,16 +181,22 @@ fn shared_callbacks() -> Result<(), Error> {
             ("adjust", -2),
             ("double", -2),
             ("adjust", -4),
+            ("double", -3),
+            ("adjust", -6),
+            ("double", -4),
+            ("adjust", -8),
+            ("double", -5),
             ("double", i64::MAX),
             ("double", 20),
             ("adjust", 40),
         ]
     );
+    let previous_count = host.count;
     {
         let mut next = NativeRustSdk::new(callbacks().with_state(&mut host), &["host.math"])?;
         assert_eq!(next.apply(0), Err(NativeRustSdkCallError::HostFailed));
     }
-    assert_eq!(&host.events[8..host.count], &[("double", 0)]);
+    assert_eq!(&host.events[previous_count..host.count], &[("double", 0)]);
     Ok(())
 }
 

@@ -1,3 +1,11 @@
+## Inline SEMAPRAX in Rust libraries
+
+- Use `pub mod` or `pub(crate) mod` in `semaprax!` to choose which Rust
+  callers can access a module. Existing modules stay private (#3593).
+- [Create a library and caller](crates/semaprax-inline/README.md#share-the-module-through-a-rust-library)
+  with `semaprax-inline new my-library --helper PATH --library`. The library
+  binds a Rust callback. The binary supplies the runtime grant (#3594).
+
 ## Required row guards in Web apps
 
 - Start the generated server with

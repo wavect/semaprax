@@ -5265,10 +5265,12 @@ These areas are deliberately outside the public compiler contract:
 - [`crates/semaprax-inline`](../crates/semaprax-inline/README.md) is a standalone
   Cargo build dependency. It parses one declaration from the selected Rust
   file and binds its tokens to a generated module in private Cargo scratch.
+  Rust module visibility belongs to the matcher and wrapper. Publishing a
+  module leaves the SEMAPRAX declarations, grants and SDK selection intact.
   The explicit single-source builder checks scalar blocks and their import
   signatures. Rust checks the actual callback paths or closures. An `owned;`
-  block instead selects the standalone v8 package in `owned_cli.rs`. Its
-  short functions call the generated safe methods. Descriptor replay and
+  block selects the standalone v8 package or v10 for UTF-8 results in
+  `owned_cli.rs`. Its short functions call the generated safe methods. Descriptor replay and
   publication live in `semaprax-native-rust-owned-data-package`, which also
   renders the read-only preview signatures. Standalone source digests do
   not authenticate a Project. The application, tools and output directory

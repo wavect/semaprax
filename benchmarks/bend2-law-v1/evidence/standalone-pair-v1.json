@@ -1,0 +1,233 @@
+{
+  "authority": false,
+  "batch": 16,
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "compiler": {
+    "sha256": "9c4d70c48705737a39e2a03b7ce8c657c0de5469e55513c88728a3672be5281d",
+    "size": 277287120
+  },
+  "machine": "arm64",
+  "platform": "Darwin",
+  "revision": "39a7b7ff0712d2485e2e937d14803a41a01f5b03",
+  "schedules": {
+    "all": {
+      "binary": {
+        "sha256": "5d832973e2aae1ef7603cfc5739a6db091df7afce1d311e79ffc81d9cd51e4a6",
+        "size": 52904
+      },
+      "expected": 485864673,
+      "flags": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread"
+      ],
+      "generated": {
+        "sha256": "c0631288328cb3d48b834323a58935c0fba816534765d2f96f4d6e9f5c8b943d",
+        "size": 47843
+      },
+      "harness": {
+        "sha256": "2e2e66a3ac0d94f616be135d9f760bb684fedc3b22b643f5cba52dc31bebc2ee",
+        "size": 48669
+      },
+      "median_ns_per_entry": {
+        "bound": 137687.5,
+        "fresh": 395062.5
+      },
+      "samples": [
+        {
+          "batch_ns": 7569000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 2459000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 2248000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 6478000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 6015000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 2212000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 2143000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 5639000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 6343000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 2249000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 2127000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 6629000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 6299000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 2180000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 2194000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 6287000,
+          "mode": "fresh"
+        }
+      ],
+      "source": {
+        "sha256": "a0a970b097396b15f5ddf3413001ccf3d274bbc8f19f60e4460b768b867fb75c",
+        "size": 680
+      },
+      "splits": 32,
+      "warmup": [
+        {
+          "batch_ns": 13072000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 3677000,
+          "mode": "bound"
+        }
+      ]
+    },
+    "once": {
+      "binary": {
+        "sha256": "fb3be977a9fd200801e393f0ff3463b79653720540591ef702332e865200908b",
+        "size": 52904
+      },
+      "expected": 3263771719,
+      "flags": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread"
+      ],
+      "generated": {
+        "sha256": "85a583e6790743255bd92836407686666293d0d3034b67ad37dc5fbbbdc040d8",
+        "size": 47844
+      },
+      "harness": {
+        "sha256": "1d015240cedf2dfe78384d6084bf52477ba5d8f7884987efc99dca941d2389b3",
+        "size": 48670
+      },
+      "median_ns_per_entry": {
+        "bound": 16093.75,
+        "fresh": 16062.5
+      },
+      "samples": [
+        {
+          "batch_ns": 261000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 257000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 249000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 269000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 290000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 258000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 215000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 253000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 252000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 260000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 216000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 244000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 252000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 261000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 311000,
+          "mode": "bound"
+        },
+        {
+          "batch_ns": 280000,
+          "mode": "fresh"
+        }
+      ],
+      "source": {
+        "sha256": "cdeeb187e5d8dbf7b19a06fe0e37f057d00f8f02eeeb6fb7703a590670fe0600",
+        "size": 681
+      },
+      "splits": 1,
+      "warmup": [
+        {
+          "batch_ns": 275000,
+          "mode": "fresh"
+        },
+        {
+          "batch_ns": 262000,
+          "mode": "bound"
+        }
+      ]
+    }
+  },
+  "schema": "semaprax.standalone-pair.v1"
+}

@@ -65,3 +65,11 @@ cost of 32 general-purpose computations.
 Each schedule passed seven untimed settlement cases plus the mixed-depth
 sequence. The latter made six dispatches and completed one join. These
 observations qualify only the pinned prototype. No runtime policy changed.
+
+## Standalone compiler follow-up
+
+[Issue #3501](https://github.com/wavect/semaprax/issues/3501) brought
+reuse to the ordinary standalone native entry. The first pair still joins
+a fresh worker. The second can start a worker for all remaining pairs in
+the invocation. See the [matched timing and failure checks](../../docs/SCOPED-PAIR-V1.md#repeated-pair-timing)
+for this policy. The earlier prototype above reused the first worker.

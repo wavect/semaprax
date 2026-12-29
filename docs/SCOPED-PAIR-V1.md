@@ -160,7 +160,7 @@ latency or imply that a small pair benefits from dispatch.
 [Bend #2382](https://github.com/bendlang/bend/issues/2382) and
 [PR #2406](https://github.com/bendlang/bend/pull/2406) motivate a smaller
 dispatch check. `reachable_pair_dispatches_only_on_taken_iterations` runs one
-generated native loop with six runtime input combinations. Starting at 1,
+generated native loop with twelve runtime input combinations. Starting at 1,
 it computes `(31 * acc + n) % 4294967296` for `n` from 32 down to 1.
 The largest intermediate fits in checked `i64`. A Rust oracle uses wrapping
 32-bit arithmetic and always adds the unsplit summand.
@@ -171,7 +171,45 @@ leaf exactly that many times. The serial branch must launch no worker.
 Without a bound scope the scoped branch must attempt and join one worker
 per split. With successful startup in the standalone `Legacy` scope, 0, 1
 and 32 splits require 0, 1 and 2 thread creations and joins respectively,
-with 0, 1 and 32 right jobs. Neither path may leave a worker live. This
+with 0, 1 and 32 right jobs. When only the second creation fails, the
+first right call runs on a worker and every subsequent right call runs
+on the entry thread. No path may leave a worker live. This
 Unix and Clang regression measures dispatch counts only. It establishes
 no timing comparison, native checked-`u32` admission, or result for a
 particular Bend build.
+
+### Repeated pair timing
+
+On macOS arm64 at `39a7b7ff0`, all 15 focused `printing_web::scoped_pair`
+cases passed. The failure probe checked that the third right call used
+the second worker again. Both a right-only contract failure and competing
+failures drained all three right jobs and joined both threads before the
+entry reported the selected diagnostic.
+
+The [timing driver](../benchmarks/bend2-law-v1/standalone_pair.py) reads
+the exact pair programs from [the earlier Bend comparison](BEND2-REVIEW.md).
+Each schedule uses one native binary for both paths. The harness switches
+the entry's scope binding before timing, retains context creation, dispatch
+and settlement, and checks all 16 results after each batch. Each arm ran
+one warmup and eight measured batches in alternating order. The
+[receipt](../benchmarks/bend2-law-v1/evidence/standalone-pair-v1.json)
+records elapsed nanoseconds for each batch, compiler and generated file
+identities, and Clang flags.
+
+| Splits per invocation | Fresh worker each time, median µs | Standalone scope, median µs |
+| --- | ---: | ---: |
+| 1 | 16.063 | 16.094 |
+| 32 | 395.063 | 137.688 |
+
+The 32-split median fell 65%. The single-split ranges overlapped.
+These local measurements exclude process startup and output. They compare
+two SEMAPRAX dispatch paths on small, fixed inputs. They do not measure
+a new Bend run or establish a speedup over serial evaluation.
+
+To repeat with a trusted local compiler, Clang on PATH and an empty
+scratch directory, run the following from the repository root.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/standalone_pair.py \
+  --scratch "$SCRATCH" --semaprax "$SPX" --revision "$BUILD_REVISION"
+```

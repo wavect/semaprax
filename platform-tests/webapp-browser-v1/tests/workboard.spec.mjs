@@ -281,6 +281,88 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
   } finally { await stop(fixture); }
 });
 
+test("guard typed actions against the reviewed row across authenticated tabs", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = (path) => new URL(path, fixture.baseURL).href;
+  const task = url("api/task/1"), guarded = task + "/actions/add_points/guarded";
+  const requireRow = page.getByRole("checkbox", { name: "Require unchanged row" });
+  const amount = page.getByRole("form", { name: "Add points" }).getByLabel("Amount", { exact: true });
+  const input = "9007199254740993";
+  const writes = [];
+  const open = async () => {
+    const read = page.waitForResponse(task);
+    await page.goto(url("#/task/1"));
+    const response = await read;
+    expect(response.status()).toBe(200);
+    const digest = response.headers()["x-semaprax-row"];
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    return digest;
+  };
+  const submit = async (digest, status) => {
+    const result = page.waitForResponse(guarded);
+    await amount.press("Enter");
+    const response = await result;
+    expect(response.status()).toBe(status);
+    const request = response.request();
+    expect(request.method()).toBe("POST");
+    expect(request.postData()).toBe(`{"input_amount":${input}}`);
+    expect(request.headers()).toMatchObject({
+      "x-semaprax-if-row": digest,
+      "x-semaprax-session": expect.stringMatching(/^[a-f0-9]{64}$/),
+      "x-semaprax-source": expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+      "x-csrf-token": expect.stringMatching(/.+/),
+    });
+  };
+  const history = async () => {
+    const response = await page.request.get(task + "/history");
+    expect(response.status()).toBe(200);
+    return response.text();
+  };
+  try {
+    await createTask(page, url, "Estimate", 3);
+    const original = await open();
+    await expect(requireRow).not.toBeChecked();
+    await requireRow.check();
+    await amount.fill(input);
+    page.on("request", (req) => {
+      if (req.method() !== "GET") writes.push(req.url());
+    });
+
+    const other = await page.context().newPage();
+    await other.goto(url("#/task/1"));
+    await other.getByRole("button", { name: "Add point", exact: true }).click();
+    await expect(other.locator(".view-subtitle")).toHaveText("Points 4");
+    const before = await history();
+    await submit(original, 412);
+    const compare = page.getByRole("button", { name: "Compare changes" });
+    await expect(amount).toHaveValue(input);
+    await compare.click();
+    await expect(page.getByRole("region", { name: "Stored changes" })).toContainText(/Story points.*3.*4/s);
+    await expect(amount).toHaveValue(input);
+    await expect(requireRow).toBeChecked();
+    await submit(original, 412);
+    await expect(compare).toBeVisible();
+    await expect(amount).toHaveValue(input);
+    expect(writes).toEqual([guarded, guarded]);
+    expect(await history()).toBe(before);
+
+    // Reopen the detail in the same document to review a fresh snapshot.
+    await page.goto(url("#/task"));
+    await expect(page.getByRole("link", { name: "+ New Task" })).toBeVisible();
+    const fresh = await open();
+    expect(fresh).not.toBe(original);
+    await expect(requireRow).toBeChecked();
+    await amount.fill(input);
+    await submit(fresh, 200);
+    await expect(page.locator(".view-subtitle")).toHaveText("Points 9007199254740997");
+    expect(writes).toEqual([guarded, guarded, guarded]);
+    const audit = await history();
+    expect(JSON.parse(audit).map((entry) => entry.action)).toEqual(["create", "update", "update"]);
+    expect(audit).toContain('"points":[4,9007199254740997]');
+  } finally { await stop(fixture); }
+});
+
 test("read only the signed-in route data and reject invalid detail responses", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
   const fixture = await start(resolve(root));

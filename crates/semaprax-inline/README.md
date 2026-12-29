@@ -256,6 +256,36 @@ and writes no SDK. It neither executes nor type-checks Rust callbacks.
 The application still needs to supply the callbacks and explicitly grant
 the required capabilities at runtime.
 
+### Read preview diagnostics as JSON
+
+Use `preview --rust-api --diagnostic-json` when an editor or script needs
+a failure code and source positions. Success writes the same Rust API
+bytes to stdout. A preview failure exits with 1, leaves stdout empty and
+writes one JSON line with sorted keys to stderr. Invalid command-line
+usage exits with 2 and writes ordinary usage text to stderr.
+
+To see a configuration failure, omit the builder for just this invocation.
+
+```sh
+env -u SEMAPRAX_INLINE_BUILDER target/inline-tools/debug/semaprax-inline \
+  preview --rust-api --diagnostic-json < examples/calculator-rust/inline-safe/src/main.rs
+```
+
+```json
+{"code":"SPX-INLINE001","rust":null,"schema":"semaprax.inline-diagnostic.v1","sdk_code":null,"semaprax":null}
+```
+
+`code` identifies the inline failure. For `SPX-INLINE003`, `sdk_code` can
+identify the underlying error, such as `SPX-T202`. The `rust` and
+`semaprax` positions refer to the original Rust input and the generated
+or decoded SEMAPRAX module respectively. Each position has one-based
+`line` and `column` values. Columns count Unicode scalar values.
+
+Unavailable fields are `null`. For `SPX-INLINE001` and `SPX-INLINE002`,
+all three optional values are null. An escaped source literal or an
+unmatched generated token can leave only the SEMAPRAX position. The
+report omits source excerpts and raw builder stderr.
+
 ## Run the example
 
 Use a local checkout, a populated offline Cargo cache and an installed

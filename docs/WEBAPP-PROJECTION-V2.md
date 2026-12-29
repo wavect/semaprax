@@ -112,7 +112,7 @@ runtime files implement:
   values. Password changes are logged only as `changed`.
   `GET /api/<entity>/<id>/history` returns one row's entries. `GET /api/audit`
   returns all of them to accounts that may write the account entity.
-- **CSV:** `GET /api/<entity>?format=csv` honours `q` and enumeration filters.
+- **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum and boolean filters.
   It writes an `id` column, then the fields, then the computed fields, with
   RFC 4180 quoting. A leading `=`, `+`, `-`, `@`, tab, or carriage return
   that is not a plain number is prefixed with `'`, so spreadsheets do not run
@@ -156,6 +156,15 @@ enum, even one named `q` or `format`. For example,
 both enum fields. A bare `q` always selects text search and
 `format=csv` always selects the CSV representation.
 
+For a stored `bool`, use the explicit field name with lowercase `true`
+or `false`. For example, TeamDesk's `GET /api/invoice?filter.paid=false`
+returns readable unpaid invoices. Omit the filter to include both values.
+The browser offers all three choices and uses the same selection for
+CSV. A bare `paid=false` on the full list or CSV is ignored for compatibility.
+Empty values, `0`, `1`, mixed case, duplicate keys and explicit filters
+on computed booleans return HTTP 400. The server applies all filters to
+readable rows before determining the page, total or reference labels.
+
 On full lists, the original bare field spelling still works for
 ordinary enums such as `stage=Open`. If an enum is named `format`,
 bare values other than `csv` retain the legacy filter behavior.
@@ -171,7 +180,7 @@ Use `GET /api/task/page?limit=25&filter.stage=Open&q=review` to fetch up to
 `/api/{entity}/page`. It accepts a required `limit` from 1 through 100,
 an optional exclusive `after` row ID, an optional `q` for case-insensitive
 substring search over stored strings and optional `filter.<field>` keys
-for stored enum fields. All filters must match. Case names are exact.
+for stored enum and boolean fields. All filters must match. Case names are exact.
 Both numbers use positive decimal digits without leading zeros. The ID
 must fit a signed 64-bit integer. Encode query components as UTF-8. A
 literal plus is `%2B` and an unescaped plus means a space. Unknown or
@@ -210,7 +219,7 @@ Every read sees current data. Edits can move rows between requests.
 
 The general route is `GET /api/{entity}/window`. Supply `page` as a
 decimal integer from 1 through 2147483647 without leading zeroes.
-The optional `q` and `filter.{enum_field}` follow the cursor rules above.
+The optional `q` and `filter.<field>` follow the cursor rules above.
 Use `sort` with `id`, a stored field or a computed field. Only a sorted
 request accepts `dir`, either `asc` (default) or `desc`. Invalid, repeated
 or unknown parameters return HTTP 400.

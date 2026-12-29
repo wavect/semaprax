@@ -158,7 +158,9 @@ source and compiler when the contract changes.
   login field. `account.password` describes write-only password requirements.
   The contract contains no passwords, sessions or row data.
 - `routes` supplies shared templates. Substitute the entity's exact path
-  segment and a positive decimal row ID. `preconditions`, `authority` and
+  segment and a positive decimal row ID. The `list`, `page` and `window`
+  query templates advertise `filter.{bool_field}` as `true_or_false`.
+  Substitute the wire name of a stored boolean. `preconditions`, `authority` and
   `wire` describe request requirements and representation limits.
 
 | Operation | Method and path | Success | Rust builder |
@@ -376,6 +378,23 @@ assert_eq!(records.path(), "/api/task?q=review%20%2B%20docs&filter.stage=Open");
 assert_eq!(export.path(), "/api/task?format=csv&q=review%20%2B%20docs&filter.stage=Open");
 ```
 
+Workboard's `member` module can select inactive members using the same
+builders. Each stored boolean adds an `Option<bool>` in both regular
+and read-only clients. `None` omits the filter.
+
+```rust
+let inactive = web::member::Filters {
+    active: Some(false),
+    ..Default::default()
+};
+assert_eq!(web::member::filtered(&inactive).path(), "/api/member?filter.active=false");
+```
+
+Regenerate the server and client together. An older server rejects the
+new explicit filter. When updating an exhaustive Rust `Filters` literal
+for an entity with stored booleans, add the new fields or finish the
+literal with `..Default::default()` to preserve the previous selection.
+
 Send each request through your own transport and cap the response
 before decoding. `records.decode(status, bytes)` checks the same typed
 rows as `list()`. `export.decode(status, bytes)` returns the original
@@ -432,7 +451,7 @@ individual row sizes and total calls. The row count alone cannot bound
 the size of a single string.
 
 `Filters::default()` selects no filters. The `search` member holds text
-for `q`. A stored enum field literally named `search` gets the Rust filter
+for `q`. A stored enum or boolean named `search` gets the Rust filter
 name `spx_736561726368` and the wire key `filter.search`. The corresponding
 row field keeps its original name.
 

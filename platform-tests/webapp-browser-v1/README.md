@@ -379,6 +379,30 @@ See the [recorded samples](evidence/f9e03519a-rollups.json). The timing
 excludes HTTP, permission checks, parent filtering, storage and browser
 work. Other data distributions and machines can give different timings.
 
+## Stored boolean filters
+
+Run `node rollup-server.mjs "$OUT_DIR"` on the generated TeamDesk app.
+At `f5902db59`, the same administrator received these uncompressed
+JSON bodies for a collection of 28 invoices.
+
+| Request | Rows | UTF-8 bytes |
+| --- | ---: | ---: |
+| `/api/invoice` | 28 | 2,623 |
+| `/api/invoice?filter.paid=true` | 2 | 185 |
+| `/api/invoice?filter.paid=false` | 26 | 2,439 |
+
+The check compared both selections with filtering the original rows,
+including CSV, cursors, sorted windows and label groups. A restricted
+viewer saw no invoices and no customer labels. A separate member query
+combined text, role and active status. The byte counts exclude headers
+and depend on the matching rows. The focused generator linked compiler
+library `53471376b`.
+
+With the Flags projection above, run
+`SEMAPRAX_FLAGS_ROOT="$FLAGS" ./node_modules/.bin/playwright test tests/flags.spec.mjs --workers=1`.
+The browser checks both values and clearing the filter against the
+displayed rows, actual request URLs and downloaded CSV bytes.
+
 ## Filtered CSV exports
 
 Generate the [edge fixture](rust-client/edge.spx) from the repository root.

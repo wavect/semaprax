@@ -46,6 +46,69 @@ fn tool(name: &str) -> PathBuf {
     path
 }
 
+fn read_declaration(input: impl Read) -> Result<Declaration, String> {
+    let mut rust = String::new();
+    input
+        .take(MAX_HOST + 1)
+        .read_to_string(&mut rust)
+        .map_err(|_| "cannot read UTF-8 Rust input")?;
+    if rust.len() as u64 > MAX_HOST {
+        return Err("Rust input exceeds 17 MiB".into());
+    }
+    declaration::parse(&rust)
+}
+
+fn selections(cmd: &mut Command, decl: &Declaration) {
+    for (flag, ids) in [
+        ("--export", &decl.exports),
+        ("--import", &decl.imports),
+        ("--capability", &decl.capabilities),
+    ] {
+        for id in ids {
+            cmd.arg(flag).arg(id);
+        }
+    }
+}
+
+/// Read one Rust host and return the configured SDK builder's Rust API preview.
+/// Only the decoded SEMAPRAX literal and selections reach the trusted builder
+/// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
+pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
+    let decl = read_declaration(input).map_err(|e| format!("SPX-INLINE002 {e}"))?;
+    let builder = env::var("SEMAPRAX_INLINE_BUILDER")
+        .ok()
+        .filter(|s| !s.contains(['\n', '\r']))
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+        .ok_or("SPX-INLINE001 set SEMAPRAX_INLINE_BUILDER to an absolute file path")?;
+    let mut cmd = Command::new(builder);
+    cmd.env_clear()
+        .args(["preview", "--stdin", "--rust-api", "--diagnostic-json"]);
+    selections(&mut cmd, &decl);
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "SPX-INLINE001 cannot start native SDK builder")?;
+    // Drain both output pipes while sending a potentially large literal.
+    // Buffer the report until the builder and the entire transfer succeed.
+    let mut stdin = child.stdin.take().unwrap();
+    let source = decl.source.as_bytes();
+    let (sent, output) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(source));
+        let output = child.wait_with_output();
+        (writer.join(), output)
+    });
+    let output = output.map_err(|_| "SPX-INLINE003 SDK preview interrupted")?;
+    if !matches!(sent, Ok(Ok(()))) || !output.status.success() {
+        let reason = diagnostic::describe(&output.stderr, "<stdin>", decl.raw_start, &decl.source)
+            .unwrap_or_else(|| "native SDK preview refused".into());
+        return Err(format!("SPX-INLINE003 {reason}"));
+    }
+    Ok(output.stdout)
+}
+
 fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
     let mut cmd = Command::new(tool("SEMAPRAX_INLINE_BUILDER"));
     cmd.env_clear().current_dir(out).env("TMPDIR", out);
@@ -58,15 +121,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         cmd.env(name, configured(name));
     }
     cmd.args(["source", "--stdin", "--diagnostic-json"]);
-    for (flag, ids) in [
-        ("--export", &decl.exports),
-        ("--import", &decl.imports),
-        ("--capability", &decl.capabilities),
-    ] {
-        for id in ids {
-            cmd.arg(flag).arg(id);
-        }
-    }
+    selections(&mut cmd, decl);
 
     // OUT_DIR belongs to this Cargo build. Only replace our private SDK
     // directory, and never follow a redirected output on a repeated build.
@@ -144,17 +199,8 @@ fn compile(source: &str, adapter: bool) {
         target,
         "SPX-INLINE001 cross compilation is unsupported"
     );
-    let mut rust = String::new();
-    fs::File::open(path)
-        .unwrap()
-        .take(MAX_HOST + 1)
-        .read_to_string(&mut rust)
-        .expect("SPX-INLINE002 cannot read UTF-8 Rust input");
-    assert!(
-        rust.len() as u64 <= MAX_HOST,
-        "SPX-INLINE002 Rust input exceeds 17 MiB"
-    );
-    let decl = declaration::parse(&rust).unwrap_or_else(|e| panic!("SPX-INLINE002 {e}"));
+    let decl = read_declaration(fs::File::open(path).unwrap())
+        .unwrap_or_else(|e| panic!("SPX-INLINE002 {e}"));
     let out = configured("OUT_DIR");
     generate(&decl, &out, &target, text(relative));
 

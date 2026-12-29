@@ -106,18 +106,13 @@ function collections({ kind, e }, me, setup) {
   if (kind === "audit") {
     if (!canAudit(me, setup)) return { needed: [], lookup: [] };
     for (const entity of entities) references(entity.fields); // changes can span all entities
-  } else if (kind === "list" && e.table) {
-    // Switching boards is local. Load the union of all displayed references.
-    references(tableColumns(e));
-    for (const field of workflowFields(e)) references(boardTags(e, field));
-  } else if (kind === "list" || kind === "detail" || kind === "new" || kind === "edit") {
+  } else if (kind === "detail" || kind === "new" || kind === "edit") {
     if ((kind === "new" || kind === "edit") && rt.keysOf(e, ACC).length) full.add(e.path);
     references(e.fields);
   }
-  // Lists keep displayed rows separate from labels, even for self-links.
   // Detail and form views still index their destination by row.
   if (ACC && (kind === "audit" || kind === "detail")) labels.add(ACC.entity);
-  if (e && kind !== "list" && labels.has(e.path)) full.add(e.path);
+  if (e && labels.has(e.path)) full.add(e.path);
   return {
     needed: entities.filter(({ path }) => full.has(path)),
     lookup: entities.filter(({ path }) => labels.has(path) && !full.has(path)),
@@ -182,6 +177,17 @@ async function loadRoute(target, me, setup, pin, current) {
     if (status !== 200) throw new Error("invalid dashboard (" + status + ")");
     return { rows, index, tiles: dashboardData(data) };
   }
+  if (kind === "list") {
+    // Reuse search terms only for the same session. Labels belong to this
+    // window, never a previous filter, page or navigation.
+    const state = (sameSession(me, setup, pin) && LS[e.path]) || {
+      q: "", sort: null, dir: 1, filters: Object.create(null), page: 1, board: e.view ? ":cards" : "",
+    };
+    const response = await readWindow(e, state, pin);
+    if (!current() || (ACC && response.status === 401)) return null;
+    const result = decodeWindow(e, state, response);
+    return { rows, index: result.index, listing: { state, result } };
+  }
   const { needed, lookup } = collections(target, me, setup);
   // Skip the single read when keys, self-references or actors already need all rows.
   if ((kind === "detail" || kind === "edit") && !needed.includes(e)) {
@@ -192,12 +198,7 @@ async function loadRoute(target, me, setup, pin, current) {
     rows[e.path] = [row];
     index[e.path] = new Map([[key, row]]);
   }
-  // Only reuse search terms once the newly discovered session matches.
-  const state = kind === "list" && ((sameSession(me, setup, pin) && LS[e.path]) || {
-    q: "", sort: null, dir: 1, filters: Object.create(null), page: 1, board: e.view ? ":cards" : "",
-  });
-  const reads = state ? [readWindow(e, state, pin)] :
-    needed.map((entity) => api("GET", "/api/" + entity.path, pin));
+  const reads = needed.map((entity) => api("GET", "/api/" + entity.path, pin));
   // Keep large audit views below the server's request-header limit.
   // Never split an encoded path, and validate every batch before publishing.
   const batches = [];
@@ -224,7 +225,6 @@ async function loadRoute(target, me, setup, pin, current) {
   }
   const res = await Promise.all(reads);
   if (!current() || (ACC && res.some((r) => r.status === 401))) return null;
-  const listing = state && { state, result: decodeWindow(e, state, res.shift()) };
   const linked = incoming.length ? res.pop() : null;
   // The parent may have disappeared or become unreadable since its first read.
   if (linked?.status === 404) return { rows: Object.create(null), index: Object.create(null) };
@@ -238,7 +238,7 @@ async function loadRoute(target, me, setup, pin, current) {
     index[path] = new Map(rows[path].map((r) => [r.id, r]));
     if (index[path].size !== data.length) throw new Error("duplicate id for " + path);
   });
-  return { rows, index, links, listing };
+  return { rows, index, links };
 }
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
@@ -365,16 +365,12 @@ function customView(e, row, href) {
   }
 }
 
-const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
-const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
-  (f.type === "enum" || f.type === "ref")).slice(0, 3);
-
 // The board is a second projection of the same visible page. Never synthesize
 // a transition here. The edit form intersects workflow edges and row policy.
 function workflowBoard(e, field, rows) {
   const lanes = new Map(enums[field.enum].map((name) => [name, []]));
   for (const row of rows) lanes.get(row[field.name]).push(row);
-  const tags = boardTags(e, field);
+  const tags = rt.boardTags(e, field);
   const card = (r) => {
     const href = `#/${e.path}/${r.id}`;
     return h("li", { class: "ticket" },
@@ -423,13 +419,15 @@ function readWindow(e, state, pin) {
     params.set("sort", state.sort);
     params.set("dir", state.dir > 0 ? "asc" : "desc");
   }
+  if (rt.windowReferences(e).length) params.set("labels", "page");
   return api("GET", "/api/" + e.path + "/window?" + params, pin);
 }
 
 function decodeWindow(e, state, { status, data }) {
   const invalid = () => new Error("invalid window (" + status + ")");
   const require = (ok) => { if (!ok) throw invalid(); };
-  require(status === 200 && exactKeys(data, "page", "total", "rows") && Array.isArray(data.rows));
+  const refs = rt.windowReferences(e);
+  require(status === 200 && exactKeys(data, "page", "total", "rows", ...(refs.length ? ["labels"] : [])) && Array.isArray(data.rows));
   const count = (value) => {
     require(rt.isJSONNumber(value));
     const n = Number(rt.decodeValue({ type: "int" }, enums, value)[0]);
@@ -453,7 +451,20 @@ function decodeWindow(e, state, { status, data }) {
     if (sort && rows.length) require(state.dir * cmp(valOf(rows.at(-1), sort), valOf(row, sort)) <= 0);
     rows.push(row);
   }
-  return { page, pages, total, rows };
+  const index = Object.create(null);
+  if (refs.length) {
+    const targets = rt.windowTargets(entities, refs, rows);
+    decodeLabels(targets.map((t) => t.entity), { status, data: data.labels }, index);
+    for (const { entity, ids } of targets) {
+      let previous = -1;
+      for (const id of index[entity.path].keys()) {
+        const rank = ids.get(id);
+        require(rank !== undefined && rank > previous);
+        previous = rank;
+      }
+    }
+  }
+  return { page, pages, total, rows, index };
 }
 
 function listView(e, listing, current) {
@@ -461,7 +472,7 @@ function listView(e, listing, current) {
   LS[e.path] = S;
   let result = listing.result, serial = 0;
   const cols = tableColumns(e), strs = e.fields.filter((f) => f.type === "string");
-  const workflows = workflowFields(e);
+  const workflows = rt.workflowFields(e);
   const box = h("div", { class: "wrap" }), csv = h("a", { class: "btn", download: e.path + ".csv" }, "Export CSV");
   const buttons = [];
   const active = () => current() && box.isConnected;
@@ -480,6 +491,7 @@ function listView(e, listing, current) {
       if (!live()) return;
       if (ACC && response.status === 401) return signIn();
       result = decodeWindow(e, S, response);
+      I = result.index;
       draw();
       if (restore && document.activeElement === document.body) {
         const target = box.querySelector(focusSelector);

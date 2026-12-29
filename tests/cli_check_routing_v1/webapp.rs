@@ -114,12 +114,14 @@ fn inventory(example: &str, module: &str) -> Value {
         routes["window"]["query"],
         json!({"page":{"required":true,"min":1,"max":2147483647},
             "q":"string","filter.{enum_field}":"case",
-            "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort"})
+            "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort","labels":"page"})
     );
     assert_eq!(
         doc["wire"]["window"],
         json!({"page":"clamped_one_based","total":"readable_matches","rows":"array",
-            "size":25,"order":"collection_or_stable_sort"})
+            "size":25,"order":"collection_or_stable_sort",
+            "labels":{"when":"labels=page","groups":"displayed_references_in_schema_order",
+                "ids":"readable_distinct_in_page_then_field_order"}})
     );
     assert_eq!(routes["page"]["invalid_query"], 400);
     assert_eq!(
@@ -346,6 +348,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     assert!(plain.contains("<member.email>"));
     assert!(plain.contains("GET /api/~labels?entity=<entity>"));
     assert!(plain.contains("GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; "));
+    assert!(plain.contains("window: append &labels=page"));
     assert!(plain.contains("GET /api/<entity>/<id>/links"));
     assert!(plain.contains("task project_id->project"));
 

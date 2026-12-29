@@ -63,7 +63,7 @@ fn routes(accounts: bool) -> Value {
         "window": {"method":"GET","path":"/api/{entity}/window","status":200,
                    "query":{"page":{"required":true,"min":1,"max":2147483647},
                           "q":"string","filter.{enum_field}":"case",
-                          "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort"},
+                          "sort":"id_or_stored_or_computed","dir":"asc_or_desc_requires_sort","labels":"page"},
                    "invalid_query":400},
         "detail": {"method":"GET","path":"/api/{entity}/{id}","status":200},
         "create": {"method":"POST","path":"/api/{entity}","status":201,"body":"fields"},
@@ -151,7 +151,9 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
                          "default":["count","enums"],"summary":"inputs","error":"overflow"},
             "page":{"rows":"array","order":"id_ascending","next_after":"last_id_if_more_else_null"},
             "window":{"page":"clamped_one_based","total":"readable_matches","rows":"array",
-                "size":25,"order":"collection_or_stable_sort"},
+                "size":25,"order":"collection_or_stable_sort",
+                "labels":{"when":"labels=page","groups":"displayed_references_in_schema_order",
+                    "ids":"readable_distinct_in_page_then_field_order"}},
             "computed_error":{"error":"string"},"action_body":"exact_input_keys",
             "max_body_bytes":1048576
         }

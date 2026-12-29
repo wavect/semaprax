@@ -152,6 +152,9 @@ pub(super) fn api(model: &Model) -> String {
         ));
     }
     out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links; GET /api/audit; GET /api/~dashboard; GET /api/~labels?entity=<entity>\n");
+    out.push_str(
+        "window: append &labels=page for readable labels of displayed references on this page\n",
+    );
     if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");
     }

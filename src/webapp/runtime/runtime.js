@@ -355,3 +355,29 @@ export function compareStrings(a, b) {
   for (let i = 0; i < shared; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
   return left.length < right.length ? -1 : left.length > right.length ? 1 : 0;
 }
+
+// Local board switches must use the same reference set as the table.
+export const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
+export const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
+  (f.type === "enum" || f.type === "ref")).slice(0, 3);
+
+export function windowReferences(e) {
+  const refs = e.fields.filter((f) => f.type === "ref");
+  if (!e.table || !refs.length) return refs;
+  const displayed = new Set(e.table.map((c) => c.name));
+  for (const field of workflowFields(e)) {
+    for (const tag of boardTags(e, field)) displayed.add(tag.name);
+  }
+  return refs.filter((f) => displayed.has(f.name));
+}
+
+// Group in schema order, then visit IDs in page and field order. A Map
+// preserves first use and supplies ranks for validating a readable subset.
+export function windowTargets(entities, refs, rows) {
+  const targets = new Map(refs.map((f) => [f.ref, new Map()]));
+  for (const row of rows) for (const f of refs) {
+    const ids = targets.get(f.ref), id = row[f.name];
+    if (!ids.has(id)) ids.set(id, ids.size);
+  }
+  return entities.filter((e) => targets.has(e.path)).map((entity) => ({ entity, ids: targets.get(entity.path) }));
+}

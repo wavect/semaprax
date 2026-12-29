@@ -1,0 +1,46 @@
+module lessons;
+
+variant Stage {
+    Open,
+    Done,
+}
+
+record Member {
+    email: string,
+    active: bool,
+}
+
+record Topic {
+    title: string,
+    visible: bool,
+}
+
+record Lesson {
+    title: string,
+    topic_id: i64,
+    stage: Stage,
+}
+
+record LessonTable {
+    title: string,
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn topic_can_read(visible: bool) -> bool
+{
+    visible
+}
+
+fn lesson_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Done {}
+}
+
+fn lesson_table() -> LessonTable
+{
+    LessonTable { title: "Lesson" }
+}

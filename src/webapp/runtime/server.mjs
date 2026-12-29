@@ -414,6 +414,8 @@ function collectionQuery(url, ent, mode) {
     if (mode === "window" && key === "page") {
       if (!/^[1-9][0-9]{0,9}$/.test(value) || Number(value) > 2147483647) return null;
       number = Number(value);
+    } else if (mode === "window" && key === "labels") {
+      if (value !== "page") return null;
     } else if (mode === "window" && key === "sort") {
       computed = ent.computed?.find((f) => f.name === value);
       if (!computed && value !== "id" && !ent.fields.some((f) => f.name === value)) return null;
@@ -452,7 +454,7 @@ function collectionQuery(url, ent, mode) {
     for (const [name, value] of filters) if (value && row[name] !== value) return false;
     return true;
   };
-  return { limit, after, csv, matches, number, sort, computed, direction };
+  return { limit, after, csv, matches, number, sort, computed, direction, pageLabels: seen.has("labels") };
 }
 
 // Match the browser's typed column order. All failed computed values tie,
@@ -512,6 +514,21 @@ function storedPrefix(limit, field, direction) {
   };
 }
 
+// Resolve only displayed IDs on the final page. A readable parent does
+// not confer read permission on a referenced row, including a self-link.
+function windowLabels(ent, rows, c) {
+  const targets = rt.windowTargets(entities, rt.windowReferences(ent), rows);
+  const groups = targets.map(({ entity, ids }) => {
+    const t = tables.get(entity.path), pairs = [];
+    for (const id of ids.keys()) {
+      const row = t.rows.get(id);
+      if (row && canR(c, t, row)) pairs.push(labelPair(t, row));
+    }
+    return '{"entity":' + JSON.stringify(entity.path) + ',"labels":[' + pairs.join(",") + ']}';
+  });
+  return ',"labels":[' + groups.join(",") + ']';
+}
+
 function listWindow(req, res, t, c) {
   if (req.method !== "GET") return fail(res, 405, "method not allowed");
   const query = collectionQuery(req.url, t.ent, "window");
@@ -546,7 +563,8 @@ function listWindow(req, res, t, c) {
     rows = rows.slice((page - 1) * size, page * size);
   }
   if (!computed) rows = rt.withCollectionRollups(t.ent, rows, children);
-  return send(res, 200, '{"page":' + page + ',"total":' + total + ',"rows":[' + rows.map((r) => encode(t, r)).join(",") + "]}");
+  const labels = query.pageLabels ? windowLabels(t.ent, rows, c) : "";
+  return send(res, 200, '{"page":' + page + ',"total":' + total + ',"rows":[' + rows.map((r) => encode(t, r)).join(",") + "]" + labels + "}");
 }
 
 function page(req, res, t, c) {

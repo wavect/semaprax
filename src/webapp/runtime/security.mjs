@@ -1,6 +1,45 @@
 // Process-local bounded sign-in budget and session-bound synchronizer CSRF tokens.
 import crypto from "node:crypto";
 
+const SCRYPT = { N: 16384, r: 8, p: 1 };
+const record = (salt, hash) => salt.toString("hex") + ":" + hash.toString("hex");
+
+// Synchronous only for offline account initialization and fixture generation.
+export function hashPw(pw, salt = crypto.randomBytes(16)) {
+  return record(salt, crypto.scryptSync(pw, salt, 32, SCRYPT));
+}
+
+// Sign-ins and password writes share two slots. Never queue another request
+// behind these jobs or expose a derivation error to the HTTP caller.
+let pending = 0;
+async function derive(pw, salt, finish) {
+  if (pending >= 2) return null;
+  pending++;
+  try {
+    salt ??= crypto.randomBytes(16);
+    const hash = await new Promise((resolve, reject) => {
+      crypto.scrypt(pw, salt, 32, SCRYPT, (error, value) => error ? reject(error) : resolve(value));
+    });
+    return finish(salt, hash);
+  } catch {
+    return null;
+  } finally {
+    pending--;
+  }
+}
+
+export async function preparePassword(pw) {
+  return derive(pw, null, record);
+}
+
+export async function verifyPassword(pw, stored) {
+  const valid = typeof stored === "string" && /^[0-9a-f]{32}:[0-9a-f]{64}$/i.test(stored);
+  const salt = valid ? Buffer.from(stored.slice(0, 32), "hex") : Buffer.alloc(16);
+  const expected = valid ? Buffer.from(stored.slice(33), "hex") : Buffer.alloc(32);
+  return derive(typeof pw === "string" ? pw : "", salt,
+    (_, hash) => crypto.timingSafeEqual(hash, expected) && valid);
+}
+
 // Direct HTTPS pins the configured origin. Setup pins the bound loopback URL.
 export function acceptOrigin(req, res, origin) {
   if (origin.protocol === "https:") res.setHeader("Strict-Transport-Security", "max-age=31536000");

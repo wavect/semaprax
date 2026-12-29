@@ -7,10 +7,15 @@ use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
 syn::custom_keyword!(bind);
 syn::custom_keyword!(permit);
+syn::custom_keyword!(private);
 syn::custom_keyword!(uses);
 syn::custom_keyword!(unit);
 syn::custom_keyword!(requires);
 syn::custom_keyword!(ensures);
+
+pub(super) fn starts_function(input: ParseStream<'_>) -> bool {
+    input.peek(Token![fn]) || input.peek(private)
+}
 
 fn plain(name: &str) -> bool {
     name.len() <= 128
@@ -224,7 +229,7 @@ fn binding_path(input: ParseStream<'_>) -> syn::Result<String> {
     Err(input.error(BODY))
 }
 
-// Imports and exports share one direct-name namespace and scalar parameters.
+// Imports, exports and helpers share one direct-name namespace and scalar parameters.
 fn signature(
     input: ParseStream<'_>,
     module: &str,
@@ -255,7 +260,7 @@ fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
 // A statement is either an immutable binding or a complete direct call
 // to a declared unit import. Leave argument types, arity and effects to
 // the SDK. Nested groups still forbid statements.
-fn export_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String> {
+fn function_body(input: ParseStream<'_>, units: &[String]) -> syn::Result<String> {
     let mut body = String::new();
     while input.peek(Token![let])
         || (input.peek(Ident) && input.peek2(syn::token::Paren) && input.peek3(Token![;]))
@@ -318,7 +323,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             "\npermit {{ {permits} }}\n\n@id(\"{name}.host\")\ninterface InlineHost permits {{ {permits} }} {{"
         )
         .unwrap();
-        while !input.is_empty() && !input.peek(Token![fn]) {
+        while !input.is_empty() && !starts_function(input) {
             field(input, "import")?;
             field(input, "rust")?;
             let (function, sig, parameters) = signature(input, &name, true)?;
@@ -356,11 +361,22 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         source.push_str("}\n");
     }
     let mut exports = Vec::new();
+    let mut helpers = Vec::new();
     while !input.is_empty() {
+        // Visibility affects only SDK selection. Emit the same declaration
+        // and stable identity so transitive checking sees the entire body.
+        let hidden = input.peek(private);
+        if hidden {
+            input.parse::<private>()?;
+        }
         let (function, sig, _) = signature(input, &name, !imports.is_empty())?;
         let id = format!("{name}.{function}");
         let result = scalar(input)?;
-        if exports.len() >= 32 || exports.contains(&id) || imports.contains(&id) {
+        if exports.len() + helpers.len() >= 32
+            || exports.contains(&id)
+            || helpers.contains(&id)
+            || imports.contains(&id)
+        {
             return Err(input.error(BODY));
         }
         let mut clauses = if input.peek(uses) {
@@ -380,13 +396,17 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         }
         let body;
         braced!(body in input);
-        let tokens = export_body(&body, &units)?;
+        let tokens = function_body(&body, &units)?;
         writeln!(
             source,
             "\n@id(\"{id}\")\n{sig} -> {result}{clauses} {{ {tokens} }}"
         )
         .unwrap();
-        exports.push(id);
+        if hidden {
+            helpers.push(id);
+        } else {
+            exports.push(id);
+        }
     }
     writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
     if exports.is_empty() || source.len() > 16_777_216 {
@@ -409,6 +429,54 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn private_fn_changes_selection_and_matcher_only() {
+        let host = r#"semaprax! {
+            mod math;
+            private fn twice(x: i64) -> i64 requires (x > 0) { let y = x + x; y }
+            fn private(x: i64) -> i64 { twice(x) }
+            private fn positive(x: i64) -> bool { x > 0 }
+            fn check(x: i64) -> bool { positive(private(x)) }
+        }"#;
+        let d = parse(host).unwrap();
+        assert_eq!(d.exports, ["math.private", "math.check"]);
+        assert!(d.source.contains("@id(\"math.twice\")\nfn twice("));
+        let public = parse(&host.replace("private fn", "fn")).unwrap();
+        assert_eq!(public.source, d.source);
+        assert_eq!(
+            public.exports,
+            ["math.twice", "math.private", "math.positive", "math.check"]
+        );
+        assert_ne!(d.pattern, public.pattern);
+        let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
+        assert_eq!(rebound.exports, d.exports);
+        assert_eq!(rebound.source, d.source);
+    }
+
+    #[test]
+    fn private_fn_shares_limits_and_requires_an_export() {
+        let block = |body: &str| format!("semaprax! {{ mod m; {body} }}");
+        let helpers = (0..31)
+            .map(|i| format!("private fn h{i}() -> i64 {{ 0 }} "))
+            .collect::<String>();
+        let full = format!("{helpers}fn run() -> i64 {{ h0() }}");
+        assert_eq!(parse(&block(&full)).unwrap().exports, ["m.run"]);
+        assert!(parse(&block(&format!("{full} private fn extra() -> i64 {{ 0 }}"))).is_err());
+        for body in [
+            "private fn h() -> i64 { 0 }",
+            "private fn h() -> i64 { 0 } fn h() -> i64 { 1 }",
+            "fn f() -> i64 { 0 } private fn f() -> i64 { 1 }",
+            "private fn h() -> i64 { 0 } private fn h() -> i64 { 1 } fn f() -> i64 { 2 }",
+            "private private fn h() -> i64 { 0 } fn f() -> i64 { 1 }",
+            "private fn main() -> i64 { 0 } fn f() -> i64 { 1 }",
+            "private fn h() -> unit { 0 } fn f() -> i64 { 1 }",
+            "private fn h() -> i64 { run!() } fn f() -> i64 { 1 }",
+            "fn f() -> i64 { 1 } private",
+        ] {
+            assert_eq!(parse(&block(body)).err().as_deref(), Some(BODY), "{body}");
+        }
+    }
 
     #[test]
     fn immutable_locals_preserve_order_and_bind_the_matcher() {
@@ -608,6 +676,32 @@ mod callbacks {
             fn zero() -> i64 { 0 }
         }
     "#;
+
+    #[test]
+    fn private_fn_after_imports_retains_effect_checks_and_name_reservations() {
+        let host = BLOCK.replace("fn apply", "private fn apply").replace(
+            "fn zero() -> i64 { 0 }",
+            "fn zero() -> i64 uses { host.flag, host.math } { apply(0) }",
+        );
+        let d = parse(&host).unwrap();
+        assert_eq!(d.exports, ["math.zero"]);
+        assert_eq!(d.imports, ["math.twice", "math.flag"]);
+        assert_eq!(
+            d.source,
+            parse(&host.replace("private fn", "fn")).unwrap().source
+        );
+        for (old, new) in [
+            ("fn apply", "fn twice"),
+            ("fn apply", "fn host"),
+            ("uses { host.flag, host.math }", "uses { other }"),
+            ("import rust fn twice", "import rust private fn twice"),
+        ] {
+            assert_eq!(
+                parse(&host.replacen(old, new, 1)).err().as_deref(),
+                Some(BODY)
+            );
+        }
+    }
 
     const NOTIFY: &str = r#"
         semaprax! {

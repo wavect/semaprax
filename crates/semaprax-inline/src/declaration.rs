@@ -152,7 +152,7 @@ impl syn::parse::Parse for Declaration {
             return Err(input.error(BODY));
         }
         input.parse::<Token![;]>()?;
-        if input.peek(Token![fn]) || input.peek(shorthand::permit) {
+        if shorthand::starts_function(input) || input.peek(shorthand::permit) {
             return shorthand::parse(input, name);
         }
         let exports = selection(input, "exports", 32)?;

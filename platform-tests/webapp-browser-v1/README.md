@@ -52,6 +52,7 @@ FLAGS="$(mktemp -d)/flags"
 cd platform-tests/webapp-browser-v1
 node action-server.mjs "$WORKBOARD"
 node require-guards.mjs "$WORKBOARD"
+node require-session-pin.mjs "$WORKBOARD"
 SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" \
   SEMAPRAX_FLAGS_ROOT="$FLAGS" npm test
 ```
@@ -61,6 +62,11 @@ Workboard servers. It checks access before preconditions, verifies each
 refusal leaves the snapshot and audit unchanged, then exercises fresh
 updates, actions and deletion. The browser case checks the locked control
 and the exact digest sent after a redraw and full reload.
+
+[Required session pins](require-session-pin.mjs) checks setup and two
+concurrent sign-ins, rejects missing or mismatched pins and verifies
+unchanged state after refused writes and sign-out. The Workboard browser
+case enables both enforcement options through setup, redraw and reload.
 
 Workboard uses a separate database. It checks coordinated workflow changes,
 presentation traps, exact numeric values and exclusion of view fields from
@@ -835,6 +841,13 @@ from the repository root with an absolute compiler path.
 ```sh
 SEMAPRAX_BIN=/absolute/path/to/semaprax sh platform-tests/webapp-browser-v1/rust-client/verify.sh --sessions-only
 ```
+
+The current [session caller](rust-client/src/bin/session_client.rs)
+uses `with_session` to bind a generated read to a running Workboard
+server. A stale pin gets 401 and the current pin reads the task. Local
+transport checks also verify exact header order on a snapshot and an
+asynchronous guarded write. Repeating the same pin keeps one header.
+A conflicting or malformed pin stops the transport before network I/O.
 
 At `e99c4c48b` both task-only clients compiled offline. A stale binding
 failed on GET and DELETE. A missing CSRF token prevented revocation.

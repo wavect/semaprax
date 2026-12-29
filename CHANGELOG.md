@@ -1,3 +1,12 @@
+## Web session enforcement
+
+- Account apps can [require the displayed session](docs/WEBAPP-PROJECTION-V3.md#require-a-session-pin)
+  for reads, writes and sign-out with `--require-session-pin`. Upgrade
+  clients first. The default stays compatible with existing clients (#3595).
+- Rust clients generated with `--sessions` can
+  [attach a pin](docs/WEBAPP-CLIENT-V1.md#bind-an-outgoing-request-to-a-session)
+  using `outgoing.with_session(pin)?`. A conflicting pin fails locally (#3596).
+
 ## Inline SEMAPRAX in Rust libraries
 
 - Use `pub mod` or `pub(crate) mod` in `semaprax!` to choose which Rust

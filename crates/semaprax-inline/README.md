@@ -169,7 +169,8 @@ A session reuses one safe SDK instance. Each method takes `&mut self`
 and settles its own native resources before returning, even on failure.
 Keep the session on one thread (`!Send` and `!Sync`). It uses no global
 session state and captures no host callbacks. Both forms of `copy` return
-`Result<Vec<u8>, packet::CallError>`. The error implements `Debug`.
+`Result<Vec<u8>, packet::CallError>`. The error implements `Debug`, `Display` and
+`std::error::Error`.
 Use `private fn` for helpers that stay inside SEMAPRAX.
 
 Inputs can be `i64`, `bool`, `&str` or `&[u8]`. The borrowed types lower to
@@ -237,6 +238,23 @@ let mut session = packet::Session::new()?;
 assert_eq!(session.maybe_copy(true, b"ab")?, Some(b"ab".to_vec()));
 assert_eq!(session.checked_copy(true, b"ab")?, Ok(b"ab".to_vec()));
 ```
+
+If your app combines SDK calls with other fallible Rust operations, use
+`?` to propagate `packet::CallError` into a boxed error. Return the inner
+domain result separately so the caller can still match `Err(-7)`.
+
+```rust
+type AppError = Box<dyn std::error::Error + Send + Sync>;
+
+fn check(keep: bool, input: &[u8]) -> Result<Result<Vec<u8>, i64>, AppError> {
+    let mut session = packet::Session::new()?;
+    let outcome = session.checked_copy(keep, input)?;
+    Ok(outcome)
+}
+```
+
+Here `check(false, b"ab")` returns `Ok(Err(-7))` on a successful SDK call.
+The same conversion works for free functions and UTF-8 results.
 
 With the [preview tool](#preview-the-inline-rust-api), use `--source`
 to inspect the lowered module including private helpers. For owned blocks,

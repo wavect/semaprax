@@ -1141,6 +1141,18 @@ With the native tools configured and a private absolute `TMPDIR`, run
 `python3 scripts/opt3585.py /absolute/path/to/semaprax-native-rust-sdk`
 to compare the preview with the package and run the offline Rust caller.
 
+#### Propagate owned SDK errors in Rust
+
+The v8 owned-data and v10 UTF-8 SDKs implement `Display` and
+`std::error::Error` for `CallError`. A Rust function returning
+`Result<T, Box<dyn std::error::Error + Send + Sync>>` can use `?` on
+construction and calls. The boxed error retains the concrete type for
+downcasting to `CallError`. The SDK and inline session remain thread-bound.
+
+For a SEMAPRAX `Result<Bytes, i64>`, choose `T = Result<Vec<u8>, i64>`.
+One `?` propagates only the outer SDK failure. A domain error remains
+an ordinary return value, as shown in the [inline caller](../crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error).
+
 #### Standalone scalar SDK from stdin
 
 For one standalone source, use

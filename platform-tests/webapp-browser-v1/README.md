@@ -135,13 +135,19 @@ can still take quadratic time. Ordinary writes still scan for duplicates.
 
 ## Snapshot recovery
 
-Run the two focused checks with a generated Workboard directory and
+Run these focused checks with a generated Workboard directory and
 Node.js 22 or later. Each uses private temporary data.
 
 ```sh
+node platform-tests/webapp-browser-v1/staging.mjs "$BOARD"
 node platform-tests/webapp-browser-v1/backup.mjs "$BOARD"
 node platform-tests/webapp-browser-v1/id-limit.mjs "$BOARD"
 ```
+
+The staging check verifies that a blocked save preserves the existing
+temporary files, row and history. After a successful retry it checks that
+startup refuses each occupied stage before repairing stale mirrors. It
+also checks private file permissions on POSIX.
 
 The [backup check](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore)
 copies a running application's committed state with stale mirrors,

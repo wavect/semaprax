@@ -30,20 +30,26 @@ function sentinel(name) {
   };
 }
 
+let session;
 async function call(path, status, options = {}) {
   const res = await fetch(new URL("api/" + path, fixture.baseURL), {
-    ...options, redirect: "error", signal: AbortSignal.timeout(10000),
+    ...options, headers: { ...(session && { cookie: session }), ...options.headers },
+    redirect: "error", signal: AbortSignal.timeout(10000),
   });
   const text = await res.text();
   assert.equal(res.status, status, path + " " + text);
   return { text, cookie: res.headers.get("set-cookie")?.split(";")[0] };
 }
 
-async function save(method, points, status) {
+async function write(path, method, data, status) {
   const csrf = await call("session/csrf", 200);
-  const headers = { cookie: csrf.cookie, "x-csrf-token": JSON.parse(csrf.text).token, "content-type": "application/json" };
-  const body = JSON.stringify({ title: "Estimate", points, stage: "Open", review: "Open" });
-  return call(method === "POST" ? "task" : "task/1", status, { method, headers, body });
+  const headers = { cookie: [session, csrf.cookie].filter(Boolean).join("; "), "x-csrf-token": JSON.parse(csrf.text).token, "content-type": "application/json" };
+  return call(path, status, { method, headers, body: JSON.stringify(data) });
+}
+
+function save(method, points, status) {
+  return write(method === "POST" ? "task" : "task/1", method,
+    { title: "Estimate", points, stage: "Open", review: "Open" }, status);
 }
 
 async function view() {
@@ -51,6 +57,10 @@ async function view() {
 }
 
 try {
+  const email = "operator@example.test", password = "workboard-storage-test";
+  await write("member", "POST", { email, password, active: true, viewer: false }, 201);
+  session = (await write("session", "POST", { login: email, password }, 200)).cookie;
+  assert.ok(session);
   await save("POST", 1, 201);
   privateFiles();
   const before = published(), original = await view();
@@ -73,7 +83,7 @@ try {
   privateFiles();
   const saved = await view(), committed = published();
   assert.equal(JSON.parse(saved[0]).points, 2);
-  assert.deepEqual(JSON.parse(saved[1]).map(e => [e.seq, e.action]), [[1, "create"], [2, "update"]]);
+  assert.deepEqual(JSON.parse(saved[1]).map(e => [e.seq, e.action]), [[2, "create"], [3, "update"]]);
 
   // Make every mirror observably stale. No repair may begin before all
   // four stage names have been checked, including the snapshot's own stage.

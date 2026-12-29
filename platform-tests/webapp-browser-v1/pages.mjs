@@ -106,3 +106,46 @@ try {
 } finally {
   await stop(fixture);
 }
+
+// A coprime stride shuffles storage order. Equal keys span page boundaries,
+// so breaking ties by ID (or reversing ties for desc) changes the wire rows.
+const shuffled = Array.from({ length: 109 }, (_, i) => {
+  const n = (i * 43) % 109;
+  const stage = n % 2 ? "Done" : "Open";
+  return {
+    id: id(n + 2), title: ["Tea 雪", "Tea Z", "Tea a", "Other"][n % 4],
+    points: id(n % 3 + 1), stage, review: stage,
+  };
+});
+const oracle = await start(resolve(process.argv[2]), { version: 1, rows: { task: shuffled }, next: { task: id(111) } });
+try {
+  const get = async (suffix) => {
+    const response = await fetch(new URL("api/task" + suffix, oracle.baseURL), { redirect: "error" });
+    assert.equal(response.status, 200, suffix);
+    return response.text();
+  };
+  const full = await get("");
+  const raw = new Map([...full.matchAll(/\{"id":(\d+),[^{}]*\}/g)].map(([row, key]) => [key, row]));
+  assert.equal(raw.size, shuffled.length);
+  const check = async (sort, dir, pages, matches = shuffled, filters = "") => {
+    const key = r => sort === "title" ? r.title : BigInt(r[sort]);
+    const ordered = [...matches].sort((a, b) => {
+      const x = key(a), y = key(b);
+      return (dir === "asc" ? 1 : -1) * (x < y ? -1 : x > y ? 1 : 0);
+    });
+    for (const requested of pages) {
+      const query = `/window?page=${requested}&sort=${sort}&dir=${dir}${filters}`;
+      const page = Math.min(requested, Math.max(1, Math.ceil(ordered.length / 25)));
+      const rows = ordered.slice(25 * (page - 1), 25 * page).map(r => raw.get(r.id));
+      assert.equal(await get(query), `{"page":${page},"total":${ordered.length},"rows":[${rows.join(",")}]}`, query);
+    }
+  };
+  for (const dir of ["asc", "desc"]) {
+    for (const sort of ["id", "points", "title"]) await check(sort, dir, [1, 2, 2147483647]);
+    await check("points", dir, [1, 2, 3], shuffled.filter(r => r.stage === "Done" && r.title.startsWith("Tea")),
+      "&q=TEA&filter.stage=Done");
+  }
+  await check("title", "asc", [2147483647], [], "&q=absent");
+} finally {
+  await stop(oracle);
+}

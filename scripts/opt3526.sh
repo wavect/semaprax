@@ -25,7 +25,7 @@ cp "$example"/{Cargo.lock,Cargo.toml} "$scratch/$example/"
 cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
 cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
 cp "$example/src/main.rs" "$scratch/original.rs"
-cp "$example/callback.rs" "$scratch/callback.rs"
+cp "$example"/{callback.rs,status.rs} "$scratch/"
 cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 cd "$scratch/$example"
 
@@ -60,3 +60,5 @@ replay_caller() {
 
 replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
 replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'
+# Keep the Rust signature identical and change only the declared status domain.
+replay_caller inline-status "$scratch/status.rs" 's/failure status "host\.math\.v1";/failure status "host.math.v2";/'

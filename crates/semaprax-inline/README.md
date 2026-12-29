@@ -108,7 +108,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs both callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all three callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -119,6 +119,34 @@ and 66 tokens for this callback block, compared with 477 bytes and 136
 tokens for its explicit equivalent. Both encodings agree. The comparison
 covers the declarations through the closing newline and verifies identical
 SDK API previews. It excludes the trusted host implementation and grants.
+
+### Handle a fallible callback
+
+The [status example](../../examples/calculator-rust/inline-functions/status.rs)
+declares `failure status "host.math.v1";` and supplies a Rust function
+returning `Result<i64, math::ImportError>`. Run
+`bash scripts/opt3526.sh --status-only` with the same native tools and
+scratch settings. The caller denies a missing grant before the first
+dispatch. It then uses a single SDK instance for five calls.
+
+| Input | Result |
+| --- | --- |
+| `-1` | Import failure in `host.math.v1`, code 17, retryable |
+| `0` | Same domain and code, permanent failure |
+| `i64::MAX` | Rust doubling panics. The bridge reports `HostPanicked` |
+| `i64::MAX / 2` | Rust doubling succeeds. SEMAPRAX addition overflows with semantic code 2 |
+| `20` | Success with `42` |
+
+The call count advances exactly once per input. The caller decides
+whether a retry is safe. A retryable status cannot undo a host effect.
+The deliberate panic uses Rust's unwinding configuration. An aborting
+process cannot recover through the bridge.
+
+The status declaration takes 238 bytes and 69 tokens versus 488 bytes
+and 139 tokens for the matching literal. The [comparison](../../scripts/opt3526_tokens.py)
+uses the same two encodings and checks identical Rust API previews.
+Changing just the failure domain invalidates the saved bridge even when
+the Rust function signature stays the same.
 
 ## Preview the inline Rust API
 

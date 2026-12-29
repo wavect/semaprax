@@ -1,4 +1,4 @@
-"""Measure the two checked declarations with tiktoken 0.12.0 and cached encodings."""
+"""Measure checked declaration pairs with tiktoken 0.12.0 and cached encodings."""
 from importlib.metadata import version
 from pathlib import Path
 import subprocess
@@ -70,9 +70,11 @@ fn main() -> i64 { 0 }
 "#;
 }
 '''
+status = callback.replace("failure infallible;", 'failure status "host.math.v1";')
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
+    ("status", status, block(directory / "status.rs"), 1, 1),
 ]
 for name, explicit, short, exports, imports in pairs:
     api = preview(short)

@@ -2,6 +2,11 @@
 # Replay the inline functions and bridge in one clean Cargo target. Set TMPDIR to SSD scratch.
 set -euo pipefail
 
+if (( $# > 1 )) || [[ $# == 1 && $1 != --status-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only]" >&2
+    exit 2
+fi
+
 for name in SEMAPRAX_INLINE_BUILDER CLANG RUSTC SEMAPRAX_ARCHIVER; do
     path=${!name:-}
     if [[ $path != /* || ! -f $path || ! -x $path ]]; then
@@ -58,7 +63,9 @@ replay_caller() {
     echo "$name stale matcher rejected (SPX-INLINE004)"
 }
 
-replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
-replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'
+if [[ $# == 0 ]]; then
+    replay_caller inline-functions "$scratch/original.rs" 's/n > 0/n >= 0/'
+    replay_caller inline-callback "$scratch/callback.rs" 's/failure infallible;/failure status "host.math.v1";/'
+fi
 # Keep the Rust signature identical and change only the declared status domain.
 replay_caller inline-status "$scratch/status.rs" 's/failure status "host\.math\.v1";/failure status "host.math.v2";/'

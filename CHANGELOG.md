@@ -1,3 +1,10 @@
+## Shared Rust state in inline callbacks
+
+- [Borrow one host](crates/semaprax-inline/README.md#share-mutable-host-state-across-callbacks)
+  with `state crate::Host;` and `connect(&mut host, grants)`. Rust checks
+  exclusive access across the connected methods and closures. Only the local
+  bindings report includes the host type (#3581).
+
 ## Computed Web table columns
 
 - [Sorting by a computed field](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)

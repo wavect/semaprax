@@ -44,6 +44,8 @@ pub(super) struct Declaration {
     pub(super) exports: Vec<String>,
     pub(super) imports: Vec<String>,
     pub(super) bindings: Vec<Binding>,
+    /// Rust-only receiver for every bound import, absent from the SDK ABI.
+    pub(super) host_type: Option<String>,
     pub(super) capabilities: Vec<String>,
     pub(super) pattern: String,
 }
@@ -232,6 +234,7 @@ impl syn::parse::Parse for Declaration {
             exports,
             imports,
             bindings: Vec::new(),
+            host_type: None,
             capabilities,
             pattern: String::new(),
         })

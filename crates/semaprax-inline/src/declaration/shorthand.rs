@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
 syn::custom_keyword!(bind);
+syn::custom_keyword!(state);
 syn::custom_keyword!(permit);
 syn::custom_keyword!(owned);
 syn::custom_keyword!(private);
@@ -276,7 +277,38 @@ fn contains_dollar(tokens: TokenStream) -> bool {
     })
 }
 
-fn binding_target(input: ParseStream<'_>) -> syn::Result<Target> {
+fn path_name(segment: &str) -> bool {
+    plain(segment) && !matches!(segment, "union" | "macro_rules" | "raw" | "safe")
+}
+
+// Only a crate-local nominal type path. Never interpolate arbitrary Rust
+// type syntax, generic arguments, or a reference lifetime into the wrapper.
+fn receiver(input: ParseStream<'_>) -> syn::Result<String> {
+    input.parse::<state>()?;
+    input.parse::<Token![crate]>()?;
+    let mut path = String::from("crate");
+    for _ in 0..8 {
+        input.parse::<Token![::]>()?;
+        let name = input.parse::<Ident>()?.to_string();
+        write!(path, "::{name}").unwrap();
+        if input.peek(Token![;]) {
+            if name.len() > 128
+                || !name.starts_with(|c: char| c.is_ascii_uppercase())
+                || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                return Err(input.error(BODY));
+            }
+            input.parse::<Token![;]>()?;
+            return Ok(path);
+        }
+        if !path_name(&name) {
+            return Err(input.error(BODY));
+        }
+    }
+    Err(input.error(BODY))
+}
+
+fn binding_target(input: ParseStream<'_>, host_type: Option<&str>) -> syn::Result<Target> {
     input.parse::<bind>()?;
     if input.peek(syn::token::Brace) {
         let group = input.parse::<proc_macro2::Group>()?;
@@ -302,9 +334,19 @@ fn binding_target(input: ParseStream<'_>) -> syn::Result<Target> {
     for _ in 0..8 {
         input.parse::<Token![::]>()?;
         let segment = input.parse::<Ident>()?.to_string();
-        if !plain(&segment) || matches!(segment.as_str(), "union" | "macro_rules" | "raw" | "safe")
-        {
-            return Err(input.error(BODY));
+        // A method may name the exact declared host. Other paths keep
+        // the existing function-only grammar and eight-segment bound.
+        if !path_name(&segment) {
+            write!(path, "::{segment}").unwrap();
+            if Some(path.as_str()) != host_type {
+                return Err(input.error(BODY));
+            }
+            input.parse::<Token![::]>()?;
+            let method = input.parse::<Ident>()?.to_string();
+            if !path_name(&method) {
+                return Err(input.error(BODY));
+            }
+            return Ok(Target::Path(format!("{path}::{method}")));
         }
         path.push_str("::");
         path.push_str(&segment);
@@ -467,6 +509,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     let mut source = format!("module inline.{name};\n");
     let mut imports = Vec::new();
     let mut bindings = Vec::new();
+    let mut host_type = None;
     let mut units = Vec::new();
     let mut capabilities = Vec::new();
     let profile = if input.peek(owned) {
@@ -482,6 +525,9 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
     if profile == Profile::Callbacks {
         input.parse::<permit>()?;
         capabilities = effect_set(input, None)?;
+        if input.peek(state) {
+            host_type = Some(receiver(input)?);
+        }
         let permits = capabilities.join(", ");
         writeln!(
             source,
@@ -506,7 +552,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             if input.peek(bind) {
                 bindings.push(Binding {
                     name: function,
-                    target: binding_target(input)?,
+                    target: binding_target(input, host_type.as_deref())?,
                     parameters: parameters.into_iter().map(str::to_owned).collect(),
                     result: result.clone(),
                     fallible: policy != "infallible",
@@ -520,7 +566,9 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
             .unwrap();
             imports.push(id);
         }
-        if imports.is_empty() || (!bindings.is_empty() && bindings.len() != imports.len()) {
+        if imports.is_empty()
+            || ((host_type.is_some() || !bindings.is_empty()) && bindings.len() != imports.len())
+        {
             return Err(input.error(BODY));
         }
         source.push_str("}\n");
@@ -601,6 +649,7 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
         exports,
         imports,
         bindings,
+        host_type,
         capabilities,
         pattern: String::new(),
     })
@@ -609,6 +658,52 @@ pub(super) fn parse(input: ParseStream<'_>, name: String) -> syn::Result<Declara
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn state_receiver_is_local_and_checked_in_the_stale_matcher() {
+        let host = "semaprax! { mod math; permit { host.math }
+            state crate::ledger::Host;
+            import rust fn record(x: i64) -> () effects { host.math } failure infallible bind crate::ledger::Host::record;
+            import rust fn value() -> i64 effects { host.math } failure infallible bind crate::read;
+            fn run(x: i64) -> i64 uses { host.math } { record(x); value() }
+        }";
+        let d = parse(host).unwrap();
+        assert_eq!(d.host_type.as_deref(), Some("crate::ledger::Host"));
+        assert!(!d.source.contains("ledger"));
+        let other = parse(&host.replace("Host", "Counter")).unwrap();
+        assert_eq!(d.source, other.source);
+        assert_ne!(d.pattern, other.pattern);
+        let free = host.replace("crate::ledger::Host::record", "crate::record");
+        let changed = parse(&free.replace("Host", "Other")).unwrap();
+        assert_ne!(parse(&free).unwrap().pattern, changed.pattern);
+        for bad in [
+            "crate::lower",
+            "crate::Bad::Host",
+            "crate::T<'a>",
+            "&mut crate::Host",
+            "super::Host",
+            "crate::r#Host",
+            "crate::Host()",
+            "crate::Host $x",
+            "crate::雪",
+            "crate::a::b::c::d::e::f::g::h::Host",
+            "crate::Host; state crate::Host",
+        ] {
+            assert!(
+                parse(&free.replace("crate::ledger::Host", bad)).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(parse(&host.replacen("Host", "Other", 1)).is_err());
+        assert!(parse(&host.replace("state crate::ledger::Host;", "")).is_err());
+        assert!(parse(&host.replace(" bind crate::read", "")).is_err());
+        assert!(parse(
+            &free
+                .replace(" bind crate::read", "")
+                .replace(" bind crate::record", "")
+        )
+        .is_err());
+    }
 
     #[test]
     fn owned_inline_preserves_source_and_wrapper_order_but_sorts_selection() {

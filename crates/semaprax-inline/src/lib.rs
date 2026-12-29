@@ -161,8 +161,8 @@ pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), Prev
 }
 
 /// Write one bindings record after SDK acceptance. v2 marks closures with a null path.
-/// Only this report includes the declared Rust paths. Rust resolves and type
-/// checks them when building the host, never during preview.
+/// v3 adds the shared host type. Only this report includes declared Rust paths.
+/// Rust resolves and checks types when building the host, never during preview.
 pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
     let (decl, _) = preview(input).map_err(PreviewError)?;
     let bindings: Vec<_> = decl
@@ -178,18 +178,23 @@ pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), Pr
             })
         })
         .collect();
-    let schema = if decl.bindings.iter().any(|b| b.path().is_none()) {
+    let schema = if decl.host_type.is_some() {
+        "semaprax.inline-bindings.v3"
+    } else if decl.bindings.iter().any(|b| b.path().is_none()) {
         "semaprax.inline-bindings.v2"
     } else {
         "semaprax.inline-bindings.v1"
     };
-    let mut report = serde_json::json!({
+    let mut record = serde_json::json!({
         "schema": schema,
         "module": decl.name,
         "capabilities": decl.capabilities,
         "bindings": bindings,
-    })
-    .to_string();
+    });
+    if let Some(host_type) = decl.host_type {
+        record["state"] = host_type.into();
+    }
+    let mut report = record.to_string();
     report.push('\n');
     output
         .write_all(report.as_bytes())
@@ -332,7 +337,7 @@ pub fn build_adapter(source: &str) {
 // Keep each pointer type beside its named field. Descriptor order need
 // not match source order. The caller's rustc resolves crate:: paths while
 // $crate in an exported matcher still names the trusted bridge dependency.
-fn connector(bindings: &[declaration::Binding], adapter: bool, checks: &mut String) -> String {
+fn connector(decl: &Declaration, adapter: bool, checks: &mut String) -> String {
     use std::fmt::Write as _;
     fn ty(name: &str) -> &'static str {
         match name {
@@ -343,7 +348,12 @@ fn connector(bindings: &[declaration::Binding], adapter: bool, checks: &mut Stri
         }
     }
     let mut fields = String::new();
-    for (i, binding) in bindings.iter().enumerate() {
+    let receiver = decl
+        .host_type
+        .as_ref()
+        .map(|name| format!("&mut {name},"))
+        .unwrap_or_default();
+    for (i, binding) in decl.bindings.iter().enumerate() {
         let parameters = binding
             .parameters
             .iter()
@@ -371,12 +381,23 @@ fn connector(bindings: &[declaration::Binding], adapter: bool, checks: &mut Stri
         };
         writeln!(
             fields,
-            "{}: {{ {check} let target: fn({parameters}) -> {output} = {body}; target }},",
+            "{}: {{ {check} let target: fn({receiver}{parameters}) -> {output} = {body}; target }},",
             binding.name
         )
         .unwrap();
     }
-    // No borrow of the grant slice escapes admission, including on Rust 2024.
+    // The Rust receiver never enters the SEMAPRAX signature. The safe
+    // SDK reborrows it for each callback. Capture only that lifetime,
+    // leaving temporary capability slices usable on Rust 2024 too.
+    if let Some(host) = &decl.host_type {
+        return format!(
+            "pub fn connect<'host>(state: &'host mut {host}, capabilities: &[&::core::primitive::str])
+                -> ::core::result::Result<NativeRustSdk<impl NativeRustSdkImports + use<'host>>, NativeRustSdkAdmissionError>
+            {{
+                NativeRustSdk::new(Functions {{ {fields} }}.with_state(state), capabilities)
+            }}"
+        );
+    }
     format!(
         "pub fn connect(capabilities: &[&::core::primitive::str])
             -> ::core::result::Result<NativeRustSdk<impl NativeRustSdkImports + use<>>, NativeRustSdkAdmissionError>
@@ -511,7 +532,7 @@ fn compile(source: &str, adapter: bool) {
         } else {
             sdk.as_str()
         };
-        let connect = connector(&decl.bindings, adapter, &mut checks);
+        let connect = connector(&decl, adapter, &mut checks);
         format!("#[allow(dead_code, unused_imports)] mod {name} {{ {items} {connect} }}")
     } else if adapter {
         format!("use $crate::__semaprax_sdk as {name};")

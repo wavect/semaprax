@@ -76,8 +76,9 @@ The adapter reserves `main`, qualifies the functions as `math.add` and
 `math.positive`, and generates an unexported entry for `inline.math`.
 Renaming the module or function changes its ID.
 
-Bodies end in a SEMAPRAX expression and can start with immutable local
-bindings. The helper accepts scalar operands,
+Bodies end in a SEMAPRAX expression. Immutable local bindings and
+[unit callback statements](#call-rust-for-its-effects) can precede it.
+The helper accepts scalar operands,
 calls, parentheses, comparisons, arithmetic, boolean operators and
 `if` expressions. The SDK checks types, effects and arithmetic. No Rust
 expression is evaluated by the helper. The pure block above selects no imports or
@@ -183,7 +184,7 @@ The helper never infers a runtime grant. With no grant, SDK admission
 fails before the Rust callback runs. The callback runs with the Rust
 process's authority. A later checked failure does not undo its effects.
 
-`bash scripts/opt3526.sh` runs all five callers in a disposable copy of
+`bash scripts/opt3526.sh` runs all six callers in a disposable copy of
 the same package. It checks the missing grant, overflow and successful
 result, then asks Rust to reject the old bridge after changing only
 the failure policy. Use the literal form for custom IDs, effect-free
@@ -215,9 +216,10 @@ semaprax! {
 }
 ```
 
-Put each immutable `let name = expression;` at the start of the function
-body. Initializers run once in order. A failure stops the function before
-any later initializer or branch. The final expression has no semicolon.
+Before the final expression, you can interleave immutable
+`let name = expression;` bindings with unit callback statements.
+Each runs once in order. A failure stops the function before any later
+initializer, call or branch. The final expression has no semicolon.
 Nested blocks and contract predicates still accept only expressions.
 
 The [Rust caller](../../examples/calculator-rust/inline-functions/locals.rs)
@@ -227,6 +229,37 @@ failed call and one successful call returning 42, then reject the old
 bridge after editing only the initializer. The [matched declarations](../../scripts/opt3526_tokens.py)
 have identical SDK API previews. This block costs 351 bytes and 96 tokens
 on both encodings above, versus 585 bytes and 165 tokens for the literal.
+
+### Call Rust for its effects
+
+When a Rust callback has no return value, declare its result as `()`
+or `unit` and end the call with a semicolon. Only imports accept these
+result types. The exported function still returns `i64` or `bool`.
+
+```rust
+semaprax! {
+    mod math;
+    permit { host.events }
+    import rust fn record(value: i64) -> ()
+        effects { host.events } failure status "host.events.v1";
+    import rust fn notify(value: i64) -> unit
+        effects { host.events } failure infallible;
+    fn apply(value: i64) -> i64 uses { host.events } {
+        record(value);
+        notify(value);
+        value + 2
+    }
+}
+```
+
+The [Rust caller](../../examples/calculator-rust/inline-functions/unit.rs)
+supplies `record` returning `Result<(), math::ImportError>` and `notify`
+returning `()`. Grant `host.events` explicitly when constructing the SDK.
+If `record` returns an error, `notify` never runs. Effects already
+performed by Rust remain, even if the final addition overflows.
+
+With the [native tools configured](#run-the-example) and an absolute
+`TMPDIR`, run `bash scripts/opt3526.sh --unit-only` from the repository root.
 
 ### Handle a fallible callback
 

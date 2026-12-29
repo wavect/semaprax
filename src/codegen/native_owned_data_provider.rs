@@ -429,6 +429,7 @@ fn emit_provider_runtime_profile(output: &mut String, owned_utf8: bool) {
         output,
         r#"
 #include <stdatomic.h>
+#include <stddef.h>
 _Static_assert(sizeof(uint64_t) == 8 && __atomic_always_lock_free(sizeof(uint64_t), 0),
     "owned-data handles require always-lock-free 64-bit atomics");
 #if defined(_WIN32)
@@ -524,11 +525,11 @@ static spx_owned_data_status_v1 spx_owned_data_attach_v1(
     if (index == UINT32_C({HANDLE_CAPACITY})) return SPX_OWNED_DATA_ADAPTER_FAILURE;
     uint64_t serial = UINT64_C(0);
     if (!spx_owned_data_reserve_serial_v1(&serial)) return SPX_OWNED_DATA_ADAPTER_FAILURE;
-    if (index == context->next_slot) ++context->next_slot;
     struct spx_owned_data_slot_v1 *slot = &context->slots[index];
     slot->issuance_serial = serial;
     slot->bytes = spx_bytes_move(bytes);
     slot->live = true;
+    if (index == context->next_slot) ++context->next_slot;
     ++context->live_slots;
     *handle_out = (serial << UINT32_C(13)) | (uint64_t)(index + UINT32_C(1));
     return SPX_OWNED_DATA_SUCCESS;
@@ -539,7 +540,9 @@ SPX_OWNED_DATA_EXPORT spx_owned_data_status_v1 spx_owned_data_context_init_v1(vo
     if (storage == NULL || length != (uint64_t)sizeof(spx_context_v1)
         || ((uintptr_t)storage % (uintptr_t)_Alignof(spx_context_v1)) != (uintptr_t)0) return SPX_OWNED_DATA_ADAPTER_FAILURE;
     spx_context_v1 *context = (spx_context_v1 *)storage;
-    memset(context, 0, sizeof(*context));
+    /* Only slots below next_slot may be read. Both single and batch
+     * attachment overwrite every field before extending that prefix. */
+    memset(context, 0, offsetof(spx_context_v1, slots));
     context->marker = SPX_OWNED_DATA_CONTEXT_MARKER;
     return SPX_OWNED_DATA_SUCCESS;
 }}

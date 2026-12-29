@@ -209,6 +209,7 @@ and run the following separately.
 
 ```sh
 node password-work.mjs "$BOARD"
+node password-change.mjs "$BOARD"
 node session-age.mjs "$BOARD"
 node session-all.mjs "$BOARD"
 node session-life.mjs "$BOARD"
@@ -220,6 +221,17 @@ child process. It checks concurrent setup, password replacement, a stale
 login, a signed-out writer and sign-in after restart. With two derivations
 held, a session read completes and a third derivation is refused before
 it starts. The fixture measures no throughput or response-time threshold.
+
+[Password changes](password-change.mjs) covers disabled and enabled servers,
+viewer access, session binding, shared attempt limits, revocation and
+publication failures. The [Chromium cases](tests/password-change.spec.mjs)
+exercise field clearing, a real password change and a lost reply.
+The fixture enables [self-service](../../docs/WEBAPP-PROJECTION-V3.md#change-your-password)
+for the browser cases.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/password-change.spec.mjs --workers=1
+```
 
 [Account-wide sign-out](session-all.mjs) checks the active count, exact
 session binding, CSRF, account isolation, failed publication, recovery

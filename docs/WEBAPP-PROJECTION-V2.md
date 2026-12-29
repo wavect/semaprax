@@ -94,6 +94,9 @@ runtime files implement:
   eight hours](WEBAPP-PROJECTION-V3.md#session-lifetime). Deleting the account,
   replacing its password or making it ineligible for sign-in ends its sessions.
   All sign-in credential failures return one generic 401.
+  Passwords use at least eight UTF-8 bytes without Unicode normalization.
+  [Self-service password changes](WEBAPP-PROJECTION-V3.md#change-your-password)
+  require an explicit server opt-in and end all sessions for that account.
 - **First run:** On a trusted machine, run `node server.mjs --setup` and
   open the [printed loopback URL](WEBAPP-PROJECTION-V3.md#loopback-setup).
   If no account has a password at startup, anyone who can reach the server

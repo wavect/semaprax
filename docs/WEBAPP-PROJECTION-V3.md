@@ -356,8 +356,8 @@ still return a generic 401.
 An account edit or revocation invalidates a sign-in check already in
 progress for that account. After deriving a password hash, the server
 rechecks write authority and validates the request against current state
-before committing. A password update that races another change to that
-account returns 409 if the writer still has access and all other checks
+before committing. A password update through the account row that races
+another change to that account returns 409 if the writer still has access and all other checks
 pass. Reload before retrying. The password format is unchanged. Offline account
 initialization and self-test fixture preparation still use synchronous
 scrypt.
@@ -410,8 +410,8 @@ Use **Sign out** to end just this session. Choose **End all sessions**
 on the review page to sign this account out everywhere, including this
 browser. This works for a read-only member and requires no account edits.
 It leaves other accounts and all passwords unchanged. If someone knows
-your password they can still sign in again. Have an authorized account
-administrator change the password if it may have been disclosed.
+your password they can still sign in again. If it may have been disclosed,
+[change it](#change-your-password) or ask an authorized administrator for help.
 
 Both operations below require the signed-in cookie and the matching
 [`X-Semaprax-Session` header](#session-changes-in-another-tab) from
@@ -436,6 +436,45 @@ the operator should restart to repair the mirrors. After a lost reply,
 choose **Check session** for a fresh read. This checks only the account
 currently attached to the browser. The browser never repeats the DELETE
 automatically.
+
+## Change your password
+
+Self-service is off by default. For an account app, add
+`--self-service-password` to the [HTTPS startup command](#direct-https)
+to enable it in production. Keep HTTP use on trusted loopback. Any signed-in
+user, including a viewer, can change their own password by proving the
+current one. This grants no account-row editing privileges. Setup alone
+is insufficient. There is no forgotten-password reset.
+
+The browser shows **Change password** under **Sessions** only when a
+successful `GET /api/session/all` returns `X-Semaprax-Password-Change: 1`.
+It clears all three fields on submission and keeps confirmation local.
+Send `POST /api/session/password` with the signed-in cookie, matching
+`X-Semaprax-Session` and [CSRF cookie and token](#sign-in-and-csrf).
+The JSON object must contain exactly two distinct keys, `current_password`
+and `new_password`, with different string values.
+
+Both passwords must contain at least eight UTF-8 bytes. Account creation,
+updates and sign-in preserve Unicode scalar values without normalization.
+Supplementary characters such as emoji are valid. A lone surrogate is
+invalid even when the real password contains U+FFFD. At sign-in it still
+goes through bounded password verification and receives the generic 401.
+
+| Status | Meaning |
+| --- | --- |
+| 204 | The password changed and all sessions for this account ended. Sign in again. No cookie is set or cleared. |
+| 404 or 405 | A disabled route or a query string gives 404. Other methods on the enabled route give 405. |
+| 400 | Invalid body or password format, or unchanged password. |
+| 401 or 403 | Missing or stale session or pin gives 401. Invalid CSRF or a wrong current password gives 403. |
+| 413 | Body exceeds 1 MiB. |
+| 429 or busy 503 | Shared sign-in budget exhausted or scrypt unavailable. Respect `Retry-After` of 60 or 1 second respectively. |
+| 500 | Publication failed. The original password and sessions remain in place. |
+| 503 with `committed: true` | The password changed and sessions ended. Restart to repair the mirrors. |
+
+The server rechecks the account, session and stored hash after asynchronous
+work. The audit entry records only the password change marker. After a
+lost reply, choose **Check session** for a fresh read without replaying
+the change. A signed-out session alone cannot confirm which password works.
 
 ## Session changes in another tab
 

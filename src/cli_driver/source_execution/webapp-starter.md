@@ -47,6 +47,13 @@ newly printed URL.
 node site/server.mjs --host 127.0.0.1 --port 0 --data data
 ```
 
+Self-service password changes are off by default. Add
+`--self-service-password` to the restart command to let signed-in members,
+including viewers, choose **Sessions** and **Change password**. They must
+enter their current password and confirm a different one of at least eight
+UTF-8 bytes. Changing it signs them out everywhere. For production, add
+the flag to the HTTPS server command.
+
 ## Back up before changing the app
 
 Keep `data/` and `backups/` private. The supplied `.gitignore` excludes

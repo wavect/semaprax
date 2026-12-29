@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "require-session-pin", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--require-session-pin] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -51,7 +51,8 @@ const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
 const SELF_PASSWORD = optionsSeen.has("self-service-password");
-if (SELF_PASSWORD && !ACCOUNT) usage();
+const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
+if ((SELF_PASSWORD || REQUIRE_SESSION_PIN) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
@@ -487,7 +488,9 @@ const binding = (req, c) => crypto.createHmac("sha256", sessionSecret)
   .update(c.setup ? "setup" : "sid:" + sid(req)).digest("hex");
 function matchesSession(req, c) {
   const value = req.headers[sessionHeader];
-  if (value === undefined) return true; // ordinary HTTP clients
+  // Authentication, CSRF and session discovery are independent. Require
+  // the displayed session for dependent requests, including setup writes.
+  if (value === undefined) return !REQUIRE_SESSION_PIN;
   return !!ACCOUNT && typeof value === "string" && /^[0-9a-f]{64}$/.test(value) &&
     crypto.timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(binding(req, c), "hex"));
 }

@@ -1,5 +1,23 @@
 // @common
 
+impl<'a> Outgoing<'a> {
+    /// Bind an ordinary request or confirm an existing pin without replacing it.
+    /// Supply the pin from the session that produced the view being acted on.
+    pub fn with_session<'b>(self, pin: &'b str) -> Result<Outgoing<'b>>
+    where
+        'a: 'b,
+    {
+        sessions::validate_pin(pin)?;
+        let header = ("X-Semaprax-Session", pin);
+        if self.session.is_some_and(|existing| existing != header) {
+            return Err(Error::InvalidSession);
+        }
+        let mut bound: Outgoing<'b> = self;
+        bound.session = Some(header);
+        Ok(bound)
+    }
+}
+
 /// Session headers bind a request to the signed-in user. The transport
 /// supplies that user's cookie and, for writes, a matching CSRF token.
 pub mod sessions {
@@ -27,14 +45,19 @@ pub mod sessions {
 
     const ALL: &str = "/api/session/all";
 
+    pub(super) fn validate_pin(pin: &str) -> Result<()> {
+        if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::InvalidSession);
+        }
+        Ok(())
+    }
+
     fn bind<T>(
         pin: &str,
         path: &str,
         parse: fn(&Request<T>, &[u8]) -> Result<T>,
     ) -> Result<Request<T>> {
-        if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(Error::InvalidSession);
-        }
+        validate_pin(pin)?;
         let mut request = Request::read(path.into(), parse);
         request.session = Some(pin.to_owned());
         Ok(request)

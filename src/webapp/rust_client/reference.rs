@@ -64,7 +64,7 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
             out.push_str("  client::sessions::change_password(pin:&str, current_password:&str, new_password:&str)? -> ()   Requires --self-service-password on the server. Success ends all account sessions.\n");
             out.push_str("  Only the exact committed 503 response to POST /api/session/password gives Error::PasswordChanged. Restart to repair mirrors. Do not retry.\n");
         }
-        out.push_str("  Use X-Semaprax-Session from GET /api/session. Forward outgoing.headers() once. Transport supplies cookies and CSRF.\n");
+        out.push_str("  Use X-Semaprax-Session from GET /api/session. Forward outgoing.with_session(pin)?.headers() once. Conflicting pins give Error::InvalidSession. Transport supplies cookies and CSRF.\n");
     }
     if model.entities.iter().any(has_reference_filter) {
         out.push_str("  client::ReferenceId::new(id:i64)? for positive reference filters\n");

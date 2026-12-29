@@ -20,6 +20,7 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
         let plain = project(&[]);
         assert!(!plain.contains("/api/session/all"));
         for marker in [
+            "with_session",
             "change_password",
             "/api/session/password",
             "PasswordChanged",
@@ -43,6 +44,7 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             ] {
                 assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
             }
+            assert!(out.contains("with_session") && out.contains("Error::InvalidSession"));
             if mode == "--rust-client" {
                 let (_, client) = out.split_once("pub mod client {").unwrap();
                 let (client, _) = client.split_once("pub mod enums {").unwrap();

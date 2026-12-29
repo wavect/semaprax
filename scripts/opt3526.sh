@@ -4,8 +4,8 @@ set -euo pipefail
 
 if [[ ${1:-} == --starter-only && $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --bound-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--bound-only|--starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -37,7 +37,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,bound.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -69,6 +69,21 @@ replay_caller() {
         exit 1
     fi
     echo "$name stale matcher rejected (SPX-INLINE004)"
+
+    if [[ $name == inline-bound ]]; then
+        # Restore the exact invocation. Only the Rust function gains a parameter.
+        sed 's/fn record(value: i64)/fn record(value: i64, _: bool)/' "$source" > src/main.rs
+        if "$RUSTC" --edition=2021 --emit=metadata src/main.rs \
+            --extern "math_bridge=${bridges[0]}" -L "dependency=$deps" \
+            -o "$scratch/signature.rmeta" 2>"$scratch/signature.err" ||
+            grep -Fq SPX-INLINE004 "$scratch/signature.err" ||
+            ! grep -Eq 'error\[E(0308|0593|0061)\]' "$scratch/signature.err"; then
+            echo "Expected rustc to reject the bound function signature." >&2
+            cat "$scratch/signature.err" >&2
+            exit 1
+        fi
+        echo "$name incompatible Rust signature rejected"
+    fi
 }
 
 if [[ ${1:-} == --starter-only ]]; then
@@ -92,4 +107,7 @@ fi
 if [[ $# == 0 || $1 == --unit-only ]]; then
     # Change only the argument sent to the second callback.
     replay_caller inline-unit "$scratch/unit.rs" 's/notify(value);/notify(value + 1);/'
+fi
+if [[ $# == 0 || $1 == --bound-only ]]; then
+    replay_caller inline-bound "$scratch/bound.rs" 's/bind crate::host::record;/bind crate::host::other;/'
 fi

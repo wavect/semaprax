@@ -19,19 +19,44 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
         };
         let plain = project(&[]);
         assert!(!plain.contains("/api/session/all"));
+        for marker in [
+            "change_password",
+            "/api/session/password",
+            "PasswordChanged",
+            "--self-service-password",
+        ] {
+            assert!(
+                !plain.contains(marker),
+                "{mode} exposed {marker} without --sessions"
+            );
+        }
         assert!(!plain.contains("pub mod sessions") && !plain.contains("client::sessions::"));
         for (options, writer) in [
             (&["--sessions"][..], true),
             (&["--sessions", "--entity", "task", "--read-only"], false),
         ] {
             let out = project(options);
+            for marker in [
+                "change_password",
+                "/api/session/password",
+                "PasswordChanged",
+            ] {
+                assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
+            }
             if mode == "--rust-client" {
                 let (_, client) = out.split_once("pub mod client {").unwrap();
                 let (client, _) = client.split_once("pub mod enums {").unwrap();
                 let (_, sessions) = client.split_once("pub mod sessions {").unwrap();
                 assert!(sessions.contains("pub fn review(pin: &str)"));
                 assert_eq!(sessions.contains("pub fn end_all(pin: &str)"), writer);
-                if !writer {
+                if writer {
+                    let compact = sessions
+                        .split_whitespace()
+                        .collect::<String>()
+                        .replace(",)", ")");
+                    assert!(compact.contains("pubfnchange_password(pin:&str,current_password:&str,new_password:&str)->Result<Request<()>>"));
+                    assert!(out.contains("Error::PasswordChanged"));
+                } else {
                     assert!(!out.contains("end_all"));
                     assert!(out.contains("pub mod task {"));
                     assert!(!out.contains("pub mod member {"));
@@ -39,7 +64,12 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             } else {
                 assert!(out.contains("client::sessions::review"));
                 assert_eq!(out.contains("client::sessions::end_all"), writer);
-                if !writer {
+                assert_eq!(out.contains("--self-service-password"), writer);
+                if writer {
+                    assert!(out.contains("client::sessions::change_password(pin:&str, current_password:&str, new_password:&str)? -> ()"));
+                    assert!(out.contains("exact committed 503"));
+                    assert!(out.contains("Error::PasswordChanged"));
+                } else {
                     assert!(out.contains("mod task [read-only]"));
                     assert!(!out.contains("mod member ["));
                 }
@@ -49,6 +79,7 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             let pinned = project(&["--sessions", "--pin-projection", "--title", "Desk"]);
             assert!(pinned.contains("X-Semaprax-Projection"));
             assert!(pinned.contains("pub fn end_all(pin: &str)"));
+            assert!(pinned.contains("pub fn change_password("));
         }
         assert_eq!(project(&[]), plain);
     }

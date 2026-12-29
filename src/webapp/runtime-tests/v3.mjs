@@ -1,7 +1,7 @@
 import { div, toJSON, evalComputed, withCollectionRollups, withRollups } from "./runtime.js";
 import assert from "node:assert/strict";
 import { security } from "./security.mjs";
-import { loadState, migrateSnapshot, stateSchema, constraintErrors } from "./state.mjs";
+import { changedEnums, loadState, migrateSnapshot, stateSchema, constraintErrors } from "./state.mjs";
 let now = 0;
 const guard = security({ now: () => now });
 const anonymous = { headers: {} }, issued = guard.issue(anonymous);
@@ -95,6 +95,41 @@ assert.deepEqual(protoTarget.get("proto").rows.get(1n), Object.assign(Object.cre
   assert.throws(() => review(backup(), { ...current, rules: [{ text: "blocked", test: () => false }] }), /constraints/);
   assert.throws(() => review(backup(), { ...current, migrations: [...current.migrations,
     { field: "email", inputs: [], value: () => "b@example.test" }] }), /login changed/);
+  // Case order matters even without descriptor changes. A retained migration
+  // can run again when another field changes, yet leave some values intact.
+  {
+    const before = { Stage: ["Open", "Closed"], Removed: ["A"], Same: ["Old"] };
+    const after = { Same: ["Old"], Stage: ["Closed", "Open"], Added: ["Z", "A"] };
+    assert.deepEqual(changedEnums(before, after), [
+      { name: "Added", before: null, after: ["Z", "A"] },
+      { name: "Removed", before: ["A"], after: null },
+      { name: "Stage", before: ["Open", "Closed"], after: ["Closed", "Open"] },
+    ]);
+    assert.deepEqual(changedEnums(before, structuredClone(before)), []);
+
+    const prior = { path: "item", fields: ["z", "a", "same", "type"].map(field) };
+    const rows = [{ id: "9", z: "1", a: "9007199254740992", same: "4", type: "5" },
+      { id: "2", z: "0", a: "0", same: "3", type: "7" }];
+    const input = JSON.stringify({ version: 2, schema: stateSchema([prior], {}),
+      next: { item: "10" }, rows: { item: rows } }) + "\n";
+    const text = JSON.stringify({ version: 1, db: input,
+      auth: '{"version":2,"passwords":{},"sessions":{}}\n', audit: "" }) + "\n";
+    const updated = { path: "item", fields: [field("z"), field("a"), field("same"),
+      { name: "type", type: "string" }, field("extra")], migrations: [
+      { field: "z", inputs: [field("z")], value: o => 2n * o.z },
+      { field: "a", inputs: [field("a")], value: o => o.a + 1n },
+      { field: "same", inputs: [field("same")], value: o => o.same },
+      { field: "type", inputs: [field("type")], value: o => String(o.type) },
+      { field: "extra", inputs: [], value: () => 1n },
+    ] };
+    const migrate = source => migrateSnapshot(source, [updated], {}, null, encode);
+    const result = migrate(text);
+    assert.deepEqual(result.entities, [{ path: "item", status: "retained", rows: 2,
+      added: ["extra"], removed: [], retyped: ["type"], transformed: ["a", "extra", "same", "type", "z"],
+      changed_counts: [{ field: "a", rows: 2 }, { field: "z", rows: 1 }] }]);
+    assert.deepEqual(migrate(result.copy).entities, [{ path: "item", status: "retained", rows: 2,
+      added: [], removed: [], retyped: [], transformed: [] }]);
+  }
   previous.fields[2] = { ...protoField, unexpected: true };
   assert.throws(() => review(backup()), /schema changed/);
 }

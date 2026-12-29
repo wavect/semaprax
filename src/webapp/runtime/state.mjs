@@ -231,13 +231,24 @@ function historicalSchema(schema) {
   return { entities, enums };
 }
 
+export function changedEnums(before, after) {
+  const changes = [];
+  for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+    const previous = Object.hasOwn(before, name) ? before[name] : null;
+    const current = Object.hasOwn(after, name) ? after[name] : null;
+    if (JSON.stringify(previous) !== JSON.stringify(current))
+      changes.push({ name, before: previous, after: current });
+  }
+  return changes;
+}
+
 function migrationReport(before, after, changed) {
   const fields = table => new Map(table?.ent.fields.map(f => [f.name, f]) ?? []);
   return [...new Set([...before.keys(), ...after.keys()])].sort().map(path => {
     const old = before.get(path), current = after.get(path);
     const from = fields(old), to = fields(current);
     const rows = old?.rows.size ?? 0;
-    return {
+    const report = {
       path, status: !old ? "added" : !current ? "removed" : "retained", rows,
       added: [...to.keys()].filter(name => !from.has(name)).sort(),
       removed: [...from.keys()].filter(name => !to.has(name)).sort(),
@@ -245,6 +256,20 @@ function migrationReport(before, after, changed) {
         JSON.stringify(from.get(name)) !== JSON.stringify(to.get(name))).sort(),
       transformed: changed && rows && current ? (current.ent.migrations || []).map(m => m.field).sort() : [],
     };
+    // loadState copies untransformed fields verbatim. Compare only transformed
+    // fields with identical descriptors in a single pass over decoded rows.
+    const retyped = new Set(report.retyped);
+    const counts = report.transformed.filter(name => from.has(name) && !retyped.has(name))
+      .map(field => ({ field, rows: 0 }));
+    if (counts.length) {
+      for (const [id, previous] of old.rows) {
+        const next = current.rows.get(id);
+        for (const count of counts) if (previous[count.field] !== next[count.field]) count.rows++;
+      }
+      const differences = counts.filter(count => count.rows);
+      if (differences.length) report.changed_counts = differences;
+    }
+    return report;
   });
 }
 

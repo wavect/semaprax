@@ -188,6 +188,7 @@ source and compiler when the contract changes.
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
 | [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
+| [Change your password](WEBAPP-PROJECTION-V3.md#change-your-password) | `POST /api/session/password` | 204, empty, all sessions ended | [Writer with `--sessions`](#change-a-password-from-rust) |
 | [Change own password](WEBAPP-PROJECTION-V3.md#change-your-password) with server opt-in | `POST /api/session/password` | 204 ends all sessions for this account | HTTP only |
 
 Check for `routes.links.query.limit` before requesting a preview. Older
@@ -782,7 +783,7 @@ semaprax webapp "$app" --rust-client --sessions --pin-projection --entity task
 ```
 
 Pass the `X-Semaprax-Session` value from `GET /api/session` to
-`web::client::sessions`. Both builders require exactly 64 lowercase hex
+`web::client::sessions`. All session builders require exactly 64 lowercase hex
 digits or return `Error::InvalidSession` before dispatch.
 
 | Builder | Result | Operation on `/api/session/all` |
@@ -797,7 +798,7 @@ Forward `Outgoing::headers()` once in order, with the source first,
 optional projection next and `X-Semaprax-Session` last. Low-level callers
 can obtain that last pair from `Request::session_header()`, which returns
 `Option<(&'static str, &str)>`. Never append a second pin. The transport
-still owns credentials, cookies and the CSRF token required for DELETE.
+still owns credentials, cookies and the CSRF token required for DELETE and POST.
 
 An empty 204 confirms revocation. A nonempty 204 gives
 `Error::InvalidResponse`. Only a DELETE 503 with the following server
@@ -811,6 +812,32 @@ Revocation succeeded in that case. Ask the operator to restart the server
 to repair the mirrors. Other 503 replies, including malformed bodies, give
 `Error::Status(503)`. After an uncertain outcome, check the current session
 with a fresh GET. Do not retry DELETE automatically.
+
+### Change a password from Rust
+
+Writer clients generated with `--sessions` expose
+`sessions::change_password(pin: &str, current_password: &str, new_password: &str) -> Result<Request<()>, Error>`.
+The server must enable [`--self-service-password`](WEBAPP-PROJECTION-V3.md#change-your-password).
+Look for `X-Semaprax-Password-Change: 1` on a successful session review.
+The endpoint returns 404 by default.
+
+The builder checks the pin first (`Error::InvalidSession`). Equal passwords
+or either password shorter than eight UTF-8 bytes give `Error::InvalidBody`.
+A serialized JSON body over 1 MiB gives `Error::BodyTooLarge`. The body
+contains both passwords in plaintext. Never log it or assume its buffers
+are zeroized. Use an authenticated HTTPS transport with the session cookie,
+generated headers and CSRF protection.
+
+An empty 204 confirms the change and ends all sessions for this account.
+Only a 503 with the following exact response gives `Error::PasswordChanged`.
+
+```json
+{"error":"mutation committed; persistence mirror recovery required","committed":true}
+```
+
+The change succeeded in that case. Ask the operator to repair the mirrors
+by restarting. Other 503 replies give `Error::Status(503)`. After a lost
+reply, check the session with a fresh GET. Never replay the POST automatically.
 
 ## Keep transport and authority separate
 

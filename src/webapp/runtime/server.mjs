@@ -113,6 +113,15 @@ fs.writeFileSync(lockOwner, JSON.stringify({ pid: process.pid, token: lockToken 
 process.on("exit", () => {
   try { if (JSON.parse(fs.readFileSync(lockOwner, "utf8")).token === lockToken) { fs.unlinkSync(lockOwner); fs.rmdirSync(lockDir); } } catch { /* retain an uncertain claim */ }
 });
+// Diagnose interrupted saves before changing any mirror. lstat also sees
+// dangling links. Never infer publication from a leftover stage.
+const stateFile = path.join(dir, "state.json");
+for (const file of [stateFile, dbFile, authFile, auditFile]) {
+  if (fs.lstatSync(file + ".tmp", { throwIfNoEntry: false })) {
+    console.error(`unfinished storage stage: ${path.basename(file)}.tmp; preserve the data directory and move the stage aside before restarting`);
+    process.exit(1);
+  }
+}
 if (INIT && fs.readdirSync(dir).some(name => name !== ".writer-lock")) {
   console.error("account initialization requires an empty data directory");
   process.exit(1);
@@ -158,28 +167,54 @@ function backup(source, destination) {
     fs.rmdirSync(claim);
     throw new Error("destination changed");
   }
-  const fd = fs.openSync(result + ".tmp", "wx", 0o600);
-  try { fs.writeFileSync(fd, copy); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(result + ".tmp", result);
-  syncPublication(result, target);
+  writeAtomic(result, copy, target);
   fs.rmdirSync(claim);
   if (process.platform !== "win32") {
     syncPublication(result, target);
     syncPublication(result, parent);
   }
 }
-const stageFile = (file, text, mode) => {
-  const fd = fs.openSync(file + ".tmp", "w", mode);
-  try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-};
-const writeAtomic = (file, text, mode) => { stageFile(file, text, mode); fs.renameSync(file + ".tmp", file); syncPublication(file); };
+
+// Under the single-writer claim in a trusted directory, track only paths
+// acquired by this operation. Record ownership before any write or flush
+// can fail, and relinquish it as soon as the rename succeeds.
+function storageStages() {
+  const owned = new Set();
+  return {
+    stage(file, text) {
+      const temp = file + ".tmp";
+      const fd = fs.openSync(temp, "wx", 0o600);
+      owned.add(temp);
+      try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    },
+    publish(file) {
+      const temp = file + ".tmp";
+      fs.renameSync(temp, file);
+      owned.delete(temp);
+    },
+    discard() {
+      for (const temp of owned) {
+        try { fs.unlinkSync(temp); } catch { /* startup detects any remaining stage */ }
+      }
+    },
+  };
+}
+
+function writeAtomic(file, text, directory = dir) {
+  const stages = storageStages();
+  try {
+    stages.stage(file, text);
+    stages.publish(file);
+    syncPublication(file, directory);
+  } finally { stages.discard(); }
+}
+
 // state.json is the publication boundary, including all required audit facts.
 // Legacy files remain readable mirrors; a restart repairs them from this snapshot.
-const stateFile = path.join(dir, "state.json");
 if (fs.existsSync(stateFile)) {
   const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every((v) => typeof v === "string")) throw new Error("corrupt state snapshot");
-  writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth, 0o600); writeAtomic(auditFile, state.audit);
+  writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth); writeAtomic(auditFile, state.audit);
 }
 
 // ---- state: path -> {ent, rows: Map<BigInt id,row>, next: BigInt} ----
@@ -426,26 +461,27 @@ function persistState() {
   // Leave readiness false on either side of the snapshot rename on failure.
   storageReady = false;
   const db = databaseText(), authBytes = authText(), auditBytes = log.map((e) => e.line + "\n").join("");
-  const mirrors = [[dbFile, db], [authFile, authBytes, 0o600], [auditFile, auditBytes]];
+  const mirrors = [[dbFile, db], [authFile, authBytes], [auditFile, auditBytes]];
+  const stages = storageStages();
   let committed = false;
   try {
     // Check mirror destinations and stage every byte before the publication pivot.
-    for (const [file, text, mode] of mirrors) {
+    for (const [file, text] of mirrors) {
       if (fs.existsSync(file) && !fs.statSync(file).isFile()) throw new Error(`not a regular file: ${file}`);
-      stageFile(file, text, mode);
+      stages.stage(file, text);
     }
-    stageFile(stateFile, JSON.stringify({ version: 1, db, auth: authBytes, audit: auditBytes }) + "\n", 0o600);
-    fs.renameSync(stateFile + ".tmp", stateFile);
+    stages.stage(stateFile, JSON.stringify({ version: 1, db, auth: authBytes, audit: auditBytes }) + "\n");
+    stages.publish(stateFile);
     committed = true;
     // The password is authoritative even if a flush or mirror update fails.
     // Deleting the last account must never reopen setup in this process.
     if (auth.pw.size) setupOpen = false;
     syncPublication(stateFile);
-    for (const [file] of mirrors) fs.renameSync(file + ".tmp", file);
+    for (const [file] of mirrors) stages.publish(file);
     syncPublication(stateFile);
     storageReady = true;
   } catch (e) { e.committed = committed; throw e; }
-  finally { for (const [file] of [...mirrors, [stateFile]]) { try { fs.unlinkSync(file + ".tmp"); } catch { /* no stage remains */ } } }
+  finally { stages.discard(); }
 }
 // A failure before publication restores memory. A post-pivot failure is explicit
 // committed uncertainty: restart replays the snapshot, with exactly one audit fact.

@@ -470,6 +470,28 @@ Use `remaining_crossings(&sdk)` for a read-only count.
 The [bounded timing example](admission/README.md) shows how to plan a
 batch for a known call path.
 
+### Check capacity for each iterator item
+
+With the mixed calculator, pass `checked_callback::apply(&mut sdk)`
+directly to `map`. Collecting into a `Result` stops at the first error.
+
+```rust
+use semaprax_generated_native_rust_sdk::checked_callback;
+
+let values = [20, 5]
+    .into_iter()
+    .map(checked_callback::apply(&mut sdk))
+    .collect::<Result<Vec<_>, _>>()?;
+assert_eq!(values, [42, 12]);
+```
+
+With five crossings left, the first call uses three. The second returns
+`PreflightError::Insufficient { required: 3, remaining: 2 }` before
+`double` runs for input `5`. The first call's effects remain. The ordinary
+`sdk.apply_callback()` can run `double` on that second input before
+`adjust` is refused. Use [batch calls](#batch-calls) when capacity must
+cover all inputs before the first call.
+
 ### Batch calls
 
 Use the SDK from the [mixed example](#preview-and-run-the-mixed-example)

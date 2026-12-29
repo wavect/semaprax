@@ -628,6 +628,24 @@ Existing SDK methods remain available with their original behavior.
 The [boundary regression](../scripts/opt3466.sh) checks a full bridge
 and an inconclusive estimate in the same generated package.
 
+### Checked callbacks
+
+Non-indexed scalar source and Project SDKs generate `checked_callback`
+with the same encoded export names and eligible short aliases as
+`preflight`. For the [mixed calculator](../examples/calculator-rust/README.md#check-capacity-for-each-iterator-item),
+`checked_callback::apply(&mut sdk)` returns
+`impl FnMut(i64) -> Result<i64, preflight::PreflightError> + '_`.
+The closure borrows the SDK exclusively and accepts the export's positional
+arguments in descriptor order. A zero-argument export yields `FnMut()`.
+
+Creating the closure reserves no crossings. Each invocation delegates to
+the corresponding `preflight` function using the current budget. The
+ordinary `sdk.apply_callback()` forwards directly to the SDK method and
+can exhaust capacity after a host effect. A checked callback's
+`Insufficient` or `Inconclusive` refusal prevents dispatch for that
+invocation only. Earlier effects persist, and `Call` can still report
+a failure after dispatch.
+
 ### Named arguments
 
 Non-indexed scalar source and Project packages expose a `named` module.

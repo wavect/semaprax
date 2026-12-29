@@ -9,9 +9,16 @@ use lessons::{client, lesson};
 use std::io::{self, Read};
 
 fn main() -> Result<(), client::Error> {
-    let request = lesson::labeled_window(1, &Default::default(), None)?;
+    let mut args = std::env::args().skip(1);
+    let mode = args.next();
+    let topic_id = args.next().map(|value| value.parse::<i64>().unwrap());
+    let filters = lesson::Filters {
+        topic_id: topic_id.map(client::ReferenceId::new).transpose()?,
+        ..Default::default()
+    };
+    let request = lesson::labeled_window(1, &filters, None)?;
     assert!(request.body().is_none());
-    if std::env::args().nth(1).as_deref() == Some("--request") {
+    if mode.as_deref() == Some("--request") {
         let wire = (request.method(), request.path(), request.source_header());
         println!("{}", serde_json::to_string(&wire).unwrap());
         return Ok(());
@@ -20,6 +27,21 @@ fn main() -> Result<(), client::Error> {
     let mut body = Vec::new();
     io::stdin().read_to_end(&mut body).unwrap();
     let result: client::LabeledWindow<lesson::Row> = request.decode(200, &body)?;
+    if let Some(id) = topic_id {
+        let (expected, label) = match id {
+            9_007_199_254_740_992 => (vec![1], None),
+            9_007_199_254_740_993 => (vec![2, 3], Some("Visible 雪")),
+            _ => panic!("unexpected topic"),
+        };
+        let rows = &result.window.rows;
+        assert_eq!(result.window.total, expected.len() as u64);
+        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), expected);
+        for (index, row) in rows.iter().enumerate() {
+            assert_eq!(row.topic_id, id);
+            assert_eq!(result.label(index, lesson::Column::topic_id), label);
+        }
+        return Ok(());
+    }
     let ordinary = lesson::window(1, &Default::default(), None)?;
     assert_eq!(ordinary.path(), "/api/lesson/window?page=1");
     assert!(ordinary.decode(200, &body).is_err());

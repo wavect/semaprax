@@ -52,6 +52,20 @@ try {
   const body = Buffer.from(await response.arrayBuffer());
   assert.ok(!body.includes("Hidden title"));
   run([], body);
+
+  // The IDs round to the same JS Number. Let the generated Rust client
+  // request each one and decode the unmodified bytes from the server.
+  for (const id of [hidden, visible]) {
+    const [verb, route, pin] = JSON.parse(run(["--request", id]));
+    assert.deepEqual([verb, route, pin], [
+      "GET", "/api/lesson/window?page=1&filter.topic_id=" + id + "&labels=page", header,
+    ]);
+    const filtered = await local(route, { method: verb, headers });
+    assert.equal(filtered.status, 200);
+    const bytes = Buffer.from(await filtered.arrayBuffer());
+    assert.ok(!bytes.includes("Hidden title"));
+    run(["--decode", id], bytes);
+  }
 } finally {
   await stop(fixture);
 }

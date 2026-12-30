@@ -1,3 +1,10 @@
+## Call scalar functions from Swift and Kotlin
+
+- The [mobile bindings example](examples/mobile-bindings/README.md)
+  generates typed callers and a shared C11 implementation. Both arm64
+  callers handled checked failures and made successful subsequent calls
+  on virtual devices (#3752–#3754).
+
 ## Check native requests on mobile targets
 
 - [Android and iOS](examples/request-web/MOBILE.md) ran the same generated

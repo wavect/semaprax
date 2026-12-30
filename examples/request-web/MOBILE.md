@@ -1,5 +1,7 @@
 # The request reducer on Android and iOS
 
+To call the reducer from an app, see [Swift and Kotlin bindings](../mobile-bindings/README.md).
+
 The same compiler-generated C11 ran on two arm64 mobile runtimes. The
 [SEMAPRAX entry point](requests.spx) starts ticket 2 after ticket 1 is
 retired, ignores ticket 1 finishing late, and finishes ticket 2. That

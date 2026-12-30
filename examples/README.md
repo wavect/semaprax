@@ -217,6 +217,7 @@ with paths and values for your input.
 
 | Source | What it does | Command |
 | --- | --- | --- |
+| [Mobile bindings](mobile-bindings/README.md) | Generate typed Swift and Kotlin callers for selected checked scalar functions. | `cargo run --example mobile-bindings -- generate FILE DIRECTORY ID` |
 | `examples/brace_preview.rs` | Preview a missing final brace as JSON without editing the source. Add `--verify REPORT` to replay a saved preview. | `cargo run --example brace_preview -- FILE` |
 | `examples/diagnostic_sarif.rs` | Emit a SARIF 2.1.0 report for one source file. | `cargo run --example diagnostic_sarif -- FILE` |
 | `examples/property_witness.rs` | Reduce a property counterexample or replay it with `--verify REPORT`. The JUnit formatter lives in `examples/property_witness/junit.rs`. | `cargo run --example property_witness -- FILE ID` |

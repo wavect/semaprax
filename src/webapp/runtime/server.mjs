@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "require-session-pin", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "require-session-pin", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--require-session-pin] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -52,6 +52,7 @@ const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
 const SELF_PASSWORD = optionsSeen.has("self-service-password");
 const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
+const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
 if ((SELF_PASSWORD || REQUIRE_SESSION_PIN) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
@@ -1242,13 +1243,15 @@ async function route(req, res, p) {
   // custom headers with a comma, which cannot match the generated digest.
   const source = req.headers["x-semaprax-source"];
   const projection = req.headers["x-semaprax-projection"];
+  const readiness = p.length === 1 && p[0] === "~ready";
   if ((source !== undefined && source !== S.sourceDigest) ||
-      (projection !== undefined && projection !== S.projectionDigest)) {
+      (projection !== undefined && projection !== S.projectionDigest) ||
+      (REQUIRE_PROJECTION && !readiness && projection === undefined)) {
     return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
       undefined, { "x-semaprax-source-mismatch": "1" });
   }
   if (REQUIRE_ROW_GUARDS && req.method === "GET") res.setHeader("X-Semaprax-Require-Row", "1");
-  if (p.length === 1 && p[0] === "~ready") {
+  if (readiness) {
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, "", undefined, { allow: "GET, HEAD" });
     return send(res, storageReady ? 204 : 503);

@@ -174,10 +174,9 @@ def solve_calls(
             )
             if key in folds:
                 row["affine_fold"] = folds[key]
-        elif allow_bitwise:
+        elif allow_bitwise and profile is None:
             import call_terms
 
-            require(not variants and profile is None, "invalid bitwise profile")
             row = call_proof.prove(
                 nodes,
                 key,
@@ -189,6 +188,9 @@ def solve_calls(
                 nodes, key, reuse_domain=not variants and "template" not in node
             )
         else:
+            require(
+                profile.allow_bitwise == allow_bitwise, "invalid variant word profile"
+            )
             row = call_proof.prove(nodes, key, lower=profile.lower)
             for item in row["obligations"]:
                 if item["args"] is not None:

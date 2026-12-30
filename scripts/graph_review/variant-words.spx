@@ -1,0 +1,33 @@
+module word;
+
+@id("word.result")
+variant WordResult {
+    @id("word.some")
+    Some {
+        @id("word.value")
+        value: i64,
+    },
+    @id("word.none")
+    None,
+}
+
+@id("word.low_byte")
+fn low_byte(x: i64) -> WordResult
+    ensures match result {
+        WordResult::Some { value: n } => n == i64_bit_and(x, 255) || n == 0,
+        WordResult::None {} => false,
+    }
+    ensures match result {
+        WordResult::Some { value: n } => n == i64_bit_and(x, 255),
+        WordResult::None {} => false,
+    }
+{
+    WordResult::Some { value: i64_bit_and(x, 255) }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 0
+{
+    0
+}

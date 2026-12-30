@@ -319,11 +319,14 @@ def _analyze(
         "semaprax.graph.v15",
         "semaprax.graph.v16",
     )
+    word_profile = scalar_words or (
+        variants and graph["schema"] in call_inventory.VARIANT_WORD_SCHEMAS
+    )
     nodes, templates = call_inventory.inventory(
         graph,
         variants=variants,
         variant_calls=profile is not None,
-        allow_bitwise=scalar_words,
+        allow_bitwise=word_profile,
         scalar_matches=scalar_patterns,
     )
     require(
@@ -346,9 +349,16 @@ def _analyze(
         source=review.digest(data),
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
-    builtins = call_eval.BITWISE if scalar_words else frozenset()
-    bitwise = scalar_words and prove_calls.uses_bitwise(nodes)
+    builtins = call_eval.BITWISE if word_profile else frozenset()
+    bitwise = word_profile and prove_calls.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
+    if variants and bitwise:
+        require(
+            not cycles and not templates,
+            "expected acyclic monomorphic variant word module",
+        )
+        if profile is not None:
+            profile.allow_bitwise = True
     if unique_result is not None:
         require(
             type(unique_result) is str

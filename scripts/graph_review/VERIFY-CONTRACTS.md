@@ -311,6 +311,16 @@ Only user functions appear in the dependency list. A call inside a
 builtin argument still creates a dependency. The inventory rejects an
 ambiguous builtin identity, a malformed signature or an unknown call.
 
+Acyclic monomorphic modules with flat Copy variants in graph v10 or
+v16 can also use these operations. This includes [local payloads](test_local_variant_words.py),
+[arguments and results](test_variant_word_calls.py) and the alternate
+result checked by `--unique-result`. For example, [low_byte](variant-words.spx)
+returns a tagged byte. Requiring the right tag alone leaves a choice of
+payload. See the [replayed example](../../benchmarks/cross-language-v1/rattle/README.md#tagged-word-results).
+A skipped guard cannot fault. Constructing a payload still evaluates a
+checked shift even if a wildcard immediately discards that payload.
+The checker refuses word operations in recursive variant modules.
+
 In ordinary recursive scalar modules, `verify_contracts.py` also accepts
 these operations in bodies, preconditions and guarantees. For example,
 the first guarantee `ensures result == i64_bit_and(x, 255)` tells callers

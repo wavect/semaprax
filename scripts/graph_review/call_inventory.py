@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+VARIANT_WORD_SCHEMAS = ("semaprax.graph.v10", "semaprax.graph.v16")
+
 
 def require(condition, message):
     if not condition:
@@ -36,6 +38,7 @@ def _inventory(graph, variants, allow_bitwise, scalar_matches):
     )
     require(
         not allow_bitwise
+        or (variants and graph["schema"] in VARIANT_WORD_SCHEMAS)
         or (
             not variants
             and (
@@ -52,6 +55,16 @@ def _inventory(graph, variants, allow_bitwise, scalar_matches):
     )
     raw = graph.get("nodes")
     require(type(raw) is list and len(raw) <= 10000, "invalid node inventory")
+    if variants and allow_bitwise:
+        require(
+            any(
+                type(n) is dict
+                and n.get("kind") == "variant"
+                and n.get("identity_origin") != "compiler_owned"
+                for n in raw
+            ),
+            "expected ordinary variant declaration",
+        )
     declarations, instances, seen = {}, [], set()
     for node in raw:
         require(

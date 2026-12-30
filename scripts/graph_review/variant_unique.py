@@ -3,7 +3,6 @@
 import z3
 
 from body_proof import _check as solve
-import variant_calls
 import variant_unique_replay
 from regression import require
 
@@ -30,7 +29,7 @@ def check(profile, nodes, root, module_status):
 
     node = nodes[root]
     kind = node["return_type_id"]
-    worker = variant_calls.Lowerer(nodes, profile.types)
+    worker = profile.lowerer(nodes)
     terms = worker.function(root)
     split = len(worker.slots)
     # Allocate fresh slots AFTER the arguments. Rebind the declaration's

@@ -50,6 +50,11 @@ def _checked_graph(
         ),
         "unsupported graph schema",
     )
+    if variants and allow_bitwise:
+        require(
+            info["schema"] in call_inventory.VARIANT_WORD_SCHEMAS,
+            "invalid variant word profile",
+        )
     if folds:
         import fold_replay
 
@@ -58,11 +63,13 @@ def _checked_graph(
             "invalid fold replay",
         )
         worker = fold_replay.Evaluator(nodes, folds)
+    elif profile is not None:
+        require(profile.allow_bitwise == allow_bitwise, "invalid variant word profile")
+        worker = profile.worker(nodes)
     elif allow_bitwise:
-        require(not variants and profile is None, "invalid bitwise profile")
         worker = call_eval.BitwiseEvaluator(nodes)
     else:
-        worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
+        worker = call_eval.Evaluator(nodes)
     expected = call_eval.evaluate(nodes, root, item["args"], worker=worker)
     failure = expected["failure"]
     require(

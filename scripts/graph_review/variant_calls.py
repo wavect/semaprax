@@ -60,6 +60,7 @@ class Profile:
     types: dict
     names: dict
     max_active: int = field(default=1, compare=False)
+    allow_bitwise: bool = field(default=False, compare=False)
 
     def admit_recursion(self, nodes):
         import induction
@@ -102,9 +103,13 @@ class Profile:
                 "wrapper changed variant member order",
             )
 
-    def lower(self, nodes, root):
-        worker = Lowerer(nodes, self.types)
+    def lowerer(self, nodes):
+        worker = Lowerer(nodes, self.types, allow_bitwise=self.allow_bitwise)
         worker.max_active = self.max_active
+        return worker
+
+    def lower(self, nodes, root):
+        worker = self.lowerer(nodes)
         terms = worker.function(root)
         # Reuse the scalar solver and domain/core checks. Every assignment
         # denotes a real value, so there is no hidden tag premise to drop.
@@ -142,7 +147,8 @@ class Profile:
         return args
 
     def worker(self, nodes):
-        worker = Evaluator(nodes, self.types)
+        evaluator = WordEvaluator if self.allow_bitwise else Evaluator
+        worker = evaluator(nodes, self.types)
         worker.max_active = self.max_active
         return worker
 
@@ -197,8 +203,8 @@ class Value:
 
 
 class Lowerer(call_terms.Lowerer):
-    def __init__(self, nodes, types):
-        super().__init__(nodes)
+    def __init__(self, nodes, types, *, allow_bitwise=False):
+        super().__init__(nodes, allow_bitwise=allow_bitwise)
         self.types = types
         self.value_types = (*variant_terms.SCALARS, *types)
         self.slots = []
@@ -388,3 +394,7 @@ class Evaluator(call_eval.Evaluator):
                 continue
             return self.expr(arm["value"], local, expected, depth + 1)
         raise ValueError("uncovered variant")
+
+
+class WordEvaluator(Evaluator, call_eval.BitwiseEvaluator):
+    """Dispatch variants first, then checked word builtins, then ordinary calls."""

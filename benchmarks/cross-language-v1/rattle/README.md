@@ -521,3 +521,34 @@ The two successful full reports each used 4,829 bytes and their verdicts
 each used 293 bytes. Different digests can change token counts even when
 byte counts match. Each verdict required exact replay. These are
 SEMAPRAX source and response sizes. No competing compiler ran here.
+
+## Tagged word results
+
+A guarantee can fix the tag and still leave a payload ambiguous. The
+[low-byte function](../../../scripts/graph_review/variant-words.spx)
+always returns `Some` with the low eight bits of its signed input. The
+first guarantee allows either those bits or zero. The second requires
+those bits exactly. Removing the second guarantee leaves the same body
+and both functions still prove. For input 191 the concrete evaluator
+reproduced `Some(191)` and accepted `Some(0)` under the weaker contract.
+The exact contract rules out any second result for every signed input.
+
+Use the [environment above](#tagged-answers) with both encodings cached.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_words.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Guarantee | Source tokens | Full bytes | Full tokens | Verdict bytes | Verdict tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact | 196 | 5,179 | 2,256 / 2,278 | 347 | 114 / 114 |
+| Allows zero | 158 | 5,226 | 2,269 / 2,294 | 352 | 113 / 115 |
+
+The [driver](variant_words.py) formats private copies, checks the
+alternative independently against the low byte, and requires byte-exact
+replay before counting a verdict. The [local macOS record](variant-word-tokens.json)
+includes the compiler digest, graph identities and full witness. Token
+counts cover the complete UTF-8 output in cl100k_base then o200k_base.
+The compact verdict omits the witness. This measures SEMAPRAX response
+size only. No competing compiler ran here.

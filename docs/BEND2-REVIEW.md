@@ -693,3 +693,31 @@ offline runner. The transformation depends on exact authenticated bytes.
 python3 -IB benchmarks/bend2-law-v1/unroll.py --word "$WORD_SCRATCH" \
   --scratch "$EMPTY_SCRATCH" --duplicate-with-bend "$REACHABLE_PAIR_SCRATCH"
 ```
+
+## Automatic lowering of scalar countdown folds
+
+The ordinary unmetered C11 emitter now checks the
+[resolved loop shape](../src/codegen/native_emit/expression/lexical_exit/countdown.rs).
+A positive local counter decreases by one. The second assignment updates
+a different integer accumulator by calling an ordinary scalar function
+that reads both values. Literal and direct scalar arguments are allowed,
+up to four in total. The function containing the fold must have no effects,
+loans, cleanup storage or lexical control plan. The decision does not
+inspect function names, the trip count or the implementation of the step.
+
+The emitter opens two sibling scopes. Each has the original condition,
+break, checked decrement, ordinary call, status test and assignment.
+Neither the second step nor the output write can run after a failure.
+Local temporaries are scoped to one copy. Both copies use the usual
+bounded output sink. The transformation introduces no new loop nesting,
+and the fixed body shape prevents repeated expansion of nested loops.
+The Wasm and interpreter paths retain one step at a time.
+
+The [complete-unit regression](../tests/native/status_abi.rs#L548)
+requires both copies to be byte-identical. Restoring a single step must
+reproduce the historical C for all six sources. Two older pair fixtures
+predate the scoped worker in #3501 and #3502. For those, the test first
+checks the complete unit with the newer worker, then reverses the worker
+edits and checks the earlier digest. The two word programs must also
+match the complete measured two-step C files above. Timings apply only
+to those two units and this toolchain.

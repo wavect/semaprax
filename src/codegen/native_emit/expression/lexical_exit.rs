@@ -1,4 +1,6 @@
 //! Certificate-bound lexical routes; generated labels confer no authority.
+mod countdown;
+
 use super::*;
 use crate::ast::LexicalExitKind;
 use crate::cleanup_plan::ExitContinuation;
@@ -389,36 +391,58 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         && item.resume.is_none()
                 })
             });
+        let paired = self.output_profile == NativeOutputProfile::Legacy
+            && !self.semantic_metered
+            && matches!(self.execution, FunctionExecutionId::Monomorphic(_))
+            && self.function.cleanup_plan.lexical_control.is_none()
+            && countdown::eligible(self.function, condition, body, |callee| {
+                self.functions
+                    .contains_key(&FunctionExecutionId::Monomorphic(callee.clone()))
+            });
         self.line("for (;;) {");
         self.indent += 1;
         if has_continue {
             let label = self.lexical_loop_label(&target, true)?;
             self.label(&label);
         }
-        let condition_value = self.emit_expr(condition)?;
-        self.require_type(&condition_value.ty, &ResolvedType::Bool, "while condition")?;
-        self.emit_loop_condition_scope_exit(condition)?;
-        self.line(&format!("if (!({})) break;", condition_value.code));
-        self.semantic_charge(
-            crate::cleanup_plan::ExecutionBoundaryKind::LoopIteration,
-            &condition.id,
-        )?;
-        let previous = self.iterator_true_match.take();
-        self.iterator_true_match = certificate
-            .and_then(|item| {
-                crate::hir::iterator_loop::true_body_match(condition, body, &item.latch)
-            })
-            .map(|value| value.id.clone());
-        let body_result = self.emit_expr(body);
-        self.iterator_true_match = previous;
-        let body_value = body_result?;
-        if matches!(body_value.ty, ResolvedType::String) {
-            return Err(backend_error(
-                "discarding an owned string has no admitted native lowering",
-            ));
-        }
-        if body_value.ty != ResolvedType::Never {
-            self.line(&format!("(void)({});", body_value.code));
+        // A C compound statement introduces no break target. The two
+        // sibling scopes can reuse iteration-local temporaries because this
+        // shape declares no bindings, labels, loans or cleanup obligations.
+        // Each step uses the ordinary output sink and pays its full cost.
+        let first_local = self.next_local;
+        for _ in 0..if paired { 2 } else { 1 } {
+            if paired {
+                self.line("{");
+                self.next_local = first_local;
+            }
+            let condition_value = self.emit_expr(condition)?;
+            self.require_type(&condition_value.ty, &ResolvedType::Bool, "while condition")?;
+            self.emit_loop_condition_scope_exit(condition)?;
+            self.line(&format!("if (!({})) break;", condition_value.code));
+            self.semantic_charge(
+                crate::cleanup_plan::ExecutionBoundaryKind::LoopIteration,
+                &condition.id,
+            )?;
+            let previous = self.iterator_true_match.take();
+            self.iterator_true_match = certificate
+                .and_then(|item| {
+                    crate::hir::iterator_loop::true_body_match(condition, body, &item.latch)
+                })
+                .map(|value| value.id.clone());
+            let body_result = self.emit_expr(body);
+            self.iterator_true_match = previous;
+            let body_value = body_result?;
+            if matches!(body_value.ty, ResolvedType::String) {
+                return Err(backend_error(
+                    "discarding an owned string has no admitted native lowering",
+                ));
+            }
+            if body_value.ty != ResolvedType::Never {
+                self.line(&format!("(void)({});", body_value.code));
+            }
+            if paired {
+                self.line("}");
+            }
         }
         self.indent -= 1;
         self.line("}");

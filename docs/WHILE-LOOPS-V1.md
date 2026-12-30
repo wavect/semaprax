@@ -307,6 +307,11 @@ remain `SPX-U101`–`SPX-U106`.
   per-iteration condition re-evaluation; checked operations jump to the
   shared epilogue on failure exactly as straight-line code does. O0/O2
   outputs are observably identical.
+  For [small scalar countdown folds](BEND2-REVIEW.md#automatic-lowering-of-scalar-countdown-folds)
+  the unmetered legacy emitter can put two iterations in sibling C scopes.
+  Each step tests the condition before the decrement and checks the call
+  status before assigning the accumulator. An odd last iteration exits at
+  the second condition. Metered loops keep the single-step form.
 - **Wasm**: `block $exit { loop $top { <cond> i32.eqz br_if 1 <body> drop
   br 0 } }`; failures use the same host imports/traps as straight-line code.
 - **Interpreter**: per-node fuel charging bounds every iteration; exhaustion

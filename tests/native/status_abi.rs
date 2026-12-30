@@ -561,6 +561,61 @@ fn loop_guards_match_complete_measured_translation_units() {
         "../../benchmarks/bend2-law-v1/evidence/reachable-cross-v1.json"
     ))
     .unwrap();
+    let words: serde_json::Value = serde_json::from_str(include_str!(
+        "../../benchmarks/bend2-law-v1/evidence/word-comparison-v1.json"
+    ))
+    .unwrap();
+    let scoped: serde_json::Value = serde_json::from_str(include_str!(
+        "../../benchmarks/bend2-law-v1/evidence/scoped-iterations-v1.json"
+    ))
+    .unwrap();
+
+    // #3501/#3502 changed the standalone pair runtime after the guard
+    // measurements. Authenticate the entire newer unit before reversing
+    // those additions for the earlier, independently pinned digest.
+    fn before_scoped_worker(unit: &str) -> String {
+        let mut lines = unit.split_inclusive('\n');
+        let mut prior = String::new();
+        let mut blocks = 0;
+        while let Some(line) = lines.next() {
+            match line {
+                "#if !defined(SPX_NO_ENTRY_WRAPPER) && (defined(__unix__) || defined(__APPLE__)) && !defined(_WIN32)\n"
+                | "#ifdef SPX_PAIR_SCOPE\n" => {
+                    blocks += 1;
+                    assert!(lines.by_ref().any(|s| s == "#endif\n"));
+                }
+                "        bool started;\n" | "        if (started) {\n" => {}
+                "        started = pthread_create(&worker, NULL, spx_pair_worker, &job) == 0;\n" => {
+                    prior.push_str("        if (pthread_create(&worker, NULL, spx_pair_worker, &job) == 0) {\n");
+                }
+                "            /* A left failure cannot release the right call's stack slot. */\n" => {
+                    prior.push_str("            /* A live worker owns the stack slot until this exact join. */\n");
+                }
+                _ => prior.push_str(line),
+            }
+        }
+        assert_eq!(blocks, 8);
+        prior
+    }
+
+    fn original_unit(unit: &str) -> String {
+        let start = "    for (;;) {\n        {\n";
+        let middle = "        }\n        {\n";
+        let end = "        }\n    }\n";
+        assert_eq!(
+            unit.matches(start).count(),
+            1,
+            "expected one scoped application loop"
+        );
+        let (prefix, rest) = unit.split_once(start).unwrap();
+        let (first, rest) = rest.split_once(middle).expect("missing sibling scopes");
+        let (second, suffix) = rest.split_once(end).expect("missing loop end");
+        assert!(!first.is_empty());
+        assert_eq!(first, second, "loop iterations must be byte-identical");
+        assert!(!second.contains(middle), "unexpected third sibling scope");
+        format!("{prefix}    for (;;) {{\n{first}    }}\n{suffix}")
+    }
+
     for (stem, source) in [
         (
             "plain",
@@ -578,14 +633,78 @@ fn loop_guards_match_complete_measured_translation_units() {
             "pair-mask",
             include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-mask.spx"),
         ),
+        (
+            "plain-word",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain-word.spx"),
+        ),
+        (
+            "pair-word",
+            include_str!("../../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-word.spx"),
+        ),
     ] {
         let name = format!("{stem}.spx");
-        let arms = &receipt["arms"];
-        let guarded = &arms[format!("{stem}-guard.spx")];
-        assert_identity(source.as_bytes(), &arms[&name]["source"]);
-        assert_identity(source.as_bytes(), &guarded["source"]);
-        let ast = parse(source, Path::new(&name.replace("-mask.spx", ".spx"))).unwrap();
+        let ast_name = name
+            .replace("-mask.spx", ".spx")
+            .replace("-word.spx", ".spx");
+        let ast = parse(source, Path::new(&ast_name)).unwrap();
         let unit = codegen::emit_c(&ast).unwrap();
-        assert_identity(unit.as_bytes(), &guarded["translation_unit"]);
+        let original = original_unit(&unit);
+        if stem.ends_with("-word") {
+            let row = &words["arms"][&name];
+            let base = stem.strip_suffix("-word").unwrap();
+            assert_identity(source.as_bytes(), &row["source"]);
+            assert_identity(original.as_bytes(), &row["translation_unit"]);
+            assert_identity(
+                source.as_bytes(),
+                &scoped["arms"][format!("{base}-duplicated")]["source"],
+            );
+            assert_identity(
+                unit.as_bytes(),
+                &scoped["arms"][format!("{base}-duplicated")]["translation_unit"],
+            );
+        } else {
+            let arms = &receipt["arms"];
+            let guarded = &arms[format!("{stem}-guard.spx")];
+            assert_identity(source.as_bytes(), &arms[&name]["source"]);
+            assert_identity(source.as_bytes(), &guarded["source"]);
+            let historical = match stem {
+                "pair" | "pair-mask" => {
+                    let current = if stem == "pair" {
+                        serde_json::json!({
+                            "size": 46690,
+                            "sha256": "95ff60d61091f3546199a28e8ef760186c70a1a7fc6b435f697eab3d73aceb5c"
+                        })
+                    } else {
+                        words["arms"][&name]["translation_unit"].clone()
+                    };
+                    assert_identity(original.as_bytes(), &current);
+                    before_scoped_worker(&original)
+                }
+                _ => original,
+            };
+            assert_identity(historical.as_bytes(), &guarded["translation_unit"]);
+        }
+    }
+
+    // These scalar loops are outside the scoped two-iteration shape.
+    for body in [
+        "while remaining > 0 { remaining = remaining + 1; acc = step(remaining, acc); }",
+        "while remaining > 0 { remaining = remaining - 1; acc = step(remaining, acc); extra = extra + 1; }",
+        "while remaining > 0 { remaining = remaining - 1; acc = acc + remaining; }",
+    ] {
+        let source = format!(r#"module control;
+@id("control.step") fn step(n: i64, acc: i64) -> i64 {{ n + acc }}
+@id("control.walk") fn walk(count: i64) -> i64 {{
+    let mut remaining = count;
+    let mut acc = 0;
+    let mut extra = 0;
+    {body}
+    acc + extra
+}}
+@id("app.main") fn main() -> i64 {{ walk(0) }}
+"#);
+        let ast = parse(&source, Path::new("ineligible.spx")).unwrap();
+        let unit = codegen::emit_c(&ast).unwrap();
+        assert!(!unit.contains("    for (;;) {\n        {\n"), "unexpected paired scope: {body}");
     }
 }

@@ -1,3 +1,10 @@
+## Native countdown loops
+
+- The native C11 emitter now generates two checked steps per loop for
+  [small scalar countdown folds](docs/BEND2-REVIEW.md#automatic-lowering-of-scalar-countdown-folds).
+  Both word examples ran in about half the time on the measured arm64 Mac
+  with unchanged source and executable size (#3620, #3621, #3622).
+
 ## Induction over bitwise expressions
 
 - State exact masked results in recursive scalar contracts. The verifier

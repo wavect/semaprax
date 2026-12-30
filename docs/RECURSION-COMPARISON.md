@@ -96,6 +96,7 @@ time the new proof, and the workloads cannot be aggregated into a ranking.
 | --- | --- | --- |
 | [Rattle, nine small Linux expression programs](RATTLE-SIXTEENTH-REVIEW.md#executed-comparison) | The specialized target used 2,452 combined ELF bytes against 3,545. | It won 40 of 81 timing comparisons. Rattle ran with `--unproved`. Neither the general native backend nor proof-checking speed inherits the size result. |
 | [Bend, 12 million arithmetic steps](BEND2-REVIEW.md#which-changes-helped-the-loop) | With a reachable but untaken parallel branch, 13.697 ms against 48.706 ms. | The plain loop lost at 13.715 ms against 10.992 ms. The experiment used an explicit low-word mask. [Actual splits](BEND2-REVIEW.md#standalone-pair-entry-29-december-2026) had overlapping ranges. |
+| [Bend, one-step word inputs on arm64](BEND2-REVIEW.md#two-scoped-iterations-on-unchanged-input) | The native emitter reproduced both measured C files exactly. The plain loop took 7.023 ms against 12.189 ms and the reachable but untaken fork took 7.016 ms against 55.753 ms. | The word primitive and scoped loop differ from the earlier explicit mask. Neither timed path spawned a worker. |
 | [AILANG v1.1.0, shared accepted checks](AILANG-SEVENTH-REVIEW.md#time-to-a-usable-result) | Cold verdicts took 14.963 ms median against 26.303 ms. | A full SEMAPRAX batch of one took 347.426 ms. The tools used different reply formats, input routes and build profiles. |
 
 The old AILANG comparison excluded three rejected conjunctions. Replaying

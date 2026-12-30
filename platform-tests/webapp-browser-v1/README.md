@@ -307,6 +307,38 @@ measured. Chromium checked first paint with scripting disabled, reuse
 of the visible node, fresh aggregates after a write, deep links, malformed
 inputs, changed text and both mismatched digests.
 
+### Cold dashboard transfer
+
+Use the Flags site and browser dependencies from [Initial dashboard](#initial-dashboard).
+From this directory run the following separately.
+
+```sh
+node dashboard-transfer.mjs "$ROOT/flags"
+SEMAPRAX_FLAGS_ROOT="$ROOT/flags" ./node_modules/.bin/playwright test tests/dashboard-transfer.spec.mjs --workers=1
+```
+
+The [HTTP probe](dashboard-transfer.mjs) counts the raw response bodies
+before decompression, including the HTML, three fixed JS and CSS assets,
+generated schema and any dashboard JSON. It decodes the assets and
+compares them byte for byte with the generated files. The [Chromium checks](tests/dashboard-transfer.spec.mjs)
+use the same three rows, fresh contexts and the browser's own encoding
+offer. They check the exact request inventory, Brotli responses, summary
+and navigation. Both modes show two active flags.
+
+| Dashboard | Asset coding | GETs | Body bytes |
+| --- | --- | ---: | ---: |
+| Client | gzip | 6 | 34,947 |
+| Server | gzip | 5 | 35,378 |
+| Client | Brotli | 6 | 33,512 |
+| Server | Brotli | 5 | 33,943 |
+
+Measured locally for #3656 and #3657 on arm64 macOS and Node.js 24.15.0.
+Brotli saved 1,435 bytes in either mode, using [Node's text mode and quality 6](https://nodejs.org/api/zlib.html#brotli-constants).
+Server rendering removed the dashboard request and added 431 bytes at
+either coding. The smallest response total came from client rendering
+with Brotli. This comparison excludes headers, framing and TLS. It
+measures neither compression time nor page latency.
+
 ## Session lifetime
 
 From this directory, point `BOARD` at a generated Workboard application

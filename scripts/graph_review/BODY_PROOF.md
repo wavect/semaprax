@@ -96,8 +96,14 @@ Evaluation safety remains a separate obligation. For example, `0 / x` and
 when `x` is zero. Domain witnesses, counterexamples and their independent
 replay follow the same checks as before. No solver state is reused.
 
-[Lowering](body_terms.py) uses 64-bit signed values and sign extension to
-128 bits to detect overflow of addition, subtraction and multiplication.
+[Lowering](body_terms.py) uses signed 64-bit values. When adding or
+subtracting a constant right operand, it computes the signed offset in
+mathematical integers. For a positive offset d the left operand must be
+at most MAX − d. For a negative offset it must be at least MIN − d.
+This includes subtraction of MIN, which requires a negative left operand.
+Both sides must evaluate safely, even for an offset of zero. Other
+additions, subtractions and multiplications use sign extension to 128
+bits to detect overflow.
 Division truncates toward zero and remainder follows the dividend. Both
 reject zero divisors and minimum signed integer divided by −1. Negation
 of the minimum fails. Blocks include safety of every initializer, even

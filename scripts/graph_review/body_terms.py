@@ -159,6 +159,14 @@ class Lowerer:
                 z3.And(sa, z3.Implies(a if op == "&&" else z3.Not(a), sb)),
             )
         safe = z3.And(sa, sb)
+        if op in ("+", "-") and z3.is_bv_value(b):
+            # Compute the offset as a mathematical integer. In particular,
+            # subtracting MIN adds 2**63, so only negative inputs are safe.
+            offset = b.as_signed_long() * (1 if op == "+" else -1)
+            if offset == 0:
+                return a, safe
+            fits = a <= HI - offset if offset > 0 else a >= LO - offset
+            return (a + b if op == "+" else a - b), z3.And(safe, fits)
         if op in ("+", "-", "*"):
             wide_a, wide_b = z3.SignExt(64, a), z3.SignExt(64, b)
             wide = {

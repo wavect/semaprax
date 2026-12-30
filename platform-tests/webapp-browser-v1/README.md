@@ -1031,7 +1031,8 @@ No browser installation is needed.
 The [session driver](rust-client/sessions.mjs) provides the HTTP transport
 for the [Rust consumer](rust-client/src/bin/session_client.rs). Use
 [`--sessions`](../../docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
-to generate session review and deadline checks. Writers can sign out
+to generate discovery, session review and deadline checks. Writers can
+[sign in](../../docs/WEBAPP-CLIENT-V1.md#sign-in-and-confirm-the-account), sign out
 the current session, end other sessions, end all sessions or request
 [password changes](../../docs/WEBAPP-CLIENT-V1.md#change-a-password-from-rust).
 Password changes require `--self-service-password` on the server. Keep
@@ -1045,6 +1046,13 @@ from the repository root with an absolute compiler path.
 ```sh
 SEMAPRAX_BIN=/absolute/path/to/semaprax sh platform-tests/webapp-browser-v1/rust-client/verify.sh --sessions-only
 ```
+
+The writer signs in through a generated POST. The reader discovers the
+same account asynchronously with the returned cookie. The driver checks
+both deployment pins on both requests and independently compares the
+session pin. The [identity controls](rust-client/src/bin/session_client/binding/discovery.rs)
+reject setup, duplicate IDs and login names, the wrong account, a
+mismatched sign-in response and malformed binding fields.
 
 The [binding checks](rust-client/src/bin/session_client/binding.rs)
 exercise both generated profiles with duplicate, missing and malformed

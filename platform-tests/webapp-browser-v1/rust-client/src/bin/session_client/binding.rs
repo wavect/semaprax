@@ -1,6 +1,9 @@
 use super::{reader, web};
 use std::time::Duration;
 
+#[path = "binding/discovery.rs"]
+mod discovery;
+
 macro_rules! check_binding {
     ($module:ident) => {{
         use $module::client::{sessions::Binding, Error, Response, SendError};
@@ -129,6 +132,7 @@ macro_rules! check_binding {
 }
 
 pub(super) fn check() {
+    discovery::check();
     check_binding!(web);
     check_binding!(reader);
 

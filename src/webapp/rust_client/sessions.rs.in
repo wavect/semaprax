@@ -22,7 +22,80 @@ impl<'a> Outgoing<'a> {
 /// supplies that user's cookie and, for writes, a matching CSRF token.
 pub mod sessions {
     use super::{decode_json, Error, Object, Outgoing, Request, Result};
-    use ::std::time::Duration;
+    use super::{Response, SendError};
+    use ::std::{ops::AsyncFnOnce, time::Duration};
+
+    /// Only the two identity fields. Access to account rows is independent.
+    pub struct Account {
+        pub id: i64,
+        pub login: String,
+    }
+
+    fn account(_: &Request<Account>, bytes: &[u8]) -> Result<Account> {
+        #[derive(::serde::Deserialize)]
+        struct Identity {
+            id: i64,
+// @login
+            login: String,
+        }
+        let Object(identity) = decode_json::<Object<Identity>>(bytes)?;
+        if identity.id <= 0 {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(Account { id: identity.id, login: identity.login })
+    }
+
+    /// The account and deadline come from the same signed-in response.
+    pub struct Discovery {
+        account: Account,
+        binding: Binding,
+    }
+
+    impl Discovery {
+        pub fn account(&self) -> &Account {
+            &self.account
+        }
+
+        /// Confirm both values against an independently expected account.
+        pub fn for_account(self, id: i64, login: &str) -> Result<Binding> {
+            if self.account.id != id || self.account.login != login {
+                return Err(Error::InvalidSession);
+            }
+            Ok(self.binding)
+        }
+    }
+
+    /// Return every occurrence of the pin and deadline fields alongside
+    /// the ordinary response. Keep cookies and CSRF tokens in the transport.
+    pub type DiscoveryReply = (Response, Vec<(String, String)>);
+
+    fn finish_discovery<E>(
+        request: &Request<Account>,
+        result: Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let (response, headers) = result.map_err(SendError::Transport)?;
+        let response = super::received(Ok(response))?;
+        let binding = Binding::from_headers(
+            response.status,
+            headers.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+        )?;
+        let account = request.decode(response.status, &response.body)?;
+        Ok(Discovery { account, binding })
+    }
+
+    pub fn discover_with<E>(
+        send: impl FnOnce(Outgoing<'_>) -> Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let request = Request::read("/api/session".into(), account);
+        finish_discovery(&request, send(request.outgoing(None)))
+    }
+
+    pub async fn discover_with_async<E>(
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let request = Request::read("/api/session".into(), account);
+        finish_discovery(&request, send(request.outgoing(None)).await)
+    }
 
     /// Headers from one signed-in GET /api/session. Check the account
     /// body separately. This carries no cookie or authority of its own.
@@ -133,6 +206,38 @@ pub mod sessions {
     const CURRENT: &str = "/api/session";
     const PASSWORD: &str = "/api/session/password";
     const OTHERS: &str = "/api/session/others";
+
+    /// The transport supplies CSRF and handles the returned session cookie.
+    /// Keep the request body private. It contains the password.
+    pub fn sign_in(login: &str, password: &str) -> Result<Request<Account>> {
+        #[derive(::serde::Serialize)]
+        struct Credentials<'a> {
+            login: &'a str,
+            password: &'a str,
+        }
+        fn signed_in(request: &Request<Account>, bytes: &[u8]) -> Result<Account> {
+            #[derive(::serde::Deserialize)]
+            struct Sent {
+                login: String,
+            }
+            let Object(sent) = decode_json::<Object<Sent>>(
+                request.body.as_deref().ok_or(Error::InvalidResponse)?,
+            )?;
+            let value = account(request, bytes)?;
+            if value.login != sent.login {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(value)
+        }
+        if password.len() < 8 {
+            return Err(Error::InvalidBody);
+        }
+        let body = super::encode(&Credentials { login, password })?;
+        let mut request = Request::read(CURRENT.into(), signed_in);
+        request.method = "POST";
+        request.body = Some(body);
+        Ok(request)
+    }
 
     fn mutation(pin: &str, method: &'static str, path: &str) -> Result<Request<()>> {
         let mut request = bind(pin, path, |_, body| {

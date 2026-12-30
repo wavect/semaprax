@@ -191,7 +191,8 @@ source and compiler when the contract changes.
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
-| Discover a session or sign in | `GET` or `POST /api/session` | 200 | Host transport. [Validate signed-in response headers](#check-the-session-deadline-in-rust) after GET |
+| Discover a signed-in session | `GET /api/session` | 200 | [Reader or writer with `--sessions`](#sign-in-and-confirm-the-account) |
+| Sign in | `POST /api/session` | 200 | [Writer with `--sessions`](#sign-in-and-confirm-the-account) |
 | Sign out this session | `DELETE /api/session` | 204, keeps other sessions | [Writer with `--sessions`](#manage-sessions-from-rust) |
 | End other sessions | `DELETE /api/session/others` | 204, keeps the requesting session and its expiry | [Writer with `--sessions`](#manage-sessions-from-rust) |
 | [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
@@ -840,9 +841,10 @@ semaprax webapp "$app" --rust-api --sessions --read-only --entity task
 semaprax webapp "$app" --rust-client --sessions --pin-projection --entity task
 ```
 
-Pass the `X-Semaprax-Session` value from `GET /api/session` to
-`web::client::sessions`. All session builders require exactly 64 lowercase hex
-digits or return `Error::InvalidSession` before dispatch.
+[Sign in and confirm the account](#sign-in-and-confirm-the-account) to get
+a binding. Pass its `pin()` to the following builders in `web::client::sessions`.
+Each requires exactly 64 lowercase hex digits or returns
+`Error::InvalidSession` before dispatch.
 
 | Builder | Result | Operation |
 | --- | --- | --- |
@@ -885,6 +887,52 @@ All three committed outcomes mean revocation succeeded. Ask the operator to rest
 to repair the mirrors. Other 503 replies, including malformed bodies, give
 `Error::Status(503)`. After an uncertain outcome, check the current session
 with a fresh GET. Do not retry DELETE automatically.
+
+### Sign in and confirm the account
+
+A writer can send credentials once and use a separate GET to confirm
+which account the cookie jar now represents. A reader can start at the
+GET with an existing cookie and an independently known identity.
+
+```rust
+use web::client::{sessions, Outgoing, Response, SendError};
+
+fn sign_in<E>(
+    login: &str,
+    password: &str,
+    post: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    get: impl FnOnce(Outgoing<'_>) -> Result<sessions::DiscoveryReply, E>,
+) -> Result<sessions::Binding, SendError<E>> {
+    let account = sessions::sign_in(login, password)?.send_with(post)?;
+    let found = sessions::discover_with(get)?;
+    Ok(found.for_account(account.id, &account.login)?)
+}
+```
+
+The callbacks must share a cookie jar. Follow the
+[transport rules](#keep-transport-and-authority-separate) for CSRF,
+the trusted origin, response limits and both deployment headers.
+The POST body contains a password. Keep it private. The writer checks
+the eight-byte password minimum and the 1 MiB encoded request limit.
+It sends the canonical `login` key and checks the reply against the
+exact submitted string. A lost or ambiguous reply requires fresh
+discovery. Never repeat the POST automatically.
+
+For the GET return a `DiscoveryReply` pair containing the ordinary
+[`Response`](#use-one-rust-transport) and a `Vec<(String, String)>` with
+**every occurrence** of the session pin and remaining duration from that
+same response. A setup reply, missing or repeated header, malformed
+identity or nonpositive ID fails. An unauthenticated GET returns
+`SendError::Client(Error::Status(401))`. The async equivalents are
+`send_with_async(post).await` and `sessions::discover_with_async(get).await`.
+
+`Discovery::account()` exposes only the positive `id` and the declared
+login field as `login`, even for a task-only selection. Other row fields
+are ignored. Confirm both values against the expected identity with
+`for_account`. A mismatch gives `Error::InvalidSession`. Discard stale
+views and check the account before any write. Measure elapsed time from
+before dispatching the GET and use the [deadline](#check-the-session-deadline-in-rust)
+when binding requests.
 
 ### Bind an outgoing request to a session
 

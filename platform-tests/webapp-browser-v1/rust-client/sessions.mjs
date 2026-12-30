@@ -158,7 +158,44 @@ try {
   assert.equal(creates, 2);
   // Discover both binding fields from the actual signed-in response. The
   // second login supplies a distinct stale binding and must survive logout.
-  const survivor = await login(replacement);
+  child = spawn(binary, ["login"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
+  const loginExit = once(child, "close");
+  child.stdin.write(JSON.stringify([email, replacement]) + "\n");
+  let loginCookie, survivor, loginRequests = 0;
+  for await (const line of createInterface({ input: child.stdout })) {
+    let frame;
+    try { frame = JSON.parse(line); } catch { throw new Error("invalid private login frame"); }
+    const [method, path, headers, body] = frame;
+    assert.ok(path === session && JSON.stringify(headers) === JSON.stringify([
+      ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+    ]), "unexpected generated discovery headers");
+    if (loginRequests++ === 0) {
+      assert.ok(method === "POST" && body === JSON.stringify({ login: email, password: replacement }),
+        "unexpected generated sign-in");
+      const response = await fetchLocal(path, { method, body, headers: {
+        ...Object.fromEntries(headers), ...await csrf(), "content-type": "application/json",
+      } });
+      assert.equal(response.status, 200);
+      loginCookie = response.headers.get("set-cookie").split(";")[0];
+      const text = await response.text();
+      assert.ok(!text.includes(replacement), "credential leaked");
+      survivor = { cookie: loginCookie, pin: await discover(loginCookie, 200) };
+      child.stdin.write(JSON.stringify([response.status, text]) + "\n");
+      child.stdin.write(JSON.stringify([survivor.pin]) + "\n");
+    } else {
+      assert.ok(loginRequests === 2 && method === "GET" && body === null, "unexpected generated discovery");
+      const response = await fetchLocal(path, { method, headers: { ...Object.fromEntries(headers), cookie: loginCookie } });
+      assert.equal(response.status, 200);
+      const pin = response.headers.get("x-semaprax-session");
+      const ms = response.headers.get("x-semaprax-session-remaining-ms");
+      assert.ok(pin === survivor.pin && /^[1-9][0-9]*$/.test(ms), "invalid discovery binding");
+      child.stdin.write(JSON.stringify([response.status, await response.text(), [
+        ["X-Semaprax-Session", pin], ["X-Semaprax-Session-Remaining-Ms", ms],
+      ]]) + "\n");
+    }
+  }
+  assert.deepEqual(await loginExit, [0, null]);
+  assert.equal(loginRequests, 2);
   const discovered = await fetchLocal(session, { headers: {
     cookie: ticketSession.cookie, "X-Semaprax-Projection": projectionDigest,
   } });

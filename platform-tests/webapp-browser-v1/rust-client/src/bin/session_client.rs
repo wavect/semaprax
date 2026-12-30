@@ -366,6 +366,49 @@ fn ticket_scenario() {
     ));
 }
 
+fn login_scenario() {
+    use std::{
+        future::Future,
+        task::{Context, Poll, Waker},
+    };
+    let [login, password]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let account = sessions::sign_in(&login, &password)
+        .unwrap()
+        .send_with(writer)
+        .unwrap();
+    assert!(account.id == 1 && account.login == login);
+    let [expected_pin]: [String; 1] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let pending = reader::client::sessions::discover_with_async::<io::Error>(async |out| {
+        let frame = (
+            out.method,
+            out.path,
+            out.headers().collect::<Vec<_>>(),
+            out.body.map(|bytes| std::str::from_utf8(bytes).unwrap()),
+        );
+        writeln!(io::stdout(), "{}", serde_json::to_string(&frame)?)?;
+        io::stdout().flush()?;
+        let (status, body, headers): (u16, String, Vec<(String, String)>) =
+            serde_json::from_str(&receive()?)?;
+        Ok((
+            reader::client::Response {
+                status,
+                body: body.into_bytes(),
+                row: None,
+                source_mismatch: None,
+            },
+            headers,
+        ))
+    });
+    let mut cx = Context::from_waker(Waker::noop());
+    let discovery = match std::pin::pin!(pending).poll(&mut cx) {
+        Poll::Ready(Ok(value)) => value,
+        _ => panic!("discovery did not complete"),
+    };
+    assert!(discovery.account().id == 1 && discovery.account().login == login);
+    let binding = discovery.for_account(1, &login).unwrap();
+    assert!(binding.pin() == expected_pin);
+}
+
 fn current_scenario() {
     let [pin, ms, stale]: [String; 3] = serde_json::from_str(&receive().unwrap()).unwrap();
     let binding = sessions::Binding::from_headers(
@@ -398,6 +441,10 @@ fn current_scenario() {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("login") {
+        login_scenario();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("current") {
         current_scenario();
         return;

@@ -54,7 +54,8 @@ fn account(model: &Model, entity: &Entity) -> bool {
 
 // Only the checked-in support template has conditional sections. Authored
 // names and text never pass through this selector.
-fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, sessions: bool) {
+fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, login: Option<&str>) {
+    let sessions = login.is_some();
     let mut emit = true;
     let session_api = if sessions {
         include_str!("rust_client/sessions.rs.in")
@@ -73,6 +74,11 @@ fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, session
             "// @pinned" => emit = pinned,
             "// @unpinned" => emit = !pinned,
             "// @common" => emit = true,
+            "// @login" => {
+                if let Some(name) = login {
+                    writeln!(out, "            #[serde(rename = {name:?})]").unwrap();
+                }
+            }
             _ if emit => {
                 // A session-only line can itself be in a writer-only block.
                 if let Some(extra) = line.strip_prefix("// @session ") {
@@ -118,7 +124,13 @@ pub(super) fn render(
     }
     writeln!(out, "{MODULE_ATTRS}\npub mod client {{").unwrap();
     let links = model.entities.iter().any(|e| !e.incoming.is_empty());
-    support(&mut out, read_only, links, pin.is_some(), sessions);
+    // The verified login field remains available even if --entity omits its table.
+    let login = model
+        .login
+        .as_ref()
+        .filter(|_| sessions)
+        .map(|(_, field)| field.as_str());
+    support(&mut out, read_only, links, pin.is_some(), login);
     if links {
         out.push_str(include_str!("rust_client/links.rs.in"));
     }

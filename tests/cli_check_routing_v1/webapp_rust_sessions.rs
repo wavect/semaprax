@@ -33,6 +33,9 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             "remaining_at_check",
             "X-Semaprax-Session-Remaining-Ms",
             "Binding::from_headers",
+            "sign_in(",
+            "discover_with",
+            "for_account(",
         ] {
             assert!(
                 !plain.contains(marker),
@@ -54,18 +57,24 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 "OtherSessionsEnded",
                 "end_current",
                 "CurrentSessionEnded",
+                "sign_in(",
             ] {
                 assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
             }
             assert!(out.contains("with_session") && out.contains("Error::InvalidSession"));
             assert!(out.contains("X-Semaprax-Session-Remaining-Ms"));
             assert!(out.contains("remaining_at_check"));
+            assert!(out.contains("discover_with") && out.contains("discover_with_async"));
+            assert!(out.contains("for_account("));
             if mode == "--rust-client" {
                 let (_, client) = out.split_once("pub mod client {").unwrap();
                 let (client, _) = client.split_once("pub mod enums {").unwrap();
                 let (_, sessions) = client.split_once("pub mod sessions {").unwrap();
                 assert!(sessions.contains("pub fn review(pin: &str)"));
                 assert!(sessions.contains("pub struct Binding"));
+                assert!(sessions.contains("pub struct Discovery"));
+                assert!(sessions.contains(r#"#[serde(rename = "email")]"#));
+                assert_eq!(sessions.contains("pub fn sign_in("), writer);
                 assert!(sessions.contains("pub fn from_headers<'a>("));
                 assert!(sessions.contains("pub fn pin("));
                 assert!(sessions.contains("pub fn remaining_at_check("));
@@ -121,6 +130,23 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
         assert_eq!(project(&[]), plain);
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn webapp_rust_sessions_keep_custom_login_name_without_account_module() {
+    let root = fixture();
+    let app = std::str::from_utf8(BOARD)
+        .unwrap()
+        .replace("email", "handle");
+    fs::write(root.join("app.spx"), &app).unwrap();
+    let out = stable(
+        &root,
+        &["app.spx", "--rust-client", "--sessions", "--entity", "task"],
+        &["--entity", "task", "--sessions", "app.spx", "--rust-client"],
+    );
+    assert!(out.contains(r#"#[serde(rename = "handle")]"#));
+    assert!(!out.contains("pub mod member {"));
+    unchanged(&root, app.as_bytes());
 }
 
 #[test]

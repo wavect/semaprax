@@ -59,10 +59,12 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     };
     let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}{extra}. The server checks access.\nRow = id:i64 + {stored}{READS}");
     if sessions {
+        out.push_str("  client::sessions::discover_with(send) or discover_with_async(send).await -> Discovery   GET /api/session. Return (Response, Vec<(String,String)>) with every pin and deadline header. Discovery::account() -> &Account {id:i64, login:String}. Discovery::for_account(id, login)? -> Binding. Check both against the expected account.\n");
         out.push_str("  client::sessions::review(pin:&str)? -> client::sessions::Summary {active:u64, issued_at:u64, expires_at:u64} (Unix ms)\n");
         out.push_str("  client::sessions::Binding::from_headers(status, headers)? reads X-Semaprax-Session and X-Semaprax-Session-Remaining-Ms from signed-in GET /api/session. Binding::pin() -> &str. remaining_at_check() -> std::time::Duration.\n");
         out.push_str("  Binding::bind(out, elapsed)? binds an outgoing request only while elapsed is less than the checked remaining duration. Expired bindings and conflicting pins give Error::InvalidSession.\n");
         if !reads_only {
+            out.push_str("  client::sessions::sign_in(login:&str, password:&str)? -> Account   POST /api/session. Supply CSRF and keep the resulting cookie. Discover the signed-in session before use. Do not retry.\n");
             out.push_str("  client::sessions::end_current(pin:&str)? -> ()   DELETE /api/session ends this session only. The exact committed 503 gives Error::CurrentSessionEnded. Restart to repair mirrors. Do not retry.\n");
             out.push_str("  client::sessions::end_all(pin:&str)? -> ()   Error::SessionsEnded means committed with mirror failure\n");
             out.push_str("  client::sessions::end_others(pin:&str)? -> ()   DELETE /api/session/others keeps this session; Error::OtherSessionsEnded means committed with mirror failure\n");

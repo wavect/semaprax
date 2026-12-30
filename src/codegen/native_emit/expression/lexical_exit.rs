@@ -366,6 +366,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             return;
         }
         let (acc, counter) = (acc.name.clone(), counter.name.clone());
+        let count = match count {
+            affine::Count::Literal(n) => n,
+            affine::Count::Runtime { max_steps } => {
+                self.emit_runtime_affine(&acc, &counter, multiplier, modulus, addend, max_steps);
+                return;
+            }
+        };
         let (scale, offset) = coefficients::coefficients(count, multiplier, modulus, addend);
         // On success the ordinary loop immediately exits. Other seeds and
         // traced executions take the original checked path without changes.

@@ -1,3 +1,9 @@
+## Speed up checked loops with caller-supplied counts
+
+- Native code can evaluate [modular countdowns](docs/BEND2-REVIEW.md#caller-supplied-counts)
+  in logarithmic time when the seed and count satisfy the arithmetic
+  bounds. Other inputs keep the original checked loop (#3731, #3732).
+
 ## Start fetching pinned browser modules earlier
 
 - [Pinned pages](platform-tests/webapp-browser-v1/README.md#start-loading-imports-with-the-application)

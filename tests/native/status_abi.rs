@@ -905,3 +905,72 @@ fn fixed_increment_countdown_keeps_checked_fallback() {
         assert!(c.contains("spx_status = spx_rt_mul(spx_ctx,"));
     }
 }
+
+#[test]
+fn runtime_affine_countdown_keeps_checked_fallback() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    let plain = include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx");
+    let source = plain
+        .replace("fn fold(seed: i64) -> i64 {", "fn fold(seed: i64, steps: i64) -> i64\n    requires seed >= 0 && seed < 4294967296 && steps >= 0\n    ensures result >= 0 && result < 4294967296\n{")
+        .replace("count = 12000000", "count = steps")
+        .replace("fold(1)", "fold(1, 12000000)")
+        .replace("fold(17)", "fold(17, 12000000)");
+    let path = Path::new("runtime-fold.spx");
+    let emit = |text: &str| codegen::emit_c(&parse(text, path).unwrap()).unwrap();
+    let marker = "/* runtime affine countdown */";
+    for admitted in [
+        source.clone(),
+        source.replace("acc * 31 + count", "acc * 31 + 17"),
+        source.replace("seed: i64, steps: i64", "steps: i64, seed: i64"),
+    ] {
+        let c = emit(&admitted);
+        assert_eq!(c.matches(marker).count(), 1);
+        let shortcut = c.find(marker).unwrap();
+        let requires = c[..shortcut]
+            .rfind("spx_rt_contract_with_arguments(spx_ctx, SPX_STATUS_CONTRACT_REQUIRES_FALSE,")
+            .expect("requires");
+        let fallback = shortcut
+            + c[shortcut..]
+                .find("spx_status = spx_rt_mul(spx_ctx,")
+                .expect("checked fallback");
+        let ensures = fallback
+            + c[fallback..]
+                .find("spx_rt_contract_with_arguments(spx_ctx, SPX_STATUS_CONTRACT_ENSURES_FALSE,")
+                .expect("ensures");
+        let result = ensures
+            + c[ensures..]
+                .find("*spx_result_out =")
+                .expect("result publication");
+        assert!(
+            requires < shortcut && shortcut < fallback && fallback < ensures && ensures < result
+        );
+        assert!(c[shortcut..fallback].contains("spx_ctx->trace == NULL"));
+    }
+
+    for rejected in [
+        source.replace("4294967296", "4294967297"),
+        source.replace("acc * 31", "acc * 2147483649"),
+        source.replace("count = count - 1", "count = count - 2"),
+        source.replace("acc * 31 + count", "acc * 31 + seed"),
+    ] {
+        assert_ne!(rejected, source);
+        let c = emit(&rejected);
+        assert!(!c.contains(marker), "{rejected}");
+        assert!(c.contains("spx_status = spx_rt_mul(spx_ctx,"));
+    }
+    let transcript = source
+        .replace(
+            "module folds;",
+            "module folds;\npermit { process.stdout.write }",
+        )
+        .replace(
+            "fn main() -> i64 {",
+            "fn main() -> i64 uses { process.stdout.write } {\n    println(\"ok\");",
+        );
+    let program = parse(&transcript, path).unwrap();
+    let c = codegen::emit_c_with_stdout_transcript(&program).unwrap();
+    assert!(!c.contains(marker));
+    assert!(c.contains("spx_status = spx_rt_mul(spx_ctx,"));
+}

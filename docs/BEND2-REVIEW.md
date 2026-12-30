@@ -1183,3 +1183,53 @@ python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
 python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/packed-reduction-v1.json" \
   --verify "$D/evidence/packed-reduction-tokens-v1.json"
 ```
+
+## Caller-supplied counts
+
+What if the compiler cannot see the trip count in the loop body? The
+[SEMAPRAX](../benchmarks/bend2-law-v1/fixtures/runtime-fold-v1/run.spx)
+and [Bend](../benchmarks/bend2-law-v1/fixtures/runtime-fold-v1/run.bend)
+programs each run three countdowns. The first result supplies the last
+seed and the second result changes the last count. Each step decrements
+the count and replaces the accumulator with `(acc * 31 + count) % 1000003`.
+
+| Program | Median ms (range) | Executable bytes | Source tokens (o200k / cl100k) |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX before | 52.253 (49.598–53.116) | 34,232 | 129 / 129 |
+| SEMAPRAX after | 2.301 (2.047–2.591) | 34,392 | 129 / 129 |
+| Bend | 51.603 (50.043–53.937) | 71,272 | 120 / 119 |
+
+All [21 processes](../benchmarks/bend2-law-v1/evidence/runtime-fold-v1.json)
+printed `155020`, matching the independent recurrence. Each arm ran once
+to warm up, then once in each of six orders on arm64 macOS with Apple
+clang 21 at `-O3`. Times include startup, output and exit. Bend used one
+thread. The speedup comes from eliminating iterations. The new executable
+grew by 160 bytes and Bend used fewer
+[source tokens](../benchmarks/bend2-law-v1/evidence/runtime-fold-tokens-v1.json)
+under both encodings.
+
+The [native emitter](../src/codegen/native_emit/expression/lexical_exit/affine.rs)
+represents a block of h steps as `(x, t) → (a*x + b*t + c, t-h)` modulo m.
+Doubling the block and applying the powers selected by the count takes
+logarithmic time. The unmetered shortcut requires a residue seed, at
+least 64 steps, no trace and a positive modulus at most 2³². Each residue
+product plus one residue fits in 64 unsigned bits. Separately, the
+largest unreduced source product plus the first decremented count or
+fixed increment must fit in a signed word. Other inputs keep the checked
+loop. Worker admission and function contracts stay unchanged.
+
+The [untimed C probes](../benchmarks/bend2-law-v1/runtime_fold.c) call
+both forms with runtime arguments. They check branch selection, the
+signed limit, overflow status, call depth and the untouched output on
+failure. A non-null trace pointer checks fallback selection only.
+
+Use the [same setup](#reproduce-the-comparison) with a fresh directory,
+Bend at `6dda2093ab0`, `OLD` from #3715 and `EMITTER` from #3731.
+
+```sh
+python3 -IB "$D/runtime_fold.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/runtime-fold-v1.json" \
+  --verify "$D/evidence/runtime-fold-tokens-v1.json"
+```

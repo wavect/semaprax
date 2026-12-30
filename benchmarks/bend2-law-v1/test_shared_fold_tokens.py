@@ -22,6 +22,29 @@ class SharedFoldReceiptTests(unittest.TestCase):
     def test_recorded_receipt_and_fixtures_validate(self):
         shared_fold_tokens.validate(self.report, FIXTURES)
 
+    def test_runtime_counts_bind_both_probes_and_all_outputs(self):
+        import runtime_fold
+
+        fixtures = HERE / "fixtures/runtime-fold-v1"
+        report = json.loads((HERE / "evidence/runtime-fold-v1.json").read_bytes())
+        shared_fold_tokens.validate_runtime(report, fixtures)
+        for path, replacement in [
+            (("tools", "harness"), report["tools"]["runner"]),
+            (("tools", "before"), report["tools"]["emitter"]),
+            (("probes", "fixed"), report["probes"]["descending"]),
+            (("samples", 0, "stdout"), "wrong\n"),
+            (("arms", "bend", "median_ns"), 0),
+        ]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                changed = copy.deepcopy(report)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = replacement
+                shared_fold_tokens.validate_runtime(changed, fixtures)
+        with self.assertRaisesRegex(ValueError, "expected one shortcut"):
+            runtime_fold.probe(None, None, None, b"", b"", False)
+
     def test_packed_orders_both_emitters_and_output(self):
         fixtures = HERE / "fixtures/packed-reads-v1"
         report = json.loads((HERE / "evidence/packed-reads-v1.json").read_bytes())

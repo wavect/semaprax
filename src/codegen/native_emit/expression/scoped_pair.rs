@@ -56,6 +56,14 @@ fn scalar_with_roots(root: &ResolvedExpr, roots: Option<&[&hir::ValueId]>) -> bo
 }
 
 pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> bool {
+    fold_layout(f, param, None)
+}
+
+pub(super) fn fold_layout(
+    f: &ResolvedFunction,
+    param: &hir::ResolvedParam,
+    steps: Option<&hir::ResolvedParam>,
+) -> bool {
     use hir::ResolvedStatement as S;
     use ResolvedExprKind as E;
     let plan = &f.cleanup_plan;
@@ -117,9 +125,22 @@ pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> 
         }
         _ => false,
     };
-    let (acc, counter) = if is_place(av, &param.id) && literal(bv) {
+    if steps.is_some_and(|steps| {
+        steps.ty != ResolvedType::I64
+            || steps.ownership != hir::OwnershipMode::Value
+            || steps.id == param.id
+            || steps.name == param.name
+            || steps.id == f.result_id
+    }) {
+        return false;
+    }
+    let counter_init = |expr: &ResolvedExpr| match steps {
+        Some(steps) => is_place(expr, &steps.id),
+        None => literal(expr),
+    };
+    let (acc, counter) = if is_place(av, &param.id) && counter_init(bv) {
         (a, b)
-    } else if is_place(bv, &param.id) && literal(av) {
+    } else if is_place(bv, &param.id) && counter_init(av) {
         (b, a)
     } else {
         return false;
@@ -129,6 +150,7 @@ pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> 
             || binding.ownership != hir::OwnershipMode::Value
             || binding.id == param.id
             || binding.name == param.name
+            || steps.is_some_and(|steps| binding.id == steps.id || binding.name == steps.name)
     }) || acc.id == counter.id
         || acc.name == counter.name
         || acc.id == f.result_id
@@ -182,6 +204,11 @@ pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> 
     else {
         return false;
     };
+    let contract_roots: &[&hir::ValueId] = match steps {
+        Some(steps) => &[&param.id, &steps.id, &f.result_id],
+        None => &[&param.id, &f.result_id],
+    };
+    let inputs = &contract_roots[..contract_roots.len() - 1];
     [(target_count, counter), (target_acc, acc)]
         .into_iter()
         .all(|(write, local)| {
@@ -203,10 +230,10 @@ pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> 
         && matches!(tail.kind, E::Int(0))
         && f.requires
             .iter()
-            .all(|e| scalar_with_roots(e, Some(&[&param.id])))
+            .all(|e| scalar_with_roots(e, Some(inputs)))
         && f.ensures
             .iter()
-            .all(|e| scalar_with_roots(e, Some(&[&param.id, &f.result_id])))
+            .all(|e| scalar_with_roots(e, Some(contract_roots)))
 }
 
 impl<O: COutput> CEmitter<'_, O> {

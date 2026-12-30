@@ -164,6 +164,47 @@ def validate_packed(report, fixtures):
     )
 
 
+def validate_runtime(report, fixtures):
+    import runtime_fold as runtime
+
+    require(
+        type(report) is dict
+        and report.get("schema") == "semaprax.runtime-fold.native.v1"
+        and report.get("authority") is False
+        and report.get("bend_revision") == BEND
+        and report.get("flags") == FLAGS
+        and type(report.get("bend_threads")) is int
+        and report["bend_threads"] == 1,
+        "unexpected runtime-fold profile",
+    )
+    tools = report.get("tools")
+    require(
+        type(tools) is dict
+        and set(tools) == {"before", "emitter", "bun", "runner", "clang", "harness"}
+        and all(valid_identity(value) for value in tools.values())
+        and tools["before"] != tools["emitter"]
+        and tools["runner"] == identity(Path(runtime.__file__))
+        and tools["harness"] == identity(HERE / "runtime_fold.c"),
+        "invalid runtime-fold tools",
+    )
+    probes = report.get("probes")
+    require(
+        type(probes) is dict
+        and set(probes) == {"descending", "fixed"}
+        and all(
+            type(probe) is dict
+            and set(probe) == {"binary", "unit"}
+            and all(valid_identity(value) for value in probe.values())
+            for probe in probes.values()
+        )
+        and probes["descending"]["unit"] != probes["fixed"]["unit"],
+        "invalid runtime-fold probes",
+    )
+    validate_samples(
+        report, fixtures, runtime.ORIGINS, runtime.PINS, runtime.ORDERS, runtime.expected
+    )
+
+
 def validate_samples(report, fixtures, sources, pins, orders, oracle):
     names = tuple(sources)
     answer = report.get("answer")
@@ -240,7 +281,14 @@ def render(receipt):
     fixed = (
         type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
     )
-    if type(report) is dict and report.get("schema") in (
+    if type(report) is dict and report.get("schema") == "semaprax.runtime-fold.native.v1":
+        import runtime_fold
+
+        fixtures = runtime_fold.FIXTURES
+        validate_runtime(report, fixtures)
+        origins = runtime_fold.ORIGINS
+        schema = "semaprax.runtime-fold.source-tokens.v1"
+    elif type(report) is dict and report.get("schema") in (
         "semaprax.packed-reads.native.v1",
         "semaprax.packed-reduction.native.v1",
     ):

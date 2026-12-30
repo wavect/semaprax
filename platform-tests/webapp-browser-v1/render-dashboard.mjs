@@ -1,3 +1,4 @@
+import { flagsData } from "./tests/dashboard-fixture.mjs";
 // node render-dashboard.mjs FLAGS_ROOT WORKBOARD_ROOT TICKETS_ROOT
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -20,15 +21,6 @@ try {
   assert.equal(existsSync(data), false);
 } finally { rmSync(scratch, { recursive: true, force: true }); }
 
-const flagsData = {
-  version: 1,
-  rows: { flag: [
-    { id: "1", note: "First", active: true },
-    { id: "2", note: "Second", active: false },
-    { id: "3", note: "Third", active: true },
-  ] },
-  next: { flag: "4" },
-};
 const ticketsData = {
   version: 1,
   rows: { ticket: [

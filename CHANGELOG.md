@@ -1,3 +1,10 @@
+## Reduce browser asset transfer
+
+- Generated servers now offer Brotli when requested for the three
+  fixed browser assets. [Flags measurements](platform-tests/webapp-browser-v1/README.md#cold-dashboard-transfer)
+  include the complete set of response bodies in both dashboard modes
+  (#3656, #3657).
+
 ## Serve a Web dashboard in the first HTML response
 
 - [Dispatch](examples/webapp/dispatch.spx) shows shipment stages and

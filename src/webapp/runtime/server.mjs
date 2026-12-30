@@ -11,7 +11,7 @@
 // With accounts, --setup admits unauthenticated requests as an unrestricted setup user while no account
 // has a password: create the first account with a password, then sign in. Setup ends with the first password.
 import http from "node:http";
-import { gzip } from "node:zlib";
+import { brotliCompress, constants as zlib, gzip } from "node:zlib";
 import { promisify } from "node:util";
 import https from "node:https";
 import { isIP } from "node:net";
@@ -1417,16 +1417,30 @@ function shutdown() {
 // request data, generated schemas or API responses in the compression path.
 const compressible = new Set(["app.js", "runtime.js", "style.css"]);
 const gzipBytes = promisify(gzip);
+const brotliBytes = promisify(brotliCompress);
 const compressed = new Map();
-function compressedAsset(name, bytes) {
-  const previous = compressed.get(name);
-  if (previous?.bytes.equals(bytes)) return previous.result;
-  // Share in-flight work, too. A failed operation must be retryable.
-  const result = gzipBytes(bytes).catch(error => {
-    if (compressed.get(name)?.result === result) compressed.delete(name);
+function compressedAsset(name, bytes, encoding) {
+  let asset = compressed.get(name);
+  if (!asset?.bytes.equals(bytes)) {
+    asset = { bytes, variants: new Map() };
+    compressed.set(name, asset);
+  }
+  // One source buffer and at most two encoded results per fixed name.
+  // Share in-flight work. An older failure cannot evict a replacement.
+  const { variants } = asset;
+  if (variants.has(encoding)) return variants.get(encoding);
+  const encode = encoding === "br" ? brotliBytes(bytes, {
+    params: {
+      [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+      [zlib.BROTLI_PARAM_QUALITY]: 6,
+      [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+    },
+  }) : gzipBytes(bytes);
+  const result = encode.catch(error => {
+    variants.delete(encoding);
     throw error;
   });
-  compressed.set(name, { bytes, result });
+  variants.set(encoding, result);
   return result;
 }
 
@@ -1438,7 +1452,7 @@ function staticEncoding(header, available) {
   for (const part of header.split(",")) {
     const [coding, ...params] = part.trim().toLowerCase().split(";");
     const name = coding.trim();
-    if (name !== "gzip" && name !== "identity" && name !== "*") continue;
+    if (name !== "gzip" && name !== "br" && name !== "identity" && name !== "*") continue;
     const match = params.length === 1 && /^q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/.exec(params[0].trim());
     const weight = !params.length ? 1 : match ? Number(match[1]) : 0;
     weights.set(name, Math.min(weight, weights.get(name) ?? 1));
@@ -1446,6 +1460,9 @@ function staticEncoding(header, available) {
   const wildcard = weights.get("*");
   const identity = weights.get("identity") ?? (wildcard === 0 ? 0 : 1);
   const zipped = available ? weights.get("gzip") ?? wildcard ?? 0 : 0;
+  // Keep the existing wildcard behavior for clients that never name br.
+  const br = available ? weights.get("br") ?? 0 : 0;
+  if (br > 0 && br >= zipped && br >= identity) return "br";
   if (zipped > 0 && zipped >= identity) return "gzip";
   return identity > 0 ? "identity" : null;
 }
@@ -1465,8 +1482,8 @@ async function dispatch(req, res) {
       headers.vary = "Accept-Encoding";
       const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);
       if (!encoding) return send(res, 406, "", undefined, headers);
-      if (encoding === "gzip") {
-        buf = await compressedAsset(name, buf);
+      if (encoding !== "identity") {
+        buf = await compressedAsset(name, buf, encoding);
         headers["content-encoding"] = encoding;
       }
     }

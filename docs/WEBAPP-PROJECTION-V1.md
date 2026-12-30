@@ -152,19 +152,24 @@ The static loading page remains the default.
 
 ## Browser asset compression
 
-The Node server negotiates gzip for `app.js`, `runtime.js` and `style.css`
+The Node server negotiates Brotli and gzip for `app.js`, `runtime.js` and `style.css`
 on GET and HEAD. It sends `Vary: Accept-Encoding` and the selected byte
 length with both methods. `Cache-Control: no-store` still applies. HTML,
 the generated schema, API responses and errors stay uncompressed.
 
 With no coding preference or an empty header the server sends identity.
 Otherwise it uses the [HTTP coding weights](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3),
-preferring gzip on a tie. Explicit names take precedence over `*`.
-An invalid weight counts as zero, and repeated weights for the same
-coding use the lowest value. If neither representation is acceptable,
-the asset request returns 406. The server reuses compression work only
-for identical bytes, with one entry per fixed name. Files larger than
-128 KiB fall back to identity when allowed.
+preferring an explicit `br` on a tie, then gzip, then identity. Brotli
+requires an explicit offer. A wildcard can select gzip. Identity has
+weight 1 unless explicitly weighted or excluded by `*;q=0`. An invalid
+weight counts as zero. Duplicate names use their lowest weight. With
+no eligible representation the server returns 406.
+
+For each fixed asset the process retains one source buffer and at most
+one result per coding. Identical concurrent requests share the same work.
+A content change invalidates both results. Files larger than 128 KiB
+fall back to identity when allowed. See the [transfer measurements](../platform-tests/webapp-browser-v1/README.md#cold-dashboard-transfer)
+for response sizes with each option.
 
 ## Output
 

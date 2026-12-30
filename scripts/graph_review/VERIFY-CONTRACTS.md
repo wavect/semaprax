@@ -53,10 +53,10 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --record-contracts
 "$PYTHON" -IB scripts/graph_review/verify_contracts.py "$@" --source "$DIR/permissions.spx" --verdict
 ```
 
-The [record checker](record_contracts.py) checks every function with
-contracts and lists all other functions, including an uncontracted
+The [record checker](record_contracts.py) checks each authored function with
+contracts and lists uncontracted functions, including an uncontracted
 `main`, in `scope.excluded`. It accepts compiler module graphs v10, v21 and v22
-with no permits. It requires persistent explicit function and record IDs,
+and quantified v15 modules with no permits. It requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Use immutable locals, field reads, direct record
@@ -68,6 +68,38 @@ are supported in bodies. The checker expands those calls in evaluation order.
 It admits scalar-field record constructors. Recursive calls, user calls
 inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
+
+### Prove a finite range over symbolic inputs
+
+The same command checks literal signed ranges in preconditions and
+postconditions. For example, the following condition covers every admitted
+64-bit input. Only the range index is enumerated.
+
+```semaprax
+module m;
+@id("m.pick") fn pick(x: i64) -> i64
+    requires forall i in 0..3: x >= i
+    ensures forall i in 0..=2: result >= i
+    ensures exists i in 1..4: i < result
+{ x }
+@id("m.main") fn main() -> i64 { pick(2) }
+```
+
+Changing `0..=2` to `0..=3` gives a counterexample with argument `2`.
+The interpreter trace confirms three successful checks before the failed
+check at index `3`. A direct `forall` clause or conjunct reports this index in
+`witness.replay.index`. A Boolean quantifier inside another expression can
+instead contribute to a failure of the enclosing clause.
+
+The checker validates the generated loop and predicate, records both in
+`expanded`, and follows short-circuit evaluation. Empty ranges give true
+for `forall` and false for `exists`. Each range allows up to 32 iterations
+and scalar captures within the existing expression and trace budgets.
+Dynamic bounds, nested ranges, list iteration and uniqueness checks on
+quantified clauses remain unsupported. The runtime property sampler is
+unchanged. See the [focused controls](test_range_contracts.py).
+
+### Record inputs and text fields
 
 The input model gives every optional field a separate presence bit.
 Signed comparisons cover the entire 64-bit range. The solver observes a

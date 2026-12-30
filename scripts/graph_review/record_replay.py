@@ -22,6 +22,7 @@ def replay(
     stack,
     events,
     dependencies,
+    index=None,
 ):
     require(
         isinstance(compiler, Path) and compiler.is_absolute(),
@@ -182,6 +183,7 @@ def replay(
             "wrong contract trace",
         )
         return dict(
+            **({"index": index} if index is not None else {}),
             mode="interpreter_trace",
             function=stack[-1],
             stack=stack,

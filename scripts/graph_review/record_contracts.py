@@ -6,6 +6,7 @@ import operator
 
 import prove_body
 import record_replay
+import range_contracts
 import regression
 import review
 from regression import require
@@ -226,6 +227,7 @@ class Fault:
     clause: str | None
     overflow: int | None
     prior: tuple
+    step: range_contracts.Step | None
 
     def trace(self, model):
         events = []
@@ -236,19 +238,31 @@ class Fault:
             )
             if z3.is_true(active):
                 events.append(event)
+        stack = list(self.stack)
+        extra = {}
+        if self.step is not None:
+            stack.extend((self.step.loop, self.step.predicate))
+            if self.step.clause is not None:
+                events.append(
+                    self.step.event(
+                        self.phase, "aborted" if self.overflow else "failed"
+                    )
+                )
+                extra["index"] = self.step.index
         if self.clause is not None:
             events.append(
                 dict(
                     function=self.stack[-1],
                     phase=self.phase,
                     clause=self.clause,
-                    outcome="aborted" if self.overflow else "failed",
+                    outcome="aborted" if self.overflow or self.step else "failed",
                 )
             )
         return dict(
-            stack=list(self.stack),
+            **extra,
+            stack=stack,
             phase=self.phase,
-            clause=self.clause,
+            clause=self.step.clause if self.step else self.clause,
             overflow=self.overflow,
             events=events,
         )
@@ -275,6 +289,7 @@ class Lower:
         self.events = []
         self.expanded = set()
         self.remaining = 512
+        self.step = None
         self.path = z3.BoolVal(True)
         self.faults = []
 
@@ -287,7 +302,9 @@ class Lower:
             self.path = previous
 
     def fail_if(self, condition, overflow=None):
-        fault = Fault(self.stack, self.phase, self.clause, overflow, tuple(self.events))
+        fault = Fault(
+            self.stack, self.phase, self.clause, overflow, tuple(self.events), self.step
+        )
         self.faults.append((condition, fault))
 
     def evaluate(self, node, env, phase):
@@ -416,6 +433,8 @@ class Lower:
             return Term(ty, fields)
         if k == "call":
             args = n["args"]
+            if n["callee"].startswith("quantifier:"):
+                return range_contracts.expand(self, n, env)
             if n["callee"] in self.nodes:
                 return self.call(n["callee"], args, env)
             if n["callee"] == "core.string.starts_with" and len(args) == 2:
@@ -621,7 +640,12 @@ def prove(compiler, binary, data, nodes, node):
 
 
 def generate(compiler, source, tool_ids, unique_result=None):
-    files = [__file__, record_replay.__file__]
+    files = [
+        __file__,
+        record_replay.__file__,
+        range_contracts.__file__,
+        range_contracts.range_shape.__file__,
+    ]
     if unique_result is not None:
         import record_unique
 
@@ -640,7 +664,12 @@ def generate(compiler, source, tool_ids, unique_result=None):
     graph = review.decode(raw)
     require(
         graph["schema"]
-        in ("semaprax.graph.v10", "semaprax.graph.v21", "semaprax.graph.v22")
+        in (
+            "semaprax.graph.v10",
+            "semaprax.graph.v15",
+            "semaprax.graph.v21",
+            "semaprax.graph.v22",
+        )
         and graph["view"] == {"kind": "module"}
         and not graph["permits"],
         "pure record module required",
@@ -656,7 +685,15 @@ def generate(compiler, source, tool_ids, unique_result=None):
         "unsupported declaration",
     )
     functions = [n for n in nodes.values() if n["kind"] == "function"]
-    targets = [n for n in functions if n["ensures_graph"] or n["requires_graph"]]
+    helpers = {n["id"] for n in functions if n["id"].startswith("quantifier:")}
+    require(
+        graph["schema"] != "semaprax.graph.v15" or helpers, "expected quantified graph"
+    )
+    targets = [
+        n
+        for n in functions
+        if n["id"] not in helpers and (n["ensures_graph"] or n["requires_graph"])
+    ]
     require(
         0 < len(targets) <= len(functions) <= prove_body.MAX_FUNCTIONS
         and sum(1 + len(n["ensures_graph"]) for n in targets)
@@ -670,6 +707,10 @@ def generate(compiler, source, tool_ids, unique_result=None):
     extra = {}
     try:
         rows = [prove(compiler, binary, data, nodes, n) for n in targets]
+        # Only helper pairs actually validated and expanded by a proved
+        # or refuted root can be omitted from the top-level inventory.
+        used = {key for row in rows for key in row["expanded"]}
+        require(helpers <= used, "unverified quantifier helper")
         if unique_result is not None:
             extra["uniqueness"] = record_unique.check(
                 nodes, nodes[unique_result], all(r["status"] == "proved" for r in rows)
@@ -699,7 +740,9 @@ def generate(compiler, source, tool_ids, unique_result=None):
             excluded=[
                 n["id"]
                 for n in functions
-                if not n["ensures_graph"] and not n["requires_graph"]
+                if n["id"] not in helpers
+                and not n["ensures_graph"]
+                and not n["requires_graph"]
             ],
         ),
         status="refuted"

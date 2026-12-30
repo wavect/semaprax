@@ -35,6 +35,54 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Check for a second variant answer
+
+In [variant-calls.spx](variant-calls.spx), `make(0)` returns `Choice::None`.
+The contract also permits `Choice::Some { value: 0 }`. All three functions
+meet their guarantees. A caller relying on a unique answer needs a stronger
+specification. Use the same compiler, Python and private scratch directory
+as above. Both commands below return 3 for this example.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-calls.spx" \
+  --unique-result choice.make
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/make.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/make.json" \
+  --verdict --max-bytes 512
+```
+
+Change the Some guarantee in a private copy from `n == x` to
+`n == x && x != 0` and check that copy with a fresh receipt. This excludes
+the second answer and leaves the function body unchanged. The solver now
+establishes uniqueness for every signed 64-bit input.
+
+Select one stable function ID with a flat Copy variant result in a single
+acyclic, monomorphic source module. Input and candidate result together
+may use up to 64 scalar slots including tags and all payloads. The checker
+first verifies the whole module, including nonempty domains. It then asks
+whether any admitted input allows a safely checked answer that differs in
+its constructor or any field of the active constructor. Inactive storage
+and multiple encodings of the same constructor cannot distinguish answers.
+
+The full and compact reports include `uniqueness` with the selected `id`,
+`status` and a nullable `witness`. Verdicts keep the ID and status only.
+
+| Status | Meaning |
+| --- | --- |
+| `unique` | No second answer in the checked graph model. Exit 0. |
+| `ambiguous` | Exit 3 with arguments and two permitted answers. Individual function proofs may all pass and the verdict's `unproved` list may be empty. |
+| `unknown` | The extra solver query was inconclusive. Exit 4. |
+| `blocked` | The module proof failed or was incomplete. Its exit status is preserved. |
+
+A separate concrete graph evaluator executes the original body and checks
+the alternative against the same ordered requirements and guarantees.
+It refuses a disagreement. This establishes that a second value satisfies
+the contract for that input. It does not construct another implementation
+or establish a runtime resource bound. The compiler, graph translation,
+concrete evaluator and solver remain trusted. See the [focused tests](test_variant_unique.py)
+and [receipt sizes](../../benchmarks/cross-language-v1/rattle/README.md#tagged-answers).
+
 ## Prove SEMAPRAX inside a Rust file
 
 The [status example](../../examples/calculator-rust/inline-functions/proved.rs)

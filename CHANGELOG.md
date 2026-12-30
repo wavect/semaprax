@@ -1,3 +1,10 @@
+## Check whether a contract determines a variant result
+
+- [Verify a unique answer](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-variant-answer)
+  with `--unique-result ID`. The checker found that both None and Some(0)
+  meet the example contract at zero. Adding five source tokens made the
+  answer unique across the full signed input range (#3670, #3671).
+
 ## Compare a wide countdown with Bend
 
 - [Four matched programs](docs/BEND2-REVIEW.md#the-same-wide-countdown-on-both-compilers)

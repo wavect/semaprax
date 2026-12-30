@@ -18,7 +18,7 @@ import review
 from regression import require
 
 
-def tool_ids(*, variant_induction=False):
+def tool_ids(*, variant_induction=False, uniqueness=False):
     tools = prove_induction.tool_ids()
     import variant_calls
     import fold_contracts
@@ -31,6 +31,13 @@ def tool_ids(*, variant_induction=False):
 
         path = Path(induct_variants.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
+    if uniqueness:
+        import variant_unique
+        import variant_unique_replay
+
+        for module in (variant_unique, variant_unique_replay):
+            path = Path(module.__file__).resolve()
+            tools["review"][path.name] = regression.file_digest(path)
     for module in (
         variant_calls,
         fold_contracts,
@@ -64,14 +71,18 @@ def recursive(nodes, *, builtins=frozenset()):
     return False
 
 
-def generate(compiler, source, *, variant_induction=False):
-    tools = tool_ids(variant_induction=variant_induction)
+def generate(compiler, source, *, variant_induction=False, unique_result=None):
+    options = dict(
+        variant_induction=variant_induction, uniqueness=unique_result is not None
+    )
+    tools = tool_ids(**options)
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    result = _analyze(compiler, data, raw, binary, variant_induction)
+    result = _analyze(
+        compiler, data, raw, binary, variant_induction, unique_result=unique_result
+    )
     require(
-        tool_ids(variant_induction=variant_induction) == tools
-        and regression.file_digest(compiler) == binary,
+        tool_ids(**options) == tools and regression.file_digest(compiler) == binary,
         "tool drift",
     )
     require(review.read(source, review.MAX_SOURCE) == data, "source drift")
@@ -288,7 +299,9 @@ def require_inline_graph(graph):
     )
 
 
-def _analyze(compiler, data, raw, binary, variant_induction, *, inline=False):
+def _analyze(
+    compiler, data, raw, binary, variant_induction, *, inline=False, unique_result=None
+):
     import induction
     import body_proof
     import variant_calls
@@ -336,6 +349,15 @@ def _analyze(compiler, data, raw, binary, variant_induction, *, inline=False):
     builtins = call_eval.BITWISE if scalar_words else frozenset()
     bitwise = scalar_words and prove_calls.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
+    if unique_result is not None:
+        require(
+            type(unique_result) is str
+            and unique_result in nodes
+            and not (cycles or templates or inline or variant_induction)
+            and profile is not None
+            and nodes[unique_result]["return_type_id"] in profile.types,
+            "expected a flat Copy variant result ID in an acyclic monomorphic module",
+        )
     if variant_induction:
         import induct_variants
 
@@ -400,7 +422,21 @@ def _analyze(compiler, data, raw, binary, variant_induction, *, inline=False):
             folds=folds,
         )
     groups, status = prove_calls.summarize(rows, templates)
+    extra = {}
+    if unique_result is not None:
+        import variant_unique
+
+        limits.update(symbolic_slots=64)
+        decision = variant_unique.check(profile, nodes, unique_result, status)
+        extra["uniqueness"] = decision
+        if status == "proved":
+            status = {
+                "ambiguous": "refuted",
+                "unique": "proved",
+                "unknown": "incomplete",
+            }[decision["status"]]
     return dict(
+        **extra,
         schema="semaprax.graph-contract-check.v1",
         authority="none",
         engine=engine,
@@ -430,11 +466,17 @@ def _compact(result, digest):
     )
     if "scope" in result:
         brief["scope"] = result["scope"]
+    if "uniqueness" in result:
+        brief["uniqueness"] = result["uniqueness"]
     return brief
 
 
 def _verdict_item(item):
+    extra = {}
+    if "uniqueness" in item:
+        extra["uniqueness"] = {key: item["uniqueness"][key] for key in ("id", "status")}
     return dict(
+        **extra,
         engine=item["engine"],
         status=item["status"],
         functions=len(item["functions"]),
@@ -522,6 +564,12 @@ def main():
         action="store_true",
         help="prove Copy variant recursion with guarded summaries and payload descent",
     )
+    parser.add_argument(
+        "--unique-result",
+        metavar="ID",
+        action="append",
+        help="require the selected flat Copy variant return to be uniquely specified",
+    )
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -531,6 +579,15 @@ def main():
             "private absolute scratch required",
         )
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
+        require(
+            args.unique_result is None
+            or (
+                args.source is not None
+                and len(args.unique_result) == 1
+                and not args.variant_induction
+            ),
+            "supply --unique-result once with --source only",
+        )
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
         if args.rust_source is None:
@@ -547,7 +604,10 @@ def main():
             )
         elif args.batch is None:
             result = generate(
-                args.compiler, args.source, variant_induction=args.variant_induction
+                args.compiler,
+                args.source,
+                variant_induction=args.variant_induction,
+                unique_result=args.unique_result[0] if args.unique_result else None,
             )
         else:
             require(len(args.batch) == 1, "supply --batch once")

@@ -456,3 +456,35 @@ the pinned offline tokenizers from the repository root.
 R=benchmarks/cross-language-v1/rattle
 python3 -IB "$R/indexed_context.py" --recount "$R/indexed-context-tokens.json" | cmp - "$R/indexed-context-tokens.json"
 ```
+
+## Tagged answers
+
+The [scalar prefix review](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+asks whether another count would pass the same contract. The
+[AILANG comparison](../../../docs/AILANG-THIRTY-SIXTH-REVIEW.md) checks
+functions over tagged values. Combining those questions gives a new
+SEMAPRAX test. Can the contract permit a different case or payload even
+when every function passed verification?
+
+[Run the checker](../../../scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-variant-answer)
+or reproduce both observations with [variant_unique.py](variant_unique.py).
+Use a private scratch directory, an absolute compiler path, a Python
+environment with Z3 5.5.0.0 and one with tiktoken 0.12.0 and the pinned
+local vocabulary. Set `TIKTOKEN_CACHE_DIR` to that cache.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_unique.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Some guarantee | Decision | Source tokens | Full tokens | Verified verdict tokens | Verdict bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `n == x` | Ambiguous at zero | 233 | 2,383 | 112 | 350 |
+| `n == x && x != 0` | Unique | 238 | 2,346 | 106 | 345 |
+
+Local arm64 macOS measurement with cached compiler SHA-256
+`9e42ffeed496ce8291851722d920187dafa83d1de8011d0edf0440b9831e1084`.
+Each verdict required a byte-exact replay of the full receipt. Counts
+use `cl100k_base` on complete UTF-8 bytes including digests. The verdict
+omits the witness. These numbers measure response size for two SEMAPRAX
+contracts. Neither Rattle nor AILANG ran in this experiment.

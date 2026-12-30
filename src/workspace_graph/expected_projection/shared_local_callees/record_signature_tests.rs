@@ -314,7 +314,12 @@ pub(in crate::workspace_graph::expected_projection) fn restore(
     let current = if canonical
         == "src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs"
     {
-        session = super::super::alias_tests::previous_source(&before_suffix(&current903));
+        let before_registration = crate::source_reflows::original_fixture_source(
+            &canonical,
+            "e28f62c595d268429f53e3f9cfbc796c0a378c417abd0910a9899d1b635f8d14",
+            &current903,
+        );
+        session = super::super::alias_tests::previous_source(&before_suffix(&before_registration));
         session.as_str()
     } else {
         current903.as_str()

@@ -18,15 +18,15 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
             "sha256:6445433cb052e2fb302eb2170e9c4374f114e3421adf53465e2bb1ab1ae7463f",
         ],
         "sha256:d420ee5d912069e742d065ab9f183ef4395c7816e5b3f0fda935e81ecdd792a7" => [
-            "sha256:b4381b363ada2481eee810d1e081796ec789eef40fccafb0501348e4a35f6a62",
+            "sha256:2bbda8f53075bc18fb1321182bf3c0a7b470672e78ed1998063d2ead2e284806",
             "sha256:08f1bd1931b36b78cc9148e0dafd122c1c8f3025a69d4f5494f824a786f1ae96",
         ],
         "sha256:9d8053909227718fb450912ec82d966c0d6f7058dfaac5e83ce524216639a1d1" => [
-            "sha256:bcfe4141444fe9d1b119fb7fff56cdbf91bce378d4caf6b88c8ccffbfc40d9a0",
+            "sha256:606cd344716ad02db2b37854c983d82998e76c56c8c44ecbafd1f87449965469",
             "sha256:ae7a7b478238698f1393f41d7f2bd924fa6845e61246762d59a734ec7c6a40a6",
         ],
         "sha256:780ce3ad9551e57b4fd00ecf91c679e70382112ae87e7d1ced2f03805201df98" => [
-            "sha256:0709ca2361f9d8c0001a01be4364bb893a3f11e5336848de9a7f0be83c13344a",
+            "sha256:9ef37a85b9ee55df7ec03b323816e70ddf2cb1a04e39c7cf4cddb3cc7185f79b",
             "sha256:09ee36d591052ae95dcee056bc0c6badb95878c9ed7122192afb2dee28d19e11",
         ],
         "sha256:984fee4043bfb3f5d784fa11cc4132a64b39962def07ea28eefec08dce7646c8" => [
@@ -94,7 +94,7 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
             "sha256:3031fb19d4fa8bdacd0e3a54a21670d6479babea9b7456ba03f3b67fa709a2d6",
         ],
         "sha256:382721cd8b7265ffc3491970e080791be754622451e6aa1895fbf76a95259c82" => [
-            "sha256:ef418a44abbac2499e5c32649d9351cfbe83f115d54e2827fcad5b116238ecd1",
+            "sha256:d354d33d6656f1b8a640d4945d34a828332907861c6724b0da826f76519dc4c1",
             "sha256:597f22f4c70049221f67fda5525989c4fcfd902f4b22a2b486fbd942e328c0f7",
         ],
         "sha256:a762b6061e6a7ffa60562df25c364def7094dcf2eaa9a31e21a76e2da7e88961" => [
@@ -115,10 +115,10 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
             "sha256:1703e0157c414441aaa5085bfbf7248e6dc53dde8ca1635a0029e67712cbc993"
         }
         "sha256:4e9d1450e05b863d6ec08fd9c58ef2a4960612e48c93e88f301b170c48b1e5ee" => {
-            "sha256:19ba47e1f4cfd93aa39fc8dba259fb1f13ab0511eb021d9334373f4cb571d924"
+            "sha256:25c017559e55a53a016cd7ae6733e04b6c128f17aa1d52693ae3b340ed002528"
         }
         "sha256:dc6e5245694a843173f627ed9de092607ba31a677295120290d5aeb9ba2fdb30" => {
-            "sha256:12baf41c8f41b0984fb74d7f6e8a435db6fa64198be0a980f21ba77a01710e96"
+            "sha256:267067d6ac27ee3e773af18f62e442ca1980dd34aa13f55518683a6983cfe68f"
         }
         "sha256:c877b34b072ef348faf084b3ddcfc2cfd76ca01c06e42f098a18ac218b0e99a3" => {
             "sha256:41d000d86d6e20940b9db8c27c1aa24e21d97cb1747deeb4d25765776ba2c713"

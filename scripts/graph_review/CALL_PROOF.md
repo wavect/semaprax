@@ -121,7 +121,8 @@ The supported inputs are module graphs v10, v14, v15, v16 and v34, explicit
 persistent declarations and acyclic, pure, by-value Boolean and signed
 64-bit expressions in the [scalar subset](BODY_PROOF.md#limits-and-trust).
 The v16 path admits [guarded scalar matches](VERIFY-CONTRACTS.md#guarded-scalar-matches).
-On v10, v15 and v16, using checked AND, OR or XOR selects
+On v10, v15 and v16, using [checked word operations](VERIFY-CONTRACTS.md#scalar-word-helpers)
+(AND, OR, XOR, complement or shifts) selects
 `pure-bool-i64-bitwise-concrete.v1`. The interpreter must reproduce
 failures in masked operands too.
 Unsupported expressions and cycles stay incomplete. Invalid inventories

@@ -39,7 +39,7 @@ class Evaluator:
             {
                 "schema": "semaprax.status.v1",
                 "domain_id": "semaprax." + category + ".v1",
-                "class": category,
+                "class": "adapter" if category == "convert" else category,
                 "code": code,
                 "retryable": False,
             },
@@ -282,13 +282,20 @@ class Evaluator:
         raise ValueError("invalid argument")
 
 
-BITWISE = frozenset(
-    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
-)
+BITWISE_ARITY = {
+    "core.num.i64_bit_and": 2,
+    "core.num.i64_bit_or": 2,
+    "core.num.i64_bit_xor": 2,
+    "core.num.i64_bit_not": 1,
+    "core.num.i64_shl": 2,
+    "core.num.i64_shr": 2,
+    "core.num.i64_ushr": 2,
+}
+BITWISE = frozenset(BITWISE_ARITY)
 
 
 class BitwiseEvaluator(Evaluator):
-    """Concrete replay of the three exact scalar builtins, without Z3."""
+    """Concrete replay of signed word builtins, without Z3."""
 
     @staticmethod
     def _require(condition, message):
@@ -311,28 +318,40 @@ class BitwiseEvaluator(Evaluator):
         ):
             return super().expr(e, env, expected, depth)
         self.tick()
+        key = e["callee"]
         self._require(
             depth <= 80
             and expected == "i64"
             and e.get("type_id") == "i64"
             and e.get("ownership_mode") == "value"
             and type(e.get("args")) is list
-            and len(e["args"]) == 2,
+            and len(e["args"]) == BITWISE_ARITY[key],
             "invalid builtin call",
         )
-        a = self.expr(e["args"][0], env, "i64", depth + 1)
-        b = self.expr(e["args"][1], env, "i64", depth + 1)
+        args = [self.expr(arg, env, "i64", depth + 1) for arg in e["args"]]
         self._require(type(e.get("id")) is str and e["id"], "missing call identity")
         self.tick()
         self._require(len(self.stack) < 80, "invalid call graph")
-        key = e["callee"]
-        value = (
-            a & b
-            if key == "core.num.i64_bit_and"
-            else a | b
-            if key == "core.num.i64_bit_or"
-            else a ^ b
-        )
+        if key == "core.num.i64_bit_not":
+            return ~args[0]
+        a, b = args
+        if key == "core.num.i64_bit_and":
+            value = a & b
+        elif key == "core.num.i64_bit_or":
+            value = a | b
+        elif key == "core.num.i64_bit_xor":
+            value = a ^ b
+        elif not 0 <= b < 64:
+            self.fault("convert", 1)
+        elif key == "core.num.i64_shl":
+            # Keep the low 64 bits, then interpret bit 63 as the sign.
+            value = ((a << b) - LO) % (1 << 64) + LO
+        elif key == "core.num.i64_shr":
+            value = a >> b
+        elif key == "core.num.i64_ushr":
+            value = (a % (1 << 64)) >> b if b else a
+        else:
+            raise ValueError("invalid builtin call")
         self._require(LO <= value <= HI, "invalid builtin result")
         return value
 

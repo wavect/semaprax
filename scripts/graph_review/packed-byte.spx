@@ -1,0 +1,28 @@
+module packed;
+
+@id("packed.replace")
+fn replace(word: i64, lane: i64, value: i64) -> i64
+    requires lane >= 0 && lane < 8
+    requires value >= 0 && value <= 255
+    ensures i64_bit_and(i64_ushr(result, lane * 8), 255) == value
+    ensures i64_bit_and(i64_bit_xor(result, word), i64_bit_not(i64_shl(255, lane * 8))) == 0
+{
+    let offset = lane * 8;
+    let kept = i64_bit_and(word, i64_bit_not(i64_shl(255, offset)));
+    i64_bit_or(kept, i64_shl(value, offset))
+}
+
+@id("packed.check")
+fn check(word: i64, lane: i64, value: i64) -> bool
+    requires value >= 0 && value <= 255
+    ensures result == (lane >= 0 && lane < 8)
+{
+    lane >= 0 && lane < 8 && i64_bit_and(i64_shr(replace(word, lane, value), lane * 8), 255) == value
+}
+
+@id("packed.main")
+fn main() -> i64
+    ensures result == 1
+{
+    if check(-1, 0, 0) && check(0, 7, 255) && !check(0, 8, 1) { 1 } else { 0 }
+}

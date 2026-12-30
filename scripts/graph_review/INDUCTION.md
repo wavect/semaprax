@@ -78,8 +78,8 @@ See [five live repair controls](test_recursive_repair.py).
 2. Every called function supplies its result expression via its first
    guarantee, `ensures result == expression`. The expression can depend on
    arguments but cannot use `result`, including inside builtin operands.
-   Contracts admit signed i64 AND, OR and XOR builtins but no user calls,
-   even nested in a builtin argument. Every function needs a guarantee to
+   Contracts admit the seven signed i64 [word operations](VERIFY-CONTRACTS.md#scalar-word-helpers).
+   User calls are excluded even inside a builtin argument. Every function needs a guarantee to
    earn a proof. Missing summaries,
    unsupported expressions and unknown solver results never justify
    an induction hypothesis.
@@ -151,8 +151,9 @@ redirect stdout onto a source file or a receipt you still need.
 
 Inputs are pure, by-value `bool` and `i64` functions in the
 [scalar expression subset](BODY_PROOF.md#limits-and-trust), including signed
-AND, OR and XOR in bodies, requirements and guarantees. Both operands must
-be safe, even when a mask clears their bits. Builtin identities and signatures
+AND, OR, XOR, complement and shifts in bodies, requirements and guarantees.
+Every operand must be safe, even when a mask clears its bits. A reached
+shift requires a count from 0 through 63. Builtin identities and signatures
 must be unambiguous. Concrete replay independently evaluates these operations
 and checks the result against the interpreter trace. Use
 [call verification](CALL_PROOF.md) for nonrecursive generic instances.

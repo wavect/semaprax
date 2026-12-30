@@ -1,3 +1,10 @@
+## Prove packed word operations
+
+- [Verify a byte replacement](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  with checked shifts and complement. Scalar call and induction proofs now
+  cover all seven word operations and replay invalid shift counts against
+  the interpreter (#3641, #3642).
+
 ## Recover an interrupted Web edit
 
 - [Compare a submitted edit](docs/WEBAPP-PROJECTION-V3.md#review-a-write-after-an-interrupted-request)

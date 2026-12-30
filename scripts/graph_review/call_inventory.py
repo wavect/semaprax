@@ -19,7 +19,7 @@ def scalar(t):
 
 
 def _inventory(graph, variants, allow_bitwise, scalar_matches):
-    from call_eval import BITWISE
+    from call_eval import BITWISE, BITWISE_ARITY
 
     require(
         type(graph) is dict
@@ -221,7 +221,7 @@ def _inventory(graph, variants, allow_bitwise, scalar_matches):
                             and value.get("type_id") == "i64"
                             and value.get("ownership_mode") == "value"
                             and type(args) is list
-                            and len(args) == 2
+                            and len(args) == BITWISE_ARITY[execution]
                             and all(
                                 type(a) is dict
                                 and a.get("type_id") == "i64"

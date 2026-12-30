@@ -42,12 +42,14 @@ def tool_ids():
             builtins.Z3_LIB_DIRS = previous
     import body_proof
     import body_terms
+    import call_eval
     import preview_worker
 
     tools = against.tool_ids()
     for path in (
         Path(__file__),
         Path(body_terms.__file__),
+        Path(call_eval.__file__),
         Path(preview_worker.__file__),
         Path(body_proof.__file__),
         Path(body_replay.__file__),

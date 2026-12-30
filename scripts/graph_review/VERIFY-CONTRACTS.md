@@ -150,11 +150,38 @@ changes and contracts written with matches.
 ## Scalar word helpers
 
 For acyclic scalar modules in graph v10, v15 or v16, the `calls` engine
-recognizes [signed AND, OR and XOR](BODY_PROOF.md#checked-bitwise-arithmetic).
+recognizes [signed AND, OR and XOR](BODY_PROOF.md#checked-bitwise-arithmetic)
+as well as [complement and checked shifts](../../docs/NUMERIC-FUNCTIONS-V1.md#bit-operators).
 A client can call a masked arithmetic helper and rely on its checked
 result. The verifier expands the helper at the call site and also checks
 the helper separately on its whole admitted domain. It checks both
-operands of each builtin, including expressions whose bits a mask clears.
+operands of binary operations and the single argument of complement,
+including expressions whose bits a mask clears.
+
+[Replace one packed byte](packed-byte.spx) takes a signed word, a lane
+from 0 through 7 starting at the low byte, and a value from 0 through 255.
+Its first guarantee extracts the new byte with a logical right shift.
+The second masks out that byte and proves every other bit unchanged.
+A caller reads the byte with an arithmetic shift and a mask. Its lazy
+guard keeps an out-of-range lane from reaching the helper.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/packed-byte.spx"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/packed-proof.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/packed-proof.json" --verdict --max-bytes 512
+```
+
+All three shifts require a count in 0 through 63 on every executed path.
+An unsigned comparison against 64 also rules out negative signed counts.
+Left shifts discard high bits. Arithmetic right shifts repeat the sign
+bit and logical right shifts fill with zeros. The independent evaluator
+checks the count after evaluating both arguments in order. An invalid
+count yields `semaprax.convert.v1` code 1. The [live tests](test_word_shifts.py)
+check that failure against the interpreter, refute a false signedness
+claim and check a recursive summary containing complement and shift.
+The separate body-only and refinement commands retain their narrower
+bitwise inventory.
 
 Only user functions appear in the dependency list. A call inside a
 builtin argument still creates a dependency. The inventory rejects an

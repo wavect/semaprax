@@ -203,6 +203,47 @@ class BitwiseCallTermsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.lower(expression)
 
+    def test_word_shift_boundaries_and_sign(self):
+        cases = (
+            ("i64_bit_not", (0,), -1),
+            ("i64_bit_not", (-(1 << 63),), (1 << 63) - 1),
+            ("i64_shl", (1, 63), -(1 << 63)),
+            ("i64_shl", ((1 << 63) - 1, 1), -2),
+            ("i64_shr", (-(1 << 63), 63), -1),
+            ("i64_shr", (-7, 1), -4),
+            ("i64_ushr", (-1, 0), -1),
+            ("i64_ushr", (-1, 1), (1 << 63) - 1),
+            ("i64_ushr", (-(1 << 63), 63), 1),
+        )
+        for name, args, expected in cases:
+            with self.subTest(name=name, args=args):
+                value, safe = self.lower(
+                    self.call("core.num." + name, *(self.integer(n) for n in args))
+                )
+                self.assertEqual(z3.simplify(value).as_signed_long(), expected)
+                self.assertTrue(z3.is_true(z3.simplify(safe)))
+
+    def test_word_shift_invalid_counts_and_faulting_operands(self):
+        overflow = self.add(self.integer((1 << 63) - 1), self.integer(1))
+        for name in ("i64_shl", "i64_shr", "i64_ushr"):
+            for count in (-1, 64, -(1 << 63), (1 << 63) - 1):
+                with self.subTest(name=name, count=count):
+                    _, safe = self.lower(
+                        self.call(
+                            "core.num." + name, self.integer(0), self.integer(count)
+                        )
+                    )
+                    self.assertTrue(z3.is_false(z3.simplify(safe)))
+            for args in ((overflow, self.integer(1)), (self.integer(1), overflow)):
+                _, safe = self.lower(self.call("core.num." + name, *args))
+                self.assertTrue(z3.is_false(z3.simplify(safe)))
+        _, safe = self.lower(self.call("core.num.i64_bit_not", overflow))
+        self.assertTrue(z3.is_false(z3.simplify(safe)))
+        with self.assertRaises(ValueError):
+            body_proof.body_terms.Lowerer().expr(
+                self.call("core.num.i64_bit_not", self.integer(0)), {}, "i64"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

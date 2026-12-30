@@ -1,6 +1,6 @@
 import unittest
 
-from call_eval import evaluate
+from call_eval import BitwiseEvaluator, evaluate
 
 
 def expr(kind, t, **kwargs):
@@ -120,6 +120,57 @@ class ConcreteTests(unittest.TestCase):
         for value in ("-0", "01", "9223372036854775808"):
             with self.assertRaises(ValueError):
                 evaluate({"f": node}, "f", [value])
+
+
+class WordShiftConcreteTests(unittest.TestCase):
+    def run_word(self, name, *args):
+        node = function(dict(call("core.num." + name), args=list(args)))
+        nodes = {"f": node}
+        return evaluate(nodes, "f", [], worker=BitwiseEvaluator(nodes))["outcome"]
+
+    def test_word_shift_boundaries_and_sign(self):
+        cases = (
+            ("i64_bit_not", (0,), -1),
+            ("i64_bit_not", (-(1 << 63),), (1 << 63) - 1),
+            ("i64_shl", (1, 63), -(1 << 63)),
+            ("i64_shl", ((1 << 63) - 1, 1), -2),
+            ("i64_shr", (-7, 1), -4),
+            ("i64_shr", (-(1 << 63), 63), -1),
+            ("i64_ushr", (-1, 0), -1),
+            ("i64_ushr", (-1, 1), (1 << 63) - 1),
+            ("i64_ushr", (-(1 << 63), 63), 1),
+        )
+        for name, args, expected in cases:
+            with self.subTest(name=name, args=args):
+                out = self.run_word(name, *(integer(n) for n in args))
+                self.assertEqual(out, {"kind": "returned", "value": expected})
+
+    def test_word_shift_invalid_counts_and_operand_order(self):
+        divide = binary("/", integer(1), integer(0))
+        overflow = binary("+", integer((1 << 63) - 1), integer(1))
+        for name in ("i64_shl", "i64_shr", "i64_ushr"):
+            for count in (-1, 64, -(1 << 63), (1 << 63) - 1):
+                with self.subTest(name=name, count=count):
+                    status = self.run_word(name, integer(1), integer(count))["status"]
+                    self.assertEqual(
+                        (status["domain_id"], status["class"], status["code"]),
+                        ("semaprax.convert.v1", "adapter", 1),
+                    )
+            for left, right, code in (
+                (divide, overflow, 4),
+                (overflow, divide, 1),
+                (divide, integer(64), 4),
+                (integer(1), divide, 4),
+            ):
+                status = self.run_word(name, left, right)["status"]
+                self.assertEqual(
+                    (status["domain_id"], status["code"]),
+                    ("semaprax.arithmetic.v1", code),
+                )
+        status = self.run_word("i64_bit_not", divide)["status"]
+        self.assertEqual(
+            (status["domain_id"], status["code"]), ("semaprax.arithmetic.v1", 4)
+        )
 
 
 if __name__ == "__main__":

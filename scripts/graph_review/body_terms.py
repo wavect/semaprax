@@ -3,7 +3,7 @@
 At most four i64 or bool parameters, immutable lets, conditionals and the listed scalar
 operators are admitted. At most 512 expressions, 64 bindings, 32 clauses per
 phase, and 80 levels of nesting are accepted. This module does not solve.
-The safe term describes whether evaluation completes without arithmetic failure;
+The safe term describes whether evaluation completes without arithmetic or conversion failure;
 callers must combine clause truth, safety and execution order themselves.
 """
 
@@ -47,19 +47,31 @@ class Lowerer:
         return self.ranges.get(term, (LO, HI))
 
     def bitwise(self, e, expected, sub):
+        from call_eval import BITWISE_ARITY
+
         args = e.get("args")
         name = e.get("callee")
         require(
             expected == "i64"
             and type(args) is list
-            and len(args) == 2
             and type(name) is str
-            and name
-            in ("core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"),
+            and name in BITWISE_ARITY
+            and len(args) == BITWISE_ARITY[name],
             "invalid bitwise call",
         )
         a, sa = sub(args[0], "i64")
+        if name == "core.num.i64_bit_not":
+            return ~a, sa
         b, sb = sub(args[1], "i64")
+        if name in ("core.num.i64_shl", "core.num.i64_shr", "core.num.i64_ushr"):
+            # Z3 defines even out-of-range shifts. SEMAPRAX rejects them.
+            # An unsigned bound excludes all negative signed counts too.
+            safe = z3.And(sa, sb, z3.ULT(b, 64))
+            if name == "core.num.i64_shl":
+                return a << b, safe
+            if name == "core.num.i64_shr":
+                return a >> b, safe
+            return z3.LShR(a, b), safe
         al, ah = self.bounds(a)
         bl, bh = self.bounds(b)
         if name == "core.num.i64_bit_and":
@@ -72,6 +84,10 @@ class Lowerer:
                     min(ah if al >= 0 else HI, bh if bl >= 0 else HI),
                 )
         else:
+            require(
+                name in ("core.num.i64_bit_or", "core.num.i64_bit_xor"),
+                "invalid word operation",
+            )
             value = a | b if name == "core.num.i64_bit_or" else a ^ b
             if al >= 0 and bl >= 0:
                 self.ranges[value] = (0, (1 << max(ah, bh).bit_length()) - 1)

@@ -95,6 +95,35 @@ def bitwise_fixture(name="and", schema="semaprax.graph.v10"):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_bitwise_unary_and_shift_inventory_arities(self):
+        for name, arity in (
+            ("i64_bit_not", 1),
+            ("i64_shl", 2),
+            ("i64_shr", 2),
+            ("i64_ushr", 2),
+        ):
+            graph = bitwise_fixture()
+            call = graph["nodes"][0]["body"]
+            call["callee"] = "core.num." + name
+            call["args"] = call["args"][:arity]
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    call_inventory.inventory(graph)
+                call_inventory.inventory(graph, allow_bitwise=True)
+                for args in (
+                    [],
+                    call["args"][:-1],
+                    call["args"] + [copy.deepcopy(call["args"][0])],
+                ):
+                    changed = copy.deepcopy(graph)
+                    changed["nodes"][0]["body"]["args"] = args
+                    with self.assertRaises(ValueError):
+                        call_inventory.inventory(changed, allow_bitwise=True)
+                changed = copy.deepcopy(graph)
+                changed["nodes"][0]["body"]["args"][0]["type_id"] = "bool"
+                with self.assertRaises(ValueError):
+                    call_inventory.inventory(changed, allow_bitwise=True)
+
     def test_instance_and_no_mutation(self):
         graph, execution = fixture()
         original = copy.deepcopy(graph)

@@ -26,6 +26,41 @@ def at(term, arg, n):
 
 
 class InductionTermsTests(unittest.TestCase):
+    def test_bitwise_unary_and_shift_contract_shapes(self):
+        root = function(call("g", place("x")))
+        for name, args in (
+            ("i64_bit_not", [place("x")]),
+            ("i64_shl", [place("x"), integer(1)]),
+            ("i64_shr", [place("x"), integer(1)]),
+            ("i64_ushr", [place("x"), integer(1)]),
+        ):
+            builtin = expr(
+                "call", "i64", id="word", callee="core.num." + name, args=args
+            )
+            with self.subTest(name=name):
+                target = summary(function(place("x")), builtin)
+                induction_terms.lower({"f": root, "g": target}, "f", allow_bitwise=True)
+                with self.assertRaises(ValueError):
+                    induction_terms.lower({"f": root, "g": target}, "f")
+                for bad_args in (
+                    [],
+                    args[:-1],
+                    args + [integer(1)],
+                    [dict(args[0], type_id="bool"), *args[1:]],
+                ):
+                    target = summary(function(place("x")), dict(builtin, args=bad_args))
+                    with self.assertRaises(ValueError):
+                        induction_terms.lower(
+                            {"f": root, "g": target}, "f", allow_bitwise=True
+                        )
+                target = summary(
+                    function(place("x")), dict(builtin, args=[place("r"), *args[1:]])
+                )
+                with self.assertRaises(ValueError):
+                    induction_terms.lower(
+                        {"f": root, "g": target}, "f", allow_bitwise=True
+                    )
+
     def test_branch_guard_descent_and_result(self):
         recursive = call("f", binary("-", place("x"), integer(1)))
         body = expr(

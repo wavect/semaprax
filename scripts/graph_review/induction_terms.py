@@ -2,7 +2,7 @@
 
 import z3
 import body_terms
-from call_eval import BITWISE
+from call_eval import BITWISE, BITWISE_ARITY
 import call_terms
 
 require = body_terms.require
@@ -29,7 +29,7 @@ def inspect(expr, forbidden_result=None, *, allow_bitwise=False):
                     and item.get("type_id") == "i64"
                     and item.get("ownership_mode") == "value"
                     and type(args) is list
-                    and len(args) == 2
+                    and len(args) == BITWISE_ARITY[item["callee"]]
                     and all(
                         type(arg) is dict
                         and arg.get("type_id") == "i64"

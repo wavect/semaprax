@@ -4,7 +4,8 @@ Run: python3 -I -B scripts/graph_review/measure_contract_batch.py \
     --compiler /absolute/path/to/spx --scratch /absolute/private/directory
 
 Three pairs alternate execution order. Each single measurement includes two
-fresh CLI processes; each batch measurement includes one. JSON stdout records
+fresh CLI processes. A batch uses one graph command and separate solver
+processes. JSON stdout records
 source and report sizes, function/template counts, and elapsed wall seconds.
 """
 
@@ -23,13 +24,23 @@ CLI = HERE / "verify_contracts.py"
 
 
 def encode(value):
-    return (json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
-                       separators=(",", ":")) + "\n").encode()
+    return (
+        json.dumps(
+            value,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode()
 
 
 def run(command):
     start = time.perf_counter()
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120
+    )
     elapsed = time.perf_counter() - start
     if result.returncode != 0 or result.stderr:
         raise RuntimeError(
@@ -49,8 +60,17 @@ def main():
     if not compiler.is_file():
         parser.error("--compiler must be a file")
     original = [path.read_bytes() for path in SOURCES]
-    common = [sys.executable, "-I", "-B", str(CLI), "--compiler", str(compiler),
-              "--scratch", str(args.scratch), "--variant-induction"]
+    common = [
+        sys.executable,
+        "-I",
+        "-B",
+        str(CLI),
+        "--compiler",
+        str(compiler),
+        "--scratch",
+        str(args.scratch),
+        "--variant-induction",
+    ]
 
     def singles():
         reports, elapsed = [], 0.0
@@ -79,40 +99,81 @@ def main():
             batch_doc = json.loads(batch_raw)
             if batch_doc["schema"] != "semaprax.graph-contract-batch.v1":
                 raise ValueError("unexpected batch schema")
+            if batch_doc["status"] != "proved" or batch_doc["authority"] != "none":
+                raise ValueError("unexpected batch verdict or authority")
             items = batch_doc["items"]
             if len(items) != len(single_docs):
                 raise ValueError("batch item count differs")
-            for raw, single, item in zip(single_raw, single_docs, items, strict=True):
+            for data, raw, single, item in zip(
+                original, single_raw, single_docs, items, strict=True
+            ):
+                if (
+                    item["status"] != "proved"
+                    or item["engine"] != "variant_induction"
+                    or item["input"]["source"]
+                    != "sha256:" + hashlib.sha256(data).hexdigest()
+                    or item["input"]["compiler"] != items[0]["input"]["compiler"]
+                ):
+                    raise ValueError("unexpected proof or input binding")
                 if "tools" in item or batch_doc["tools"] != single["tools"]:
                     raise ValueError("batch tool identities differ")
                 if item.get("schema") != single.get("schema"):
                     raise ValueError("item schema differs")
                 if encode({**item, "tools": batch_doc["tools"]}) != raw:
                     raise ValueError("ordered batch item differs from single report")
-            if previous_singles is not None and (single_raw != previous_singles or
-                                                 batch_raw != previous_batch):
+            if previous_singles is not None and (
+                single_raw != previous_singles or batch_raw != previous_batch
+            ):
                 raise ValueError("full report bytes changed between pairs")
             previous_singles, previous_batch = single_raw, batch_raw
-            timings.append(dict(order=order, singles_seconds=single_time,
-                                batch_seconds=batch_time))
+            timings.append(
+                dict(order=order, singles_seconds=single_time, batch_seconds=batch_time)
+            )
     finally:
         if [path.read_bytes() for path in SOURCES] != original:
             raise RuntimeError("source changed during measurement")
 
-    workloads = [dict(source=path.name, source_bytes=len(data),
-                      source_sha256=hashlib.sha256(data).hexdigest(),
-                      report_bytes=len(raw), functions=len(doc["functions"]),
-                      templates=len(doc["templates"]))
-                 for path, data, raw, doc in zip(SOURCES, original, single_raw,
-                                                 single_docs, strict=True)]
-    print(json.dumps(dict(schema="semaprax.contract-batch-measurement.v1",
-                          workloads=workloads, batch_report_bytes=len(batch_raw),
-                          pairs=timings), sort_keys=True, separators=(",", ":")))
+    workloads = [
+        dict(
+            source=path.name,
+            source_bytes=len(data),
+            source_sha256=hashlib.sha256(data).hexdigest(),
+            report_bytes=len(raw),
+            functions=len(doc["functions"]),
+            templates=len(doc["templates"]),
+        )
+        for path, data, raw, doc in zip(
+            SOURCES, original, single_raw, single_docs, strict=True
+        )
+    ]
+    print(
+        json.dumps(
+            dict(
+                schema="semaprax.contract-batch-measurement.v1",
+                compiler=items[0]["input"]["compiler"],
+                tools_sha256=hashlib.sha256(encode(batch_doc["tools"])).hexdigest(),
+                graph_batch=batch_doc["graph_batch"],
+                batch_sha256=hashlib.sha256(batch_raw).hexdigest(),
+                workloads=workloads,
+                batch_report_bytes=len(batch_raw),
+                pairs=timings,
+            ),
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    )
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as error:
         print(f"measurement failed: {error}", file=sys.stderr)
         sys.exit(1)

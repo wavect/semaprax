@@ -38,6 +38,43 @@ fn main() -> i64
 
 
 class Selection(unittest.TestCase):
+    def test_batch_refuses_drift_before_publication(self):
+        from unittest.mock import patch
+        import graph_batch
+
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work).resolve()
+            first, last = folder / "first", folder / "last"
+            tool = folder / "tool"
+            for changed in (first, last, tool):
+                with self.subTest(changed=changed.name):
+                    for path in (first, last, tool):
+                        path.write_bytes(b"before")
+
+                    def change(*args):
+                        changed.write_bytes(b"after!")
+                        return {"status": "proved"}
+
+                    with (
+                        patch.object(verify, "tool_ids", return_value={}),
+                        patch.object(graph_batch, "CompiledGraphs") as graphs,
+                        patch.object(
+                            verify, "_analyze", return_value={"status": "proved"}
+                        ),
+                        patch.object(verify, "_isolated_item", side_effect=change),
+                    ):
+                        graphs.return_value.take.return_value = (b"{}", "unused")
+                        with self.assertRaisesRegex(
+                            ValueError, "tool drift|source drift"
+                        ):
+                            verify.generate_batch(tool, [first, last])
+                        graphs.assert_called_once()
+
+    def test_batch_count_limits_before_compilation(self):
+        for size in (0, 1, 17):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "2 to 16"):
+                verify.generate_batch(Path("unused"), [Path("unused")] * size)
+
     def test_self_and_mutual_calls(self):
         def fn(*names):
             return dict(
@@ -185,9 +222,18 @@ class Installed(unittest.TestCase):
 
         def batch(files, code, *extra):
             cmd = [
-                sys.executable, "-I", "-B", verify.__file__,
-                "--compiler", os.environ["SPX"], "--scratch", self.root,
-                "--batch", *files, "--variant-induction", *extra,
+                sys.executable,
+                "-I",
+                "-B",
+                verify.__file__,
+                "--compiler",
+                os.environ["SPX"],
+                "--scratch",
+                self.root,
+                "--batch",
+                *files,
+                "--variant-induction",
+                *extra,
             ]
             p = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120)
             self.assertEqual(p.returncode, code, (p.stderr, p.stdout[-900:]))
@@ -198,16 +244,23 @@ class Installed(unittest.TestCase):
             self.assertEqual(p.stderr, b"")
             report = json.loads(p.stdout)
             self.assertEqual(p.stdout, verify.review.encode(report))
-            self.assertEqual(report["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code])
+            self.assertEqual(
+                report["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code]
+            )
             self.assertEqual(report["authority"], "none")
             self.assertFalse(report["runtime_limits_proved"])
             return report
 
         incomplete = batch(paths[:2], 4)
-        self.assertEqual([row["status"] for row in incomplete["items"]], ["proved", "incomplete"])
+        self.assertEqual(
+            [row["status"] for row in incomplete["items"]], ["proved", "incomplete"]
+        )
         report = batch(paths, 3)
         self.assertEqual(report["schema"], "semaprax.graph-contract-batch.v1")
-        self.assertEqual([row["status"] for row in report["items"]], ["proved", "incomplete", "refuted"])
+        self.assertEqual(
+            [row["status"] for row in report["items"]],
+            ["proved", "incomplete", "refuted"],
+        )
         for source, code, row in zip(sources, (0, 4, 3), report["items"]):
             standalone = self.run_check(source, code, "--variant-induction")
             self.assertEqual(standalone.pop("tools"), report["tools"])
@@ -219,7 +272,13 @@ class Installed(unittest.TestCase):
         self.assertEqual(batch(paths, 3, "--verify", receipt), report)
         brief = batch(paths, 3, "--verify", receipt, "--compact")
         self.assertEqual(brief["full"], verify.review.digest(raw))
-        self.assertEqual([row["status"] for row in brief["items"]], ["proved", "incomplete", "refuted"])
+        self.assertEqual(
+            [row["status"] for row in brief["items"]],
+            ["proved", "incomplete", "refuted"],
+        )
+        for full, compact in zip(report["items"], brief["items"], strict=True):
+            standalone = verify.review.encode(dict(full, tools=report["tools"]))
+            self.assertEqual(compact["full"], verify.review.digest(standalone))
         batch([paths[1], paths[0], paths[2]], 2, "--verify", receipt)
         batch(paths, 2, "--compact", "--max-bytes", "1")
         invalid = self.root / "invalid.spx"

@@ -55,12 +55,120 @@ def recursive(nodes):
 
 def generate(compiler, source, *, variant_induction=False):
     tools = tool_ids(variant_induction=variant_induction)
+    data = review.read(source, review.MAX_SOURCE)
+    raw, binary = review.compile_snapshot(compiler, data)
+    result = _analyze(compiler, data, raw, binary, variant_induction)
+    require(
+        tool_ids(variant_induction=variant_induction) == tools
+        and regression.file_digest(compiler) == binary,
+        "tool drift",
+    )
+    require(review.read(source, review.MAX_SOURCE) == data, "source drift")
+    return dict(result, tools=tools)
+
+
+def _isolated_item(compiler, source, graph, binary, variant_induction, tools):
+    # A previous solver query can change Z3's choice of a valid witness.
+    # Run subsequent modules in fresh interpreters. Only this process holds
+    # the live compiler inventory. There is no CLI for loading saved graphs.
+    command = [
+        sys.executable,
+        "-I",
+        "-B",
+        "-c",
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        "import verify_contracts; verify_contracts._child()",
+        str(Path(__file__).resolve().parent),
+        str(compiler),
+        binary,
+        str(len(source)),
+        str(int(variant_induction)),
+        tempfile.gettempdir(),
+    ]
+    completed = subprocess.run(
+        command, input=source + graph, capture_output=True, timeout=240
+    )
+    require(
+        completed.returncode == 0 and not completed.stderr,
+        "batch module verification failed",
+    )
+    item = review.decode(completed.stdout, review.MAX_REPORT)
+    require(
+        item.pop("tools") == tools
+        and item["input"]["compiler"] == binary
+        and item["input"]["source"] == review.digest(source)
+        and item["input"]["graph"] == review.digest(graph),
+        "batch module drift",
+    )
+    return item
+
+
+def _child():
+    _, _, compiler, binary, length, mode, scratch = sys.argv
+    tempfile.tempdir = scratch
+    length = int(length)
+    require(0 <= length <= review.MAX_SOURCE, "source limit")
+    data = sys.stdin.buffer.read(length)
+    graph = sys.stdin.buffer.read(review.MAX_GRAPH + 1)
+    require(len(data) == length and len(graph) <= review.MAX_GRAPH, "graph frame")
+    variant_induction = mode == "1"
+    tools = tool_ids(variant_induction=variant_induction)
+    result = _analyze(Path(compiler), data, graph, binary, variant_induction)
+    require(tool_ids(variant_induction=variant_induction) == tools, "tool drift")
+    sys.stdout.buffer.write(render(dict(result, tools=tools), False, review.MAX_REPORT))
+
+
+def generate_batch(compiler, sources, *, variant_induction=False):
+    import graph_batch
+
+    require(2 <= len(sources) <= 16, "expected 2 to 16 contract modules")
+    data = [review.read(path, review.MAX_SOURCE) for path in sources]
+    driver = Path(graph_batch.__file__).resolve()
+    driver_id = regression.file_digest(driver)
+    tools = tool_ids(variant_induction=variant_induction)
+    original = graph_batch.stamp(compiler)
+    binary = regression.file_digest(compiler)
+    # Only the compiler's live, request-bound graph inventory is shared.
+    # Each call creates a new profile, call graph and set of obligations.
+    graphs = graph_batch.CompiledGraphs(compiler, data, binary)
+    items = []
+    remaining = review.MAX_REPORT
+    for source in data:
+        raw, _ = graphs.take(compiler, binary, source)
+        if items:
+            item = _isolated_item(
+                compiler, source, raw, binary, variant_induction, tools
+            )
+        else:
+            item = _analyze(compiler, source, raw, binary, variant_induction)
+        remaining -= len(review.encode(item))
+        require(remaining >= 0, "full report too large")
+        items.append(item)
+    require(
+        regression.file_digest(driver) == driver_id
+        and tool_ids(variant_induction=variant_induction) == tools
+        and regression.file_digest(compiler) == binary
+        and graph_batch.stamp(compiler) == original,
+        "tool drift",
+    )
+    for path, snapshot in zip(sources, data, strict=True):
+        require(review.read(path, review.MAX_SOURCE) == snapshot, "source drift")
+    return dict(
+        schema="semaprax.graph-contract-batch.v1",
+        authority="none",
+        runtime_limits_proved=False,
+        graph_batch=driver_id,
+        tools=tools,
+        items=items,
+        status=prove_calls.worst(item["status"] for item in items),
+    )
+
+
+def _analyze(compiler, data, raw, binary, variant_induction):
     import induction
     import body_proof
     import variant_calls
 
-    data = review.read(source, review.MAX_SOURCE)
-    raw, binary = review.compile_snapshot(compiler, data)
     graph = review.decode(raw)
     variants = any(
         n.get("kind") == "variant" and n.get("identity_origin") != "compiler_owned"
@@ -133,12 +241,6 @@ def generate(compiler, source, *, variant_induction=False):
             compiler, data, info, nodes, variants=variants, profile=profile
         )
     groups, status = prove_calls.summarize(rows, templates)
-    require(
-        tool_ids(variant_induction=variant_induction) == tools
-        and regression.file_digest(compiler) == binary,
-        "tool drift",
-    )
-    require(review.read(source, review.MAX_SOURCE) == data, "source drift")
     return dict(
         schema="semaprax.graph-contract-check.v1",
         authority="none",
@@ -148,10 +250,26 @@ def generate(compiler, source, *, variant_induction=False):
         functions=rows,
         templates=groups,
         input=info,
-        tools=tools,
         runtime_limits_proved=False,
         limits=limits,
     )
+
+
+def _compact(result, digest):
+    pack = (
+        prove_induction.packed
+        if result["engine"] in ("induction", "variant_induction")
+        else prove_calls.packed
+    )
+    brief = pack(result, digest)
+    brief.update(
+        schema="semaprax.compact-graph-contract-check.v1",
+        engine=result["engine"],
+        variants=result["variants"],
+        authority="none",
+        runtime_limits_proved=False,
+    )
+    return brief
 
 
 def render(result, compact, budget, prior=None):
@@ -159,19 +277,23 @@ def render(result, compact, budget, prior=None):
     require(len(raw) <= review.MAX_REPORT, "full report too large")
     require(prior is None or prior == raw, "stale receipt")
     if compact:
-        pack = (
-            prove_induction.packed
-            if result["engine"] in ("induction", "variant_induction")
-            else prove_calls.packed
-        )
-        brief = pack(result, review.digest(raw))
-        brief.update(
-            schema="semaprax.compact-graph-contract-check.v1",
-            engine=result["engine"],
-            variants=result["variants"],
-            authority="none",
-            runtime_limits_proved=False,
-        )
+        if result.get("schema") == "semaprax.graph-contract-batch.v1":
+            brief = dict(
+                schema="semaprax.compact-graph-contract-batch.v1",
+                authority="none",
+                runtime_limits_proved=False,
+                status=result["status"],
+                full=review.digest(raw),
+                items=[
+                    _compact(
+                        item,
+                        review.digest(review.encode(dict(item, tools=result["tools"]))),
+                    )
+                    for item in result["items"]
+                ],
+            )
+        else:
+            brief = _compact(result, review.digest(raw))
         raw = review.encode(brief)
     require(len(raw) <= budget <= review.MAX_REPORT, "response limit")
     return raw
@@ -179,8 +301,13 @@ def render(result, compact, budget, prior=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    for name in ("compiler", "source", "scratch", "verify"):
+    for name in ("compiler", "scratch", "verify"):
         parser.add_argument("--" + name, type=Path, required=name != "verify")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--source", type=Path)
+    inputs.add_argument(
+        "--batch", type=Path, nargs="+", action="append", metavar="FILE"
+    )
     parser.add_argument("--compact", action="store_true")
     parser.add_argument(
         "--variant-induction",
@@ -198,9 +325,15 @@ def main():
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        result = generate(
-            args.compiler, args.source, variant_induction=args.variant_induction
-        )
+        if args.batch is None:
+            result = generate(
+                args.compiler, args.source, variant_induction=args.variant_induction
+            )
+        else:
+            require(len(args.batch) == 1, "supply --batch once")
+            result = generate_batch(
+                args.compiler, args.batch[0], variant_induction=args.variant_induction
+            )
         wire = render(result, args.compact, args.max_bytes, prior)
         require(
             not args.verify or review.read(args.verify, review.MAX_REPORT) == prior,

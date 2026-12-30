@@ -358,6 +358,9 @@ fn emit_native_prelude_inner(
     if (breadth && strings.length_delimited) || toolkit || reads || resource_search {
         output.push_str(include_str!("text_search.c"));
     }
+    if (breadth && strings.length_delimited) || reads {
+        output.push_str(include_str!("text_count.c"));
+    }
     if breadth {
         output.push_str(if strings.length_delimited {
             NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C
@@ -625,9 +628,7 @@ fn program_uses_string_ops_v2(program: &ResolvedProgram, include_instances: bool
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in string_runtime_functions(program, include_instances) {
         pending.push(&function.body);
-        for contract in function.requires.iter().chain(&function.ensures) {
-            pending.push(contract);
-        }
+        pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
@@ -1388,9 +1389,7 @@ static __attribute__((unused)) bool spx_string_contains(const char *value, const
     return spx_text_search_v1(value, value_len, needle, needle_len, 0) != UINT64_MAX;
 }
 static __attribute__((unused)) int64_t spx_string_len_chars(const char *value) {
-    uint64_t length = spx_string_length_v10(value), count = UINT64_C(0);
-    for (uint64_t offset = UINT64_C(0); offset < length; ++offset)
-        if ((((const uint8_t *)value)[offset] & UINT8_C(0xc0)) != UINT8_C(0x80)) ++count;
+    uint64_t count = spx_utf8_count_v1(value, spx_string_length_v10(value));
     if (count > (uint64_t)INT64_MAX) spx_runtime_invariant_failure("string character length overflow");
     return (int64_t)count;
 }

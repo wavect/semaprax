@@ -1,3 +1,11 @@
+## Count Unicode scalars in eight-byte groups
+
+- [Native character counts](docs/STRING-OPS-V1.md#counting-scalars-in-native-text)
+  share one implementation for length-delimited strings and borrowed
+  views. On a local mixed-text workload the median fell from 4.253 to
+  3.380 ms. [Bend measured 15.151 ms](docs/BEND2-REVIEW.md#counting-unicode-scalars)
+  on the same input (#3797–#3799).
+
 ## Read failed contracts at the call site
 
 - [Explain a check](scripts/graph_review/VERIFY-CONTRACTS.md#explain-a-failed-check)

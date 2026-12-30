@@ -220,6 +220,58 @@ def validate_delimiter(report, fixtures):
         )
 
 
+def validate_counts(report, fixtures):
+    import scalar_count as counts
+
+    require(
+        type(report) is dict
+        and report.get("schema") == "semaprax.scalar-count.native.v1"
+        and report.get("authority") is False
+        and report.get("bend_revision") == counts.BEND
+        and report.get("bend_tree") == counts.TREE
+        and report.get("flags") == FLAGS
+        and type(report.get("bend_threads")) is int
+        and report["bend_threads"] == 1,
+        "unexpected count profile",
+    )
+    tools = report.get("tools")
+    require(
+        type(tools) is dict
+        and set(tools) == {"before", "emitter", "runner", "helper", "bun", "clang"}
+        and all(valid_identity(value) for value in tools.values())
+        and tools["before"] != tools["emitter"]
+        and tools["runner"] == identity(Path(counts.__file__))
+        and tools["helper"] == identity(counts.HELPER),
+        "invalid counting tools",
+    )
+    validate_samples(
+        report, fixtures, counts.ORIGINS, counts.PINS, counts.ORDERS, counts.expected
+    )
+    # Bind this measurement to the actual emitted units for both
+    # SEMAPRAX revisions and the pinned Bend source tree.
+    units = {
+        "after": {
+            "sha256": "302657ff3b1197e0cfde151ba6bd8f83762769b59fdd73c03a6d13f598a08486",
+            "size": 57854,
+        },
+        "before": {
+            "sha256": "8c9d79772f31d2b2ad74a441de2c29d68cb71baedc9e3e1813586cf90ba9a4bd",
+            "size": 57164,
+        },
+        "bend": {
+            "sha256": "23bf8a76faa7c00664bc5033f8b6c484388eb9397a1a19519242b7931525254d",
+            "size": 84487,
+        },
+    }
+    require(
+        all(
+            report["arms"][name]["translation_unit"] == unit
+            for name, unit in units.items()
+        ),
+        "count translation unit drift",
+    )
+
+
 def validate_runtime(report, fixtures):
     import runtime_fold as runtime
 
@@ -342,7 +394,17 @@ def render(receipt):
     fixed = (
         type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
     )
-    if type(report) is dict and report.get("schema") in (
+    if (
+        type(report) is dict
+        and report.get("schema") == "semaprax.scalar-count.native.v1"
+    ):
+        import scalar_count
+
+        fixtures = scalar_count.FIXTURES
+        validate_counts(report, fixtures)
+        origins = scalar_count.ORIGINS
+        schema = "semaprax.scalar-count.source-tokens.v1"
+    elif type(report) is dict and report.get("schema") in (
         "semaprax.delimiter.native.v1",
         "semaprax.delimiter-interval.native.v1",
     ):

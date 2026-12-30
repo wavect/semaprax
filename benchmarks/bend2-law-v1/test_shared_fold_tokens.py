@@ -47,6 +47,32 @@ class SharedFoldReceiptTests(unittest.TestCase):
                 target[path[-1]] = replacement
                 shared_fold_tokens.validate_delimiter(changed, fixtures)
 
+    def test_scalar_count_receipt_bindings(self):
+        fixtures = HERE / "fixtures/scalar-count-v1"
+        report = json.loads((HERE / "evidence/scalar-count-v1.json").read_bytes())
+        shared_fold_tokens.validate_counts(report, fixtures)
+        for path, replacement in [
+            (("bend_tree",), "0" * 64),
+            (("tools", "helper"), report["tools"]["runner"]),
+            (("tools", "before"), report["tools"]["emitter"]),
+            (
+                ("arms", "after", "translation_unit"),
+                report["arms"]["before"]["translation_unit"],
+            ),
+            (("arms", "bend", "source"), report["arms"]["after"]["source"]),
+            (("answer",), "10485760\n"),
+            (("samples", 0, "stdout"), "wrong\n"),
+            (("samples",), report["samples"][:-1]),
+            (("arms", "after", "median_ns"), 0),
+        ]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                changed = copy.deepcopy(report)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = replacement
+                shared_fold_tokens.validate_counts(changed, fixtures)
+
     def test_delimiter_interval_receipt_bindings(self):
         fixtures = HERE / "fixtures/delimiter-v1"
         report = json.loads((HERE / "evidence/delimiter-interval-v1.json").read_bytes())

@@ -1358,3 +1358,53 @@ python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/delimiter-interval
 } | clang -x c -std=c11 -O2 -Wall -Wextra -Werror -DSPX_NO_ENTRY_WRAPPER \
   - -o "$PROBE" && "$PROBE"
 ```
+
+## Counting Unicode scalars
+
+How much time does it take to count the characters in a mixed string
+repeatedly? The [SEMAPRAX](../benchmarks/bend2-law-v1/fixtures/scalar-count-v1/scan.spx)
+and [Bend](../benchmarks/bend2-law-v1/fixtures/scalar-count-v1/scan.bend)
+programs build 4,096 copies of `aé日🙂`. Each copy has four scalars in
+ten UTF-8 bytes. Both programs count the resulting 16,384 scalars 256
+times and sum the counts. The [runner](../benchmarks/bend2-law-v1/scalar_count.py)
+decodes independently specified bytes with Python. All
+[21 observations](../benchmarks/bend2-law-v1/evidence/scalar-count-v1.json)
+returned its expected `4194304`.
+
+| Native program | Median ms (range) | Binary bytes | Source tokens (o200k / cl100k) |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX byte loop | 4.253 (3.694–5.775) | 34,648 | 102 / 103 |
+| SEMAPRAX eight-byte counter | 3.380 (2.460–3.767) | 34,648 | 102 / 103 |
+| Bend Base tail-recursive count | 15.151 (14.092–19.467) | 71,528 | 104 / 105 |
+
+On December 30, 2026, Apple clang 21 compiled all three C units with
+`-std=c11 -O3 -pthread -lm` on arm64 macOS. After one warm-up per arm,
+all six orders ran once. The new counter finished earlier in each
+paired block. The median fell by 20.5% and the generated C grew by
+690 bytes. The runner checks that reversing just the new helper and
+its call restores the old C exactly. The [token counts](../benchmarks/bend2-law-v1/evidence/scalar-count-tokens-v1.json)
+include both complete source files, including their final newlines.
+
+The timing covers process launch through exit, including construction
+and printing. SEMAPRAX doubles a string twelve times and scans UTF-8.
+Bend uses `String.repeat` and the tail-recursive `String.ends_with.len`
+from [Base](https://github.com/bendlang/bend/blob/fb12d83788db5ee99726d1d3b5990e0db023b526/bend2/base.bend#L2351-L2357)
+on its character list. Representation and construction costs differ.
+This measures one repeated count on one machine. It leaves substring
+copying, grapheme segmentation and parallel speed unmeasured.
+
+Use the [same offline setup](#reproduce-the-comparison) and the
+[Bend tree from the delimiter run](#single-byte-delimiters).
+Use a focused emitter with the previous byte loop from `b8e0f04317`
+as `OLD` and one with the [new counter](STRING-OPS-V1.md#counting-scalars-in-native-text)
+as `EMITTER`. Choose a fresh private directory for `SCRATCH` and an
+output path outside it for `REPORT`. The last command authenticates
+the recorded C identities and recomputes the token counts.
+
+```sh
+D=benchmarks/bend2-law-v1
+python3 -IB "$D/scalar_count.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/scalar-count-v1.json" \
+  --verify "$D/evidence/scalar-count-tokens-v1.json"
+```

@@ -547,3 +547,45 @@ fn main() -> i64 {
     assert_eq!(fixture.native(&probe, "-O2"), "62253 comparisons\n");
     fixture.cleanup();
 }
+
+#[test]
+fn utf8_scalar_count_agrees_for_owners_and_unaligned_views() {
+    let source = r#"module counters;
+
+@id("counts.view")
+fn count(text: borrow str) -> i64 { string_len_chars(text) }
+
+@id("counts.main")
+fn main() -> i64 {
+    let text = "a\u{0}é日🙂e\u{301}";
+    string_len_chars(text) * 100 + count(string_as_str(text))
+}
+"#;
+    let ast = parse(source, Path::new("counts.spx")).unwrap();
+    let diagnostics = verify::verify(&ast);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let generated = semaprax::codegen::emit_c(&ast).unwrap();
+    assert_eq!(
+        generated
+            .matches("static uint64_t spx_utf8_count_v1(")
+            .count(),
+        1
+    );
+    assert!(generated.contains("spx_utf8_count_v1(value, spx_string_length_v10(value))"));
+    assert!(generated.contains("spx_utf8_count_v1(value, length)"));
+    if !command_available("clang") {
+        return;
+    }
+    let mut fixture = Fixture::new(source);
+    assert_eq!(
+        fixture.native(&format!("#undef SPX_NO_ENTRY_WRAPPER\n{generated}"), "-O2"),
+        "707\n"
+    );
+    let probe = [
+        generated.as_str(),
+        include_str!("../../benchmarks/bend2-law-v1/scalar_count_probe.c"),
+    ]
+    .join("\n");
+    assert_eq!(fixture.native(&probe, "-O2"), "");
+    fixture.cleanup();
+}

@@ -1,0 +1,17 @@
+module scan;
+
+@id("scan.main")
+fn main() -> i64 {
+    let mut text = "aé日🙂";
+    for i in 0..12 {
+        let copy = string_from_str(string_as_str(text));
+        text += copy;
+    }
+    let mut total = 0;
+    let mut count = 256;
+    while count > 0 {
+        count = count - 1;
+        total = total + string_len_chars(text);
+    }
+    total
+}

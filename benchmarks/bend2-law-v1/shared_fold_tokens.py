@@ -167,9 +167,22 @@ def validate_packed(report, fixtures):
 def validate_delimiter(report, fixtures):
     import delimiter
 
+    interval = (
+        type(report) is dict
+        and report.get("schema") == "semaprax.delimiter-interval.native.v1"
+    )
+    if interval:
+        import delimiter_interval
+
+    runner = delimiter_interval if interval else delimiter
+    expected_tools = {"before", "emitter", "bun", "runner", "clang"}
+    if interval:
+        expected_tools.add("core")
+
     require(
         type(report) is dict
-        and report.get("schema") == "semaprax.delimiter.native.v1"
+        and report.get("schema")
+        in ("semaprax.delimiter.native.v1", "semaprax.delimiter-interval.native.v1")
         and report.get("authority") is False
         and report.get("bend_revision") == delimiter.BEND
         and report.get("bend_tree") == delimiter.TREE
@@ -181,10 +194,10 @@ def validate_delimiter(report, fixtures):
     tools = report.get("tools")
     require(
         type(tools) is dict
-        and set(tools) == {"before", "emitter", "bun", "runner", "clang"}
+        and set(tools) == expected_tools
         and all(valid_identity(value) for value in tools.values())
         and tools["before"] != tools["emitter"]
-        and tools["runner"] == identity(Path(delimiter.__file__)),
+        and tools["runner"] == identity(Path(runner.__file__)),
         "invalid delimiter tools",
     )
     validate_samples(
@@ -195,6 +208,16 @@ def validate_delimiter(report, fixtures):
         delimiter.ORDERS,
         delimiter.expected,
     )
+    if interval:
+        arms = report["arms"]
+        require(
+            tools["core"] == identity(Path(delimiter.__file__))
+            and all(
+                arms[name]["translation_unit"] == unit
+                for name, unit in delimiter_interval.UNITS.items()
+            ),
+            "invalid interval comparison",
+        )
 
 
 def validate_runtime(report, fixtures):
@@ -319,13 +342,16 @@ def render(receipt):
     fixed = (
         type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
     )
-    if type(report) is dict and report.get("schema") == "semaprax.delimiter.native.v1":
+    if type(report) is dict and report.get("schema") in (
+        "semaprax.delimiter.native.v1",
+        "semaprax.delimiter-interval.native.v1",
+    ):
         import delimiter
 
         fixtures = delimiter.FIXTURES
         validate_delimiter(report, fixtures)
         origins = delimiter.ORIGINS
-        schema = "semaprax.delimiter.source-tokens.v1"
+        schema = report["schema"].replace(".native.", ".source-tokens.")
     elif (
         type(report) is dict
         and report.get("schema") == "semaprax.runtime-fold.native.v1"

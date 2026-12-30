@@ -3,6 +3,9 @@
 - [Native `string_find`](docs/TEXT-TOOLKIT-V1.md#reusing-overlapping-searches)
   can reuse a previous hit or miss inside a loop over two immutable strings.
   A new loop invocation starts with no saved result (#3775).
+- In a [repeat of the delimiter comparison](docs/BEND2-REVIEW.md#reusing-overlapping-searches),
+  median process time fell from 9.149 to 2.613 ms. Bend PR 2407 took
+  8.447 ms on the same overlapping searches (#3774).
 
 ## Check one export across four clients
 

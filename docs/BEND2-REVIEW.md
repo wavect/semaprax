@@ -1305,3 +1305,56 @@ For the independent byte probe, choose a fresh executable path for `PROBE`.
   cat src/codegen/native_emit/text_search.c "$D/byte_search_probe.c"
 } | clang -x c -std=c11 -O2 -Wall -Wextra -Werror - -o "$PROBE" && "$PROBE"
 ```
+
+## Reusing overlapping searches
+
+We repeated the [same delimiter workload](#single-byte-delimiters) with
+the same input files and Bend revision. The SEMAPRAX loop now
+[remembers the last search interval](TEXT-TOOLKIT-V1.md#reusing-overlapping-searches).
+For this descending sequence of single-byte searches, each step exposes
+just one new byte. The previous implementation called `memchr` on the
+entire remaining suffix each time. All [21 processes](../benchmarks/bend2-law-v1/evidence/delimiter-interval-v1.json)
+printed `805404675`.
+
+| Local native build | Median ms (range) | Executable bytes | cl100k_base / o200k_base |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX single-byte dispatch | 9.149 (7.700–11.154) | 34,936 | 156 / 156 |
+| SEMAPRAX interval reuse | 2.613 (2.356–3.564) | 34,936 | 156 / 156 |
+| Bend PR 2407 | 8.447 (7.313–10.713) | 71,416 | 193 / 193 |
+
+On this workload, the previous SEMAPRAX median was 3.50 times the new
+median and Bend's was 3.23 times the new median. Both baselines also
+varied between experiments. Compare within each run. The same Apple
+clang 21 flags, one Bend thread and six balanced orders apply here.
+The times include process startup, buffer construction, printing and exit
+on arm64 macOS. Compilation is excluded. The
+[source counts](../benchmarks/bend2-law-v1/evidence/delimiter-interval-tokens-v1.json)
+include both complete programs.
+
+The gain comes from reusing earlier results. Isolated search throughput
+and single-pass parsing remain unmeasured here. Jumping beyond a hit
+can require a new scan, and the extra branches and two words of local
+state may cost more than they save on short inputs. The
+[runner](../benchmarks/bend2-law-v1/delimiter_interval.py) pins all three
+C files and checks that removing the helper, local and changed call and
+undoing the shift in temporary numbers recovers the prior C exactly.
+The separate [byte oracle](../benchmarks/bend2-law-v1/find_interval_probe.c)
+checked 62,253 individual results and 810 invalid starts.
+
+Use the [setup above](#single-byte-delimiters) with `OLD` from
+`a42231d552`, `EMITTER` from `b8e0f04317`, an empty scratch directory,
+and a fresh path for the probe executable.
+
+```sh
+D=benchmarks/bend2-law-v1
+python3 -IB "$D/delimiter_interval.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/delimiter-interval-v1.json" \
+  --verify "$D/evidence/delimiter-interval-tokens-v1.json"
+{
+  "$EMITTER" "$D/fixtures/delimiter-v1/scan.spx"
+  cat "$D/find_interval_probe.c"
+} | clang -x c -std=c11 -O2 -Wall -Wextra -Werror -DSPX_NO_ENTRY_WRAPPER \
+  - -o "$PROBE" && "$PROBE"
+```

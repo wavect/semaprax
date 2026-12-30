@@ -47,6 +47,34 @@ class SharedFoldReceiptTests(unittest.TestCase):
                 target[path[-1]] = replacement
                 shared_fold_tokens.validate_delimiter(changed, fixtures)
 
+    def test_delimiter_interval_receipt_bindings(self):
+        fixtures = HERE / "fixtures/delimiter-v1"
+        report = json.loads((HERE / "evidence/delimiter-interval-v1.json").read_bytes())
+        shared_fold_tokens.validate_delimiter(report, fixtures)
+        for path, replacement in [
+            (("schema",), "semaprax.delimiter.native.v1"),
+            (("tools", "core"), report["tools"]["runner"]),
+            (
+                ("arms", "bend", "translation_unit"),
+                report["arms"]["after"]["translation_unit"],
+            ),
+            (("tools", "runner"), report["tools"]["emitter"]),
+            (
+                ("arms", "before", "translation_unit"),
+                report["arms"]["after"]["translation_unit"],
+            ),
+            (("arms", "after", "source"), report["arms"]["bend"]["source"]),
+            (("samples", 0, "stdout"), "wrong\n"),
+            (("samples",), report["samples"][:-1]),
+        ]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                changed = copy.deepcopy(report)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = replacement
+                shared_fold_tokens.validate_delimiter(changed, fixtures)
+
     def test_runtime_counts_bind_both_probes_and_all_outputs(self):
         import runtime_fold
 

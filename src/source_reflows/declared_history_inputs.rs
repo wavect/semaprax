@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         136553,
-        "a8ec86453f86c31807b6403ddfe33ae0e8ecce4b99143668dccee5b00b5f9ac6",
+        "01b4194af07d93946ce7c30a3f050b0a42bf0a3c6c2673fd4a178fbfb3e2540f",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",
@@ -355,7 +355,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-37.json"
         )),
         1602525,
-        "9a25dc34e982200a1af7f6e6ec26225112fffaf2d1cf552f0b4da24bd282898c",
+        "aabcca21d6a216767dd9ce60b0803c1d598160e3070bad6fa3e304a5e057d1a6",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-38.json",

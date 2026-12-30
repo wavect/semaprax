@@ -52,11 +52,27 @@ interpreter. Guided scalar inputs are restricted to at most 64 by-value `i64`, `
 analyzer and `i64` and `bool`. A
 zero-argument function has one candidate. Unsupported analysis is deferred.
 
-For one admitted optional input or flat record input use the ordinary sample sequence and budgets.
-This path records `mode: "sample"`, an empty `domains` array, `total: null`
-and `complete: false`. It never infers a finite product. Strict mode
-returns 3 on a counterexample and 4 for passing samples. The mutation
-audit remains restricted to its original scalar inputs.
+For a single `Option<bool>`, or one admitted flat record of one to eight
+fields containing only `bool` and `Option<bool>`, guided search uses the
+exact finite product. A bool ranges from `false` to `true`. An optional bool
+ranges from `None` through `Some(false)` to `Some(true)`. The rightmost field
+varies fastest. The reported domain minimum and maximum are whole parameter
+values, and `total` is the exact product size.
+
+When the product fits `--max-cases`, guided search visits its values in
+order until completion, the first counterexample or a deferral.
+Otherwise it remains an incomplete sample of unique ranks
+`floor(i * (total - 1) / (budget - 1))` for `i` from zero to `budget - 1`.
+A one-case budget selects rank zero. Other admitted optional and record inputs
+use the ordinary sample sequence, with `mode: "sample"`, empty `domains`,
+`total: null` and `complete: false`. Strict mode returns 3 on a
+counterexample and 4 for passing incomplete samples. Exhaustion establishes
+coverage only for this finite input domain under the reference interpreter.
+Mutation audit remains restricted to its original scalar inputs.
+
+The [permissions example](../benchmarks/cross-language-v1/ailang/permissions.md)
+has two optional booleans and one required boolean. A budget of 18 covers
+every combination. With 17 the control stays inconclusive.
 
 For scalar inputs, use the following search.
 

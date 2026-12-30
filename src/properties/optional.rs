@@ -191,6 +191,39 @@ impl Shape {
         format!("\n@id(\"{id}\")\nfn {helper}({}) -> i64 {{\n{bindings}    let semaprax_property_result = {name}({input});\n    0\n}}\n", params.join(", "))
     }
 
+    /// One digit per field. Presence and value are a single ternary digit
+    /// so None has no duplicate representations. At most 3^8 rows.
+    pub(super) fn boolean_product(&self) -> Option<(usize, impl Fn(usize) -> Value + '_)> {
+        if self
+            .fields
+            .iter()
+            .any(|field| field.kind != InputKind::Bool)
+        {
+            return None;
+        }
+        let radix = |field: &Field| if field.optional { 3usize } else { 2 };
+        let size = self.fields.iter().map(radix).product::<usize>();
+        Some((size, move |mut rank| {
+            debug_assert!(rank < size);
+            let mut values = Vec::with_capacity(self.fields.len());
+            for field in self.fields.iter().rev() {
+                let base = radix(field);
+                let digit = rank % base;
+                rank /= base;
+                values.push(if field.optional && digit == 0 {
+                    None
+                } else {
+                    Some(Value::Bool(digit == base - 1))
+                });
+            }
+            values.reverse();
+            Value::Optional(Box::new(Sample {
+                shape: self.clone(),
+                values,
+            }))
+        }))
+    }
+
     pub(super) fn sample(&self, stream: &mut u64, index: usize) -> Value {
         let values = if let Some(field) = self.single_option() {
             vec![index

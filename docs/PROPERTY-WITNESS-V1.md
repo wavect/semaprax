@@ -32,8 +32,9 @@ attempted, including filtered and trapping cases. This outcome includes
 or even the existence of an admissible input.
 
 For a single [optional or flat record input](PROPERTY-TESTS-V1.md#optional-inputs),
-the witness and guided search use the same cases as the bulk report.
-Both retain the original value during reduction. Replay with the source,
+ordinary witness search uses the bulk cases. Guided search uses those cases
+except for its finite bool/optional-bool product described in
+[guided search](PROPERTY-GUIDED-V1.md). Both retain the original value during reduction. Replay with the source,
 ID, seed and limits that produced the receipt. The record spelling
 describes the input and is outside the scalar `interpret --arg` interface.
 

@@ -148,7 +148,9 @@ two or more, each is then present alone in declaration order. During this
 prefix payloads and required fields start at zero, false or empty. Later
 cases sample presence and stagger the ordinary value sequence by field
 position. The case budget may cut this sequence short. Even a completed
-sample does not establish a proof.
+sample does not establish a proof. To visit every combination of boolean
+and optional boolean fields, use [guided search](PROPERTY-GUIDED-V1.md)
+with a large enough case budget.
 
 See [mixed fields](../benchmarks/cross-language-v1/ailang/record_fields.md)
 for a failure that requires an empty title together with a missing count.

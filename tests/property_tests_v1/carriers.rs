@@ -355,7 +355,10 @@ fn strict_cli_rejects_counterexamples_filtered_and_truncated_reports() {
         let path = temp_source::write_temp(source);
         let invoke = |strict: bool| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-            command.arg("properties").arg(&path).args(options);
+            command
+                .arg("properties")
+                .arg(path.as_os_str())
+                .args(options);
             if strict {
                 command.arg("--strict");
             }
@@ -432,7 +435,7 @@ fn brief_properties_preserves_counterexamples_and_strict_results() {
     let run = |options: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("properties")
-            .arg(&path)
+            .arg(path.as_os_str())
             .args(options)
             .output()
             .unwrap()
@@ -653,4 +656,89 @@ fn main() -> i64 { 0 }
     let read = function_entry(&report, "read_seats");
     assert_eq!(read["outcome"], "deferred");
     assert_eq!(read["reason"], "unsupported_parameter_type");
+}
+
+#[test]
+fn guided_finite_copy_record_and_optional_bool_products() {
+    let source = r#"module guided;
+@id("guided.record")
+record Inputs { @id("guided.first") first: Option<bool>, @id("guided.second") second: Option<bool>, @id("guided.flag") flag: bool, }
+@id("guided.index")
+fn index(v: Inputs) -> i64 {
+    let a = match v.first { None => 0, Some(value) => if value { 2 } else { 1 }, };
+    let b = match v.second { None => 0, Some(value) => if value { 2 } else { 1 }, };
+    a * 6 + b * 2 + if v.flag { 1 } else { 0 }
+}
+@id("guided.early")
+fn early(v: Inputs) -> i64 ensures result != 1 { index(v) }
+@id("guided.last")
+fn last(v: Inputs) -> i64 ensures result != 17 { index(v) }
+@id("guided.good")
+fn good(v: Inputs) -> i64 ensures result >= 0 && result <= 17 { index(v) }
+@id("guided.option")
+fn option(v: Option<bool>) -> i64 ensures result >= 0 {
+    match v { None => 0, Some(value) => if value { 2 } else { 1 }, }
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let run = |id: &str, cases: usize| -> Value {
+        serde_json::from_str(&properties::reduce_guided(&path, id, 7, cases, 8).unwrap()).unwrap()
+    };
+    let early = run("guided.early", 18);
+    assert_eq!(early["mode"], "product");
+    assert_eq!(early["total"], "18");
+    assert_eq!(early["complete"], false);
+    assert_eq!(early["domains"].as_array().unwrap().len(), 1);
+    assert_eq!(early["domains"][0]["size"], "18");
+    assert_eq!(
+        early["domains"][0]["min"],
+        "Inputs { first: None, second: None, flag: false }"
+    );
+    assert_eq!(
+        early["domains"][0]["max"],
+        "Inputs { first: Some(true), second: Some(true), flag: true }"
+    );
+    assert_eq!(early["observation"]["outcome"], "counterexample");
+    assert_eq!(early["observation"]["case_index"], 1);
+    assert_eq!(
+        early["observation"]["original"]["arguments"],
+        serde_json::json!([
+            {"name":"v", "value":"Inputs { first: None, second: None, flag: true }"}
+        ])
+    );
+    let last = run("guided.last", 18);
+    assert_eq!(last["observation"]["outcome"], "counterexample");
+    assert_eq!(last["observation"]["case_index"], 17);
+    assert_eq!(last["complete"], true);
+    assert_eq!(
+        last["observation"]["original"]["arguments"],
+        serde_json::json!([
+            {"name":"v", "value":"Inputs { first: Some(true), second: Some(true), flag: true }"}
+        ])
+    );
+    let good = run("guided.good", 18);
+    assert_eq!(good["mode"], "product");
+    assert_eq!(good["passed"], 18);
+    assert_eq!(good["complete"], true);
+    let short = run("guided.good", 17);
+    assert_eq!(short["total"], "18");
+    assert_eq!(short["passed"], 17);
+    assert_eq!(short["complete"], false);
+    let option = run("guided.option", 3);
+    assert_eq!(option["mode"], "product");
+    assert_eq!(option["total"], "3");
+    assert_eq!(option["domains"][0]["size"], "3");
+    assert_eq!(option["domains"][0]["min"], "None");
+    assert_eq!(option["domains"][0]["max"], "Some(true)");
+    assert_eq!(option["passed"], 3);
+    assert_eq!(option["complete"], true);
+
+    let strict = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("properties")
+        .arg(path.as_os_str())
+        .args(["--guided", "guided.good", "--max-cases", "18", "--strict"])
+        .output()
+        .unwrap();
+    assert_eq!(strict.status.code(), Some(0), "{strict:?}");
 }

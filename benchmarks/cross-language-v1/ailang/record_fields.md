@@ -72,3 +72,11 @@ Run `ailang run --verify-contracts --entry main record_fields.ail`.
 The original comparison ran the release binary without network access,
 a focused SEMAPRAX compiler driver for generation and witness checks,
 and the cached interpreter for the direct replay.
+
+## Solver cross-check
+
+With Z3 4.12.5, `ailang verify --json --strict record_fields.ail` on
+AILANG 1.10.0 verified the control and found the exact empty-title,
+missing-count, false-flag counterexample. The missed case above concerns
+the random sampler only. The solver report leaves runtime equivalence
+unestablished.

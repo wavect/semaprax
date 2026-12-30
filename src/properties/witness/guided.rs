@@ -388,18 +388,46 @@ pub(super) fn search<'a>(
         result["observation"] = json!({"outcome":"deferred","reason":reason});
         return result;
     }
-    if a.calling.as_ref().is_some_and(|c| c.optional.is_some()) {
-        // This is a sampled input, never a zero-axis exhaustive product.
+    if let Some(shape) = a.calling.as_ref().and_then(|c| c.optional.clone()) {
+        // This is one original parameter, irrespective of how many scalar
+        // slots the checked caller uses to construct it.
+        let product = shape.boolean_product();
+        let param = &f.params[0];
+        let mut cases = options.max_cases;
         result["mode"] = json!("sample");
+        if let Some((size, at)) = &product {
+            cases = cases.min(*size);
+            result["domains"] = json!([{
+                "parameter": param.name, "type": data::result_type_text(&param.ty),
+                "min": at(0).render(), "max": at(size - 1).render(),
+                "excluded": [], "size": size.to_string()
+            }]);
+            result["total"] = json!(size.to_string());
+            if cases == *size {
+                result["mode"] = json!("product");
+            }
+        }
         let mut stream = parameter_stream_seed(options.seed, index, 0);
         let mut observation = json!({"outcome":"no_counterexample_observed"});
-        for i in 0..options.max_cases {
-            let env = vec![a.input(f, 0, &mut stream, i)];
-            if let Some(detail) = counts.observe(a, f, env, cap) {
+        for i in 0..cases {
+            let input = match &product {
+                Some((size, at)) => {
+                    // For a smaller budget spread distinct ranks across both
+                    // endpoints. One case takes rank zero. A full pass uses i.
+                    let rank = i * (size - 1) / (cases - 1).max(1);
+                    (param.name.clone(), at(rank))
+                }
+                None => a.input(f, 0, &mut stream, i),
+            };
+            if let Some(detail) = counts.observe(a, f, vec![input], cap) {
                 observation = detail;
                 break;
             }
         }
+        result["complete"] = json!(
+            product.is_some_and(|(size, _)| counts.attempted == size)
+                && observation["outcome"] != "deferred"
+        );
         return finish(counts, result, observation);
     }
     let (domains, residual) = infer(f);

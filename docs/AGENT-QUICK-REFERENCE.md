@@ -44,7 +44,10 @@ The installed compiler prints this page verbatim with
    and stderr. `--max-bytes` still bounds the full report first.
    A [flat record](PROPERTY-TESTS-V1.md#optional-inputs) can mix required
    and optional integer, boolean and text fields. Check `counterexample`
-   for the record literal that reproduced the failure.
+   for the record literal that reproduced the failure. For all-boolean
+   records, `properties <file> --guided <stable-id> --strict` can cover
+   every combination, including absent optional fields. Check `complete` and
+   the exit status.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.

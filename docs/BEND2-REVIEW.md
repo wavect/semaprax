@@ -721,3 +721,82 @@ checks the complete unit with the newer worker, then reverses the worker
 edits and checks the earlier digest. The two word programs must also
 match the complete measured two-step C files above. Timings apply only
 to those two units and this toolchain.
+
+## Two fixed-length workers
+
+The [earlier scheduled pairs](#entering-the-fork-once-and-on-every-iteration)
+split a word into two halves. Those calls do very little work. With
+[bounded countdown folds](SCOPED-PAIR-V1.md#bounded-countdown-folds) each
+child can now perform 12 million arithmetic steps before the join.
+The [four sources](../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/)
+use the same recurrence. In each language, changing the two calls from
+serial bindings to a single fork is the only source edit.
+
+The left seed is 1 and the right seed is 17. On every step, decrement
+the count and add it to 31 times the current word, keeping the low 32
+bits. The largest possible intermediate is at most 31 × (2³² − 1) plus
+11,999,999. It fits in signed 64 bits. Both seeds are positive, so signed
+remainder and unsigned reduction agree on every step here. The result is
+three times the left word plus the right word, reduced to 32 bits.
+
+An [independent calculation](../benchmarks/bend2-law-v1/parallel_fold.py)
+raises the affine transformation of the word and count to the power
+12,000,000 by repeated squaring. It gives 1,953,391,233 and 987,259,537.
+Joining them gives 2,552,465,940. Swapping the answers gives 620,202,548.
+The [oracle checks](../benchmarks/bend2-law-v1/test_parallel_fold.py)
+compare small counts with direct iteration and reject unmatched source
+edits.
+
+The [four focused tests and C emission](https://github.com/wavect/semaprax/actions/runs/52762777490/job/163307490193)
+ran on Ubuntu at `b65ee905f` after memory pressure stopped local Rust
+builds. Both generated C files matched the SHA-256 digests in that job.
+Compilation of all four C files and all timings ran locally on arm64 macOS.
+SEMAPRAX used clang O2 and Bend `6dda2093a` used O3 with two threads.
+Each executable had one warmup, then eight fresh-process measurements in
+two balanced sets. Times include process startup, printing and exit.
+Both cl100k_base and o200k_base gave the same counts with tiktoken
+0.12.0 on complete authored UTF-8 files, including the final newline.
+
+| Program | Source tokens | Executable bytes | Median ms | Range ms |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX serial | 124 | 34,216 | 40.514 | 39.774–56.223 |
+| SEMAPRAX parallel | 126 | 35,256 | 23.467 | 22.702–24.443 |
+| Bend serial | 150 | 71,288 | 22.358 | 21.449–24.141 |
+| Bend parallel | 148 | 71,656 | 13.009 | 12.466–13.920 |
+
+All [36 runs](../benchmarks/bend2-law-v1/evidence/parallel-fold-v1.json)
+returned the expected word. The [untimed probes](../benchmarks/bend2-law-v1/evidence/parallel-fold-probe-v1.json)
+each counted one fork, one join, both expected seed entries and both
+distinct results. The two calls ran on different threads with overlapping
+entry-to-return intervals in both probes. This does not establish
+simultaneous CPU execution or the schedule of a timed run.
+
+Bend won both timings. Parallel dispatch reduced the SEMAPRAX median by
+42%, yet even the serial comparison shows a gap. The SEMAPRAX worker's
+arm64 loop retained checked multiply and add branches and a sign correction
+for remainder. Its parameter admits negative seeds and overflow is an
+observable failure. Bend used an unsigned 32-bit accumulator. The comparison
+also includes loop lowering, conversion and runtime differences. The fixed
+inputs allow compiler specialization. These measurements do not isolate
+scheduler overhead.
+
+### Repeating the comparison
+
+Use a trusted checkout of Bend at `6dda2093a` with the same Bun and clang
+binaries as in the earlier reachable-pair receipt. Generate the SEMAPRAX
+units at `b65ee905f` with the [small driver](../benchmarks/bend2-law-v1/emit_fold.rs)
+and a matching compiler library. Run the driver from the fixture directory
+with `plain.spx` and `pair.spx` separately. Save stdout as `plain.c` and
+`pair.c` in a private directory named by `UNITS`. The timing driver checks
+both units against the recorded digests before compilation.
+
+Use two empty scratch directories and a trusted offline environment.
+Keep the receipts outside those directories.
+
+```sh
+D=benchmarks/bend2-law-v1
+python3 -IB "$D/parallel_fold.py" --scratch "$ARCHIVE" --units "$UNITS" \
+  --bend "$BEND_CHECKOUT" --bun "$BUN" > "$TIMING"
+python3 -IB "$D/parallel_fold_probe.py" --scratch "$PROBE" \
+  --archive "$ARCHIVE" --receipt "$TIMING" > "$DISPATCH"
+```

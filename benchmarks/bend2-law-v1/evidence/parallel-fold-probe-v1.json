@@ -1,0 +1,42 @@
+{
+  "arms": {
+    "pair.bend": {
+      "distinct_threads": true,
+      "forks": 1,
+      "joins": 1,
+      "overlapping_intervals": true,
+      "probe": {
+        "sha256": "3814798a88ae981d000ae94710238b29fb31dfe286c8787b6ee1901b1e03cb02",
+        "size": 83235
+      },
+      "results": [
+        1953391233,
+        987259537
+      ]
+    },
+    "pair.spx": {
+      "distinct_threads": true,
+      "forks": 1,
+      "joins": 1,
+      "overlapping_intervals": true,
+      "probe": {
+        "sha256": "45ebcadbbb2961e478d5db14db5a0d080fb4aeb9e14d4deaca5c85964491674f",
+        "size": 43818
+      },
+      "results": [
+        1953391233,
+        987259537
+      ]
+    }
+  },
+  "authority": false,
+  "driver": {
+    "sha256": "0933ce102f6f9a18c203e6418c289939e68be00fc7e8a4dc544b41bedd25dc9a",
+    "size": 6321
+  },
+  "schema": "semaprax.parallel-fold.probe.v1",
+  "timing": {
+    "sha256": "d2189c44789bc71b3e62e376ea9aaa5e5e0a6faf2d1cf0be78e94a1dcb5bcf4a",
+    "size": 6875
+  }
+}

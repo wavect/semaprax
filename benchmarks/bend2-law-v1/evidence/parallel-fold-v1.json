@@ -1,0 +1,327 @@
+{
+  "arms": {
+    "pair.bend": {
+      "binary": {
+        "sha256": "50f3a81f40c2b0c77614eda44645177c3647ccd78afc6cf45546e66a802c06f4",
+        "size": 71656
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O3",
+        "arm3.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "arm3"
+      ],
+      "max_ns": 13919833,
+      "median_ns": 13009000.0,
+      "min_ns": 12466084,
+      "source": {
+        "sha256": "0ff08a2962ead79914cacb8dac24a4160ed982cf58140c6dac74e6dc7f54aa5b",
+        "size": 379
+      },
+      "translation_unit": {
+        "sha256": "70ad8099edcbeb93523d422eac381b7269423aa7862d32d333ec8654483d3195",
+        "size": 81960
+      }
+    },
+    "pair.spx": {
+      "binary": {
+        "sha256": "7e3dc567bf669a2aff83e766efe9a060b4d4f25904e8d6f572038819280a5eff",
+        "size": 35256
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "arm1.c",
+        "-o",
+        "arm1"
+      ],
+      "max_ns": 24442584,
+      "median_ns": 23466625.0,
+      "min_ns": 22702042,
+      "source": {
+        "sha256": "feca455c94156939b283b2a2cfb1a48a17032c6837a30ff08f176a7bb8503d10",
+        "size": 342
+      },
+      "translation_unit": {
+        "sha256": "ad026b7a9345f678a59dbd5f8be078730d9d8e6c80635ef21ff6f851231ff986",
+        "size": 42526
+      }
+    },
+    "plain.bend": {
+      "binary": {
+        "sha256": "c313e9bedaa4f76ba440da470df4f498665a07fb98f469093c3904a561c2695f",
+        "size": 71288
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O3",
+        "arm2.c",
+        "-lpthread",
+        "-lm",
+        "-o",
+        "arm2"
+      ],
+      "max_ns": 24141208,
+      "median_ns": 22358145.5,
+      "min_ns": 21449291,
+      "source": {
+        "sha256": "7e82c53e4b8007a9feb87d4015cd5f2f818a28d02057a18e5b4d8d6553fa3c38",
+        "size": 383
+      },
+      "translation_unit": {
+        "sha256": "11ca2280aea359fd07e0f5cb88e661ac77bcea82563c810b79f8f9d92df16699",
+        "size": 79240
+      }
+    },
+    "plain.spx": {
+      "binary": {
+        "sha256": "8f5064bd2a49b1db888b6ec53f7ffd762a0403f130445ea807306add07407980",
+        "size": 34216
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "arm0.c",
+        "-o",
+        "arm0"
+      ],
+      "max_ns": 56223292,
+      "median_ns": 40513500.0,
+      "min_ns": 39773708,
+      "source": {
+        "sha256": "f48e22a194d19b8ac8ac08040fc061d90e7730106f82bf0cc163483433c566af",
+        "size": 339
+      },
+      "translation_unit": {
+        "sha256": "3f18d70f1b0e7488a416d885c0eccc44aaa39e39988274f35a7a80f72f723155",
+        "size": 34309
+      }
+    }
+  },
+  "authority": false,
+  "bend_revision": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50",
+  "bendrts": "--threads 2",
+  "clang": [
+    "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "Target: arm64-apple-darwin25.5.0"
+  ],
+  "driver": {
+    "sha256": "45c5b3c273304ae82285aca580927d9c2b49e229d6024eb3f4756b99329e074a",
+    "size": 7787
+  },
+  "emission_job": 163307490193,
+  "emitter_revision": "b65ee905f3d05541260776505ee939edfa72f86b",
+  "expected": "2552465940\n",
+  "leaves": [
+    1953391233,
+    987259537
+  ],
+  "machine": "arm64",
+  "os": "macOS-26.5.1-arm64-arm-64bit",
+  "samples": [
+    {
+      "arm": "plain.spx",
+      "block": -1,
+      "elapsed_ns": 370948875
+    },
+    {
+      "arm": "pair.spx",
+      "block": -1,
+      "elapsed_ns": 345189208
+    },
+    {
+      "arm": "plain.bend",
+      "block": -1,
+      "elapsed_ns": 358392458
+    },
+    {
+      "arm": "pair.bend",
+      "block": -1,
+      "elapsed_ns": 316051625
+    },
+    {
+      "arm": "plain.spx",
+      "block": 0,
+      "elapsed_ns": 56223292
+    },
+    {
+      "arm": "pair.spx",
+      "block": 0,
+      "elapsed_ns": 24033792
+    },
+    {
+      "arm": "pair.bend",
+      "block": 0,
+      "elapsed_ns": 12790375
+    },
+    {
+      "arm": "plain.bend",
+      "block": 0,
+      "elapsed_ns": 21558042
+    },
+    {
+      "arm": "pair.spx",
+      "block": 1,
+      "elapsed_ns": 23226333
+    },
+    {
+      "arm": "plain.bend",
+      "block": 1,
+      "elapsed_ns": 24141208
+    },
+    {
+      "arm": "plain.spx",
+      "block": 1,
+      "elapsed_ns": 44073125
+    },
+    {
+      "arm": "pair.bend",
+      "block": 1,
+      "elapsed_ns": 13656500
+    },
+    {
+      "arm": "plain.bend",
+      "block": 2,
+      "elapsed_ns": 22257958
+    },
+    {
+      "arm": "pair.bend",
+      "block": 2,
+      "elapsed_ns": 13231333
+    },
+    {
+      "arm": "pair.spx",
+      "block": 2,
+      "elapsed_ns": 23050333
+    },
+    {
+      "arm": "plain.spx",
+      "block": 2,
+      "elapsed_ns": 41349125
+    },
+    {
+      "arm": "pair.bend",
+      "block": 3,
+      "elapsed_ns": 13036833
+    },
+    {
+      "arm": "plain.spx",
+      "block": 3,
+      "elapsed_ns": 40763375
+    },
+    {
+      "arm": "plain.bend",
+      "block": 3,
+      "elapsed_ns": 21831500
+    },
+    {
+      "arm": "pair.spx",
+      "block": 3,
+      "elapsed_ns": 23396583
+    },
+    {
+      "arm": "plain.spx",
+      "block": 4,
+      "elapsed_ns": 40051125
+    },
+    {
+      "arm": "pair.spx",
+      "block": 4,
+      "elapsed_ns": 23611917
+    },
+    {
+      "arm": "pair.bend",
+      "block": 4,
+      "elapsed_ns": 12466084
+    },
+    {
+      "arm": "plain.bend",
+      "block": 4,
+      "elapsed_ns": 21449291
+    },
+    {
+      "arm": "pair.spx",
+      "block": 5,
+      "elapsed_ns": 22702042
+    },
+    {
+      "arm": "plain.bend",
+      "block": 5,
+      "elapsed_ns": 22458333
+    },
+    {
+      "arm": "plain.spx",
+      "block": 5,
+      "elapsed_ns": 39781125
+    },
+    {
+      "arm": "pair.bend",
+      "block": 5,
+      "elapsed_ns": 13919833
+    },
+    {
+      "arm": "plain.bend",
+      "block": 6,
+      "elapsed_ns": 22585083
+    },
+    {
+      "arm": "pair.bend",
+      "block": 6,
+      "elapsed_ns": 12981167
+    },
+    {
+      "arm": "pair.spx",
+      "block": 6,
+      "elapsed_ns": 23536667
+    },
+    {
+      "arm": "plain.spx",
+      "block": 6,
+      "elapsed_ns": 39773708
+    },
+    {
+      "arm": "pair.bend",
+      "block": 7,
+      "elapsed_ns": 12593667
+    },
+    {
+      "arm": "plain.spx",
+      "block": 7,
+      "elapsed_ns": 40263625
+    },
+    {
+      "arm": "plain.bend",
+      "block": 7,
+      "elapsed_ns": 22556333
+    },
+    {
+      "arm": "pair.spx",
+      "block": 7,
+      "elapsed_ns": 24442584
+    }
+  ],
+  "schema": "semaprax.parallel-fold.native.v1",
+  "tools": {
+    "bun": {
+      "sha256": "abe991b29c5151ab11b5344be65dee3a675b0a4a55b8fc493e3cfbe256e61781",
+      "size": 57940512
+    },
+    "clang": {
+      "sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+      "size": 118928
+    }
+  }
+}

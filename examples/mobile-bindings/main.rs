@@ -5,7 +5,7 @@ mod kotlin;
 mod native;
 mod swift;
 
-use semaprax::{codegen, diagnostic::Diagnostic, hir, parse, wasm};
+use semaprax::{codegen, diagnostic::Diagnostic, graph, hir, parse, wasm};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -59,7 +59,25 @@ fn host_name(name: &str) -> bool {
 
 type Files = Vec<(&'static str, String)>;
 
-fn generate(path: &Path, source: &str, ids: &[String]) -> Result<Files, String> {
+fn hex(bytes: &[u8]) -> String {
+    let mut tag = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(tag, "{byte:02x}").unwrap();
+    }
+    tag
+}
+
+struct Projection {
+    files: Files,
+    description: Option<serde_json::Value>,
+}
+
+fn generate(
+    path: &Path,
+    source: &str,
+    ids: &[String],
+    describe: bool,
+) -> Result<Projection, String> {
     let program = parse(source, path).map_err(diagnostic)?;
     let resolved = hir::resolve(&program).map_err(|errors| {
         errors
@@ -71,7 +89,8 @@ fn generate(path: &Path, source: &str, ids: &[String]) -> Result<Files, String> 
     // Require the public scalar projection as well. This enforces explicit
     // identity, pure transitive code, arity and import restrictions before
     // emitting any native adapter. Only the native code is linked into apps.
-    wasm::emit_resolved_module_with_scalar_exports(&resolved, ids).map_err(diagnostic)?;
+    let wasm =
+        wasm::emit_resolved_module_with_scalar_exports(&resolved, ids).map_err(diagnostic)?;
     let mut exports = Vec::new();
     let mut names = BTreeSet::new();
     let mut ids = ids.to_vec();
@@ -113,16 +132,36 @@ fn generate(path: &Path, source: &str, ids: &[String]) -> Result<Files, String> 
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part.as_bytes());
     }
-    let mut tag = String::new();
-    for byte in hash.finalize() {
-        write!(tag, "{byte:02x}").unwrap();
-    }
+    let tag = hex(&hash.finalize());
     for (i, export) in exports.iter_mut().enumerate() {
         export.symbol = format!("spxCall{tag}x{i}");
     }
     let (header, implementation) = native::render(&exports, &c);
     let (kt, jni) = kotlin::render(&exports);
-    Ok(vec![
+    // Describe the same checked HIR and selected ABI used to render the
+    // callers. The CLI withholds this until all supplied files match.
+    let description = describe.then(|| {
+        let ty = |boolean| if boolean { "bool" } else { "i64" };
+        let functions: Vec<_> = exports
+            .iter()
+            .map(|export| {
+                serde_json::json!({
+                    "stable_id": export.id,
+                    "parameters": export.params.iter().copied().map(ty).collect::<Vec<_>>(),
+                    "result": ty(export.boolean)
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "schema": "semaprax.mobile-description.v1",
+            "source": format!("sha256:{}", hex(&Sha256::digest(source.as_bytes()))),
+            "revision": graph::revision(&program),
+            "module": program.module,
+            "wasm": format!("sha256:{}", hex(&Sha256::digest(&wasm))),
+            "functions": functions
+        })
+    });
+    let files = vec![
         ("semaprax.h", header),
         ("semaprax.c", implementation),
         ("Semaprax.swift", swift::render(&exports)),
@@ -132,22 +171,23 @@ fn generate(path: &Path, source: &str, ids: &[String]) -> Result<Files, String> 
             "consumer-rules.pro",
             "-keep class dev.semaprax.Semaprax { native <methods>; }\n".into(),
         ),
-    ])
+    ];
+    Ok(Projection { files, description })
 }
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [mode, input, output, ids @ ..] = args.as_slice() else {
-        return Err("expected generate|verify FILE DIRECTORY STABLE_ID ...".into());
+        return Err("expected generate|verify|describe FILE DIRECTORY STABLE_ID ...".into());
     };
-    if !matches!(mode.as_str(), "generate" | "verify") || ids.is_empty() {
-        return Err("expected generate|verify FILE DIRECTORY STABLE_ID ...".into());
+    if !matches!(mode.as_str(), "generate" | "verify" | "describe") || ids.is_empty() {
+        return Err("expected generate|verify|describe FILE DIRECTORY STABLE_ID ...".into());
     }
     let path = Path::new(input);
     let out = Path::new(output);
     let io = |error: std::io::Error| error.to_string();
     let source = fs::read_to_string(path).map_err(io)?;
-    let files = generate(path, &source, ids)?;
+    let Projection { files, description } = generate(path, &source, ids, mode == "describe")?;
     if fs::read(path).map_err(io)? != source.as_bytes() {
         return Err("source changed during generation".into());
     }
@@ -177,6 +217,9 @@ fn run() -> Result<(), String> {
     }
     if fs::read(path).map_err(io)? != source.as_bytes() {
         return Err("source changed during verification".into());
+    }
+    if let Some(report) = description {
+        println!("{report}");
     }
     Ok(())
 }

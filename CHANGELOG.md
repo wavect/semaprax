@@ -1,3 +1,10 @@
+## Verify generated Web and mobile files together
+
+- The [shared export check](examples/mobile-bindings/README.md#verify-a-shared-web-and-mobile-export)
+  replays a module proof and scalar uniqueness, compares the Web and
+  mobile projections and rejects changed files even when their manifest
+  has matching hashes (#3761).
+
 ## Check scalar contracts and unique results together
 
 - [Module verification](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer)

@@ -43,6 +43,59 @@ Swift names and JVM object methods. It quotes language keywords.
 directory. `verify` recomputes all six artifacts, checks exact file
 contents and refuses missing, extra or symlinked entries.
 
+## Verify a shared Web and mobile export
+
+The [export checker](../../scripts/graph_review/verify_exports.py)
+checks one stable ID across the two packages. Use it before passing
+the generated files to a packager. It can check existing output.
+Here is a fresh run using the `TOOL`, `ROOT`, and `generated` directory
+above. Set `SPX` to an absolute path to the trusted compiler and
+`PYTHON` to the [local solver environment](../../scripts/graph_review/VERIFY-CONTRACTS.md#a-checked-example).
+
+```sh
+SOURCE=examples/request-web/requests.spx
+"$SPX" build "$SOURCE" --target web --export requests.step -o "$ROOT/web"
+set -- scripts/graph_review/verify_exports.py --compiler "$SPX" \
+  --generator "$(realpath "$TOOL")" --scratch "$ROOT" --source "$SOURCE" \
+  --export requests.step --web "$ROOT/web" --mobile "$ROOT/generated"
+"$PYTHON" -IB "$@" > "$ROOT/exports.json"
+"$PYTHON" -IB "$@" --verify "$ROOT/exports.json" --verdict
+```
+
+The checker needs trusted tools, stable local inputs and a private
+scratch directory. It takes the following steps.
+
+1. Copy the source bytes. Run `mobile-bindings describe FILE DIRECTORY ID`
+   to regenerate all six files in memory. The command emits a description
+   only after byte comparison. The source digest, revision, scalar types
+   and Wasm digest come from the same generation as the native callers.
+2. Rebuild the Web package in private scratch space. Compare all seven
+   file digests, including the manifest. Rewriting the JavaScript and
+   updating its manifest hash still fails. Check the exported name,
+   parameter and return types, graph revision, empty capability list
+   and the Wasm digest against the mobile generator.
+3. [Prove the source and check uniqueness](../../scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer).
+   Require the same source digest and revision, then recheck the inputs
+   and tools. Changed inputs, inconclusive proof or two permitted results
+   refuse the export check with exit 2 and no receipt. Run the module
+   checker directly to inspect an ambiguity or a failed obligation.
+
+The full receipt contains the proof, both file inventories and tool
+digests. Replay requires the complete original bytes. The verdict is
+available only after replay. It carries no authority. The proof covers
+the supported scalar graph. Compilation, native wrappers, packaged
+binaries, execution limits and the behavior of host code remain outside
+the proof. The Wasm comparison checks agreement between the toolchains
+on this input. The native apps do not run that Wasm.
+
+On December 30, 2026 the request example passed with the six files used
+to build the two demo apps and the seven Web files from the browser
+example. The two toolchains agreed on the 1,107-byte Wasm module.
+All 16 source obligations proved and the contract determined a unique
+answer. The 8,558-byte receipt used 3,645 o200k_base tokens. Its
+256-byte verdict used 84 (tiktoken 0.12.0). The [focused checks](../../scripts/graph_review/test_verify_exports.py)
+also exercise a Boolean export and altered artifacts.
+
 ## Use a local package
 
 Run either helper with the same source, bindings and IDs as above. Choose

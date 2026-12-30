@@ -88,6 +88,9 @@ using tiktoken 0.12.0 and local compiler SHA-256 prefix `9e42ffeed496`.
 These measurements cover one unique result. For a comparison of actual
 and permitted answers or a proposed witness, use [refinement](REFINEMENT.md).
 
+To compare existing generated files with the proved module, use the
+[Web and mobile export checker](../../examples/mobile-bindings/README.md#verify-a-shared-web-and-mobile-export).
+
 ## Check for a second variant answer
 
 In [variant-calls.spx](variant-calls.spx), `make(0)` returns `Choice::None`.

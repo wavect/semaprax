@@ -72,7 +72,13 @@ def recursive(nodes, *, builtins=frozenset()):
 
 
 def generate(
-    compiler, source, *, variant_induction=False, unique_result=None, rank_prefix=None
+    compiler,
+    source,
+    *,
+    variant_induction=False,
+    unique_result=None,
+    rank_prefix=None,
+    variant_rank_prefix=None,
 ):
     options = dict(
         variant_induction=variant_induction, uniqueness=unique_result is not None
@@ -88,6 +94,7 @@ def generate(
         variant_induction,
         unique_result=unique_result,
         rank_prefix=rank_prefix,
+        variant_rank_prefix=variant_rank_prefix,
     )
     require(
         tool_ids(**options) == tools and regression.file_digest(compiler) == binary,
@@ -317,6 +324,7 @@ def _analyze(
     inline=False,
     unique_result=None,
     rank_prefix=None,
+    variant_rank_prefix=None,
 ):
     import induction
     import body_proof
@@ -377,6 +385,15 @@ def _analyze(
             and unique_result is None,
             "rank prefix requires ordinary recursive scalar functions",
         )
+    if variant_rank_prefix is not None:
+        require(
+            type(variant_rank_prefix) is int
+            and 1 <= variant_rank_prefix <= 4
+            and variant_induction
+            and not inline
+            and rank_prefix is None,
+            "variant rank prefix requires explicit variant induction",
+        )
     if variants and bitwise:
         require(
             not templates
@@ -406,7 +423,9 @@ def _analyze(
         limits.update(
             replay_frames_per_function=variant_calls.MAX_ACTIVE, symbolic_slots=64
         )
-        rows = induct_variants.solve(compiler, data, info, nodes, profile)
+        rows = induct_variants.solve(
+            compiler, data, info, nodes, profile, rank_prefix=variant_rank_prefix
+        )
     elif cycles and profile is None:
         require(
             not templates
@@ -464,6 +483,8 @@ def _analyze(
     extra = {}
     if rank_prefix is not None:
         extra["rank_prefix"] = rank_prefix
+    if variant_rank_prefix is not None:
+        extra["variant_rank_prefix"] = variant_rank_prefix
     if unique_result is not None:
         import variant_unique
 
@@ -507,19 +528,17 @@ def _compact(result, digest):
         authority="none",
         runtime_limits_proved=False,
     )
-    if "rank_prefix" in result:
-        brief["rank_prefix"] = result["rank_prefix"]
-    if "scope" in result:
-        brief["scope"] = result["scope"]
-    if "uniqueness" in result:
-        brief["uniqueness"] = result["uniqueness"]
+    for key in ("rank_prefix", "variant_rank_prefix", "scope", "uniqueness"):
+        if key in result:
+            brief[key] = result[key]
     return brief
 
 
 def _verdict_item(item):
     extra = {}
-    if "rank_prefix" in item:
-        extra["rank_prefix"] = item["rank_prefix"]
+    for key in ("rank_prefix", "variant_rank_prefix"):
+        if key in item:
+            extra[key] = item[key]
     if "uniqueness" in item:
         extra["uniqueness"] = {key: item["uniqueness"][key] for key in ("id", "status")}
     return dict(
@@ -624,6 +643,13 @@ def main():
         metavar="N",
         help="use the first N signed parameters for scalar recursive descent",
     )
+    parser.add_argument(
+        "--variant-rank-prefix",
+        action="append",
+        choices=("1", "2", "3", "4"),
+        metavar="N",
+        help="use the first N padded rank columns with --variant-induction",
+    )
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -641,6 +667,15 @@ def main():
                 and not (args.variant_induction or args.unique_result)
             ),
             "supply --rank-prefix once with --source only",
+        )
+        require(
+            args.variant_rank_prefix is None
+            or (
+                args.source is not None
+                and len(args.variant_rank_prefix) == 1
+                and args.variant_induction
+            ),
+            "supply --variant-rank-prefix once with --source and --variant-induction",
         )
         require(
             args.unique_result is None
@@ -667,6 +702,9 @@ def main():
                 args.source,
                 variant_induction=args.variant_induction,
                 rank_prefix=int(args.rank_prefix[0]) if args.rank_prefix else None,
+                variant_rank_prefix=int(args.variant_rank_prefix[0])
+                if args.variant_rank_prefix
+                else None,
                 unique_result=args.unique_result[0] if args.unique_result else None,
             )
         else:

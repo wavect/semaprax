@@ -10,12 +10,24 @@ import variant_calls
 from regression import require
 
 
-def rank_indices(node, types):
-    return [
-        i
-        for i, p in enumerate(node["params"])
-        if p["type_id"] == "i64" or p["type_id"] in types
-    ]
+def rank_indices(node, types, rank_prefix=None):
+    indices = []
+    remaining = rank_prefix
+    for i, param in enumerate(node["params"]):
+        t = param["type_id"]
+        if t != "i64" and t not in types:
+            continue
+        indices.append(i)
+        if remaining is None:
+            continue
+        width = 1
+        if t in types:
+            for fields in types[t][1].values():
+                width = max(width, sum(ty == "i64" for ty in fields.values()))
+        remaining -= width
+        if remaining <= 0:
+            break
+    return indices
 
 
 def rank(node, values, types):
@@ -106,7 +118,7 @@ class Step(variant_calls.Lowerer):
         return body_terms.Terms([], pre, (value, marker), [])
 
 
-def lower(nodes, key, types, *, allow_bitwise=False):
+def lower(nodes, key, types, *, allow_bitwise=False, rank_prefix=None):
     worker = Step(nodes, types, allow_bitwise=allow_bitwise)
     terms = worker.function(key)
     edges = worker.edges
@@ -131,7 +143,14 @@ def lower(nodes, key, types, *, allow_bitwise=False):
             guard = z3.Not(enable(i))
             edge["guard"] = guard
             after = rank(nodes[edge["target"]], edge["arguments"], types)
-            edge["descent"] = descent(before, after)
+            if rank_prefix is not None:
+                edge["descent"] = (
+                    descent(before[:rank_prefix], after[:rank_prefix])
+                    if len(before) >= rank_prefix and len(after) >= rank_prefix
+                    else None
+                )
+            else:
+                edge["descent"] = descent(before, after)
             assumptions.append(z3.Implies(guard, edge["summary"]))
         hypothesis = z3.And(*assumptions)
         terms.post = [
@@ -142,7 +161,7 @@ def lower(nodes, key, types, *, allow_bitwise=False):
     return terms, edges
 
 
-def solve(compiler, data, info, nodes, profile):
+def solve(compiler, data, info, nodes, profile, *, rank_prefix=None):
     profile.max_active = variant_calls.MAX_ACTIVE
 
     def replay(key, slots):
@@ -176,10 +195,12 @@ def solve(compiler, data, info, nodes, profile):
             allow_bitwise=profile.allow_bitwise,
         )
 
-    rows = induction.solve(nodes, replay, variant_profile=profile)
+    rows = induction.solve(
+        nodes, replay, variant_profile=profile, rank_prefix=rank_prefix
+    )
     for row in rows:
         node = nodes[row["id"]]
-        row["rank"] = rank_indices(node, profile.types)
+        row["rank"] = rank_indices(node, profile.types, rank_prefix)
         for item in row["obligations"]:
             if item["args"] is not None:
                 item["args"] = profile.witness(node, item["args"])

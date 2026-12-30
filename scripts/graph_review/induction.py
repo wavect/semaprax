@@ -105,7 +105,11 @@ def local(
             import induct_variants
 
             terms, edges = induct_variants.lower(
-                nodes, key, variant_profile.types, allow_bitwise=allow_bitwise
+                nodes,
+                key,
+                variant_profile.types,
+                allow_bitwise=allow_bitwise,
+                rank_prefix=rank_prefix,
             )
     except (
         ValueError,
@@ -168,7 +172,15 @@ def local(
         else:
             predicate, safe = terms.post[index]
             goal = z3.And(safe, predicate)
-        state, args = _check(assumptions + [z3.Not(goal)], terms.args)
+        # Carried payloads introduce guarded equalities between whole words.
+        # Select SMT up front for these postconditions. Never retry unknowns.
+        state, args = _check(
+            assumptions + [z3.Not(goal)],
+            terms.args,
+            direct_smt=variant_profile is not None
+            and rank_prefix is not None
+            and phase == "ensures",
+        )
         if state == "unknown":
             ob.update(status="incomplete", reason="solver unknown")
             return
@@ -201,12 +213,7 @@ def solve(
     nodes, replay, *, variant_profile=None, allow_bitwise=False, rank_prefix=None
 ):
     require(
-        rank_prefix is None
-        or (
-            type(rank_prefix) is int
-            and 1 <= rank_prefix <= 4
-            and variant_profile is None
-        ),
+        rank_prefix is None or (type(rank_prefix) is int and 1 <= rank_prefix <= 4),
         "invalid rank prefix",
     )
     require(not allow_bitwise or variant_profile is None, "invalid induction profile")

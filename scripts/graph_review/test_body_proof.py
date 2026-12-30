@@ -78,6 +78,14 @@ class BodyProofTest(unittest.TestCase):
         )
         self.assertEqual({o["status"] for o in result["obligations"]}, {"incomplete"})
 
+    def test_direct_smt_keeps_resource_limit(self):
+        x = z3.BitVec("x", 64)
+        with patch.object(body_proof, "RESOURCE_LIMIT", 1):
+            self.assertEqual(
+                body_proof._check([x * x == 9], [x], direct_smt=True),
+                ("unknown", None),
+            )
+
     def test_unknown_never_proves(self):
         with patch.object(body_proof, "_check", return_value=("unknown", None)):
             result = self.run_proof(post=[(z3.BoolVal(True), z3.BoolVal(True))])

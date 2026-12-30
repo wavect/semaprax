@@ -106,6 +106,38 @@ class LiveRankPrefix(unittest.TestCase):
         self.assertEqual(proc.stderr, b"")
         return json.loads(proc.stdout)
 
+    def test_variant_prefix_receipt_and_options(self):
+        source = (HERE / "variant-grid.spx").read_text()
+        prefix = "--variant-rank-prefix"
+        induction = "--variant-induction"
+        options = (induction, prefix, "2")
+        result = self.run_check(source, 0, *options)
+        self.assertEqual(result["variant_rank_prefix"], 2)
+        scan = next(row for row in result["functions"] if row["id"] == "grid.scan")
+        self.assertEqual(scan["rank"], [0])
+        receipt = self.work / "full.json"
+        receipt.write_bytes(
+            (json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        )
+        brief = self.run_check(source, 0, *options, "--verify", receipt, "--compact")
+        self.assertEqual(brief["variant_rank_prefix"], 2)
+        verdict = self.run_check(source, 0, *options, "--verify", receipt, "--verdict")
+        self.assertEqual(verdict["items"][0]["variant_rank_prefix"], 2)
+        # Default has the same two columns and also succeeds. It must still
+        # reject a receipt bound to an explicit width.
+        self.run_check(source, 2, induction, "--verify", receipt)
+        self.run_check(source, 2, induction, prefix, "1", "--verify", receipt)
+        for args in (
+            (prefix, "1"),
+            (induction, prefix, "0"),
+            (induction, prefix, "5"),
+            (*options, prefix, "2"),
+            (*options, "--rank-prefix", "1"),
+            (*options, "--batch", self.source),
+        ):
+            with self.subTest(args=args):
+                self.run_check(source, 2, *args)
+
     def test_rank_prefix_mutual_signed_columns_and_receipt(self):
         result = self.run_check(MUTUAL, 0, "--rank-prefix", "1")
         self.assertEqual(result["rank_prefix"], 1)

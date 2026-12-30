@@ -41,7 +41,7 @@ def _negates_premise(conditions):
     return any(z3.eq(conditions[i], premise) for i in range(len(conditions) - 1))
 
 
-def _check(conditions, args):
+def _check(conditions, args, *, direct_smt=False):
     try:
         # Validate the entire input before considering any shortcut so
         # malformed or foreign-context terms still fail closed.
@@ -52,13 +52,15 @@ def _check(conditions, args):
                 conditions
             ):
                 return "unsat", None
+        if direct_smt:
+            return _solve(conditions, args, direct_smt=True)
         return _solve(conditions, args)
     except (z3.Z3Exception, TypeError, ValueError):
         return "unknown", None
 
 
-def _solve(conditions, args):
-    solver = z3.Solver()
+def _solve(conditions, args, *, direct_smt=False):
+    solver = z3.Tactic("smt").solver() if direct_smt else z3.Solver()
     solver.set(timeout=TIMEOUT_MS, rlimit=RESOURCE_LIMIT, random_seed=0)
     solver.add(*conditions)
     result = solver.check()

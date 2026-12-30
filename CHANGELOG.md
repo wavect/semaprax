@@ -1,3 +1,9 @@
+## Prove recursion with signed data
+
+- [Choose the decreasing columns](scripts/graph_review/VERIFY-CONTRACTS.md#carry-signed-data-through-a-countdown)
+  in a Copy variant. A countdown can preserve negative data and prove
+  a unique result for every admitted input (#3723–#3725).
+
 ## Clear private views when a tab hides
 
 - Account apps can opt in to [`--clear-on-hide`](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-when-the-tab-hides).

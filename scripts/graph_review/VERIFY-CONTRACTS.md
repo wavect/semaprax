@@ -612,6 +612,43 @@ even starting value used by main. The eight-frame limit in this engine
 applies to replay per function. Successful induction does not establish
 runtime fuel or stack sufficiency. It leaves all compiled guards intact.
 
+### Carry signed data through a countdown
+
+The [signed countdown](variant-signed-countdown.spx) halves a nonnegative
+counter and preserves a second i64, including negative values. With the
+default rank, the second column can violate the nonnegativity rule. The
+proof stays incomplete. Select the counter alone to prove termination and
+ask whether the guarantee determines the whole answer.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-signed-countdown.spx" \
+  --variant-induction --variant-rank-prefix 1 --unique-result clock.down
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/signed.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/signed.json" --verdict
+```
+
+Supply `--variant-rank-prefix N` once with `--source` and
+`--variant-induction`. Select 1 to 4 columns of the padded tuple
+described above. A single parameter can supply multiple columns, so
+width 2 selects both numbers of `Grid::Cell` even with the Boolean in
+between. The row lists each contributing parameter index once. All
+report forms record `variant_rank_prefix`. Changing or dropping the
+selection invalidates a receipt, even if the same proof still succeeds.
+
+The same width applies to both ends of every recursive edge. A short
+tuple, negative selected value or stalled descent leaves the proof
+incomplete. [Mutual recursion tests](test_variant_rank_prefix.py) check
+both directions. The choice affects only the measure of progress.
+Arguments, guarded calls, summaries and guarantees still include all
+fields. For this option, postconditions use Z3's SMT tactic directly
+under the existing limits. Unknown results stay incomplete.
+
+[Replacing the data with zero](test_variant_signed_countdown.py) violates
+the guarantee. The interpreter confirms the failure. The [measured
+example](../../docs/AILANG-THIRTY-SIXTH-REVIEW.md#carrying-a-signed-value)
+reports separate token counts for the receipt and its verified verdict.
+
 ## Bounded self-recursion with variant signatures
 
 Use the [first example's commands](#a-checked-example) without

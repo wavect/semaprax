@@ -19,12 +19,18 @@ def tool_ids():
     tools = prove_body.tool_ids()
     import call_proof
     import call_terms
+    import call_eval
+    import scalar_matches
+    import variant_terms
 
     for module in (
         call_proof,
         call_terms,
         call_replay,
         call_inventory,
+        call_eval,
+        scalar_matches,
+        variant_terms,
         sys.modules[__name__],
     ):
         path = Path(module.__file__).resolve()
@@ -46,6 +52,18 @@ def call_expressions(value):
 def dependencies(value):
     for call in call_expressions(value):
         yield call["callee"]
+
+
+def uses_bitwise(nodes):
+    from call_eval import BITWISE
+
+    return any(
+        name in BITWISE
+        for node in nodes.values()
+        for name in dependencies(
+            [node["requires_graph"], node["body"], node["ensures_graph"]]
+        )
+    )
 
 
 def worst(states):
@@ -71,7 +89,17 @@ def generate(compiler, source):
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
     graph = review.decode(raw)
-    nodes, templates = call_inventory.inventory(graph)
+    words = graph.get("schema") in (
+        "semaprax.graph.v10",
+        "semaprax.graph.v15",
+        "semaprax.graph.v16",
+    )
+    nodes, templates = call_inventory.inventory(
+        graph,
+        scalar_matches=graph.get("schema") == "semaprax.graph.v16",
+        allow_bitwise=words,
+    )
+    bitwise = words and uses_bitwise(nodes)
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
         "invalid callable count",
@@ -91,7 +119,7 @@ def generate(compiler, source):
         graph=review.digest(raw),
         source=review.digest(data),
     )
-    rows = solve_calls(compiler, data, info, nodes)
+    rows = solve_calls(compiler, data, info, nodes, allow_bitwise=bitwise)
     groups, status = summarize(rows, templates)
     require(
         regression.file_digest(compiler) == binary and tool_ids() == tools, "tool drift"
@@ -99,7 +127,9 @@ def generate(compiler, source):
     require(review.read(source, review.MAX_SOURCE) == data, "source drift")
     return dict(
         schema="semaprax.call-proof.v1",
-        profile="pure-bool-i64-concrete.v1",
+        profile="pure-bool-i64-bitwise-concrete.v1"
+        if bitwise
+        else "pure-bool-i64-concrete.v1",
         authority="none",
         status=status,
         functions=rows,
@@ -152,9 +182,12 @@ def solve_calls(
                 nodes,
                 key,
                 lower=lambda ns, root: call_terms.lower(ns, root, allow_bitwise=True),
+                reuse_domain=True,
             )
         elif profile is None:
-            row = call_proof.prove(nodes, key)
+            row = call_proof.prove(
+                nodes, key, reuse_domain=not variants and "template" not in node
+            )
         else:
             row = call_proof.prove(nodes, key, lower=profile.lower)
             for item in row["obligations"]:

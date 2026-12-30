@@ -69,8 +69,10 @@ See [five live repair controls](test_recursive_repair.py).
 
 ## Induction rule
 
-1. Require one module graph v10 or v15 with explicit persistent function
-   identities. Resolve body calls by declaration and graph expression ID.
+1. Require one module graph v10, v15 or v16 with explicit persistent function
+   identities. The v16 path translates [guarded scalar matches](VERIFY-CONTRACTS.md#guarded-scalar-matches)
+   before checking descent. A recursive call inside an arm must decrease
+   whenever that arm runs. Resolve body calls by declaration and graph expression ID.
    Build the transitive call graph and group mutually reachable functions.
    Direct self-calls form recursive edges too.
 2. Every called function supplies its result expression via its first

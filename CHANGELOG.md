@@ -1,3 +1,12 @@
+## Scalar match proofs
+
+- [Verify a guarded match](scripts/graph_review/VERIFY-CONTRACTS.md#guarded-scalar-matches)
+  across direct calls and recursion. The standalone proof commands also
+  handle signed word operations in these expressions (#3634, #3635).
+- If Z3 returns unknown, the scalar call checker can [recheck an admitted
+  input](scripts/graph_review/CALL_PROOF.md#recheck-an-admitted-input) and
+  confirm a failure through the interpreter (#3636).
+
 ## Scalar dispatch in Rust
 
 - [Match a callback result](crates/semaprax-inline/README.md#dispatch-on-a-scalar)

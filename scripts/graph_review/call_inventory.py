@@ -18,7 +18,7 @@ def scalar(t):
     return t["name"]
 
 
-def _inventory(graph, variants, allow_bitwise):
+def _inventory(graph, variants, allow_bitwise, scalar_matches):
     from call_eval import BITWISE
 
     require(
@@ -29,7 +29,7 @@ def _inventory(graph, variants, allow_bitwise):
             "semaprax.graph.v14",
             "semaprax.graph.v15",
             "semaprax.graph.v34",
-            *(("semaprax.graph.v16",) if variants else ()),
+            *(("semaprax.graph.v16",) if variants or scalar_matches else ()),
         )
         and graph.get("view") == {"kind": "module"},
         "expected module graph",
@@ -38,9 +38,17 @@ def _inventory(graph, variants, allow_bitwise):
         not allow_bitwise
         or (
             not variants
-            and graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
+            and (
+                scalar_matches
+                or graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
+            )
         ),
         "unsupported bitwise profile",
+    )
+    require(
+        not scalar_matches
+        or (graph["schema"] == "semaprax.graph.v16" and not variants),
+        "invalid scalar match profile",
     )
     raw = graph.get("nodes")
     require(type(raw) is list and len(raw) <= 10000, "invalid node inventory")
@@ -58,6 +66,12 @@ def _inventory(graph, variants, allow_bitwise):
         )
         seen.add(node["id"])
         kind = node.get("kind")
+        require(
+            not scalar_matches
+            or kind != "variant"
+            or node.get("identity_origin") == "compiler_owned",
+            "unexpected variant in scalar match module",
+        )
         if kind in ("function", "function_template"):
             require(
                 node.get("persistent") is True
@@ -250,16 +264,28 @@ def _inventory(graph, variants, allow_bitwise):
     return nodes, templates
 
 
-def inventory(graph, *, variants=False, variant_calls=False, allow_bitwise=False):
+def inventory(
+    graph,
+    *,
+    variants=False,
+    variant_calls=False,
+    allow_bitwise=False,
+    scalar_matches=False,
+):
     """Return callable nodes and their template-to-execution mapping."""
     try:
-        nodes, templates = _inventory(graph, variants, allow_bitwise)
+        nodes, templates = _inventory(graph, variants, allow_bitwise, scalar_matches)
         if variant_calls:
             require(variants and not templates, "expected ordinary variant calls")
         elif variants:
             import variant_terms
 
             variant_terms.expand(graph, nodes)
+        elif scalar_matches:
+            from scalar_matches import expand
+
+            require(not templates, "generic scalar matches unsupported")
+            expand(nodes)
         return nodes, templates
     except (KeyError, TypeError, RecursionError) as error:
         raise ValueError("malformed graph") from error

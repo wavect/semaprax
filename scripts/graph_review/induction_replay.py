@@ -152,8 +152,8 @@ def replay(
         "invalid bitwise profile",
     )
     require(
-        info["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
-        or (variants and info["schema"] == "semaprax.graph.v16"),
+        info["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16"),
         "unsupported schema",
     )
     expected = concrete(nodes, root, args, allow_bitwise=allow_bitwise)
@@ -190,8 +190,17 @@ def replay(
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
+        scalar_matches = info["schema"] == "semaprax.graph.v16" and not variants
+        if scalar_matches:
+            require(
+                graph.get("schema") == "semaprax.graph.v16",
+                "invalid scalar match profile",
+            )
         wrapped_nodes, _ = call_inventory.inventory(
-            graph, variants=variants, allow_bitwise=allow_bitwise
+            graph,
+            variants=variants,
+            allow_bitwise=allow_bitwise,
+            scalar_matches=scalar_matches,
         )
         require(
             selector in wrapped_nodes

@@ -35,7 +35,53 @@ def obligations(node):
             )
 
 
-def prove(nodes, root, *, lower=call_terms.lower):
+def fails_at_domain_input(query, args, inputs):
+    """Check one known input. A negative answer cannot discharge an obligation."""
+    if type(inputs) is not list or len(inputs) != len(args) or len(args) > 4:
+        return False
+    try:
+        pairs = []
+        for arg, text in zip(args, inputs):
+            if (
+                type(text) is not str
+                or not z3.is_const(arg)
+                or arg.decl().kind() != z3.Z3_OP_UNINTERPRETED
+            ):
+                return False
+            if z3.is_bool(arg) and text in ("true", "false"):
+                value = z3.BoolVal(text == "true")
+            elif z3.is_bv(arg) and arg.size() == 64 and 0 < len(text) <= 20:
+                n = int(text)
+                if str(n) != text or not -(1 << 63) <= n < 1 << 63:
+                    return False
+                value = z3.BitVecVal(n, 64)
+            else:
+                return False
+            pairs.append((arg, value))
+        # Substitute into the *entire* failing query. Only concrete Boolean
+        # and bitvector expressions from the checked scalar lowerer qualify.
+        ground = z3.substitute(z3.And(*query), *pairs)
+        pending = [ground]
+        seen = set()
+        while pending:
+            term = pending.pop()
+            if term.get_id() in seen:
+                continue
+            seen.add(term.get_id())
+            if (
+                len(seen) > 8192
+                or not z3.is_app(term)
+                or term.decl().kind() == z3.Z3_OP_UNINTERPRETED
+                or not (z3.is_bool(term) or z3.is_bv(term))
+            ):
+                return False
+            pending.extend(term.children())
+        return z3.is_true(z3.simplify(ground))
+    except (z3.Z3Exception, TypeError, ValueError):
+        return False
+
+
+def prove(nodes, root, *, lower=call_terms.lower, reuse_domain=False):
     node = nodes[root]
     rows = list(obligations(node))
     result = dict(id=root, status="incomplete", obligations=rows)
@@ -47,11 +93,13 @@ def prove(nodes, root, *, lower=call_terms.lower):
         return result
 
     assumptions = []
+    domain_input = None
     for row in rows:
         phase, index = row["phase"], row["index"]
         if phase == "domain":
             state, witness = _check(assumptions, terms.args)
             if state == "sat":
+                domain_input = witness
                 row.update(status="proved", reason="satisfiable", args=witness)
                 continue
             row.update(status="incomplete", reason="solver unknown")
@@ -70,7 +118,16 @@ def prove(nodes, root, *, lower=call_terms.lower):
         else:
             value, safe = terms.post[index]
             goal = z3.And(safe, value)
-        state, witness = _check(assumptions + [z3.Not(goal)], terms.args)
+        query = assumptions + [z3.Not(goal)]
+        state, witness = _check(query, terms.args)
+        if (
+            reuse_domain
+            and state == "unknown"
+            and phase in ("body", "ensures")
+            and fails_at_domain_input(query, terms.args, domain_input)
+        ):
+            # Like an ordinary model, this still requires concrete replay.
+            state, witness = "sat", domain_input
         if (
             phase == "body"
             and state == "sat"

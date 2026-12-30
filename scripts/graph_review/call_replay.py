@@ -45,8 +45,8 @@ def _checked_graph(
             "semaprax.graph.v10",
             "semaprax.graph.v14",
             "semaprax.graph.v15",
+            "semaprax.graph.v16",
             "semaprax.graph.v34",
-            *(("semaprax.graph.v16",) if variants else ()),
         ),
         "unsupported graph schema",
     )
@@ -219,11 +219,18 @@ def replay(
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
+        scalar_matches = info["schema"] == "semaprax.graph.v16" and not variants
+        if scalar_matches:
+            require(
+                profile is None and graph.get("schema") == "semaprax.graph.v16",
+                "invalid scalar match profile",
+            )
         wrapped_nodes, _ = call_inventory.inventory(
             graph,
             variants=variants,
             variant_calls=profile is not None,
             allow_bitwise=allow_bitwise,
+            scalar_matches=scalar_matches,
         )
         if profile is not None:
             profile.check_layouts(graph)

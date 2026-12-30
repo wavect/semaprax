@@ -14,7 +14,6 @@ import prove_calls
 import prove_induction
 import regression
 import review
-import variant_terms
 from regression import require
 
 
@@ -32,7 +31,6 @@ def tool_ids(*, variant_induction=False):
         path = Path(induct_variants.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     for module in (
-        variant_terms,
         variant_calls,
         fold_contracts,
         fold_math,
@@ -189,15 +187,18 @@ def _analyze(compiler, data, raw, binary, variant_induction):
     profile = variant_calls.profile(graph) if variants else None
     import call_eval
 
+    scalar_patterns = not variants and graph["schema"] == "semaprax.graph.v16"
     scalar_words = not variants and graph["schema"] in (
         "semaprax.graph.v10",
         "semaprax.graph.v15",
+        "semaprax.graph.v16",
     )
     nodes, templates = call_inventory.inventory(
         graph,
         variants=variants,
         variant_calls=profile is not None,
         allow_bitwise=scalar_words,
+        scalar_matches=scalar_patterns,
     )
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
@@ -220,7 +221,7 @@ def _analyze(compiler, data, raw, binary, variant_induction):
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
     builtins = call_eval.BITWISE if scalar_words else frozenset()
-    bitwise = scalar_words and prove_induction.uses_bitwise(nodes)
+    bitwise = scalar_words and prove_calls.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
     if variant_induction:
         import induct_variants

@@ -20,30 +20,16 @@ def tool_ids():
     tools = prove_calls.tool_ids()
     import induction
     import induction_terms
-    import call_eval
 
     for module in (
         induction,
         induction_terms,
         induction_replay,
-        call_eval,
         sys.modules[__name__],
     ):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
-
-
-def uses_bitwise(nodes):
-    from call_eval import BITWISE
-
-    return any(
-        name in BITWISE
-        for node in nodes.values()
-        for name in prove_calls.dependencies(
-            [node["requires_graph"], node["body"], node["ensures_graph"]]
-        )
-    )
 
 
 def generate(compiler, source):
@@ -54,13 +40,18 @@ def generate(compiler, source):
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
     graph = review.decode(raw)
-    nodes, templates = call_inventory.inventory(graph, allow_bitwise=True)
+    nodes, templates = call_inventory.inventory(
+        graph,
+        allow_bitwise=True,
+        scalar_matches=graph.get("schema") == "semaprax.graph.v16",
+    )
     require(
         not templates
-        and graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15"),
+        and graph["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16"),
         "ordinary scalar module required",
     )
-    bitwise = uses_bitwise(nodes)
+    bitwise = prove_calls.uses_bitwise(nodes)
     info = dict(
         schema=graph["schema"],
         revision=graph["revision"],

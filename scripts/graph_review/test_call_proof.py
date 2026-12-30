@@ -25,6 +25,39 @@ class ProofTests(unittest.TestCase):
         ]
         return f
 
+    def test_unknown_can_only_recover_a_concrete_counterexample(self):
+        import z3
+
+        check = call_proof.fails_at_domain_input
+        x = z3.BitVec("x", 64)
+        b = z3.Bool("b")
+        self.assertTrue(check([x < 0, b], [x, b], [str(-(1 << 63)), "true"]))
+        self.assertFalse(check([x != 0, x == 0], [x], ["0"]))
+        self.assertFalse(check([x == 0, b], [x], ["0"]))
+        self.assertFalse(check([z3.Or(x == 0, b)], [x], ["0"]))
+        self.assertFalse(check([b], [b], ["false"]))
+        for text in ("-0", "00", "true", str(1 << 63), str(-(1 << 63) - 1)):
+            self.assertFalse(check([x == x], [x], [text]))
+        for candidate, status in [("0", "refuted"), ("1", "incomplete")]:
+            f = self.checked(binary("/", integer(1), place("x")))
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[("sat", [candidate]), ("unknown", None)],
+            ) as solver:
+                row = call_proof.prove({"f": f}, "f", reuse_domain=True)
+                self.assertEqual(row["status"], status)
+                self.assertEqual(solver.call_count, 2)
+        with patch.object(
+            call_proof,
+            "_check",
+            side_effect=[("sat", ["0"]), ("unsat", None), ("unknown", None)],
+        ):
+            row = call_proof.prove(
+                {"f": self.checked(integer(1))}, "f", reuse_domain=True
+            )
+            self.assertEqual(row["obligations"][-1]["status"], "refuted")
+
     def test_domain_and_core(self):
         f = self.checked()
         f["requires_graph"] = [

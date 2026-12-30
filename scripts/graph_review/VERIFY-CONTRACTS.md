@@ -71,9 +71,44 @@ across the call tree. Hitting this limit leaves the obligation incomplete.
 It cannot turn a countermodel into a confirmed failure. The proof does
 not establish runtime fuel, native optimization or backend equivalence.
 
+## Guarded scalar matches
+
+[The HTTP example](status-match.spx) classifies every signed 64-bit input.
+It gives three common success codes priority over the general 2xx rule.
+A separate caller checks nine results including 199, 299, 300 and both
+signed extremes. Run a fresh proof and check its saved receipt as follows.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/status-match.spx"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/status-proof.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/status-proof.json" --verdict --max-bytes 512
+```
+
+For pure scalar v16 modules, the [translation](scalar_matches.py) covers
+`i64` and `bool` selectors and results in bodies and contracts. It stores
+the selector once, even when the last arm ignores it. An arm may test a
+literal, up to 32 literal alternatives, a whole-value binding or a
+wildcard. Each of the 1–32 arms has its own scope. Only a matching pattern
+can run its guard. A false guard continues at the next arm. The final
+arm must bind or ignore the value without a guard, even for booleans.
+
+The checker rejects duplicate binding identities and checks coverage
+before calling Z3. It counts original expressions before dropping
+statement-free scopes. Expansion still has a 512-expression limit per
+root. Recursive calls still need the [induction rule](INDUCTION.md#induction-rule).
+Generic matches, mixed scalar and variant patterns and owned arms remain
+outside this profile. See [the language rules](../../docs/REFUTABLE-MATCH-V1.md).
+
+The [standalone checks](test_match_commands.py) compare obligations and
+replayed failures from both proof commands with the module checker.
+[Additional cases](test_scalar_matches.py) exercise guarded division,
+a failing selector, a callback-free local call evaluated once, graph
+changes and contracts written with matches.
+
 ## Scalar word helpers
 
-For acyclic scalar modules in graph v10 or v15, the `calls` engine
+For acyclic scalar modules in graph v10, v15 or v16, the `calls` engine
 recognizes [signed AND, OR and XOR](BODY_PROOF.md#checked-bitwise-arithmetic).
 A client can call a masked arithmetic helper and rely on its checked
 result. The verifier expands the helper at the call site and also checks

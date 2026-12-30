@@ -153,6 +153,29 @@ The SEMAPRAX interpreter confirmed the failed clause. The
 [text regressions](test_record_text.py) also check an embedded NUL, overlapping
 prefixes, absence versus empty text, edited evidence and a replay disagreement.
 
+### Does a record contract permit two results?
+
+After all selected functions prove, add `--unique-result ID` to
+`--record-contracts`. Select a record with plain `i64` or `bool` fields
+and a scalar result. Use direct projections and scalar expressions in the
+clauses. The implementation body retains the ordinary record profile.
+
+For example, consider the [classifier](test_record_unique.py) with
+`ensures result == (p.enabled && p.count > 0)`. This has exactly one answer
+for every input. Replacing just the guarantee with `ensures result == result`
+still passes the body check. The uniqueness check exits 3 and supplies one
+record with both `false` and `true` as permitted results. A signed answer
+that overflows while evaluating a guarantee cannot count as a second answer.
+
+The [extra check](record_unique.py) uses a shared input and independent
+result symbols. A concrete graph evaluator checks both answers without Z3,
+substituting each in turn for the body while retaining the original
+preconditions and postconditions. This checks what the specification
+permits. Only the ordinary checker verifies the authored body.
+`--verdict` keeps the decision and omits the witness.
+The [uniqueness statuses](#unique-results-after-induction) apply. An empty
+domain blocks the extra check.
+
 ## Explain a failed check
 
 Use `--explain` with one `--source` or `--rust-source`. For example,

@@ -620,10 +620,16 @@ def prove(compiler, binary, data, nodes, node):
     return dict(row, status="proved")
 
 
-def generate(compiler, source, tool_ids):
+def generate(compiler, source, tool_ids, unique_result=None):
+    files = [__file__, record_replay.__file__]
+    if unique_result is not None:
+        import record_unique
+
+        files.append(record_unique.__file__)
+
     def tools():
         ids = tool_ids()
-        for filename in (__file__, record_replay.__file__):
+        for filename in files:
             path = Path(filename).resolve()
             ids["review"][path.name] = regression.file_digest(path)
         return ids
@@ -657,8 +663,17 @@ def generate(compiler, source, tool_ids):
         <= prove_body.MAX_OBLIGATIONS,
         "invalid record obligation count",
     )
+    require(
+        unique_result is None or any(n["id"] == unique_result for n in targets),
+        "expected one contracted root for uniqueness",
+    )
+    extra = {}
     try:
         rows = [prove(compiler, binary, data, nodes, n) for n in targets]
+        if unique_result is not None:
+            extra["uniqueness"] = record_unique.check(
+                nodes, nodes[unique_result], all(r["status"] == "proved" for r in rows)
+            )
     except (z3.Z3Exception, IndexError, StopIteration) as error:
         raise ValueError("record proof refused") from error
     require(
@@ -668,7 +683,14 @@ def generate(compiler, source, tool_ids):
         "source or tool drift",
     )
     statuses = {row["status"] for row in rows}
+    if unique_result is not None and statuses == {"proved"}:
+        statuses = {
+            {"ambiguous": "refuted", "unique": "proved", "unknown": "incomplete"}[
+                extra["uniqueness"]["status"]
+            ]
+        }
     return dict(
+        **extra,
         schema="semaprax.record-contracts.v1",
         engine="record_contracts",
         authority="none",

@@ -825,7 +825,6 @@ def main():
                 and not any(
                     (
                         args.variant_induction,
-                        args.unique_result,
                         args.rank_prefix,
                         args.variant_rank_prefix,
                         args.explain,
@@ -838,7 +837,12 @@ def main():
             tool_ids()
             import record_contracts
 
-            result = record_contracts.generate(args.compiler, args.source, tool_ids)
+            result = record_contracts.generate(
+                args.compiler,
+                args.source,
+                tool_ids,
+                unique_result=args.unique_result[0] if args.unique_result else None,
+            )
         elif args.rust_source is not None:
             require(
                 not args.variant_induction,

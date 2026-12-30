@@ -53,6 +53,39 @@ pub(crate) fn authored_fields<'a>(
     Some(fields)
 }
 
+/// A concrete generic record may be observed in a value match. This
+/// predicate grants no vector storage, ABI or ownership permission.
+pub(crate) fn scalar_match_instance(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    if arguments.is_empty()
+        || !arguments
+            .iter()
+            .all(|arg| matches!(arg, ResolvedType::I64 | ResolvedType::Bool))
+        || !index
+            .type_parameters(declaration)
+            .is_some_and(|params| params.len() == arguments.len())
+        || !index.declaration(declaration).is_some_and(|item| {
+            item.kind == DeclarationKind::Record && item.identity_origin == IdentityOrigin::Explicit
+        })
+    {
+        return false;
+    }
+    index.record_fields(declaration).is_some_and(|fields| {
+        (1..=MAX_FIELDS).contains(&fields.len())
+            && fields.iter().all(|field| {
+                index.declaration(&field.id).is_some_and(authored)
+                    && super::substitute_type(&field.ty, declaration, arguments)
+                        .is_ok_and(|ty| crate::vec_ops::resolved_element_is_admitted(&ty))
+            })
+    })
+}
+
 pub(crate) fn fields_with_work<'a>(
     index: &'a dyn super::renewal_probes::Index,
     ty: &ResolvedType,

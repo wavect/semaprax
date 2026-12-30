@@ -44,6 +44,7 @@ pub(in crate::interpreter) fn admitted(
         && expression.ownership == OwnershipMode::Value
         && super::super::is_admitted_resolved_scalar(&expression.ty)
         && (hir::copy_record_collection::admitted(index, &scrutinee.ty)
+            || hir::copy_record_collection::scalar_match_instance(index, &scrutinee.ty)
             || optional_flags(index, &scrutinee.ty))
         && arm.guard.is_none()
         && arm.value.ty == expression.ty

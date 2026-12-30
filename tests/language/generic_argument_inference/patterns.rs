@@ -12,6 +12,9 @@ const SOURCE: &str = r#"module infer.patterns;
     }
 }
 @id("infer.record") fn record_value(cell: Cell<bool>) -> bool {
+    match cell { Cell { value: enabled } => identity(enabled), }
+}
+@id("infer.number") fn record_number(cell: Cell<i64>) -> i64 {
     match cell { Cell { value: item } => identity(item), }
 }
 @id("infer.nested") fn nested(value: Option<i64>, flag: Option<bool>) -> i64 {
@@ -31,7 +34,8 @@ const SOURCE: &str = r#"module infer.patterns;
     }
 }
 @id("infer.main") fn main() -> i64 {
-    let item = option(Option<i64>::Some { value: 41 });
+    let number = record_number(Cell<i64> { value: 41 });
+    let item = option(Option<i64>::Some { value: number });
     let flag = record_value(Cell<bool> { value: true });
     nested(Option<i64>::Some { value: item }, Option<bool>::Some { value: flag }) + shadow(false, Option<i64>::None {})
 }
@@ -40,20 +44,7 @@ const SOURCE: &str = r#"module infer.patterns;
 #[test]
 fn match_pattern_bindings_infer_generic_argument_vectors() {
     let inferred = checked(SOURCE);
-    let explicit = checked(
-        &SOURCE
-            .replace("identity(item)", "identity<i64>(item)")
-            .replace("identity(enabled)", "identity<bool>(enabled)")
-            .replace("identity(outer)", "identity<bool>(outer)")
-            .replace(
-                "same(item, identity<i64>(item))",
-                "same<i64>(item, identity<i64>(item))",
-            )
-            .replace(
-                "Cell { value: item } => identity<i64>(item)",
-                "Cell { value: item } => identity<bool>(item)",
-            ),
-    );
+    let explicit = checked(&explicit_calls());
     assert_eq!(inferred.function_instances, explicit.function_instances);
     assert_eq!(inferred.functions.len(), explicit.functions.len());
 }
@@ -115,5 +106,35 @@ module test.generic_composition;
     {
         assert_eq!(a.id, b.id);
         assert_eq!(a.type_arguments, b.type_arguments);
+    }
+}
+
+fn explicit_calls() -> String {
+    SOURCE
+        .replace("identity(item)", "identity<i64>(item)")
+        .replace("identity(enabled)", "identity<bool>(enabled)")
+        .replace("identity(outer)", "identity<bool>(outer)")
+        .replace(
+            "same(item, identity<i64>(item))",
+            "same<i64>(item, identity<i64>(item))",
+        )
+}
+
+#[test]
+fn inferred_match_calls_execute_for_both_concrete_payload_types() {
+    let directory = crate::temp_dir::TempDir::new("generic-pattern-execute");
+    let path = directory.join("main.spx");
+    for text in [SOURCE, &explicit_calls()] {
+        std::fs::write(&path, text).unwrap();
+        let result = semaprax::interpreter::interpret(
+            &path,
+            "infer.main",
+            &[],
+            &semaprax::interpreter::InterpreterOptions::default(),
+        )
+        .unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+        assert!(result.returned, "{}", result.envelope);
+        assert_eq!(envelope["payload"]["outcome"]["value"], "41");
     }
 }

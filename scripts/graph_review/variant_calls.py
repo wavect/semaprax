@@ -289,26 +289,26 @@ class Lowerer(call_terms.Lowerer):
             require(arm["kind"] == "match_arm", "invalid arm")
             pattern = arm["pattern"]
             local = dict(env)
-            if pattern["kind"] == "wildcard_pattern":
-                require("guard" not in arm, "guarded wildcard")
-                hit = remaining
-                covered.update(cases)
-            else:
-                require(pattern["kind"] == "variant_pattern", "unsupported pattern")
-                case = pattern["case"]
-                hit = z3.And(remaining, value.tag == cases.index(case))
+            accepted = variant_terms.pattern_cases(pattern, layout)
+            hit = remaining
+            if pattern["kind"] != "wildcard_pattern":
+                tags = [value.tag == cases.index(case) for case in accepted]
+                hit = z3.And(remaining, tags[0] if len(tags) == 1 else z3.Or(*tags))
+            if pattern["kind"] == "variant_pattern":
                 for f, t, pair in members(pattern, layout):
                     b = pair["binding"]
                     require(b["type_id"] == t, "wrong payload binding type")
                     self.binding(b, local, value.fields[f])
-                if "guard" in arm:
-                    guard = arm["guard"]
-                    require(guard["kind"] == "guard", "invalid guard")
-                    cond, ok = self.expr(guard["condition"], local, "bool", depth + 1)
-                    safe = z3.And(safe, z3.Implies(hit, ok))
-                    hit = z3.And(hit, cond)
-                else:
-                    covered.add(case)
+            # A group has one guard. A false guard leaves all of its cases
+            # available to later arms, just like a guarded wildcard.
+            if "guard" in arm:
+                guard = arm["guard"]
+                require(guard["kind"] == "guard", "invalid guard")
+                cond, ok = self.expr(guard["condition"], local, "bool", depth + 1)
+                safe = z3.And(safe, z3.Implies(hit, ok))
+                hit = z3.And(hit, cond)
+            else:
+                covered.update(accepted)
             branch, ok = self.expr(arm["value"], local, expected, depth + 1)
             safe = z3.And(safe, z3.Implies(hit, ok))
             result = branch if result is None else self.select(hit, branch, result)
@@ -377,9 +377,9 @@ class Evaluator(call_eval.Evaluator):
         for arm in e["arms"]:
             pattern = arm["pattern"]
             local = dict(env)
-            if pattern["kind"] != "wildcard_pattern":
-                if pattern["case"] != value.tag:
-                    continue
+            if value.tag not in variant_terms.pattern_cases(pattern, self.types[t]):
+                continue
+            if pattern["kind"] == "variant_pattern":
                 for f, _, pair in members(pattern, self.types[t]):
                     self.bind(local, pair["binding"], value.fields[f])
             if "guard" in arm and not self.expr(

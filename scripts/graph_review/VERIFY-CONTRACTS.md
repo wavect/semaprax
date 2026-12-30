@@ -375,6 +375,35 @@ again, and requires exact trace agreement (`interpreter_wrapper`). A
 variant return is discarded by a wildcard match after the call completes.
 Any mismatch refuses the report.
 
+### Group cases under one guard
+
+Use [variant-groups.spx](variant-groups.spx) as the input to the
+[single-file command](#a-checked-example). The classifier scores
+three colors alike when enabled. The guarantee specifies each color
+separately. The verifier checks all four cases with both values of the
+flag, even though the caller selects only Green.
+
+```text
+match kind { Kind::Red {} | Kind::Green {} | Kind::Blue {} if enabled => 1, _ => 0, }
+```
+
+Both local values and function signatures support this
+[case-or pattern](../../docs/RECORD-INVARIANTS-V1.md#or-patterns-over-payload-free-cases).
+A group must contain at least two distinct cases from the scrutinee's
+variant. Each must have an empty payload. The verifier checks the
+declared layout as well as the fields in the pattern. It tests the
+selected tag before checking the shared guard. A false guard continues
+at the next arm. An arithmetic failure in a reached guard stops the
+match. Guarded groups and guarded wildcards contribute no coverage.
+
+The [local tests](test_local_variant_groups.py) cover an inactive
+division by zero and a reachable one. The [call tests](test_variant_group_calls.py)
+replay a false postcondition on the second alternative. A separate
+`--unique-result` check shows why grouping matters in a guarantee.
+Allowing either A or B admits B even when the implementation always
+returns A. Requiring A restores uniqueness. See the [source and receipt
+counts](../../benchmarks/cross-language-v1/rattle/README.md#grouped-variant-cases).
+
 ## Induction over variant payloads
 
 The [inductive example](variant-induction.spx) accepts every nonnegative
@@ -587,7 +616,7 @@ tag and field separately. It also handles forwarded values, variant-valued
 branches and matches in preconditions and postconditions. This profile
 refuses generic templates. Both profiles exclude
 owned payloads, payloads other than `i64` and `bool`, generic or recursive
-variant types, and or-patterns.
+variant types, and grouped patterns with payload bindings.
 
 | Exit | Result | Interpretation |
 | --- | --- | --- |

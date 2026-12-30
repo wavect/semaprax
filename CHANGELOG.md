@@ -1,3 +1,11 @@
+## Verify grouped cases in variant matches
+
+- [Contract verification](scripts/graph_review/VERIFY-CONTRACTS.md#group-cases-under-one-guard)
+  now handles payload-free alternatives and guarded wildcards for local
+  Copy variants and calls. The classifier used 211 source tokens with a
+  shared guard and 226 with separate arms. A wrong second arm produced
+  a replayable postcondition failure (#3687–#3689).
+
 ## Sign out one Web session from Rust
 
 - Generated `--sessions` writers can call `end_current` to end only the

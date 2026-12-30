@@ -488,3 +488,36 @@ Each verdict required a byte-exact replay of the full receipt. Counts
 use `cl100k_base` on complete UTF-8 bytes including digests. The verdict
 omits the witness. These numbers measure response size for two SEMAPRAX
 contracts. Neither Rattle nor AILANG ran in this experiment.
+
+## Grouped variant cases
+
+Can a shorter match keep the same guarantees? The
+[classifier](../../../scripts/graph_review/variant-groups.spx) groups
+Red, Green and Blue under one guard. Its postcondition names each color
+separately. The [measurement](variant_groups.py) expands the group in a
+private copy and formats all inputs with the same compiler. Each correct
+module proved six obligations across the classifier and its caller.
+Changing only the Green arm from 1 to 2 failed the classifier's guarantee
+for Green with the flag set. A fresh interpreter wrapper reproduced it.
+
+Use the [environment above](#tagged-answers) with both encodings cached.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_groups.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Canonical input | Source bytes | Source tokens | Full receipt tokens | Verified verdict tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Shared guard | 694 | 211 | 2,118 / 2,139 | 89 / 90 |
+| Separate guards | 760 | 226 | 2,108 / 2,130 | 98 / 98 |
+| Wrong Green arm | 760 | 226 | 2,691 / 2,728 | 106 / 109 |
+
+The [local arm64 macOS record](variant-group-tokens.json) binds each
+source, compiler graph, full proof report and verified verdict. Counts
+use cl100k_base then o200k_base, including digests and final newlines.
+Source counts agreed across encodings. Grouping saved 15 input tokens.
+The two successful full reports each used 4,829 bytes and their verdicts
+each used 293 bytes. Different digests can change token counts even when
+byte counts match. Each verdict required exact replay. These are
+SEMAPRAX source and response sizes. No competing compiler ran here.

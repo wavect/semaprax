@@ -1,0 +1,32 @@
+module signal;
+
+@id("signal.kind")
+variant Kind {
+    @id("signal.red")
+    Red,
+    @id("signal.green")
+    Green,
+    @id("signal.blue")
+    Blue,
+    @id("signal.off")
+    Off,
+}
+
+@id("signal.score")
+fn score(kind: Kind, enabled: bool) -> i64
+    ensures match kind {
+        Kind::Red {} => result == if enabled { 1 } else { 0 },
+        Kind::Green {} => result == if enabled { 1 } else { 0 },
+        Kind::Blue {} => result == if enabled { 1 } else { 0 },
+        Kind::Off {} => result == 0,
+    }
+{
+    match kind { Kind::Red {} | Kind::Green {} | Kind::Blue {} if enabled => 1, _ => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 1
+{
+    score(Kind::Green {}, true)
+}

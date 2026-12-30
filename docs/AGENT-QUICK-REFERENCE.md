@@ -762,6 +762,7 @@ fn main() -> i64
 | `string_substring(s, start, end)` | Owned string from clipped half-open scalar bounds. Reversed gives empty. Also `s.substring(start, end)` |
 | `string_char_at_or(s, i, fallback)` | Owned one-scalar string or full fallback when absent. Also `s.char_at_or(i, fallback)`. Inputs evaluate left to right |
 | `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
+| `string_strip_prefix(s, x)`, `string_strip_suffix(s, x)` | Borrow text and literal, return owned string after removing one matching prefix or suffix; miss or empty leaves text unchanged. Also `s.strip_prefix(x)`, `s.strip_suffix(x)` |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>`, also of `1.5e-7` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |

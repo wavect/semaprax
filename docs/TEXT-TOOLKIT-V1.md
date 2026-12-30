@@ -316,6 +316,18 @@ Provided by the same rule as [split and lines](#split-and-lines).
   `text.count(part)` is the second, on a text the source spells.
   `text.count("\n")` counts the line ends, as `wc -l` does.
 
+### Strip a literal prefix or suffix
+
+`string_strip_prefix(text, prefix)` and `string_strip_suffix(text, suffix)`
+borrow both inputs as `str` and return a new owned `string`. Each removes
+one matching literal at the indicated end. A nonmatching or empty literal
+returns the text unchanged. The method spellings are `text.strip_prefix(prefix)`
+and `text.strip_suffix(suffix)`.
+
+For example, stripping `"ab"` from the start of `"abab"` gives `"ab"`.
+`trim_start` and `trim_end` would remove every leading or trailing character
+in the set, leaving an empty string in this example.
+
 ### Unicode scalar positions
 
 A scalar ordinal starts at zero. Each combining mark counts separately.

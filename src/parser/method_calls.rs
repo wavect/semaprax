@@ -169,13 +169,16 @@ impl Parser {
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
             (
-                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end",
+                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end"
+                | "strip_prefix" | "strip_suffix",
                 [other],
             ) => {
                 let name = match method {
                     "split" => super::text_spellings::split::SPLIT,
                     "count" => super::text_spellings::words::COUNT,
                     "ends_with" => super::text_spellings::joined::ENDS_WITH,
+                    "strip_prefix" => super::text_spellings::joined::STRIP_PREFIX,
+                    "strip_suffix" => super::text_spellings::joined::STRIP_SUFFIX,
                     "trim_chars" => "string_trim_chars",
                     "trim_start" => "string_trim_start",
                     _ => "string_trim_end",

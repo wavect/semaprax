@@ -1,5 +1,5 @@
 //! More provided functions of `split` (`docs/TEXT-TOOLKIT-V1.md`, provided
-//! functions): `string_join`, `string_ends_with`, `string_repeat`,
+//! functions): `string_join`, `string_ends_with`, literal stripping, `string_repeat`,
 //! `string_pad_left` and `string_pad_right`. Each is source over operations
 //! every engine has, and a file gets only the ones it calls.
 
@@ -7,6 +7,9 @@ use super::split::Function;
 
 pub(in crate::parser) const JOIN: &str = "string_join";
 pub(in crate::parser) const ENDS_WITH: &str = "string_ends_with";
+
+pub(in crate::parser) const STRIP_PREFIX: &str = "string_strip_prefix";
+pub(in crate::parser) const STRIP_SUFFIX: &str = "string_strip_suffix";
 
 /// The parts in order with `separator` between neighbours. No parts give `""`.
 const JOIN_SOURCE: &str = r#"
@@ -97,11 +100,42 @@ fn string_pad_right(text: borrow str, width: i64, fill: borrow str) -> string
 }
 "#;
 
+const STRIP_PREFIX_SOURCE: &str = r#"
+@id("MODULE.string_strip_prefix")
+fn string_strip_prefix(text: borrow str, prefix: borrow str) -> string
+{
+    let whole = string_from_str(text);
+    let mark = string_from_str(prefix);
+    if string_len(mark) > 0 && string_starts_with(whole, mark) {
+        return string_slice(whole, string_len(mark), string_len(whole));
+    }
+    whole
+}
+"#;
+
+/// A candidate start can be inside a scalar. Check for an exact match
+/// before slicing, as in string_ends_with.
+const STRIP_SUFFIX_SOURCE: &str = r#"
+@id("MODULE.string_strip_suffix")
+fn string_strip_suffix(text: borrow str, suffix: borrow str) -> string
+{
+    let whole = string_from_str(text);
+    let mark = string_from_str(suffix);
+    let from = string_len(whole) - string_len(mark);
+    if from >= 0 && string_len(mark) > 0 && string_find(whole, mark, from) == from {
+        return string_slice(whole, 0, from);
+    }
+    whole
+}
+"#;
+
 /// Name, the method that `method_calls` reads for it or `""`, and source.
-pub(super) const FUNCTIONS: [Function; 5] = [
+pub(super) const FUNCTIONS: [Function; 7] = [
     (JOIN, "join", JOIN_SOURCE),
     (ENDS_WITH, "ends_with", ENDS_WITH_SOURCE),
     (REPEAT, "repeat", REPEAT_SOURCE),
     ("string_pad_left", "", PAD_LEFT_SOURCE),
     ("string_pad_right", "", PAD_RIGHT_SOURCE),
+    (STRIP_PREFIX, "strip_prefix", STRIP_PREFIX_SOURCE),
+    (STRIP_SUFFIX, "strip_suffix", STRIP_SUFFIX_SOURCE),
 ];

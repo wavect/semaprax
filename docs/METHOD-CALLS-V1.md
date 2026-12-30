@@ -22,6 +22,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `s.substring(start, end)`, `s.char_at_or(index, fallback)` on a `string` or `str` | `string_substring(s, start, end)`, `string_char_at_or(s, index, fallback)`; scalar ordinals, returning owned strings. Arguments evaluate left to right. See [Unicode scalar positions](TEXT-TOOLKIT-V1.md#unicode-scalar-positions) |
 | `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
 | `s.trim_chars(x)`, `s.trim_start(x)`, `s.trim_end(x)`, `s.chars()` | `string_trim_chars(s, x)` and so on, likewise |
+| `s.strip_prefix(x)`, `s.strip_suffix(x)` on a `string` or `str` | `string_strip_prefix(s, x)`, `string_strip_suffix(s, x)` remove one matching literal; both inputs are borrowed and the result is owned |
 | `for c in s.chars()` | `for c in s` |
 | `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
 | `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |

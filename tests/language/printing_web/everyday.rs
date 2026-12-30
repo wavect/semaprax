@@ -944,3 +944,44 @@ fn scalar_substring_and_char_at_or_reject_wrong_types() {
         assert_eq!(codes(&printing(bad)), ["SPX-T205"], "{bad}");
     }
 }
+
+#[test]
+fn strip_prefix_and_suffix_preserve_unicode_and_borrowed_inputs() {
+    let source = printing(
+        r#"    let text = "é🙂é🙂";
+    let view = string_as_str(text);
+    let prefix = "é🙂";
+    let suffix = "🙂";
+    let longer = "é🙂é🙂extra";
+    println("{}|{}", text.strip_prefix(prefix), string_strip_prefix(view, "é"));
+    println("{}|{}", view.strip_suffix(suffix), string_strip_suffix(text, "é🙂"));
+    println("{}|{}", text.strip_prefix("🙂"), text.strip_suffix("é"));
+    println("{}|{}", text.strip_prefix(""), text.strip_suffix(""));
+    println("{}|{}", text.strip_prefix(longer), string_strip_suffix(view, longer));
+    println("{}|{}", "é".strip_suffix("x"), text);
+    0"#,
+    );
+    let full = canonical(&source);
+    let short = semaprax::formatted(&source, Path::new("everyday.spx")).unwrap();
+    for op in ["string_strip_prefix", "string_strip_suffix"] {
+        assert_eq!(full.matches(&format!("fn {op}(")).count(), 1);
+        assert!(!short.contains(&format!("fn {op}(")), "{short}");
+        assert!(short.contains(&format!("{op}(")), "{short}");
+    }
+    assert_eq!(canonical(&short), full);
+    default_prints(
+        &source,
+        0,
+        "é🙂|🙂é🙂\né🙂é|é🙂\né🙂é🙂|é🙂é🙂\né🙂é🙂|é🙂é🙂\né🙂é🙂|é🙂é🙂\né|é🙂é🙂\n",
+    );
+}
+
+#[test]
+fn strip_prefix_and_suffix_reject_wrong_types() {
+    for bad in [
+        "    let part = string_strip_prefix(\"é\", 7); 0",
+        "    let part = string_strip_suffix(false, \"é\"); 0",
+    ] {
+        assert_eq!(codes(&printing(bad)), ["SPX-T205"], "{bad}");
+    }
+}

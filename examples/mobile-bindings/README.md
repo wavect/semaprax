@@ -80,6 +80,53 @@ Call `System.loadLibrary("semaprax")` once before the first Kotlin call.
 The archive includes the native library and the consumer rules for R8.
 Keep the app's supported ABIs consistent with the bundled library.
 
+## Build the demo apps
+
+Use the packages generated for `requests.step` above. Both apps show
+**Ticket 2 complete** only if ticket zero produced the expected contract
+error, a stale completion left the request waiting and ticket 2 completed.
+The UI is native host code. The request logic comes from one SEMAPRAX
+module. Build in fresh copies to keep generated files out of the checkout.
+
+### Android
+
+The [Android project](android/build.gradle) uses the Kotlin API from a
+Java Activity. Use Gradle 8.14.3 with Android Gradle Plugin 8.13.0,
+Kotlin stdlib 2.0.21 and their dependencies cached. Use the Android
+environment [below](#reproduce-the-local-checks), including a fully booted,
+unlocked disposable emulator. The [installer](tests/install.sh) checks
+the emulator and package identities, refuses a preexisting demo, reads
+the UI hierarchy on that emulator and uninstalls the demo on exit.
+
+```sh
+cp -R "$MOBILE/android" "$ROOT/android-app"
+mkdir "$ROOT/android-app/libs"
+cp "$ROOT/mobile.aar" "$ROOT/android-app/libs/"
+gradle --offline --no-daemon --max-workers=1 -p "$ROOT/android-app" assembleDebug
+APK="$ROOT/android-app/build/outputs/apk/debug/RequestDemo-debug.apk"
+"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$APK"
+bash "$MOBILE/tests/install.sh" "$APK"
+```
+
+### iOS
+
+The [SwiftUI app](ios/RequestDemo.swift) links the local SwiftPM product
+through its Xcode project. With Xcode selected, compile for the device
+SDK without a signing identity.
+
+```sh
+cp -R "$MOBILE/ios" "$ROOT/ios-app"
+cp -R "$ROOT/Bindings" "$ROOT/ios-app/Bindings"
+xcodebuild -project "$ROOT/ios-app/RequestDemo.xcodeproj" -scheme RequestDemo \
+  -configuration Release -destination 'generic/platform=iOS' -jobs 1 \
+  -derivedDataPath "$ROOT/DerivedData" -disableAutomaticPackageResolution \
+  -skipPackageUpdates CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build
+APP="$ROOT/DerivedData/Build/Products/Release-iphoneos/RequestDemo.app"
+plutil -extract CFBundleIdentifier raw "$APP/Info.plist"
+xcrun vtool -show-build "$APP/RequestDemo"
+xcrun lipo -archs "$APP/RequestDemo"
+```
+
 ## Integrate the sources directly
 
 - **iOS** — Add `Semaprax.swift` and `semaprax.c` to the target. Import
@@ -197,10 +244,18 @@ SDK 26.5. Repacking identical compiled Android inputs yielded identical
 AAR bytes. R8 warned of a duplicate JAR manifest resource. All four JNI
 names survived shrinking and all four methods ran on ART.
 
+The debug APK passed the 16 KiB ZIP alignment check. Gradle left the
+native library unstripped and its bytes matched the AAR. The installed
+app displayed **Ticket 2 complete** on an API 35 arm64 emulator and the
+test uninstalled it. R8 coverage is for the separate DEX client only.
+The unsigned Xcode Release bundle contained the Swift method and
+generated C symbol. Its executable targeted arm64 iOS 15 with SDK 26.5.
+Only the standalone Swift clients ran on the simulator.
+
 This example addresses the client use case in
 [Bend issue 2230](https://github.com/bendlang/bend/issues/2230).
-Its scope is native scalar calls. Physical devices, app lifecycle,
-distribution signing, APK installation, Android Gradle Plugin integration
-and Xcode app builds remain untested. The private ownership adapters have separate
+Its scope is native scalar calls. Physical devices, iOS app execution,
+app lifecycle transitions and distribution signing remain untested.
+The private ownership adapters have separate
 [Swift](../../docs/APPLE-SWIFT-OWNERSHIP-V1.md) and
 [Kotlin](../../docs/ANDROID-JNI-OWNERSHIP-V1.md) contracts.

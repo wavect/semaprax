@@ -7,6 +7,9 @@
 - The same example packages verified bindings for SwiftPM and Android.
   Separate consumers ran on the iOS simulator and Android emulator,
   including an R8-shrunk Kotlin caller (#3755, #3756).
+- The [demo apps](examples/mobile-bindings/README.md#build-the-demo-apps)
+  use those packages. The installed Android app displayed the expected
+  result on an emulator. Xcode built an unsigned arm64 iOS app (#3757, #3758).
 
 ## Check native requests on mobile targets
 

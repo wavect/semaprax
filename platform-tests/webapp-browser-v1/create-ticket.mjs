@@ -1,6 +1,6 @@
 // node create-ticket.mjs WORKBOARD_ROOT
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { start, stop } from "./tests/fixture.mjs";
@@ -65,7 +65,8 @@ async function request(method, path, { cookie, pin, body, ticket, issue } = {}) 
   return { status: response.status, data: text ? JSON.parse(text) : null,
     cookie: response.headers.get("set-cookie")?.split(";")[0],
     pin: response.headers.get("x-semaprax-session"),
-    ticket: response.headers.get("x-semaprax-create-ticket") };
+    ticket: response.headers.get("x-semaprax-create-ticket"),
+    requireTicket: response.headers.get("x-semaprax-require-create-ticket") };
 }
 
 async function discover(cookie) {
@@ -85,7 +86,7 @@ async function ticket(session, entity = "task") {
   assert.equal(seed.status, 200);
   assert.equal(typeof seed.data.token, "string");
   assert.match(seed.ticket, /^[0-9a-f]{112}$/);
-  if (!session.cookie.includes("csrfSeed=")) session.cookie += "; " + seed.cookie;
+  if (!session.cookie?.includes("csrfSeed=")) session.cookie = [session.cookie, seed.cookie].filter(Boolean).join("; ");
   return seed.ticket;
 }
 async function post(session, key, body = task, path = "task/once") {
@@ -104,11 +105,13 @@ async function tasks(session) {
 try {
   fixture = await start(root, undefined, { restartable: true, requireSessionPin: true, preload });
   const setup = await discover();
+  assert.equal((await request("GET", "task", setup)).requireTicket, null);
   assert.equal((await request("POST", "member", { ...setup, body: owner })).status, 201);
   let first = await login(owner);
   assert.equal((await request("POST", "member", { ...first, body: viewer })).status, 201);
   let second = await login(owner);
   const readOnly = await login(viewer);
+  assert.equal((await request("POST", "task", { ...first, body: task })).status, 201);
   const firstTicket = await ticket(first);
   assert.equal((await post(first, undefined)).status, 428);
   assert.equal((await post(first, firstTicket, task, "task")).status, 201);
@@ -161,5 +164,36 @@ try {
   rejected(await post(second, finalTicket));
   assert.ok(state() === after && !after.includes(finalTicket));
   assert.equal((await tasks(second)).length, saved.length + 1);
-  console.log("Create tickets: reuse, isolation, validation and restart passed");
+  await stop(fixture);
+  fixture = await start(root, undefined, { requireSessionPin: true, requireCreateTicket: true });
+  const strictSetup = await discover();
+  const statePath = join(fixture.dataDir, "state.json");
+  const disk = () => existsSync(statePath) ? readFileSync(statePath, "utf8") : null;
+  const empty = disk();
+  assert.equal((await request("POST", "member", { ...strictSetup, body: owner })).status, 428);
+  assert.equal(disk(), empty);
+  const ownerTicket = await ticket(strictSetup, "member");
+  assert.equal((await post(strictSetup, ownerTicket, owner, "member")).status, 201);
+  // Setup ended at publication, so authority is checked before replay.
+  assert.equal((await post(strictSetup, ownerTicket, owner, "member")).status, 401);
+  const strictOwner = await login(owner);
+  const viewerTicket = await ticket(strictOwner, "member");
+  assert.equal((await post(strictOwner, viewerTicket, viewer, "member/once")).status, 201);
+  rejected(await post(strictOwner, viewerTicket, viewer, "member/once"));
+  const strictViewer = await login(viewer);
+  assert.equal((await request("GET", "task", strictOwner)).requireTicket, "1");
+  const beforeMissing = disk();
+  assert.equal((await request("POST", "task", { body: task })).status, 401);
+  assert.equal((await request("POST", "task", { ...strictViewer, body: task })).status, 403);
+  assert.equal((await request("POST", "task", { ...strictOwner, body: task })).status, 428);
+  assert.equal((await request("POST", "task/once", { ...strictOwner, body: task })).status, 428);
+  assert.equal((await request("POST", "member", { ...strictOwner, body: viewer })).status, 428);
+  assert.equal(disk(), beforeMissing);
+  for (const path of ["task", "task/once"]) {
+    const key = await ticket(strictOwner);
+    assert.equal((await post(strictOwner, key, task, path)).status, 201);
+    rejected(await post(strictOwner, key, task, path));
+  }
+  assert.equal((await tasks(strictOwner)).length, 2);
+  console.log("Create tickets: reuse, isolation, validation, restart and strict policy passed");
 } finally { await stop(fixture); }

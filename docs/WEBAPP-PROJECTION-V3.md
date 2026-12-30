@@ -978,8 +978,8 @@ ordinary credentials, pins, CSRF and fields. This route requires the
 ticket and rejects its absence with 428. An older server will refuse
 the path. Never fall back to an unticketed create after a lost reply.
 The generated browser always pins the projection and uses the same
-ticket check on the existing collection POST. Existing clients can
-still create without tickets on the collection path.
+ticket check on the existing collection POST. By default, existing clients
+can still create without tickets on the collection path.
 
 - A ticket is valid for 15 minutes on its issuing process and only for
   the same entity, CSRF seed and session. Signing in again, losing the
@@ -998,6 +998,29 @@ This applies only to creates using the same ticket. It does not suppress
 separate drafts, row actions or other writes. Keep retries manual.
 See the [HTTP checks](../platform-tests/webapp-browser-v1/create-ticket.mjs)
 and [lost-response browser case](../platform-tests/webapp-browser-v1/tests/recovery.spec.mjs).
+
+### Require a create ticket
+
+After upgrading every client, add `--require-create-ticket` to the HTTP
+or HTTPS serving command. The generated browser sends a ticket for each
+new draft, including the first account during setup. In Rust, use the
+[typed ticket builder](WEBAPP-CLIENT-V1.md#create-once-from-rust).
+Check scripts and importers before enabling the flag.
+
+The flag applies to every entity in apps with or without accounts.
+API GETs that pass the deployment checks advertise
+`X-Semaprax-Require-Create-Ticket: 1`. The header describes this process.
+The generated API lists the option in
+`preconditions.create_ticket.serving_policy`. A missing ticket on
+`POST /api/{entity}` now receives 428 after authentication, CSRF, session
+and create eligibility checks. A rejected ticket still receives 409.
+Neither refusal publishes a row. Login, edits, actions and offline
+account initialization are separate operations.
+
+Both create paths share the same spent-ticket table. Reusing the ticket
+on the other path cannot create another row. Two different tickets can
+still create identical rows. Keep the original ticket with its draft
+and review saved data if its outcome is uncertain.
 
 ## Row-aware create preflight
 

@@ -11,20 +11,29 @@ import { start, stop } from "../tests/fixture.mjs";
 const [, , root, binary] = process.argv;
 assert.ok(isAbsolute(root) && isAbsolute(binary));
 const { sourceDigest, projectionDigest } = await import(pathToFileURL(join(root, "schema.js")));
-let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true, requireSessionPin: true, requireProjection: true });
+let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true, requireSessionPin: true, requireProjection: true, requireCreateTicket: true });
 const session = "/api/session", endpoint = session + "/all";
 const fetchLocal = (path, options) => fetch(new URL(path, fixture.baseURL), {
   ...options, redirect: "error", signal: AbortSignal.timeout(10000),
 });
-async function csrf(cookie = "") {
-  const response = await fetchLocal(session + "/csrf", { headers: { cookie, "X-Semaprax-Projection": projectionDigest } });
+async function csrf(cookie = "", createFor, pin) {
+  const headers = { cookie, "X-Semaprax-Projection": projectionDigest };
+  if (createFor) headers["X-Semaprax-Create-For"] = createFor;
+  if (pin) headers["X-Semaprax-Session"] = pin;
+  const response = await fetchLocal(session + "/csrf", { headers });
   assert.equal(response.status, 200);
   const seed = response.headers.get("set-cookie").split(";")[0];
-  return { cookie: [cookie, seed].filter(Boolean).join("; "), "x-csrf-token": (await response.json()).token };
+  const result = { cookie: [cookie, seed].filter(Boolean).join("; "), "x-csrf-token": (await response.json()).token };
+  if (createFor) {
+    result["X-Semaprax-Create-Ticket"] = response.headers.get("x-semaprax-create-ticket");
+    assert.match(result["X-Semaprax-Create-Ticket"], /^[a-f0-9]{112}$/);
+  }
+  return result;
 }
 async function post(path, payload, expected, extra = {}) {
+  const createFor = path === "/api/task" ? "task" : path === "/api/member" ? "member" : undefined;
   const response = await fetchLocal(path, {
-    method: "POST", headers: { ...await csrf(), ...extra, "X-Semaprax-Projection": projectionDigest, "content-type": "application/json" },
+    method: "POST", headers: { ...await csrf("", createFor, extra["X-Semaprax-Session"]), ...extra, "X-Semaprax-Projection": projectionDigest, "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
   assert.equal(response.status, expected);

@@ -665,7 +665,11 @@ client reject a response. Deploy matching schemas and clients together.
 A lost reply can leave the client unsure whether the server created a row.
 Request a [single-use ticket](WEBAPP-PROJECTION-V3.md#one-create-per-draft)
 before the first write. The ordinary `task::create` remains available for
-clients using the collection endpoint.
+clients using the collection endpoint. When the deployment
+[requires a create ticket](WEBAPP-PROJECTION-V3.md#require-a-create-ticket),
+an ordinary create without that header gets 428. Check for
+`X-Semaprax-Require-Create-Ticket: 1` on API GETs. Using the ticket builder
+works under either policy.
 
 1. Add the header pair `task::CREATE_FOR` to the transport's normal
    `GET /api/session/csrf` request. Retain the CSRF cookie and token.

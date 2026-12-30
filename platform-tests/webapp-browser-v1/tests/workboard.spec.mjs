@@ -284,7 +284,7 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
 test("require row guards for Workboard actions across redraw and reload", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
   const fixture = await start(resolve(root), undefined, {
-    requireRowGuards: true, requireSessionPin: true, requireProjection: true,
+    requireRowGuards: true, requireSessionPin: true, requireProjection: true, requireCreateTicket: true,
   });
   const url = path => new URL(path, fixture.baseURL).href;
   const task = url("api/task/1"), guarded = task + "/actions/add_point/guarded";
@@ -302,7 +302,9 @@ test("require row guards for Workboard actions across redraw and reload", async 
     await page.getByLabel("email").fill("owner@example.test");
     await page.getByLabel("active").check();
     await page.getByLabel("password").fill("workboard-passphrase");
+    const memberCreate = page.waitForRequest(request => request.method() === "POST" && request.url() === url("api/member"));
     await page.getByRole("button", { name: "Create" }).click();
+    expect((await memberCreate).headers()["x-semaprax-create-ticket"]).toMatch(/^[a-f0-9]{112}$/);
     await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
     await page.getByLabel("email").fill("owner@example.test");
     await page.getByLabel("password").fill("workboard-passphrase");
@@ -312,8 +314,11 @@ test("require row guards for Workboard actions across redraw and reload", async 
     await page.getByLabel("Task title").fill("Estimate");
     await page.getByLabel("Story points").fill("3");
     const opened = page.waitForResponse(task);
+    const taskCreate = page.waitForRequest(request => request.method() === "POST" && request.url() === url("api/task"));
     await page.getByRole("button", { name: "Create" }).click();
+    expect((await taskCreate).headers()["x-semaprax-create-ticket"]).toMatch(/^[a-f0-9]{112}$/);
     const firstRead = await opened;
+    expect(firstRead.headers()["x-semaprax-require-create-ticket"]).toBe("1");
     let digest = await reviewed(firstRead);
     const projection = firstRead.request().headers()["x-semaprax-projection"];
     expect(projection).toMatch(/^sha256:[a-f0-9]{64}$/);

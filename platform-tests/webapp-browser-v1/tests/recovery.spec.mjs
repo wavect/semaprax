@@ -7,9 +7,9 @@ const root = process.env.SEMAPRAX_TICKETS_ROOT;
 const ticket = { contact: "owner@example.test", message: "Initial message", note_code: "A1", urgent: false };
 const edited = { ...ticket, message: "Updated message" };
 
-async function tickets(page, check, preload) {
+async function tickets(page, check, { preload, requireCreateTicket = false } = {}) {
   test.skip(!root, "set SEMAPRAX_TICKETS_ROOT to the tickets.spx projection");
-  const fixture = await start(root, undefined, { preload });
+  const fixture = await start(root, undefined, { preload, requireCreateTicket });
   const url = path => new URL(path, fixture.baseURL).href;
   const button = name => page.getByRole("button", { name, exact: true });
   const alert = page.getByRole("alert"), review = button("Review current data");
@@ -103,7 +103,7 @@ test("Tickets confirms published creates, edits and deletes despite mirror failu
     page.once("dialog", dialog => dialog.accept());
     await commit("DELETE", "Delete");
     published([], ["create", "update", "delete"]);
-  }, new URL("./recovery-fault.mjs", import.meta.url));
+  }, { preload: new URL("./recovery-fault.mjs", import.meta.url) });
 });
 
 test("Tickets reviews a lost create reply without replaying the write", async ({ page }) => {
@@ -237,6 +237,7 @@ test("Tickets deadline during a committed POST body allows review without replay
 
 test("Tickets retries a lost create reply with the same ticket", async ({ page }) => {
   await tickets(page, async ({ url, button, alert, review, writes, published }) => {
+    const csrf = page.waitForResponse(url("api/session/csrf"));
     const tickets = [];
     page.on("request", request => {
       if (request.method() === "POST" && request.url() === url("api/ticket")) {
@@ -250,6 +251,7 @@ test("Tickets retries a lost create reply with the same ticket", async ({ page }
       await route.abort("failed");
     }, { times: 1 });
     await button("Create").click();
+    expect((await csrf).headers()["x-semaprax-require-create-ticket"]).toBe("1");
     await expect(alert).toContainText("may have been saved");
     await button("Return to draft").click();
     await ticketControls(page, false);
@@ -262,7 +264,7 @@ test("Tickets retries a lost create reply with the same ticket", async ({ page }
     expect(tickets[1]).toBe(tickets[0]);
     expect(writes()).toEqual([["POST", "/api/ticket"], ["POST", "/api/ticket"]]);
     published([ticket], ["create"]);
-  });
+  }, { requireCreateTicket: true });
 });
 
 test("Tickets compares a committed edit with its submitted snapshot after a lost reply", async ({ page }) => {

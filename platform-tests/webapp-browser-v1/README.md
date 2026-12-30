@@ -315,8 +315,11 @@ SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/passw
 
 [Create tickets](create-ticket.mjs) checks simultaneous POSTs, cookie and
 entity binding, rollback, mirror failure, restart, expiry and capacity.
-The Tickets recovery cases also retry after dropping a real 201 reply and
-verify that only one row and one audit event survive.
+The strict case enables [required tickets](../../docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)
+and checks access decisions, missing headers, replay and unchanged storage.
+The Workboard browser case combines this with projection, session and row
+checks. The Tickets browser retries after dropping a real 201 reply and
+verifies that only one row and one audit event survive.
 
 [Account-wide sign-out](session-all.mjs) checks the active count, exact
 session binding, CSRF, account isolation, failed publication, recovery

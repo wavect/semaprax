@@ -76,6 +76,13 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(ticket["issue"]["header"], "X-Semaprax-Create-For");
     assert_eq!(ticket["required_on"], json!(["create_once"]));
     assert_eq!(ticket["header"], "X-Semaprax-Create-Ticket");
+    assert!(human.contains("--require-create-ticket"));
+    assert_eq!(
+        ticket["serving_policy"],
+        json!({"flag":"--require-create-ticket","default":false,
+               "additional_required_on":["create"],
+               "get_header":"X-Semaprax-Require-Create-Ticket","value":"1"})
+    );
     assert_eq!(ticket["missing"], 428);
     assert_eq!(ticket["rejected"], 409);
     assert!(human.contains("GET|DELETE /api/session/all (signed in, X-Semaprax-Session required)"));

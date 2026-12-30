@@ -1,3 +1,10 @@
+## Require a ticket for each Web create
+
+- After upgrading clients, add [`--require-create-ticket`](docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)
+  to the server command. The generated browser and typed Rust ticket
+  builder support this policy. Collection POSTs without a ticket still
+  work by default (#3653).
+
 ## Shorter review results
 
 - Request [a verdict](scripts/graph_review/REFINEMENT.md#request-only-a-verdict)

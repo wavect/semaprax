@@ -1,4 +1,6 @@
 //! Certificate-bound lexical routes; generated labels confer no authority.
+mod affine;
+mod coefficients;
 mod countdown;
 
 use super::*;
@@ -344,6 +346,34 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         })
     }
 
+    fn emit_affine_prefix(&mut self, condition: &ResolvedExpr, body: &ResolvedExpr) {
+        let Some((acc, counter, count, multiplier, modulus)) =
+            affine::recognize(self.function, condition, body)
+        else {
+            return;
+        };
+        let (Some(acc), Some(counter)) = (self.variables.get(acc), self.variables.get(counter))
+        else {
+            return;
+        };
+        if acc.ty != ResolvedType::I64 || counter.ty != ResolvedType::I64 {
+            return;
+        }
+        let (acc, counter) = (acc.name.clone(), counter.name.clone());
+        let (scale, offset) = coefficients::coefficients(count, multiplier, modulus);
+        // All three operands are below 2^32, so scale*seed + offset
+        // fits in u64. The reduced value fits in the signed destination.
+        // On success the ordinary loop immediately exits. Other seeds and
+        // traced executions take the original checked path without changes.
+        self.line("/* checked affine countdown */");
+        self.line(&format!("if (spx_ctx->trace == NULL && {counter} == INT64_C({count}) && {acc} >= 0 && {acc} < INT64_C({modulus})) {{"));
+        self.indent += 1;
+        self.line(&format!("{acc} = (int64_t)((UINT64_C({scale}) * (uint64_t){acc} + UINT64_C({offset})) % UINT64_C({modulus}));"));
+        self.line(&format!("{counter} = INT64_C(0);"));
+        self.indent -= 1;
+        self.line("}");
+    }
+
     pub(super) fn emit_while(
         &mut self,
         condition: &ResolvedExpr,
@@ -391,10 +421,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         && item.resume.is_none()
                 })
             });
-        let paired = self.output_profile == NativeOutputProfile::Legacy
+        let unmetered_scalar = self.output_profile == NativeOutputProfile::Legacy
             && !self.semantic_metered
             && matches!(self.execution, FunctionExecutionId::Monomorphic(_))
-            && self.function.cleanup_plan.lexical_control.is_none()
+            && self.function.cleanup_plan.lexical_control.is_none();
+        if unmetered_scalar {
+            self.emit_affine_prefix(condition, body);
+        }
+        let paired = unmetered_scalar
             && countdown::eligible(self.function, condition, body, |callee| {
                 self.functions
                     .contains_key(&FunctionExecutionId::Monomorphic(callee.clone()))

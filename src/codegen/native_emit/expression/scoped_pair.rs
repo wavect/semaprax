@@ -55,7 +55,7 @@ fn scalar_with_roots(root: &ResolvedExpr, roots: Option<&[&hir::ValueId]>) -> bo
     true
 }
 
-fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> bool {
+pub(super) fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> bool {
     use hir::ResolvedStatement as S;
     use ResolvedExprKind as E;
     let plan = &f.cleanup_plan;

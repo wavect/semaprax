@@ -708,3 +708,63 @@ fn loop_guards_match_complete_measured_translation_units() {
         assert!(!unit.contains("    for (;;) {\n        {\n"), "unexpected paired scope: {body}");
     }
 }
+
+#[test]
+fn checked_affine_countdown_emits_guard_and_checked_fallback() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    for source in [
+        include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx"),
+        include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/pair.spx"),
+    ] {
+        let program = parse(source, Path::new("fold.spx")).unwrap();
+        let c = codegen::emit_c(&program).unwrap();
+        assert_eq!(c.matches("/* checked affine countdown */").count(), 1);
+        assert!(c.contains("spx_ctx->trace == NULL && spx_local_1 == INT64_C(12000000)"));
+        assert!(c.contains("UINT64_C(2087100417) * (uint64_t)spx_local_0 + UINT64_C(4161258112)"));
+        assert!(
+            c.contains("spx_status = spx_rt_mul(spx_ctx, spx_internal_6, INT64_C(31),"),
+            "checked fallback missing"
+        );
+    }
+}
+
+#[test]
+fn checked_affine_countdown_refuses_unmatched_shapes_and_profiles() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    let source = include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx");
+    let path = Path::new("fold.spx");
+    for changed in [
+        source.replace("acc * 31", "acc * 2147483649"),
+        source.replace("count = 12000000", "count = 16777217"),
+        source.replace("count = count - 1", "count = count - 2"),
+        source.replace("acc * 31 + count", "acc * 31 + seed"),
+        source.replace("acc * 31 + count", "acc * 31 + count + seed"),
+        source.replace(
+            "acc = (acc * 31 + count) % 4294967296;",
+            "acc = (acc * 31 + count) % 4294967296; count = count - 1;",
+        ),
+        source.replace("acc * 31", "step(acc)")
+            + "\n@id(\"folds.step\") fn step(x: i64) -> i64 { x * 31 }\n",
+    ] {
+        assert_ne!(changed, source);
+        let program = parse(&changed, path).unwrap();
+        let c = codegen::emit_c(&program).unwrap();
+        assert!(!c.contains("/* checked affine countdown */"), "{changed}");
+    }
+    let transcript = source
+        .replace(
+            "module folds;",
+            "module folds;\npermit { process.stdout.write }",
+        )
+        .replace(
+            "fn main() -> i64 {",
+            "fn main() -> i64 uses { process.stdout.write } {\n    println(\"ok\");",
+        );
+    let program = parse(&transcript, path).unwrap();
+    let c = codegen::emit_c_with_stdout_transcript(&program).unwrap();
+    assert!(!c.contains("/* checked affine countdown */"));
+}

@@ -1,9 +1,11 @@
 """Checked source, complete Z3 discharge and concrete witness replay."""
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
@@ -102,6 +104,109 @@ class Selection(unittest.TestCase):
             verify.render(report, True, len(compact) - 1)
         with self.assertRaisesRegex(ValueError, "stale receipt"):
             verify.render(report, True, 2048, compact)
+
+
+class VerdictProjection(unittest.TestCase):
+    def test_verdict_exact_single_batch_receipt_and_budget(self):
+        first = dict(
+            engine="induction",
+            status="refuted",
+            functions=[
+                dict(id="a", status="proved"),
+                dict(id="b", status="refuted"),
+                dict(id="c", status="incomplete"),
+            ],
+            templates=[
+                dict(id="t1", status="incomplete"),
+                dict(id="t2", status="proved"),
+            ],
+        )
+        second = dict(
+            engine="calls",
+            status="incomplete",
+            functions=[dict(id="d", status="incomplete")],
+            templates=[],
+        )
+        batch = dict(
+            schema="semaprax.graph-contract-batch.v1",
+            status="refuted",
+            authority="none",
+            runtime_limits_proved=False,
+            tools={},
+            items=[first, second],
+        )
+        bad = dict(
+            engine="induction",
+            status="refuted",
+            functions=3,
+            templates=2,
+            unproved=[["b", "refuted"], ["c", "incomplete"], ["t1", "incomplete"]],
+        )
+        pending = dict(
+            engine="calls",
+            status="incomplete",
+            functions=1,
+            templates=0,
+            unproved=[["d", "incomplete"]],
+        )
+        for report, items in ((first, [bad]), (batch, [bad, pending])):
+            with self.subTest(report=report):
+                raw = verify.review.encode(report)
+                expected = dict(
+                    schema="semaprax.graph-contract-verdict.v1",
+                    authority="none",
+                    runtime_limits_proved=False,
+                    status="refuted",
+                    full=verify.review.digest(raw),
+                    items=items,
+                )
+                wire = verify.render(
+                    report, False, verify.review.MAX_REPORT, raw, verdict=True
+                )
+                self.assertEqual(json.loads(wire), expected)
+                self.assertEqual(
+                    verify.render(report, False, len(wire), raw, verdict=True), wire
+                )
+                with self.assertRaisesRegex(ValueError, "response limit"):
+                    verify.render(report, False, len(wire) - 1, raw, verdict=True)
+                for stale in (raw + b" ", wire):
+                    with self.assertRaisesRegex(ValueError, "stale"):
+                        verify.render(
+                            report, False, verify.review.MAX_REPORT, stale, verdict=True
+                        )
+
+    def test_verdict_cli_exit_status_and_compact_conflict(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as work:
+            args = [
+                "verify_contracts.py",
+                "--compiler",
+                "/unused",
+                "--scratch",
+                work,
+                "--source",
+                "/unused",
+                "--verdict",
+            ]
+            for status, exit_code in (("proved", 0), ("refuted", 3), ("incomplete", 4)):
+                report = dict(engine="calls", status=status, functions=[], templates=[])
+                output = io.BytesIO()
+                with (
+                    self.subTest(status=status),
+                    patch.object(sys, "argv", args),
+                    patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
+                    patch.object(verify, "generate", return_value=report),
+                ):
+                    self.assertEqual(verify.main(), exit_code)
+                self.assertEqual(json.loads(output.getvalue())["status"], status)
+            with (
+                patch.object(sys, "argv", args + ["--compact"]),
+                patch.object(sys, "stderr", io.StringIO()),
+                self.assertRaises(SystemExit) as error,
+            ):
+                verify.main()
+            self.assertEqual(error.exception.code, 2)
 
 
 @unittest.skipUnless(importlib.util.find_spec("z3"), "Z3 required")

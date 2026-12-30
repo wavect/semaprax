@@ -1,3 +1,9 @@
+## Contract verdicts for agents
+
+- Use [`--verdict`](scripts/graph_review/VERIFY-CONTRACTS.md#request-a-small-verdict)
+  to identify unproved functions and templates without reading every
+  obligation. Two recursive proofs took 120 response tokens (#3624).
+
 ## Native countdown loops
 
 - The native C11 emitter now generates two checked steps per loop for

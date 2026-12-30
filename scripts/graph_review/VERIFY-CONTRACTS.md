@@ -337,6 +337,51 @@ receipt. The [live tests](test_verify_contracts.py) exercise proofs,
 arithmetic failures, recursive counterexamples, stale evidence and
 unsupported inputs.
 
+## Request a small verdict
+
+Use `--verdict` when deciding which proofs need inspection. Choose either
+`--verdict` or `--compact`. Both run all checks. Only the complete report
+can be used with `--verify`.
+
+For one source or a batch, `semaprax.graph-contract-verdict.v1` contains
+the overall `status`, the full report digest in `full`, `authority` set to
+`none` and `runtime_limits_proved` set to `false`. Each entry in `items`
+follows input order and names the engine and status. It gives the counts
+of functions and templates. The `unproved` list pairs each unresolved or
+refuted ID with its status, functions first and then templates in report
+order. Open the full report for witnesses or individual obligations.
+
+To compare the three responses, run the following in a private scratch
+directory with fresh output paths. Each replay must match the saved full
+report byte for byte before the checker writes its answer.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --variant-induction \
+  --batch "$D/variant-grid.spx" "$D/variant-induction.spx"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/full.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/full.json" \
+  --compact > "$TMPDIR/compact.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/full.json" \
+  --verdict --max-bytes 512 > "$TMPDIR/verdict.json"
+```
+
+| Two variant proofs on 30 December 2026 | Full | Compact | Verdict |
+| --- | ---: | ---: | ---: |
+| Bytes | 7,463 | 2,103 | 388 |
+| o200k_base tokens | 2,873 | 667 | 120 |
+| cl100k_base tokens | 2,835 | 653 | 120 |
+
+On the same arm64 Mac with the cached compiler at `f3dd27c36` and
+Z3 5.5.0, both projections identified the full report by SHA-256
+`a0500495ae826afd03639930e3ca3294bdb2c7ef0f3a9e28ca7c42a6f3dce948`.
+The counts use tiktoken 0.12.0 `encode_ordinary` on each complete UTF-8
+response including the final newline. They exclude prompts, model output
+and any separately retrieved evidence. The verdict saved 95.8% of the
+full response tokens for these inputs. It does not reduce solver work.
+Unproved rows take additional space. A response exceeding the budget is
+refused in full.
+
 This optional checker trusts the compiler graph, symbolic translation
 and Z3. It supplies no production certificate and proves no finite runtime
 fuel or stack budget. The compiler's [Bounded SMT Discharge v1](../../docs/SMT-DISCHARGE-V1.md)

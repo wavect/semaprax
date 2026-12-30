@@ -296,11 +296,42 @@ def _compact(result, digest):
     return brief
 
 
-def render(result, compact, budget, prior=None):
+def _verdict_item(item):
+    return dict(
+        engine=item["engine"],
+        status=item["status"],
+        functions=len(item["functions"]),
+        templates=len(item["templates"]),
+        unproved=[
+            [row["id"], row["status"]]
+            for row in item["functions"] + item["templates"]
+            if row["status"] != "proved"
+        ],
+    )
+
+
+def render(result, compact, budget, prior=None, *, verdict=False):
     raw = review.encode(result)
     require(len(raw) <= review.MAX_REPORT, "full report too large")
     require(prior is None or prior == raw, "stale receipt")
-    if compact:
+    require(not (compact and verdict), "conflicting projections")
+    if verdict:
+        items = (
+            result["items"]
+            if result.get("schema") == "semaprax.graph-contract-batch.v1"
+            else [result]
+        )
+        raw = review.encode(
+            dict(
+                schema="semaprax.graph-contract-verdict.v1",
+                authority="none",
+                runtime_limits_proved=False,
+                status=result["status"],
+                full=review.digest(raw),
+                items=[_verdict_item(item) for item in items],
+            )
+        )
+    elif compact:
         if result.get("schema") == "semaprax.graph-contract-batch.v1":
             brief = dict(
                 schema="semaprax.compact-graph-contract-batch.v1",
@@ -332,7 +363,9 @@ def main():
     inputs.add_argument(
         "--batch", type=Path, nargs="+", action="append", metavar="FILE"
     )
-    parser.add_argument("--compact", action="store_true")
+    projection = parser.add_mutually_exclusive_group()
+    projection.add_argument("--compact", action="store_true")
+    projection.add_argument("--verdict", action="store_true")
     parser.add_argument(
         "--variant-induction",
         action="store_true",
@@ -358,7 +391,7 @@ def main():
             result = generate_batch(
                 args.compiler, args.batch[0], variant_induction=args.variant_induction
             )
-        wire = render(result, args.compact, args.max_bytes, prior)
+        wire = render(result, args.compact, args.max_bytes, prior, verdict=args.verdict)
         require(
             not args.verify or review.read(args.verify, review.MAX_REPORT) == prior,
             "receipt drift",

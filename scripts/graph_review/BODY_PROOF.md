@@ -53,7 +53,7 @@ unreachable from `main`. For each function, read the obligations in order.
    hold. A false requirement excludes the input.
 2. The `domain` row needs at least one admitted input. Its arguments are
    a satisfiability witness. Impossible premises cannot earn a passing verdict.
-3. The `body` row checks for arithmetic failures over all admitted inputs.
+3. The `body` row checks for arithmetic and conversion failures over all admitted inputs.
 4. Each `ensures` expression must evaluate safely and hold with the actual
    symbolic result. A function without a guarantee stays incomplete.
 
@@ -133,13 +133,20 @@ has no clause ID. Any disagreement refuses the report.
 
 ## Checked bitwise arithmetic
 
-The standalone body command without `--baseline` also admits the exact
-`core.num.i64_bit_and`, `core.num.i64_bit_or` and `core.num.i64_bit_xor`
-identities on two by-value `i64` arguments. Both arguments must evaluate
-safely. A declaration using a builtin identity makes the graph ambiguous
-and is refused. For a paired comparison, use [refinement with `--bitwise`](REFINEMENT.md#compare-bitwise-results).
-The `--baseline` option here and edit sessions retain their previous
-admission rules.
+Without `--baseline`, the body command accepts the exact compiler
+identities of the [seven signed word operations](../../docs/NUMERIC-FUNCTIONS-V1.md#bit-operators).
+Complement takes one by-value `i64` and the others take two. All reached
+operands must evaluate safely. A declaration using a builtin identity
+makes the graph ambiguous and is refused. Baselines and edit sessions
+keep their existing admission rules.
+
+Shift counts must lie in 0 through 63. Independent graph evaluation
+identifies which reached operation failed. A bad count reports
+`conversion` with `semaprax.convert.v1` code 1. An operand overflow
+reports `arithmetic` even if the count would be invalid. The interpreter
+and its clause trace must reproduce the selected failure. The [live
+tests](test_prove_live.py) cover all three phases and lazy evaluation.
+For paired comparisons, use [refinement with `--bitwise`](REFINEMENT.md#compare-bitwise-results).
 
 The checker models all 64 bits. AND with a nonnegative operand bounds the
 result between zero and that operand's upper bound. OR and XOR of two

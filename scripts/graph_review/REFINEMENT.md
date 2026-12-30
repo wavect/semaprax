@@ -39,11 +39,22 @@ for changes to interfaces, effects or other declarations.
 ## Compare bitwise results
 
 Add `--bitwise` to both paired invocations to select
-`pure-bool-i64-bitwise.v1`. The profile admits the same three signed
-[bitwise operations](BODY_PROOF.md#checked-bitwise-arithmetic) as the
-standalone body checker. Use it without `--calls` or `--source`.
-A receipt binds the selected profile, both checked graphs and the
-tools. Replay requires the original full receipt.
+`pure-bool-i64-bitwise.v1`. This admits the same seven signed
+[word operations](BODY_PROOF.md#checked-bitwise-arithmetic) as the
+standalone body checker. Add `--calls` to expand helpers as well.
+The combined profile is `pure-bool-i64-calls-bitwise.v1`. Only actual
+helper declarations appear in its dependency paths. A recursive call
+inside a shift count still makes a reachable cycle. The receipt binds
+the profile, checked graphs and tools. Use the same flags for replay.
+
+For a [single source](#find-two-answers-in-one-source), `--source`
+already expands calls. Add only `--bitwise` for the combined profile.
+A hypothetical result can fail while computing a postcondition, even
+when the real return is safe. An invalid shift count records a fault
+with domain `semaprax.convert.v1`, code 1 and the responsible helper
+when nested. Such an answer cannot witness ambiguity. The
+[eight-byte comparison](../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md#eight-byte-words)
+checks the same profile on both bodies of a private demonstration.
 
 Consider a function that returns `i64_bit_and(x, 255)`. The
 [Rattle byte-prefix review](../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
@@ -183,8 +194,8 @@ open. Only an unsatisfiable general query rules out a witness.
 
 For each positive query, a separate evaluator checks both graphs in
 execution order. It substitutes a literal into a private copy for a
-hypothetical answer and records false predicates and arithmetic faults
-separately. The original interpreter runs the real bodies once per distinct
+hypothetical answer and distinguishes false predicates from arithmetic
+and conversion faults. The original interpreter runs the real bodies once per distinct
 input on each side. Its typed return or rejecting requirement must agree,
 including the function, clause identity and index on rejection. These
 calls establish what the implementation did with x. They cannot establish

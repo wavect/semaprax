@@ -95,6 +95,23 @@ def replay(compiler, source, revision, binary, node, item, *, allow_bitwise=Fals
                 and review.encode(outcome) == review.encode(regression.POST),
                 "postcondition witness did not reproduce",
             )
+        elif allow_bitwise and item["reason"] == "conversion":
+            require(
+                review.encode(outcome)
+                == review.encode(
+                    dict(
+                        kind="failed",
+                        status={
+                            "schema": "semaprax.status.v1",
+                            "domain_id": "semaprax.convert.v1",
+                            "class": "adapter",
+                            "code": 1,
+                            "retryable": False,
+                        },
+                    )
+                ),
+                "shift count witness did not reproduce",
+            )
         else:
             status = outcome.get("status", {})
             code = status.get("code")

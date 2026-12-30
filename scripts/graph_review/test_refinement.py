@@ -341,8 +341,96 @@ class Installed(unittest.TestCase):
                 observation[side]["evidence"]["outcome"]["value"],
                 changed["checks"][side]["actual"],
             )
-        self.run_pair(old, new, 2, "--bitwise", "--calls")
+        combined = self.run_pair(old, new, 3, "--bitwise", "--calls", "--same-return")
+        self.assertEqual(combined["profile"], "pure-bool-i64-calls-bitwise.v1")
         self.run_pair(old, new, 2, "--bitwise", "--source", self.old)
+
+    def test_shift_profile_and_receipt_cannot_be_substituted(self):
+        text = source(
+            ("x >= 0 && x < 64",),
+            ("result == i64_shl(-1, x)",),
+            "i64_shl(i64_bit_not(0), x)",
+        )
+        report = self.run_pair(text, text, 0, "--bitwise", "--require-unique")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        receipt = self.work / "words"
+        receipt.write_bytes(r.review.encode(report))
+        self.run_pair(
+            text,
+            text,
+            2,
+            "--bitwise",
+            "--calls",
+            "--require-unique",
+            "--verify",
+            receipt,
+        )
+
+    def test_cycle_in_shift_count_is_still_a_dependency(self):
+        text = source((), ("result == 0",), "i64_shl(0, rate(x))")
+        doc = self.run_pair(text, text, 4, "--bitwise", "--calls")
+        self.assertEqual(doc["status"], "incomplete")
+        self.assertEqual(
+            doc["snapshots"]["before"]["dependencies"]["cycle"],
+            ["rates.rate", "rates.rate"],
+        )
+
+    def test_bitwise_calls_shift_signedness_dependency_and_replay(self):
+        old = """module rates;
+@id("rates.helper")
+fn helper(x: i64) -> i64 ensures result == x { x }
+@id("rates.rate")
+fn rate(x: i64) -> i64 requires x == -1 ensures true { i64_shr(helper(x), 1) }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        new = old.replace("i64_shr(helper(x), 1)", "i64_ushr(helper(x), 1)")
+        self.run_pair(old, new, 2, "--calls", "--same-return")
+        report = self.run_pair(old, new, 3, "--bitwise", "--calls", "--same-return")
+        self.assertEqual(report["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(report["violations"], ["changed_return"])
+        changed = next(q for q in report["queries"] if q["name"] == "changed_return")
+        self.assertEqual(changed["arguments"], ["-1"])
+        self.assertEqual(changed["checks"]["before"]["actual"], "-1")
+        self.assertEqual(changed["checks"]["after"]["actual"], "9223372036854775807")
+        for side in ("before", "after"):
+            deps = report["snapshots"][side]["dependencies"]
+            self.assertEqual(deps["edges"]["rates.rate"], ["rates.helper"])
+            self.assertEqual(
+                deps["paths"]["rates.helper"], ["rates.rate", "rates.helper"]
+            )
+            self.assertTrue(
+                all(not name.startswith("core.num.") for name in deps["paths"])
+            )
+        receipt = self.work / "calls-bitwise-receipt"
+        receipt.write_bytes(r.review.encode(report))
+        brief = self.run_pair(
+            old,
+            new,
+            3,
+            "--bitwise",
+            "--calls",
+            "--same-return",
+            "--verify",
+            receipt,
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(brief["evidence"], r.review.digest(receipt.read_bytes()))
+        bad = old.replace(
+            "ensures result == x { x }", "ensures true { i64_shl(x, 64) }"
+        )
+        failed = self.run_pair(old, bad, 3, "--bitwise", "--calls")
+        self.assertEqual(failed["status"], "refuted")
+        replay = next(
+            o["replay"]
+            for o in failed["proofs"]["after"]["obligations"]
+            if o["status"] == "refuted"
+        )
+        self.assertEqual(replay["mode"], "interpreter_trace")
+        self.assertEqual(replay["failure"]["function"], "rates.helper")
+        self.assertEqual(replay["status"]["domain_id"], "semaprax.convert.v1")
+        self.assertEqual(replay["status"]["code"], 1)
 
     def test_disjoint_and_guard_sites(self):
         old = source(("x < 0",))

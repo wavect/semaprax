@@ -43,6 +43,7 @@ EXIT = {
 
 CALL_PROFILE = "pure-bool-i64-calls.v1"
 BITWISE_PROFILE = "pure-bool-i64-bitwise.v1"
+CALL_WORD_PROFILE = "pure-bool-i64-calls-bitwise.v1"
 
 
 def pins(compiler, calls=False):
@@ -94,7 +95,13 @@ def proof(compiler, source, info, node, inventory=None, bitwise=False):
                 ],
             )
         else:
-            row = call_proof.prove(inventory, root)
+            import call_terms
+
+            row = call_proof.prove(
+                inventory,
+                root,
+                lower=lambda ns, key: call_terms.lower(ns, key, allow_bitwise=bitwise),
+            )
     obligations = row["obligations"]
     expected = [("requires", i) for i in range(len(node["requires_graph"]))]
     expected += [("domain", 0), ("body", 0)]
@@ -118,7 +125,7 @@ def proof(compiler, source, info, node, inventory=None, bitwise=False):
                 )
             else:
                 item["replay"] = call_replay.replay(
-                    compiler, source, info, inventory, root, item
+                    compiler, source, info, inventory, root, item, allow_bitwise=bitwise
                 )
     if row["status"] == "proved":
         require(
@@ -178,7 +185,9 @@ def replay(
             checked = (
                 refinement_replay.check(query, *nodes, allow_bitwise=bitwise)
                 if inventories is None
-                else refinement_replay.check_calls(query, *inventories, nodes[0]["id"])
+                else refinement_replay.check_calls(
+                    query, *inventories, nodes[0]["id"], allow_bitwise=bitwise
+                )
             )
             args = query["arguments"]
             key = tuple(args)
@@ -236,11 +245,11 @@ def decide(proofs, queries, policy):
     return "compatible", []
 
 
-def call_snapshot(compiler, raw, expected, root):
+def call_snapshot(compiler, raw, expected, root, *, bitwise=False):
     import refinement_calls
 
     info, inventory, dependencies = refinement_calls.snapshot(
-        compiler, raw, expected, root
+        compiler, raw, expected, root, bitwise=bitwise
     )
     return dict(info, dependencies=dependencies), inventory
 
@@ -263,7 +272,6 @@ def generate(
     require(
         type(calls) is bool
         and type(bitwise) is bool
-        and not (calls and bitwise)
         and all(type(v) is bool for v in policy.values()),
         "invalid policy",
     )
@@ -282,7 +290,9 @@ def generate(
     snapshots, nodes, inventories = [], [], []
     for raw in sources:
         if calls:
-            info, inventory = call_snapshot(compiler, raw, tools["compiler"], root)
+            info, inventory = call_snapshot(
+                compiler, raw, tools["compiler"], root, bitwise=bitwise
+            )
         else:
             info, _, (_, inventory, _) = prove_body._snapshot(
                 compiler, raw, tools["compiler"], allow_bitwise=bitwise
@@ -305,7 +315,10 @@ def generate(
     queries, observations = [], []
     if all(p["status"] == "proved" for p in proofs):
         terms = (
-            [refinement_terms.lower_calls(inv, root) for inv in inventories]
+            [
+                refinement_terms.lower_calls(inv, root, allow_bitwise=bitwise)
+                for inv in inventories
+            ]
             if calls
             else [refinement_terms.lower(node, allow_bitwise=bitwise) for node in nodes]
         )
@@ -329,7 +342,9 @@ def generate(
         schema="semaprax.contract-refinement.v1",
         authority="none",
         root=root,
-        profile=CALL_PROFILE
+        profile=CALL_WORD_PROFILE
+        if calls and bitwise
+        else CALL_PROFILE
         if calls
         else BITWISE_PROFILE
         if bitwise
@@ -360,9 +375,11 @@ def proposal_for(shape, args, answer):
     return dict(arguments=args, value=answer)
 
 
-def check_example(compiler, source, info, inventory, root, row):
+def check_example(compiler, source, info, inventory, root, row, *, bitwise=False):
     args, value = row["arguments"], row["value"]
-    checked = refinement_replay.side(inventory, root, args, value)
+    checked = refinement_replay.side(
+        inventory, root, args, value, allow_bitwise=bitwise
+    )
     distinct = (
         checked["admitted"]
         and checked["check"]["status"] == "accepted"
@@ -384,7 +401,7 @@ def observe_one(compiler, source, info, inventory, root, args, checked):
     return observation
 
 
-def demonstrate(compiler, raw, original, nodes, root, query, terms):
+def demonstrate(compiler, raw, original, nodes, root, query, terms, *, bitwise=False):
     import refinement_calls
     import refinement_queries
     import refinement_terms
@@ -397,17 +414,19 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms):
             compiler, raw, original["compiler"], root, nodes[root]["name"]
         )
         data, edits = refinement_calls.variant(raw, nodes[root], args, value, span)
-    info, alternate = call_snapshot(compiler, data, original["compiler"], root)
+    info, alternate = call_snapshot(
+        compiler, data, original["compiler"], root, bitwise=bitwise
+    )
     refinement_calls.same_contract(nodes, alternate, root)
     require(
         info["dependencies"] == original["dependencies"], "witness dependency drift"
     )
-    proved = proof(compiler, data, info, alternate[root], alternate)
+    proved = proof(compiler, data, info, alternate[root], alternate, bitwise)
     require(proved["status"] == "proved", "second implementation did not prove")
-    other = refinement_terms.lower_calls(alternate, root)
+    other = refinement_terms.lower_calls(alternate, root, allow_bitwise=bitwise)
     unchanged = refinement_queries.only_example_changed(terms, other, args)
     require(unchanged == "unsat", "cannot establish unchanged returns outside example")
-    checked = refinement_replay.side(alternate, root, args, None)
+    checked = refinement_replay.side(alternate, root, args, None, allow_bitwise=bitwise)
     require(checked["admitted"] and checked["actual"] == value, "wrong witness return")
     obs = observe_one(compiler, data, info, alternate, root, args, checked)
     return dict(
@@ -419,10 +438,11 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms):
     )
 
 
-def audit(compiler, path, root, args, answer, show=False):
+def audit(compiler, path, root, args, answer, show=False, *, bitwise=False):
     """Prove the selected body once and search for a distinct permitted answer."""
     require(
-        path.is_absolute() and compiler.is_absolute(), "absolute input paths required"
+        type(bitwise) is bool and path.is_absolute() and compiler.is_absolute(),
+        "expected absolute input paths and a boolean word profile",
     )
     require(type(root) is str and 0 < len(root.encode()) <= 512, "invalid root")
     raw = review.read(path, review.MAX_SOURCE)
@@ -431,15 +451,17 @@ def audit(compiler, path, root, args, answer, show=False):
     import refinement_queries
     import refinement_terms
 
-    info, inventory = call_snapshot(compiler, raw, tools["compiler"], root)
+    info, inventory = call_snapshot(
+        compiler, raw, tools["compiler"], root, bitwise=bitwise
+    )
     shape = signature(inventory[root])
     proposal = proposal_for(shape, args, answer)
-    proved = proof(compiler, raw, info, inventory[root], inventory)
+    proved = proof(compiler, raw, info, inventory[root], inventory, bitwise)
     query = None
     second = None
     status = proved["status"]
     if status == "proved":
-        terms = refinement_terms.lower_calls(inventory, root)
+        terms = refinement_terms.lower_calls(inventory, root, allow_bitwise=bitwise)
         query = refinement_queries.ambiguity(terms, proposal)
         status = {
             "sat": "ambiguous",
@@ -447,9 +469,11 @@ def audit(compiler, path, root, args, answer, show=False):
             "unknown": "incomplete",
         }[query["status"]]
         if status in ("ambiguous", "not_a_witness"):
-            check_example(compiler, raw, info, inventory, root, query)
+            check_example(compiler, raw, info, inventory, root, query, bitwise=bitwise)
         if status == "ambiguous" and show:
-            second = demonstrate(compiler, raw, info, inventory, root, query, terms)
+            second = demonstrate(
+                compiler, raw, info, inventory, root, query, terms, bitwise=bitwise
+            )
     require(
         review.read(path, review.MAX_SOURCE) == raw and pins(compiler, True) == tools,
         "source or tool drift",
@@ -459,7 +483,7 @@ def audit(compiler, path, root, args, answer, show=False):
         demonstrate=show,
         second=second,
         authority="none",
-        profile=CALL_PROFILE,
+        profile=CALL_WORD_PROFILE if bitwise else CALL_PROFILE,
         root=root,
         signature=shape,
         snapshot=info,
@@ -539,7 +563,8 @@ def render(report, limit=None, prior=None):
         schema="semaprax.contract-refinement-brief.v1",
         **(
             {"profile": report["profile"]}
-            if report.get("profile") in (CALL_PROFILE, BITWISE_PROFILE)
+            if report.get("profile")
+            in (CALL_PROFILE, BITWISE_PROFILE, CALL_WORD_PROFILE)
             else {}
         ),
         evidence=review.digest(wire),
@@ -608,7 +633,10 @@ def main(argv=None):
         help="emit a bounded brief with complete witnesses",
     )
     for option, help_text in (
-        ("bitwise", "check scalar i64 AND, OR and XOR in a paired comparison"),
+        (
+            "bitwise",
+            "include signed word logic and checked shifts in comparisons or audits",
+        ),
         ("calls", "expand checked acyclic helpers and concrete generic instances"),
         ("equivalent", "also reject gained inputs and removed permissions"),
         ("require-unique", "reject ambiguous candidate results"),
@@ -639,7 +667,6 @@ def main(argv=None):
                     args.before
                     or args.after
                     or args.calls
-                    or args.bitwise
                     or args.equivalent
                     or args.same_return
                     or args.require_unique
@@ -653,6 +680,7 @@ def main(argv=None):
                 args.arg,
                 args.answer,
                 args.demonstrate,
+                bitwise=args.bitwise,
             )
         else:
             require(

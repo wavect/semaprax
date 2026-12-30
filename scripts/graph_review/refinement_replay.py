@@ -70,6 +70,15 @@ def _failure(nodes, root, observation, phase):
         )
         site["failure"] = dict(failure, clause=inner)
     status = observation["outcome"]["status"]
+    if status["domain_id"] == "semaprax.convert.v1":
+        require(
+            phase == "ensures"
+            and status["class"] == "adapter"
+            and status["code"] == 1
+            and status["retryable"] is False,
+            "unexpected shift failure",
+        )
+        return dict(status="fault", domain_id=status["domain_id"], code=1, **site)
     if status["class"] == "arithmetic":
         # The body proof established safe guards and a safe concrete return.
         # Only a different proposed answer can still trap in a postcondition.

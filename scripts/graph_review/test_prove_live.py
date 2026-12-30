@@ -275,6 +275,55 @@ class LiveProof(unittest.TestCase):
         self.assertEqual(failure["args"], [str(2**63 - 1)])
         self.assertEqual(failure["replay"]["status"]["code"], 1)
 
+    def test_word_shift_proves_signed_results_and_lazy_guard(self):
+        expression = (
+            "if i64_bit_not(0) == -1 && "
+            "i64_shl(1, 63) == -9223372036854775807 - 1 && "
+            "i64_shr(-7, 1) == -4 && i64_ushr(-1, 1) == 9223372036854775807 "
+            "{ if x == 0 { 0 } else { i64_shl(1, 64) } } else { 1 }"
+        )
+        proc, report = self.run_cli(source(requires=("x == 0",), body=expression))
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(self.rate(report)["status"], "proved")
+
+    def test_word_shift_conversion_failures_replay_each_phase(self):
+        cases = (
+            ("requires", source(requires=("i64_shl(1, 64) == 0",))),
+            ("body", source(body="i64_shr(1, -1)")),
+            ("ensures", source(ensures=("i64_ushr(1, 64) == 0",))),
+        )
+        for phase, text in cases:
+            with self.subTest(phase=phase):
+                proc, report = self.run_cli(text)
+                self.assertEqual(proc.returncode, 3)
+                failure = next(
+                    o for o in self.rate(report)["obligations"] if o["phase"] == phase
+                )
+                self.assertEqual(
+                    (failure["status"], failure["reason"]), ("refuted", "conversion")
+                )
+                status = failure["replay"]["status"]
+                self.assertEqual(
+                    (status["domain_id"], status["class"], status["code"]),
+                    ("semaprax.convert.v1", "adapter", 1),
+                )
+
+    def test_word_shift_operand_failure_precedes_invalid_count(self):
+        text = source(requires=("x == 9223372036854775807",), body="i64_shl(x + 1, 64)")
+        proc, report = self.run_cli(text)
+        self.assertEqual(proc.returncode, 3)
+        failure = next(
+            o for o in self.rate(report)["obligations"] if o["phase"] == "body"
+        )
+        self.assertEqual(
+            (failure["status"], failure["reason"]), ("refuted", "arithmetic")
+        )
+        status = failure["replay"]["status"]
+        self.assertEqual(
+            (status["domain_id"], status["class"], status["code"]),
+            ("semaprax.arithmetic.v1", "arithmetic", 1),
+        )
+
     def test_bool_witness_and_trace(self):
         text = source(ensures=("result == x",), body="false").replace(
             "rate(x: i64) -> i64", "rate(x: bool) -> bool"

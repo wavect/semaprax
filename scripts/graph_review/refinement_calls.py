@@ -186,11 +186,18 @@ def same_contract(nodes, alternate, root):
         )
 
 
-def snapshot(compiler, raw, expected_compiler, root):
+def snapshot(compiler, raw, expected_compiler, root, *, bitwise=False):
     graph_raw, binary = review.compile_snapshot(compiler, raw, expected_compiler)
     require(binary == expected_compiler, "compiler drift")
     graph = review.decode(graph_raw)
-    nodes, templates = call_inventory.inventory(graph)
+    import call_eval
+
+    nodes, templates = call_inventory.inventory(
+        graph,
+        allow_bitwise=bitwise,
+        scalar_matches=bitwise and graph.get("schema") == "semaprax.graph.v16",
+    )
+    builtins = call_eval.BITWISE if bitwise else frozenset()
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
         "invalid callable count",
@@ -223,6 +230,7 @@ def snapshot(compiler, raw, expected_compiler, root):
                     [node["requires_graph"], node["body"], node["ensures_graph"]]
                 )
             )
+            - builtins
         )
         for target in edges[key]:
             if target not in paths:

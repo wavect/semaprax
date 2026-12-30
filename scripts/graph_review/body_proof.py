@@ -80,6 +80,31 @@ def _solve(conditions, args):
     return "sat", values
 
 
+def _word_fault(node, item):
+    # The symbolic safety predicate covers both operand arithmetic and
+    # the count check. Only concrete, ordered evaluation selects the fault.
+    import call_eval
+
+    root = node["id"]
+    nodes = {root: node}
+    observed = call_eval.evaluate(
+        nodes, root, item["args"], worker=call_eval.BitwiseEvaluator(nodes)
+    )
+    site = observed["failure"]
+    if not site or (site["function"], site["phase"], site["index"]) != (
+        root,
+        item["phase"],
+        item["index"],
+    ):
+        raise ValueError("word witness did not reproduce the failing obligation")
+    domain = observed["outcome"]["status"]["domain_id"]
+    if domain == "semaprax.convert.v1":
+        return "conversion"
+    if domain == "semaprax.arithmetic.v1":
+        return "arithmetic"
+    raise ValueError("expected an evaluation fault")
+
+
 def prove(node, *, allow_bitwise=False):
     pre = node.get("requires_graph", [])
     post = node.get("ensures_graph", [])
@@ -191,6 +216,10 @@ def prove(node, *, allow_bitwise=False):
                 )
             )
             blocked = True
+    if allow_bitwise:
+        for item in out:
+            if item["status"] == "refuted" and item["reason"] == "arithmetic":
+                item["reason"] = _word_fault(node, item)
     if any(item["status"] == "refuted" for item in out):
         result["status"] = "refuted"
     elif post and all(item["status"] == "proved" for item in out):

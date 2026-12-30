@@ -34,7 +34,15 @@ VECTOR_BUILTINS = frozenset(
     }
 )
 BITWISE_BUILTINS = frozenset(
-    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
+    {
+        "core.num.i64_bit_and",
+        "core.num.i64_bit_or",
+        "core.num.i64_bit_xor",
+        "core.num.i64_bit_not",
+        "core.num.i64_shl",
+        "core.num.i64_shr",
+        "core.num.i64_ushr",
+    }
 )
 RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
 

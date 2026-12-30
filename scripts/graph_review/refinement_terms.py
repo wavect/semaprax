@@ -30,7 +30,7 @@ def lower(node, *, allow_bitwise=False):
     return _lower(node, body_terms.Lowerer(allow_bitwise=allow_bitwise))
 
 
-def lower_calls(nodes, root):
+def lower_calls(nodes, root, *, allow_bitwise=False):
     """Lower a root and its checked direct calls with shared resource limits."""
     import call_terms
 
@@ -39,7 +39,7 @@ def lower_calls(nodes, root):
             type(nodes) is dict and type(root) is str and root in nodes,
             "invalid functions",
         )
-        worker = call_terms.Lowerer(nodes)
+        worker = call_terms.Lowerer(nodes, allow_bitwise=allow_bitwise)
         worker.stack.append(root)
         return _lower(nodes[root], worker)
     except (KeyError, TypeError, IndexError, RecursionError, z3.Z3Exception) as exc:

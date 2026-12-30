@@ -180,8 +180,9 @@ checks the count after evaluating both arguments in order. An invalid
 count yields `semaprax.convert.v1` code 1. The [live tests](test_word_shifts.py)
 check that failure against the interpreter, refute a false signedness
 claim and check a recursive summary containing complement and shift.
-The separate body-only and refinement commands retain their narrower
-bitwise inventory.
+The [standalone body checker](BODY_PROOF.md#checked-bitwise-arithmetic)
+and [contract comparisons](REFINEMENT.md#compare-bitwise-results) also
+support these operations.
 
 Only user functions appear in the dependency list. A call inside a
 builtin argument still creates a dependency. The inventory rejects an

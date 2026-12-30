@@ -1,3 +1,13 @@
+## Compare signed word contracts
+
+- [Compare a helper call inside a shift](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)
+  with `--calls --bitwise`. Check one source with `--source FILE --bitwise`.
+  Standalone body proofs distinguish invalid counts from failures in
+  the operands (#3645–#3647).
+- [Prove the longest matching prefix](docs/RATTLE-TWENTY-EIGHTH-REVIEW.md#eight-byte-words)
+  for two distinct 64-bit patterns. A private implementation demonstrates
+  the shorter answer permitted by dropping one guarantee (#3648).
+
 ## Use checked shifts in Rust
 
 - [Pack a byte from safe Rust](examples/calculator-rust/inline-functions/shift.rs)

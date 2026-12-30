@@ -468,6 +468,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 self.functions
                     .contains_key(&FunctionExecutionId::Monomorphic(callee.clone()))
             });
+        let previous_find = self.find_interval.take();
+        if unmetered_scalar && !paired {
+            self.find_interval = self.begin_find_interval(body);
+        }
         self.line("for (;;) {");
         self.indent += 1;
         if has_continue {
@@ -515,6 +519,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         self.indent -= 1;
         self.line("}");
+        self.find_interval = previous_find;
         if has_break {
             let label = self.lexical_loop_label(&target, false)?;
             self.label(&label);

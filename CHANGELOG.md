@@ -1,3 +1,9 @@
+## Reuse overlapping native searches
+
+- [Native `string_find`](docs/TEXT-TOOLKIT-V1.md#reusing-overlapping-searches)
+  can reuse a previous hit or miss inside a loop over two immutable strings.
+  A new loop invocation starts with no saved result (#3775).
+
 ## Check one export across four clients
 
 - [Combined verification](examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check)

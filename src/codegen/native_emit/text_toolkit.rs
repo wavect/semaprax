@@ -10,25 +10,37 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{CompilerDeclaration, DeclarationId, ResolvedType};
 use crate::string_ops::StringOp;
 
-/// Whether any resolved body or contract reaches a Text Toolkit v1 operation.
-pub(super) fn program_uses_text_toolkit(
+mod find_interval;
+
+/// Whether the length-delimited runtime needs the toolkit and search intervals.
+pub(super) fn usage(
     program: &crate::hir::ResolvedProgram,
-    include_instances: bool,
-) -> bool {
+    strings: super::output_profile::StringRuntimeSelection,
+) -> (bool, bool) {
+    if !strings.length_delimited {
+        return (false, false);
+    }
+    let intervals = strings == super::NativeOutputProfile::Legacy.string_runtime();
+    let mut toolkit = false;
     let mut pending = Vec::new();
-    for function in super::string_runtime_functions(program, include_instances) {
+    for function in super::string_runtime_functions(program, strings.include_instances) {
         pending.push(&function.body);
         pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let crate::hir::ResolvedExprKind::Call { callee, .. } = &expression.kind {
-            if crate::string_ops::by_id(callee.as_str()).is_some_and(StringOp::is_text_toolkit) {
-                return true;
+            let op = crate::string_ops::by_id(callee.as_str());
+            if intervals && op == Some(StringOp::Find) {
+                return (true, true);
+            }
+            toolkit |= op.is_some_and(StringOp::is_text_toolkit);
+            if toolkit && !intervals {
+                return (true, false);
             }
         }
         pending.extend(super::function_value::resolved_expr_children(expression));
     }
-    false
+    (toolkit, false)
 }
 
 impl<O: COutput> CEmitter<'_, O> {
@@ -39,6 +51,7 @@ impl<O: COutput> CEmitter<'_, O> {
         op: StringOp,
         arguments: &[CValue],
         temporary: &str,
+        expression: &crate::hir::ExpressionId,
     ) -> Result<(), Diagnostic> {
         if !self.output_profile.string_runtime().length_delimited {
             return Err(backend_error(format!(
@@ -57,12 +70,20 @@ impl<O: COutput> CEmitter<'_, O> {
                 argument(1),
                 argument(2)
             ),
-            StringOp::Find => format!(
-                "spx_string_find_v1(spx_ctx, {}, {}, {}, &{temporary})",
-                span(self, 0),
-                span(self, 1),
-                argument(2)
-            ),
+            StringOp::Find => {
+                let params = format!(
+                    "spx_ctx, {}, {}, {}, &{temporary}",
+                    span(self, 0),
+                    span(self, 1),
+                    argument(2)
+                );
+                match &self.find_interval {
+                    Some((site, name)) if site == expression => {
+                        format!("spx_string_find_interval_v1({params}, &{name})")
+                    }
+                    _ => format!("spx_string_find_v1({params})"),
+                }
+            }
             StringOp::ByteAt => format!(
                 "spx_string_byte_at_v1(spx_ctx, {}, {}, &{temporary})",
                 span(self, 0),
@@ -157,11 +178,15 @@ const SLICED: &str = "(uint64_t)(end - start));\n    return SPX_STATUS_SUCCESS;"
 pub(super) fn emit_runtime(
     output: &mut impl COutput,
     strings: super::output_profile::StringRuntimeSelection,
+    find: bool,
 ) {
     if strings.allocation_status {
         output.push_str(&RUNTIME_C.replacen(SLICED, "(uint64_t)(end - start));\n    return *result_out == NULL ? spx_string_memory_failure_v1(spx_ctx) : SPX_STATUS_SUCCESS;", 1));
     } else {
         output.push_str(RUNTIME_C);
+    }
+    if find {
+        output.push_str(include_str!("text_toolkit/find_interval.c"));
     }
 }
 

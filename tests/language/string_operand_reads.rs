@@ -460,3 +460,90 @@ int main(void) {
     }
     fixture.cleanup();
 }
+
+#[test]
+fn find_interval_hoists_only_immutable_outer_operands() {
+    let source = include_str!("../../benchmarks/bend2-law-v1/fixtures/delimiter-v1/scan.spx");
+    let emit = |text: &str| {
+        let ast = parse(text, Path::new("scan.spx")).unwrap();
+        let diagnostics = verify::verify(&ast);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        semaprax::codegen::emit_c(&ast).unwrap()
+    };
+    let fast = emit(source);
+    assert!(fast.contains("spx_string_find_interval_v1(spx_ctx,"));
+    for changed in [
+        source.replace("let text = string_concat", "let mut text = string_concat"),
+        source.replace("let delimiter =", "let mut delimiter ="),
+        source
+            .replace("    let delimiter = \"\\n\";\n", "")
+            .replace(
+                "        let found =",
+                "        let delimiter = \"\\n\";\n        let found =",
+            ),
+    ] {
+        let emitted = emit(&changed);
+        assert!(!emitted.contains("spx_string_find_interval_v1(spx_ctx,"));
+        assert!(emitted.contains("spx_string_find_v1(spx_ctx,"));
+    }
+    let outside = source.replace(
+        "    let mut total = 0;",
+        "    let outside = string_find(text, delimiter, 0);\n    let mut total = outside;",
+    );
+    let emitted = emit(&outside);
+    assert!(emitted.contains("spx_string_find_interval_v1(spx_ctx,"));
+    assert!(emitted.contains("spx_string_find_v1(spx_ctx,"));
+
+    let nested = r#"module scan;
+
+@id("scan.main")
+fn main() -> i64 {
+    let mut total = 0;
+    let mut outer = 2;
+    while outer > 0 {
+        outer = outer - 1;
+        let text = if outer == 1 { "bbx" } else { "aba" };
+        let needle = "a";
+        let mut i = 4;
+        while i > 0 {
+            let found = string_find(text, needle, { i = i - 1; i });
+            total = total * 10 + found + 1;
+        }
+    }
+    total
+}
+"#;
+    let generated = emit(nested);
+    assert_eq!(
+        generated
+            .matches("spx_string_find_interval_v1(spx_ctx,")
+            .count(),
+        1
+    );
+    let command = nested.replace(
+        "module scan;",
+        "module scan;\npermit { fs.read, process.args.read, process.stdout.write }",
+    );
+    let ast = parse(&command, Path::new("scan.spx")).unwrap();
+    let resource =
+        semaprax::codegen::emit_hir_c_with_source_resource_command(&hir::resolve(&ast).unwrap())
+            .unwrap();
+    assert!(!resource.contains("find_interval"));
+    assert!(resource.contains("spx_string_find_v1(spx_ctx,"));
+    if !command_available("clang") {
+        return;
+    }
+    let mut fixture = Fixture::new(nested);
+    // Each entry into the inner loop must forget the prior text's miss.
+    assert_eq!(
+        fixture.native(&format!("#undef SPX_NO_ENTRY_WRAPPER\n{generated}"), "-O2"),
+        "331\n"
+    );
+    let probe = [
+        fast.as_str(),
+        include_str!("../../benchmarks/bend2-law-v1/find_interval_probe.c"),
+    ]
+    .join("\n");
+    assert_eq!(fixture.native(&probe, "-O2"), "62253 comparisons\n");
+    fixture.cleanup();
+}

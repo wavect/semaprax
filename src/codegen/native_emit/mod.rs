@@ -352,8 +352,7 @@ fn emit_native_prelude_inner(
         output.push_str(&text_allocation::constructors(strings, operations));
     }
     let breadth = program_uses_string_ops_v2(program, strings.include_instances);
-    let toolkit = strings.length_delimited
-        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances);
+    let (toolkit, find) = text_toolkit::usage(program, strings);
     let reads = string_reads::program_reads_views(program, strings.include_instances);
     let resource_search = needs_borrowed_str && strings.resource_strings;
     if (breadth && strings.length_delimited) || toolkit || reads || resource_search {
@@ -372,7 +371,7 @@ fn emit_native_prelude_inner(
     float_functions::emit_runtime(output, program);
     literal_format::emit_runtime(output, program, strings);
     if toolkit {
-        text_toolkit::emit_runtime(output, strings);
+        text_toolkit::emit_runtime(output, strings, find);
     }
     if reads {
         output.push_str(string_reads::RUNTIME_C);
@@ -2396,6 +2395,7 @@ struct CEmitter<'a, O: COutput> {
     bytes_plan: Option<native_bytes::NativeBytesView<'a>>,
     cleanup_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
+    find_interval: Option<(ExpressionId, String)>,
     active_expression: Option<ExpressionId>,
     contract_labels: &'a HashMap<ExpressionId, String>,
     borrowed_aggregate_bytes: HashMap<(ValueId, Vec<DeclarationId>), String>,

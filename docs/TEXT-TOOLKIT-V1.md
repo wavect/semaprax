@@ -713,6 +713,23 @@ exhaust the steps of `semaprax test`. A run under `--policy` has a
 [fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
 names another.
 
+### Reusing overlapping searches
+
+Ordinary unmetered native code can keep two integers for one
+`string_find` site per loop. Both strings must already be in scope as
+immutable owners with their own storage. The loop entry resets the pair.
+No pointers or string bytes are saved. The caller still evaluates every
+argument on each visit. Mutable strings, views and strings bound inside
+the loop use ordinary search.
+
+If the first hit from byte `p` is at `h`, every start in `[p, h]` has the
+same first hit. A miss covers all later starts. For a start before `p`,
+only starts strictly before `p` need a new search. Including up to
+`needle_length - 1` bytes beyond that boundary covers every match crossing
+it. If that search misses, the old answer still applies. Moving past a hit
+starts a fresh search. Invalid offsets and empty needles use the ordinary
+checked operation and leave the pair unchanged.
+
 ### Flags that grant
 
 A single file reads below the current directory and nothing else. Three flags

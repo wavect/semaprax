@@ -4,8 +4,15 @@ import call_eval
 from regression import require
 
 
-def _evaluate(nodes, root, args, allow_bitwise):
-    worker = call_eval.BitwiseEvaluator(nodes) if allow_bitwise else None
+def _evaluate(nodes, root, args, allow_bitwise, *, folds=None):
+    require(folds is None or type(folds) is dict, "invalid fold summaries")
+    if folds:
+        require(allow_bitwise is True, "fold replay requires bitwise profile")
+        import fold_replay
+
+        worker = fold_replay.Evaluator(nodes, folds)
+    else:
+        worker = call_eval.BitwiseEvaluator(nodes) if allow_bitwise else None
     return call_eval.evaluate(nodes, root, args, worker=worker)
 
 
@@ -92,10 +99,10 @@ def _failure(nodes, root, observation, phase):
     return dict(status="rejected", **site)
 
 
-def side(nodes, root, args, value, *, allow_bitwise=False):
+def side(nodes, root, args, value, *, allow_bitwise=False, folds=None):
     """Replay one witness against a complete normalized call graph."""
     node = nodes[root]
-    actual = _evaluate(nodes, root, args, allow_bitwise)
+    actual = _evaluate(nodes, root, args, allow_bitwise, folds=folds)
     if actual["failure"] is not None:
         return dict(
             admitted=False, actual=None, check=_failure(nodes, root, actual, "requires")
@@ -106,7 +113,14 @@ def side(nodes, root, args, value, *, allow_bitwise=False):
         # A shallow, private graph copy replaces just the result-producing
         # expression. The original bindings and ordered guards stay intact.
         probe = dict(node, body=_literal(node["return_type_id"], value))
-        alternate = _evaluate({**nodes, root: probe}, root, args, allow_bitwise)
+        probe_folds = (
+            None
+            if folds is None
+            else {key: summary for key, summary in folds.items() if key != root}
+        )
+        alternate = _evaluate(
+            {**nodes, root: probe}, root, args, allow_bitwise, folds=probe_folds
+        )
         check = (
             dict(status="accepted", phase="ensures")
             if alternate["failure"] is None
@@ -135,9 +149,19 @@ def check(query, old_node, new_node, *, allow_bitwise=False):
         raise ValueError("invalid refinement witness or graph") from exc
 
 
-def check_calls(query, old_nodes, new_nodes, root, *, allow_bitwise=False):
+def check_calls(query, old_nodes, new_nodes, root, *, allow_bitwise=False, folds=None):
     """Replay a witness using the complete old and new call inventories."""
     try:
+        require(
+            folds is None
+            or (
+                type(folds) in (tuple, list)
+                and len(folds) == 2
+                and all(type(item) is dict for item in folds)
+            ),
+            "invalid fold summaries",
+        )
+        summaries = (None, None) if folds is None else folds
         old_node, new_node = old_nodes[root], new_nodes[root]
         name, args, value = query["name"], query["arguments"], query["value"]
         require(
@@ -151,8 +175,8 @@ def check_calls(query, old_nodes, new_nodes, root, *, allow_bitwise=False):
             _signature(old_node) == _signature(new_node), "witness signature mismatch"
         )
         before, after = (
-            side(nodes, root, args, value, allow_bitwise=allow_bitwise)
-            for nodes in (old_nodes, new_nodes)
+            side(nodes, root, args, value, allow_bitwise=allow_bitwise, folds=summary)
+            for nodes, summary in zip((old_nodes, new_nodes), summaries)
         )
         old, new = before["admitted"], after["admitted"]
         left = before["check"]["status"] == "accepted"

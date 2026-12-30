@@ -134,6 +134,47 @@ no assertion about their behavior at other inputs. Use [prove_calls.py](prove_ca
 to audit each declaration separately. For recursive proofs see
 [scalar induction](INDUCTION.md).
 
+## Review affine countdowns
+
+Use `--affine` on standalone sources to select `pure-bool-i64-affine.v1`.
+This includes direct calls and checked word operations. The
+[example](exact-fold.spx) runs a fixed 12-million-step countdown with
+a signed seed restricted to the 32-bit residue interval. Its wrapper
+promises the exact low 32 bits of a multiplication and addition. Audit
+that promise across the entire seed domain with the solver setup above.
+
+```sh
+review_fold() {
+  "$PYTHON" -IB scripts/graph_review/refinement.py --compiler "$SPX" \
+    --scratch "$SCRATCH" --affine --root folds.exact \
+    --source "$PWD/scripts/graph_review/exact-fold.spx" "$@"
+}
+review_fold > "$SCRATCH/exact.json"
+review_fold --verify "$SCRATCH/exact.json" --verdict --max-bytes 512
+```
+
+Each snapshot binds the [checked coefficients](FOLD-PROOF.md#why-the-formula-holds)
+of reachable folds under `affine_folds`. Recognition requires a v15
+graph, a fixed countdown, a proved seed bound and safe intermediates.
+Every instantiation checks the actual arguments and the original
+contracts. A cycle, unsupported loop or unproved bound cannot justify
+a result. This profile excludes templates and Rust inputs.
+
+For comparison use `--affine --before "$BEFORE" --after "$AFTER"`
+with the same root. Each side derives its own coefficients.
+`--same-return` checks whether a helper edit changes actual results.
+`--require-unique` also rejects a candidate with multiple permitted
+answers. For one source, `--demonstrate` can wrap a supported caller.
+Wrapping the loop itself changes the recognized shape and is refused.
+
+Replaying a concrete witness uses direct iteration with a 10,000-step
+evaluation budget, then checks the actual return in the interpreter.
+The summary cannot substitute for either check. Exhaustion leaves the
+query unknown or a body obligation incomplete. A paired review needs a
+replayed shared input even when comparing identical programs. Comparing
+two 12-million-step runs can therefore be incomplete while a single
+source proves unique without a witness. See the [focused regressions](test_refinement_folds.py).
+
 ## Find two answers in one source
 
 Use the same absolute paths and environment as above. The single-source

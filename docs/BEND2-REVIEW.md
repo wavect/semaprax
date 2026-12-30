@@ -890,3 +890,31 @@ paths and a fresh scratch directory in an isolated offline runner.
 python3 -IB benchmarks/bend2-law-v1/contracted_fold.py \
   --before "$BEFORE" --after "$AFTER" --scratch "$SCRATCH"
 ```
+
+## Does a countdown contract determine one result?
+
+The earlier range guarantee proves the output is a 32-bit residue.
+That leaves many permitted answers. In [exact-fold.spx](../scripts/graph_review/exact-fold.spx)
+the wrapper specifies the low 32 bits of `2087100417 × seed + 4161258112`.
+The body still calls the same 12-million-step loop. The checker derives
+the coefficients from the graph independently of the wrapper's guarantee.
+
+The [single-source review](../scripts/graph_review/REFINEMENT.md#review-affine-countdowns)
+proved the wrapper and ruled out a second result for every one of the
+2³² seeds. A separate module check proved all 11 obligations across
+the loop, wrapper and two-call entry. Local replay for #3658 returned
+a 316-byte verdict (110 o200k_base tokens) bound to a 6,830-byte receipt
+(3,091 tokens). Counts include the newline and vary with tool identities.
+
+A [two-step control](../scripts/graph_review/test_refinement_folds.py)
+lets both concrete evaluators finish. Keeping both range guarantees
+and changing the multiplier from 31 to 32 changed the entry result
+from 19,344 to 20,608. Separately, weakening the exact entry guarantee
+added a permitted result while the body remained unchanged. A private
+second body returned 5 under the weaker guarantee. The paired review
+reported the long shared-input replay as unknown at its execution limit.
+
+These are SEMAPRAX graph and solver results for the earlier arithmetic
+workload. They establish neither an independent kernel proof of the
+translation nor a new timing comparison with Bend. The seed type remains
+a constrained `i64`. The original checked-`u32` campaign is separate.

@@ -9,6 +9,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import body_replay  # noqa: E402
+import fold_replay  # noqa: E402
 import prove_body  # noqa: E402
 import refinement_replay  # noqa: E402
 import regression  # noqa: E402
@@ -44,9 +45,21 @@ EXIT = {
 CALL_PROFILE = "pure-bool-i64-calls.v1"
 BITWISE_PROFILE = "pure-bool-i64-bitwise.v1"
 CALL_WORD_PROFILE = "pure-bool-i64-calls-bitwise.v1"
+AFFINE_PROFILE = "pure-bool-i64-affine.v1"
 
 
-def pins(compiler, calls=False):
+def limits(affine):
+    import body_proof
+
+    result = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
+    if affine:
+        import fold_math
+
+        result.update(fold_steps=fold_math.MAX_COUNT, replay_steps=10000)
+    return result
+
+
+def pins(compiler, calls=False, affine=False):
     # Load the optional solver through the existing bundled-library check.
     if calls:
         import prove_calls
@@ -56,6 +69,14 @@ def pins(compiler, calls=False):
         proof["review"]["refinement_calls.py"] = regression.file_digest(
             Path(refinement_calls.__file__).resolve()
         )
+        if affine:
+            import fold_contracts
+            import fold_math
+            import fold_shape
+
+            for module in (fold_contracts, fold_math, fold_replay, fold_shape):
+                path = Path(module.__file__).resolve()
+                proof["review"][path.name] = regression.file_digest(path)
     else:
         proof = prove_body.tool_ids()
     import refinement_queries
@@ -94,6 +115,16 @@ def proof(compiler, source, info, node, inventory=None, bitwise=False):
                     for item in call_proof.obligations(node)
                 ],
             )
+        elif folds := info.get("affine_folds"):
+            import fold_contracts
+
+            row = call_proof.prove(
+                inventory,
+                root,
+                lower=lambda ns, key: fold_contracts.lower(
+                    ns, key, folds, allow_bitwise=bitwise
+                ),
+            )
         else:
             import call_terms
 
@@ -124,9 +155,22 @@ def proof(compiler, source, info, node, inventory=None, bitwise=False):
                     allow_bitwise=bitwise,
                 )
             else:
-                item["replay"] = call_replay.replay(
-                    compiler, source, info, inventory, root, item, allow_bitwise=bitwise
-                )
+                try:
+                    item["replay"] = call_replay.replay(
+                        compiler,
+                        source,
+                        info,
+                        inventory,
+                        root,
+                        item,
+                        allow_bitwise=bitwise,
+                        folds=info.get("affine_folds"),
+                    )
+                except fold_replay.ReplayLimit:
+                    item.update(
+                        status="incomplete", reason="fold replay limit", args=None
+                    )
+                    row["status"] = "incomplete"
     if row["status"] == "proved":
         require(
             node["ensures_graph"] and all(o["status"] == "proved" for o in obligations),
@@ -182,13 +226,30 @@ def replay(
         for query in queries:
             if query["status"] != "sat":
                 continue
-            checked = (
-                refinement_replay.check(query, *nodes, allow_bitwise=bitwise)
-                if inventories is None
-                else refinement_replay.check_calls(
-                    query, *inventories, nodes[0]["id"], allow_bitwise=bitwise
+            try:
+                checked = (
+                    refinement_replay.check(query, *nodes, allow_bitwise=bitwise)
+                    if inventories is None
+                    else refinement_replay.check_calls(
+                        query,
+                        *inventories,
+                        nodes[0]["id"],
+                        allow_bitwise=bitwise,
+                        folds=[side["affine_folds"] for side in snapshots]
+                        if "affine_folds" in snapshots[0]
+                        else None,
+                    )
                 )
-            )
+            except fold_replay.ReplayLimit:
+                # A solver model alone cannot witness a concrete break.
+                query.pop("recovered_from", None)
+                query.update(
+                    status="unknown",
+                    reason="fold replay limit",
+                    arguments=None,
+                    value=None,
+                )
+                continue
             args = query["arguments"]
             key = tuple(args)
             if key not in seen:
@@ -245,11 +306,13 @@ def decide(proofs, queries, policy):
     return "compatible", []
 
 
-def call_snapshot(compiler, raw, expected, root, *, bitwise=False, inline=False):
+def call_snapshot(
+    compiler, raw, expected, root, *, bitwise=False, inline=False, affine=False
+):
     import refinement_calls
 
     info, inventory, dependencies = refinement_calls.snapshot(
-        compiler, raw, expected, root, bitwise=bitwise, inline=inline
+        compiler, raw, expected, root, bitwise=bitwise, inline=inline, affine=affine
     )
     return dict(info, dependencies=dependencies), inventory
 
@@ -266,7 +329,11 @@ def generate(
     calls=False,
     bitwise=False,
     inline=False,
+    affine=False,
 ):
+    require(type(affine) is bool and not (affine and inline), "invalid affine profile")
+    if affine:
+        calls = bitwise = True
     policy = dict(
         equivalent=equivalent, same_return=same_return, require_unique=require_unique
     )
@@ -283,8 +350,7 @@ def generate(
         "absolute input paths required",
     )
     sources = [review.read(p, review.MAX_SOURCE) for p in paths]
-    tools = pins(compiler, calls)
-    import body_proof
+    tools = pins(compiler, calls, affine)
     import refinement_queries
     import refinement_terms
 
@@ -292,7 +358,13 @@ def generate(
     for raw in sources:
         if calls:
             info, inventory = call_snapshot(
-                compiler, raw, tools["compiler"], root, bitwise=bitwise, inline=inline
+                compiler,
+                raw,
+                tools["compiler"],
+                root,
+                bitwise=bitwise,
+                inline=inline,
+                affine=affine,
             )
         else:
             info, _, (_, inventory, _) = prove_body._snapshot(
@@ -317,8 +389,10 @@ def generate(
     if all(p["status"] == "proved" for p in proofs):
         terms = (
             [
-                refinement_terms.lower_calls(inv, root, allow_bitwise=bitwise)
-                for inv in inventories
+                refinement_terms.lower_calls(
+                    inv, root, allow_bitwise=bitwise, folds=snap.get("affine_folds")
+                )
+                for inv, snap in zip(inventories, snapshots, strict=True)
             ]
             if calls
             else [refinement_terms.lower(node, allow_bitwise=bitwise) for node in nodes]
@@ -336,14 +410,16 @@ def generate(
     status, violations = decide(proofs, queries, policy)
     require(
         [review.read(p, review.MAX_SOURCE) for p in paths] == sources
-        and pins(compiler, calls) == tools,
+        and pins(compiler, calls, affine) == tools,
         "source or tool drift",
     )
     return dict(
         schema="semaprax.contract-refinement.v1",
         authority="none",
         root=root,
-        profile=CALL_WORD_PROFILE
+        profile=AFFINE_PROFILE
+        if affine
+        else CALL_WORD_PROFILE
         if calls and bitwise
         else CALL_PROFILE
         if calls
@@ -353,7 +429,7 @@ def generate(
         signature=shape,
         policy=policy,
         tools=tools,
-        limits=dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT),
+        limits=limits(affine),
         snapshots=dict(zip(SIDES, snapshots, strict=True)),
         proofs=dict(zip(SIDES, proofs, strict=True)),
         queries=queries,
@@ -379,7 +455,12 @@ def proposal_for(shape, args, answer):
 def check_example(compiler, source, info, inventory, root, row, *, bitwise=False):
     args, value = row["arguments"], row["value"]
     checked = refinement_replay.side(
-        inventory, root, args, value, allow_bitwise=bitwise
+        inventory,
+        root,
+        args,
+        value,
+        allow_bitwise=bitwise,
+        folds=info.get("affine_folds"),
     )
     distinct = (
         checked["admitted"]
@@ -416,18 +497,34 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms, *, bitwise=F
         )
         data, edits = refinement_calls.variant(raw, nodes[root], args, value, span)
     info, alternate = call_snapshot(
-        compiler, data, original["compiler"], root, bitwise=bitwise
+        compiler,
+        data,
+        original["compiler"],
+        root,
+        bitwise=bitwise,
+        affine="affine_folds" in original,
     )
     refinement_calls.same_contract(nodes, alternate, root)
     require(
-        info["dependencies"] == original["dependencies"], "witness dependency drift"
+        info["dependencies"] == original["dependencies"]
+        and info.get("affine_folds") == original.get("affine_folds"),
+        "witness dependency drift",
     )
     proved = proof(compiler, data, info, alternate[root], alternate, bitwise)
     require(proved["status"] == "proved", "second implementation did not prove")
-    other = refinement_terms.lower_calls(alternate, root, allow_bitwise=bitwise)
+    other = refinement_terms.lower_calls(
+        alternate, root, allow_bitwise=bitwise, folds=info.get("affine_folds")
+    )
     unchanged = refinement_queries.only_example_changed(terms, other, args)
     require(unchanged == "unsat", "cannot establish unchanged returns outside example")
-    checked = refinement_replay.side(alternate, root, args, None, allow_bitwise=bitwise)
+    checked = refinement_replay.side(
+        alternate,
+        root,
+        args,
+        None,
+        allow_bitwise=bitwise,
+        folds=info.get("affine_folds"),
+    )
     require(checked["admitted"] and checked["actual"] == value, "wrong witness return")
     obs = observe_one(compiler, data, info, alternate, root, args, checked)
     return dict(
@@ -440,7 +537,16 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms, *, bitwise=F
 
 
 def audit(
-    compiler, path, root, args, answer, show=False, *, bitwise=False, inline=False
+    compiler,
+    path,
+    root,
+    args,
+    answer,
+    show=False,
+    *,
+    bitwise=False,
+    inline=False,
+    affine=False,
 ):
     """Prove the selected body once and search for a distinct permitted answer."""
     require(
@@ -448,14 +554,22 @@ def audit(
         "expected absolute input paths and a boolean word profile",
     )
     require(type(root) is str and 0 < len(root.encode()) <= 512, "invalid root")
+    require(type(affine) is bool and not (affine and inline), "invalid affine profile")
+    if affine:
+        bitwise = True
     raw = review.read(path, review.MAX_SOURCE)
-    tools = pins(compiler, True)
-    import body_proof
+    tools = pins(compiler, True, affine)
     import refinement_queries
     import refinement_terms
 
     info, inventory = call_snapshot(
-        compiler, raw, tools["compiler"], root, bitwise=bitwise, inline=inline
+        compiler,
+        raw,
+        tools["compiler"],
+        root,
+        bitwise=bitwise,
+        inline=inline,
+        affine=affine,
     )
     shape = signature(inventory[root])
     proposal = proposal_for(shape, args, answer)
@@ -464,7 +578,9 @@ def audit(
     second = None
     status = proved["status"]
     if status == "proved":
-        terms = refinement_terms.lower_calls(inventory, root, allow_bitwise=bitwise)
+        terms = refinement_terms.lower_calls(
+            inventory, root, allow_bitwise=bitwise, folds=info.get("affine_folds")
+        )
         query = refinement_queries.ambiguity(terms, proposal)
         status = {
             "sat": "ambiguous",
@@ -472,13 +588,25 @@ def audit(
             "unknown": "incomplete",
         }[query["status"]]
         if status in ("ambiguous", "not_a_witness"):
-            check_example(compiler, raw, info, inventory, root, query, bitwise=bitwise)
+            try:
+                check_example(
+                    compiler, raw, info, inventory, root, query, bitwise=bitwise
+                )
+            except fold_replay.ReplayLimit:
+                status = "incomplete"
+                query.update(
+                    status="unknown",
+                    reason="fold replay limit",
+                    arguments=None,
+                    value=None,
+                )
         if status == "ambiguous" and show:
             second = demonstrate(
                 compiler, raw, info, inventory, root, query, terms, bitwise=bitwise
             )
     require(
-        review.read(path, review.MAX_SOURCE) == raw and pins(compiler, True) == tools,
+        review.read(path, review.MAX_SOURCE) == raw
+        and pins(compiler, True, affine) == tools,
         "source or tool drift",
     )
     return dict(
@@ -486,14 +614,18 @@ def audit(
         demonstrate=show,
         second=second,
         authority="none",
-        profile=CALL_WORD_PROFILE if bitwise else CALL_PROFILE,
+        profile=AFFINE_PROFILE
+        if affine
+        else CALL_WORD_PROFILE
+        if bitwise
+        else CALL_PROFILE,
         root=root,
         signature=shape,
         snapshot=info,
         tools=tools,
         proof=proved,
         proposal=proposal,
-        limits=dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT),
+        limits=limits(affine),
         query=query,
         status=status,
     )
@@ -602,7 +734,7 @@ def render(report, limit=None, prior=None, *, verdict=False):
         **(
             {"profile": report["profile"]}
             if report.get("profile")
-            in (CALL_PROFILE, BITWISE_PROFILE, CALL_WORD_PROFILE)
+            in (CALL_PROFILE, BITWISE_PROFILE, CALL_WORD_PROFILE, AFFINE_PROFILE)
             else {}
         ),
         evidence=review.digest(wire),
@@ -638,6 +770,7 @@ def render(report, limit=None, prior=None, *, verdict=False):
 def run_review(args):
     rust = bool(args.rust_source or args.rust_before or args.rust_after)
     if rust:
+        require(not args.affine, "affine checks require standalone sources")
         require(
             not (args.source or args.before or args.after),
             "cannot mix Rust and SEMAPRAX inputs",
@@ -681,6 +814,7 @@ def run_review(args):
                 args.demonstrate,
                 bitwise=rust or args.bitwise,
                 inline=rust,
+                affine=args.affine,
             )
         return generate(
             args.compiler,
@@ -692,6 +826,7 @@ def run_review(args):
             calls=rust or args.calls,
             bitwise=rust or args.bitwise,
             inline=rust,
+            affine=args.affine,
         )
 
     if not rust:
@@ -776,6 +911,7 @@ def main(argv=None):
         help="bound the brief or verdict in bytes",
     )
     for option, help_text in (
+        ("affine", "include checked scalar countdown folds and their callers"),
         ("verdict", "emit only the decision and full receipt digest"),
         (
             "bitwise",

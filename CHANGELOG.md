@@ -1,3 +1,10 @@
+## Compare countdown results and guarantees
+
+- [Review a fixed countdown](scripts/graph_review/REFINEMENT.md#review-affine-countdowns)
+  with `--affine`. Prove a unique answer across 32-bit seeds or check
+  which changes to a helper alter a caller's return. Concrete examples
+  still require direct iteration and interpreter replay (#3658, #3659).
+
 ## Reduce browser asset transfer
 
 - Generated servers now offer Brotli when requested for the three

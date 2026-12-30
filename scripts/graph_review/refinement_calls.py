@@ -186,7 +186,9 @@ def same_contract(nodes, alternate, root):
         )
 
 
-def snapshot(compiler, raw, expected_compiler, root, *, bitwise=False, inline=False):
+def snapshot(
+    compiler, raw, expected_compiler, root, *, bitwise=False, inline=False, affine=False
+):
     graph_raw, binary = review.compile_snapshot(compiler, raw, expected_compiler)
     require(binary == expected_compiler, "compiler drift")
     graph = review.decode(graph_raw)
@@ -276,6 +278,17 @@ def snapshot(compiler, raw, expected_compiler, root, *, bitwise=False, inline=Fa
         graph=review.digest(graph_raw),
         source=review.digest(raw),
     )
+    if affine:
+        import fold_contracts
+
+        require(not inline and not templates and bitwise, "invalid affine profile")
+        # Only reachable leaves can contribute to this root's proof. Never
+        # borrow a summary from a different snapshot or from prior evidence.
+        info["affine_folds"] = (
+            fold_contracts.summaries(graph, {key: nodes[key] for key in paths})
+            if not cycle
+            else {}
+        )
     return (
         info,
         nodes,

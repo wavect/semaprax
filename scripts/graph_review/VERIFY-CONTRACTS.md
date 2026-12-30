@@ -116,6 +116,10 @@ across the call tree. Hitting this limit leaves the obligation incomplete.
 It cannot turn a countermodel into a confirmed failure. The proof does
 not establish runtime fuel, native optimization or backend equivalence.
 
+Use [affine refinement](REFINEMENT.md#review-affine-countdowns) to
+check whether one contract uniquely specifies the result or compare
+the guarantees and actual returns of two countdowns.
+
 ## Guarded scalar matches
 
 [The HTTP example](status-match.spx) classifies every signed 64-bit input.

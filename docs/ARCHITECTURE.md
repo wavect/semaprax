@@ -187,6 +187,12 @@ checks both directions of inclusion, overlap, ambiguity and actual returns.
 `refinement_replay.py` evaluates each witness independently on both graphs.
 `refinement.py` checks the original interpreter outcomes per distinct input
 and binds the policy and evidence to the two snapshots.
+For `--affine`, `refinement_calls.py` derives a separate set of reachable
+loop summaries for each checked snapshot. The root proof and permission
+queries share the module checker's `fold_contracts.Lowerer`.
+`refinement_replay.py` uses direct iteration for concrete witnesses.
+Replacing the target body with a proposed answer also removes that
+target from the replay loop inventory.
 
 [Single-source result audits](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
 and paired comparisons with `--calls` share the call verification inventory

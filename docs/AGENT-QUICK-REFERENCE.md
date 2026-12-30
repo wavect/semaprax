@@ -42,6 +42,9 @@ The installed compiler prints this page verbatim with
    samples ([Property Tests](PROPERTY-TESTS-V1.md)). Add `--brief` for a
    deterministic compact bulk JSON projection with the same sampling, status
    and stderr. `--max-bytes` still bounds the full report first.
+   A [flat record](PROPERTY-TESTS-V1.md#optional-inputs) can mix required
+   and optional integer, boolean and text fields. Check `counterexample`
+   for the record literal that reproduced the failure.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.

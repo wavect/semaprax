@@ -132,16 +132,27 @@ then says which name to change.
 
 ### Optional inputs
 
-A pure monomorphic function with no `requires` and a primitive Copy
-scalar result can take one optional input. Use `Option<i64>` by value or
-`own Option<string>`. The argument may instead be a non-generic record
-with just that field, passed by value for integers or by ownership for
-text. Record invariants, additional fields, laws and combined optional
-inputs and carrier results stay outside this profile.
+A pure monomorphic function with no `requires` and a primitive Copy scalar
+result can take one `Option<i64>`, `Option<bool>` or `Option<string>`, or
+one flat, non-generic record with one to eight fields. Record fields may be
+`i64`, `bool`, `string` or an `Option` of one of these. Inputs containing text
+use `own`. Pass other inputs by value. Record invariants, nested
+records, other field types, multiple inputs, laws and carrier results remain
+outside this profile.
 
-The first case is `None`. Starting at case 1 the sampler wraps the usual
-integer or text sequence in `Some`, beginning with zero or the empty
-string. With a one-case budget the present branch is never tried.
+A single option, directly or as the only record field, starts with `None`.
+Later cases use `Some` with the usual payload sequence starting at zero,
+true or the empty string. Other records start with all options absent.
+If there are optional fields, the next case sets them all present. With
+two or more, each is then present alone in declaration order. During this
+prefix payloads and required fields start at zero, false or empty. Later
+cases sample presence and stagger the ordinary value sequence by field
+position. The case budget may cut this sequence short. Even a completed
+sample does not establish a proof.
+
+See [mixed fields](../benchmarks/cross-language-v1/ailang/record_fields.md)
+for a failure that requires an empty title together with a missing count.
+
 The compiler checks a generated caller that constructs each input
 before calling the original function. Helper collisions have the same
 diagnostic as for carrier results. The report retains the original

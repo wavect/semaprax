@@ -1,19 +1,74 @@
-//! A checked caller constructs the option. Only the original argument is
-//! visible in property reports. The interpreter still owns all values.
+//! A checked caller constructs the input. Property reports expose only the
+//! original argument, in declaration order. The interpreter owns all values.
 use super::*;
 use crate::ast::TypeDeclarationKind;
 use std::sync::Arc;
 
+/// At most sixteen scalar parameters in the checked caller. Each optional
+/// field contributes a presence flag and a payload, regardless of the others.
+const MAX_FIELDS: usize = 8;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
-    record: Option<Arc<(String, String)>>,
-    text: bool,
+    record: Option<Arc<str>>,
+    fields: Arc<[Field]>,
+    prefix: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Field {
+    name: String,
+    kind: InputKind,
+    optional: bool,
+}
+
+impl Field {
+    fn select(name: &str, ty: &Type) -> Option<Self> {
+        let (payload, optional) = match ty {
+            Type::Named { name, arguments } if name == "Option" => {
+                let [payload] = arguments.as_slice() else {
+                    return None;
+                };
+                (payload, true)
+            }
+            _ => (ty, false),
+        };
+        let kind = match payload {
+            Type::I64 => InputKind::Int,
+            Type::Bool => InputKind::Bool,
+            Type::String => InputKind::Text,
+            _ => return None,
+        };
+        Some(Self {
+            name: name.into(),
+            kind,
+            optional,
+        })
+    }
+
+    fn ty(&self) -> &'static str {
+        match self.kind {
+            InputKind::Int => "i64",
+            InputKind::Bool => "bool",
+            InputKind::Text => "string",
+            _ => unreachable!("checked field payload"),
+        }
+    }
+
+    fn initial(&self) -> Value {
+        match self.kind {
+            InputKind::Int => Value::Int(0),
+            InputKind::Bool => Value::Bool(false),
+            InputKind::Text => Value::Text("".into()),
+            _ => unreachable!("checked field payload"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Sample {
     shape: Shape,
-    payload: Option<Value>,
+    values: Vec<Option<Value>>,
 }
 
 impl Shape {
@@ -32,7 +87,7 @@ impl Shape {
         let Type::Named { name, arguments } = &param.ty else {
             return None;
         };
-        let (record, ty) = if arguments.is_empty() {
+        let (record, fields) = if arguments.is_empty() {
             let item = program.types.iter().find(|t| t.name == *name)?;
             if !item.type_parameters.is_empty() || !item.invariants().is_empty() {
                 return None;
@@ -40,88 +95,192 @@ impl Shape {
             let TypeDeclarationKind::Record { fields } = &item.kind else {
                 return None;
             };
-            let [field] = fields.as_slice() else {
+            if !(1..=MAX_FIELDS).contains(&fields.len()) {
                 return None;
-            };
-            (
-                Some(Arc::new((name.clone(), field.name.clone()))),
-                &field.ty,
-            )
+            }
+            let fields = fields
+                .iter()
+                .map(|field| Field::select(&field.name, &field.ty))
+                .collect::<Option<Vec<_>>>()?;
+            (Some(Arc::from(name.as_str())), fields)
         } else {
-            (None, &param.ty)
+            (None, vec![Field::select("", &param.ty)?])
         };
-        let Type::Named { name, arguments } = ty else {
-            return None;
+        let mode = if fields.iter().any(|field| field.kind == InputKind::Text) {
+            ParamMode::Own
+        } else {
+            ParamMode::Value
         };
-        if name != "Option" {
-            return None;
-        }
-        let text = match (param.mode, arguments.as_slice()) {
-            (ParamMode::Value, [Type::I64]) => false,
-            (ParamMode::Own, [Type::String]) => true,
-            _ => return None,
+        // The helper calls f by its source name. Its parameters and locals
+        // must never hide that name, even if it looks compiler-generated.
+        let prefix = if f.name.starts_with("spx_") {
+            "input_"
+        } else {
+            "spx_"
         };
-        Some(Self { record, text })
+        (param.mode == mode).then(|| Self {
+            prefix,
+            record,
+            fields: fields.into(),
+        })
     }
 
-    fn wrap(&self, value: String) -> String {
+    fn construct(&self, values: impl IntoIterator<Item = String>) -> String {
+        let mut values = values.into_iter();
         match &self.record {
-            Some(pair) => format!("{} {{ {}: {value} }}", pair.0, pair.1),
-            None => value,
+            Some(name) => {
+                let entries = self
+                    .fields
+                    .iter()
+                    .zip(values)
+                    .map(|(field, value)| format!("{}: {value}", field.name))
+                    .collect::<Vec<_>>();
+                format!("{name} {{ {} }}", entries.join(", "))
+            }
+            None => values.next().expect("single option"),
         }
+    }
+
+    fn single_option(&self) -> Option<&Field> {
+        match self.fields.as_ref() {
+            [field] if field.optional => Some(field),
+            _ => None,
+        }
+    }
+
+    fn present(&self, i: usize) -> String {
+        format!("{}present_{i}", self.prefix)
+    }
+
+    fn payload(&self, i: usize) -> String {
+        format!("{}value_{i}", self.prefix)
     }
 
     pub(super) fn caller(&self, name: &str, id: &str, helper: &str) -> String {
-        let ty = if self.text { "string" } else { "i64" };
-        let some = self.wrap(format!(
-            "Option<{ty}>::Some {{ value: semaprax_property_payload }}"
-        ));
-        let none = self.wrap(format!("Option<{ty}>::None {{}}"));
-        format!(
-            "\n@id(\"{id}\")\nfn {helper}(semaprax_property_present: bool, semaprax_property_payload: {ty}) -> i64 {{\n    let semaprax_property_result = if semaprax_property_present {{ {name}({some}) }} else {{ {name}({none}) }};\n    0\n}}\n"
-        )
+        // Keep the original single-option caller and its evaluation budget.
+        if let Some(field) = self.single_option() {
+            let ty = field.ty();
+            let present = self.present(0);
+            let payload = self.payload(0);
+            let some = self.construct([format!("Option<{ty}>::Some {{ value: {payload} }}")]);
+            let none = self.construct([format!("Option<{ty}>::None {{}}")]);
+            return format!(
+                "\n@id(\"{id}\")\nfn {helper}({present}: bool, {payload}: {ty}) -> i64 {{\n    let semaprax_property_result = if {present} {{ {name}({some}) }} else {{ {name}({none}) }};\n    0\n}}\n"
+            );
+        }
+        // Bind each branch independently. Enumerating all presence combinations
+        // in generated source would produce exponentially many calls.
+        let mut params = Vec::new();
+        let mut bindings = String::new();
+        let input = self.construct(self.fields.iter().enumerate().map(|(i, field)| {
+            let ty = field.ty();
+            let payload = self.payload(i);
+            if !field.optional {
+                params.push(format!("{payload}: {ty}"));
+                return payload;
+            }
+            let present = self.present(i);
+            params.push(format!("{present}: bool"));
+            params.push(format!("{payload}: {ty}"));
+            let local = format!("{}field_{i}", self.prefix);
+            bindings.push_str(&format!(
+                "    let {local} = if {present} {{ Option<{ty}>::Some {{ value: {payload} }} }} else {{ Option<{ty}>::None {{}} }};\n"
+            ));
+            local
+        }));
+        format!("\n@id(\"{id}\")\nfn {helper}({}) -> i64 {{\n{bindings}    let semaprax_property_result = {name}({input});\n    0\n}}\n", params.join(", "))
     }
 
     pub(super) fn sample(&self, stream: &mut u64, index: usize) -> Value {
-        let kind = if self.text {
-            InputKind::Text
+        let values = if let Some(field) = self.single_option() {
+            vec![index
+                .checked_sub(1)
+                .map(|i| input_value(field.kind, stream, i))]
         } else {
-            InputKind::Int
+            self.record_values(stream, index)
         };
         Value::Optional(Box::new(Sample {
             shape: self.clone(),
-            payload: index.checked_sub(1).map(|i| input_value(kind, stream, i)),
+            values,
         }))
+    }
+
+    fn record_values(&self, stream: &mut u64, index: usize) -> Vec<Option<Value>> {
+        let count = self.fields.iter().filter(|f| f.optional).count();
+        let prefix = match count {
+            0 => 1,
+            1 => 2,
+            _ => 2 + count,
+        };
+        let presence = match index {
+            0 => 0,
+            1 => u64::MAX,
+            i if i < prefix => 1 << (i - 2),
+            _ => splitmix64(stream),
+        };
+        let mut bit = 0;
+        self.fields
+            .iter()
+            .enumerate()
+            .map(|(position, field)| {
+                if field.optional {
+                    let absent = presence & (1 << bit) == 0;
+                    bit += 1;
+                    if absent {
+                        return None;
+                    }
+                }
+                if index < prefix {
+                    return Some(field.initial());
+                }
+                // Stagger the lattice so adjacent fields of one type differ.
+                Some(input_value(
+                    field.kind,
+                    stream,
+                    index - prefix + position + 1,
+                ))
+            })
+            .collect()
     }
 }
 
 impl Sample {
     pub(super) fn render(&self) -> String {
-        self.shape.wrap(match &self.payload {
-            None => "None".to_owned(),
-            // The whole argument is source text. JSON escaping would render
-            // NUL as \u0000, which cannot be pasted into a SEMAPRAX call.
-            Some(Value::Text(text)) => format!("Some({})", format::canonical_string(text)),
-            Some(value) => format!("Some({})", value.render()),
-        })
+        self.shape.construct(
+            self.shape
+                .fields
+                .iter()
+                .zip(&self.values)
+                .map(|(field, value)| {
+                    let Some(value) = value else {
+                        return "None".to_owned();
+                    };
+                    // Use a source literal even for NUL, which JSON escapes differently.
+                    let text = match value {
+                        Value::Text(text) => format::canonical_string(text),
+                        value => value.render(),
+                    };
+                    if field.optional {
+                        format!("Some({text})")
+                    } else {
+                        text
+                    }
+                }),
+        )
     }
 
     pub(super) fn arguments(&self) -> Environment {
-        // The absent branch ignores the placeholder. It is still typed and
-        // checked like any other argument to the generated caller.
-        let payload = self.payload.clone().unwrap_or_else(|| {
-            if self.shape.text {
-                Value::Text("".into())
-            } else {
-                Value::Int(0)
+        let mut args = Vec::new();
+        for (i, (field, value)) in self.shape.fields.iter().zip(&self.values).enumerate() {
+            if field.optional {
+                args.push((self.shape.present(i), Value::Bool(value.is_some())));
             }
-        });
-        vec![
-            (
-                "semaprax_property_present".into(),
-                Value::Bool(self.payload.is_some()),
-            ),
-            ("semaprax_property_payload".into(), payload),
-        ]
+            // The absent branch ignores this typed placeholder.
+            args.push((
+                self.shape.payload(i),
+                value.clone().unwrap_or_else(|| field.initial()),
+            ));
+        }
+        args
     }
 }

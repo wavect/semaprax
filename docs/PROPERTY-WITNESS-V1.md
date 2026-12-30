@@ -31,7 +31,7 @@ attempted, including filtered and trapping cases. This outcome includes
 `passed`, `filtered` and `runtime` counts and the number of `ensures` clauses. This cannot prove correctness
 or even the existence of an admissible input.
 
-For a single [optional input](PROPERTY-TESTS-V1.md#optional-inputs),
+For a single [optional or flat record input](PROPERTY-TESTS-V1.md#optional-inputs),
 the witness and guided search use the same cases as the bulk report.
 Both retain the original value during reduction. Replay with the source,
 ID, seed and limits that produced the receipt. The record spelling

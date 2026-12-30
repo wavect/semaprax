@@ -206,6 +206,9 @@ record Pair {
     right: bool,
 }
 
+record Nested { pair: Pair, }
+record Nine { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, }
+
 variant Choice {
     None,
     Number { value: i64, },
@@ -221,6 +224,12 @@ fn effectful(value: i64) -> i64
 
 @id("probe.paired")
 fn paired(value: Pair) -> i64 { value.left }
+
+@id("probe.nested")
+fn nested(value: Nested) -> i64 { value.pair.left }
+
+@id("probe.nine")
+fn nine(value: Nine) -> i64 { value.a }
 
 @id("probe.constructs")
 fn constructs(value: i64) -> i64 {
@@ -258,14 +267,13 @@ fn main() -> i64 { 0 }
     let expected: &[(&str, &str)] = &[
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
-        // Every scalar and `string` are generated now, so the closed
-        // `unsupported_parameter_type` probe takes a record.
-        ("paired", "unsupported_parameter_type"),
+        ("nested", "unsupported_parameter_type"),
+        ("nine", "unsupported_parameter_type"),
         ("constructs", "record_construction"),
     ];
     // A `Result` result and a variant `match` are evaluated by the reference
     // interpreter since #3013; `property_tests_v1/carriers.rs` covers them.
-    for name in ["maybe", "branching"] {
+    for name in ["paired", "maybe", "branching"] {
         assert_eq!(
             function_entry(&report, name)["outcome"],
             "analyzed",

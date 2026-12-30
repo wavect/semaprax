@@ -1,3 +1,9 @@
+## Use a match inside an inline Rust expression
+
+- [Parenthesized scalar matches](crates/semaprax-inline/README.md#use-a-match-in-an-expression)
+  can supply a value to arithmetic and calls. The linked examples
+  exercise callback order and a checked overflow (#3726, #3727).
+
 ## Prove recursion with signed data
 
 - [Choose the decreasing columns](scripts/graph_review/VERIFY-CONTRACTS.md#carry-signed-data-through-a-countdown)

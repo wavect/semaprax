@@ -826,8 +826,9 @@ call. The Rust matcher still checks the original declaration, including
 the arm bodies. Replay with `bash scripts/opt3526.sh --dispatch-only`
 using the [native tools](#run-the-example) and an absolute `TMPDIR`.
 
-Use `match` as the last expression of a scalar function or branch, or as
-the [initializer for a local](#reuse-a-match-result). Separate
+Use `match` as the last expression of a scalar function or branch, as
+the [initializer for a local](#reuse-a-match-result) or as a
+[parenthesized operand](#use-a-match-in-an-expression). Separate
 arms with commas. The last comma is optional. Use `true`, `false`, a [range](#match-a-range)
 or signed decimal `i64` literals in canonical form (no separators,
 suffixes, leading zeros or negative zero). For local bindings, unit
@@ -982,13 +983,40 @@ For input zero, Rust sees `select(0)`, `allow(0)`, `record(7)` and
 the addition overflows after `select`. The guard, arms and following
 statements never run. Use the same form inside a branch. Finish the
 binding with a semicolon and use the local in later expressions.
-A match embedded directly in an arithmetic operand is still unsupported.
 
 Run `bash scripts/opt3526.sh --match-local-only` for the callback and
 the [pure classifier](../../examples/calculator-rust/inline-functions/match-reuse.rs).
 Both linked callers also check an edit against the old bridge. The
 [proof check](../../scripts/graph_review/VERIFY-CONTRACTS.md#match-results-in-local-bindings)
 covers the pure classifier.
+
+### Use a match in an expression
+
+To add a score, use the result of a match directly.
+
+```rust
+2 + (match code { 200..=299 | 304 if enabled => 40, _ => 0 })
+```
+
+The [score example](../../examples/calculator-rust/inline-functions/operand.rs)
+returns 42 for enabled codes in the range or at 304. Every other input
+gets 2. A match can also appear in a call, a comparison or a lazy
+Boolean operand. Put parentheses around the match. The selector must be
+a name, and the arms must be expressions. End with an unguarded `_`.
+Use a [local](#reuse-a-match-result) for computed selectors or arm blocks.
+
+The [callback example](../../examples/calculator-rust/inline-functions/operand-callback.rs)
+evaluates `before(value) + 1` first. An overflow stops the expression
+there. Otherwise only 0 and 1 reach `allow`, and only a true guard calls
+`chosen`. Run both callers and check stale bridges with
+`bash scripts/opt3526.sh --operand-only`.
+
+The [proof](../../scripts/graph_review/VERIFY-CONTRACTS.md#arithmetic-over-a-match-in-rust)
+checks the score for every signed input. For source cost, run
+`python3 -IB scripts/opt3526_tokens.py "$SEMAPRAX_INLINE" --operand-only`.
+The two forms produced byte-identical SEMAPRAX and Rust API previews.
+With tiktoken 0.12.0, both o200k_base and cl100k_base counted 92 tokens
+for the match declaration and 100 for the conditional.
 
 ### Compare declaration sizes
 

@@ -978,6 +978,14 @@ lazy disjunction before evaluating its guard. The helper rejects empty
 intervals and overlaps with alternatives in the same arm or an earlier
 unguarded arm.
 
+A [parenthesized match](../crates/semaprax-inline/README.md#use-a-match-in-an-expression)
+on a named scalar also works inside an expression. The helper expands it
+in place to a grouped conditional with expression arms. Evaluation of a
+preceding operand can fail or skip the match before any guard runs.
+Block arms and computed selectors require the existing tail or local
+binding form. The original patterns remain in the Rust matcher. Generated
+control tokens and duplicate selector reads have no Rust source location.
+
 The inline [`matches!` expression](../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
 uses a named scalar and one group of up to 32 disjoint alternatives.
 It lowers to parenthesized comparisons and a single lazy guard.

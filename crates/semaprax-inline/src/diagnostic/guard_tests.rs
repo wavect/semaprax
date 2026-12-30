@@ -291,3 +291,43 @@ fn membership_in_a_contract_maps_the_guard_after_method_lowering() {
         None
     );
 }
+
+#[test]
+fn operand_match_locations_map_authored_tokens_only() {
+    let text =
+        "fn f(tag:i64, enabled:bool) -> i64 { 2 + (match tag { 1..=4 if enabled => 40, _ => 0 }) }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(tag:i64, enabled:bool) -> i64 { 2 + (if (tag >= 1 && tag <= 4) && (enabled) { 40 } else { 0 }) }";
+    for (generated, authored) in [
+        ("2 +", "2 +"),
+        ("tag >=", "tag {"),
+        ("1 &&", "1.."),
+        ("4) &&", "4 if"),
+        ("enabled) {", "enabled =>"),
+        ("40", "40"),
+        ("0 })", "0 })"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    for injected in ["if (", ">=", "&& tag", "tag <=", "<=", ") &&", "else"] {
+        let offset = source.find(injected).unwrap() + usize::from(injected == ") &&") * 2;
+        assert_eq!(
+            expression_location(source, &host, offset),
+            None,
+            "{injected}"
+        );
+    }
+    for broken in [
+        source.replace("tag <= 4", "tag < 4"),
+        source.replace("(enabled)", "(false)"),
+    ] {
+        assert_eq!(
+            expression_location(&broken, &host, broken.find("40").unwrap()),
+            None
+        );
+    }
+}

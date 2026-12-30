@@ -501,3 +501,78 @@ fn scalar_membership_refuses_nonliteral_or_unsafe_syntax() {
     let overflow = valid.replace(&format!("{patterns})"), &format!("{patterns} | 32)"));
     assert_eq!(parse(&overflow).err().as_deref(), Some(BODY));
 }
+
+#[test]
+fn operand_match_arithmetic_and_call_lower_and_replay() {
+    for (body, expected) in [
+        (
+            "4 + (match tag { 1 => 2, _ => 3 }) * 5",
+            "4+(iftag==1{2}else{3})*5",
+        ),
+        (
+            "choose(match tag { 1 => 2, _ => 3 })",
+            "choose(iftag==1{2}else{3})",
+        ),
+        (
+            "choose((match tag { 1 => 2, _ => 3 }))",
+            "choose((iftag==1{2}else{3}))",
+        ),
+    ] {
+        let declaration = parse(&function(body)).unwrap();
+        let compact: String = declaration.source.split_whitespace().collect();
+        assert!(compact.contains(expected), "{compact}");
+        let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+        assert_eq!(replay.pattern, declaration.pattern);
+        assert_eq!(replay.source, declaration.source);
+    }
+}
+
+#[test]
+fn operand_match_guard_and_lazy_expression_replay() {
+    let body = "if tag > 0 && (match tag { 1 if tag > 0 => true, _ => false }) { 1 } else { 0 }";
+    let declaration = parse(&function(body)).unwrap();
+    let compact: String = declaration.source.split_whitespace().collect();
+    assert!(compact.contains("&&(if"), "{compact}");
+    assert!(compact.contains("tag==1"), "{compact}");
+    assert!(compact.contains("tag>0"), "{compact}");
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.pattern, declaration.pattern);
+    assert_eq!(replay.source, declaration.source);
+}
+
+#[test]
+fn operand_match_rejects_bad_or_unparenthesized_forms() {
+    for body in [
+        "1 + (match tag + 1 { 1 => 2, _ => 3 })",
+        "1 + (match tag { 1 => { let n = 2; n }, _ => 3 })",
+        "1 + (match tag { 1 => 2 })",
+        "1 + (match tag { 1 =>, _ => 3 })",
+        "1 + match tag { 1 => 2, _ => 3 }",
+        "choose(1, match tag { 1 => 2, _ => 3 })",
+    ] {
+        assert_eq!(
+            parse(&function(body)).err().as_deref(),
+            Some(BODY),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn operand_match_preserves_limits_and_nested_lazy_branches() {
+    let host = function("1 + (match tag { ..0 => (match tag { -1 => 2, _ => 3 }), _ if matches!(tag, 1..=4) => tag.min(4), _ => 0 })");
+    let declaration = parse(&host).unwrap();
+    let compact: String = declaration.source.split_whitespace().collect();
+    assert!(
+        compact.contains("iftag<0{(iftag==-1{2}else{3})}"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("elseif((tag>=1&&tag<=4)){i64_min(tag,4)}"),
+        "{compact}"
+    );
+    let cases = (0..32).map(|n| format!("{n} => {n}, ")).collect::<String>();
+    let operand = |extra: &str| function(&format!("1 + (match tag {{ {cases}{extra}_ => 0 }})"));
+    assert!(parse(&operand("")).is_ok());
+    assert_eq!(parse(&operand("32 => 32, ")).err().as_deref(), Some(BODY));
+}

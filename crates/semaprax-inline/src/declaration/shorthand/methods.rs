@@ -1,4 +1,4 @@
-//! Bounded rewriting for scalar methods and named membership tests.
+//! Bounded rewriting for scalar methods, membership and match operands.
 use super::BODY;
 use proc_macro2::{Delimiter, Group, Ident, Punct, Spacing, TokenStream, TokenTree};
 
@@ -14,7 +14,7 @@ pub(crate) fn lower(tokens: TokenStream) -> syn::Result<TokenStream> {
     fn needs_lowering(tokens: TokenStream) -> bool {
         tokens.into_iter().any(|token| match token {
             TokenTree::Punct(p) => p.as_char() == '.',
-            TokenTree::Ident(id) => id == "matches",
+            TokenTree::Ident(id) => id == "matches" || id == "match",
             TokenTree::Group(g) => needs_lowering(g.stream()),
             _ => false,
         })
@@ -122,10 +122,19 @@ pub(crate) fn lower(tokens: TokenStream) -> syn::Result<TokenStream> {
             chain = 0;
             output.push(match token {
                 TokenTree::Group(group) => {
-                    let mut rewritten =
-                        Group::new(group.delimiter(), walk(group.stream(), depth + 1)?);
-                    rewritten.set_span(group.span());
-                    TokenTree::Group(rewritten)
+                    let inner = walk(group.stream(), depth + 1)?;
+                    if group.delimiter() == Delimiter::Parenthesis
+                        && matches!(inner.clone().into_iter().next(), Some(TokenTree::Ident(id)) if id == "match")
+                    {
+                        use syn::parse::Parser;
+                        // Parse from the inside out. The synthetic delimiters
+                        // make diagnostics validate the entire replacement.
+                        TokenTree::Group(super::dispatch::operand.parse2(inner)?)
+                    } else {
+                        let mut rewritten = Group::new(group.delimiter(), inner);
+                        rewritten.set_span(group.span());
+                        TokenTree::Group(rewritten)
+                    }
                 }
                 other => other,
             });

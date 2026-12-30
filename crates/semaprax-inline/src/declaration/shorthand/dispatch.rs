@@ -1,6 +1,6 @@
 //! Translate a scalar match into the SDK's checked conditional subset.
 use super::{block, methods, plain, BODY};
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Punct, Spacing, Span, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{
     braced,
@@ -178,23 +178,77 @@ fn alternatives(
     }
 }
 
-pub(super) fn membership(tokens: TokenStream) -> syn::Result<proc_macro2::Group> {
-    use proc_macro2::{Delimiter, Group, Punct, Spacing, Span};
+// Parsing operator strings would invent a location in a different file.
+fn operator(value: &str) -> impl Iterator<Item = TokenTree> + '_ {
+    value.char_indices().map(|(index, ch)| {
+        let spacing = if index + 1 == value.len() {
+            Spacing::Alone
+        } else {
+            Spacing::Joint
+        };
+        TokenTree::Punct(Punct::new(ch, spacing))
+    })
+}
 
-    // Parsing operator strings would invent a location in a different file.
-    fn operator(value: &str) -> impl Iterator<Item = TokenTree> + '_ {
-        value.char_indices().map(|(index, ch)| {
-            let spacing = if index + 1 == value.len() {
-                Spacing::Alone
-            } else {
-                Spacing::Joint
-            };
-            TokenTree::Punct(Punct::new(ch, spacing))
-        })
+// Keep the span of each original token only once. The repeated reads
+// are always of a plain name, never a selector that can execute code.
+fn comparisons(name: &mut Ident, cases: &[Pattern]) -> TokenStream {
+    let mut tests = TokenStream::new();
+    for (i, case) in cases.iter().enumerate() {
+        if i > 0 {
+            tests.extend(operator("||"));
+        }
+        for (j, (op, endpoint)) in case.comparisons().enumerate() {
+            if j > 0 {
+                tests.extend(operator("&&"));
+            }
+            tests.extend([TokenTree::Ident(name.clone())]);
+            name.set_span(Span::call_site());
+            tests.extend(operator(op));
+            tests.extend(endpoint.iter().cloned());
+        }
     }
+    tests
+}
 
-    // Keep the span of each original token only once. The repeated reads
-    // are always of a plain name, never a selector that can execute code.
+// An operand has no statement position to bind a computed selector.
+// Keep it grouped, including when a method or a lazy operation follows it.
+pub(super) fn operand(input: ParseStream<'_>) -> syn::Result<Group> {
+    input.parse::<Token![match]>()?;
+    let (selector, arms) = parse_dispatch(input)?;
+    let Selector::Named(mut name) = selector else {
+        return Err(input.error(BODY));
+    };
+    let keyword = |word| TokenTree::Ident(Ident::new(word, Span::call_site()));
+    let group = |tokens| TokenTree::Group(Group::new(Delimiter::Parenthesis, tokens));
+    let mut out = TokenStream::new();
+    for arm in arms {
+        if arm.block {
+            return Err(input.error(BODY));
+        }
+        let fallback = arm.patterns.is_empty() && arm.guard.is_none();
+        if !fallback {
+            out.extend([keyword("if")]);
+            let tests = comparisons(&mut name, &arm.patterns);
+            if let Some(guard) = arm.guard {
+                if !tests.is_empty() {
+                    out.extend([group(tests)]);
+                    out.extend(operator("&&"));
+                }
+                out.extend([group(guard)]);
+            } else {
+                out.extend(tests);
+            }
+        }
+        out.extend([TokenTree::Group(Group::new(Delimiter::Brace, arm.body))]);
+        if !fallback {
+            out.extend([keyword("else")]);
+        }
+    }
+    Ok(Group::new(Delimiter::Parenthesis, out))
+}
+
+pub(super) fn membership(tokens: TokenStream) -> syn::Result<Group> {
     fn parse(input: ParseStream<'_>) -> syn::Result<Group> {
         let mut name = input.parse::<Ident>()?;
         if !plain(&name.to_string()) {
@@ -202,21 +256,7 @@ pub(super) fn membership(tokens: TokenStream) -> syn::Result<proc_macro2::Group>
         }
         input.parse::<Token![,]>()?;
         let cases = alternatives(input, &mut None, &mut 0, &[])?;
-        let mut tests = TokenStream::new();
-        for (i, case) in cases.iter().enumerate() {
-            if i > 0 {
-                tests.extend(operator("||"));
-            }
-            for (j, (op, endpoint)) in case.comparisons().enumerate() {
-                if j > 0 {
-                    tests.extend(operator("&&"));
-                }
-                tests.extend([TokenTree::Ident(name.clone())]);
-                name.set_span(Span::call_site());
-                tests.extend(operator(op));
-                tests.extend(endpoint.iter().cloned());
-            }
-        }
+        let tests = comparisons(&mut name, &cases);
         let group = |stream| Group::new(Delimiter::Parenthesis, stream);
         let tests = group(tests);
         if let Some(condition) = guard(input)? {

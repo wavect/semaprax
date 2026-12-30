@@ -45,6 +45,11 @@ class LiveInlineContracts(unittest.TestCase):
         self.assertEqual(failed["args"], ["9", "true"])
         self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
 
+    def test_inline_operand_match(self):
+        failed = self.check_edit("operand.rs", "math.score", "200..=299", "200..=298")
+        self.assertEqual(failed["args"], ["299", "true"])
+        self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+
     def test_inline_membership(self):
         failed = self.check_edit(
             "membership.rs", "math.accepted", "200..=299", "200..=298"

@@ -213,6 +213,21 @@ the failure at `(299, true)` by interpreter replay. Only the embedded
 SEMAPRAX is in proof scope. A [separate linked run](../../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
 checked the Rust boundary on ten inputs with both flag values.
 
+### Arithmetic over a match in Rust
+
+Use [operand.rs](../../examples/calculator-rust/inline-functions/operand.rs)
+as `--rust-source` with a fresh receipt. The body adds two to a guarded
+match. The guarantee specifies the complete result using an exclusive
+upper bound of 300. Three obligations for `math.score` and three for the
+generated entry passed. The full receipt used 2,281 o200k_base tokens
+and the verified verdict used 101, including revision-specific digests.
+
+The [regression](test_inline_contracts.py) changes the inclusive endpoint
+in the body from 299 to 298. Receipt verification rejects the edit.
+A fresh check finds `(299, true)`, and the interpreter reproduces the
+postcondition failure. The [linked callback test](../../crates/semaprax-inline/README.md#use-a-match-in-an-expression)
+checks Rust effects separately. The proof covers only embedded SEMAPRAX.
+
 ### Computed scalar matches
 
 In the [inline commands above](#prove-semaprax-inside-a-rust-file), replace

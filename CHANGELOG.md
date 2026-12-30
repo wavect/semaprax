@@ -5,6 +5,9 @@
 - [Resource-output commands](docs/PROJECT-MANIFEST-V28.md#resource-output)
   use constant-space linear search for borrowed text. This removes
   the quadratic fallback on allocation failure (#3764).
+- The [delimiter benchmark](docs/BEND2-REVIEW.md#single-byte-delimiters)
+  fell from 72.014 to 7.466 ms at the median on arm64 macOS. Bend PR 2407
+  took 7.194 ms and used 37 more source tokens (#3765).
 
 ## Verify generated Web and mobile files together
 

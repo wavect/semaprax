@@ -22,6 +22,31 @@ class SharedFoldReceiptTests(unittest.TestCase):
     def test_recorded_receipt_and_fixtures_validate(self):
         shared_fold_tokens.validate(self.report, FIXTURES)
 
+    def test_delimiter_pins_bend_and_every_observation(self):
+        fixtures = HERE / "fixtures/delimiter-v1"
+        report = json.loads((HERE / "evidence/delimiter-v1.json").read_bytes())
+        shared_fold_tokens.validate_delimiter(report, fixtures)
+        for path, replacement in [
+            (("bend_revision",), "0" * 40),
+            (("bend_tree",), "0" * 64),
+            (("bend_threads",), True),
+            (("tools", "runner"), report["tools"]["emitter"]),
+            (("tools", "before"), report["tools"]["emitter"]),
+            (("arms", "after", "source"), report["arms"]["bend"]["source"]),
+            (("answer",), "0\n"),
+            (("samples",), report["samples"][:-1]),
+            (("samples", 0, "stdout"), "wrong\n"),
+            (("samples", 5, "arm"), report["samples"][4]["arm"]),
+            (("arms", "bend", "median_ns"), 0),
+        ]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                changed = copy.deepcopy(report)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = replacement
+                shared_fold_tokens.validate_delimiter(changed, fixtures)
+
     def test_runtime_counts_bind_both_probes_and_all_outputs(self):
         import runtime_fold
 

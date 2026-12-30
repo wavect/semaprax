@@ -1245,3 +1245,63 @@ that same persistent ID to Chromium. All 16 source obligations proved.
 Replaying the uniqueness check used 112 o200k_base tokens. A changed
 cancellation failed at the reducer and its caller. This is a comparison
 of guarantees and integration paths. We reviewed the Bend PR without running it.
+
+## Single-byte delimiters
+
+The native [SEMAPRAX program](../benchmarks/bend2-law-v1/fixtures/delimiter-v1/scan.spx)
+and [Bend program](../benchmarks/bend2-law-v1/fixtures/delimiter-v1/scan.bend)
+find the first newline at or after each offset from 32,770 down to zero.
+Both search two lines of 16,384 ASCII letters and a newline each. A miss
+contributes the logical length. An independent backwards pass computed
+the expected sum `805404675`. All [21 processes](../benchmarks/bend2-law-v1/evidence/delimiter-v1.json)
+printed that value. The sum checks the aggregate and can miss compensating
+errors. A separate SEMAPRAX C probe checked 72,524 individual searches.
+
+| Local native build | Median ms (range) | Executable bytes | cl100k_base / o200k_base |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX before | 72.014 (70.048–91.530) | 34,888 | 156 / 156 |
+| SEMAPRAX after | 7.466 (6.903–13.292) | 34,936 | 156 / 156 |
+| Bend PR 2407 | 7.194 (6.741–13.233) | 71,416 | 193 / 193 |
+
+The one-byte path improved the median by a factor of 9.65. Bend's
+median was slightly lower and the ranges overlap. The
+[token counts](../benchmarks/bend2-law-v1/evidence/delimiter-tokens-v1.json)
+cover both complete source files. SEMAPRAX used 37 fewer tokens despite
+occupying 66 more bytes. Representation matters here. SEMAPRAX builds a
+UTF-8 string by doubling and binds the delimiter once. Bend initializes
+65,536 bytes of packed little-endian words and limits the search to the
+same 32,770 bytes. Both optimized binaries import `memchr`.
+
+We used [Bend PR 2407](https://github.com/bendlang/bend/pull/2407) at
+`fb12d83788db5ee99726d1d3b5990e0db023b526` with one thread. The
+[runner](../benchmarks/bend2-law-v1/delimiter.py) pins the Bend source
+tree, checks its byte search and restricts changes between the SEMAPRAX
+C units to the new dispatch, header and unused borrowed-view companion.
+Apple clang 21 used `-std=c11 -O3 -pthread -lm` on arm64 macOS. After
+one warm-up per build, each of the six possible orders ran once.
+Timing includes startup, input construction, printing and exit. It
+excludes compilation. This workload repeatedly scans overlapping suffixes.
+The measurements say little about parsing a file in a single forward pass.
+
+Use the [same setup](#reproduce-the-comparison) with the Bend revision
+above and an empty scratch directory. Build the focused C emitters
+from `e0f162d606` for `OLD` and `a42231d552` for `EMITTER`.
+Token replay uses tiktoken 0.12.0 with cached encodings.
+
+```sh
+D=benchmarks/bend2-law-v1
+python3 -IB "$D/delimiter.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/delimiter-v1.json" \
+  --verify "$D/evidence/delimiter-tokens-v1.json"
+```
+
+For the independent byte probe, choose a fresh executable path for `PROBE`.
+
+```sh
+{
+  printf '#include <%s.h>\n' stdint stdbool stdlib string stdio
+  cat src/codegen/native_emit/text_search.c "$D/byte_search_probe.c"
+} | clang -x c -std=c11 -O2 -Wall -Wextra -Werror - -o "$PROBE" && "$PROBE"
+```

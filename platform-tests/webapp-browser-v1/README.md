@@ -339,6 +339,44 @@ either coding. The smallest response total came from client rendering
 with Brotli. This comparison excludes headers, framing and TLS. It
 measures neither compression time nor page latency.
 
+### Repeat dashboard transfer
+
+Use the generated Flags and Workboard sites with the browser dependencies
+above. Run each command separately from this directory.
+
+```sh
+node static-revalidation.mjs "$BOARD"
+node dashboard-repeat.mjs "$ROOT/flags"
+SEMAPRAX_FLAGS_ROOT="$ROOT/flags" ./node_modules/.bin/playwright test tests/dashboard-repeat.spec.mjs --workers=1
+```
+
+With [asset revalidation](../../docs/WEBAPP-PROJECTION-V1.md#revalidate-fixed-assets-on-each-visit)
+enabled, the [HTTP probe](dashboard-repeat.mjs) records the first GET
+for each resource and repeats it using any returned ETag. Both passes
+use the same three rows. The [Workboard probe](static-revalidation.mjs)
+checks GET and HEAD with all three encodings, changed content, malformed
+conditions, HTTP 412 and 406, and the default disabled mode.
+
+| Dashboard | Coding | GETs per visit | Cold body bytes | Repeat body bytes |
+| --- | --- | ---: | ---: | ---: |
+| Client | gzip | 6 | 34,947 | 1,891 |
+| Server | gzip | 5 | 35,378 | 2,322 |
+| Client | Brotli | 6 | 33,512 | 1,891 |
+| Server | Brotli | 5 | 33,943 | 2,322 |
+
+Each repeat visit received three 304 responses. The client mode still
+transferred 367 bytes of HTML, 1,484 bytes of schema and 40 bytes of
+JSON. The server mode sent 838 bytes of HTML and the same schema.
+These local measurements for #3664 and #3665 used Node.js 24.15.0 on
+arm64 macOS and exclude headers, framing, TLS and request bodies.
+They do not measure page latency or server cost.
+
+The [Chromium checks](tests/dashboard-repeat.spec.mjs) collect HTTP
+statuses from the network protocol with caching enabled. A second
+browser context creates a fourth flag between loads. In both modes
+the reload revalidated just the three fixed assets, showed three
+active flags instead of two and opened a four-row table.
+
 ## Session lifetime
 
 From this directory, point `BOARD` at a generated Workboard application

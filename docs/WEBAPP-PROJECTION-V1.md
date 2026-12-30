@@ -154,7 +154,7 @@ The static loading page remains the default.
 
 The Node server negotiates Brotli and gzip for `app.js`, `runtime.js` and `style.css`
 on GET and HEAD. It sends `Vary: Accept-Encoding` and the selected byte
-length with both methods. `Cache-Control: no-store` still applies. HTML,
+length with both methods. The default is `Cache-Control: no-store`. HTML,
 the generated schema, API responses and errors stay uncompressed.
 
 With no coding preference or an empty header the server sends identity.
@@ -170,6 +170,30 @@ one result per coding. Identical concurrent requests share the same work.
 A content change invalidates both results. Files larger than 128 KiB
 fall back to identity when allowed. See the [transfer measurements](../platform-tests/webapp-browser-v1/README.md#cold-dashboard-transfer)
 for response sizes with each option.
+
+### Revalidate fixed assets on each visit
+
+Start the generated Node server with `--revalidate-assets` to let a
+private browser cache retain `app.js`, `runtime.js` and `style.css`.
+Each reuse requires a response from the server. HTML (including a
+rendered dashboard), schema, API data and errors keep `no-store`.
+The flag can be used with or without accounts. It applies only when
+serving the site.
+
+On GET and HEAD the server negotiates the coding first. It sends
+`Cache-Control: private, no-cache, must-revalidate`, `Vary: Accept-Encoding`
+and a strong ETag containing the coding and the SHA-256 digest of the
+selected response bytes. Changing the bytes or switching encodings
+invalidates a previous tag. This check provides no authentication.
+
+The [HTTP preconditions](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.2.2)
+apply to these three assets. A failed strong `If-Match` check returns
+412. A matching `If-None-Match` uses weak comparison and returns 304
+without a body. Both accept tag lists or a standalone `*`. A malformed
+field counts as a nonmatch. An unacceptable coding still returns 406.
+The [repeat dashboard measurement](../platform-tests/webapp-browser-v1/README.md#repeat-dashboard-transfer)
+shows how many body bytes are saved. The server still reads the files
+and computes their validators on each request.
 
 ## Output
 

@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function start(root, database, { preload, restartable = false, selfServicePassword = false, requireRowGuards = false, requireCreateTicket = false, renderDashboard = false, requireSessionPin = false, requireProjection = false } = {}) {
+export async function start(root, database, { preload, restartable = false, selfServicePassword = false, requireRowGuards = false, requireCreateTicket = false, renderDashboard = false, revalidateAssets = false, requireSessionPin = false, requireProjection = false } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
   if (database) writeFileSync(join(dataDir, "db.json"), JSON.stringify(database));
   const flags = [];
   if (selfServicePassword) flags.push("--self-service-password");
   if (renderDashboard) flags.push("--render-dashboard");
+  if (revalidateAssets) flags.push("--revalidate-assets");
   if (requireCreateTicket) flags.push("--require-create-ticket");
   if (requireRowGuards) flags.push("--require-row-guards");
   if (requireSessionPin) flags.push("--require-session-pin");

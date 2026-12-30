@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "require-projection", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--revalidate-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -50,6 +50,7 @@ for (let i = 2; i < process.argv.length; i++) {
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const RENDER_DASHBOARD = optionsSeen.has("render-dashboard");
+const REVALIDATE_ASSETS = optionsSeen.has("revalidate-assets");
 if (RENDER_DASHBOARD && ACCOUNT) usage();
 const REQUIRE_CREATE_TICKET = optionsSeen.has("require-create-ticket");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
@@ -1467,6 +1468,20 @@ function staticEncoding(header, available) {
   return identity > 0 ? "identity" : null;
 }
 
+// RFC 9110 §§8.8.3, 13.1. Commas can occur inside opaque tags. Consume
+// the entire field before accepting a match, including after a valid tag.
+function matchesAsset(field, tag, weak) {
+  if (/^[ \t]*\*[ \t]*$/.test(field)) return true;
+  const item = /[ \t]*(?:(W\/)?("[\x21\x23-\x7e\x80-\xff]*")[ \t]*)?(?:,|$)/y;
+  let found = false;
+  while (item.lastIndex < field.length) {
+    const part = item.exec(field);
+    if (!part) return false;
+    if ((weak || !part[1]) && part[2] === tag) found = true;
+  }
+  return found;
+}
+
 async function dispatch(req, res) {
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
@@ -1482,10 +1497,23 @@ async function dispatch(req, res) {
       headers.vary = "Accept-Encoding";
       const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);
       if (!encoding) return send(res, 406, "", undefined, headers);
-      if (encoding !== "identity") {
-        buf = await compressedAsset(name, buf, encoding);
-        headers["content-encoding"] = encoding;
+      if (encoding !== "identity") buf = await compressedAsset(name, buf, encoding);
+      if (REVALIDATE_ASSETS) {
+        // Derive a strong validator from the exact representation about
+        // to be served, even across a file replacement or encoder update.
+        const tag = `"${encoding}-${sha(buf)}"`;
+        const match = req.headers["if-match"], none = req.headers["if-none-match"];
+        if (match !== undefined && !matchesAsset(match, tag, false)) {
+          return send(res, 412, "", undefined, headers);
+        }
+        headers.etag = tag;
+        headers["cache-control"] = "private, no-cache, must-revalidate";
+        if (none !== undefined && matchesAsset(none, tag, true)) {
+          res.writeHead(304, headers);
+          return res.end();
+        }
       }
+      if (encoding !== "identity") headers["content-encoding"] = encoding;
     }
     headers["content-length"] = buf.length;
     return send(res, 200, req.method === "HEAD" ? "" : buf, TYPES[path.extname(name)], headers);

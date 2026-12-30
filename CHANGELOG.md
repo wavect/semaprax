@@ -1,3 +1,11 @@
+## Reduce repeat Web transfers
+
+- Start the generated server with [`--revalidate-assets`](docs/WEBAPP-PROJECTION-V1.md#revalidate-fixed-assets-on-each-visit)
+  to reuse unchanged scripts and CSS after a server check. Flags with
+  client rendering and Brotli used 1,891 body bytes on reload versus
+  33,512 on first load. HTML, schema and API responses keep `no-store`
+  (#3664, #3665).
+
 ## Match signed intervals inside Rust
 
 - [Bounded ranges](crates/semaprax-inline/README.md#match-a-range) support

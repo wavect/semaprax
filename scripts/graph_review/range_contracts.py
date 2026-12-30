@@ -14,7 +14,7 @@ class Step:
     loop: str
     predicate: str
     clause: str | None
-    index: int
+    index: z3.ArithRef
 
     def event(self, phase, outcome):
         return dict(
@@ -32,14 +32,27 @@ def conjunct(root, target):
     )
 
 
-def literal(node):
-    return node["kind"] == "int" or (
-        node["kind"] == "unary" and node["op"] == "-" and node["value"]["kind"] == "int"
-    )
+def iterations(lower, start, stop):
+    """Justify a complete expansion before assuming anything about its result."""
+    from record_contracts import solve
+
+    # This difference is a mathematical proof term. The checked program only
+    # compares its bounds and increments the counter on the taken path.
+    width = z3.simplify(stop - start)
+    if z3.is_int_value(width):
+        require(width.as_long() <= MAX_WIDTH, "range width limit")
+        return max(0, width.as_long())
+    # If an earlier expression faulted then control cannot reach the loop.
+    # Those faults still have independent obligations in execution order.
+    query = [*lower.range_facts, lower.path, width > MAX_WIDTH]
+    query.extend(z3.Not(fault) for fault, _ in lower.faults)
+    state, _, _ = solve(query, [])
+    require(state == "unsat", "range width not proved")
+    return MAX_WIDTH
 
 
 def expand(lower, node, env):
-    from record_contracts import bind, Term, LO, HI
+    from record_contracts import bind, Term
 
     callee, args = node["callee"], node["args"]
     phase = lower.phase
@@ -58,29 +71,8 @@ def expand(lower, node, env):
             any(conjunct(c, node) for c in lower.nodes[owner][phase + "_graph"]),
             "checked forall must be a clause or conjunct",
         )
-    high = args[1]
-    require(
-        literal(args[0])
-        and (
-            literal(high)
-            or (
-                high["kind"] == "binary"
-                and high["op"] == "+"
-                and literal(high["left"])
-                and high["right"]["kind"] == "int"
-                and high["right"]["value"] == "1"
-            )
-        ),
-        "expected literal range bounds",
-    )
     # Evaluate argument expressions once, even for an empty range.
-    start, stop = [
-        z3.simplify(lower.scalar(arg, env, "i64")).as_long() for arg in args[:2]
-    ]
-    require(
-        LO <= start <= HI and LO <= stop <= HI and stop - start <= MAX_WIDTH,
-        "range overflow or width limit",
-    )
+    start, stop = [lower.scalar(arg, env, "i64") for arg in args[:2]]
     captures = [lower.expr(arg, env) for arg in args[2:]]
     lower.expanded.update((callee, at["id"]))
     predicate = at[phase + "_graph"][0] if checked else at["body"]["tail"]
@@ -89,12 +81,14 @@ def expand(lower, node, env):
     previous = lower.path
     # The validated loop increments only when index < stop <= i64::MAX.
     # A decisive predicate disables all later faults and trace events.
-    for index in range(start, stop):
+    for offset in range(iterations(lower, start, stop)):
+        index = z3.simplify(start + offset)
+        active = index < stop
         local = {}
-        values = [Term("i64", z3.IntVal(index)), *captures]
+        values = [Term("i64", index), *captures]
         for param, value in zip(at["params"], values, strict=True):
             bind(local, param, value)
-        lower.path = z3.And(previous, result if universal else z3.Not(result))
+        lower.path = z3.And(previous, active, result if universal else z3.Not(result))
         lower.step = Step(callee, at["id"], predicate["id"] if checked else None, index)
         try:
             test = lower.scalar(predicate, local, "bool")
@@ -105,7 +99,13 @@ def expand(lower, node, env):
                     lower.fail_if(z3.And(lower.path, z3.Not(test)))
                 require(len(lower.events) < 64, "quantified contract event budget")
                 lower.events.append((lower.path, lower.step.event(phase, "passed")))
-            result = z3.And(result, test) if universal else z3.Or(result, test)
+            # A padded slot is neutral for the fold and cannot produce a
+            # fault or a trace event, even when its index exceeds i64::MAX.
+            result = (
+                z3.And(result, z3.Implies(active, test))
+                if universal
+                else z3.Or(result, z3.And(active, test))
+            )
         finally:
             lower.path, lower.step = previous, None
     return Term("bool", result)

@@ -248,7 +248,12 @@ class Fault:
                         self.phase, "aborted" if self.overflow else "failed"
                     )
                 )
-                extra["index"] = self.step.index
+                index = model.eval(self.step.index, model_completion=True)
+                require(
+                    z3.is_int_value(index) and LO <= index.as_long() <= HI,
+                    "invalid failing index",
+                )
+                extra["index"] = index.as_long()
         if self.clause is not None:
             events.append(
                 dict(
@@ -290,6 +295,7 @@ class Lower:
         self.expanded = set()
         self.remaining = 512
         self.step = None
+        self.range_facts = []
         self.path = z3.BoolVal(True)
         self.faults = []
 
@@ -577,7 +583,15 @@ def prove(compiler, binary, data, nodes, node):
         inputs = Input(nodes, param, literals(node))
     lower = Lower(nodes, node)
     env = {param["id"]: inputs.term}
-    guards = [lower.segment(x, env, "requires") for x in pre]
+    lower.range_facts.extend(inputs.constraints)
+    guards = []
+    for condition in pre:
+        guard, faults = lower.segment(condition, env, "requires")
+        guards.append((guard, faults))
+        # A later precondition can use facts established on entry to it.
+        # It cannot justify a range that already ran in an earlier clause.
+        lower.range_facts.extend(z3.Not(f) for f, _ in faults)
+        lower.range_facts.append(guard.value)
     body, body_faults = lower.segment(node["body"], env, "body")
     bind(env, node["result"], body)
     clauses = [lower.segment(x, env, "ensures") for x in post]

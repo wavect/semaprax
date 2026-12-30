@@ -71,7 +71,7 @@ Unrecognized shapes, extra proof options and unsupported calls fail closed.
 
 ### Prove a finite range over symbolic inputs
 
-The same command checks literal signed ranges in preconditions and
+The same command checks bounded signed ranges in preconditions and
 postconditions. For example, the following condition covers every admitted
 64-bit input. Only the range index is enumerated.
 
@@ -95,8 +95,15 @@ The checker validates the generated loop and predicate, records both in
 `expanded`, and follows short-circuit evaluation. Empty ranges give true
 for `forall` and false for `exists`. Each range allows up to 32 iterations
 and scalar captures within the existing expression and trace budgets.
-Dynamic bounds, nested ranges, list iteration and uniqueness checks on
-quantified clauses remain unsupported. The runtime property sampler is
+Dynamic signed endpoints are also accepted when the solver proves that the
+range has at most 32 iterations using the input domain, prior preconditions,
+the active lazy path and preceding fault exclusions before expansion. Endpoint
+arithmetic remains checked. The verifier refuses unproved bounds. For example, an
+identity function can use `requires 0 <= x && x <= 32` and
+`ensures forall i in 0..x: i < result`.
+
+Nested ranges, list iteration and uniqueness checks on quantified clauses
+remain unsupported. The runtime property sampler is
 unchanged. See the [focused controls](test_range_contracts.py).
 
 ### Record inputs and text fields

@@ -3,6 +3,10 @@
 - The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#bounded-affine-loops)
   now checks preconditions, loop results and caller guarantees for
   bounded affine countdowns. A refutation requires concrete replay (#3629).
+- [Native folds](docs/BEND2-REVIEW.md#keeping-contracts-on-the-optimized-loop)
+  retain the guarded optimization with scalar contracts. Precondition
+  failures skip the calculation and failed guarantees prevent result
+  publication (#3630).
 
 ## Exact fold results
 

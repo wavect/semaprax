@@ -313,8 +313,13 @@ remain `SPX-U101`–`SPX-U106`.
   status before assigning the accumulator. An odd last iteration exits at
   the second condition. Metered loops keep the single-step form.
   A separate [affine specialization](BEND2-REVIEW.md#specializing-the-same-two-folds)
-  applies only to unmetered, monomorphic legacy output for a pure,
-  contract-free [bounded fold](SCOPED-PAIR-V1.md#bounded-countdown-folds).
+  applies only to unmetered, monomorphic legacy output for a pure
+  [bounded fold](SCOPED-PAIR-V1.md#bounded-countdown-folds). Scalar
+  preconditions and postconditions accepted by the worker profile remain
+  in place. The shortcut follows successful preconditions. Postconditions
+  check the computed result before publication, including when a formula
+  replaces the loop. The emitter derives its own guards independently of
+  any source guarantee or proof receipt.
   The update must be `acc = (acc * k + count) % m` after the decrement,
   with nonnegative literal `k` and literal `1 <= m <= 2^32`. The emitter
   checks that `(m - 1) * k + max(initial_count - 1, 0)` fits in signed

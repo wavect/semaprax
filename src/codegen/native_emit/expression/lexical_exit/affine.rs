@@ -35,8 +35,6 @@ pub(super) fn recognize<'a>(
         || f.return_type != ResolvedType::I64
         || !f.effects.is_empty()
         || f.yields.is_some()
-        || !f.requires.is_empty()
-        || !f.ensures.is_empty()
         || !super::super::scoped_pair::bounded_fold(f, param)
     {
         return None;

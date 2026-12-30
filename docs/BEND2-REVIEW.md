@@ -849,3 +849,44 @@ Use a trusted offline environment and a fresh scratch directory.
 python3 -IB benchmarks/bend2-law-v1/affine_fold.py --archive "$ARCHIVE" \
   --scratch "$SCRATCH" --emitter "$EMITTER" --revision "$REVISION"
 ```
+
+## Keeping contracts on the optimized loop
+
+The [contracted example](../scripts/graph_review/contracted-fold.spx)
+uses the same two serial calls as the timing fixture. Adding a precondition
+and a range guarantee previously disabled the optimization. With #3630
+the generated function still checks both clauses at runtime. The native
+emitter decides whether to specialize using the body and current values.
+It never treats the postcondition as an assumption.
+
+The [comparison driver](../benchmarks/bend2-law-v1/contracted_fold.py)
+verified that removing the shortcut from each new translation unit
+recovered the old bytes exactly. The unchanged example printed 2,552,465,940.
+For a second program the driver changed the contracts to admit signed
+seeds, reject 42 at entry and reject 1 after the calculation. An
+[untimed native probe](../benchmarks/bend2-law-v1/contracted_fold.c)
+instrumented the shortcut in that private copy.
+
+| Seed | Shortcut entries | Observed outcome |
+| --- | ---: | --- |
+| 17 | 1 | Matched direct iteration |
+| 42 | 0 | Precondition failed before the body |
+| 1 | 1 | Postcondition failed before publishing a result |
+| −1 | 0 | Matched direct signed iteration |
+| i64 MAX | 0 | Multiplication overflow |
+| i64 MAX divided by 31 | 0 | Addition overflow |
+
+Every failure left the output slot untouched and restored call depth.
+Both contract failures retained the function, phase and seed in their
+diagnostics. This was a focused arm64 macOS run with clang O2. The earlier
+timings apply to the original contract-free inputs.
+
+To repeat, build [emit_fold.rs](../benchmarks/bend2-law-v1/emit_fold.rs)
+against `a6aeff1a1` and the compiler under test. The local run used
+focused builds with the same parse and emit calls. Supply trusted absolute
+paths and a fresh scratch directory in an isolated offline runner.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/contracted_fold.py \
+  --before "$BEFORE" --after "$AFTER" --scratch "$SCRATCH"
+```

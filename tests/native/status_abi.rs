@@ -768,3 +768,33 @@ fn checked_affine_countdown_refuses_unmatched_shapes_and_profiles() {
     let c = codegen::emit_c_with_stdout_transcript(&program).unwrap();
     assert!(!c.contains("/* checked affine countdown */"));
 }
+
+#[test]
+fn contracted_affine_countdown_keeps_checks() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    let source = include_str!("../../scripts/graph_review/contracted-fold.spx");
+    let program = parse(source, Path::new("contracted-fold.spx")).unwrap();
+    let c = codegen::emit_c(&program).unwrap();
+    let marker = "/* checked affine countdown */";
+    assert_eq!(c.matches(marker).count(), 1);
+    let shortcut = c.find(marker).unwrap();
+    let signature = "spx_decl_666f6c64732e666f6c64(struct spx_context *spx_ctx, int64_t spx_param_0, int64_t *spx_result_out) {";
+    let start = c[..shortcut]
+        .rfind(signature)
+        .expect("fold function definition");
+    let body = c[start..].split_once("\n}").unwrap().0;
+    let requires = body.find("spx_rt_contract_with_arguments(spx_ctx, SPX_STATUS_CONTRACT_REQUIRES_FALSE, \"requires\"").expect("requires failure");
+    let shortcut = body.find(marker).unwrap();
+    let fallback = body[shortcut..]
+        .find("spx_status = spx_rt_mul(spx_ctx,")
+        .expect("checked fallback")
+        + shortcut;
+    let ensures = body[fallback..].find("spx_rt_contract_with_arguments(spx_ctx, SPX_STATUS_CONTRACT_ENSURES_FALSE, \"ensures\"").expect("ensures failure") + fallback;
+    let result = body[ensures..]
+        .find("*spx_result_out =")
+        .expect("result publication")
+        + ensures;
+    assert!(requires < shortcut && shortcut < fallback && fallback < ensures && ensures < result);
+}

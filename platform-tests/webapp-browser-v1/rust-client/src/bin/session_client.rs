@@ -373,6 +373,25 @@ fn ticket_scenario() {
         .unwrap();
     assert!(task::create_ticket(&token).is_ok());
     assert_eq!(task::CREATE_FOR, ("X-Semaprax-Create-For", "task"));
+    let status = ticket.status();
+    assert_eq!(status.method(), "GET");
+    assert_eq!(status.path(), "/api/task/once");
+    assert_eq!(status.body(), None);
+    assert!(status.header() == (web::client::CREATE_TICKET_HEADER, token.as_str()));
+    assert_eq!(status.decode(200, br#"{"committed":false}"#), Ok(false));
+    assert_eq!(status.decode(200, br#"{"committed":true}"#), Ok(true));
+    for bad in [
+        b"".as_slice(),
+        br#"{}"#,
+        br#"{"committed":"true"}"#,
+        br#"{"committed":true,"committed":false}"#,
+        br#"{"committed":true,"extra":0}"#,
+        b"true",
+    ] {
+        assert_eq!(status.decode(200, bad), Err(Error::InvalidResponse));
+    }
+    assert_eq!(status.decode(401, b""), Err(Error::Status(401)));
+    assert_eq!(status.decode(409, b""), Err(Error::Status(409)));
     use std::{
         future::Future,
         task::{Context, Poll, Waker},
@@ -395,6 +414,28 @@ fn ticket_scenario() {
         stage: Stage::Open,
         review: Stage::Open,
     };
+    assert!(!ticket
+        .status()
+        .send_with(|out| writer(out.with_session(&pin).unwrap()))
+        .unwrap());
+    let stale = if pin == "f".repeat(64) {
+        "e".repeat(64)
+    } else {
+        "f".repeat(64)
+    };
+    assert!(matches!(
+        ticket
+            .status()
+            .send_with(|out| writer(out.with_session(&stale).unwrap())),
+        Err(SendError::Client(Error::Status(401)))
+    ));
+    let bogus = task::create_ticket(&"0".repeat(112)).unwrap();
+    assert!(matches!(
+        bogus
+            .status()
+            .send_with(|out| writer(out.with_session(&pin).unwrap())),
+        Err(SendError::Client(Error::Status(409)))
+    ));
     let first = ticket
         .create(&fields)
         .unwrap()
@@ -402,6 +443,14 @@ fn ticket_scenario() {
         .unwrap();
     assert_eq!(first.title, "Ticketed");
     assert_eq!(first.points, 3);
+    let checked = ticket
+        .status()
+        .send_with_async(async |out| writer(out.with_session(&pin).unwrap()));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        std::pin::pin!(checked).poll(&mut cx),
+        Poll::Ready(Ok(true))
+    ));
     let second = ticket
         .create(&fields)
         .unwrap()

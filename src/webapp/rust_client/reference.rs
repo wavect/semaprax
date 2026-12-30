@@ -18,6 +18,7 @@ Read-write modules only
   create(&Fields)?, replace(id, &Fields)? -> Row   delete(id)? -> ()
   prepare_create().send_with(send) or .send_with_async(send).await -> (client::CsrfToken, client::CreateTicket<Row>). Return (Response, Vec<String>) with every ticket header.
   Send CREATE_FOR on GET /api/session/csrf. Use create_ticket(&str)? then ticket.create(&Fields)? -> client::Guarded<Row>
+  ticket.status() -> client::Guarded<bool> reads whether this ticket committed so far. Forward the same cookies and session pin.
   snapshot(id, status, body, row_header)? or snapshot_with(id, send)? or snapshot_with_async(id, send).await?
   client::Snapshot<Row> has row(), fields(), replace(&Fields)? and delete()? for guarded writes.
 ";

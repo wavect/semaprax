@@ -80,7 +80,17 @@ fn inventory(example: &str, module: &str) -> Value {
     assert!(human.contains("X-Semaprax-Create-Ticket on POST /api/<entity>/once"));
     let ticket = &doc["preconditions"]["create_ticket"];
     assert_eq!(ticket["issue"]["header"], "X-Semaprax-Create-For");
-    assert_eq!(ticket["required_on"], json!(["create_once"]));
+    assert!(human.contains("GET /api/<entity>/once with the same ticket"));
+    assert_eq!(
+        ticket["required_on"],
+        json!(["create_once", "create_status"])
+    );
+    assert_eq!(
+        routes["create_status"]["response"],
+        json!({"committed":"bool"})
+    );
+    assert_eq!(routes["create_status"]["access"], "create");
+    assert_eq!(routes["create_status"]["snapshot"], true);
     assert_eq!(ticket["header"], "X-Semaprax-Create-Ticket");
     assert!(human.contains("--require-create-ticket"));
     assert_eq!(
@@ -102,6 +112,7 @@ fn inventory(example: &str, module: &str) -> Value {
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
         ("create_once", "POST", "/api/{entity}/once", 201),
+        ("create_status", "GET", "/api/{entity}/once", 200),
         ("update", "PUT", "/api/{entity}/{id}", 200),
         ("delete", "DELETE", "/api/{entity}/{id}", 204),
         ("links", "GET", "/api/{entity}/{id}/links", 200),

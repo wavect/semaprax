@@ -182,6 +182,7 @@ source and compiler when the contract changes.
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
 | [Create once per draft](#create-once-from-rust) | `POST /api/{entity}/once` | 201, new row | `ticket.create(&fields)` |
+| [Check a create](#create-once-from-rust) | `GET /api/{entity}/once` | 200, ticket state | `ticket.status()` |
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
 | Delete | `DELETE /api/{entity}/{id}` | 204, empty | `delete(id)` |
 | Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
@@ -739,11 +740,22 @@ starting another draft. A 428 means the required header was missing.
 A new ticket is an independent write. The ticket grants no permissions
 and does not recover the response body.
 
-The machine-readable inventory exposes `routes.create_once` and
-`preconditions.create_ticket`. Only writable entities expose builders.
-The [live Rust session test](../platform-tests/webapp-browser-v1/rust-client/src/bin/session_client.rs)
-sent a synchronous create and an asynchronous duplicate with session and
-projection pins. The server returned 201 and 409 respectively.
+To [check a submission](WEBAPP-PROJECTION-V3.md#check-a-submission-without-resending-it)
+without resending fields, call `ticket.status().send_with(send)` or
+`ticket.status().send_with_async(send).await`. The request is a
+`client::Guarded<bool>`. Forward its ticket header, the same cookies
+and any session pin. No CSRF token is needed for this GET.
+
+`Ok(true)` confirms one commit for this ticket. `Ok(false)` is a snapshot
+and an earlier request could still commit. Errors, including a 409 or
+a malformed reply, leave the outcome unknown. Checking neither renews
+the ticket nor recovers the submitted fields.
+
+The machine-readable inventory exposes `routes.create_once`,
+`routes.create_status` and `preconditions.create_ticket`. Only writable
+entities expose these builders. The [live Rust session test](../platform-tests/webapp-browser-v1/rust-client/src/bin/session_client.rs)
+checks both states across a create with session and projection pins,
+then verifies duplicate rejection.
 
 ## Edit a row from Rust
 

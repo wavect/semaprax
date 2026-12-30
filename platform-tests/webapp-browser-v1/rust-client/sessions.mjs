@@ -125,7 +125,7 @@ try {
   child = spawn(binary, ["ticket"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const ticketExit = once(child, "close");
   child.stdin.write(JSON.stringify([ticketSession.pin]) + "\n");
-  let creates = 0, ticketCookie, createTicket, csrfToken, prepared = false;
+  let creates = 0, statusReads = 0, ticketCookie, createTicket, csrfToken, prepared = false;
   for await (const line of createInterface({ input: child.stdout })) {
     let frame;
     try { frame = JSON.parse(line); } catch { throw new Error("invalid private request frame"); }
@@ -148,6 +148,24 @@ try {
       prepared = true;
       continue;
     }
+    if (method === "GET") {
+      assert.equal(path, "/api/task/once");
+      assert.equal(body, null);
+      const stale = ticketSession.pin === "f".repeat(64) ? "e".repeat(64) : "f".repeat(64);
+      const suppliedPin = statusReads === 1 ? stale : ticketSession.pin;
+      const suppliedTicket = statusReads === 2 ? "0".repeat(112) : createTicket;
+      assert.ok(JSON.stringify(headers) === JSON.stringify([
+        ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+        ["X-Semaprax-Create-Ticket", suppliedTicket], ["X-Semaprax-Session", suppliedPin],
+      ]), "unexpected generated status headers");
+      const response = await fetchLocal(path, { method, headers: { ...Object.fromEntries(headers), cookie: ticketCookie } });
+      assert.equal(response.status, [200, 401, 409, 200][statusReads]);
+      assert.equal(response.headers.get("set-cookie"), null);
+      if (response.status === 200) assert.deepEqual(await response.clone().json(), { committed: statusReads === 3 });
+      statusReads++;
+      child.stdin.write(JSON.stringify([response.status, await response.text()]) + "\n");
+      continue;
+    }
     assert.ok(method === "POST" && path === "/api/task/once", "unexpected ticket request");
     assert.ok(JSON.stringify(headers) === JSON.stringify([
       ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
@@ -164,6 +182,7 @@ try {
   }
   assert.deepEqual(await ticketExit, [0, null]);
   assert.equal(creates, 2);
+  assert.equal(statusReads, 4);
   // Discover both binding fields from the actual signed-in response. The
   // second login supplies a distinct stale binding and must survive logout.
   child = spawn(binary, ["login"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });

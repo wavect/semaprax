@@ -653,6 +653,9 @@ pub fn create_ticket(header: &str) -> Result<client::CreateTicket<Row>, client::
     client::CreateTicket::parse(header)
 }
 impl client::CreateTicket<Row> {
+    pub fn status(&self) -> client::Guarded<bool> {
+        self.status_for(PATH)
+    }
     pub fn create(&self, fields: &Fields) -> Result<client::Guarded<Row>, client::Error> {
         self.once(PATH, fields)
     }

@@ -1109,9 +1109,16 @@ async function api(req, res, parts, c) {
   if (cur && !canR(c, t, cur)) cur = undefined; // unreadable rows are absent
   if (!hasId) {
     if (!once && m === "GET") return list(req, res, t, c);
-    if (m !== "POST") return fail(res, 405, "method not allowed");
+    if (m !== "POST" && m !== "GET") return fail(res, 405, "method not allowed");
     if (!canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
     if ((once || REQUIRE_CREATE_TICKET) && ticket === undefined) return fail(res, 428, "Supply X-Semaprax-Create-Ticket.");
+    if (m === "GET") {
+      // Only the canonical /once path reaches this branch. Publication
+      // and rollback are synchronous, so no provisional spend is visible.
+      const committed = tickets.committed(ticket, t.ent.path, protection.current(req));
+      if (committed === null) return rejectTicket();
+      return send(res, 200, JSON.stringify({ committed }));
+    }
     if (ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
   } else {
     if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
@@ -1322,10 +1329,13 @@ async function route(req, res, p) {
     }
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
-  if (req.headers[ticketHeader] !== undefined &&
-      !(req.method === "POST" && tables.has(p[0]) &&
-        (p.length === 1 || (p.length === 2 && p[1] === "once")) && req.url === "/api/" + p.join("/")))
-    return fail(res, 400, "Create ticket requires a collection create.");
+  if (req.headers[ticketHeader] !== undefined) {
+    const once = p.length === 2 && p[1] === "once";
+    const allowed = (req.method === "POST" && (p.length === 1 || once)) ||
+      (req.method === "GET" && once);
+    if (!allowed || !tables.has(p[0]) || req.url !== "/api/" + p.join("/"))
+      return fail(res, 400, "Create ticket requires a create or its status check.");
+  }
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
   if (ACCOUNT && p.length === 2 && p[0] === "session" && (p[1] === "all" || p[1] === "others")) return accountSessions(req, res);
   if (ACCOUNT && p.length === 1 && p[0] === "session") return session(req, res);

@@ -367,3 +367,123 @@ test("Tickets compares only while the interrupted editor is current", async ({ p
     published([ticket], ["create"]);
   });
 });
+
+test("Tickets checks a committed submission after a lost reply", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes, published }) => {
+    let original;
+    await page.route(url("api/ticket"), async route => {
+      original = route.request().headers();
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(201);
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Create").click();
+    await expect(alert).toContainText("may have been saved");
+    const check = button("Check submission");
+    await expect(check).toBeVisible();
+    const before = requests.length;
+    const response = page.waitForResponse(r => r.url() === url("api/ticket/once") && r.request().method() === "GET");
+    await check.click();
+    const checked = await response;
+    expect(checked.status()).toBe(200);
+    expect(await checked.json()).toEqual({ committed: true });
+    const headers = checked.request().headers();
+    for (const name of ["x-semaprax-create-ticket", "x-semaprax-source", "x-semaprax-projection"]) {
+      expect(Boolean(headers[name]) && headers[name] === original[name]).toBe(true);
+    }
+    expect(/^[a-f0-9]{112}$/.test(headers["x-semaprax-create-ticket"])).toBe(true);
+    expect("x-semaprax-session" in headers || "x-csrf-token" in headers).toBe(false);
+    await expect(alert).toContainText("Submission saved");
+    await expect(button("Return to draft")).toHaveCount(0);
+    await expect(button("Create")).toHaveCount(0);
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/once"]]);
+    expect(writes()).toEqual([["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  }, { requireCreateTicket: true });
+});
+
+test("Tickets checks an unsent submission before a manual same-ticket resume", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes, published }) => {
+    const tokens = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url() === url("api/ticket"))
+        tokens.push(request.headers()["x-semaprax-create-ticket"]);
+    });
+    await page.route(url("api/ticket"), route => route.abort("failed"), { times: 1 });
+    await button("Create").click();
+    await expect(alert).toContainText("may have been saved");
+    const before = requests.length;
+    const result = page.waitForResponse(r => r.url() === url("api/ticket/once") && r.request().method() === "GET");
+    await button("Check submission").click();
+    expect(await (await result).json()).toEqual({ committed: false });
+    await expect(alert).toContainText("No commit confirmed");
+    await expect(alert).toContainText(/in.flight/i);
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/once"]]);
+    await button("Return to draft").click();
+    await ticketControls(page, false);
+    await button("Create").click();
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    expect(tokens).toHaveLength(2);
+    expect(/^[a-f0-9]{112}$/.test(tokens[0]) && tokens[1] === tokens[0]).toBe(true);
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  }, { requireCreateTicket: true });
+});
+
+test("Tickets leaves malformed status uncertain and ignores a late answer after navigation", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes }) => {
+    await page.route(url("api/ticket"), route => route.abort("failed"), { times: 1 });
+    await button("Create").click();
+    await expect(button("Check submission")).toBeVisible();
+    const before = requests.length;
+    await page.route(url("api/ticket/once"), route => route.fulfill({ status: 200, json: { committed: "true" } }), { times: 1 });
+    await button("Check submission").click();
+    await expect(alert).toContainText("Cannot confirm submission");
+    await expect(button("Check submission")).toBeVisible();
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/once"]]);
+    let release, seen;
+    const held = new Promise(resolve => { release = resolve; });
+    const ready = new Promise(resolve => { seen = resolve; });
+    try {
+      await page.route(url("api/ticket/once"), async route => {
+        const response = await route.fetch();
+        seen();
+        await held;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      await button("Check submission").click();
+      await ready;
+      await page.evaluate(() => { location.hash = "#/ticket"; });
+      await expect(page.getByRole("link", { name: "+ New Ticket", exact: true })).toBeVisible();
+      const reply = page.waitForResponse(url("api/ticket/once"));
+      release();
+      expect((await reply).status()).toBe(200);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+      await expect(page).toHaveURL(url("#/ticket"));
+      await expect(page.locator("body")).not.toContainText(/No commit confirmed|Submission saved|Cannot confirm submission/);
+      expect(writes()).toEqual([["POST", "/api/ticket"]]);
+      expect(JSON.stringify(requests)).not.toContain(ticket.contact);
+    } finally { release(); }
+  }, { requireCreateTicket: true });
+});
+
+test("Tickets can check a rejected duplicate ticket without retrying again", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes, published }) => {
+    await page.route(url("api/ticket"), async route => {
+      expect((await route.fetch()).status()).toBe(201);
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Create").click();
+    await button("Return to draft").click();
+    const duplicate = page.waitForResponse(r => r.url() === url("api/ticket") && r.request().method() === "POST");
+    await button("Create").click();
+    expect((await duplicate).status()).toBe(409);
+    await expect(button("Check submission")).toBeVisible();
+    const before = requests.length;
+    await button("Check submission").click();
+    await expect(alert).toContainText("Submission saved");
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/once"]]);
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  }, { requireCreateTicket: true });
+});

@@ -266,9 +266,23 @@ impl<R> CreateTicket<R> {
         request.path.push_str("/once");
         Ok(Guarded { request, digest: self.token.clone(), header: CREATE_TICKET_HEADER })
     }
+    pub(super) fn status_for(&self, path: &str) -> Guarded<bool> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Status { committed: bool }
+        fn decode(_: &Request<bool>, bytes: &[u8]) -> Result<bool> {
+            let Object(status) = decode_json::<Object<Status>>(bytes)?;
+            Ok(status.committed)
+        }
+        Guarded {
+            request: Request::read(format!("/api/{path}/once"), decode),
+            digest: self.token.clone(),
+            header: CREATE_TICKET_HEADER,
+        }
+    }
 }
 
-/// The caller must send header() with this write. A stale write is not retried.
+/// The caller must send header() with this request. A stale write is not retried.
 pub struct Guarded<T> {
     request: Request<T>,
     header: &'static str,

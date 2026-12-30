@@ -1,3 +1,10 @@
+## Check a Web submission after losing the reply
+
+- The generated browser and [Rust client](docs/WEBAPP-CLIENT-V1.md#create-once-from-rust)
+  can [check a create ticket](docs/WEBAPP-PROJECTION-V3.md#check-a-submission-without-resending-it)
+  without repeating the write. A pending request can still commit after
+  a negative check (#3706–#3708).
+
 ## Check signed bounds across Rust and SEMAPRAX
 
 - [Inline methods](crates/semaprax-inline/README.md#bound-a-signed-value)

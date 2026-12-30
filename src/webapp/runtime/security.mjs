@@ -84,10 +84,16 @@ export function security({ now = Date.now, random = crypto.randomBytes, secure =
     const seed = seedOf(req) || random(32).toString("hex");
     return { token: token(seed, sid), cookie: seedName + "=" + seed + attributes };
   }
+  // Recover the existing binding for a read without issuing a new seed.
+  function current(req) {
+    const seed = seedOf(req), sid = sidOf(req);
+    return seed && sid !== null ? token(seed, sid) : null;
+  }
   function valid(req) {
-    const seed = seedOf(req), sid = sidOf(req), supplied = req.headers["x-csrf-token"];
-    if (!seed || sid === null || typeof supplied !== "string" || !/^[0-9a-f]{64}$/.test(supplied)) return false;
-    return crypto.timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(token(seed, sid), "hex"));
+    const supplied = req.headers["x-csrf-token"];
+    if (typeof supplied !== "string" || !/^[0-9a-f]{64}$/.test(supplied)) return false;
+    const expected = current(req);
+    return expected !== null && crypto.timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(expected, "hex"));
   }
   function attempt(address, login) {
     const time = now(), keys = [["ip:" + address, 20], ["login:" + crypto.createHash("sha256").update(String(login)).digest("hex"), 5]];
@@ -97,7 +103,7 @@ export function security({ now = Date.now, random = crypto.randomBytes, secure =
     for (const [key] of keys) { const value = buckets.get(key) || { count: 0, until: time + 60000 }; value.count++; buckets.set(key, value); }
     return true;
   }
-  return { sid: sidOf, sessionCookie, issue, valid, attempt };
+  return { sid: sidOf, sessionCookie, issue, current, valid, attempt };
 }
 
 // A ticket is a precondition, never authorization. Bind the random nonce
@@ -111,13 +117,16 @@ export function createTickets({ clock = () => performance.now(), capacity = 6553
     const prefix = Math.floor(clock()).toString(16).padStart(16, "0") + crypto.randomBytes(16).toString("hex");
     return prefix + tag(entity, csrf, prefix).toString("hex");
   };
-  function valid(ticket, entity, csrf) {
-    if (typeof ticket !== "string" || !/^[0-9a-f]{112}$/.test(ticket)) return false;
+  // null means unknown. A missing map entry is meaningful only after
+  // checking the entire original binding and issuance interval.
+  function committed(ticket, entity, csrf) {
+    if (!csrf || typeof ticket !== "string" || !/^[0-9a-f]{112}$/.test(ticket)) return null;
     const prefix = ticket.slice(0, 48);
-    if (!crypto.timingSafeEqual(Buffer.from(ticket.slice(48), "hex"), tag(entity, csrf, prefix))) return false;
+    if (!crypto.timingSafeEqual(Buffer.from(ticket.slice(48), "hex"), tag(entity, csrf, prefix))) return null;
     const age = clock() - parseInt(prefix.slice(0, 16), 16);
-    return age >= 0 && age < lifetime && !spent.has(ticket);
+    return age >= 0 && age < lifetime ? spent.has(ticket) : null;
   }
+  const valid = (ticket, entity, csrf) => committed(ticket, entity, csrf) === false;
   function consume(ticket, entity, csrf) {
     if (!valid(ticket, entity, csrf)) return "rejected";
     const now = clock();
@@ -131,5 +140,5 @@ export function createTickets({ clock = () => performance.now(), capacity = 6553
     spent.set(ticket, now + lifetime);
     return () => spent.delete(ticket);
   }
-  return { issue, valid, consume };
+  return { issue, valid, consume, committed };
 }

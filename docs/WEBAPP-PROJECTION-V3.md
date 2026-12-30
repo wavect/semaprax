@@ -1018,7 +1018,8 @@ create, even when every field matches a previous draft.
 
 ### One create per draft
 
-If a reply is lost, **Return to draft** keeps the original create ticket.
+If a reply is lost, choose **Check submission** before sending anything
+else. **Return to draft** keeps the original create ticket.
 Submitting this draft again can create a row only if no earlier submission
 with that ticket committed. Two simultaneous submissions can produce
 different proposals. The first valid one to commit wins. If the server
@@ -1055,6 +1056,34 @@ This applies only to creates using the same ticket. It does not suppress
 separate drafts, row actions or other writes. Keep retries manual.
 See the [HTTP checks](../platform-tests/webapp-browser-v1/create-ticket.mjs)
 and [lost-response browser case](../platform-tests/webapp-browser-v1/tests/recovery.spec.mjs).
+
+### Check a submission without resending it
+
+After a lost create reply or a ticket rejection, **Check submission** reads
+the original ticket once. A confirmed commit removes the draft and its
+submit controls. Use **Review current data** to see the latest records.
+The browser never repeats a write on its own. Leaving the view discards
+the check result and any unsaved input.
+
+Send `GET /api/task/once` with the original `X-Semaprax-Create-Ticket`,
+seed and session cookies, and the same source, projection and session
+pins. Supply no query string, fields or CSRF token. The server checks
+current create eligibility and returns only the ticket state. It issues
+no new seed or ticket.
+
+- `200 {"committed":true}` means one proposal using this ticket committed.
+  It cannot identify which proposal won, recover the original response
+  or tell you whether the row still exists.
+- `200 {"committed":false}` means no commit was visible at that instant.
+  A request in flight could still succeed. Keep the same ticket if you
+  choose to submit again.
+- A missing ticket receives 428. An invalid binding, expiry or restart
+  yields 409 after the usual access and pin checks. Any refusal or
+  unreadable reply leaves the outcome unknown. Review current data
+  before starting a new draft.
+
+The original 15-minute window applies even after a commit. Checking
+does not extend it. See `routes.create_status` in `--api --json`.
 
 ### Require a create ticket
 

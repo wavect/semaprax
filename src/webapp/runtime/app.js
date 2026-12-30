@@ -818,7 +818,7 @@ function detailView(e, row, links, current) {
 
 // Review uses the ordinary route loader and its current session. A create
 // might not have returned an ID, and a deleted row can no longer be loaded.
-function reviewMutation(method, committed, rejected = false) {
+function reviewMutation(method, committed, rejected = false, create = null, pin = PIN) {
   const hash = location.hash;
   const { kind, path, id } = destination(hash);
   const target = method === "DELETE" || kind === "new" ? `#/${path}` : `#/${path}/${id}`;
@@ -854,13 +854,50 @@ function reviewMutation(method, committed, rejected = false) {
     flash(h("div", {}, "Your change may have been saved. Check the current data before submitting again. ", review));
     review.focus();
   } }, "Return to draft");
+  const canCheck = method === "POST" && kind === "new" && !committed && create?.path === path &&
+    typeof create.ticket === "string" && /^[0-9a-f]{112}$/.test(create.ticket);
+  const status = canCheck && h("p", { role: "status" });
+  const checkActive = () => active(check) && pin === PIN && !expireIfDue();
+  const check = canCheck && h("button", { type: "button", onclick: checkSubmission }, "Check submission");
+  async function checkSubmission() {
+    if (!checkActive() || check.disabled) return;
+    check.disabled = true;
+    status.textContent = "Checking submission…";
+    const unknown = "Cannot confirm submission. Review current data before trying again.";
+    try {
+      const response = await sourceFetch(`/api/${path}/once`, {
+        method: "GET", headers: { ...boundHeaders(pin), "x-semaprax-create-ticket": create.ticket },
+      });
+      if (!checkActive()) return;
+      if (ACC && response.status === 401) return signIn();
+      const text = await response.text();
+      if (!checkActive()) return;
+      // The response has just one boolean. Reject duplicate names too.
+      const result = response.status === 200 && /^[ \t\r\n]*\{[ \t\r\n]*"committed"[ \t\r\n]*:[ \t\r\n]*(true|false)[ \t\r\n]*\}[ \t\r\n]*$/.exec(text);
+      if (!result) {
+        status.textContent = unknown;
+      } else if (result[1] === "true") {
+        draft = null;
+        flash(h("div", {}, "Submission saved. Do not submit it again. ", review));
+        review.focus();
+      } else {
+        status.textContent = "No commit confirmed. An earlier submission may still be in flight. Review current data before trying again.";
+      }
+    } catch (err) {
+      if (!checkActive()) return;
+      if (err instanceof SourceMismatch) return requireReload();
+      status.textContent = unknown;
+    } finally {
+      if (checkActive()) check.disabled = false;
+    }
+  }
   const message = rejected ? "Review current data before starting a new change."
     : committed
     ? "Change saved. Do not submit it again. Ask the operator to restart the server to repair its data files."
     : method === "PUT" && !accountEdit
     ? "Request failed. Your change may have been saved. Compare changes to keep your draft. Reviewing leaves this page."
     : "Request failed. Your change may have been saved. Check the current data before trying again. Reviewing leaves this page.";
-  flash(h("div", {}, message, " ", review, " ", resume));
+  flash(h("div", {}, message, " ", review, " ", resume, " ", check, status));
   review.focus();
 }
 
@@ -896,14 +933,14 @@ async function mutate(method, url, body, finish, original, create) {
     if (!res || !view.current()) return;
     if (ACC && sessionRejected(res)) return signIn();
     if (res.status === 401) return void route();
-    if (res.status === 503 && res.data?.committed === true) return reviewMutation(method, true);
-    if (create && res.status === 409 && res.data?.createTicketRejected === true) return reviewMutation(method, false, true);
+    if (res.status === 503 && res.data?.committed === true) return reviewMutation(method, true, false, create, pin);
+    if (create && res.status === 409 && res.data?.createTicketRejected === true) return reviewMutation(method, false, true, create, pin);
     await finish(res);
   } catch (err) {
     if (!view.current()) return;
     if (err instanceof SourceMismatch) return requireReload();
     if (!dispatched) return flash("Request failed. No change was sent. Check the connection and try again.");
-    reviewMutation(method, false);
+    reviewMutation(method, false, false, create, pin);
     if (view.current()) original?.interrupted?.();
   } finally { view.busy = false; }
 }

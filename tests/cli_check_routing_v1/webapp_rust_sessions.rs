@@ -164,6 +164,12 @@ fn webapp_rust_writers_prepare_csrf_without_accounts() {
             &["--entity", "repair", mode, "app.spx"],
         );
         assert!(out.contains("prepare_create()") && out.contains("csrf()"));
+        let status = if mode == "--rust-api" {
+            "ticket.status()"
+        } else {
+            "pub fn status(&self) -> client::Guarded<bool>"
+        };
+        assert!(out.contains(status));
         assert!(!out.contains("sign_in("));
         let reader = stable(
             &root,
@@ -171,6 +177,7 @@ fn webapp_rust_writers_prepare_csrf_without_accounts() {
             &["--read-only", mode, "app.spx"],
         );
         assert!(!reader.contains("prepare_create") && !reader.contains("CsrfToken"));
+        assert!(!reader.contains(status));
         unchanged(&root, source);
     }
 }

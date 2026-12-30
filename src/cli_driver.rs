@@ -370,6 +370,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Doc | CommandId::JsonCodec => {
             cli::json_codec::dispatch(command_id, &args[1..], |errors| report(errors, false))
         }
+        CommandId::Verify if args.get(1).is_some_and(|s| s == "--contracts") => {
+            cli::verify::contracts::run(&args[2..])
+        }
         CommandId::Verify => {
             let options = cli::verify::parse(&args[1..])?;
             let receipt = cli::verify::run(&options, cli::project_image::verify)

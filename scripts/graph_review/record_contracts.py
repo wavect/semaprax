@@ -675,6 +675,21 @@ def generate(compiler, source, tool_ids, unique_result=None):
     before = tools()
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
+    report = analyze(compiler, data, raw, binary, before, unique_result)
+    require(
+        tools() == before
+        and regression.file_digest(compiler) == binary
+        and review.read(source, review.MAX_SOURCE) == data,
+        "source or tool drift",
+    )
+    return report
+
+
+def analyze(compiler, data, raw, binary, before, unique_result=None):
+    """Use one checked snapshot for both profile selection and verification."""
+    if unique_result is not None:
+        import record_unique
+
     graph = review.decode(raw)
     require(
         graph["schema"]
@@ -731,12 +746,6 @@ def generate(compiler, source, tool_ids, unique_result=None):
             )
     except (z3.Z3Exception, IndexError, StopIteration) as error:
         raise ValueError("record proof refused") from error
-    require(
-        tools() == before
-        and regression.file_digest(compiler) == binary
-        and review.read(source, review.MAX_SOURCE) == data,
-        "source or tool drift",
-    )
     statuses = {row["status"] for row in rows}
     if unique_result is not None and statuses == {"proved"}:
         statuses = {

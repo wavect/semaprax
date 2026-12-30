@@ -289,6 +289,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
+        ("semaprax verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full] [--replay <receipt>]\n", ""),
         ("semaprax webapp <file> --verify-site <dir> [--title text]\n", ""),
         ("semaprax webapp --new <fresh-directory>\n", ""),
         ("semaprax webapp <file> --graph\n", ""),

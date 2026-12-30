@@ -692,11 +692,12 @@ def try_dense_v24(overlay, page, compress):
 
 def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     dense_v28 = 'V28_SCHEMA' in overlay and schema == overlay['V28_SCHEMA']
-    if not dense_v28 and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
+    dense_v29 = 'V29_SCHEMA' in overlay and schema == overlay['V29_SCHEMA']
+    if not (dense_v28 or dense_v29) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('Dense V24/V28 and V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24/V28/V29 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -721,6 +722,12 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
             if compact is not None:
                 return compact
         return None
+
+    if dense_v29:
+        compact = overlay['try_encode_v29'](
+            page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+        assert compact is not None, 'v29 missing fields or over page cap'
+        return compact
 
     if dense_v28:
         # A committed V28 page must re-encode byte for byte with the same
@@ -969,7 +976,12 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     # Older checkouts only expose V23. For current pages, group digest bytes
     # before compression so ordinary source updates have room under the cap.
     encode_v24 = ov.get('try_encode_v24')
-    encoded = encode_v24(v20) if encode_v24 is not None else None
+    # A changed dense page advances to differential columns. An unchanged
+    # page returned above without rewriting its historical representation.
+    if 'V29_SCHEMA' in ov and wire['schema'] in (ov['V28_SCHEMA'], ov['V29_SCHEMA']):
+        encoded = encode_overlay_page(ov, v20, ov['V29_SCHEMA'])
+    else:
+        encoded = encode_v24(v20) if encode_v24 is not None else None
     if encoded is None and 'try_encode_v25' in ov:
         encoded = ov['try_encode_v25'](v20)
     if encoded is None:

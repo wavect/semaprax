@@ -14,6 +14,38 @@ For a Web application without a `main`, [verify named row actions](VERIFY-ACTION
 That checker reports the selected action guarantees and result uniqueness.
 It does not issue a whole-module verdict.
 
+## Use the compiler command
+
+Choose an absolute, trusted Python executable with `z3-solver==5.5.0.0`
+as `PYTHON` and an existing, private directory as `TMPDIR`. Keep both
+stable for the duration of a run. From the repository root, run these
+commands separately.
+
+```sh
+set -- verify --contracts scripts/graph_review/variant-contract.spx --solver "$PYTHON" --scratch "$TMPDIR"
+semaprax "$@"
+semaprax "$@" --full > "$TMPDIR/choice.json"
+semaprax "$@" --replay "$TMPDIR/choice.json"
+```
+
+The first command after setup prints the summary. Save the full report
+to a fresh file for review. Replay regenerates the full report and compares
+every byte, including the tool identities, before printing the summary.
+The compiler embeds the checker modules and invokes the chosen Python
+with isolated imports. It uses its own executable to obtain the checked
+graph and replay supported counterexamples. There are no downloads.
+The selected Python and Z3 run with your operating system privileges.
+
+The compiler chooses the record profile for modules with records or
+quantified clauses and the ordinary graph checker otherwise. Read
+`scope.excluded` for uncontracted functions outside the record proof.
+Each summary row names a function, its status and any reported reason.
+An unsupported declaration can leave other functions in the same module
+unverified. Exit 0 means proved in scope, 3 means refuted and 4 means
+incomplete. Exit 2 reports a refusal such as a tool error or stale receipt.
+None of these results certifies runtime resource bounds. Use the individual
+commands below for specialized induction, uniqueness or batch options.
+
 ## A checked example
 
 In [the example](variant-contract.spx), zero constructs `Choice::None`.

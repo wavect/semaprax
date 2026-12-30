@@ -180,6 +180,16 @@ interpreter failure and a separate trace with the same checked target.
 Only the analyzer consumes solver answers. No proof certificate or
 runtime guard evidence enters the production compiler.
 
+The [source contract command](../scripts/graph_review/VERIFY-CONTRACTS.md)
+embeds the checker modules in the compiler. `semaprax verify --contracts`
+runs the caller's trusted Python and pinned Z3 in a fresh directory under
+the selected private scratch parent. It compiles one snapshot with the
+invoking executable and selects the record checker for records and
+quantified clauses, or the graph checker for scalar and variant modules.
+The report binds the compiler, solver, Python, bundled modules, source and
+graph. Replay compares the entire regenerated report before summarizing
+it. This evidence has no authority over compiler admission or execution.
+
 [Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
 body proofs for one stable declaration. `refinement_terms.py` separates
 the permitted answer from the computed return. `refinement_queries.py`

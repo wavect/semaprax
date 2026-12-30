@@ -54,7 +54,7 @@ semaprax verify <subject> <change> <capsule.json>
 semaprax verify <manifest> <image.json>
 ```
 
-The last operand is always the capsule to replay. The front reads it once,
+For these evidence routes, the last operand is always the capsule to replay. The front reads it once,
 takes its top-level string `schema`, and selects the verifier that owns that
 schema for that operand count. It then hands the same paths, unchanged and in
 the same order, to that verifier, which re-reads and independently replays
@@ -105,6 +105,30 @@ beyond reading `schema`, does not apply, publish, or lock anything, and does
 not introduce a new evidence format. Evidence capsules still carry no
 authority ([AGENTS.md](https://github.com/wavect/semaprax/blob/main/AGENTS.md)); a passing `verify` is proof data for the
 route that owns it, nothing more.
+
+### Verify contracts in one source module
+
+```sh
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full] [--replay RECEIPT]
+```
+
+Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
+and an existing private scratch parent. The compiler carries its own
+checker and performs no dependency downloads or PATH lookup. The default
+JSON summary lists functions and their verification status. Use `--full`
+for a replayable report and `--replay RECEIPT` to compare a fresh report
+against the exact prior bytes before printing either projection.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Proved within the reported scope |
+| 2 | Refused input, tool error or stale receipt |
+| 3 | Refuted |
+| 4 | Incomplete, including unsupported declarations |
+
+[Contract verification](../scripts/graph_review/VERIFY-CONTRACTS.md)
+describes the admitted profiles. The result carries no authority and
+covers only the checked module and the listed obligations.
 
 ## `semaprax agent`
 

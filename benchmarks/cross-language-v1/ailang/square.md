@@ -51,3 +51,38 @@ Repeat with 3037000499. From that directory run the following separately.
 ailang run --verify-contracts --entry main square.ail
 "$SPX" interpret square.spx --function app.main
 ```
+
+## Compiler command comparison
+
+We ran each check in a fresh process three times on macOS arm64 with the
+same two source files from a clean checkout. Each file contains a bounded
+square and an unrestricted square. Both tools proved the former and found
+an overflow in the latter. The SEMAPRAX summary identifies the affected
+function. AILANG's JSON includes the counterexample. Use `--full` to see
+the replayed SEMAPRAX witness.
+
+```sh
+ailang verify --json --strict --int-model=int64 square.ail
+semaprax verify --contracts square.spx --solver "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Local setup | Times in ms | Median in ms | Command tokens | Output tokens |
+| --- | --- | ---: | ---: | ---: |
+| AILANG 1.10.0 release with Z3 4.12.5 | 290.9, 67.4, 65.2 | 67.4 | 15 | 452 |
+| SEMAPRAX debug with z3-solver 5.5.0.0 | 825.0, 829.2, 830.8 | 829.2 | 21 | 111 |
+
+The table uses tiktoken 0.12.0 and o200k_base on the displayed commands
+without a final newline and on raw stdout. Both workflows take one
+verification command after provisioning their respective tools.
+The earlier Python command below also takes one invocation and uses 36 tokens.
+
+```sh
+"$PYTHON" -IB scripts/graph_review/verify_contracts.py --record-contracts --source square.spx --compiler "$SPX" --scratch "$TMPDIR"
+```
+
+The run order was AILANG, SEMAPRAX, SEMAPRAX, AILANG, AILANG, SEMAPRAX.
+Timings include process startup and verification, the local sandbox
+launcher for AILANG and interpreter replay for SEMAPRAX. They exclude
+installation, compilation of the tools and token counting. Build profiles,
+solver versions, output detail and replay guarantees differ. This small
+sample measures the local commands only. Follow-up #3854 tracks latency.

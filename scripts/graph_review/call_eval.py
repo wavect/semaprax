@@ -282,7 +282,12 @@ class Evaluator:
         raise ValueError("invalid argument")
 
 
+# Keep the existing opt-in profile name. Only these exact compiler IDs
+# are primitives, even when an ordinary function shares a source spelling.
 BITWISE_ARITY = {
+    "core.num.i64_min": 2,
+    "core.num.i64_max": 2,
+    "core.num.i64_abs": 1,
     "core.num.i64_bit_and": 2,
     "core.num.i64_bit_or": 2,
     "core.num.i64_bit_xor": 2,
@@ -334,7 +339,15 @@ class BitwiseEvaluator(Evaluator):
         self._require(len(self.stack) < 80, "invalid call graph")
         if key == "core.num.i64_bit_not":
             return ~args[0]
+        if key == "core.num.i64_abs":
+            if args[0] == LO:
+                self.fault("arithmetic", 8)
+            return abs(args[0])
         a, b = args
+        if key == "core.num.i64_min":
+            return min(a, b)
+        if key == "core.num.i64_max":
+            return max(a, b)
         if key == "core.num.i64_bit_and":
             value = a & b
         elif key == "core.num.i64_bit_or":

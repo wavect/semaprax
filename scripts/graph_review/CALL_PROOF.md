@@ -122,7 +122,7 @@ persistent declarations and acyclic, pure, by-value Boolean and signed
 64-bit expressions in the [scalar subset](BODY_PROOF.md#limits-and-trust).
 The v16 path admits [guarded scalar matches](VERIFY-CONTRACTS.md#guarded-scalar-matches).
 On v10, v15 and v16, using [checked word operations](VERIFY-CONTRACTS.md#scalar-word-helpers)
-(AND, OR, XOR, complement or shifts) selects
+(including signed minimum, maximum and checked magnitude) selects
 `pure-bool-i64-bitwise-concrete.v1`. The interpreter must reproduce
 failures in masked operands too.
 Unsupported expressions and cycles stay incomplete. Invalid inventories

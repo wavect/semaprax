@@ -270,6 +270,35 @@ replayed failures from both proof commands with the module checker.
 a failing selector, a callback-free local call evaluated once, graph
 changes and contracts written with matches.
 
+## Choose the countdown parameters
+
+A countdown can carry signed data that has nothing to do with termination.
+For example, [`limit(n, x)`](test_signed_extrema.py) decrements `n` and
+keeps `x` unchanged. The default [induction rule](INDUCTION.md) checks
+both signed coordinates and reports an incomplete proof for negative
+`x`. To prove descent on `n` alone, use the same local setup as above.
+
+```sh
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$SOURCE" --rank-prefix 1
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/rank.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/rank.json" --verdict
+```
+
+Supply `--rank-prefix N` once for a single recursive scalar source module.
+The first N signed parameters in declaration order form the rank, skipping
+Booleans. N ranges from 1 to 4. Every recursive group uses the same width.
+For `(rows, enabled, column, data)`, width 2 selects parameter indices
+`[0, 2]`. Every reached recursive edge must have nonnegative selected
+coordinates on both sides and strictly decrease the tuple lexicographically.
+The column may reset after a row decrease. A short signature or a stalled
+tuple leaves the proof incomplete. Ignored parameters still participate
+in argument evaluation and every contract check.
+
+The full report records `rank_prefix` and each row's selected indices.
+Compact and verdict output retain the selected width. Changing it
+invalidates a saved receipt. [Focused checks](test_rank_prefix.py) include
+mutual recursion and a stalled counter whose ignored payload decreases.
+
 ## Scalar word helpers
 
 For acyclic scalar modules in graph v10, v15 or v16, the `calls` engine
@@ -278,8 +307,17 @@ as well as [complement and checked shifts](../../docs/NUMERIC-FUNCTIONS-V1.md#bi
 A client can call a masked arithmetic helper and rely on its checked
 result. The verifier expands the helper at the call site and also checks
 the helper separately on its whole admitted domain. It checks both
-operands of binary operations and the single argument of complement,
+operands of binary operations and the argument of a unary operation,
 including expressions whose bits a mask clears.
+
+The same profile includes `i64_min`, `i64_max` and `i64_abs`. Both
+arguments of an extremum run left to right, even when the first determines
+the result. Magnitude of the minimum signed integer selects
+`semaprax.arithmetic.v1` code 8. The symbolic lowering distributes
+magnitude through at most two nested selections to expose constant
+bounds. It retains the original safety condition, including the minimum
+check. The [signed examples](test_signed_extrema.py) prove two ways of
+limiting magnitude to 42 and replay an incorrect cutoff of 41.
 
 [Replace one packed byte](packed-byte.spx) takes a signed word, a lane
 from 0 through 7 starting at the low byte, and a value from 0 through 255.

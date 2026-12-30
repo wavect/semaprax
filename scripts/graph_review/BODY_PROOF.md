@@ -135,7 +135,8 @@ has no clause ID. Any disagreement refuses the report.
 
 Without `--baseline`, the body command accepts the exact compiler
 identities of the [seven signed word operations](../../docs/NUMERIC-FUNCTIONS-V1.md#bit-operators).
-Complement takes one by-value `i64` and the others take two. All reached
+It also admits [signed minimum, maximum and checked magnitude](VERIFY-CONTRACTS.md#scalar-word-helpers).
+Complement and magnitude take one by-value `i64` and the others take two. All reached
 operands must evaluate safely. A declaration using a builtin identity
 makes the graph ambiguous and is refused. Baselines and edit sessions
 keep their existing admission rules.

@@ -76,7 +76,7 @@ nor verifies the caller, build scripts or linked bridge.
 ## Compare bitwise results
 
 Add `--bitwise` to both paired invocations to select
-`pure-bool-i64-bitwise.v1`. This admits the same seven signed
+`pure-bool-i64-bitwise.v1`. This admits the same signed
 [word operations](BODY_PROOF.md#checked-bitwise-arithmetic) as the
 standalone body checker. Add `--calls` to expand helpers as well.
 The combined profile is `pure-bool-i64-calls-bitwise.v1`. Only actual

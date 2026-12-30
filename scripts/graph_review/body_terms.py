@@ -19,6 +19,19 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def magnitude(value, depth=0):
+    # Push magnitude through at most two selections (e.g. a signed
+    # clamp). This exposes constant arms without splitting solver queries
+    # or duplicating the safety checks of either operand.
+    if depth < 2 and z3.is_app_of(value, z3.Z3_OP_ITE):
+        return z3.If(
+            value.arg(0),
+            magnitude(value.arg(1), depth + 1),
+            magnitude(value.arg(2), depth + 1),
+        )
+    return z3.If(value < 0, -value, value)
+
+
 @dataclass
 class Terms:
     args: list
@@ -62,7 +75,14 @@ class Lowerer:
         a, sa = sub(args[0], "i64")
         if name == "core.num.i64_bit_not":
             return ~a, sa
+        if name == "core.num.i64_abs":
+            # Bit-vector negation wraps at MIN. The language traps instead.
+            return magnitude(a), z3.And(sa, a != LO)
         b, sb = sub(args[1], "i64")
+        if name in ("core.num.i64_min", "core.num.i64_max"):
+            # Signed comparisons select the result. Both operands are eager.
+            first = a <= b if name == "core.num.i64_min" else a >= b
+            return z3.If(first, a, b), z3.And(sa, sb)
         if name in ("core.num.i64_shl", "core.num.i64_shr", "core.num.i64_ushr"):
             # Z3 defines even out-of-range shifts. SEMAPRAX rejects them.
             # An unsigned bound excludes all negative signed counts too.

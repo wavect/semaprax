@@ -78,7 +78,7 @@ See [five live repair controls](test_recursive_repair.py).
 2. Every called function supplies its result expression via its first
    guarantee, `ensures result == expression`. The expression can depend on
    arguments but cannot use `result`, including inside builtin operands.
-   Contracts admit the seven signed i64 [word operations](VERIFY-CONTRACTS.md#scalar-word-helpers).
+   Contracts admit the supported signed i64 [word operations](VERIFY-CONTRACTS.md#scalar-word-helpers).
    User calls are excluded even inside a builtin argument. Every function needs a guarantee to
    earn a proof. Missing summaries,
    unsupported expressions and unknown solver results never justify
@@ -147,11 +147,16 @@ and the combined full digest. For both tools `--verify` regenerates the
 full report and demands exact bytes. Only full receipts qualify. Never
 redirect stdout onto a source file or a receipt you still need.
 
+The [module checker](VERIFY-CONTRACTS.md#choose-the-countdown-parameters)
+can explicitly select a prefix of the signed tuple. This standalone
+command always uses the complete tuple.
+
 ## Resource and trust limits
 
 Inputs are pure, by-value `bool` and `i64` functions in the
 [scalar expression subset](BODY_PROOF.md#limits-and-trust), including signed
-AND, OR, XOR, complement and shifts in bodies, requirements and guarantees.
+AND, OR, XOR, complement, shifts, minimum, maximum and checked magnitude
+in bodies, requirements and guarantees.
 Every operand must be safe, even when a mask clears its bits. A reached
 shift requires a count from 0 through 63. Builtin identities and signatures
 must be unambiguous. Concrete replay independently evaluates these operations

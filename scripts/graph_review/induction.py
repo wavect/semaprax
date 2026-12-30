@@ -91,13 +91,15 @@ def plan(key, node, edges, members):
     )
 
 
-def local(nodes, row, replay, *, variant_profile=None, allow_bitwise=False):
+def local(
+    nodes, row, replay, *, variant_profile=None, allow_bitwise=False, rank_prefix=None
+):
     key = row["id"]
     node = nodes[key]
     try:
         if variant_profile is None:
             terms, edges = induction_terms.lower(
-                nodes, key, allow_bitwise=allow_bitwise
+                nodes, key, allow_bitwise=allow_bitwise, rank_prefix=rank_prefix
             )
         else:
             import induct_variants
@@ -195,7 +197,18 @@ def local(nodes, row, replay, *, variant_profile=None, allow_bitwise=False):
         row["reason"] = "missing guarantee"
 
 
-def solve(nodes, replay, *, variant_profile=None, allow_bitwise=False):
+def solve(
+    nodes, replay, *, variant_profile=None, allow_bitwise=False, rank_prefix=None
+):
+    require(
+        rank_prefix is None
+        or (
+            type(rank_prefix) is int
+            and 1 <= rank_prefix <= 4
+            and variant_profile is None
+        ),
+        "invalid rank prefix",
+    )
     require(not allow_bitwise or variant_profile is None, "invalid induction profile")
     if variant_profile is not None:
         # Keep inventory, edge coverage and symbolic lowering on one profile.
@@ -203,12 +216,15 @@ def solve(nodes, replay, *, variant_profile=None, allow_bitwise=False):
     edges, component, reach = inventory(nodes, allow_bitwise=allow_bitwise)
     rows = {k: plan(k, nodes[k], edges[k], component[k]) for k in sorted(nodes)}
     for row in rows.values():
+        if rank_prefix is not None:
+            row["rank"] = row["rank"][:rank_prefix]
         local(
             nodes,
             row,
             replay,
             variant_profile=variant_profile,
             allow_bitwise=allow_bitwise,
+            rank_prefix=rank_prefix,
         )
     # An SCC is valid only when every local step in the entire dependency
     # closure is valid. Snapshot before updating any caller.

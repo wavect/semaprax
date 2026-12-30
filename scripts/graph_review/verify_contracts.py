@@ -71,7 +71,9 @@ def recursive(nodes, *, builtins=frozenset()):
     return False
 
 
-def generate(compiler, source, *, variant_induction=False, unique_result=None):
+def generate(
+    compiler, source, *, variant_induction=False, unique_result=None, rank_prefix=None
+):
     options = dict(
         variant_induction=variant_induction, uniqueness=unique_result is not None
     )
@@ -79,7 +81,13 @@ def generate(compiler, source, *, variant_induction=False, unique_result=None):
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
     result = _analyze(
-        compiler, data, raw, binary, variant_induction, unique_result=unique_result
+        compiler,
+        data,
+        raw,
+        binary,
+        variant_induction,
+        unique_result=unique_result,
+        rank_prefix=rank_prefix,
     )
     require(
         tool_ids(**options) == tools and regression.file_digest(compiler) == binary,
@@ -300,7 +308,15 @@ def require_inline_graph(graph):
 
 
 def _analyze(
-    compiler, data, raw, binary, variant_induction, *, inline=False, unique_result=None
+    compiler,
+    data,
+    raw,
+    binary,
+    variant_induction,
+    *,
+    inline=False,
+    unique_result=None,
+    rank_prefix=None,
 ):
     import induction
     import body_proof
@@ -352,6 +368,15 @@ def _analyze(
     builtins = call_eval.BITWISE if word_profile else frozenset()
     bitwise = word_profile and prove_calls.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
+    if rank_prefix is not None:
+        require(
+            type(rank_prefix) is int
+            and 1 <= rank_prefix <= 4
+            and cycles
+            and not (variants or templates or inline or variant_induction)
+            and unique_result is None,
+            "rank prefix requires ordinary recursive scalar functions",
+        )
     if variants and bitwise:
         require(
             not templates
@@ -407,7 +432,9 @@ def _analyze(
             events=induction_replay.MAX_EVENTS,
             steps=induction_replay.MAX_STEPS,
         )
-        rows = induction.solve(nodes, replay, allow_bitwise=bitwise)
+        rows = induction.solve(
+            nodes, replay, allow_bitwise=bitwise, rank_prefix=rank_prefix
+        )
     else:
         engine = "variant_calls" if profile is not None else "calls"
         if cycles:
@@ -434,6 +461,8 @@ def _analyze(
         )
     groups, status = prove_calls.summarize(rows, templates)
     extra = {}
+    if rank_prefix is not None:
+        extra["rank_prefix"] = rank_prefix
     if unique_result is not None:
         import variant_unique
 
@@ -475,6 +504,8 @@ def _compact(result, digest):
         authority="none",
         runtime_limits_proved=False,
     )
+    if "rank_prefix" in result:
+        brief["rank_prefix"] = result["rank_prefix"]
     if "scope" in result:
         brief["scope"] = result["scope"]
     if "uniqueness" in result:
@@ -484,6 +515,8 @@ def _compact(result, digest):
 
 def _verdict_item(item):
     extra = {}
+    if "rank_prefix" in item:
+        extra["rank_prefix"] = item["rank_prefix"]
     if "uniqueness" in item:
         extra["uniqueness"] = {key: item["uniqueness"][key] for key in ("id", "status")}
     return dict(
@@ -581,6 +614,13 @@ def main():
         action="append",
         help="require the selected flat Copy variant return to be uniquely specified",
     )
+    parser.add_argument(
+        "--rank-prefix",
+        action="append",
+        choices=("1", "2", "3", "4"),
+        metavar="N",
+        help="use the first N signed parameters for scalar recursive descent",
+    )
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -590,6 +630,15 @@ def main():
             "private absolute scratch required",
         )
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
+        require(
+            args.rank_prefix is None
+            or (
+                args.source is not None
+                and len(args.rank_prefix) == 1
+                and not (args.variant_induction or args.unique_result)
+            ),
+            "supply --rank-prefix once with --source only",
+        )
         require(
             args.unique_result is None
             or (
@@ -618,6 +667,7 @@ def main():
                 args.compiler,
                 args.source,
                 variant_induction=args.variant_induction,
+                rank_prefix=int(args.rank_prefix[0]) if args.rank_prefix else None,
                 unique_result=args.unique_result[0] if args.unique_result else None,
             )
         else:

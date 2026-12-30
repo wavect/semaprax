@@ -60,13 +60,18 @@ def result_place(e, result_id):
 
 
 class Lowerer(call_terms.Lowerer):
-    def __init__(self, nodes, root, *, allow_bitwise=False):
+    def __init__(self, nodes, root, *, allow_bitwise=False, rank_prefix=None):
         require(type(nodes) is dict, "invalid functions")
         require(
             not allow_bitwise or not (BITWISE & nodes.keys()),
             "ambiguous builtin identity",
         )
         super().__init__(nodes, allow_bitwise=allow_bitwise)
+        require(
+            rank_prefix is None or (type(rank_prefix) is int and 1 <= rank_prefix <= 4),
+            "invalid rank prefix",
+        )
+        self.rank_prefix = rank_prefix
         self.root = root
         self.edges = []
         self.markers = []
@@ -168,7 +173,17 @@ class Lowerer(call_terms.Lowerer):
             v for p, v in zip(target["params"], values) if p["type_id"] == "i64"
         ]
         descent = None
-        if caller_rank and len(caller_rank) == len(target_rank):
+        # Select the same prefix at every site. A short signature must
+        # never silently reduce the requested number of coordinates.
+        width = self.rank_prefix
+        if width is not None:
+            caller_rank = caller_rank[:width]
+            target_rank = target_rank[:width]
+        if (
+            caller_rank
+            and len(caller_rank) == len(target_rank)
+            and (width is None or len(caller_rank) == width)
+        ):
             natural = [x >= 0 for x in caller_rank + target_rank]
             decrease = [
                 z3.And(
@@ -184,7 +199,7 @@ class Lowerer(call_terms.Lowerer):
         return value, z3.And(*safety, marker)
 
 
-def lower(nodes, root, *, allow_bitwise=False):
+def lower(nodes, root, *, allow_bitwise=False, rank_prefix=None):
     try:
         require(
             type(nodes) is dict and type(root) is str and root in nodes, "invalid root"
@@ -196,7 +211,9 @@ def lower(nodes, root, *, allow_bitwise=False):
             require(type(clauses) is list and len(clauses) <= 8, "invalid clauses")
             for clause in clauses:
                 inspect(clause, allow_bitwise=allow_bitwise)
-        worker = Lowerer(nodes, root, allow_bitwise=allow_bitwise)
+        worker = Lowerer(
+            nodes, root, allow_bitwise=allow_bitwise, rank_prefix=rank_prefix
+        )
         terms = worker.function(root)
         safety = terms.body[1]
         all_true = [(marker, z3.BoolVal(True)) for marker in worker.markers]

@@ -35,6 +35,9 @@ VECTOR_BUILTINS = frozenset(
 )
 BITWISE_BUILTINS = frozenset(
     {
+        "core.num.i64_min",
+        "core.num.i64_max",
+        "core.num.i64_abs",
         "core.num.i64_bit_and",
         "core.num.i64_bit_or",
         "core.num.i64_bit_xor",

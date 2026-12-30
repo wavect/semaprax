@@ -97,6 +97,9 @@ def bitwise_fixture(name="and", schema="semaprax.graph.v10"):
 class InventoryTests(unittest.TestCase):
     def test_bitwise_unary_and_shift_inventory_arities(self):
         for name, arity in (
+            ("i64_abs", 1),
+            ("i64_min", 2),
+            ("i64_max", 2),
             ("i64_bit_not", 1),
             ("i64_shl", 2),
             ("i64_shr", 2),

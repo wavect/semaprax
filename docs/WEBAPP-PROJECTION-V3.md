@@ -963,8 +963,8 @@ fn booking_constraint_overlap(room: i64, start: i64, end: i64,
 }
 ```
 
-The server checks every ordered pair in the complete proposed state, skipping a
-row's own identity for same-entity comparisons. A false result, precondition
+Every ordered pair in the proposed state must satisfy the rule, excluding
+a row paired with itself in the same entity. A false result, precondition
 failure, or trap rejects the mutation with 400 before state, passwords, ids, or
 audit publication. Updates also recheck incoming constraints on other entities.
 Deletion uses the same candidate check and retains existing reference restrictions.
@@ -972,7 +972,17 @@ Rules see all rows regardless of read permissions; responses name the entity and
 constraint without exposing the other row identity or values. The generated
 UI leaves this enforcement authoritative on the server. Empty other tables satisfy
 pairwise rules vacuously; existence/count constraints and multi-row transactions
-are not added by this contract. Checking is quadratic for same-table constraints.
+are not added by this contract.
+
+Loading, recovery and migration check every pair, which takes quadratic
+time for a same-table rule. The live server starts from this validated
+state or an empty database. Each rule reads just its two rows. All pairs
+without the changed row therefore keep their result. For a live insertion
+or replacement, the writer checks the remaining pairs in their original
+order, considering the new row on either side. For one same-table rule on
+a resulting table of N rows, at most 2 × (N − 1) evaluations are needed.
+Deletion adds no pairs. Reference, uniqueness and permission checks still
+apply. See the [Booking measurements](../platform-tests/webapp-browser-v1/README.md#pairwise-checks-on-live-writes).
 
 ## Explicit field migration
 

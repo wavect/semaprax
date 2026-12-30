@@ -1,3 +1,10 @@
+## Pairwise checks on Web writes
+
+- A live edit now checks only pairs containing the changed row. On 1,024
+  [bookings](platform-tests/webapp-browser-v1/README.md#pairwise-checks-on-live-writes)
+  the median successful edit took 15.18 ms locally, down from 56.17 ms.
+  Startup, migration and recovery still check all pairs (#3597).
+
 ## Web session enforcement
 
 - Account apps can [require the displayed session](docs/WEBAPP-PROJECTION-V3.md#require-a-session-pin)

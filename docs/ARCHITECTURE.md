@@ -5965,7 +5965,10 @@ project for `webapp --new` and uses the ordinary checked projection.
 under a trusted parent with one writer.
 
 The additive [webapp v3](WEBAPP-PROJECTION-V3.md) convention binder lives in
-`webapp/model/v3.rs`; the ordinary translator keeps expression semantics.
+`webapp/model/v3.rs`. The translator emits pure two-row constraint tests.
+`webapp/runtime/state.mjs` validates every pair on load. The live writer
+in `server.mjs` uses that invariant to recheck only ordered pairs touched
+by its candidate row. It repeats validation after asynchronous credential work.
 `webapp/translate/creation.rs` projects the same admitted permission AST with
 unknown row inputs for advisory creation controls. It shares the translator's
 exact scalar operations; `webapp/model.rs` attaches the callback only to

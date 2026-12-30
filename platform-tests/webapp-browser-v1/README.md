@@ -146,6 +146,42 @@ holds one temporary map of distinct key values and their earliest row
 positions per pass. Peak memory was not measured. Pairwise constraints
 can still take quadratic time. Ordinary writes still scan for duplicates.
 
+## Pairwise checks on live writes
+
+Use the same [booking source](booking.spx) with the two compiler revisions.
+Set `BEFORE` and `AFTER` to fresh output directories. From this directory run
+
+```sh
+"$OLD_COMPILER" webapp booking.spx -o "$BEFORE"
+"$NEW_COMPILER" webapp booking.spx -o "$AFTER"
+node constraint-writes.mjs "$AFTER"
+node measure-constraint-writes.mjs "$BEFORE" "$AFTER"
+```
+
+[Local samples](evidence/dd8e433ca-constraint-writes.json) cover loopback
+PUTs on 1,024 bookings in one room, including response consumption and
+successful snapshot publication. The edit changes the last booking's
+label. The rejected edit moves it onto the preceding booking. The
+[comparison](measure-constraint-writes.mjs) checked response bytes, status
+and the expected payload in two warmup and six timed pairs per operation,
+alternating which server ran first. Both focused Web generators used the
+same cached compiler library on arm64 macOS with Node 24.15.0. Their
+schemas differed only in projection digest.
+
+| Booking PUT | ba3e2d1fe median | dd8e433ca median |
+| --- | ---: | ---: |
+| Accepted edit | 56.17 ms | 15.18 ms |
+| Refused overlap | 35.28 ms | 0.48 ms |
+
+These times exclude startup, CSRF discovery and rendering. The
+[server test](constraint-writes.mjs) also checks refusal before consuming
+an ID, unchanged snapshot and audit, adjacent bookings, removal and
+startup rejection of invalid stored pairs. The [runtime test](../../src/webapp/runtime-tests/v3.mjs)
+compares the live check with the exhaustive candidate and counts 4,094
+calls for one valid replacement in a 2,048-row table with one self-rule.
+Loading a database still checks every pair. Successful writes still
+serialize the database and audit.
+
 ## Snapshot recovery
 
 Run these focused checks with a generated Workboard directory and

@@ -528,3 +528,53 @@ reachable-pair archive, the word comparison archive and an empty directory.
 python3 -IB benchmarks/bend2-law-v1/countdown.py --semaprax "$SPX" \
   --scratch "$EMPTY_SCRATCH" --word "$WORD_SCRATCH" --prior "$PAIR_SCRATCH"
 ```
+
+## Matched two-step loops, 30 December 2026
+
+With both programs processing two terms per iteration, SEMAPRAX took
+less time and produced smaller executables on this Mac. Bend needed
+fewer source tokens. The shorter one-step Bend program also ran faster
+than its two-step version in the preceding and current sessions respectively.
+The two sessions had separate warmups and timing blocks.
+
+| Program | Median ms (range) | Executable bytes | Source bytes | cl100k / o200k tokens |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX plain | 6.789 (6.268–8.082) | 33,432 | 1,056 | 373 / 376 |
+| Bend plain | 13.421 (13.142–14.081) | 71,288 | 704 | 265 / 264 |
+| SEMAPRAX untaken branch | 6.830 (6.461–7.260) | 33,432 | 1,100 | 381 / 384 |
+| Bend untaken branch | 52.848 (51.716–54.295) | 71,736 | 696 | 263 / 262 |
+
+The [driver](../benchmarks/bend2-law-v1/two_step.py) changes only the
+recursive walk in [plain Bend](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain-two.bend)
+and [pair Bend](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-two.bend).
+Matching the remaining Nat before binding the intermediate value keeps
+the pattern in a position accepted by Bend. For a count of at least two,
+the first step uses tail + 1 and the second uses tail. Both fit U32
+throughout this workload. At count one the final step uses zero. The
+plain Bend route also returned the expected 1, 31 and 2919796290 at
+counts 0, 1 and 7. Negative counts are outside the Nat domain.
+
+[All 36 processes](../benchmarks/bend2-law-v1/evidence/two-step-v1.json)
+returned 1953391233 with empty stderr. Block −1 warmed each executable.
+The next eight blocks used two balanced cycles. Times include process
+startup and output. Counts use tiktoken 0.12.0 `encode_ordinary` on each
+complete UTF-8 input including the final newline. The SEMAPRAX inputs
+include a copy of the exact standard word helper and its range guarantee.
+Bend uses U32 directly. Neither side includes its runtime sources.
+
+In the plain arm64 binaries, the SEMAPRAX hot loop used a multiply-add
+by 961. Bend's hot loop kept two shift-and-add updates. Its multiply-add
+by 961 was after the loop. This observation concerns these specific
+compiled programs. The parallel branch stays untaken and this run
+measures no proof-checking time or active worker scaling.
+
+The driver checks the previous SEMAPRAX sources, generated C and binaries
+against the countdown receipt. It builds Bend at `6dda2093a` with Bun 1.2.5
+and Apple clang 21 at -O3. SEMAPRAX used the cached `f3dd27c36` compiler
+at -O2. Use the original local countdown archive and an empty directory
+in the offline sandbox.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/two_step.py --countdown "$COUNTDOWN_SCRATCH" \
+  --scratch "$EMPTY_SCRATCH" --bend "$BEND_CHECKOUT" --bun "$BUN"
+```

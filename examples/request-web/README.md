@@ -11,6 +11,9 @@ the generated `requests.step` binding and displays its result. The demo
 models events locally. It issues no application requests and loses its
 history on reload.
 
+[Run the native reducer on Android and iOS](MOBILE.md) for a separate
+check of the same scalar program on an arm64 emulator and simulator.
+
 ## Run the full-stack tracker
 
 [tracker.spx](tracker.spx) generates the forms, row actions, computed

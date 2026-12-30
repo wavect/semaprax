@@ -1,3 +1,9 @@
+## Check native requests on mobile targets
+
+- [Android and iOS](examples/request-web/MOBILE.md) ran the same generated
+  scalar C11 on arm64 virtual devices. Both selected the ticket precondition
+  for ticket zero and returned 10 for the valid sequence (#3750).
+
 ## Keep large Web integers exact on older engines
 
 - Generated sites preserve numeric tokens when JSON revivers lack source

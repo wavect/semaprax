@@ -1,3 +1,11 @@
+## Match computed values in inline Rust
+
+- [Match a callback or calculation](crates/semaprax-inline/README.md#match-a-computed-value)
+  directly in `semaprax!`. The selector runs once before any guard.
+  [Check a pure classifier](scripts/graph_review/VERIFY-CONTRACTS.md#computed-scalar-matches)
+  across the full signed word domain and replay a selector edit
+  (#3660, #3661).
+
 ## Compare countdown results and guarantees
 
 - [Review a fixed countdown](scripts/graph_review/REFINEMENT.md#review-affine-countdowns)

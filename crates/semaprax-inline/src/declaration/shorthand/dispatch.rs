@@ -1,5 +1,5 @@
 //! Translate a scalar tail match into the SDK's checked conditional subset.
-use super::{function_body, permitted, plain, BODY};
+use super::{block, permitted, plain, BODY};
 use proc_macro2::{TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{
@@ -70,7 +70,7 @@ fn guard(input: ParseStream<'_>) -> syn::Result<Option<TokenStream>> {
     Ok(Some(test))
 }
 
-pub(crate) fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
+fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
     let mut arms = Vec::new();
     let mut covered = Vec::new();
     let mut boolean = None;
@@ -147,21 +147,110 @@ pub(crate) fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
     }
 }
 
-pub(super) fn lower(input: ParseStream<'_>, units: &[String], result: &str) -> syn::Result<String> {
-    input.parse::<Token![match]>()?;
-    // Only an immutable name can be repeated safely. A callback or other
-    // calculation must appear in an explicit let before the match.
-    let selector = input.parse::<Ident>()?;
-    if !plain(&selector.to_string()) || !matches!(result, "i64" | "bool") {
-        return Err(input.error(BODY));
+// Reserve even unused parameters and identifiers in guards and nested arms.
+// Keep the original cursor until the first computed match, so ordinary
+// declarations never have to scan their identifiers a second time.
+pub(super) struct Scope<'a> {
+    pub(super) units: &'a [String],
+    original: Option<syn::buffer::Cursor<'a>>,
+    reserved: std::collections::BTreeSet<usize>,
+    next: usize,
+}
+
+impl<'a> Scope<'a> {
+    pub(super) fn new(units: &'a [String], original: syn::buffer::Cursor<'a>) -> Self {
+        Self {
+            units,
+            original: Some(original),
+            reserved: Default::default(),
+            next: 0,
+        }
     }
+
+    fn fresh(&mut self) -> String {
+        if let Some(cursor) = self.original.take() {
+            let mut pending = vec![cursor.token_stream()];
+            while let Some(stream) = pending.pop() {
+                for token in stream {
+                    match token {
+                        TokenTree::Group(group) => pending.push(group.stream()),
+                        TokenTree::Ident(id) => {
+                            if let Some(index) = id
+                                .to_string()
+                                .strip_prefix("spx_match_")
+                                .and_then(|s| s.parse().ok())
+                            {
+                                self.reserved.insert(index);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        while self.reserved.contains(&self.next) {
+            self.next += 1;
+        }
+        let name = format!("spx_match_{}", self.next);
+        self.next += 1;
+        name
+    }
+}
+
+pub(crate) enum Selector {
+    Named(Ident),
+    Computed(TokenStream),
+}
+
+// Both lowering and diagnostic mapping need the same expression boundary.
+pub(crate) fn parse_dispatch(input: ParseStream<'_>) -> syn::Result<(Selector, Vec<Arm>)> {
+    let selector = if input.peek(Ident) && input.peek2(syn::token::Brace) {
+        let name = input.parse::<Ident>()?;
+        if !plain(&name.to_string()) {
+            return Err(input.error(BODY));
+        }
+        Selector::Named(name)
+    } else {
+        let mut expr = TokenStream::new();
+        while !input.is_empty() && !input.peek(syn::token::Brace) {
+            if input.peek(Token![,]) {
+                return Err(input.error(BODY));
+            }
+            expr.extend([input.parse::<TokenTree>()?]);
+        }
+        if expr.is_empty() || !permitted(expr.clone()) {
+            return Err(input.error(BODY));
+        }
+        Selector::Computed(expr)
+    };
     let cases;
     braced!(cases in input);
     if !input.is_empty() {
         return Err(input.error(BODY));
     }
+    Ok((selector, parse_arms(&cases)?))
+}
+
+pub(super) fn lower(
+    input: ParseStream<'_>,
+    scope: &mut Scope<'_>,
+    result: &str,
+) -> syn::Result<String> {
+    input.parse::<Token![match]>()?;
+    if !matches!(result, "i64" | "bool") {
+        return Err(input.error(BODY));
+    }
+    let (selector, arms) = parse_dispatch(input)?;
     let mut out = String::new();
-    for arm in parse_arms(&cases)? {
+    let selector = match selector {
+        Selector::Named(id) => id.to_string(),
+        Selector::Computed(expr) => {
+            let name = scope.fresh();
+            write!(out, "let {name} = {expr}; ").unwrap();
+            name
+        }
+    };
+    for arm in arms {
         let tests = arm
             .patterns
             .iter()
@@ -169,7 +258,7 @@ pub(super) fn lower(input: ParseStream<'_>, units: &[String], result: &str) -> s
             .collect::<Vec<_>>()
             .join(" || ");
         let value = if arm.block {
-            (|body: ParseStream<'_>| function_body(body, units, result)).parse2(arm.body)?
+            (|body: ParseStream<'_>| block(body, scope, result)).parse2(arm.body)?
         } else {
             arm.body.to_string()
         };

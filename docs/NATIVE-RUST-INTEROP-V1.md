@@ -939,6 +939,17 @@ Use [inline proof verification](../scripts/graph_review/VERIFY-CONTRACTS.md#prov
 to check the embedded functions. Run `bash scripts/opt3526.sh --shift-only`
 for both that caller and the [failure cases](../examples/calculator-rust/inline-functions/shift-errors.rs).
 
+### Computed match selectors in inline Rust
+
+The [inline helper](../crates/semaprax-inline/README.md#match-a-computed-value)
+lowers a computed scalar selector to one immutable binding immediately
+before its conditional chain. It evaluates at the selected branch only.
+Each pattern reads the same result. A selector error precedes every guard
+and arm. The expression contributes its ordinary checked callback costs
+and effects once. The declaration matcher binds the authored selector.
+Generated temporary names have no Rust source location and no public
+ABI identity.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

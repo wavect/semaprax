@@ -80,6 +80,29 @@ Use [inline refinement](REFINEMENT.md#review-embedded-semaprax-in-rust)
 to compare two Rust hosts or check whether one embedded contract allows
 a second result.
 
+### Computed scalar matches
+
+In the [inline commands above](#prove-semaprax-inside-a-rust-file), replace
+`proved.rs` with [lowbits.rs](../../examples/calculator-rust/inline-functions/lowbits.rs)
+and use a fresh receipt. Its `match value & 3` must produce 10, 20, 30
+or 42 according to the low two bits for every signed 64-bit input.
+The emitted graph has one binding for the selector. The guarantee
+uses explicit comparisons.
+
+Local replay for #3661 proved three obligations for `math.apply` and
+three for the generated entry. The 5,030-byte receipt took 2,254 tokens
+and the 316-byte verified verdict took 98 (tiktoken 0.12.0, o200k_base,
+including newlines). The receipt binds the tools, host and extracted
+source. Sizes can vary with those identities.
+
+The [paired regression](test_inline_refinement.py) gives both versions
+the same weaker range guarantee and changes the selector to
+`(value ^ 1) & 3`. Both versions admit the same inputs and results,
+yet interpreter replay confirms a different return. Editing the mask
+expression again invalidates the receipt. The separate
+[linked callers](../../crates/semaprax-inline/README.md#match-a-computed-value)
+cover the Rust side and callback order.
+
 ## Bounded affine loops
 
 [The example](contracted-fold.spx) declares that the seed and result

@@ -65,8 +65,12 @@ fn scalar_dispatch_refuses_ambiguous_or_non_tail_forms() {
         "match tag { 0 || 1 => 0, _ => 1 }",
         "match tag { 0..=1 => 0, _ => 1 }",
         "match tag { n if n > 0 => n, _ => 0 }",
-        "match (tag) { 0 => 0, _ => 1 }",
-        "match tag + 1 { 0 => 0, _ => 1 }",
+        "match { 0 => 0, _ => 1 }",
+        "match tag, tag { 0 => 0, _ => 1 }",
+        "match tag += 1 { 0 => 0, _ => 1 }",
+        "match &tag { 0 => 0, _ => 1 }",
+        "match pick!(tag) { 0 => 0, _ => 1 }",
+        "match $tag { 0 => 0, _ => 1 }",
         "let n = match tag { 0 => 0, _ => 1 }; n",
         "1 + match tag { 0 => 0, _ => 1 }",
     ] {
@@ -169,4 +173,32 @@ fn scalar_dispatch_guarded_budget_and_hostile_guards() {
             "{body}"
         );
     }
+}
+
+#[test]
+fn scalar_dispatch_computes_once_and_avoids_capture() {
+    for expr in ["(tag)", "tag + 1", "pick(tag, 1)", "tag & 3"] {
+        let host = function(&format!("match {expr} {{ 0 | 1 => 2, _ => 3 }}"));
+        let declaration = parse(&host).unwrap();
+        let compact: String = declaration.source.split_whitespace().collect();
+        let value: String = expr.split_whitespace().collect();
+        assert!(compact.contains(&format!(
+            "letspx_match_0={value};ifspx_match_0==0||spx_match_0==1"
+        )));
+        assert_eq!(compact.matches(&value).count(), 1);
+        let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+        assert_eq!(replay.source, declaration.source);
+        assert_eq!(replay.pattern, declaration.pattern);
+    }
+    let host = "semaprax! { mod dispatch; fn apply(spx_match_0: i64, tag: i64) -> i64 {
+        let spx_match_1 = tag;
+        match tag + 1 {
+            1 => { match tag < 0 { true => spx_match_3, _ => spx_match_1 } },
+            _ => tag,
+        }
+    } }";
+    let source = parse(host).unwrap().source;
+    assert!(source.contains("let spx_match_2 = tag + 1;"), "{source}");
+    assert!(source.contains("let spx_match_4 = tag < 0;"), "{source}");
+    assert!(!source.contains("let spx_match_3"));
 }

@@ -3,7 +3,7 @@ use proc_macro2::{TokenStream, TokenTree};
 use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, Token};
 
 mod shorthand;
-pub(crate) use shorthand::dispatch::parse_arms;
+pub(crate) use shorthand::dispatch::{parse_dispatch, Selector};
 
 pub(super) enum Target {
     Path(String),

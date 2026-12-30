@@ -125,20 +125,40 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         authored: impl Iterator<Item = TokenTree>,
         offset: usize,
     ) -> Option<Option<proc_macro2::Span>> {
-        let mut host = authored;
-        let TokenTree::Ident(selector) = host.next()? else {
-            return None;
-        };
-        let TokenTree::Group(arms) = host.next()? else {
-            return None;
-        };
-        if arms.delimiter() != Delimiter::Brace || host.next().is_some() {
-            return None;
-        }
+        use crate::declaration::{parse_dispatch, Selector};
         use syn::parse::Parser;
-        let parsed = crate::declaration::parse_arms.parse2(arms.stream()).ok()?;
+        let (selector, parsed) = parse_dispatch.parse2(authored.collect()).ok()?;
         let mut spx = std::iter::once(first).chain(generated);
         let mut mapped = None;
+        let (selector, authored_selector) = match selector {
+            Selector::Named(id) => (id.clone(), Some(id)),
+            Selector::Computed(expr) => {
+                if !matches!(spx.next()?, TokenTree::Ident(id) if id == "let") {
+                    return None;
+                }
+                let TokenTree::Ident(id) = spx.next()? else {
+                    return None;
+                };
+                let name = id.to_string();
+                let suffix = name.strip_prefix("spx_match_")?;
+                if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                if !matches!(spx.next()?, TokenTree::Punct(p) if p.as_char() == '=') {
+                    return None;
+                }
+                let mut value = TokenStream::new();
+                loop {
+                    let token = spx.next()?;
+                    if matches!(&token, TokenTree::Punct(p) if p.as_char() == ';') {
+                        break;
+                    }
+                    value.extend([token]);
+                }
+                mapped = pair_arm(value, expr, offset)?;
+                (id, None)
+            }
+        };
         for arm in parsed {
             let fallback = arm.patterns.is_empty() && arm.guard.is_none();
             if !fallback && !matches!(spx.next()?, TokenTree::Ident(id) if id == "if") {
@@ -147,14 +167,26 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
             if !arm.patterns.is_empty() {
                 let position = if arm.guard.is_some() {
                     let mut group = parentheses(spx.next()?)?.into_iter();
-                    let found = pair_patterns(&mut group, &selector, &arm.patterns, offset)?;
+                    let found = pair_patterns(
+                        &mut group,
+                        &selector,
+                        authored_selector.as_ref(),
+                        &arm.patterns,
+                        offset,
+                    )?;
                     if group.next().is_some() {
                         return None;
                     }
                     operator(&mut spx, '&')?;
                     found
                 } else {
-                    pair_patterns(&mut spx, &selector, &arm.patterns, offset)?
+                    pair_patterns(
+                        &mut spx,
+                        &selector,
+                        authored_selector.as_ref(),
+                        &arm.patterns,
+                        offset,
+                    )?
                 };
                 mapped = mapped.or(position);
             }
@@ -199,6 +231,7 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
     fn pair_patterns(
         tokens: &mut dyn Iterator<Item = TokenTree>,
         selector: &proc_macro2::Ident,
+        authored_selector: Option<&proc_macro2::Ident>,
         patterns: &[Vec<TokenTree>],
         offset: usize,
     ) -> Option<Option<proc_macro2::Span>> {
@@ -214,7 +247,7 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                 return None;
             }
             if index == 0 && name.span().byte_range().start == offset {
-                mapped = Some(selector.span());
+                mapped = authored_selector.map(|id| id.span());
             }
             operator(tokens, '=')?;
             for original in literal {
@@ -470,6 +503,41 @@ mod tests {
             expression_location(source, &host, source.find("let _").unwrap()),
             None
         );
+    }
+
+    #[test]
+    fn computed_match_maps_authored_tokens_and_never_temporary() {
+        let text =
+            "fn f(tag:i64) -> i64 { match select(tag) + 1 { 1 | -2 if tag > 0 => 10, _ => 20 } }";
+        let host: TokenStream = text.parse().unwrap();
+        let source = "fn f(tag:i64) -> i64 { let spx_match_0 = select (tag) + 1; if (spx_match_0 == 1 || spx_match_0 == -2) && (tag > 0) { 10 } else { 20 } }";
+        for (generated, authored) in [
+            ("select", "select"),
+            ("tag) +", "tag) +"),
+            ("-2", "-2"),
+            ("tag > 0", "tag > 0"),
+            ("10", "10"),
+            ("20", "20"),
+        ] {
+            assert_eq!(
+                expression_location(source, &host, source.find(generated).unwrap()),
+                Some((1, text.find(authored).unwrap() + 1)),
+                "{generated}"
+            );
+        }
+        for (offset, _) in source.match_indices("spx_match_0") {
+            assert_eq!(expression_location(source, &host, offset), None);
+        }
+        for broken in [
+            source.replace("select (tag) + 1", "select (tag) + 2"),
+            source.replace("spx_match_0 == -2", "spx_match_1 == -2"),
+            source.replace("tag > 0", "tag < 0"),
+        ] {
+            assert_eq!(
+                expression_location(&broken, &host, broken.find("20").unwrap()),
+                None
+            );
+        }
     }
 
     #[test]

@@ -734,7 +734,7 @@ and build files.
 
 ### Dispatch on a scalar
 
-Bind a Rust callback result once and use its name as the selector.
+Use a named selector when the arm bodies need its value.
 The [working caller](../../examples/calculator-rust/inline-functions/dispatch.rs)
 declares both callbacks and grants the SDK `host.events`.
 
@@ -784,7 +784,37 @@ Include at least one literal and finish with an unguarded `_`. Each
 literal occurrence and each guarded `_` counts toward the limit of 32.
 A literal may recur after a guard fails. Repeats within one group or
 after an unguarded case are rejected. Use one literal type throughout.
-Ranges, binding patterns and computed selectors remain unsupported.
+Ranges and binding patterns remain unsupported.
+
+### Match a computed value
+
+Use a scalar call, arithmetic or a comparison directly after `match`.
+The [callback example](../../examples/calculator-rust/inline-functions/computed.rs)
+runs `select` once even when the first guard fails.
+
+```rust
+match select(value) + 1 {
+    1 | 2 if allow(value) => { record(42); 42 },
+    1 | 2 => { record(0); 0 },
+    _ => 0,
+}
+```
+
+If `select` returns the largest signed word, addition fails before
+`allow` or `record` can run. A later call can reuse the same SDK instance.
+The helper binds the expression to a fresh immutable local at the match
+site. It skips identifiers throughout the declarations, including inside
+nested arms. A bare name keeps its existing conditional expansion.
+The first top-level opening brace starts the arms. Parenthesize a selector
+containing an `if` expression.
+
+Run `bash scripts/opt3526.sh --computed-only` for the callback and the
+[pure classifier](../../examples/calculator-rust/inline-functions/lowbits.rs).
+The script links both callers and checks that an edited selector fails
+against each old bridge. The [proof example](../../scripts/graph_review/VERIFY-CONTRACTS.md#computed-scalar-matches)
+uses only the pure classifier.
+
+### Compare declaration sizes
 
 For eight HTTP status codes, the declaration used 301 bytes and 92 tokens
 with either o200k_base or cl100k_base. The inline conditional chain used

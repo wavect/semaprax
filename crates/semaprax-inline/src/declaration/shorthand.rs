@@ -1,6 +1,7 @@
 //! Translate only the declaration envelope. The SDK parses, checks and
 //! compiles the expression tokens as SEMAPRAX, with no Rust evaluation.
 use super::{field, literal, Binding, Declaration, Owned, OwnedFn, Target, BODY};
+use dispatch::Scope;
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
@@ -455,7 +456,7 @@ fn variant(input: ParseStream<'_>, result: &str) -> syn::Result<String> {
 // Keep the original token spelling on the expression-only path. When an
 // arm contains statements, lower it in place, never before its condition.
 // Parse else-if chains iteratively so only nested groups consume stack depth.
-fn body_expression(tokens: TokenStream, units: &[String], result: &str) -> syn::Result<String> {
+fn tail_expr(tokens: TokenStream, scope: &mut Scope<'_>, result: &str) -> syn::Result<String> {
     use syn::parse::Parser;
 
     if !tokens.is_empty() && permitted(tokens.clone()) {
@@ -477,13 +478,13 @@ fn body_expression(tokens: TokenStream, units: &[String], result: &str) -> syn::
             }
             let yes;
             braced!(yes in input);
-            let arm = function_body(&yes, units, result)?;
+            let arm = block(&yes, scope, result)?;
             input.parse::<Token![else]>()?;
             write!(out, "if {condition} {{ {arm} }} else ").unwrap();
             if !input.peek(Token![if]) {
                 let no;
                 braced!(no in input);
-                write!(out, "{{ {} }}", function_body(&no, units, result)?).unwrap();
+                write!(out, "{{ {} }}", block(&no, scope, result)?).unwrap();
                 return Ok(out);
             }
         }
@@ -494,7 +495,7 @@ fn body_expression(tokens: TokenStream, units: &[String], result: &str) -> syn::
 // A statement is either an immutable binding or a complete direct call
 // to a declared unit import. Leave argument types, arity and effects to
 // the SDK. Both the function and each arm require a final expression.
-fn function_body(input: ParseStream<'_>, units: &[String], result: &str) -> syn::Result<String> {
+fn block(input: ParseStream<'_>, scope: &mut Scope<'_>, result: &str) -> syn::Result<String> {
     let mut body = String::new();
     while input.peek(Token![let])
         || (input.peek(Ident) && input.peek2(syn::token::Paren) && input.peek3(Token![;]))
@@ -503,7 +504,7 @@ fn function_body(input: ParseStream<'_>, units: &[String], result: &str) -> syn:
             let name = input.parse::<Ident>()?.to_string();
             let args = input.parse::<TokenTree>()?;
             input.parse::<Token![;]>()?;
-            if !units.contains(&name) || !permitted(TokenStream::from(args.clone())) {
+            if !scope.units.contains(&name) || !permitted(TokenStream::from(args.clone())) {
                 return Err(input.error(BODY));
             }
             // Shorthand excludes "_" everywhere. SEMAPRAX gives repeated
@@ -522,13 +523,13 @@ fn function_body(input: ParseStream<'_>, units: &[String], result: &str) -> syn:
             initializer.extend([input.parse::<TokenTree>()?]);
         }
         input.parse::<Token![;]>()?;
-        let value = body_expression(initializer, units, "")?;
+        let value = tail_expr(initializer, scope, "")?;
         write!(body, "let {name} = {value}; ").unwrap();
     }
     if input.peek(Token![match]) {
-        body.push_str(&dispatch::lower(input, units, result)?);
+        body.push_str(&dispatch::lower(input, scope, result)?);
     } else {
-        body.push_str(&body_expression(input.parse()?, units, result)?);
+        body.push_str(&tail_expr(input.parse()?, scope, result)?);
     }
     Ok(body)
 }
@@ -647,6 +648,7 @@ pub(super) fn parse(
     let mut exports = Vec::new();
     let mut helpers = Vec::new();
     let mut has_postcondition = false;
+    let mut scope = Scope::new(&units, input.cursor());
     while !input.is_empty() {
         // Visibility affects only SDK selection. Emit the same declaration
         // and stable identity so transitive checking sees the entire body.
@@ -688,7 +690,7 @@ pub(super) fn parse(
         let tokens = if result == "string" && body.peek(syn::LitStr) {
             string_body(&body, MAX_SOURCE.saturating_sub(source.len()))?
         } else {
-            function_body(&body, &units, result)?
+            block(&body, &mut scope, result)?
         };
         if let Some(data) = &mut wrappers {
             data.utf8 |= result == "string";

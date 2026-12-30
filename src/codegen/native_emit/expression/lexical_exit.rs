@@ -361,14 +361,36 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         let (acc, counter) = (acc.name.clone(), counter.name.clone());
         let (scale, offset) = coefficients::coefficients(count, multiplier, modulus);
-        // All three operands are below 2^32, so scale*seed + offset
-        // fits in u64. The reduced value fits in the signed destination.
         // On success the ordinary loop immediately exits. Other seeds and
         // traced executions take the original checked path without changes.
         self.line("/* checked affine countdown */");
         self.line(&format!("if (spx_ctx->trace == NULL && {counter} == INT64_C({count}) && {acc} >= 0 && {acc} < INT64_C({modulus})) {{"));
         self.indent += 1;
-        self.line(&format!("{acc} = (int64_t)((UINT64_C({scale}) * (uint64_t){acc} + UINT64_C({offset})) % UINT64_C({modulus}));"));
+        // A safe source step need not imply a safe product with the
+        // composed scale. Keep the single expression whenever it fits.
+        if scale
+            .checked_mul(modulus - 1)
+            .and_then(|v| v.checked_add(offset))
+            .is_some()
+        {
+            self.line(&format!("{acc} = (int64_t)((UINT64_C({scale}) * (uint64_t){acc} + UINT64_C({offset})) % UINT64_C({modulus}));"));
+        } else {
+            // Sum + bits * term is invariant modulo m. Both operands of
+            // each addition are residues, so even their double fits u64
+            // (m <= INT64_MAX). The scale has at most 63 bits.
+            self.line("/* wide affine product */");
+            self.line(&format!("uint64_t spx_affine_term = (uint64_t){acc};"));
+            self.line(&format!("uint64_t spx_affine_sum = UINT64_C({offset});"));
+            self.line(&format!("for (uint64_t spx_affine_bits = UINT64_C({scale}); spx_affine_bits != 0; spx_affine_bits >>= 1) {{"));
+            self.indent += 1;
+            self.line(&format!("if (spx_affine_bits & UINT64_C(1)) spx_affine_sum = (spx_affine_sum + spx_affine_term) % UINT64_C({modulus});"));
+            self.line(&format!(
+                "spx_affine_term = (spx_affine_term + spx_affine_term) % UINT64_C({modulus});"
+            ));
+            self.indent -= 1;
+            self.line("}");
+            self.line(&format!("{acc} = (int64_t)spx_affine_sum;"));
+        }
         self.line(&format!("{counter} = INT64_C(0);"));
         self.indent -= 1;
         self.line("}");

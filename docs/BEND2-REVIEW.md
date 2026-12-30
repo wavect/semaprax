@@ -918,3 +918,55 @@ These are SEMAPRAX graph and solver results for the earlier arithmetic
 workload. They establish neither an independent kernel proof of the
 translation nor a new timing comparison with Bend. The seed type remains
 a constrained `i64`. The original checked-`u32` campaign is separate.
+
+## Wide countdown products
+
+The [wide comparison](../benchmarks/bend2-law-v1/wide_fold.py) changes
+both occurrences of 2³² in the [serial source](../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx)
+to 281,474,976,710,597. The earlier emitter left each 12-million-step
+loop intact. On the same source the [updated emitter](WHILE-LOOPS-V1.md)
+still checks every source operation's bound. The loop's maximum sum
+is 8,725,724,290,028,475, which fits in signed 64 bits. Applying the
+combined multiplier directly to a large seed could overflow even
+an unsigned 64-bit word.
+
+The independent [graph check](../scripts/graph_review/FOLD-PROOF.md)
+and replay gave scale 118,427,518,746,278 and offset 6,769,094,876,729.
+The runner checked both constants against emitted C. The generated
+shortcut replaces each fold with 47 rounds of modular addition and
+doubling. Removing the guarded shortcut reproduced the earlier C
+byte for byte. The original loop remains available for signed inputs
+outside the residue interval and for traced execution.
+
+| Local standalone C11 build | Median elapsed | Executable size |
+| --- | ---: | ---: |
+| Earlier checked loop | 80.898 ms | 34,216 bytes |
+| Guarded wide product | 2.357 ms | 34,392 bytes |
+
+The [receipt](../benchmarks/bend2-law-v1/evidence/wide-fold-v1.json)
+records arm64 macOS and Apple clang 21.0.0 at O2. Each executable ran
+once to warm up, then once in each of six alternating pairs. All 14
+processes printed 143,826,940,747,700, matching an independent Python
+iteration. Timings include startup, output and exit. They exclude
+emission, compilation, the oracle and proof replay. The 34.3× ratio
+measures eliminating work in this particular SEMAPRAX program. The
+earlier Bend fixture uses a different modulus.
+
+A separate [native probe](../benchmarks/bend2-law-v1/wide_fold.c)
+confirmed six shortcut entries, including the largest admitted seed.
+Four other inputs took the original loop. All ten results matched
+direct signed iteration. Two additional cases raised multiplication
+and addition overflow respectively. Both preserved the caller's
+result sentinel and restored the starting call depth.
+
+To repeat, use [emit_fold.rs](../benchmarks/bend2-law-v1/emit_fold.rs)
+with the earlier emitter from #3630 and the updated one from #3666.
+The local run used focused compiler builds and a cached graph compiler.
+Use trusted absolute paths, Python 3.11 or later, clang on PATH and
+a fresh private directory in an offline environment. Save stdout
+outside that directory.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/wide_fold.py \
+  --before "$BEFORE" --after "$AFTER" --compiler "$SPX" --scratch "$SCRATCH"
+```

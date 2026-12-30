@@ -1,3 +1,11 @@
+## Specialize wider checked countdowns
+
+- The native C11 emitter now handles [wide countdown products](docs/BEND2-REVIEW.md#wide-countdown-products)
+  when each source step fits in signed 64 bits. The two-fold example
+  with a 48-bit modulus took 2.357 ms median versus 80.898 ms on the
+  earlier local build. Direct signed iteration and both first-step
+  overflow cases passed (#3666, #3667).
+
 ## Reduce repeat Web transfers
 
 - Start the generated server with [`--revalidate-assets`](docs/WEBAPP-PROJECTION-V1.md#revalidate-fixed-assets-on-each-visit)

@@ -103,7 +103,7 @@ pub(super) fn recognize<'a>(
     }
     let multiplier = literal(multiplier)?;
     let modulus = literal(modulus)?;
-    if modulus == 0 || modulus > (1u64 << 32) {
+    if modulus == 0 {
         return None;
     }
     let maximum = (modulus - 1)

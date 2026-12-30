@@ -321,13 +321,25 @@ remain `SPX-U101`–`SPX-U106`.
   replaces the loop. The emitter derives its own guards independently of
   any source guarantee or proof receipt.
   The update must be `acc = (acc * k + count) % m` after the decrement,
-  with nonnegative literal `k` and literal `1 <= m <= 2^32`. The emitter
-  checks that `(m - 1) * k + max(initial_count - 1, 0)` fits in signed
-  64 bits. Each nonnegative remainder stays below `m`, so this bound
-  applies on every step. Repeated squaring at emission time yields a scale
-  and offset below `m`. Their product with the seed and subsequent sum fit
-  in unsigned 64 bits. With no trace, the original count and a seed in
-  `[0, m)`, the calculation sets the final accumulator and zeroes the count.
+  with nonnegative literal `k` and positive signed `i64` literal `m`.
+  The emitter checks that `(m - 1) * k + max(initial_count - 1, 0)`
+  fits in signed 64 bits. Each nonnegative remainder stays below `m`,
+  so this bound applies on every step. Repeated squaring at emission
+  time computes a scale and offset below `m`. Two products of residues
+  and a residue fit in the emitter's unsigned 128-bit intermediate.
+
+  At runtime the [wide product](BEND2-REVIEW.md#wide-countdown-products)
+  uses portable C11. If `scale * (m - 1) + offset` fits in `uint64_t`,
+  the generated code directly reduces `scale * seed + offset`.
+  Otherwise it starts with `sum = offset`, `term = seed` and `bits = scale`.
+  If the low bit is set, add the term to the sum. Double the term,
+  then shift the bits right. Reduce every addition modulo `m`.
+  Both operands are below `m`, so their sum is below 2⁶⁴.
+  Each step preserves `sum + bits * term` modulo `m`, and the bits
+  reach zero within 63 steps. The reduced sum fits in `i64`.
+
+  With no trace, the original count and a seed in `[0, m)`, the
+  calculation sets the final accumulator and zeroes the count.
   Otherwise the original checked loop runs with its original inputs.
 - **Wasm**: `block $exit { loop $top { <cond> i32.eqz br_if 1 <body> drop
   br 0 } }`; failures use the same host imports/traps as straight-line code.

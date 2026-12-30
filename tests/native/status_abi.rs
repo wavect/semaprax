@@ -777,6 +777,10 @@ fn contracted_affine_countdown_keeps_checks() {
     let source = include_str!("../../scripts/graph_review/contracted-fold.spx");
     let program = parse(source, Path::new("contracted-fold.spx")).unwrap();
     let c = codegen::emit_c(&program).unwrap();
+    assert_affine_contract_order(&c);
+}
+
+fn assert_affine_contract_order(c: &str) {
     let marker = "/* checked affine countdown */";
     assert_eq!(c.matches(marker).count(), 1);
     let shortcut = c.find(marker).unwrap();
@@ -797,4 +801,48 @@ fn contracted_affine_countdown_keeps_checks() {
         .expect("result publication")
         + ensures;
     assert!(requires < shortcut && shortcut < fallback && fallback < ensures && ensures < result);
+}
+
+#[test]
+fn wide_affine_countdown_keeps_checked_fallback() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    let plain = include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx");
+    let wide = plain.replace("4294967296", "281474976710597");
+    let program = parse(&wide, Path::new("wide-fold.spx")).unwrap();
+    let c = codegen::emit_c(&program).unwrap();
+    let start = c
+        .find("/* checked affine countdown */")
+        .expect("wide shortcut");
+    let fallback = c[start..]
+        .find("spx_status = spx_rt_mul(spx_ctx,")
+        .expect("checked fallback")
+        + start;
+    let shortcut = &c[start..fallback];
+    assert!(shortcut.contains("spx_ctx->trace == NULL"));
+    assert!(shortcut.contains("spx_local_1 == INT64_C(12000000)"));
+    assert!(shortcut.contains("spx_local_0 >= 0"));
+    assert!(shortcut.contains("spx_local_0 < INT64_C(281474976710597)"));
+    assert!(shortcut.contains("/* wide affine product */"));
+    assert!(!shortcut.contains("__int128"));
+
+    let narrow = codegen::emit_c(&parse(plain, Path::new("narrow-fold.spx")).unwrap()).unwrap();
+    assert!(narrow.contains("/* checked affine countdown */"));
+    assert!(!narrow.contains("/* wide affine product */"));
+
+    // Even the largest reduced accumulator can overflow a single checked step.
+    let modulus: u128 = 297528130221121801;
+    assert!((modulus - 1) * 31 + 11999999 > i64::MAX as u128);
+    let unsafe_step = plain.replace("4294967296", &modulus.to_string());
+    let c = codegen::emit_c(&parse(&unsafe_step, Path::new("unsafe-fold.spx")).unwrap()).unwrap();
+    assert!(!c.contains("/* checked affine countdown */"));
+    assert!(c.contains("spx_status = spx_rt_mul(spx_ctx,"));
+
+    let contracted = include_str!("../../scripts/graph_review/contracted-fold.spx")
+        .replace("4294967296", "281474976710597");
+    let c =
+        codegen::emit_c(&parse(&contracted, Path::new("wide-contracted.spx")).unwrap()).unwrap();
+    assert!(c.contains("/* wide affine product */"));
+    assert_affine_contract_order(&c);
 }

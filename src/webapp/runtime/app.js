@@ -54,15 +54,24 @@ async function sourceFetch(url, options = {}) {
   if (response.headers?.get("x-semaprax-require-row") === "1") requireRowGuards = true;
   return response;
 }
-async function api(method, url, pin, body, beginWrite, match) {
+async function api(method, url, pin, body, beginWrite, match, create) {
   // Only session discovery and explicit sign-in start outside a view.
   const unbound = url === "/api/session" && (method === "GET" || method === "POST");
   const headers = unbound ? {} : boundHeaders(pin);
   if (body) headers["content-type"] = "application/json";
   if (!["GET", "HEAD"].includes(method)) {
-    const csrf = await sourceFetch("/api/session/csrf");
+    const csrf = await sourceFetch("/api/session/csrf", create && !create.ticket
+      ? { headers: { "x-semaprax-create-for": create.path } } : {});
     if (csrf.status !== 200) throw new Error("cannot obtain CSRF token");
     headers["x-csrf-token"] = (await csrf.json()).token;
+    if (create) {
+      if (!create.ticket) {
+        const ticket = csrf.headers?.get("x-semaprax-create-ticket");
+        if (typeof ticket !== "string" || !/^[0-9a-f]{112}$/.test(ticket)) throw new Error("invalid create ticket");
+        create.ticket = ticket;
+      }
+      headers["x-semaprax-create-ticket"] = create.ticket;
+    }
     if (beginWrite && !beginWrite()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
@@ -839,12 +848,15 @@ function detailView(e, row, links, current) {
 
 // Review uses the ordinary route loader and its current session. A create
 // might not have returned an ID, and a deleted row can no longer be loaded.
-function reviewMutation(method, committed) {
+function reviewMutation(method, committed, rejected = false) {
   const hash = location.hash;
   const { kind, path, id } = destination(hash);
   const target = method === "DELETE" || kind === "new" ? `#/${path}` : `#/${path}/${id}`;
   let draft;
-  if (!committed && kind === "new") {
+  if (rejected && kind === "new") {
+    for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
+    $main.replaceChildren();
+  } else if (!committed && kind === "new") {
     // Don't leave a non-idempotent submit under the user's pointer. Let
     // them recover their input before leaving, without holding passwords.
     for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
@@ -870,7 +882,8 @@ function reviewMutation(method, committed) {
     flash(h("div", {}, "Your change may have been saved. Check the current data before submitting again. ", review));
     review.focus();
   } }, "Return to draft");
-  const message = committed
+  const message = rejected ? "Review current data before starting a new change."
+    : committed
     ? "Change saved. Do not submit it again. Ask the operator to restart the server to repair its data files."
     : "Request failed. Your change may have been saved. Check the current data before trying again. Reviewing leaves this page.";
   flash(h("div", {}, message, " ", review, " ", resume));
@@ -880,7 +893,7 @@ function reviewMutation(method, committed) {
 // A pending mutation belongs to the view that started it, even while the next
 // route is loading. Do not retry if the server may already have committed.
 let visible;
-async function mutate(method, url, body, finish, original) {
+async function mutate(method, url, body, finish, original, create) {
   const view = visible, pin = PIN;
   if (!view.current() || view.busy) return;
   view.busy = true;
@@ -905,11 +918,12 @@ async function mutate(method, url, body, finish, original) {
       if (!view.current()) return;
       match = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
     }
-    const res = await api(method, url, pin, body, beginWrite, match);
+    const res = await api(method, url, pin, body, beginWrite, match, create);
     if (!res || !view.current()) return;
     if (ACC && sessionRejected(res)) return signIn();
     if (res.status === 401) return void route();
     if (res.status === 503 && res.data?.committed === true) return reviewMutation(method, true);
+    if (create && res.status === 409 && res.data?.createTicketRejected === true) return reviewMutation(method, false, true);
     await finish(res);
   } catch (err) {
     if (!view.current()) return;
@@ -987,6 +1001,7 @@ function formView(e, row, current, proposal) {
   // A reapplied proposal initializes controls only. All policy, transition
   // and request guards still use row, the exact version the user reviewed.
   const initial = proposal ?? row;
+  const create = row ? null : { path: e.path, ticket: null };
   const ctl = Object.create(null), errBox = Object.create(null), isAcc = ACC && ACC.entity === e.path;
   // A denial against the old values of other movable workflow fields
   // is not a proof about the full proposal. Compute legal edges once.
@@ -1187,7 +1202,7 @@ function formView(e, row, current, proposal) {
         general.append(compareChanges(e, row, current, reapply));
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
-    }, row && { entity: e, row }).finally(unlock);
+    }, row && { entity: e, row }, create).finally(unlock);
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);

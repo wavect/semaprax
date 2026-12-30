@@ -12,6 +12,30 @@ New here? Read the [documentation entry point](../docs/index.md) first, then
 work through the executable [quickstart](../docs/QUICKSTART.md). The
 [CLI guide](../docs/CLI-GUIDE.md) covers the commands used below.
 
+## Build an app from this checkout
+
+Use the compiler and examples from this checkout together. Each guide
+lists its own tools and local checks. A good first experiment is to start
+ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
+
+- **Browser and server.** Start with the [local tracker](request-web/README.md#run-the-full-stack-tracker).
+  Edit `examples/request-web/tracker.spx` to change the forms, actions and
+  server behavior. Keep the account-free demo on private loopback.
+  [List its actions](../scripts/graph_review/VERIFY-ACTIONS.md#try-it)
+  without installing a solver. To see how one missing guarantee can
+  allow two answers, try [reserving stock](../scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together).
+- **Rust.** [Call the shared reducer](request-web/README.md#call-the-same-reducer-from-rust)
+  from a Cargo package. The caller selects `requests.step` from
+  `examples/request-web/requests.spx`. For a calculation that lives in a
+  Rust file, [write it inside `semaprax!`](../crates/semaprax-inline/README.md#write-functions-directly-in-rust).
+  For the reverse direction, [grant a trusted Rust callback](../crates/semaprax-inline/README.md#start-with-rust-callbacks).
+- **Android and iOS.** Use the same `requests.spx` with
+  [Swift and Kotlin bindings](mobile-bindings/README.md#generate-once-for-both-platforms).
+  The [demo apps](mobile-bindings/README.md#build-the-demo-apps) in
+  `examples/mobile-bindings` provide native screens. Look for **Ticket 2
+  complete** on the Android emulator or iOS Simulator. Physical device
+  installation and distribution signing are separate steps.
+
 ## How to read the tables
 
 `semaprax` below means the standalone CLI. From a checkout you can substitute
@@ -25,7 +49,7 @@ CLI instead, and say so.
 - `test` runs a project's declared test modules.
 - `graph` emits the deterministic semantic graph; `context` answers bounded
   queries about one declaration. `graph` succeeded on every `.spx` file listed
-  here. `context` was exercised on `examples/meaning.spx`,
+  in the original command tables. `context` was exercised on `examples/meaning.spx`,
   `examples/ownership.spx` and `examples/refutable_match.spx` only.
 - `build` emits a target package into a directory you name with `-o`.
 

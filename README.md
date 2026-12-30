@@ -31,6 +31,10 @@ inspect contracts, and propose changes tied to the exact revision they read.
 See how to preview formatting, find one error among 33 and tell whether a
 shorter proof report still answers your question.
 
+**Building an app?** [Choose a Web, Rust or mobile example](examples/README.md#build-an-app-from-this-checkout).
+Use the compiler and examples from the same checkout. The source tour
+above pins an earlier revision.
+
 ## Why Semaprax?
 
 Suppose two modules both define a function called `add`. You want an agent
@@ -431,6 +435,9 @@ ABI, or support for every language feature on every target.
 
 | Start with | Why it is a useful first experiment |
 | --- | --- |
+| [Request tracker](examples/request-web/README.md#run-the-full-stack-tracker) | Generate the UI and local server from one module. Try finishing an old ticket after you start a new one. |
+| [Inline Rust](crates/semaprax-inline/README.md#write-functions-directly-in-rust) | Define a checked function inside `semaprax!` and call it from Rust with `?`. |
+| [Android and iOS](examples/mobile-bindings/README.md#build-the-demo-apps) | Run the same request logic behind two native interfaces. |
 | [Calculator project](examples/calculator-project/semaprax.toml) | Learn multi-file imports, tests, and browser exports without external services. |
 | [Configuration validator](examples/config-validator-project/semaprax.toml) | Explore a small text-processing kernel with explicit input boundaries. |
 | [Binary frame parser](examples/binary-frame-project/semaprax.toml) | Work with indexed bytes, validation, and checksums. |

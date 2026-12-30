@@ -265,3 +265,42 @@ pub(crate) fn option_factory(template: &ResolvedFunctionTemplate) -> bool {
         _ => false,
     }
 }
+
+/// A single, direct value match. Case, field and arm identities are
+/// authenticated by the template match validator in the caller's scope.
+pub(crate) fn option_match(template: &ResolvedFunctionTemplate) -> bool {
+    use super::{ResolvedExprKind, ResolvedMatchMode};
+    let [input, rest @ ..] = template.params.as_slice() else {
+        return false;
+    };
+    let scalar = |ty: &ResolvedType| {
+        crate::vec_ops::resolved_element_is_admitted(ty)
+            || matches!(ty, ResolvedType::TypeParameter { owner, index: 0 } if owner == &template.id)
+    };
+    if !option_slot(&input.ty, &template.id, template.type_parameters.len())
+        || input.ownership != OwnershipMode::Value
+        || !template.effects.is_empty()
+        || !scalar(&template.return_type)
+        || !rest
+            .iter()
+            .all(|p| p.ownership == OwnershipMode::Value && scalar(&p.ty))
+    {
+        return false;
+    }
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return false;
+    };
+    let ResolvedExprKind::Match {
+        mode: ResolvedMatchMode::Value,
+        scrutinee,
+        ..
+    } = &tail.kind
+    else {
+        return false;
+    };
+    statements.is_empty()
+        && scrutinee.ty == input.ty
+        && scrutinee.ownership == OwnershipMode::Value
+        && matches!(&scrutinee.kind, ResolvedExprKind::Place(place)
+            if place.root == input.id && place.projections.is_empty())
+}

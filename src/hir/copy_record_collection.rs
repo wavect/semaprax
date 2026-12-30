@@ -86,6 +86,77 @@ pub(crate) fn scalar_match_instance(index: &DeclarationIndex, ty: &ResolvedType)
     })
 }
 
+/// A symbolic field must be safe under both legal concrete substitutions.
+/// Its parameter belongs to this function even when the record uses a
+/// different name for the same position.
+pub(crate) fn match_slot(
+    index: &DeclarationIndex,
+    ty: &ResolvedType,
+    owner: &super::DeclarationId,
+    count: usize,
+) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    count == 1
+        && matches!(arguments.as_slice(), [ResolvedType::TypeParameter {
+        owner: actual, index: 0
+    }] if actual == owner)
+        && !index.has_record_invariant(declaration)
+        && [ResolvedType::Bool, ResolvedType::I64]
+            .into_iter()
+            .all(|arg| {
+                super::substitute_type(ty, owner, &[arg])
+                    .is_ok_and(|instance| scalar_match_instance(index, &instance))
+            })
+}
+
+pub(crate) fn match_profile(
+    index: &DeclarationIndex,
+    template: &super::ResolvedFunctionTemplate,
+) -> bool {
+    use super::{OwnershipMode, ResolvedExprKind, ResolvedMatchMode, ResolvedMatchPattern};
+    let [input] = template.params.as_slice() else {
+        return false;
+    };
+    if input.ownership != OwnershipMode::Value
+        || !template.effects.is_empty()
+        || !match_slot(
+            index,
+            &input.ty,
+            &template.id,
+            template.type_parameters.len(),
+        )
+        || !matches!(&template.return_type, ResolvedType::TypeParameter { owner, index: 0 } if owner == &template.id)
+    {
+        return false;
+    }
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return false;
+    };
+    let ResolvedExprKind::Match {
+        mode: ResolvedMatchMode::Value,
+        scrutinee,
+        arms,
+    } = &tail.kind
+    else {
+        return false;
+    };
+    let [arm] = arms.as_slice() else { return false };
+    statements.is_empty()
+        && scrutinee.ty == input.ty
+        && scrutinee.ownership == OwnershipMode::Value
+        && matches!(&scrutinee.kind, ResolvedExprKind::Place(place)
+            if place.root == input.id && place.projections.is_empty())
+        && arm.guard.is_none()
+        && matches!(&arm.pattern, ResolvedMatchPattern::Record {fields, ..} if fields.iter()
+            .all(|field| matches!(field.pattern, super::ResolvedRecordMatchFieldPattern::Binding(_))))
+}
+
 pub(crate) fn fields_with_work<'a>(
     index: &'a dyn super::renewal_probes::Index,
     ty: &ResolvedType,

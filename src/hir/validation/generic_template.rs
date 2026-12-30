@@ -82,6 +82,13 @@ pub(super) fn has_owned_record_composition(
         })
 }
 
+pub(super) fn record_expression_admitted(
+    program: &ResolvedProgram, template: &ResolvedFunctionTemplate, path: &str,
+) -> bool {
+    has_owned_record_composition(program, template)
+        || (path == "body.tail" && super::super::copy_record_collection::match_profile(&program.declarations, template))
+}
+
 pub(super) fn is_owned_record_expression(expression: &ResolvedExpr) -> bool {
     matches!(
         expression.kind,
@@ -492,7 +499,11 @@ pub(super) fn validate_type(
                     &template.id,
                     template.type_parameters.len(),
                 )))
+        || (super::super::copy_record_collection::match_profile(&program.declarations, template)
+            && ty == &template.params[0].ty)
         || (ty == &template.return_type && super::super::generic_result::option_factory(template))
+        || (super::super::generic_result::option_match(template)
+            && (ty == &template.params[0].ty || crate::vec_ops::resolved_element_is_admitted(ty)))
         || (super::super::generic_result::profile(template)
             && (super::super::generic_result::slot(
                 ty,
@@ -917,6 +928,7 @@ pub(super) fn substitutions(
         super::super::generic_collection::substitutions(template.type_parameters.len())
     } else if super::super::generic_variant::profile(program, template)
         || super::super::generic_result::option_factory(template)
+        || super::super::generic_result::option_match(template)
     {
         super::super::generic_variant::substitutions()
     } else if super::super::generic_result::profile(template) {

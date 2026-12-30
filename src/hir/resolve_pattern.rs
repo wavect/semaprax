@@ -34,7 +34,13 @@ impl Resolver<'_, '_> {
                     .map_or(0, |candidate| candidate.payload().type_parameters.len())));
         let template_variant = matches!(function,FunctionExecutionId::Monomorphic(owner) if self.source_functions_with_id(owner.as_str()).next().is_some_and(|candidate|super::generic_variant::slot(&self.declarations,&scrutinee.ty,owner,candidate.payload().type_parameters.len())));
         let facts = self.declarations.type_flags(&scrutinee.ty);
-        let copy = facts.as_ref().is_some_and(|facts| facts.copy);
+        let symbolic_copy = matches!(function, FunctionExecutionId::Monomorphic(owner)
+            if self.source_functions_with_id(owner.as_str()).next().is_some_and(|candidate| {
+                let count = candidate.payload().type_parameters.len();
+                super::generic_result::option_slot(&scrutinee.ty, owner, count)
+                    || super::copy_record_collection::match_slot(&self.declarations, &scrutinee.ty, owner, count)
+            }));
+        let copy = symbolic_copy || facts.as_ref().is_some_and(|facts| facts.copy);
         let owned = template_owned
             || template_variant
             || facts

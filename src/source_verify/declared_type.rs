@@ -151,7 +151,7 @@ pub(super) fn check_declared_type_in_profile(
     types: &TypeTable<'_>,
     parameters: &HashSet<&str>,
     diagnostics: &mut Vec<Diagnostic>,
-    option_factory: bool,
+    copy_slot: bool,
 ) {
     let mut pending = vec![ty];
     while let Some(ty) = pending.pop() {
@@ -298,13 +298,7 @@ pub(super) fn check_declared_type_in_profile(
         {
             continue;
         }
-        if option_factory
-            && declaration.stable_id == crate::prelude::OPTION_ID
-            && name == "Option"
-            && parameters.len() == 1
-            && matches!(arguments.as_slice(), [Type::Named { name, arguments }]
-                if arguments.is_empty() && parameters.contains(name.as_str()))
-        {
+        if copy_slot && generic_copy_match::symbolic_input(declaration, arguments, parameters) {
             continue;
         }
         let admitted_owned_record = types.is_nested_owned_byte_record(&instance)
@@ -536,7 +530,10 @@ fn generic_function_arguments_fit(
     arguments: &[Type],
     types: &TypeTable<'_>,
 ) -> bool {
-    if generic_result::option_factory(function) {
+    if generic_copy_match::profile(function, types) {
+        return matches!(arguments, [Type::I64 | Type::Bool]);
+    }
+    if generic_result::option_factory(function) || generic_result::option_match(function) {
         return matches!(arguments, [ty] if crate::vec_ops::ast_element_is_admitted(ty));
     }
     // Collection helpers own their exact one- or two-parameter profile. A
@@ -1466,6 +1463,7 @@ pub(super) use generic_variant::{
 mod tests;
 
 pub(super) mod generic_collection;
+pub(super) mod generic_copy_match;
 pub(super) mod generic_result;
 
 pub(super) mod collection_record;

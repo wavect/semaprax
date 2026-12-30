@@ -120,8 +120,41 @@ expression for the field, or additional computation falls outside this profile.
 
 `let a: Option<bool> = none();` and the direct tail of a function returning
 `Option<i64>` both determine the payload of `none()`. A bare `let a = none();`
-still requires a type. The constructor profile adds no general match in a
-generic function and grants no public aggregate ABI support.
+still requires a type. The constructor profile grants no public aggregate ABI support.
+
+## Generic matches on Copy inputs
+
+A pure function can inspect a by-value `Option<T>` and return a scalar.
+The first argument supplies the matched value. Other arguments can pass
+scalars, including a fallback of type `T`. The match must be the whole
+body with explicit unguarded cases. Both arms are checked for every
+admitted payload. The Some binding may supply evidence to a nested call.
+
+```spx
+@id("infer.identity") fn identity<U>(value: U) -> U { value }
+@id("infer.choose") fn choose<T>(x: Option<T>, fallback: T) -> T {
+    match x {
+        Option::Some { value: item } => identity(item),
+        Option::None {} => fallback,
+    }
+}
+```
+
+For a flat Copy record, the sole parameter can be a record of `T` and
+the function returns `T`. The declaration must have one type parameter,
+one to eight scalar or parameter fields and no invariant. The single
+by-value pattern binds every field. The admitted concrete arguments are
+`i64` and `bool`. HIR checks both substitutions against the field declarations,
+then authenticates every binding in its own arm. The interpreter checks the
+concrete field inventory before exposing any value. This does not admit
+these records as vector elements.
+
+```spx
+@id("infer.cell") record Cell<T> { @id("infer.cell.value") value: T, }
+@id("infer.contents") fn contents<T>(cell: Cell<T>) -> T {
+    match cell { Cell { value: item } => identity(item), }
+}
+```
 
 ## Graph, roots and replay
 

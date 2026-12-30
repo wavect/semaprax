@@ -227,7 +227,7 @@ pub(in crate::source_verify) fn substitutions(
     if profile(function)
         || function.params.iter().any(|param| owned_record(&param.ty))
         || owned_record(&function.return_type)
-        || generic_result::option_factory(function)
+        || generic_result::option_factory(function) || generic_result::option_match(function)
         || generic_variant::profile(function, types)
         || generic_collection::profile(function)
     {

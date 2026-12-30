@@ -763,15 +763,21 @@ class OverlayV24Tests(unittest.TestCase):
         codec.compress = compress
         with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
                 patch("importlib.metadata.version", return_value="0.4.3"):
-            for threshold in (20, 100, 200):
+            for threshold in (20, 100, 200, 800):
                 calls.clear()
                 wire = CUSTODY.encode_overlay_page(
                     self.codec, page, self.codec["V28_SCHEMA"],
                 )
-                self.assertEqual(calls, [(n, 0) for n in (20, 100, 200) if n <= threshold])
+                self.assertEqual(calls, [(n, 0) for n in (20, 100, 200, 800) if n <= threshold])
                 self.assertEqual(wire["schema"], self.codec["V28_SCHEMA"])
                 self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
                 self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+            threshold = 801
+            calls.clear()
+            with self.assertRaisesRegex(AssertionError, "over page cap"):
+                CUSTODY.encode_overlay_page(self.codec, page, self.codec["V28_SCHEMA"])
+            self.assertEqual(calls, [(20, 0), (100, 0), (200, 0), (800, 0)])
 
     def test_dense_v27_retries_only_after_page_overflow(self):
         from types import ModuleType

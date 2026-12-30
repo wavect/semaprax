@@ -426,3 +426,7 @@ mod expected;
 mod patterns;
 #[path = "generic_argument_inference/optional.rs"]
 mod optional;
+#[path = "generic_argument_inference/option_match.rs"]
+mod option_match;
+#[path = "generic_argument_inference/copy_match.rs"]
+mod copy_match;

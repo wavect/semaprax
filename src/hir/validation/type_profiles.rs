@@ -172,6 +172,7 @@ pub(super) fn generic_instance_arguments_are_admitted(
     }
     if super::super::generic_variant::profile(program, template)
         || super::super::generic_result::option_factory(template)
+        || super::super::generic_result::option_match(template)
     {
         return super::super::generic_variant::arguments(arguments);
     }

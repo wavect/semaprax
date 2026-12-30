@@ -191,11 +191,11 @@ source and compiler when the contract changes.
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
-| Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
-| End other sessions | `DELETE /api/session/others` | 204, keeps the requesting session and its expiry |
+| Discover a session or sign in | `GET` or `POST /api/session` | 200 | Host transport. [Validate signed-in response headers](#check-the-session-deadline-in-rust) after GET |
+| Sign out this session | `DELETE /api/session` | 204, keeps other sessions | [Writer with `--sessions`](#manage-sessions-from-rust) |
+| End other sessions | `DELETE /api/session/others` | 204, keeps the requesting session and its expiry | [Writer with `--sessions`](#manage-sessions-from-rust) |
 | [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
 | [Change your password](WEBAPP-PROJECTION-V3.md#change-your-password) | `POST /api/session/password` | 204, empty, all sessions ended | [Writer with `--sessions`](#change-a-password-from-rust) |
-| [Change own password](WEBAPP-PROJECTION-V3.md#change-your-password) with server opt-in | `POST /api/session/password` | 204 ends all sessions for this account | HTTP only |
 
 Check for `routes.links.query.limit` before requesting a preview. Older
 servers reject the query. Use a literal decimal from 0 through 25 with
@@ -831,8 +831,8 @@ pass. Older servers may ignore an unfamiliar header.
 
 Add `--sessions` to `--rust-api` or `--rust-client` for an application with
 accounts. An application without accounts gives `SPX-WA108`. Entity
-selection is independent of session access. Use `--read-only` for review
-alone. Only `--rust-client` also accepts `--pin-projection`.
+selection is independent of session access. Use `--read-only` for session review
+and binding without mutation builders. Only `--rust-client` also accepts `--pin-projection`.
 
 ```sh
 app=examples/webapp/workboard.spx
@@ -847,6 +847,7 @@ digits or return `Error::InvalidSession` before dispatch.
 | Builder | Result | Operation |
 | --- | --- | --- |
 | `review(pin: &str)` | `Result<Request<Summary>, Error>` | GET `/api/session/all` for the account's active session count and this session's timestamps |
+| `end_current(pin: &str)` | `Result<Request<()>, Error>` | DELETE `/api/session` ends only the session matching the pin and cookie. Writer clients only |
 | `end_others(pin: &str)` | `Result<Request<()>, Error>` | DELETE `/api/session/others` keeps this session. Writer clients only |
 | `end_all(pin: &str)` | `Result<Request<()>, Error>` | DELETE `/api/session/all` ends all sessions for this account, including this one. Writer clients only |
 
@@ -871,7 +872,16 @@ For `/api/session/others` the same shape with the exact error text
 `other sessions ended; restart repairs persistence mirrors` gives
 `Error::OtherSessionsEnded`. The two responses are route-specific.
 
-In both cases revocation succeeded. Ask the operator to restart the server
+For `end_current`, a pinned 204 leaves the cookie jar untouched so a
+late reply cannot erase a newer login. A 503 with exactly this error
+object on DELETE `/api/session` gives `Error::CurrentSessionEnded`.
+The single-session route uses an earlier response format.
+
+```json
+{"error":"session change committed; restart repairs persistence mirrors"}
+```
+
+All three committed outcomes mean revocation succeeded. Ask the operator to restart the server
 to repair the mirrors. Other 503 replies, including malformed bodies, give
 `Error::Status(503)`. After an uncertain outcome, check the current session
 with a fresh GET. Do not retry DELETE automatically.
@@ -897,6 +907,43 @@ pin again preserves the single header, including on requests built by
 and supply CSRF protection for mutations. After a 401, discover the
 session again, verify the account and reread the affected data. Never
 replay a write automatically.
+
+### Check the session deadline in Rust
+
+Both `--sessions` profiles can read a binding from a successful signed-in
+`GET /api/session`. Supply all occurrences of the two headers from the
+same response. The transport must check the intended account in the body
+and the deployment pins. It keeps the cookie and handles CSRF.
+
+```rust
+use std::time::Duration;
+use web::client::{sessions::Binding, Error, Outgoing};
+
+fn bind_if_current<'a>(
+    session: &'a Binding,
+    request: Outgoing<'a>,
+    elapsed: Duration,
+) -> Result<Outgoing<'a>, Error> {
+    session.bind(request, elapsed)
+}
+```
+
+Build the binding with `Binding::from_headers(status, headers)?`, where
+`headers` yields `(&str, &str)` pairs. Names are ASCII case insensitive.
+The response must contain one `X-Semaprax-Session` pin and one
+[`X-Semaprax-Session-Remaining-Ms`](WEBAPP-PROJECTION-V3.md#expiry-in-an-open-tab).
+A missing, repeated, combined or malformed value gives
+`Error::InvalidResponse`. Setup replies lack a duration and cannot make
+this binding. A status other than 200 gives `Error::Status(status)`.
+
+Pass `session.pin()` to a builder such as `sessions::end_current`. In
+the transport callback, measure `elapsed` from **before** sending
+discovery. Call `bind_if_current` immediately before dispatch and
+forward the returned headers once. A conflicting pin or elapsed time
+at or beyond `session.remaining_at_check()` gives `Error::InvalidSession`.
+The duration is a snapshot. The helper reads no clock and sends no
+requests. The server may revoke access earlier. After sleep or uncertain
+timekeeping, check the account and reload its data before sending changes.
 
 ### Change a password from Rust
 

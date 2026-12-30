@@ -1031,7 +1031,8 @@ No browser installation is needed.
 The [session driver](rust-client/sessions.mjs) provides the HTTP transport
 for the [Rust consumer](rust-client/src/bin/session_client.rs). Use
 [`--sessions`](../../docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
-to generate session review. Writers can end other sessions or all sessions and request
+to generate session review and deadline checks. Writers can sign out
+the current session, end other sessions, end all sessions or request
 [password changes](../../docs/WEBAPP-CLIENT-V1.md#change-a-password-from-rust).
 Password changes require `--self-service-password` on the server. Keep
 both passwords out of transport logs and never retry the POST automatically.
@@ -1044,6 +1045,15 @@ from the repository root with an absolute compiler path.
 ```sh
 SEMAPRAX_BIN=/absolute/path/to/semaprax sh platform-tests/webapp-browser-v1/rust-client/verify.sh --sessions-only
 ```
+
+The [binding checks](rust-client/src/bin/session_client/binding.rs)
+exercise both generated profiles with duplicate, missing and malformed
+headers, a conflicting pin and elapsed times just before, at and after
+expiry. They also check the writer's exact committed 503 decoder with
+synthetic responses. The live driver passes both headers from one
+signed-in response over a private pipe. Pinned sign-out rejects a stale
+pin and a missing CSRF token before returning 204 with no replacement
+cookie. A second login stays active.
 
 The current [session caller](rust-client/src/bin/session_client.rs)
 uses `with_session` to bind a generated read to a running Workboard

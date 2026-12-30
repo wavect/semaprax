@@ -326,6 +326,7 @@ pub enum Error {
     Status(u16),
 // @session     InvalidSession,
 // @writer
+// @session     CurrentSessionEnded,
 // @session     SessionsEnded,
 // @session     OtherSessionsEnded,
 // @session     PasswordChanged,
@@ -345,6 +346,7 @@ impl fmt::Display for Error {
 // @session             Self::InvalidSession => f.write_str("invalid session binding"),
 // @writer
 // @session             Self::PasswordChanged => f.write_str("password changed and sessions ended; persistence mirror recovery required"),
+// @session             Self::CurrentSessionEnded => f.write_str("current session ended; restart repairs persistence mirrors"),
 // @session             Self::SessionsEnded => f.write_str("sessions ended; restart repairs persistence mirrors"),
 // @session             Self::OtherSessionsEnded => f.write_str("other sessions ended; restart repairs persistence mirrors"),
 // @common

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[path = "session_client/binding.rs"]
+mod binding;
 #[path = "../session_reader.rs"]
 mod reader;
 #[path = "../session_web.rs"]
@@ -364,11 +366,47 @@ fn ticket_scenario() {
     ));
 }
 
+fn current_scenario() {
+    let [pin, ms, stale]: [String; 3] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let binding = sessions::Binding::from_headers(
+        200,
+        [
+            ("X-Semaprax-Session", pin.as_str()),
+            ("X-Semaprax-Session-Remaining-Ms", ms.as_str()),
+        ],
+    )
+    .unwrap();
+    assert!(binding.pin() == pin);
+    assert_eq!(
+        binding.remaining_at_check(),
+        std::time::Duration::from_millis(ms.parse().unwrap())
+    );
+    assert!(matches!(
+        sessions::end_current(&stale).unwrap().send_with(writer),
+        Err(SendError::Client(Error::Status(401)))
+    ));
+    assert!(matches!(
+        sessions::end_current(binding.pin())
+            .unwrap()
+            .send_with(writer),
+        Err(SendError::Client(Error::Status(403)))
+    ));
+    sessions::end_current(binding.pin())
+        .unwrap()
+        .send_with(writer)
+        .unwrap();
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("current") {
+        current_scenario();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("ticket") {
         ticket_scenario();
         return;
     }
+    binding::check();
     check_contract();
     check_password();
     check_outgoing();

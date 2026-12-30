@@ -1,3 +1,10 @@
+## Sign out one Web session from Rust
+
+- Generated `--sessions` writers can call `end_current` to end only the
+  displayed session. Readers and writers can [check a session deadline](docs/WEBAPP-CLIENT-V1.md#check-the-session-deadline-in-rust)
+  and attach the matching pin before dispatch. The caller still manages
+  cookies, CSRF, account checks and elapsed time (#3685, #3686).
+
 ## Clear private Web views at session expiry
 
 - A signed-in session lookup now includes its remaining lifetime.

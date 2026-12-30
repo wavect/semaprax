@@ -28,6 +28,11 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             "/api/session/others",
             "OtherSessionsEnded",
             "--self-service-password",
+            "end_current",
+            "CurrentSessionEnded",
+            "remaining_at_check",
+            "X-Semaprax-Session-Remaining-Ms",
+            "Binding::from_headers",
         ] {
             assert!(
                 !plain.contains(marker),
@@ -47,15 +52,25 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 "end_others",
                 "/api/session/others",
                 "OtherSessionsEnded",
+                "end_current",
+                "CurrentSessionEnded",
             ] {
                 assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
             }
             assert!(out.contains("with_session") && out.contains("Error::InvalidSession"));
+            assert!(out.contains("X-Semaprax-Session-Remaining-Ms"));
+            assert!(out.contains("remaining_at_check"));
             if mode == "--rust-client" {
                 let (_, client) = out.split_once("pub mod client {").unwrap();
                 let (client, _) = client.split_once("pub mod enums {").unwrap();
                 let (_, sessions) = client.split_once("pub mod sessions {").unwrap();
                 assert!(sessions.contains("pub fn review(pin: &str)"));
+                assert!(sessions.contains("pub struct Binding"));
+                assert!(sessions.contains("pub fn from_headers<'a>("));
+                assert!(sessions.contains("pub fn pin("));
+                assert!(sessions.contains("pub fn remaining_at_check("));
+                assert!(sessions.contains("pub fn bind"));
+                assert_eq!(sessions.contains("pub fn end_current(pin: &str)"), writer);
                 assert_eq!(sessions.contains("pub fn end_all(pin: &str)"), writer);
                 assert_eq!(sessions.contains("pub fn end_others(pin: &str)"), writer);
                 if writer {
@@ -72,6 +87,14 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 }
             } else {
                 assert!(out.contains("client::sessions::review"));
+                assert!(out.contains("client::sessions::Binding::from_headers(status, headers)"));
+                assert!(out.contains("Binding::pin()"));
+                assert!(out.contains("remaining_at_check() -> std::time::Duration"));
+                assert!(out.contains("Binding::bind(out, elapsed)"));
+                assert_eq!(
+                    out.contains("client::sessions::end_current(pin:&str)? -> ()"),
+                    writer
+                );
                 assert_eq!(out.contains("client::sessions::end_all"), writer);
                 assert_eq!(out.contains("client::sessions::end_others"), writer);
                 assert_eq!(out.contains("--self-service-password"), writer);
@@ -79,6 +102,10 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                     assert!(out.contains("client::sessions::change_password(pin:&str, current_password:&str, new_password:&str)? -> ()"));
                     assert!(out.contains("exact committed 503"));
                     assert!(out.contains("Error::PasswordChanged"));
+                    assert!(out.contains(
+                        "DELETE /api/session ends this session only. The exact committed 503"
+                    ));
+                    assert!(out.contains("Error::CurrentSessionEnded"));
                 } else {
                     assert!(out.contains("mod task [read-only]"));
                     assert!(!out.contains("mod member ["));

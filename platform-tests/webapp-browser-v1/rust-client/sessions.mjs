@@ -156,6 +156,43 @@ try {
   }
   assert.deepEqual(await ticketExit, [0, null]);
   assert.equal(creates, 2);
+  // Discover both binding fields from the actual signed-in response. The
+  // second login supplies a distinct stale binding and must survive logout.
+  const survivor = await login(replacement);
+  const discovered = await fetchLocal(session, { headers: {
+    cookie: ticketSession.cookie, "X-Semaprax-Projection": projectionDigest,
+  } });
+  assert.equal(discovered.status, 200);
+  const livePin = discovered.headers.get("x-semaprax-session");
+  const remaining = discovered.headers.get("x-semaprax-session-remaining-ms");
+  assert.ok(/^[a-f0-9]{64}$/.test(livePin) && livePin === ticketSession.pin);
+  assert.ok(/^[1-9][0-9]*$/.test(remaining));
+  await discovered.text();
+  child = spawn(binary, ["current"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
+  const currentExit = once(child, "close");
+  child.stdin.write(JSON.stringify([livePin, remaining, survivor.pin]) + "\n");
+  let requests = 0;
+  for await (const line of createInterface({ input: child.stdout })) {
+    let frame;
+    try { frame = JSON.parse(line); } catch { throw new Error("invalid private sign-out frame"); }
+    const [method, path, headers, body] = frame;
+    const pin = requests === 0 ? survivor.pin : livePin;
+    const status = [401, 403, 204][requests++];
+    assert.ok(method === "DELETE" && path === session && body === null, "unexpected current-session request");
+    assert.ok(JSON.stringify(headers) === JSON.stringify([
+      ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+      ["X-Semaprax-Session", pin],
+    ]), "unexpected current-session headers");
+    const auth = status === 403 ? { cookie: ticketSession.cookie } : await csrf(ticketSession.cookie);
+    const response = await fetchLocal(path, { method, headers: { ...Object.fromEntries(headers), ...auth } });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("set-cookie"), null);
+    child.stdin.write(JSON.stringify([response.status, await response.text()]) + "\n");
+  }
+  assert.deepEqual(await currentExit, [0, null]);
+  assert.equal(requests, 3);
+  assert.equal(await discover(ticketSession.cookie, 401), null);
+  assert.ok(await discover(survivor.cookie, 200) === survivor.pin, "second session did not survive logout");
   console.log("authenticated Workboard Rust session clients passed");
 } finally {
   if (child && child.exitCode === null) child.kill();

@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
-import { loadState, stateSchema, constraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
+import { loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1109,7 +1109,7 @@ async function api(req, res, parts, c) {
         "Read the current row and supply X-Semaprax-If-Row.");
     if (m === "DELETE") {
       if (rowChanged(req, res, t, cur)) return;
-      const constraints = constraintErrors(tables, { path: t.ent.path, id, row: null });
+      const constraints = liveConstraintErrors(tables, { path: t.ent.path, id, row: null });
       if (constraints.length) return verrs(res, constraints);
       const why = referrer(t, id);
       if (why) return fail(res, 409, why);
@@ -1160,7 +1160,7 @@ async function api(req, res, parts, c) {
     if (errors.length) return verrs(res, errors);
     if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
     row.id = hasId ? id : t.next;
-    const constraints = constraintErrors(tables, { path: t.ent.path, id: row.id, row });
+    const constraints = liveConstraintErrors(tables, { path: t.ent.path, id: row.id, row });
     if (constraints.length) return verrs(res, constraints);
     if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     return { c, cur, row, pw };
@@ -1299,7 +1299,7 @@ async function initializeAccount() {
   const { row, errors, pw } = validate(accT, input, null, operator);
   if (errors.length || pw === null) return false;
   row.id = accT.next;
-  if (!allowed(row) || constraintErrors(tables, { path: accT.ent.path, id: row.id, row }).length) return false;
+  if (!allowed(row) || liveConstraintErrors(tables, { path: accT.ent.path, id: row.id, row }).length) return false;
 
   // The directory was empty. Exit on either outcome, with no live state
   // to roll back. Only the atomic snapshot can make this account durable.

@@ -15,18 +15,58 @@ export function constraintErrors(tables, change = null) {
     else values.set(change.id, change.row);
     rows.set(change.path, values);
   }
-  const errors = [];
   for (const [path, t] of tables) for (const rule of t.ent.constraints || []) {
     const other = rows.get(rule.other);
     if (!other) throw new Error("constraint references unknown entity " + rule.other);
     for (const row of rows.get(path).values()) for (const candidate of other.values()) {
       if (path === rule.other && row.id === candidate.id) continue;
-      let ok; try { ok = rule.test(row, candidate) === true; } catch { ok = false; }
-      if (!ok) { errors.push({ field: !change || change.path === path ? rule.fields[0] || "" : "", message: `${t.ent.name}: ${rule.name} cross-row constraint failed` }); return errors; }
+      if (!passesPair(rule, row, candidate)) return pairFailure(t, rule, !change || change.path === path);
     }
   }
-  return errors;
+  return [];
 }
+
+function passesPair(rule, row, other) {
+  try { return rule.test(row, other) === true; } catch { return false; }
+}
+
+function pairFailure(t, rule, local) {
+  return [{ field: local ? rule.fields[0] || "" : "", message: `${t.ent.name}: ${rule.name} cross-row constraint failed` }];
+}
+
+// Only the live writer may assume all committed pairs already passed.
+// Rules read exactly two rows. A deletion introduces no pairs, and an
+// insertion or replacement affects only pairs containing its new row.
+// Startup, recovery and migration must always use the full check above.
+export function liveConstraintErrors(tables, change) {
+  const { path, id, row } = change;
+  if (row === null) return [];
+  for (const [left, t] of tables) for (const rule of t.ent.constraints || []) {
+    const local = left === path, incoming = rule.other === path;
+    if (!local && !incoming) continue;
+    const other = tables.get(rule.other);
+    if (!other) throw new Error("constraint references unknown entity " + rule.other);
+    // Preserve the full scan's order. On a self-join a replacement keeps
+    // its original position, while an insertion follows the committed rows.
+    const outgoing = () => {
+      for (const candidate of other.rows.values()) {
+        if (incoming && candidate.id === id) continue;
+        if (!passesPair(rule, row, candidate)) return false;
+      }
+      return true;
+    };
+    if (incoming) {
+      for (const current of t.rows.values()) {
+        if (local && current.id === id) {
+          if (!outgoing()) return pairFailure(t, rule, true);
+        } else if (!passesPair(rule, current, row)) return pairFailure(t, rule, local);
+      }
+    }
+    if (local && (!incoming || !t.rows.has(id)) && !outgoing()) return pairFailure(t, rule, true);
+  }
+  return [];
+}
+
 // Only errors raised during target validation get a migration code.
 // Historical failures still indicate that the supplied backup is invalid.
 class ConstraintFailure extends Error {}

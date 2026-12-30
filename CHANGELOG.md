@@ -1,3 +1,9 @@
+## Exact fold results
+
+- [Prove the result of a scalar countdown](scripts/graph_review/FOLD-PROOF.md)
+  for every seed in its residue interval. The checker rejects possible
+  signed overflow and can replay a saved proof (#3627).
+
 ## Parallel countdown folds
 
 - Use [`parallel`](docs/SCOPED-PAIR-V1.md#bounded-countdown-folds) to

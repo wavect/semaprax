@@ -6,6 +6,9 @@ on private copies, uses the resulting typed graph to construct Z3
 obligations and emits a single read-only report. Use it when code calls
 a helper, contains a recursive group or selects among tagged alternatives.
 
+For a fixed-trip multiply-add-remainder loop, [prove a selected fold](FOLD-PROOF.md)
+over the stated seed interval with the separate arithmetic checker.
+
 ## A checked example
 
 In [the example](variant-contract.spx), zero constructs `Choice::None`.

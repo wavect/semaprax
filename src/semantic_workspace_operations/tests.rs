@@ -1512,14 +1512,6 @@ fn operations_evidence_and_verification_are_exact_one_build_kats() {
         .operations_evidence_digest()
         .starts_with("sha256:"));
     assert_eq!(
-        raw_sha256(artifacts.workspace_change_evidence().as_bytes()),
-        wire_pin("sha256:c3a7834f9a9c41b7000cd4707ede5aa438bc88e30d88f807e5e63a2cfdfa37f9")
-    );
-    assert_eq!(
-        raw_sha256(artifacts.operations_evidence().as_bytes()),
-        wire_pin("sha256:8c16f86e0a668ef523f2a4d4d3cc7a74d803ab8102726baf117e4d7a6e84f7f1")
-    );
-    assert_eq!(
         artifacts.operations_proposal_digest(),
         proposal_digest(&fixture.proposal_source)
     );
@@ -1545,8 +1537,16 @@ fn operations_evidence_and_verification_are_exact_one_build_kats() {
         expected
     });
     assert_eq!(
-        raw_sha256(receipt.as_bytes()),
-        wire_pin("sha256:9faff8393c8f2911cc59c09109a031d6cefbb33ec1b4d0beeaa945a2f731f034")
+        [
+            raw_sha256(artifacts.workspace_change_evidence().as_bytes()),
+            raw_sha256(artifacts.operations_evidence().as_bytes()),
+            raw_sha256(receipt.as_bytes()),
+        ],
+        [
+            wire_pin("sha256:c3a7834f9a9c41b7000cd4707ede5aa438bc88e30d88f807e5e63a2cfdfa37f9"),
+            wire_pin("sha256:8c16f86e0a668ef523f2a4d4d3cc7a74d803ab8102726baf117e4d7a6e84f7f1"),
+            wire_pin("sha256:9faff8393c8f2911cc59c09109a031d6cefbb33ec1b4d0beeaa945a2f731f034"),
+        ]
     );
     let value: Value = serde_json::from_str(receipt.trim_end()).unwrap();
     assert_eq!(

@@ -51,7 +51,8 @@ fn suffix_bit(name: &str) -> u32 {
     1u32 << (((last * 13) ^ name.len()) % 32)
 }
 
-#[cfg(all(test, target_pointer_width = "64"))]
+#[cfg(test)]
+#[cfg(target_pointer_width = "64")]
 #[path = "suffix_tests.rs"]
 mod suffix_tests;
 

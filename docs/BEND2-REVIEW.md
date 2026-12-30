@@ -485,3 +485,46 @@ python3 -IB benchmarks/bend2-law-v1/word_comparison.py \
   --semaprax "$SPX" --revision "$BUILD_COMMIT" \
   --prior "$PAIR_SCRATCH" --scratch "$EMPTY_SCRATCH"
 ```
+
+## Two consecutive steps per loop, 30 December 2026
+
+[Plain](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain-two.spx)
+and [pair](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-two.spx)
+still call the same step function on every term. The loop now consumes
+two terms at a time. At remaining count r > 1, it visits r − 1 and
+r − 2 in order. The second call receives the first result. Subtracting
+two is safe and leaves the same state as two original iterations. A
+remaining count of one consumes zero once. Nonpositive counts preserve
+the initial value. Interpreter probes for both Boolean values at counts
+−1, 0, 1, 2, 3, 7 and 10 agreed with the sequential oracle in both
+fixtures. The true branch returns its input, so it ends at zero on any
+nonempty walk.
+
+The [driver](../benchmarks/bend2-law-v1/countdown.py) verifies the exact
+source edit against the preceding word fixtures and rechecks both pairs
+of archived controls. In [this run](../benchmarks/bend2-law-v1/evidence/countdown-v1.json)
+all 42 processes produced 1953391233. One warmup per arm preceded six
+balanced blocks. Each median includes startup, output and exit on the
+same arm64 Darwin host with the preceding compiler versions and flags.
+
+| Source shape | Plain median, ms | Untaken branch median, ms | Plain / branch source bytes | Plain / branch executable bytes |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX one step | 14.552 | 14.990 | 960 / 1,004 | 33,432 / 33,432 |
+| SEMAPRAX two steps | 6.878 | 6.685 | 1,056 / 1,100 | 33,432 / 33,432 |
+| Bend 2 one step | 11.932 | 50.247 | 543 / 535 | 71,288 / 71,704 |
+
+In the plain SEMAPRAX binary, Apple clang 21 reduced the two dependent
+updates to a 32-bit multiply-add by 961. The additive term decreases by
+64 each iteration. Expanding 31 × (31 × acc + r − 1) + r − 2 gives
+961 × acc + 32 × r − 33, which explains both constants. This is the
+optimizer's result for a fixed entry point. The extra 96 source bytes
+buy a speedup here. The default compiler does not rewrite user loops.
+The Bend controls still take one step at a time in this experiment.
+
+Replay with trusted local tools in the offline sandbox, the original
+reachable-pair archive, the word comparison archive and an empty directory.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/countdown.py --semaprax "$SPX" \
+  --scratch "$EMPTY_SCRATCH" --word "$WORD_SCRATCH" --prior "$PAIR_SCRATCH"
+```

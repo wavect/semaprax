@@ -1,0 +1,48 @@
+module dispatch;
+
+@id("dispatch.low")
+fn low(n: i64) -> i64
+{
+    n / 2
+}
+
+@id("dispatch.high")
+fn high(n: i64) -> i64
+{
+    n - n / 2
+}
+
+@id("std.num.overflow.wrapping_mul_add_u32")
+fn wrapping_mul_add_u32(left: i64, right: i64, addend: i64) -> i64
+    ensures result >= 0 && result <= 4294967295
+{
+    let a = i64_bit_and(left, 4294967295);
+    let b = i64_bit_xor(i64_bit_and(right, 4294967295), 2147483648) - 2147483648;
+    let c = i64_bit_and(addend, 4294967295);
+    i64_bit_and(a * b + c, 4294967295)
+}
+
+@id("dispatch.step")
+fn step(n: i64, acc: i64, rare: bool) -> i64
+{
+    if rare { let pair = parallel(low(n), high(n)); pair.left + pair.right } else { wrapping_mul_add_u32(acc, 31, n) }
+}
+
+@id("dispatch.walk")
+fn walk(count: i64, rare: bool) -> i64
+{
+    let mut acc = 1;
+    let mut remaining = count;
+    while remaining > 1 {
+        acc = step(remaining - 1, acc, rare);
+        remaining = remaining - 2;
+        acc = step(remaining, acc, rare);
+    }
+    if remaining == 1 { step(0, acc, rare) } else { acc }
+}
+
+@id("dispatch.main")
+fn main() -> i64
+{
+    walk(12000000, false)
+}

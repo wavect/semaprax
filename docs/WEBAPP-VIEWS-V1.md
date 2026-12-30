@@ -562,3 +562,37 @@ These values initialize the create form once, before preview. Editing a
 saved row starts from its stored values. Validation and permissions apply
 as usual. The API still requires every stored field, even when the browser
 supplies a starting value. Defaults add no collection, CSV column or migration.
+
+## Fields updated by actions
+
+Use `<Entity>LockedDefaults` as the result of `<entity>_defaults()` to
+protect a set of stored fields. For example, the
+[request tracker](../examples/request-web/tracker.spx) declares
+
+```spx
+record RequestLockedDefaults {
+    state: i64,
+}
+
+fn request_defaults() -> RequestLockedDefaults
+{
+    RequestLockedDefaults { state: 0 }
+}
+```
+
+The same literal, type and isolation checks as editable defaults apply.
+Choose one defaults record per entity. Every member of the locked record
+is protected. The browser displays disabled controls and sends the full
+row. The API listing marks these fields with `locked(state)` in this example.
+
+- Creation must supply the declared initial values. An ordinary PUT must
+  supply each protected field's current value. The server compares decoded
+  values after reading the body. A difference returns HTTP 400 without a
+  write or audit entry. Stale guarded writes can fail earlier.
+- A named action can change the fields after the usual permission, row
+  and transition checks. Keep allowed changes in the action and enforce
+  valid stored states in the record. A protected field with no action to
+  change it stays fixed for that row's lifetime through the API.
+- This convention leaves deletion, operator restore and migrations unchanged.
+  It does not authenticate users or protect against an operator changing
+  storage. Regenerate and deploy the server together with its schema.

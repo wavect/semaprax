@@ -62,10 +62,10 @@ fn i64_max() -> i64
 
 fn word_clip(value: i64) -> i64
 {
-    i64_min(i64_max(value, i64_min()), i64_max())
+    min(max(value, i64_min()), i64_max())
 }
 
 fn word_magnitude(value: i64) -> i64
 {
-    i64_abs(value)
+    abs(value)
 }

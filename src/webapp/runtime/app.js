@@ -1075,6 +1075,9 @@ function formView(e, row, current, proposal) {
   for (const f of e.fields) {
     ctl[f.name] = inputFor(f); errBox[f.name] = h("div", { class: "err" });
   }
+  for (const field of e.defaults || []) {
+    if (field.locked) ctl[field.name].disabled = true;
+  }
   const fields = !isAcc && (e.form || hints.size || messages.size)
     ? (e.form || e.fields).map(({ name, label }, i) => {
       const error = "form-error-" + i, hint = "form-hint-" + i;

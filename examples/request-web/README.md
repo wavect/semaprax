@@ -11,6 +11,39 @@ the generated `requests.step` binding and displays its result. The demo
 models events locally. It issues no application requests and loses its
 history on reload.
 
+## Run the full-stack tracker
+
+[tracker.spx](tracker.spx) generates the forms, row actions, computed
+fields and persistent Node server from one SEMAPRAX file. From the
+repository root, use a fresh private directory and Node 22 or later.
+
+```sh
+ROOT="$(mktemp -d)"
+"$SPX" webapp examples/request-web/tracker.spx -o "$ROOT/site"
+"$SPX" webapp examples/request-web/tracker.spx --verify-site "$ROOT/site"
+node "$ROOT/site/server.mjs" --host 127.0.0.1 --port 0 --data "$ROOT/data"
+```
+
+Open the printed address. Create a request with a title. Start ticket 2,
+cancel it and then try finishing it. The phase stays Idle and the ticket
+stays 2, even after reloading. Start and finish ticket 3 to see Visible.
+The [locked state](../../docs/WEBAPP-VIEWS-V1.md#fields-updated-by-actions)
+prevents an ordinary title edit from resetting the ticket. An accepted
+action can add history even when its result leaves state unchanged.
+
+This is an account-free local app. Anyone with access can submit actions
+or delete a row. A new row has its own sequence. The proof below applies
+to the scalar source. Server storage, action dispatch and the generated
+JavaScript have separate executable checks.
+
+With the browser dependencies installed, stop the server and run the
+[Chromium and HTTP tests](../../platform-tests/webapp-browser-v1/tests/request-tracker.spec.mjs)
+against temporary data.
+
+```sh
+(cd platform-tests/webapp-browser-v1 && SEMAPRAX_TRACKER_ROOT="$ROOT/site" ./node_modules/.bin/playwright test tests/request-tracker.spec.mjs --workers=1)
+```
+
 ## What the proof covers
 
 A state is a nonnegative signed word. The high bits hold the largest

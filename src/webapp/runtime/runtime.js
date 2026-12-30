@@ -186,7 +186,9 @@ export function synthesizeRow(ent, enums, refs, budget = 20000, opt = {}) {
     if (s !== "" && !lits.includes(s)) lits.push(s);
   }
   const more = opt.vary ? [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((i) => [...lits.flatMap((l) => [l + "abcd" + i, "abcd" + i + l + "x.io"]), "abcd" + i]) : [];
+  const locked = new Map((ent.defaults || []).filter(d => d.locked).map(d => [d.name, d.value]));
   const cand = (f) => {
+    if (locked.has(f.name)) return [locked.get(f.name)];
     if (Object.hasOwn(fixed, f.name)) return [fixed[f.name]];
     switch (f.type) {
       case "string": return [...new Set(["", ...lits.flatMap((l) => [l + "abcd", "abcd" + l + "x.io"]), "ab", "abc", "abcd", "abcdefgh", ...more])];

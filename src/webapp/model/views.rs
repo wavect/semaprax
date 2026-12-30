@@ -110,10 +110,12 @@ pub(super) fn separate<'p>(
         let Some(owner) = owners.next() else {
             return Err(error("no matching entity"));
         };
+        let locked =
+            role == Presentation::Defaults && *name == format!("{}LockedDefaults", owner.name);
         if owners.next().is_some()
             || owner.path != path
             || default_policy_kind(&function.name).is_some()
-            || *name != format!("{}{record_suffix}", owner.name)
+            || (!locked && *name != format!("{}{record_suffix}", owner.name))
             || !arguments.is_empty()
             || owner.fields.iter().any(|field| field.name == role.label())
         {
@@ -156,10 +158,16 @@ pub(super) fn separate<'p>(
             return Err(error("a second convention shadows the presentation record"));
         }
         if role == Presentation::Defaults {
-            defaults.insert(
-                owner.path.clone(),
-                super::defaults::project(function, owner, record)?,
-            );
+            let fields = super::defaults::project(function, owner, record, locked)?;
+            let locked_fields = locked.then(|| {
+                record
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            });
+            defaults.insert(owner.path.clone(), (fields, locked_fields));
         }
         let options = match role {
             Presentation::Controls => Some(&mut controls),
@@ -185,8 +193,11 @@ pub(super) fn separate<'p>(
         presentations.insert(function.name.as_str(), role);
     }
     entities.retain_mut(|e| {
-        if let Some(fields) = defaults.remove(&e.path) {
+        if let Some((fields, locked)) = defaults.remove(&e.path) {
             e.defaults = fields;
+            if let Some(names) = locked {
+                e.summary.push(format!("locked({names})"));
+            }
         }
         if let Some(fields) = controls.remove(&e.path) {
             e.controls = fields;

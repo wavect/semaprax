@@ -1,3 +1,10 @@
+## Reserve Web fields for named actions
+
+- The [full-stack request tracker](examples/request-web/README.md#run-the-full-stack-tracker)
+  uses a locked default to prevent edits from rolling back the last
+  accepted ticket. The server checks the initial state on creation and
+  compares ordinary updates with the current row (#3747, #3748).
+
 ## Use signed words on both sides of a Web app
 
 - The [Web projection](docs/WEBAPP-PROJECTION-V1.md#expression-subset-and-semantics)

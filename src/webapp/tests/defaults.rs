@@ -168,3 +168,35 @@ fn task_defaults() -> TaskDefaults {{ TaskDefaults {{ {value} }} }}"
         assert!(errors[0].message.contains("defaults"), "{errors:?}");
     }
 }
+
+#[test]
+fn locked_defaults_emit_lock_and_keep_restrictions() {
+    let locked = DEFAULTS.replace("TaskDefaults", "TaskLockedDefaults");
+    let source = format!("{ENTITY}{locked}");
+    let generated = generate(&write_temp("locked-defaults", &source)).unwrap();
+    let js = schema(&generated);
+    assert!(js.contains(r#"{ name: "points", value: 3n, locked: true }"#));
+    assert!(!js.contains("TaskLockedDefaults"));
+    for (name, invalid) in [
+        (
+            "parameter",
+            locked.replace("task_defaults()", "task_defaults(points: i64)"),
+        ),
+        ("expression", locked.replace("points: 3", "points: 1 + 2")),
+        ("unknown", locked.replace("points", "missing")),
+        (
+            "contract",
+            locked.replace(
+                "-> TaskLockedDefaults {",
+                "-> TaskLockedDefaults requires true {",
+            ),
+        ),
+    ] {
+        let errors = generate(&write_temp(
+            &format!("locked-defaults-{name}"),
+            &format!("{ENTITY}{invalid}"),
+        ))
+        .unwrap_err();
+        assert_eq!(errors[0].code, "SPX-WA102", "{name}: {errors:?}");
+    }
+}

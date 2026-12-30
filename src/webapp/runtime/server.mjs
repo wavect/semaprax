@@ -1252,6 +1252,15 @@ async function api(req, res, parts, c) {
     }
     const { row, errors, pw } = validate(t, input, cur, c);
     if (errors.length) return verrs(res, errors);
+    // Compare decoded scalar values against the live row after reading the
+    // body. Only a declared action can supply a replacement for a locked field.
+    if (!action) {
+      for (const field of t.ent.defaults || []) {
+        if (field.locked && row[field.name] !== (cur ? cur[field.name] : field.value))
+          errors.push({ field: field.name, message: "must keep the locked value" });
+      }
+      if (errors.length) return verrs(res, errors);
+    }
     if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
     row.id = hasId ? id : t.next;
     const constraints = liveConstraintErrors(tables, { path: t.ent.path, id: row.id, row });

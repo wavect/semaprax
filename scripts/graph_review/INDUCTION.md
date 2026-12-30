@@ -75,8 +75,10 @@ See [five live repair controls](test_recursive_repair.py).
    Direct self-calls form recursive edges too.
 2. Every called function supplies its result expression via its first
    guarantee, `ensures result == expression`. The expression can depend on
-   arguments but cannot use `result`. Contracts must be call-free. Every
-   function needs a guarantee to earn a proof. Missing summaries,
+   arguments but cannot use `result`, including inside builtin operands.
+   Contracts admit signed i64 AND, OR and XOR builtins but no user calls,
+   even nested in a builtin argument. Every function needs a guarantee to
+   earn a proof. Missing summaries,
    unsupported expressions and unknown solver results never justify
    an induction hypothesis.
 3. For each root check ordered requirement safety and require an
@@ -89,7 +91,9 @@ See [five live repair controls](test_recursive_repair.py).
    Disable exactly one marker. Safety then fails precisely on paths
    requiring that call. This retains the conditional and short-circuit
    semantics of the checked lowering. A call in an untaken branch
-   imposes no descent condition on that input.
+   imposes no descent condition on that input. The checker evaluates builtins
+   as scalar operations. A user call in either operand still contributes
+   its own reachability and descent obligation.
 5. On each reachable edge inside a recursive group, form a tuple from
    **all signed 64-bit parameters in declaration order**. Require
    matching nonempty arity, nonnegative values on both sides and strict
@@ -144,7 +148,11 @@ redirect stdout onto a source file or a receipt you still need.
 ## Resource and trust limits
 
 Inputs are pure, by-value `bool` and `i64` functions in the
-[scalar expression subset](BODY_PROOF.md#limits-and-trust). Use
+[scalar expression subset](BODY_PROOF.md#limits-and-trust), including signed
+AND, OR and XOR in bodies, requirements and guarantees. Both operands must
+be safe, even when a mask clears their bits. Builtin identities and signatures
+must be unambiguous. Concrete replay independently evaluates these operations
+and checks the result against the interpreter trace. Use
 [call verification](CALL_PROOF.md) for nonrecursive generic instances.
 There is no cross-module or generic induction in this command.
 

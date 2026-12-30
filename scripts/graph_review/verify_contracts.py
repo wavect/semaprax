@@ -21,14 +21,13 @@ from regression import require
 def tool_ids(*, variant_induction=False):
     tools = prove_induction.tool_ids()
     import variant_calls
-    import call_eval
 
     if variant_induction:
         import induct_variants
 
         path = Path(induct_variants.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
-    for module in (variant_terms, variant_calls, call_eval, sys.modules[__name__]):
+    for module in (variant_terms, variant_calls, sys.modules[__name__]):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
@@ -209,13 +208,7 @@ def _analyze(compiler, data, raw, binary, variant_induction):
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
     builtins = call_eval.BITWISE if scalar_words else frozenset()
-    bitwise = bool(builtins) and any(
-        name in builtins
-        for node in nodes.values()
-        for name in prove_calls.dependencies(
-            [node["requires_graph"], node["body"], node["ensures_graph"]]
-        )
-    )
+    bitwise = scalar_words and prove_induction.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
     if variant_induction:
         import induct_variants

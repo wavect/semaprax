@@ -145,6 +145,75 @@ class InductionTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("SPX"), "set SPX to a trusted compiler")
 class LiveTests(unittest.TestCase):
+    def test_bitwise_standalone_matches_module_and_replays(self):
+        source = """module word;
+@id("word.mask")
+fn mask(n: i64, x: i64) -> i64
+    requires n >= 0 && x >= 0
+    ensures result == i64_bit_and(x, 255)
+{
+    if n == 0 { i64_bit_and(x, 255) } else { i64_bit_or(mask(n - 1, x), i64_bit_xor(0, 0)) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 123 { mask(3, 123) }
+"""
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "word.spx"
+
+            def run(command, text, expected):
+                path.write_text(text)
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        Path(__file__).with_name(command),
+                        "--source",
+                        path,
+                        "--compiler",
+                        os.environ["SPX"],
+                        "--scratch",
+                        work,
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    proc.returncode, expected, (proc.stderr, proc.stdout[-900:])
+                )
+                self.assertEqual(proc.stderr, b"")
+                return json.loads(proc.stdout)
+
+            standalone = run("prove_induction.py", source, 0)
+            module = run("verify_contracts.py", source, 0)
+            self.assertEqual(module["engine"], "induction")
+            self.assertIn("call_eval.py", standalone["tools"]["review"])
+            self.assertEqual(
+                standalone["profile"], "checked-scalar-bitwise-lexicographic.v1"
+            )
+            self.assertEqual(standalone["functions"], module["functions"])
+            down = next(r for r in standalone["functions"] if r["id"] == "word.mask")
+            self.assertTrue(
+                any(o["reason"] == "strict descent" for o in down["obligations"])
+            )
+
+            stalled = run(
+                "prove_induction.py", source.replace("mask(n - 1, x)", "mask(n, x)"), 4
+            )
+            down = next(r for r in stalled["functions"] if r["id"] == "word.mask")
+            self.assertTrue(
+                any(o["reason"] == "rank rejected" for o in down["obligations"])
+            )
+
+            bad = source.replace(
+                "if n == 0 { i64_bit_and(x, 255) }",
+                "if n == 0 { i64_bit_and(x + 9223372036854775807 + 1, 0) }",
+            )
+            failed = run("prove_induction.py", bad, 3)
+            down = next(r for r in failed["functions"] if r["id"] == "word.mask")
+            self.assertEqual(down["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(down["replay"]["status"]["code"], 1)
+
     def test_regeneration_rejects_stale_and_truncated_receipts(self):
         command = Path(__file__).with_name("prove_induction.py").resolve()
         fixtures = command.parents[2] / "benchmarks/cross-language-v1/vera/recursion"

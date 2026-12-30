@@ -7,6 +7,10 @@
 
 ## Induction over bitwise expressions
 
+- [Prove recursive scalar functions](scripts/graph_review/INDUCTION.md)
+  with the standalone command and the module checker. Both check calls
+  inside bitwise expressions and replay concrete failures (#3623).
+
 - State exact masked results in recursive scalar contracts. The verifier
   checks the summary on every admitted input and rejects references to
   the result inside its own definition (#3619).

@@ -54,8 +54,10 @@ must prove the guarantee on its own domain. A summary cannot refer to
 
 User calls in a body still generate dependency or descent obligations
 when nested in either operand. Contracts cannot call user functions,
-including through a builtin argument. The standalone `prove_induction.py`,
-variant and generic profiles retain their earlier restrictions.
+including through a builtin argument. The standalone
+[prove_induction.py](INDUCTION.md) supports the same ordinary scalar induction
+profile, including these operations and independent concrete replay. Variant
+and generic profiles retain their earlier restrictions.
 
 For example, consider a function with `requires n >= 0` and
 `ensures result == 0`. The [recursive regression](test_verify_contracts.py)

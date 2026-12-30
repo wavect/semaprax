@@ -67,6 +67,60 @@ class Selection(unittest.TestCase):
             verify.render(report, True, 2048, compact)
 
 
+@unittest.skipUnless(importlib.util.find_spec("z3"), "Z3 required")
+class VariantRank(unittest.TestCase):
+    def test_payload_order_padding_and_adjacent_scalar(self):
+        import induct_variants
+        import variant_calls
+        import z3
+
+        bv = lambda n: z3.BitVecVal(n, 64)
+        node = {"params": [{"type_id": "State"}, {"type_id": "i64"}]}
+        types = {
+            "State": (None, {
+                "Pair": {"z_outer": "i64", "flag": "bool", "a_inner": "i64"},
+                "Single": {"only": "i64"},
+                "Empty": {"enabled": "bool"},
+            })
+        }
+        fields = {
+            "z_outer": bv(5), "flag": z3.BoolVal(True), "a_inner": bv(9),
+            "only": bv(-7), "enabled": z3.BoolVal(False),
+        }
+        for tag, expected in ((0, [5, 9, 3]), (1, [7, 0, 3]), (2, [0, 0, 3])):
+            with self.subTest(tag=tag):
+                case_fields = dict(fields)
+                if tag != 0:
+                    case_fields.update(z_outer=bv(-5), a_inner=bv(-9), only=bv(7))
+                value = variant_calls.Value(bv(tag), case_fields)
+                result = induct_variants.rank(node, [value, bv(3)], types)
+                self.assertEqual([z3.simplify(x).as_signed_long() for x in result], expected)
+
+        empty_types = {"State": (None, {"Empty": {"enabled": "bool"}})}
+        value = variant_calls.Value(bv(0), {"enabled": z3.BoolVal(True)})
+        result = induct_variants.rank(node, [value, bv(3)], empty_types)
+        self.assertEqual([z3.simplify(x).as_signed_long() for x in result], [0, 3])
+
+    def test_lexicographic_descent_requires_nonnegative_equal_width(self):
+        import induct_variants
+        import z3
+
+        bv = lambda n: z3.BitVecVal(n, 64)
+        cases = (
+            ([2, 1, 4], [1, 9, 4], True),
+            ([2, 1, 4], [1, -1, 4], False),
+            ([-1, 1, 4], [-2, 9, 4], False),
+            ([1, 9, 4], [2, 0, 4], False),
+            ([2, 1, 4], [2, 1, 4], False),
+        )
+        for before, after, expected in cases:
+            with self.subTest(before=before, after=after):
+                formula = induct_variants.descent(list(map(bv, before)), list(map(bv, after)))
+                self.assertEqual(z3.is_true(z3.simplify(formula)), expected)
+        self.assertIsNone(induct_variants.descent([bv(1)], [bv(0), bv(0)]))
+        self.assertIsNone(induct_variants.descent([], []))
+
+
 @unittest.skipUnless(
     os.environ.get("SPX") and importlib.util.find_spec("z3"), "SPX and Z3 required"
 )

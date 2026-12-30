@@ -623,3 +623,35 @@ and `--prior` supplies the two-step Bend executables.
 python3 -IB benchmarks/bend2-law-v1/countdown.py --fixed --semaprax "$SPX" \
   --scratch "$EMPTY_SCRATCH" --word "$COUNTDOWN_SCRATCH" --prior "$TWO_STEP_SCRATCH"
 ```
+
+## Can clang get the same speedup automatically?
+
+On the original one-step programs, the answer for a two-way clang loop
+hint was no. [The experiment](../benchmarks/bend2-law-v1/unroll.py)
+checked the archived source, C, flags, clang and executables against the
+word comparison receipt. It added only `#pragma clang loop unroll_count(2)`
+at the unique application loop in each complete translation unit.
+
+| One-step input | Original median ms | Hinted median ms |
+| --- | ---: | ---: |
+| Plain | 15.277 | 15.526 |
+| Reachable but untaken fork | 15.333 | 15.581 |
+
+All [36 processes](../benchmarks/bend2-law-v1/evidence/unroll-v1.json)
+returned 1953391233, including one warmup per arm before eight balanced
+blocks. Each executable occupied 33,432 bytes. On arm64, `otool -tv`
+showed the same six instructions per loop from `sub w10, w9, w8` through
+`b.hi` in the original and hinted mains. The binary hashes differed.
+The small timing differences give no evidence of an improvement.
+
+A separate loop calling a `noduplicate` function failed compilation under
+the same warning policy with `-Werror,-Wpass-failed=transform-warning`.
+The sandbox also denied xcrun cache writes during successful builds.
+A blanket hint could break builds. The compiler stays unchanged.
+
+Replay on the recorded host with the original word comparison scratch
+directory and another empty directory, in the same offline environment.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/unroll.py --word "$WORD_SCRATCH" --scratch "$EMPTY_SCRATCH"
+```

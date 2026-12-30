@@ -182,7 +182,9 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
         "release notes renderer failed: {}",
         String::from_utf8_lossy(&notes.stderr)
     );
-    let notes = String::from_utf8(notes.stdout).expect("release notes must be UTF-8");
+    let notes = String::from_utf8(notes.stdout)
+        .expect("release notes must be UTF-8")
+        .replace("\r\n", "\n");
     let title = format!("SEMAPRAX v{version} is beta software.");
     let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     let heading = format!("\n## {version} — ");

@@ -190,7 +190,7 @@ source and compiler when the contract changes.
 | Preview incoming links | `GET /api/{entity}/{id}/links?limit=N` | 200, [readable totals and up to N labels per field](WEBAPP-PROJECTION-V3.md#incoming-links) | HTTP only |
 | Row history | `GET /api/{entity}/{id}/history` | 200 | HTTP only |
 | Audit | `GET /api/audit` | 200 | HTTP only |
-| CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
+| CSRF discovery | `GET /api/session/csrf` | 200 | [Writer](#obtain-a-csrf-token) with `client::csrf()` or [`prepare_create()`](#create-once-from-rust) |
 | Discover a signed-in session | `GET /api/session` | 200 | [Reader or writer with `--sessions`](#sign-in-and-confirm-the-account) |
 | Sign in | `POST /api/session` | 200 | [Writer with `--sessions`](#sign-in-and-confirm-the-account) |
 | Sign out this session | `DELETE /api/session` | 204, keeps other sessions | [Writer with `--sessions`](#manage-sessions-from-rust) |
@@ -664,6 +664,21 @@ and action replies must match the requested ID. A successful delete must
 have an empty body. Even a new computed field can make a previous Rust
 client reject a response. Deploy matching schemas and clients together.
 
+## Obtain a CSRF token
+
+Writers can use `client::csrf().send_with(send)?` before signing in,
+signing out or changing a row. This works with or without accounts.
+The async form is `client::csrf().send_with_async(send).await?`. The
+generated GET carries the same source and optional projection pins as
+other requests. Preserve the seed cookie in the host's cookie jar.
+
+The result is a `client::CsrfToken`. Add its `header()` pair once to the
+mutation's outgoing headers. The token must be a string of 64 lowercase
+hexadecimal digits in a JSON object with exactly one `token` field.
+A malformed response gives `Error::InvalidResponse`. Only the server
+can check the token against the cookies. Refresh it when the session
+changes. Keep the token and cookie out of logs.
+
 ## Create once from Rust
 
 A lost reply can leave the client unsure whether the server created a row.
@@ -675,15 +690,35 @@ an ordinary create without that header gets 428. Check for
 `X-Semaprax-Require-Create-Ticket: 1` on API GETs. Using the ticket builder
 works under either policy.
 
-1. Add the header pair `task::CREATE_FOR` to the transport's normal
-   `GET /api/session/csrf` request. Retain the CSRF cookie and token.
-2. Read `client::CREATE_TICKET_HEADER` from that response. Pass the value
-   to `task::create_ticket`. A missing or malformed value is a reason to
-   stop. Never substitute an ordinary create.
-3. Keep the typed ticket with the draft. Send the request with
-   `send_with` or `send_with_async` and forward every header from
-   `out.headers()`. Apply `with_session` first when using a session pin.
-   The ticket is separate from the optional row header.
+Use `task::prepare_create()` to obtain the CSRF token and typed ticket
+from one GET. The generated request adds `task::CREATE_FOR`. Forward
+`out.headers()` once, applying `with_session` first for a pinned session.
+Keep the seed cookie. Return a `client::TicketReply` containing the
+[ordinary response](#use-one-rust-transport) and a `Vec<String>` of all
+`X-Semaprax-Create-Ticket` values from that same exchange. A missing,
+repeated, combined or malformed ticket fails before either value is
+returned. The async form is `task::prepare_create().send_with_async(send).await?`.
+
+```rust
+use web::{client, task};
+
+fn reserve<E>(
+    send: impl FnOnce(client::Outgoing<'_>) -> Result<client::TicketReply, E>,
+) -> Result<(client::CsrfToken, client::CreateTicket<task::Row>), client::SendError<E>> {
+    task::prepare_create().send_with(send)
+}
+```
+
+Retain both values with the draft. Forward `out.headers()` from the
+ticketed POST and add the token's `header()` once. The ticket is
+separate from any row guard. A low-level transport can still add
+`task::CREATE_FOR` to CSRF discovery and feed the single
+`client::CREATE_TICKET_HEADER` value to `task::create_ticket`.
+Never substitute an ordinary create on failure.
+
+When regenerating writer clients, include the new `create_for` field
+in exhaustive `Outgoing` patterns or use `..`. Code that forwards
+`headers()` already includes the field when applicable.
 
 ```rust
 use web::{client, task};
@@ -1028,7 +1063,7 @@ Do not forward credentials or request tokens across origins. Avoid logging
 secrets, row contents or request bodies. The generated module acquires
 no credentials, performs no I/O and retries nothing.
 
-1. Fetch `GET /api/session/csrf` and retain both the `csrfSeed` cookie and
+1. [Fetch `GET /api/session/csrf`](#obtain-a-csrf-token) and retain both the `csrfSeed` cookie and
    the JSON `token`. Send the cookie and `X-CSRF-Token` on every POST, PUT
    and DELETE, including login and logout, even for an app without accounts.
 2. With accounts, sign in with `{"login":"…","password":"…"}` at

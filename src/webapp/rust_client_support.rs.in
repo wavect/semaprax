@@ -28,6 +28,7 @@ pub struct Request<T> {
 
 pub struct Outgoing<'a> {
 // @writer
+    pub create_for: Option<(&'static str, &'a str)>,
     pub create_ticket: Option<(&'static str, &'a str)>,
 // @common
 // @session     pub session: Option<(&'static str, &'a str)>,
@@ -46,6 +47,7 @@ impl<'a> Outgoing<'a> {
 // @unpinned
         std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
 // @writer
+            .chain(self.create_for)
             .chain(self.create_ticket)
 // @common
 // @session             .chain(self.session)
@@ -126,6 +128,7 @@ impl<T> Request<T> {
     fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
         Outgoing {
 // @writer
+            create_for: None,
             create_ticket: None,
 // @common
 // @session             session: self.session_header(),

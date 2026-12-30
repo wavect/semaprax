@@ -3,6 +3,8 @@ use std::time::Duration;
 
 #[path = "binding/discovery.rs"]
 mod discovery;
+#[path = "binding/tokens.rs"]
+mod tokens;
 
 macro_rules! check_binding {
     ($module:ident) => {{
@@ -133,6 +135,7 @@ macro_rules! check_binding {
 
 pub(super) fn check() {
     discovery::check();
+    tokens::check();
     check_binding!(web);
     check_binding!(reader);
 

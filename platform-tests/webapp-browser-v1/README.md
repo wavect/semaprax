@@ -1047,12 +1047,20 @@ from the repository root with an absolute compiler path.
 SEMAPRAX_BIN=/absolute/path/to/semaprax sh platform-tests/webapp-browser-v1/rust-client/verify.sh --sessions-only
 ```
 
-The writer signs in through a generated POST. The reader discovers the
+The writer obtains a token with `client::csrf()` and signs in through a
+generated POST. The reader discovers the
 same account asynchronously with the returned cookie. The driver checks
 both deployment pins on both requests and independently compares the
 session pin. The [identity controls](rust-client/src/bin/session_client/binding/discovery.rs)
 reject setup, duplicate IDs and login names, the wrong account, a
 mismatched sign-in response and malformed binding fields.
+
+For a new task, the Rust writer calls `prepare_create()` once. The
+driver forwards the source, projection, entity and session headers in
+order. It retains the seed cookie and passes the token body and ticket
+header to Rust. A synchronous create and an asynchronous duplicate use
+the same ticket and token. The [token controls](rust-client/src/bin/session_client/binding/tokens.rs)
+also cover malformed replies and a changed deployment.
 
 The [binding checks](rust-client/src/bin/session_client/binding.rs)
 exercise both generated profiles with duplicate, missing and malformed

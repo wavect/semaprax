@@ -1,0 +1,80 @@
+/// A CSRF value returned by the server. The transport owns its cookie.
+pub struct CsrfToken(String);
+
+impl CsrfToken {
+    pub fn header(&self) -> (&'static str, &str) {
+        ("X-CSRF-Token", &self.0)
+    }
+}
+
+fn csrf_body(_: &Request<CsrfToken>, bytes: &[u8]) -> Result<CsrfToken> {
+    #[derive(::serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Body {
+        token: String,
+    }
+    let Object(body) = decode_json::<Object<Body>>(bytes)?;
+    if body.token.len() != 64
+        || !body
+            .token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(Error::InvalidResponse);
+    }
+    Ok(CsrfToken(body.token))
+}
+
+pub fn csrf() -> Request<CsrfToken> {
+    Request::read("/api/session/csrf".into(), csrf_body)
+}
+
+/// A response and every occurrence of its create-ticket header.
+pub type TicketReply = (Response, Vec<String>);
+
+pub struct TicketRequest<R> {
+    create_for: (&'static str, &'static str),
+    marker: PhantomData<R>,
+}
+
+impl<R> TicketRequest<R> {
+    pub(super) fn new(create_for: (&'static str, &'static str)) -> Self {
+        Self {
+            create_for,
+            marker: PhantomData,
+        }
+    }
+
+    fn finish<E>(
+        request: &Request<CsrfToken>,
+        reply: Result<TicketReply, E>,
+    ) -> Result<(CsrfToken, CreateTicket<R>), SendError<E>> {
+        let (response, headers) = reply.map_err(SendError::Transport)?;
+        let response = received::<E>(Ok(response))?;
+        let token = request.decode(response.status, &response.body)?;
+        let [header] = headers.as_slice() else {
+            return Err(Error::InvalidResponse.into());
+        };
+        Ok((token, CreateTicket::parse(header)?))
+    }
+
+    pub fn send_with<E>(
+        self,
+        send: impl FnOnce(Outgoing<'_>) -> Result<TicketReply, E>,
+    ) -> Result<(CsrfToken, CreateTicket<R>), SendError<E>> {
+        let request = csrf();
+        let mut out = request.outgoing(None);
+        out.create_for = Some(self.create_for);
+        Self::finish(&request, send(out))
+    }
+
+    pub async fn send_with_async<E>(
+        self,
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<TicketReply, E>,
+    ) -> Result<(CsrfToken, CreateTicket<R>), SendError<E>> {
+        let request = csrf();
+        let mut out = request.outgoing(None);
+        out.create_for = Some(self.create_for);
+        Self::finish(&request, send(out).await)
+    }
+}

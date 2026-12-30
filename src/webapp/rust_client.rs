@@ -131,6 +131,9 @@ pub(super) fn render(
         .filter(|_| sessions)
         .map(|(_, field)| field.as_str());
     support(&mut out, read_only, links, pin.is_some(), login);
+    if !read_only {
+        out.push_str(include_str!("rust_client/csrf.rs.in"));
+    }
     if links {
         out.push_str(include_str!("rust_client/links.rs.in"));
     }
@@ -643,6 +646,9 @@ pub struct Row {
 }
 
 const WRITE_BEGIN: &str = r#"pub const CREATE_FOR: (&str, &str) = ("X-Semaprax-Create-For", PATH);
+pub fn prepare_create() -> client::TicketRequest<Row> {
+    client::TicketRequest::new(CREATE_FOR)
+}
 pub fn create_ticket(header: &str) -> Result<client::CreateTicket<Row>, client::Error> {
     client::CreateTicket::parse(header)
 }

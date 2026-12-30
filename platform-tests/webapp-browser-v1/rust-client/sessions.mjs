@@ -122,34 +122,42 @@ try {
   fixture = await fixture.restart();
   await post(session, { login: email, password }, 401);
   const ticketSession = await login(replacement);
-  const issued = await fetchLocal(session + "/csrf", { headers: {
-    cookie: ticketSession.cookie, "X-Semaprax-Projection": projectionDigest,
-    "X-Semaprax-Session": ticketSession.pin, "X-Semaprax-Create-For": "task",
-  } });
-  assert.equal(issued.status, 200);
-  const seed = issued.headers.get("set-cookie").split(";")[0];
-  const createTicket = issued.headers.get("x-semaprax-create-ticket");
-  assert.ok(/^[a-f0-9]{112}$/.test(createTicket), "invalid create ticket");
-  const csrfToken = (await issued.json()).token;
-  const ticketCookie = [ticketSession.cookie, seed].join("; ");
   child = spawn(binary, ["ticket"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
   const ticketExit = once(child, "close");
-  child.stdin.write(JSON.stringify([ticketSession.pin, createTicket]) + "\n");
-  let creates = 0;
+  child.stdin.write(JSON.stringify([ticketSession.pin]) + "\n");
+  let creates = 0, ticketCookie, createTicket, csrfToken, prepared = false;
   for await (const line of createInterface({ input: child.stdout })) {
     let frame;
     try { frame = JSON.parse(line); } catch { throw new Error("invalid private request frame"); }
     const [method, path, headers, body] = frame;
+    if (!prepared) {
+      assert.ok(method === "GET" && path === session + "/csrf" && body === null &&
+        JSON.stringify(headers) === JSON.stringify([
+          ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+          ["X-Semaprax-Create-For", "task"], ["X-Semaprax-Session", ticketSession.pin],
+        ]), "unexpected generated ticket preparation");
+      const response = await fetchLocal(path, { method, headers: { ...Object.fromEntries(headers), cookie: ticketSession.cookie } });
+      assert.equal(response.status, 200);
+      const seed = response.headers.get("set-cookie").split(";")[0];
+      ticketCookie = [ticketSession.cookie, seed].join("; ");
+      createTicket = response.headers.get("x-semaprax-create-ticket");
+      assert.ok(/^[a-f0-9]{112}$/.test(createTicket), "invalid create ticket");
+      const text = await response.text();
+      csrfToken = JSON.parse(text).token;
+      child.stdin.write(JSON.stringify([response.status, text, [createTicket]]) + "\n");
+      prepared = true;
+      continue;
+    }
     assert.ok(method === "POST" && path === "/api/task/once", "unexpected ticket request");
     assert.ok(JSON.stringify(headers) === JSON.stringify([
       ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
       ["X-Semaprax-Create-Ticket", createTicket], ["X-Semaprax-Session", ticketSession.pin],
+      ["X-CSRF-Token", csrfToken],
     ]), "unexpected generated ticket headers");
     assert.ok(body === JSON.stringify({ title: "Ticketed", points: 3, stage: "Open", review: "Open" }),
       "unexpected ticket body");
     const response = await fetchLocal(path, { method, body, headers: {
-      ...Object.fromEntries(headers), cookie: ticketCookie, "x-csrf-token": csrfToken,
-      "content-type": "application/json",
+      ...Object.fromEntries(headers), cookie: ticketCookie, "content-type": "application/json",
     } });
     assert.equal(response.status, creates++ === 0 ? 201 : 409);
     child.stdin.write(JSON.stringify([response.status, await response.text()]) + "\n");
@@ -166,14 +174,24 @@ try {
     let frame;
     try { frame = JSON.parse(line); } catch { throw new Error("invalid private login frame"); }
     const [method, path, headers, body] = frame;
-    assert.ok(path === session && JSON.stringify(headers) === JSON.stringify([
-      ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
-    ]), "unexpected generated discovery headers");
     if (loginRequests++ === 0) {
-      assert.ok(method === "POST" && body === JSON.stringify({ login: email, password: replacement }),
-        "unexpected generated sign-in");
+      assert.ok(method === "GET" && path === session + "/csrf" && body === null &&
+        JSON.stringify(headers) === JSON.stringify([
+          ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+        ]), "unexpected generated CSRF request");
+      const response = await fetchLocal(path, { method, headers: Object.fromEntries(headers) });
+      assert.equal(response.status, 200);
+      loginCookie = response.headers.get("set-cookie").split(";")[0];
+      const text = await response.text();
+      csrfToken = JSON.parse(text).token;
+      child.stdin.write(JSON.stringify([response.status, text]) + "\n");
+    } else if (loginRequests === 2) {
+      assert.ok(method === "POST" && path === session && body === JSON.stringify({ login: email, password: replacement }) &&
+        JSON.stringify(headers) === JSON.stringify([
+          ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest], ["X-CSRF-Token", csrfToken],
+        ]), "unexpected generated sign-in");
       const response = await fetchLocal(path, { method, body, headers: {
-        ...Object.fromEntries(headers), ...await csrf(), "content-type": "application/json",
+        ...Object.fromEntries(headers), cookie: loginCookie, "content-type": "application/json",
       } });
       assert.equal(response.status, 200);
       loginCookie = response.headers.get("set-cookie").split(";")[0];
@@ -183,7 +201,10 @@ try {
       child.stdin.write(JSON.stringify([response.status, text]) + "\n");
       child.stdin.write(JSON.stringify([survivor.pin]) + "\n");
     } else {
-      assert.ok(loginRequests === 2 && method === "GET" && body === null, "unexpected generated discovery");
+      assert.ok(loginRequests === 3 && method === "GET" && path === session && body === null &&
+        JSON.stringify(headers) === JSON.stringify([
+          ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+        ]), "unexpected generated discovery");
       const response = await fetchLocal(path, { method, headers: { ...Object.fromEntries(headers), cookie: loginCookie } });
       assert.equal(response.status, 200);
       const pin = response.headers.get("x-semaprax-session");
@@ -195,7 +216,7 @@ try {
     }
   }
   assert.deepEqual(await loginExit, [0, null]);
-  assert.equal(loginRequests, 2);
+  assert.equal(loginRequests, 3);
   const discovered = await fetchLocal(session, { headers: {
     cookie: ticketSession.cookie, "X-Semaprax-Projection": projectionDigest,
   } });

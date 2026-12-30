@@ -316,10 +316,62 @@ macro_rules! transport {
 transport!(web, writer);
 transport!(reader, readonly);
 
+fn writer_with_csrf(
+    out: web::client::Outgoing<'_>,
+    csrf: (&str, &str),
+) -> io::Result<web::client::Response> {
+    let mut headers = out.headers().collect::<Vec<_>>();
+    headers.push(csrf);
+    let frame = (
+        out.method,
+        out.path,
+        headers,
+        out.body.map(|bytes| std::str::from_utf8(bytes).unwrap()),
+    );
+    writeln!(io::stdout(), "{}", serde_json::to_string(&frame)?)?;
+    io::stdout().flush()?;
+    let (status, body): (u16, String) = serde_json::from_str(&receive()?)?;
+    Ok(web::client::Response {
+        status,
+        body: body.into_bytes(),
+        row: None,
+        source_mismatch: None,
+    })
+}
+
 fn ticket_scenario() {
     use web::{enums::Stage, task};
 
-    let [pin, token]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let [pin]: [String; 1] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let mut token = String::new();
+    let (csrf, ticket) = task::prepare_create()
+        .send_with::<io::Error>(|out| {
+            let out = out.with_session(&pin).unwrap();
+            let frame = (
+                out.method,
+                out.path,
+                out.headers().collect::<Vec<_>>(),
+                out.body.map(|bytes| std::str::from_utf8(bytes).unwrap()),
+            );
+            writeln!(io::stdout(), "{}", serde_json::to_string(&frame)?)?;
+            io::stdout().flush()?;
+            let (status, body, tickets): (u16, String, Vec<String>) =
+                serde_json::from_str(&receive()?)?;
+            if tickets.len() == 1 {
+                token = tickets[0].clone();
+            }
+            Ok((
+                web::client::Response {
+                    status,
+                    body: body.into_bytes(),
+                    row: None,
+                    source_mismatch: None,
+                },
+                tickets,
+            ))
+        })
+        .unwrap();
+    assert!(task::create_ticket(&token).is_ok());
     assert_eq!(task::CREATE_FOR, ("X-Semaprax-Create-For", "task"));
     use std::{
         future::Future,
@@ -337,7 +389,6 @@ fn ticket_scenario() {
             Err(Error::InvalidResponse)
         ));
     }
-    let ticket = task::create_ticket(&token).unwrap();
     let fields = task::Fields {
         title: "Ticketed".into(),
         points: 3,
@@ -347,7 +398,7 @@ fn ticket_scenario() {
     let first = ticket
         .create(&fields)
         .unwrap()
-        .send_with(|out| writer(out.with_session(&pin).unwrap()))
+        .send_with(|out| writer_with_csrf(out.with_session(&pin).unwrap(), csrf.header()))
         .unwrap();
     assert_eq!(first.title, "Ticketed");
     assert_eq!(first.points, 3);
@@ -357,7 +408,7 @@ fn ticket_scenario() {
         .send_with_async(async |out| {
             assert!(out.row.is_none());
             assert!(out.create_ticket == Some((web::client::CREATE_TICKET_HEADER, token.as_str())));
-            writer(out.with_session(&pin).unwrap())
+            writer_with_csrf(out.with_session(&pin).unwrap(), csrf.header())
         });
     let mut cx = Context::from_waker(Waker::noop());
     assert!(matches!(
@@ -372,9 +423,10 @@ fn login_scenario() {
         task::{Context, Poll, Waker},
     };
     let [login, password]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
+    let csrf = web::client::csrf().send_with(writer).unwrap();
     let account = sessions::sign_in(&login, &password)
         .unwrap()
-        .send_with(writer)
+        .send_with(|out| writer_with_csrf(out, csrf.header()))
         .unwrap();
     assert!(account.id == 1 && account.login == login);
     let [expected_pin]: [String; 1] = serde_json::from_str(&receive().unwrap()).unwrap();

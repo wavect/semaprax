@@ -58,6 +58,9 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 "end_current",
                 "CurrentSessionEnded",
                 "sign_in(",
+                "prepare_create()",
+                "csrf()",
+                "CsrfToken",
             ] {
                 assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
             }
@@ -147,6 +150,29 @@ fn webapp_rust_sessions_keep_custom_login_name_without_account_module() {
     assert!(out.contains(r#"#[serde(rename = "handle")]"#));
     assert!(!out.contains("pub mod member {"));
     unchanged(&root, app.as_bytes());
+}
+
+#[test]
+fn webapp_rust_writers_prepare_csrf_without_accounts() {
+    let source = include_bytes!("../../examples/webapp/repairs.spx");
+    let root = fixture();
+    fs::write(root.join("app.spx"), source).unwrap();
+    for mode in ["--rust-api", "--rust-client"] {
+        let out = stable(
+            &root,
+            &["app.spx", mode, "--entity", "repair"],
+            &["--entity", "repair", mode, "app.spx"],
+        );
+        assert!(out.contains("prepare_create()") && out.contains("csrf()"));
+        assert!(!out.contains("sign_in("));
+        let reader = stable(
+            &root,
+            &["app.spx", mode, "--read-only"],
+            &["--read-only", mode, "app.spx"],
+        );
+        assert!(!reader.contains("prepare_create") && !reader.contains("CsrfToken"));
+        unchanged(&root, source);
+    }
 }
 
 #[test]

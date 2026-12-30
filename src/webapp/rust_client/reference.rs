@@ -16,6 +16,7 @@ client::Request<T> builders (? propagates client::Error) and decoded T
 const WRITES: &str = "\
 Read-write modules only
   create(&Fields)?, replace(id, &Fields)? -> Row   delete(id)? -> ()
+  prepare_create().send_with(send) or .send_with_async(send).await -> (client::CsrfToken, client::CreateTicket<Row>). Return (Response, Vec<String>) with every ticket header.
   Send CREATE_FOR on GET /api/session/csrf. Use create_ticket(&str)? then ticket.create(&Fields)? -> client::Guarded<Row>
   snapshot(id, status, body, row_header)? or snapshot_with(id, send)? or snapshot_with_async(id, send).await?
   client::Snapshot<Row> has row(), fields(), replace(&Fields)? and delete()? for guarded writes.
@@ -81,6 +82,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     }
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str("  labeled_window(page:u32, &Filters, Option<client::Sort<Column>>)? -> client::LabeledWindow<Row>\n  .window and .label(row_index:usize, Column) -> Option<&str> for listed columns\n");
+    }
+    if !reads_only {
+        out.push_str("  client::csrf() -> client::CsrfToken   GET /api/session/csrf. Keep the seed cookie and send token.header() on mutations.\n");
     }
     if !reads_only && model.entities.iter().any(|e| !account(model, e)) {
         out.push_str(WRITES);

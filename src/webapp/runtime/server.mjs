@@ -186,9 +186,14 @@ function pinAssets() {
   // using relative URLs. No schema text or dashboard data is rewritten.
   const index = files.get("index.html").toString("utf8");
   if (!index.includes('href="style.css"') || !index.includes('src="app.js"')) throw new Error();
+  const prefix = `/assets/${hex}/`;
+  // Discover both relative imports while app.js is still in flight.
+  const preload = ["schema.js", "runtime.js"].map(name =>
+    `<link rel="modulepreload" href="${prefix}${name}">\n`).join("");
   files.set("index.html", Buffer.from(index
-    .replace('href="style.css"', `href="/assets/${hex}/style.css"`)
-    .replace('src="app.js"', `src="/assets/${hex}/app.js"`)
+    .replace('href="style.css"', `href="${prefix}style.css"`)
+    .replace("</head>", preload + "</head>")
+    .replace('src="app.js"', `src="${prefix}app.js"`)
     .replace("</main>", '</main><a id="spx-reload" href="/">Reload page</a>')));
   return { hex, files };
 }

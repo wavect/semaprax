@@ -1,3 +1,9 @@
+## Start fetching pinned browser modules earlier
+
+- [Pinned pages](platform-tests/webapp-browser-v1/README.md#start-loading-imports-with-the-application)
+  advertise both dependencies of `app.js` in the HTML. Chromium fetched
+  them in parallel with the application script (#3730).
+
 ## Keep browser assets on one Web deployment
 
 - [`--pin-assets`](docs/WEBAPP-PROJECTION-V3.md#keep-browser-files-on-one-deployment)

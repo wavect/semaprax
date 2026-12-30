@@ -328,6 +328,34 @@ A controlled rollout serves the old Flags document once at the Tickets
 origin. The asset request fails before any API read. The reload link
 opens the new app. These are local server checks without a proxy.
 
+### Start loading imports with the application
+
+With the same generated Flags site, run the two pinned cases.
+
+```sh
+SEMAPRAX_FLAGS_ROOT="$ROOT/flags" ./node_modules/.bin/playwright test \
+  tests/pin-preload.spec.mjs tests/dashboard-repeat.spec.mjs -g pinned --workers=1
+```
+
+[The matched check](tests/pin-preload.spec.mjs) serves the same
+server-rendered HTML twice in fresh Chromium contexts. The control
+removes just the two module hints. Each time, the test holds `app.js`
+until the stylesheet and rendered summary are available.
+
+| Local Flags page | HTML bytes | Imports requested before release | Total GETs |
+| --- | ---: | ---: | ---: |
+| Hints removed | 1,027 | 0 | 5 |
+| Pinned with hints | 1,262 | 2 | 5 |
+
+With hints, both imports finished before the test released `app.js`.
+Both pages hydrated without an extra dashboard read. The separate
+[reload test](tests/dashboard-repeat.spec.mjs) uses the network protocol
+without interception. With revalidation enabled, the three fixed assets
+returned 304 and the document and schema returned 200. A fourth row
+created by another client appeared after reload. These local #3730
+checks measure request order and HTML size. They do not measure elapsed
+time on a production network.
+
 ### Cold dashboard transfer
 
 Use the Flags site and browser dependencies from [Initial dashboard](#initial-dashboard).

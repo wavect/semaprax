@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { flagsData } from "./dashboard-fixture.mjs";
 import { start, stop } from "./fixture.mjs";
@@ -6,10 +7,14 @@ import { start, stop } from "./fixture.mjs";
 const root = process.env.SEMAPRAX_FLAGS_ROOT;
 const assets = ["/app.js", "/runtime.js", "/style.css"];
 
-for (const rendered of [false, true]) {
-  test(`cold and revalidated ${rendered ? "rendered" : "default"} dashboard`, async ({ browser }) => {
+for (const { rendered, pinned } of [
+  { rendered: false, pinned: false },
+  { rendered: true, pinned: false },
+  { rendered: true, pinned: true },
+]) {
+  test(`cold and revalidated ${pinned ? "pinned" : rendered ? "rendered" : "default"} dashboard`, async ({ browser }) => {
     test.skip(!root, "set SEMAPRAX_FLAGS_ROOT to the flags.spx projection");
-    const fixture = await start(resolve(root), flagsData, { revalidateAssets: true, renderDashboard: rendered });
+    const fixture = await start(resolve(root), flagsData, { revalidateAssets: true, renderDashboard: rendered, pinAssets: pinned });
     const context = await browser.newContext();
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
@@ -20,7 +25,14 @@ for (const rendered of [false, true]) {
       if (url.origin === origin) requests.set(event.requestId, { path: url.pathname + url.search, method: event.request.method });
     });
     cdp.on("Network.responseReceivedExtraInfo", event => wire.set(event.requestId, event.statusCode));
-    const expected = ["/", "/app.js", "/runtime.js", "/style.css", "/schema.js"];
+    let prefix = "";
+    if (pinned) {
+      const schema = readFileSync(join(resolve(root), "schema.js"), "utf8");
+      const pin = /^export const projectionDigest = "sha256:([a-f0-9]{64})";$/m.exec(schema);
+      expect(pin).not.toBeNull();
+      prefix = `/assets/${pin[1]}`;
+    }
+    const expected = ["/", ...["/app.js", "/runtime.js", "/style.css", "/schema.js"].map(path => prefix + path)];
     if (!rendered) expected.push("/api/~dashboard");
     const collected = () => Array.from(requests, ([id, request]) => ({ ...request, status: wire.get(id) }));
     const ready = async count => {
@@ -52,7 +64,7 @@ for (const rendered of [false, true]) {
       await ready("3");
       const observed = collected();
       expect(observed.map(item => [item.method, item.path, item.status]).sort()).toEqual(
-        expected.map(path => ["GET", path, assets.includes(path) ? 304 : 200]).sort(),
+        expected.map(path => ["GET", path, assets.some(asset => path === prefix + asset) ? 304 : 200]).sort(),
       );
       await page.locator('nav a[href="#/flag"]').click();
       await expect(page).toHaveURL(/#\/flag$/);

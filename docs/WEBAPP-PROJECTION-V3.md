@@ -109,6 +109,12 @@ If a rollout interrupts module loading, **Reload page** opens the
 current home page without repeating an action. A server-rendered summary
 can still be visible while the scripts are unavailable.
 
+Pinned pages include two [module preload hints](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/modulepreload)
+for `schema.js` and `runtime.js`. Browsers can start fetching these files
+before `app.js` arrives. The regular relative imports still work without
+preloading. The [controlled browser comparison](../platform-tests/webapp-browser-v1/README.md#start-loading-imports-with-the-application)
+records the additional HTML bytes and request order.
+
 Use `--require-projection` independently for the API. Optional static
 revalidation and compression still apply to the three fixed assets.
 Account and API responses never enter the startup snapshot.

@@ -61,7 +61,8 @@ one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
-and scalar comparisons. The only admitted call is `string_len`.
+and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
+The only admitted call is `string_len`.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
 
 The input model gives every optional field a separate presence bit.
@@ -76,10 +77,19 @@ cannot pass. Limits are 32 functions, 128 domain and clause checks,
 eight preconditions and eight postconditions per function, 512 expression
 visits per function and the existing per-query solver limits.
 
+An additional safety query checks each precondition, body or postcondition
+that contains arithmetic. The solver uses mathematical integers with signed
+64-bit input and operation bounds. An arithmetic expression can fail only
+on the selected path. In particular, a skipped right operand of `&&` or
+`||` cannot cause overflow. On an unsafe input, the first executed overflow
+wins in evaluation order. The [square comparison](../../benchmarks/cross-language-v1/ailang/square.md)
+shows how this differs from checking the final inequality alone.
+
 The [replay step](record_replay.py) adds a private wrapper to a copy,
 checks that the target graph is unchanged and interprets the call.
-Both the authenticated outcome and the contract trace must agree with
-the failed postcondition. A replay mismatch refuses the report.
+The authenticated outcome and ordered contract trace must agree with the
+failed postcondition or arithmetic fault. A clause interrupted by overflow
+reports an aborted evaluation. A body overflow runs no postconditions. A replay mismatch refuses the report.
 Keep full stdout for `--verify`. A verdict carries its digest and scope.
 Exit 0 means every selected contract was proved under these assumptions,
 2 means refusal, 3 a replayed counterexample and 4 incomplete coverage.

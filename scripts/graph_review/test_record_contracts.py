@@ -131,7 +131,62 @@ class LiveRecordContracts(unittest.TestCase):
             multiply = signed.replace(
                 "if item.count < 0 { 0 } else { item.count }", "item.count * item.count"
             )
-            _, report = run(multiply, (2, 4))
+            _, report = run(multiply, (3,))
+            self.assertEqual(report["status"], "refuted")
+            self.assertEqual(
+                report["functions"][0]["witness"]["replay"]["status"]["domain_id"],
+                "semaprax.arithmetic.v1",
+            )
+            bounded = multiply.replace(
+                "    ensures result >= 0",
+                "    requires item.count >= -100 && item.count <= 100\n    ensures result >= 0",
+            )
+            self.assertEqual(run(bounded, (0,))[1]["status"], "proved")
+            false = bounded.replace("ensures result >= 0", "ensures result > 0")
+            _, contradicted = run(false, (3,))
+            self.assertEqual(
+                contradicted["functions"][0]["witness"]["replay"]["status"][
+                    "domain_id"
+                ],
+                "semaprax.contract.v1",
+            )
+            for body in (
+                "if item.count != 9223372036854775807 && item.count + 1 > 0 { 0 } else { 0 }",
+                "if item.count == 9223372036854775807 { 0 } else { item.count + 1 }",
+                "if item.count == 9223372036854775807 || item.count + 1 > 0 { 0 } else { 0 }",
+            ):
+                safe = signed.replace(
+                    "    ensures result >= 0",
+                    "    requires item.count == 9223372036854775807\n    ensures result >= 0",
+                ).replace("if item.count < 0 { 0 } else { item.count }", body)
+                self.assertEqual(run(safe, (0,))[1]["status"], "proved")
+            for bound, expression in (
+                ("9223372036854775807", "item.count + 1"),
+                ("-9223372036854775808", "item.count - 1"),
+            ):
+                bad = signed.replace(
+                    "    ensures result >= 0",
+                    f"    requires item.count == {bound}\n    ensures result >= 0",
+                ).replace("if item.count < 0 { 0 } else { item.count }", expression)
+                _, failure = run(bad, (3,))
+                self.assertEqual(failure["status"], "refuted")
+                self.assertEqual(
+                    failure["functions"][0]["witness"]["replay"]["status"]["domain_id"],
+                    "semaprax.arithmetic.v1",
+                )
+            for phase, condition in (
+                ("requires", "requires item.count + 1 > 0\n    ensures result >= 0"),
+                ("ensures", "ensures result + 1 > 0"),
+            ):
+                _, failure = run(signed.replace("ensures result >= 0", condition), (3,))
+                replay = failure["functions"][0]["witness"]["replay"]
+                self.assertEqual(
+                    (replay["phase"], replay["status"]["code"]), (phase, 1)
+                )
+            division = signed.replace(
+                "if item.count < 0 { 0 } else { item.count }", "item.count / 2"
+            )
+            _, report = run(division, (2, 4))
             if report is not None:
                 self.assertEqual(report["status"], "incomplete")
 

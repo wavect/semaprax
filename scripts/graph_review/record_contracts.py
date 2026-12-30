@@ -1,4 +1,4 @@
-"""Symbolic proofs for total expressions over typed, flat record inputs."""
+"""Symbolic proofs for checked expressions over typed, flat record inputs."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +28,44 @@ COMPARE = {
     ">=": operator.ge,
 }
 MAX_TEXT = 256
+LO, HI = -(2**63), 2**63 - 1
+OPS = {"+": (operator.add, 1), "-": (operator.sub, 2), "*": (operator.mul, 3)}
+
+
+def solve(conditions, symbols, faults=()):
+    """Reason over integers with explicit machine bounds at each operation."""
+    solver = z3.Tactic("smt").solver()
+    solver.set(
+        timeout=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT, random_seed=0
+    )
+    solver.add(*conditions)
+    if faults:
+        solver.add(z3.Or(*[condition for condition, _ in faults]))
+    state = solver.check()
+    if state == z3.unsat:
+        return "unsat", None, None
+    if state != z3.sat:
+        return "unknown", None, None
+    model = solver.model()
+    values = []
+    for symbol in symbols:
+        value = model.eval(symbol, model_completion=True)
+        if z3.is_true(value) or z3.is_false(value):
+            values.append("true" if z3.is_true(value) else "false")
+        elif z3.is_int_value(value) and LO <= value.as_long() <= HI:
+            values.append(str(value.as_long()))
+        else:
+            return "unknown", None, None
+    # Children precede their parents and the left operand precedes the
+    # right. Once a fault is selected later symbolic values have no force.
+    for condition, code in faults:
+        hit = model.eval(condition, model_completion=True)
+        if z3.is_true(hit):
+            return "sat", values, code
+        if not z3.is_false(hit):
+            return "unknown", None, None
+    require(not faults, "overflow model missing fault")
+    return "sat", values, None
 
 
 @dataclass(frozen=True)
@@ -72,7 +110,9 @@ class Input:
             if present is not None:
                 self.symbols.append(present)
             name = f"field_{i}"
-            value = z3.Bool(name) if primitive == "bool" else z3.BitVec(name, 64)
+            value = z3.Bool(name) if primitive == "bool" else z3.Int(name)
+            if primitive != "bool":
+                self.constraints.extend((value >= LO, value <= HI))
             if primitive == "string":
                 # Only byte length is observable. Every such length can
                 # be represented by an ASCII string in the value model.
@@ -108,11 +148,26 @@ def bind(env, binding, term):
 
 
 class Lower:
-    """Total nodes only, so no eager symbolic branch can hide a runtime trap."""
+    """Accumulate arithmetic faults only on paths evaluated by the interpreter."""
 
     def __init__(self, inputs):
         self.inputs = inputs
         self.remaining = 512
+        self.path = z3.BoolVal(True)
+        self.faults = []
+
+    def branch(self, condition, node, env, ty):
+        previous = self.path
+        self.path = z3.And(previous, condition)
+        try:
+            return self.scalar(node, env, ty)
+        finally:
+            self.path = previous
+
+    def segment(self, node, env, ty):
+        self.faults = []
+        value = self.scalar(node, env, ty)
+        return value, self.faults
 
     def expr(self, node, env):
         self.remaining -= 1
@@ -151,7 +206,7 @@ class Lower:
         ):
             value = int(n["value"]) if k == "int" else -int(n["value"]["value"])
             require(-(2**63) <= value < 2**63, "signed literal out of range")
-            return Term("i64", z3.BitVecVal(value, 64))
+            return Term("i64", z3.IntVal(value))
         if k == "unary" and n["op"] == "!":
             return Term("bool", z3.Not(self.scalar(n["value"], env, "bool")))
         if k == "call":
@@ -161,23 +216,35 @@ class Lower:
             )
             return Term("i64", self.scalar(n["args"][0], env, "string"))
         if k == "binary":
-            a, b = self.expr(n["left"], env), self.expr(n["right"], env)
             op = n["op"]
-            require(a.kind == b.kind and a.kind in SCALARS, "non-scalar comparison")
-            if op in ("&&", "||") and a.kind == "bool":
-                return Term("bool", (z3.And if op == "&&" else z3.Or)(a.value, b.value))
+            a = self.expr(n["left"], env)
+            if op in ("&&", "||"):
+                require(a.kind == "bool", "boolean operand required")
+                take = a.value if op == "&&" else z3.Not(a.value)
+                right = self.branch(take, n["right"], env, "bool")
+                return Term("bool", (z3.And if op == "&&" else z3.Or)(a.value, right))
+            b = self.expr(n["right"], env)
+            require(a.kind == b.kind and a.kind in SCALARS, "non-scalar operands")
+            if op in OPS:
+                require(a.kind == "i64", "signed arithmetic required")
+                operation, code = OPS[op]
+                result = operation(a.value, b.value)
+                overflow = z3.And(self.path, z3.Or(result < LO, result > HI))
+                self.faults.append((overflow, code))
+                return Term("i64", result)
             require(
                 op in COMPARE and (a.kind == "i64" or op in ("==", "!=")),
                 "unsupported binary operation",
             )
             return Term("bool", COMPARE[op](a.value, b.value))
         if k == "if" and ty in SCALARS:
+            test = self.scalar(n["condition"], env, "bool")
             return Term(
                 ty,
                 z3.If(
-                    self.scalar(n["condition"], env, "bool"),
-                    self.scalar(n["then"], env, ty),
-                    self.scalar(n["else"], env, ty),
+                    test,
+                    self.branch(test, n["then"], env, ty),
+                    self.branch(z3.Not(test), n["else"], env, ty),
                 ),
             )
         if k == "match" and ty in SCALARS:
@@ -232,7 +299,12 @@ class Lower:
                 require(
                     case == "core.option.none" and not p["fields"], "None case required"
                 )
-            branches[case] = self.scalar(arm["value"], local, ty)
+            branches[case] = self.branch(
+                tag if case == "core.option.some" else z3.Not(tag),
+                arm["value"],
+                local,
+                ty,
+            )
         return Term(
             ty, z3.If(tag, branches["core.option.some"], branches["core.option.none"])
         )
@@ -254,29 +326,70 @@ def prove(compiler, binary, data, nodes, node):
     inputs = Input(nodes, params[0])
     lower = Lower(inputs)
     env = {params[0]["id"]: inputs.term}
-    domain = inputs.constraints + [lower.scalar(x, env, "bool") for x in pre]
-    bind(env, node["result"], lower.expr(node["body"], env))
-    clauses = [lower.scalar(x, env, "bool") for x in post]
-    row = dict(id=node["id"], status="incomplete", proved=0, clauses=len(clauses))
-    state, _ = body_proof._check(domain, inputs.symbols)
+    guards = [lower.segment(x, env, "bool") for x in pre]
+    body, body_faults = lower.segment(node["body"], env, node["return_type_id"])
+    bind(env, node["result"], Term(node["return_type_id"], body))
+    clauses = [lower.segment(x, env, "bool") for x in post]
+    row = dict(
+        id=node["id"],
+        status="incomplete",
+        proved=0,
+        clauses=len(clauses),
+        arithmetic_checks=0,
+    )
+    domain = list(inputs.constraints)
+
+    def witness(values, phase, clause, code):
+        argument = inputs.literal(values)
+        if argument is None or len(argument.encode()) > 4096:
+            return dict(row, reason="witness_limit")
+        evidence = record_replay.replay(
+            compiler,
+            binary,
+            data,
+            node,
+            argument,
+            phase=phase,
+            clause=clause,
+            overflow=code,
+        )
+        return dict(
+            row, status="refuted", witness=dict(argument=argument, replay=evidence)
+        )
+
+    def check_arithmetic(faults, phase, clause=None):
+        if not faults:
+            return None
+        row["arithmetic_checks"] += 1
+        state, values, code = solve(domain, inputs.symbols, faults)
+        if state == "unknown":
+            return dict(row, reason="solver_unknown")
+        if state == "sat":
+            return witness(values, phase, clause, code)
+        return None
+
+    for clause, (guard, faults) in zip(pre, guards, strict=True):
+        failure = check_arithmetic(faults, "requires", clause["id"])
+        if failure:
+            return failure
+        domain.append(guard)
+    state, _, _ = solve(domain, inputs.symbols)
     if state != "sat":
         return dict(
             row, reason="empty_domain" if state == "unsat" else "solver_unknown"
         )
-    for clause, predicate in zip(post, clauses, strict=True):
-        state, values = body_proof._check([*domain, z3.Not(predicate)], inputs.symbols)
+    failure = check_arithmetic(body_faults, "body")
+    if failure:
+        return failure
+    for clause, (predicate, faults) in zip(post, clauses, strict=True):
+        failure = check_arithmetic(faults, "ensures", clause["id"])
+        if failure:
+            return failure
+        state, values, _ = solve([*domain, z3.Not(predicate)], inputs.symbols)
         if state == "unknown":
             return dict(row, reason="solver_unknown")
         if state == "sat":
-            argument = inputs.literal(values)
-            if argument is None or len(argument.encode()) > 4096:
-                return dict(row, reason="witness_limit")
-            evidence = record_replay.replay(compiler, binary, data, node, argument)
-            require(evidence["clause"] == clause["id"], "witness clause mismatch")
-            return dict(
-                row, status="refuted", witness=dict(argument=argument, replay=evidence)
-            )
-        require(state == "unsat", "unexpected solver verdict")
+            return witness(values, "ensures", clause["id"], None)
         row["proved"] += 1
     return dict(row, status="proved")
 

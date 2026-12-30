@@ -9,7 +9,7 @@ import review
 require = regression.require
 
 
-def replay(compiler, binary, data, node, argument):
+def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
     require(
         isinstance(compiler, Path) and compiler.is_absolute(),
         "absolute compiler required",
@@ -99,6 +99,19 @@ def replay(compiler, binary, data, node, argument):
             pending.extend(item.values())
         elif type(item) is list:
             pending.extend(item)
+    expected = regression.POST
+    if overflow is not None:
+        require(overflow in (1, 2, 3), "unrecognized arithmetic status")
+        expected = {
+            "kind": "failed",
+            "status": {
+                "schema": "semaprax.status.v1",
+                "domain_id": "semaprax.arithmetic.v1",
+                "code": overflow,
+                "class": "arithmetic",
+                "retryable": False,
+            },
+        }
     with tempfile.TemporaryDirectory(prefix="record-witness-") as directory:
         work = Path(directory)
         probe = work / "probe.spx"
@@ -107,8 +120,8 @@ def replay(compiler, binary, data, node, argument):
             compiler, work, wrapper, {"revision": graph["revision"]}, helper, []
         )
         require(
-            review.encode(first["outcome"]) == review.encode(regression.POST),
-            "postcondition witness did not reproduce",
+            review.encode(first["outcome"]) == review.encode(expected),
+            "witness did not reproduce",
         )
         code, trace = regression.run(
             work,
@@ -135,23 +148,37 @@ def replay(compiler, binary, data, node, argument):
             and value["revision"] == graph["revision"]
             and value["function"] == selector
             and value["dropped"] == 0
-            and review.encode(value["outcome"]) == review.encode(regression.POST),
+            and review.encode(value["outcome"]) == review.encode(expected),
             "trace binding drift",
         )
-        failed = [event for event in value["events"] if event["outcome"] != "passed"]
+        events = []
+        for stage in ("requires", "ensures"):
+            if stage == "ensures" and phase == "body":
+                break
+            for check in node[stage + "_graph"]:
+                target = check["id"] == clause and phase == stage
+                outcome = ("aborted" if overflow else "failed") if target else "passed"
+                events.append(
+                    dict(
+                        function=node["id"],
+                        clause=check["id"],
+                        phase=stage,
+                        outcome=outcome,
+                    )
+                )
+                if target:
+                    break
+            if phase == stage:
+                break
         require(
-            len(failed) == 1
-            and failed[0]["function"] == node["id"]
-            and failed[0]["phase"] == "ensures"
-            and failed[0]["outcome"] == "failed"
-            and any(
-                clause["id"] == failed[0]["clause"] for clause in node["ensures_graph"]
-            ),
-            "wrong failure",
+            (phase == "body" or (events and events[-1]["outcome"] != "passed"))
+            and review.encode(value["events"]) == review.encode(events),
+            "wrong contract trace",
         )
         return dict(
             mode="interpreter_trace",
-            clause=failed[0]["clause"],
+            phase=phase,
+            clause=clause,
             status=first["outcome"]["status"],
             interpreter=first["interpreter"],
             trace=review.digest(trace),

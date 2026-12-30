@@ -1,0 +1,28 @@
+module square;
+
+@id("square.input")
+record Input {
+    @id("square.input.count")
+    count: i64,
+}
+
+@id("square.bounded")
+fn bounded(d: Input) -> i64
+    requires d.count >= -100 && d.count <= 100
+    ensures result >= 0
+{
+    d.count * d.count
+}
+
+@id("square.unconstrained")
+fn unconstrained(d: Input) -> i64
+    ensures result >= 0
+{
+    d.count * d.count
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

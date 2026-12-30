@@ -745,3 +745,116 @@ fn pair_binding_revalidates_edited_projections_and_new_readers() {
 
 #[path = "scoped_pair/reused.rs"]
 mod reused;
+
+const COUNTDOWN_PAIR: &str = r#"module app.main;
+
+@id("double")
+fn twice(x: i64) -> i64 {
+    let mut acc = x;
+    let mut count = 3;
+    while count > 0 {
+        count = count - 1;
+        acc = acc + count;
+    }
+    acc
+}
+
+@id("step")
+fn next(x: i64) -> i64
+    requires x > 0
+    ensures result > x
+{ x + 1 }
+
+@id("main")
+fn main() -> i64 {
+    let pair = parallel(twice(2), next(1));
+    pair.left * 10 + pair.right
+}
+"#;
+
+#[test]
+fn countdown_pair_formats_roundtrips_and_emits_worker() {
+    let path = Path::new("countdown-pair.spx");
+    for source in [
+        COUNTDOWN_PAIR.to_owned(),
+        COUNTDOWN_PAIR.replace(
+            "let mut acc = x;\n    let mut count = 3;",
+            "let mut count = 3;\n    let mut acc = x;",
+        ),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 0;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 16777216;"),
+    ] {
+        let program = parse(&source, path).unwrap();
+        let text = format::canonical(&program);
+        let again = parse(&text, path).unwrap();
+        assert_eq!(format::canonical(&again), text);
+        assert_eq!(
+            graph::to_json(&program).unwrap(),
+            graph::to_json(&again).unwrap()
+        );
+        assert!(text.contains("parallel(twice(2), next(1))"), "{text}");
+        let c = codegen::emit_c(&program).unwrap();
+        assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+        assert!(c.contains("struct spx_pair_scope *pair_scope;"));
+    }
+}
+
+#[test]
+fn countdown_pair_refuses_unbounded_or_nonleaf_shapes() {
+    let path = Path::new("countdown-pair.spx");
+    for source in [
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 16777217;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = -1;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = x;"),
+        COUNTDOWN_PAIR.replace("let mut acc = x;", "let acc = x;"),
+        COUNTDOWN_PAIR.replace("let mut acc = x;", "let mut acc = 1;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut acc = 3;"),
+        COUNTDOWN_PAIR.replace("count > 0", "count >= 0"),
+        COUNTDOWN_PAIR.replace("count = count - 1;", "count = count - 2;"),
+        COUNTDOWN_PAIR.replace("acc = acc + count;", "acc = next(acc);"),
+        COUNTDOWN_PAIR.replace(
+            "acc = acc + count;",
+            "acc = acc + count; count = count - 1;",
+        ),
+        COUNTDOWN_PAIR.replace("    acc\n}", "    acc + 1\n}"),
+    ] {
+        let diagnostic = parse(&source, path).unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-P198", "{source}\n{diagnostic:?}");
+    }
+}
+
+#[test]
+fn countdown_pair_executes_and_keeps_first_failure() {
+    default_prints(COUNTDOWN_PAIR, 52, "");
+    let left = COUNTDOWN_PAIR.replace("acc = acc + count;", "acc = acc / count;");
+    default_fails(&left, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    let both = left.replace("next(1)", "next(0)");
+    default_fails(&both, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    default_fails(
+        &COUNTDOWN_PAIR.replace("next(1)", "next(0)"),
+        ["requires x > 0"; 2],
+        "semaprax.contract.v1 1",
+    );
+}
+
+#[test]
+fn countdown_pair_rechecks_the_resolved_worker_before_dispatch() {
+    // Replace a parsed target after the pair has been recognized. The new
+    // body is an ordinary legal loop, outside the worker admission rule.
+    let path = Path::new("edited-pair.spx");
+    let mut program = parse(COUNTDOWN_PAIR, path).unwrap();
+    let mut ordinary = parse(
+        &COUNTDOWN_PAIR
+            .replace("count = count - 1", "count = count - 2")
+            .replace("let pair = parallel(twice(2), next(1));", "")
+            .replace("pair.left * 10 + pair.right", "twice(2)"),
+        path,
+    )
+    .unwrap();
+    std::mem::swap(
+        &mut program.functions[0].body,
+        &mut ordinary.functions[0].body,
+    );
+    let c = codegen::emit_c(&program).unwrap();
+    assert!(!c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+}

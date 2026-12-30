@@ -1,3 +1,10 @@
+## Parallel countdown folds
+
+- Use [`parallel`](docs/SCOPED-PAIR-V1.md#bounded-countdown-folds) to
+  compute two independent fixed-length scalar folds. Each child has its
+  own counter and accumulator. The native emitter rechecks both loops
+  before dispatching and preserves left-first failure order (#3625).
+
 ## Contract verdicts for agents
 
 - Use [`--verdict`](scripts/graph_review/VERIFY-CONTRACTS.md#request-a-small-verdict)

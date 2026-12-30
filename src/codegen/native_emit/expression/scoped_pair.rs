@@ -13,15 +13,27 @@ pub(in crate::codegen::native_emit) fn available(profile: NativeOutputProfile) -
 }
 
 fn scalar(root: &ResolvedExpr) -> bool {
+    scalar_with_roots(root, None)
+}
+
+// A bounded fold can read only its two local scalars and its parameter.
+// Contract expressions have their own, narrower set of roots.
+fn scalar_with_roots(root: &ResolvedExpr, roots: Option<&[&hir::ValueId]>) -> bool {
     use ResolvedExprKind as E;
     let mut pending = vec![root];
     while let Some(expr) = pending.pop() {
-        if !matches!(expr.ty, ResolvedType::I64 | ResolvedType::Bool) {
+        if roots.is_some() && expr.ownership != hir::OwnershipMode::Value
+            || !matches!(expr.ty, ResolvedType::I64 | ResolvedType::Bool)
+        {
             return false;
         }
         match &expr.kind {
             E::Int(_) | E::Bool(_) => {}
-            E::Place(place) if place.projections.is_empty() => {}
+            E::Place(place)
+                if place.projections.is_empty()
+                    && roots.is_none_or(|ids| {
+                        expr.ty == ResolvedType::I64 && ids.contains(&&place.root)
+                    }) => {}
             E::Unary { value, .. } => pending.push(value),
             E::Binary { left, right, .. } => {
                 pending.push(right);
@@ -41,6 +53,160 @@ fn scalar(root: &ResolvedExpr) -> bool {
         }
     }
     true
+}
+
+fn bounded_fold(f: &ResolvedFunction, param: &hir::ResolvedParam) -> bool {
+    use hir::ResolvedStatement as S;
+    use ResolvedExprKind as E;
+    let plan = &f.cleanup_plan;
+    if !f.loan_plan.loans.is_empty()
+        || !f.loan_plan.endpoints.is_empty()
+        || !f.loan_plan.edges.is_empty()
+        || !f.cleanup.slots.is_empty()
+        || !f.cleanup.flags.is_empty()
+        || !f.cleanup.entry_state.live_owned_parameters.is_empty()
+        || !f
+            .cleanup
+            .entry_state
+            .conditional_owned_parameters
+            .is_empty()
+        || !plan.slots.is_empty()
+        || !plan.entry_state.live_owned_parameters.is_empty()
+        || !plan.entry_state.conditional_owned_parameters.is_empty()
+        || plan.lexical_control.is_some()
+    {
+        return false;
+    }
+    if f.body.ty != ResolvedType::I64
+        || f.body.ownership != hir::OwnershipMode::Value
+        || param.id == f.result_id
+    {
+        return false;
+    }
+    let E::Block { statements, tail } = &f.body.kind else {
+        return false;
+    };
+    let [S::Let {
+        binding: a,
+        mutable: true,
+        value: av,
+        ..
+    }, S::Let {
+        binding: b,
+        mutable: true,
+        value: bv,
+        ..
+    }, S::While {
+        condition, body, ..
+    }] = statements.as_slice()
+    else {
+        return false;
+    };
+    let is_place = |expr: &ResolvedExpr, id: &hir::ValueId| {
+        expr.ty == ResolvedType::I64
+            && expr.ownership == hir::OwnershipMode::Value
+            && matches!(&expr.kind, E::Place(place) if place.root == *id && place.projections.is_empty())
+    };
+    let literal = |expr: &ResolvedExpr| match expr.kind {
+        E::Int(n)
+            if expr.ty == ResolvedType::I64
+                && expr.ownership == hir::OwnershipMode::Value
+                && (0..=crate::ast::SCOPED_PAIR_MAX_STEPS).contains(&n) =>
+        {
+            true
+        }
+        _ => false,
+    };
+    let (acc, counter) = if is_place(av, &param.id) && literal(bv) {
+        (a, b)
+    } else if is_place(bv, &param.id) && literal(av) {
+        (b, a)
+    } else {
+        return false;
+    };
+    if [acc, counter].iter().any(|binding| {
+        binding.ty != ResolvedType::I64
+            || binding.ownership != hir::OwnershipMode::Value
+            || binding.id == param.id
+            || binding.name == param.name
+    }) || acc.id == counter.id
+        || acc.name == counter.name
+        || acc.id == f.result_id
+        || counter.id == f.result_id
+        || !is_place(tail, &acc.id)
+    {
+        return false;
+    }
+    let E::Binary {
+        op: crate::ast::BinaryOp::Gt,
+        left,
+        right,
+    } = &condition.kind
+    else {
+        return false;
+    };
+    if condition.ty != ResolvedType::Bool
+        || condition.ownership != hir::OwnershipMode::Value
+        || !is_place(left, &counter.id)
+        || !matches!(right.kind, E::Int(0))
+        || right.ty != ResolvedType::I64
+        || right.ownership != hir::OwnershipMode::Value
+    {
+        return false;
+    }
+    if body.ty != ResolvedType::I64 || body.ownership != hir::OwnershipMode::Value {
+        return false;
+    }
+    let E::Block { statements, tail } = &body.kind else {
+        return false;
+    };
+    let [S::Assign {
+        binding: target_count,
+        field: None,
+        value: decrement,
+        ..
+    }, S::Assign {
+        binding: target_acc,
+        field: None,
+        value: update,
+        ..
+    }] = statements.as_slice()
+    else {
+        return false;
+    };
+    let E::Binary {
+        op: crate::ast::BinaryOp::Sub,
+        left,
+        right,
+    } = &decrement.kind
+    else {
+        return false;
+    };
+    [(target_count, counter), (target_acc, acc)]
+        .into_iter()
+        .all(|(write, local)| {
+            write.id == local.id
+                && write.name == local.name
+                && write.ty == local.ty
+                && write.ownership == local.ownership
+        })
+        && decrement.ty == ResolvedType::I64
+        && decrement.ownership == hir::OwnershipMode::Value
+        && is_place(left, &counter.id)
+        && matches!(right.kind, E::Int(1))
+        && right.ty == ResolvedType::I64
+        && right.ownership == hir::OwnershipMode::Value
+        && update.ty == ResolvedType::I64
+        && scalar_with_roots(update, Some(&[&param.id, &acc.id, &counter.id]))
+        && tail.ty == ResolvedType::I64
+        && tail.ownership == hir::OwnershipMode::Value
+        && matches!(tail.kind, E::Int(0))
+        && f.requires
+            .iter()
+            .all(|e| scalar_with_roots(e, Some(&[&param.id])))
+        && f.ensures
+            .iter()
+            .all(|e| scalar_with_roots(e, Some(&[&param.id, &f.result_id])))
 }
 
 impl<O: COutput> CEmitter<'_, O> {
@@ -70,8 +236,8 @@ impl<O: COutput> CEmitter<'_, O> {
                 ResolvedExprKind::Int(_) | ResolvedExprKind::Place(_)
             )
             || !scalar(arg)
-            || !scalar(&f.body)
-            || !f.requires.iter().chain(&f.ensures).all(scalar)
+            || !(scalar(&f.body) && f.requires.iter().chain(&f.ensures).all(scalar)
+                || bounded_fold(f, param))
         {
             return None;
         }

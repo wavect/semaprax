@@ -39,6 +39,8 @@ pub mod vec_constructor;
 
 /// Internal record introduced by the scoped pair syntax.
 pub const SCOPED_PAIR: &str = "SpxScopedPair";
+/// Maximum literal trip count of a speculative scalar pair child.
+pub(crate) const SCOPED_PAIR_MAX_STEPS: i64 = 1 << 24;
 pub use session_protocol::{
     SessionProtocolDeclaration, SessionProtocolFollowsClause, SessionProtocolKind,
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,

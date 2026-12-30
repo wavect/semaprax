@@ -32,11 +32,12 @@ fn main() -> i64 {
 
 The result is 42. Each argument is a literal or a variable read by value.
 Each target is an ordinary local, monomorphic, effect-free function with
-one by-value `i64` parameter and an `i64` result. The body and any
-preconditions and postconditions can use scalar names and literals,
-operators, conditionals and blocks without statements. This excludes
-recursion, loops, nested calls, mutation, capture of an owner, suspension
-and access to host capabilities. `SPX-P198` rejects unsupported shapes.
+one by-value `i64` parameter and an `i64` result. Preconditions,
+postconditions and expression bodies can use scalar names and literals,
+operators, conditionals and blocks without statements. A body can also be
+a [bounded fold](#bounded-countdown-folds). Both forms exclude recursion,
+nested calls, capture of an owner, suspension and access to host
+capabilities. `SPX-P198` rejects unsupported shapes.
 Ordinary type, ownership and contract checks still apply. A local function
 named `parallel` or a function imported as `parallel` keeps its ordinary
 call meaning. An imported call resolves to the declared persistent ID.
@@ -47,6 +48,53 @@ field identities end in `.left` and `.right`. The graph retains that record
 construction and both calls in source order. Formatting hides the declaration
 and restores the call spelling. The interpreter and Web evaluate the record
 fields in order and stop on the first failure. No task handle can escape.
+
+## Bounded countdown folds
+
+A worker may update a private integer accumulator a fixed number of
+times. For example, each call here adds two, one and zero to its seed.
+
+```spx
+module folds;
+
+@id("folds.sum")
+fn sum(seed: i64) -> i64 {
+    let mut acc = seed;
+    let mut count = 3;
+    while count > 0 {
+        count = count - 1;
+        acc = acc + count;
+    }
+    acc
+}
+
+@id("folds.main")
+fn main() -> i64 {
+    let (a, b) = parallel(sum(2), sum(4));
+    a * 10 + b
+}
+```
+
+The result is 57. Both declarations are mutable `i64` locals. Give them
+distinct names different from the parameter. Either declaration can come
+first. Initialize one directly from the parameter and the other from a
+literal between 0 and 16,777,216 inclusive. This limit bounds the number
+of iterations a caller can wait for when the other worker has failed.
+It makes no guarantee about wall time or available interpreter fuel.
+
+The only remaining statement is a loop testing the counter against zero
+with `>`. Subtract one from the counter first. Then assign the accumulator
+using the same scalar expressions as a statement-free worker, with the
+two locals and the original parameter in scope. The loop's discarded tail
+must be zero, which is also the default when omitted. Return the accumulator
+directly. A zero count returns the seed. A variable trip count, a second
+loop, an extra assignment or a call in the update is outside this profile.
+
+The parser checks this shape before constructing the pair. The native
+emitter checks the resolved bindings, effects, cleanup, loans, operands
+and loop structure again. A target that fails that second check cannot
+run on a worker. The usual [while semantics](WHILE-LOOPS-V1.md) and
+ordered failure rules apply, including when both children fail.
 
 ## Binding both results
 

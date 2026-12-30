@@ -55,21 +55,31 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --record-contracts
 
 The [record checker](record_contracts.py) checks every function with
 contracts and lists all other functions, including an uncontracted
-`main`, in `scope.excluded`. It accepts compiler module graphs v10 and v22
+`main`, in `scope.excluded`. It accepts compiler module graphs v10, v21 and v22
 with no permits. It requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
-The only admitted call is `string_len`.
+Use `string_len`, `string_starts_with(text, literal)`, and equality or
+inequality against literal text. Other calls remain outside this profile.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
 
 The input model gives every optional field a separate presence bit.
-Signed comparisons cover the entire 64-bit range. Strings are observable
-only by UTF-8 byte length, represented by a nonnegative signed 64-bit value.
-Every such length has an ASCII representative in the mathematical model.
-This makes no claim that a real process can allocate it. A counterexample
+Signed comparisons cover the entire 64-bit range. The solver observes a
+string by its UTF-8 byte length and the longest literal prefix it matches,
+including the empty prefix. It admits up to 32 distinct nonempty literals of
+up to 256 bytes per function. All tested prefixes of a given string are
+prefixes of its longest match. Exact equality additionally requires the same
+byte length. No normalization or case folding occurs.
+
+Every length at least as large as the selected prefix is possible in the
+mathematical model. Append copies of one ASCII character that cannot begin
+any remaining longer prefix. There are more candidate characters than tested
+literals. Thus the concrete string has the chosen byte length and exactly the
+predicted matches. This makes no claim that a real process can allocate
+unbounded memory. A counterexample
 requiring more than 256 bytes per text field or 4,096 bytes of record
 literal remains incomplete. The checker requires a satisfiable precondition
 and discharges clauses in order. An empty domain or solver uncertainty
@@ -102,6 +112,19 @@ On the [permissions example](../../benchmarks/cross-language-v1/ailang/permissio
 it returned all three flags true. Both controls were proved. AILANG 1.10.0
 with Z3 4.12.5 reached the same conclusions. SEMAPRAX additionally replayed
 each counterexample against its own interpreter in the same command.
+
+### Optional text comparisons
+
+Use the same commands with [record_text.spx](../../benchmarks/cross-language-v1/ailang/record_text.spx).
+Only a title of `Some("éclair")` can falsify the faulty clause. Its prefix
+is `é`, while the faulty test looks for `e`. The control uses the correct
+prefix. On macOS arm64 the SEMAPRAX checker and AILANG 1.10.0 with Z3 4.12.5
+proved the control and found the same counterexample. To reproduce the
+[AILANG example](../../benchmarks/cross-language-v1/ailang/record_text.ail)
+run `ailang verify --json --strict record_text.ail` from the fixture directory.
+The SEMAPRAX interpreter confirmed the failed clause. The
+[text regressions](test_record_text.py) also check an embedded NUL, overlapping
+prefixes, absence versus empty text, edited evidence and a replay disagreement.
 
 ## Explain a failed check
 

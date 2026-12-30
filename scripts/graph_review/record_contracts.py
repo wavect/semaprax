@@ -74,10 +74,71 @@ class Term:
     value: object
 
 
+def literals(function):
+    """The empty prefix covers all strings unrelated to a tested literal."""
+    found = {""}
+    pending = [function["body"], function["requires_graph"], function["ensures_graph"]]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict):
+            if item.get("kind") == "string":
+                literal = item["value"]
+                require(
+                    isinstance(literal, str) and len(literal.encode()) <= MAX_TEXT,
+                    "oversized text literal",
+                )
+                found.add(literal)
+                require(len(found) <= 33, "too many text literals")
+            pending.extend(item.values())
+    return sorted(found)
+
+
+@dataclass(frozen=True)
+class Text:
+    length: object
+    prefix: object
+    choices: list
+
+    def starts(self, literal):
+        require(
+            isinstance(literal, str) and literal in self.choices,
+            "literal prefix required",
+        )
+        return z3.Or(
+            *[
+                self.prefix == i
+                for i, p in enumerate(self.choices)
+                if p.startswith(literal)
+            ]
+        )
+
+
+def quoted(choices, index, length):
+    prefix = choices[index]
+    extra = length - len(prefix.encode())
+    require(extra >= 0, "impossible prefix length")
+    # At most 32 nonempty prefixes compete for a continuation. A printable
+    # ASCII byte that cannot extend any longer tested prefix always exists.
+    pad = next(
+        c
+        for c in map(chr, range(65, 123))
+        if not any(p.startswith(prefix + c) for p in choices)
+    )
+    value = prefix + pad * extra
+
+    def escape(c):
+        return c if c.isprintable() and c not in ('"', "\\") else f"\\u{{{ord(c):x}}}"
+
+    return '"' + "".join(map(escape, value)) + '"'
+
+
 class Input:
     """Each field has its own payload. An absent option hides that payload."""
 
-    def __init__(self, nodes, param):
+    def __init__(self, nodes, param, choices):
+        self.choices = choices
         records = [
             n
             for n in nodes.values()
@@ -113,11 +174,21 @@ class Input:
             value = z3.Bool(name) if primitive == "bool" else z3.Int(name)
             if primitive != "bool":
                 self.constraints.extend((value >= LO, value <= HI))
-            if primitive == "string":
-                # Only byte length is observable. Every such length can
-                # be represented by an ASCII string in the value model.
-                self.constraints.append(value >= 0)
             self.symbols.append(value)
+            if primitive == "string":
+                # Select the longest tested prefix that actually matches.
+                # All longer suffixes are indistinguishable except by length.
+                rank = z3.Int(f"prefix_{i}")
+                self.symbols.append(rank)
+                self.constraints.append(
+                    z3.Or(
+                        *[
+                            z3.And(rank == j, value >= len(prefix.encode()))
+                            for j, prefix in enumerate(choices)
+                        ]
+                    )
+                )
+                value = Text(value, rank, choices)
             item = Term(primitive, value)
             env[key] = Term(ty, (present, item)) if present is not None else item
             self.fields.append((f["name"], primitive, present is not None))
@@ -129,13 +200,14 @@ class Input:
         for name, kind, optional in self.fields:
             present = not optional or next(values) == "true"
             payload = next(values)
+            rank = int(next(values)) if kind == "string" else None
             if not present:
                 value = "None"
             else:
                 if kind == "string":
                     if not 0 <= int(payload) <= MAX_TEXT:
                         return None
-                    payload = '"' + "x" * int(payload) + '"'
+                    payload = quoted(self.choices, rank, int(payload))
                 value = f"Some({payload})" if optional else payload
             parts.append(f"{name}: {value}")
         return self.row["name"] + " { " + ", ".join(parts) + " }"
@@ -198,6 +270,8 @@ class Lower:
                 require(statement["kind"] == "let", "only immutable bindings admitted")
                 bind(local, statement["binding"], self.expr(statement["value"], local))
             return self.expr(n["tail"], local)
+        if k == "string":
+            return Term("string", n["value"])
         if k == "bool":
             require(type(n["value"]) is bool, "invalid boolean")
             return Term("bool", z3.BoolVal(n["value"]))
@@ -210,11 +284,19 @@ class Lower:
         if k == "unary" and n["op"] == "!":
             return Term("bool", z3.Not(self.scalar(n["value"], env, "bool")))
         if k == "call":
+            args = n["args"]
+            if n["callee"] == "core.string.starts_with" and len(args) == 2:
+                text, prefix = (self.scalar(arg, env, "string") for arg in args)
+                require(isinstance(text, Text), "expected a record string")
+                return Term("bool", text.starts(prefix))
             require(
-                n["callee"] == "core.string.len" and len(n["args"]) == 1,
-                "unsupported call",
+                n["callee"] == "core.string.len" and len(args) == 1, "unsupported call"
             )
-            return Term("i64", self.scalar(n["args"][0], env, "string"))
+            text = self.scalar(args[0], env, "string")
+            size = (
+                text.length if isinstance(text, Text) else z3.IntVal(len(text.encode()))
+            )
+            return Term("i64", size)
         if k == "binary":
             op = n["op"]
             a = self.expr(n["left"], env)
@@ -224,6 +306,20 @@ class Lower:
                 right = self.branch(take, n["right"], env, "bool")
                 return Term("bool", (z3.And if op == "&&" else z3.Or)(a.value, right))
             b = self.expr(n["right"], env)
+            if a.kind == b.kind == "string" and op in ("==", "!="):
+                text, literal = (
+                    (a.value, b.value)
+                    if isinstance(a.value, Text)
+                    else (b.value, a.value)
+                )
+                require(
+                    isinstance(text, Text) and isinstance(literal, str),
+                    "compare one field with a text literal",
+                )
+                equal = z3.And(
+                    text.starts(literal), text.length == len(literal.encode())
+                )
+                return Term("bool", equal if op == "==" else z3.Not(equal))
             require(a.kind == b.kind and a.kind in SCALARS, "non-scalar operands")
             if op in OPS:
                 require(a.kind == "i64", "signed arithmetic required")
@@ -318,12 +414,12 @@ def prove(compiler, binary, data, nodes, node):
         and len(params) == 1
         and node["return_type_id"] in SCALARS
         and not node["effects"]
-        and set(node["calls"]) <= {"core.string.len"}
+        and set(node["calls"]) <= {"core.string.len", "core.string.starts_with"}
         and len(pre) <= body_proof.MAX_CLAUSES
         and 0 < len(post) <= body_proof.MAX_CLAUSES,
         f"unsupported record signature or calls in {node['id']}",
     )
-    inputs = Input(nodes, params[0])
+    inputs = Input(nodes, params[0], literals(node))
     lower = Lower(inputs)
     env = {params[0]["id"]: inputs.term}
     guards = [lower.segment(x, env, "bool") for x in pre]
@@ -407,7 +503,8 @@ def generate(compiler, source, tool_ids):
     raw, binary = review.compile_snapshot(compiler, data)
     graph = review.decode(raw)
     require(
-        graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v22")
+        graph["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v21", "semaprax.graph.v22")
         and graph["view"] == {"kind": "module"}
         and not graph["permits"],
         "pure record module required",

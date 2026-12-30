@@ -1,0 +1,20 @@
+module record_text
+import std/option (Option, Some, None)
+import std/string (startsWith)
+export type Input = { title: Option[string] }
+export pure func control(d: Input) -> bool
+  ensures { result == true }
+{
+  match d.title {
+    Some(text) => text != "éclair" || startsWith(text, "é"),
+    None => true
+  }
+}
+export pure func faulty(d: Input) -> bool
+  ensures { result == true }
+{
+  match d.title {
+    Some(text) => text != "éclair" || startsWith(text, "e"),
+    None => true
+  }
+}

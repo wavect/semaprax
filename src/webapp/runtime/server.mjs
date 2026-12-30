@@ -1238,7 +1238,7 @@ function dashboardTile(t, c) {
 }
 
 async function route(req, res, p) {
-  // Check the optional deployment preconditions before issuing a CSRF seed,
+  // Check deployment preconditions before issuing a CSRF seed,
   // accepting credentials or dispatching an action. Node joins duplicate
   // custom headers with a comma, which cannot match the generated digest.
   const source = req.headers["x-semaprax-source"];

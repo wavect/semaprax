@@ -154,6 +154,13 @@ outside this project. See `docs/WEBAPP-PROJECTION-V3.md` in the
 revision for **Initialize the first account offline**, **Direct HTTPS**,
 **Back up and restore** and **Explicit field migration**.
 
+After upgrading all API clients, add `--require-projection` to the server
+command to reject clients missing the deployed version. The browser sends
+the digest automatically. Generate Rust clients with `--pin-projection`
+using the same source, compiler and title. Include the digest on sign-in
+and CSRF requests too. On a marked 412, reload or update the client and
+review current data before submitting a new change.
+
 ## Check a replacement HTTPS certificate
 
 Before restarting, run this check as the service user. Substitute your

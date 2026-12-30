@@ -283,7 +283,9 @@ test("apply checked action inputs to the latest row across authenticated tabs", 
 
 test("require row guards for Workboard actions across redraw and reload", async ({ page }) => {
   test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
-  const fixture = await start(resolve(root), undefined, { requireRowGuards: true, requireSessionPin: true });
+  const fixture = await start(resolve(root), undefined, {
+    requireRowGuards: true, requireSessionPin: true, requireProjection: true,
+  });
   const url = path => new URL(path, fixture.baseURL).href;
   const task = url("api/task/1"), guarded = task + "/actions/add_point/guarded";
   const guard = page.getByRole("checkbox", { name: "Require unchanged row" });
@@ -311,9 +313,15 @@ test("require row guards for Workboard actions across redraw and reload", async 
     await page.getByLabel("Story points").fill("3");
     const opened = page.waitForResponse(task);
     await page.getByRole("button", { name: "Create" }).click();
-    let digest = await reviewed(await opened);
+    const firstRead = await opened;
+    let digest = await reviewed(firstRead);
+    const projection = firstRead.request().headers()["x-semaprax-projection"];
+    expect(projection).toMatch(/^sha256:[a-f0-9]{64}$/);
     await expect(page.locator(".view-subtitle")).toHaveText("Points 3");
-    const session = await page.request.get(url("api/session"));
+    const session = await page.request.get(url("api/session"), {
+      headers: { "x-semaprax-projection": projection },
+    });
+    expect(session.status()).toBe(200);
     const pin = session.headers()["x-semaprax-session"];
     expect(pin).toMatch(/^[a-f0-9]{64}$/);
     const writes = [];
@@ -335,8 +343,10 @@ test("require row guards for Workboard actions across redraw and reload", async 
       expect(action.status()).toBe(200);
       expect(action.request().method()).toBe("POST");
       expect(action.request().headers()["x-semaprax-if-row"]).toBe(digest);
-      expect(action.request().headers()["x-semaprax-session"]).toBe(pin);
-      expect(redraw.request().headers()["x-semaprax-session"]).toBe(pin);
+      for (const response of [action, redraw]) {
+        expect(response.request().headers()["x-semaprax-session"]).toBe(pin);
+        expect(response.request().headers()["x-semaprax-projection"]).toBe(projection);
+      }
       await expect(page.locator(".view-subtitle")).toHaveText("Points " + points);
       const updated = await reviewed(redraw);
       expect(updated).not.toBe(digest);

@@ -39,6 +39,56 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Explain a failed check
+
+Use `--explain` with one `--source` or `--rust-source`. For example,
+the [retry policy](../../examples/calculator-rust/inline-functions/retry.rs)
+accepts status 599 during the first three attempts when retries are enabled.
+Try excluding 599 from the implementation and keeping the guarantee.
+Use the [inline tools](#prove-semaprax-inside-a-rust-file) and environment
+described above. Both checker invocations should exit 3.
+
+```sh
+DIR=$(mktemp -d "$TMPDIR/retry.XXXXXXXX")
+sed 's/500\.\.=599/500..=598/' examples/calculator-rust/inline-functions/retry.rs > "$DIR/retry.rs"
+set -- --compiler "$SPX" --scratch "$DIR" --rust-source "$DIR/retry.rs" \
+  --inline "$SEMAPRAX_INLINE" --builder "$SEMAPRAX_INLINE_BUILDER"
+"$PYTHON" -IB scripts/graph_review/verify_contracts.py "$@" > "$DIR/full.json"
+"$PYTHON" -IB scripts/graph_review/verify_contracts.py "$@" \
+  --verify "$DIR/full.json" --explain --max-bytes 512
+```
+
+A local run printed the following.
+
+```text
+SEMAPRAX only — refuted
+'math.main' — proved 3 obligations
+'math.retry' — refuted at ensures #1 (false == true) with code=599, attempt=1, enabled=true
+```
+
+The generated entry passed its own checks. The module failed because
+`retry` returned false where its guarantee requires true. Restore the
+inclusive endpoint in the pattern. Other solver builds may select a
+different attempt. To inspect an ambiguous contract, use
+`--unique-result ID` with `--explain` to see both permitted answers.
+
+For acyclic scalar calls, a direct comparison can show both operands.
+The checker observes values during a fresh concrete graph replay and
+requires the failure, events and outcome to match. It never evaluates
+a skipped operand separately. A nested failure names the actual callee
+and clause. Inputs belong to the root call. Arithmetic traps retain
+their status code. An incomplete solver query supplies no confirmed
+failure. The [source](test_contract_explain.py) and
+[inline](test_inline_explain.py) regressions cover these distinctions.
+
+On December 30, 2026 the full refutation above used 5,906 bytes and
+2,639 o200k_base tokens. Replaying with `--verdict` used 342 bytes and
+116 tokens. Replaying with `--explain` used 157 bytes and 47 tokens.
+Counts include the final newline and use tiktoken 0.12.0. Tool digests
+affect the JSON counts. The explanation is for reading. Save the full
+report to verify it again. As with other projections, runtime limits
+remain outside proof scope.
+
 ## Check for a second scalar answer
 
 Use `--unique-result ID` to check a scalar contract and the entire
@@ -218,7 +268,8 @@ report identifies this route with `input.source_kind` set to `file`.
 The original host and module digests both participate in replay. The
 check assumes a trusted local filesystem and stable parent directories.
 
-All three projections carry `scope: inline_semaprax_only`. The proof covers
+All three JSON projections carry `scope: inline_semaprax_only`. The
+human explanation starts with `SEMAPRAX only`. The proof covers
 the embedded SEMAPRAX functions. It does not check the Rust caller, the
 native bridge, build scripts or the behavior of a linked binary. The
 verification command never invokes Cargo or runs user Rust. Use the
@@ -973,9 +1024,10 @@ unsupported inputs.
 
 ## Request a small verdict
 
-Use `--verdict` when deciding which proofs need inspection. Choose either
-`--verdict` or `--compact`. Both run all checks. Only the complete report
-can be used with `--verify`.
+Use `--verdict` when deciding which proofs need inspection. Choose one
+of `--verdict`, `--compact` or [`--explain`](#explain-a-failed-check).
+Batches support the two JSON options. All run the same checks.
+Only the complete report can be used with `--verify`.
 
 For one source or a batch, `semaprax.graph-contract-verdict.v1` contains
 the overall `status`, the full report digest in `full`, `authority` set to

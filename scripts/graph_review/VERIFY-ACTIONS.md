@@ -109,12 +109,14 @@ set -- --compiler "$SPX" --scratch "$DIR" --source "$DIR/incorrect.spx" --all-ac
 A local run printed this line for Finish.
 
 ```text
-request_action_finish ('requests.finish') — refuted at ensures #1 (execution failure) with state=5, input_ticket=1
+request_action_finish ('requests.finish') — refuted at ensures #1 (4 == 6) with state=5, input_ticket=1
 ```
 
 State 5 means ticket 1 is waiting. The wrong event returns 4, which is
 idle. The first guarantee requires 6, which is visible. Check which event
-the action passes to `step`. The proof checks all input values admitted
+the action passes to `step`. For direct comparisons the
+[explanation](VERIFY-CONTRACTS.md#explain-a-failed-check) shows the
+operands from a matching graph replay. The proof checks all input values admitted
 by the preconditions, including values that a particular deployment may
 never store.
 
@@ -201,7 +203,7 @@ exercise the last steps separately.
 
 ## Local measurements
 
-On December 30, 2026 a focused build of the Web graph emitter
+Before the checker displayed comparison operands, a December 30, 2026 focused build of the Web graph emitter
 (`2eb949ead325`) checked 15 obligations and three unique results. A private
 copy wired Finish to Cancel. Both the solver input and the smaller example
 failed the same postcondition in the generated action. The table counts

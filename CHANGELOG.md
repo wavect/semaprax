@@ -1,3 +1,10 @@
+## Read failed contracts at the call site
+
+- [Explain a check](scripts/graph_review/VERIFY-CONTRACTS.md#explain-a-failed-check)
+  for a SEMAPRAX file or a module embedded in Rust. See the failing
+  helper, clause and inputs. Direct scalar and Web comparisons show
+  the values from concrete replay (#3794–#3796).
+
 ## Find Web actions without a solver
 
 - [List actions](scripts/graph_review/VERIFY-ACTIONS.md#try-it) with

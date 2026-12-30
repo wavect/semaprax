@@ -105,7 +105,9 @@ class LiveActionRecords(unittest.TestCase):
             failure = report["functions"][0]["obligations"][-1]
             self.assertEqual(failure["phase"], "ensures")
             self.assertEqual(failure["replay"]["failure"]["phase"], "ensures")
-            self.assertIn("ensures #3", run(wrong, 3, "--explain"))
+            explanation = run(wrong, 3, "--explain")
+            self.assertIn("ensures #3", explanation)
+            self.assertIn("false == true", explanation)
 
             overflow = weak.replace(initializer, "empty: available + 1 == 0", 1)
             _, report = run(overflow, 3)
@@ -120,6 +122,13 @@ class LiveActionRecords(unittest.TestCase):
             self.assertEqual(replay["failure"]["phase"], "body")
             self.assertEqual(replay["failure"]["initializer"], "empty")
             self.assertEqual(replay["status"]["domain_id"], "semaprax.arithmetic.v1")
+            self.assertNotIn(" == ", run(overflow, 3, "--explain"))
+
+            nested = weak.replace(initializer, "empty: checked(input_units)", 1)
+            nested += '\n@id("stock.checked")\nfn checked(n: i64) -> bool { 1 / (n - n) == 0 }\n'
+            explanation = run(nested, 3, "--explain")
+            self.assertIn("while computing empty", explanation)
+            self.assertNotIn(" == ", explanation)
 
             # Both initializers fail at the same input. Declaration order
             # would report reserved first, contrary to source evaluation.

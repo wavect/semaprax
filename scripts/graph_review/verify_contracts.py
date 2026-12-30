@@ -11,6 +11,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import call_inventory
+import contract_explain
 import induction_replay
 import prove_body
 import prove_calls
@@ -43,6 +44,7 @@ def tool_ids(*, variant_induction=False, uniqueness=False):
             tools["review"][path.name] = regression.file_digest(path)
     for module in (
         variant_calls,
+        contract_explain,
         fold_contracts,
         fold_math,
         fold_replay,
@@ -82,6 +84,7 @@ def generate(
     unique_result=None,
     rank_prefix=None,
     variant_rank_prefix=None,
+    explain_nodes=None,
 ):
     options = dict(
         variant_induction=variant_induction, uniqueness=unique_result is not None
@@ -98,6 +101,7 @@ def generate(
         unique_result=unique_result,
         rank_prefix=rank_prefix,
         variant_rank_prefix=variant_rank_prefix,
+        explain_nodes=explain_nodes,
     )
     require(
         tool_ids(**options) == tools and regression.file_digest(compiler) == binary,
@@ -230,6 +234,7 @@ def generate_inline(
     unique_result=None,
     module=None,
     expected_export=None,
+    explain_nodes=None,
 ):
     """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
     inventory = tool_ids(uniqueness=unique_result is not None)
@@ -253,6 +258,7 @@ def generate_inline(
             binary,
             False,
             inline=True,
+            explain_nodes=explain_nodes,
             unique_result=unique_result,
         )
         require(
@@ -405,6 +411,7 @@ def _analyze(
     unique_result=None,
     rank_prefix=None,
     variant_rank_prefix=None,
+    explain_nodes=None,
 ):
     import induction
     import body_proof
@@ -566,6 +573,8 @@ def _analyze(
             allow_bitwise=bitwise,
             folds=folds,
         )
+    if explain_nodes is not None:
+        explain_nodes.update(nodes)
     groups, status = prove_calls.summarize(rows, templates)
     extra = {}
     if rank_prefix is not None:
@@ -649,12 +658,17 @@ def _verdict_item(item):
     )
 
 
-def render(result, compact, budget, prior=None, *, verdict=False):
+def render(result, compact, budget, prior=None, *, verdict=False, explain_nodes=None):
     raw = review.encode(result)
     require(len(raw) <= review.MAX_REPORT, "full report too large")
     require(prior is None or prior == raw, "stale receipt")
-    require(not (compact and verdict), "conflicting projections")
-    if verdict:
+    require(
+        sum((compact, verdict, explain_nodes is not None)) <= 1,
+        "conflicting projections",
+    )
+    if explain_nodes is not None:
+        raw = contract_explain.explain(result, explain_nodes)
+    elif verdict:
         items = (
             result["items"]
             if result.get("schema") == "semaprax.graph-contract-batch.v1"
@@ -722,6 +736,11 @@ def main():
     projection = parser.add_mutually_exclusive_group()
     projection.add_argument("--compact", action="store_true")
     projection.add_argument("--verdict", action="store_true")
+    projection.add_argument(
+        "--explain",
+        action="store_true",
+        help="show obligations and replayed failures for one source or Rust host",
+    )
     parser.add_argument(
         "--variant-induction",
         action="store_true",
@@ -786,6 +805,11 @@ def main():
             or (args.rust_source is not None and len(args.module) == 1),
             "supply --module once with --rust-source only",
         )
+        require(
+            not (args.explain and args.batch),
+            "--explain requires one source or Rust host",
+        )
+        explain_nodes = {} if args.explain else None
         if args.rust_source is None:
             require(
                 not (args.inline or args.builder), "inline tools require --rust-source"
@@ -801,6 +825,7 @@ def main():
                 args.inline,
                 args.builder,
                 unique_result=args.unique_result[0] if args.unique_result else None,
+                explain_nodes=explain_nodes,
                 module=args.module[0] if args.module else None,
             )
         elif args.batch is None:
@@ -813,13 +838,21 @@ def main():
                 if args.variant_rank_prefix
                 else None,
                 unique_result=args.unique_result[0] if args.unique_result else None,
+                explain_nodes=explain_nodes,
             )
         else:
             require(len(args.batch) == 1, "supply --batch once")
             result = generate_batch(
                 args.compiler, args.batch[0], variant_induction=args.variant_induction
             )
-        wire = render(result, args.compact, args.max_bytes, prior, verdict=args.verdict)
+        wire = render(
+            result,
+            args.compact,
+            args.max_bytes,
+            prior,
+            verdict=args.verdict,
+            explain_nodes=explain_nodes,
+        )
         require(
             not args.verify or review.read(args.verify, review.MAX_REPORT) == prior,
             "receipt drift",

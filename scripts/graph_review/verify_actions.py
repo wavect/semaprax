@@ -11,6 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import action_projection
 import call_replay
+import contract_explain
 import prove_calls
 import regression
 import review
@@ -25,6 +26,7 @@ def tool_ids():
     for module in (
         scalar_unique,
         action_records,
+        contract_explain,
         action_projection,
         sys.modules[__name__],
     ):
@@ -182,7 +184,7 @@ def analyze(nodes, fields, schema):
     return rows, status
 
 
-def generate(args):
+def generate(args, *, context=None):
     tools = tool_ids()
     import body_proof
 
@@ -191,6 +193,8 @@ def generate(args):
     graph = review.decode(raw)
     nodes, fields = action_projection.project(graph, args.action)
     rows, status = analyze(nodes, fields, graph["node_schema"])
+    if context is not None:
+        context.update(nodes=nodes, fields=fields)
     require(
         review.read(args.source, review.MAX_SOURCE) == data
         and regression.file_digest(args.compiler) == binary
@@ -218,12 +222,7 @@ def generate(args):
     )
 
 
-def explain(report):
-    def inputs(row, values):
-        return ", ".join(
-            f"{name}={v}" for name, v in zip(row["parameters"], values, strict=True)
-        )
-
+def explain(report, *, nodes, fields):
     lines = []
     for row in report["functions"]:
         label = f"{row['name']} ({ascii(row['id'])})"
@@ -233,9 +232,7 @@ def explain(report):
         )
         unique = row["uniqueness"]
         if failure:
-            phase = failure["phase"]
-            if phase in ("ensures", "requires"):
-                phase += f" #{failure['index'] + 1}"
+            phase = contract_explain.location(failure)
             if "stopped_at_part" in failure:
                 phase += f" safety check {failure['stopped_at_part'] + 1} of {failure['safety_parts']}"
             initializer = (
@@ -248,10 +245,27 @@ def explain(report):
                 reason = "no input satisfies the preconditions"
             if reason == "solver unknown":
                 reason = "solver limit reached or result unknown"
-            message = f"{failure['status']} at {phase} ({reason})"
-            if failure["args"] is not None:
-                args = failure.get("example", failure)["args"]
-                message += f" with {inputs(row, args)}"
+            message = f"{failure['status']} at {phase}"
+            example = failure.get("example", failure)
+            if "replay" in example:
+                replay = example["replay"]
+                actual, status = replay["failure"], replay["status"]
+                if len(actual["stack"]) > 1:
+                    message += f" in {ascii(actual['function'])} {contract_explain.location(actual)}"
+                selected = fields[row["id"]]
+                if status["domain_id"] == "semaprax.contract.v1":
+                    message += contract_explain.comparison(
+                        nodes,
+                        row["id"],
+                        example["args"],
+                        replay,
+                        fields=selected if isinstance(selected, dict) else None,
+                    )
+                else:
+                    message += f" ({status['domain_id']} code {status['code']})"
+                message += contract_explain.inputs(nodes[row["id"]], example["args"])
+            else:
+                message += f" ({reason})"
         elif row["status"] != "proved":
             message = "incomplete. Add an ensures clause describing the result"
         elif unique["status"] == "ambiguous":
@@ -263,7 +277,8 @@ def explain(report):
                 return answer
 
             answers = " and ".join(map(describe, w["answers"]))
-            message = f"ambiguous. Both {answers} satisfy the contract with {inputs(row, w['args'])}"
+            message = f"ambiguous. Both {answers} satisfy the contract"
+            message += contract_explain.inputs(nodes[row["id"]], w["args"])
         elif unique["status"] == "unique":
             message = (
                 f"proved {len(row['obligations'])} obligations and a unique result"
@@ -324,13 +339,14 @@ def main():
             sys.stdout.buffer.write(wire)
             return 0
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        report = generate(args)
+        context = {} if args.explain else None
+        report = generate(args, context=context)
         full = review.encode(report)
         require(len(full) <= review.MAX_REPORT, "report too large")
         require(prior is None or prior == full, "stale receipt")
         wire = full
         if args.explain:
-            wire = explain(report)
+            wire = explain(report, **context)
         elif args.verdict:
             wire = review.encode(
                 dict(

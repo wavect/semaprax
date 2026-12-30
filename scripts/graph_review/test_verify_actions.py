@@ -96,6 +96,7 @@ class LiveActionContracts(unittest.TestCase):
             explanation = run(miswired, 3, "--explain", action=None)
             self.assertIn("ensures #1", explanation)
             self.assertIn("state=5, input_ticket=1", explanation)
+            self.assertIn("4 == 6", explanation)
             self.assertIn("request_action_start", explanation)
             exact = """ensures result.state == if state == i64_shl(input_ticket, 2) + 1 {
         i64_shl(input_ticket, 2) + 2

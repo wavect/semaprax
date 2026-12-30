@@ -4,6 +4,9 @@
   generates typed callers and a shared C11 implementation. Both arm64
   callers handled checked failures and made successful subsequent calls
   on virtual devices (#3752–#3754).
+- The same example packages verified bindings for SwiftPM and Android.
+  Separate consumers ran on the iOS simulator and Android emulator,
+  including an R8-shrunk Kotlin caller (#3755, #3756).
 
 ## Check native requests on mobile targets
 

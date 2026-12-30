@@ -42,4 +42,15 @@ if "$tool" generate "$source_file" "$out" requests.step 2> "$work/exists"; then
   exit 1
 fi
 "$tool" verify "$source_file" "$out" "${ids[@]}"
+
+# Check both packaging entry points before any platform toolchain is needed.
+for platform in swift android; do
+  pack="$(dirname "$0")/../$platform-package.sh"
+  if bash "$pack" "$tool" "$work/changed.spx" "$work/changed" "$work/rejected" "${ids[@]}" 2>"$work/stderr"; then
+    echo "$platform accepted altered JNI code" >&2
+    exit 1
+  fi
+  grep -F 'stale mobile binding jni.c' "$work/stderr"
+  test ! -e "$work/rejected"
+done
 echo 'mobile projection checks passed'

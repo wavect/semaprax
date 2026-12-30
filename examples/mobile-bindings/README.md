@@ -43,6 +43,45 @@ Swift names and JVM object methods. It quotes language keywords.
 directory. `verify` recomputes all six artifacts, checks exact file
 contents and refuses missing, extra or symlinked entries.
 
+## Use a local package
+
+Run either helper with the same source, bindings and IDs as above. Choose
+a fresh output path outside the generated directory. Both helpers verify
+the inputs before and after consuming them. Use a private, stable source
+tree, discard partial output on failure and rebuild after editing the source.
+
+```sh
+MOBILE=examples/mobile-bindings
+SOURCE=examples/request-web/requests.spx
+bash "$MOBILE/swift-package.sh" "$TOOL" "$SOURCE" "$ROOT/generated" "$ROOT/Bindings" requests.step
+bash "$MOBILE/android-package.sh" "$TOOL" "$SOURCE" "$ROOT/generated" "$ROOT/mobile.aar" requests.step
+```
+
+For **iOS**, add the local `Bindings` directory as a package dependency
+in Xcode and link the `SemapraxMobile` product. Use `import SemapraxMobile`
+above the Swift example. The package uses Swift tools 5.9 and targets
+iOS 15 or later. Its C module supplies the header internally. See the
+[standalone client manifest](tests/swift-consumer.sh) for SwiftPM use.
+
+For **Android**, use the SDK, NDK, JDK and Kotlin settings [below](#reproduce-the-local-checks)
+and Python 3. Copy `mobile.aar` into the app module's `libs` directory.
+The archive targets `arm64-v8a` with minimum API 34. Include the Kotlin
+standard library in the app. A local AAR has no dependency metadata.
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation(files("libs/mobile.aar"))
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
+}
+```
+
+Call `System.loadLibrary("semaprax")` once before the first Kotlin call.
+The archive includes the native library and the consumer rules for R8.
+Keep the app's supported ABIs consistent with the bundled library.
+
+## Integrate the sources directly
+
 - **iOS** — Add `Semaprax.swift` and `semaprax.c` to the target. Import
   `semaprax.h` from the Objective-C bridging header. The generated Swift
   methods throw `SemapraxFailure` on checked errors.
@@ -126,6 +165,22 @@ bash "$TESTS/android.sh" build "$OUT" "$ROOT/android"
 bash "$TESTS/android.sh" run "$ROOT/android"
 ```
 
+To check package consumption, use the same test fixture. The Swift
+client depends on a copy of the package. The Android client compiles
+against the extracted API and runs after R8 release shrinking with the
+archive's rules. Run the Android commands with the emulator settings above.
+
+```bash
+MOBILE=examples/mobile-bindings
+args=("$TOOL" "$ROOT/checks/checks.spx" "$OUT")
+ids=(requests.step checks.positive checks.increment checks.answer)
+bash "$MOBILE/swift-package.sh" "${args[@]}" "$ROOT/TestBindings" "${ids[@]}"
+bash "$TESTS/swift-consumer.sh" "$ROOT/TestBindings"
+bash "$MOBILE/android-package.sh" "${args[@]}" "$ROOT/test.aar" "${ids[@]}"
+bash "$TESTS/shrink.sh" "$ROOT/test.aar" "$ROOT/shrunk"
+bash "$TESTS/android.sh" run "$ROOT/shrunk"
+```
+
 On December 30, 2026 both callers passed locally with the generator
 linked to a cached compiler library. The [Swift caller](tests/main.swift)
 ran in an arm64 Simulator process. The [Kotlin caller](tests/Caller.kt)
@@ -135,10 +190,17 @@ subsequent successful calls, boolean values and an export with no
 arguments. An arm64 iOS link against a changed implementation refused
 the stale symbol.
 
+Both separate package clients also passed. Two Swift package trees
+compared byte for byte. Despite a host sysroot warning during linking,
+`vtool -show-build` identified the client as IOSSIMULATOR, minimum 15.0,
+SDK 26.5. Repacking identical compiled Android inputs yielded identical
+AAR bytes. R8 warned of a duplicate JAR manifest resource. All four JNI
+names survived shrinking and all four methods ran on ART.
+
 This example addresses the client use case in
 [Bend issue 2230](https://github.com/bendlang/bend/issues/2230).
 Its scope is native scalar calls. Physical devices, app lifecycle,
-distribution signing, APK/AAR or framework packaging and minified release
-builds remain untested. The private ownership adapters have separate
+distribution signing, APK installation, Android Gradle Plugin integration
+and Xcode app builds remain untested. The private ownership adapters have separate
 [Swift](../../docs/APPLE-SWIFT-OWNERSHIP-V1.md) and
 [Kotlin](../../docs/ANDROID-JNI-OWNERSHIP-V1.md) contracts.

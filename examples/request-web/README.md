@@ -41,9 +41,18 @@ would produce a valid idle state and pass the reducer's own contract for
 Cancel. The Finish guarantee catches the wiring error before saving.
 
 This is an account-free local app. Anyone with access can submit actions
-or delete a row. A new row has its own sequence. The proof below applies
-to the scalar source. Server storage, action dispatch and the generated
-JavaScript have separate executable checks.
+or delete a row. A new row has its own sequence. The reducer proof applies to
+the scalar source. You can also [check all three action functions](../../scripts/graph_review/VERIFY-ACTIONS.md)
+before launching the app. Use the [same proof environment](#reproduce-the-checks).
+
+```sh
+"$PYTHON" -IB scripts/graph_review/verify_actions.py --compiler "$SPX" \
+  --scratch "$TMPDIR" --source examples/request-web/tracker.spx --all-actions --explain
+```
+
+The action proof includes the call to `step` with the event chosen by
+each action. Server storage, HTTP dispatch and generated JavaScript
+have separate executable checks.
 
 With the browser dependencies installed, stop the server and run the
 [Chromium and HTTP tests](../../platform-tests/webapp-browser-v1/tests/request-tracker.spec.mjs)

@@ -1,3 +1,15 @@
+## Verify Web actions before launching the app
+
+- [Check all named actions](scripts/graph_review/VERIFY-ACTIONS.md)
+  or choose a persistent ID. The checker verifies a single-field
+  change and asks whether the contract permits a second result.
+  The tracker passed all 15 obligations and three uniqueness checks
+  (#3782–#3785).
+- `--explain` identifies the failing contract and names the inputs.
+  The tracker’s incorrect Finish call reproduces with state 5 and
+  ticket 1. The full report preserves the solver’s original example
+  (#3786, #3787).
+
 ## Check Web actions before saving
 
 - [Row actions](docs/WEBAPP-VIEWS-V1.md#check-the-proposed-result)

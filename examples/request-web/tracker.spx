@@ -20,6 +20,7 @@ fn request_defaults() -> RequestLockedDefaults
     RequestLockedDefaults { state: 0 }
 }
 
+@id("requests.valid_state")
 fn valid_state(state: i64) -> bool
 {
     state == 0 || state >= 4 && i64_bit_and(state, 3) < 3
@@ -36,6 +37,7 @@ fn request_phase(state: i64) -> string
     if phase == 0 { "Idle" } else if phase == 1 { "Waiting" } else { "Visible" }
 }
 
+@id("requests.start")
 fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
@@ -48,6 +50,7 @@ fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
     RequestChanges { state: step(state, 0, input_ticket) }
 }
 
+@id("requests.cancel")
 fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
@@ -60,6 +63,7 @@ fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
     RequestChanges { state: step(state, 1, input_ticket) }
 }
 
+@id("requests.finish")
 fn request_action_finish(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951

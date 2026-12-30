@@ -267,7 +267,9 @@ A failed guarantee disables the preview. The server independently checks
 the operation on the current row. A failed check returns HTTP 400 before
 the row or its history changes. A successful check still requires the
 usual row validation and permissions. These guarantees run on each
-invocation. They do not establish that every input will pass.
+invocation. To check a single-field changes action across its entire
+declared input domain, [run the action checker](../scripts/graph_review/VERIFY-ACTIONS.md).
+It can show the failing clause and a small set of inputs to reproduce it.
 
 ### Require an unchanged row
 

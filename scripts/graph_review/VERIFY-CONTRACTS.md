@@ -10,6 +10,10 @@ To check [bounded countdowns and their callers](#bounded-affine-loops),
 use the same command with a scalar module. For a contract-free root, use
 the separate [arithmetic checker](FOLD-PROOF.md) over its stated interval.
 
+For a Web application without a `main`, [verify named row actions](VERIFY-ACTIONS.md).
+That checker reports the selected action guarantees and result uniqueness.
+It does not issue a whole-module verdict.
+
 ## A checked example
 
 In [the example](variant-contract.spx), zero constructs `Choice::None`.

@@ -76,17 +76,35 @@ assert.equal(constraintErrors(tables, { path: "booking", id: 1n, row: { id: 1n, 
   }
 }
 {
+  // Compare the exact subsequence touching a replaced or appended row,
+  // including incoming pairs before and after the outgoing scan.
+  const calls = [];
+  const ent = { name: "Order", constraints: [{ name: "all", other: "order", fields: [],
+    test: (r, o) => { calls.push([r.id, o.id]); return true; } }] };
+  const rows = new Map([9n, 4n, 8n].map(id => [id, { id }]));
+  const fixture = new Map([["order", { ent, rows }]]);
+  for (const id of [4n, 10n]) {
+    const change = { path: "order", id, row: { id } };
+    calls.length = 0;
+    assert.deepEqual(constraintErrors(fixture, change), []);
+    const expected = calls.filter(pair => pair.includes(id));
+    calls.length = 0;
+    assert.deepEqual(liveConstraintErrors(fixture, change), []);
+    assert.deepEqual(calls, expected);
+  }
+}
+{
   let calls = 0, unrelatedCalls = 0;
   const ent = { name: "Large", path: "large", constraints: [{ name: "pairs", other: "large", fields: [],
     test: () => { calls++; return true; } }] };
   const unrelated = { name: "Unrelated", path: "unrelated", constraints: [{ name: "pairs", other: "unrelated", fields: [],
     test: () => { unrelatedCalls++; return true; } }] };
-  const rows = new Map(Array.from({ length: 2048 }, (_, i) => [BigInt(i), { id: BigInt(i) }]));
+  const rows = new Map(Array.from({ length: 2048 }, (_, i) => [BigInt(i + 1), { id: BigInt(i + 1) }]));
   const fixture = new Map([["large", { ent, rows }], ["unrelated", { ent: unrelated, rows: new Map([[1n, { id: 1n }], [2n, { id: 2n }]]) }]]);
   for (const [change, expected] of [
     [{ path: "large", id: 100n, row: { id: 100n } }, 4094],
     [{ path: "large", id: 100n, row: null }, 0],
-    [{ path: "large", id: 2048n, row: { id: 2048n } }, 4096],
+    [{ path: "large", id: 2049n, row: { id: 2049n } }, 4096],
   ]) {
     calls = 0; unrelatedCalls = 0;
     assert.deepEqual(liveConstraintErrors(fixture, change), []);

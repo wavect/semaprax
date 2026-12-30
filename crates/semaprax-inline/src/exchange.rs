@@ -16,9 +16,18 @@ fn diagnostic_prefix(mut pipe: impl Read) -> io::Result<Vec<u8>> {
     Ok(prefix)
 }
 
-pub(super) fn exchange(mut child: Child, source: &[u8]) -> io::Result<(bool, Output)> {
+pub(super) enum Report {
+    Capture,
+    Discard,
+}
+
+pub(super) fn exchange(
+    mut child: Child,
+    source: &[u8],
+    report: Report,
+) -> io::Result<(bool, Output)> {
     let transfer = thread::scope(|scope| {
-        let (Some(mut input), Some(mut report), Some(errors)) =
+        let (Some(mut input), Some(mut output), Some(errors)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(io::Error::other("expected piped SDK builder streams"));
@@ -28,7 +37,14 @@ pub(super) fn exchange(mut child: Child, source: &[u8]) -> io::Result<(bool, Out
         let writer =
             thread::Builder::new().spawn_scoped(scope, move || input.write_all(source).is_ok())?;
         let mut stdout = Vec::new();
-        report.read_to_end(&mut stdout)?;
+        match report {
+            Report::Capture => {
+                output.read_to_end(&mut stdout)?;
+            }
+            Report::Discard => {
+                io::copy(&mut output, &mut io::sink())?;
+            }
+        }
         let sent = writer
             .join()
             .map_err(|_| io::Error::other("SDK input interrupted"))?;

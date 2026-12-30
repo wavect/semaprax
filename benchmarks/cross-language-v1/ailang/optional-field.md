@@ -68,3 +68,25 @@ failure on the second input for the other function. The focused compiler
 driver reported `empty_is_zero` and `ensures[0]` on standard error.
 Both tools found `Some("")`. The two sampling schedules differ, so these
 case counts cannot rank the generators. Neither run proves the contract.
+
+## Send a smaller failure report to an agent
+
+From the repository root, append `--brief` to this bulk check.
+
+```sh
+semaprax properties benchmarks/cross-language-v1/ailang/optional-field.spx --seed 7 --max-cases 4 --strict --brief
+```
+
+With this relative path, the focused bulk CLI driver produced the following
+stdout sizes including the final newline. Token counts use tiktoken 0.12.0
+and `encode_ordinary`.
+
+| View | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Full | 1,904 | 559 | 545 |
+| Brief | 1,055 | 311 | 306 |
+
+Both views returned 1 and printed identical diagnostics. The brief JSON keeps
+the failing input `D { v: Some("") }`, result `0`, clause index `0` and
+expression `result == 1`. Its source digest matches the full report. Check
+`truncation` before using the function list as a coverage inventory.

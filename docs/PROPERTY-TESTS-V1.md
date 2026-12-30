@@ -13,7 +13,7 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]
 ```
 
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
@@ -25,6 +25,9 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   reports `byte_budget`.
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
+- `--brief`: print the deterministic bulk `semaprax.properties-brief.v1`
+  projection described below. Supplying `--brief` more than once is a usage
+  error and exits 2.
 - `--strict`: after the report is printed, exit with status 1 for any observed
   counterexample or any report truncation. It also fails when a function with
   `ensures` has every sampled case filtered and has neither a passing boundary
@@ -241,6 +244,25 @@ canonical escape projection (`'a'`, `'\n'`, `'\u{10ffff}'`), and floats as
 their exact big-endian IEEE-754 bit pattern — the same convention the
 interpreter's envelopes use — so `-0.0`, infinities, and NaN results stay
 distinguishable without relying on any platform's decimal formatting.
+
+### Bulk brief projection
+
+`semaprax properties <file> --brief [--strict]` prints JSON with schema
+`semaprax.properties-brief.v1`, the `seed`, the full report’s domain-separated
+`source.sha256` as `sha256`, `summary`,
+`truncation`, and a `functions` array in full-report order. Each function has
+`stable_id` and `outcome`. Deferred entries include their reason. Analyzed
+entries include the integer `ensures` count, `cases_attempted`,
+`discharged_cases`, `filtered_cases`, `runtime_failures`, and
+`runtime_reasons`, plus `boundary_cases` and `boundary_held` when present.
+A counterexample, when present, is the exact full-report `counterexample`
+object. Names, signatures, requires, clause lists and measure detail are not
+included.
+
+The compiler constructs the full report first under the same `--max-bytes`
+budget. The brief view adds no samples or authority. Exit status and standard error are the
+same as for the full report with the same options, including `--strict`.
+This bulk projection is separate from the guided brief format.
 
 ## Text and lists
 

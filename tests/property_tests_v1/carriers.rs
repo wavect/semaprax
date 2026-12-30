@@ -423,3 +423,70 @@ fn main() -> i64 { 0 }
         .iter()
         .any(|failure| failure.contains("truncated (byte_budget)")));
 }
+
+#[test]
+fn brief_properties_preserves_counterexamples_and_strict_results() {
+    let source = r#"module property;
+@id("property.bad") fn bad(x: i64) -> i64 ensures result == 0 { x }
+@id("property.good") fn good(x: i64) -> i64 ensures result == x { x }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let run = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("properties")
+            .arg(&path)
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    for options in [&[][..], &["--max-functions", "1"][..]] {
+        let full = run(options);
+        let mut brief_options = options.to_vec();
+        brief_options.push("--brief");
+        let brief = run(&brief_options);
+        assert_eq!(full.status.code(), Some(0));
+        assert_eq!(brief.status.code(), Some(0));
+        assert!(brief.stdout.len() < full.stdout.len());
+        let full_json: Value = serde_json::from_slice(&full.stdout).unwrap();
+        let brief_json: Value = serde_json::from_slice(&brief.stdout).unwrap();
+        assert_eq!(brief_json["schema"], "semaprax.properties-brief.v1");
+        assert_eq!(brief_json["seed"], full_json["seed"]);
+        assert_eq!(brief_json["sha256"], full_json["source"]["sha256"]);
+        assert_eq!(brief_json["summary"], full_json["summary"]);
+        assert_eq!(brief_json["truncation"], full_json["truncation"]);
+        let full_rows = full_json["functions"].as_array().unwrap();
+        let brief_rows = brief_json["functions"].as_array().unwrap();
+        assert_eq!(brief_rows.len(), full_rows.len());
+        for (full_row, brief_row) in full_rows.iter().zip(brief_rows) {
+            for field in [
+                "stable_id",
+                "outcome",
+                "counterexample",
+                "discharged_cases",
+                "filtered_cases",
+                "runtime_failures",
+                "runtime_reasons",
+            ] {
+                assert_eq!(brief_row[field], full_row[field], "{field}");
+            }
+            assert_eq!(
+                brief_row["ensures"].as_u64(),
+                Some(full_row["ensures"].as_array().unwrap().len() as u64)
+            );
+        }
+        assert!(!brief_rows[0]["counterexample"].is_null());
+        let mut full_strict_options = options.to_vec();
+        full_strict_options.push("--strict");
+        brief_options.push("--strict");
+        let strict_full = run(&full_strict_options);
+        let strict_brief = run(&brief_options);
+        assert_eq!(strict_full.status.code(), Some(1));
+        assert_eq!(strict_brief.status.code(), Some(1));
+        assert_eq!(strict_brief.stderr, strict_full.stderr);
+        assert_eq!(strict_brief.stdout, brief.stdout);
+    }
+    let duplicate = run(&["--brief", "--brief"]);
+    assert_eq!(duplicate.status.code(), Some(2));
+    assert!(duplicate.stdout.is_empty());
+}

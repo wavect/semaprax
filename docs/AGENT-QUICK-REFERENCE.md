@@ -38,8 +38,10 @@ The installed compiler prints this page verbatim with
    Use `--json` only when you need exact revision and relationship fields.
    After an edit, `semaprax test <project-dir> --coverage` lists functions and
    branches no test ran. `semaprax properties <file> --strict` samples each
-   function inside its `requires` ranges and exits 1 when it must skip one,
-   such as a function with effects ([Property Tests](PROPERTY-TESTS-V1.md)).
+   function inside its `requires` ranges and reports incomplete or failed
+   samples ([Property Tests](PROPERTY-TESTS-V1.md)). Add `--brief` for a
+   deterministic compact bulk JSON projection with the same sampling, status
+   and stderr. `--max-bytes` still bounds the full report first.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.

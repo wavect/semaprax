@@ -440,3 +440,48 @@ python3 -IB benchmarks/bend2-law-v1/compare_pair_entries.py \
   --archive "$ACTIVE_PAIR_ARCHIVE" --previous "$STANDALONE_PAIR_ARCHIVE" \
   --scratch "$SCRATCH" --semaprax "$SPX" --revision "$BUILD_REVISION"
 ```
+
+## Portable low-word arithmetic, 30 December 2026
+
+On the same 12-million-step countdown, Bend still wins the plain loop.
+When the program also contains a reachable parallel branch that never
+runs, both SEMAPRAX versions finish sooner. The
+[standard function](STANDARD-LIBRARY-V1.md#low-word-multiply-add) also
+handles inputs whose product overflows before a trailing mask can run.
+
+| Program | Plain median, ms | Untaken branch median, ms | Executable bytes, plain / branch |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX checked product and mask | 14.949 | 14.891 | 34,216 / 34,872 |
+| SEMAPRAX standard multiply-add | 14.462 | 14.813 | 33,432 / 33,432 |
+| Bend 2 U32 | 11.857 | 50.609 | 71,288 / 71,704 |
+
+[All samples and build identities](../benchmarks/bend2-law-v1/evidence/word-comparison-v1.json)
+come from one arm64 Darwin 25.5.0 session. A warmup per program preceded
+six balanced blocks of fresh processes. Medians include startup and
+output. All 42 runs printed 1953391233 and exited successfully with empty
+stderr. The ranges of the two SEMAPRAX implementations overlap. The
+small difference between them does not establish a repeatable speedup.
+The branch comparison says nothing about active parallel throughput.
+
+The [driver](../benchmarks/bend2-law-v1/word_comparison.py) checks the
+[original receipt](../benchmarks/bend2-law-v1/evidence/reachable-pair-v1.json),
+Bend sources, generated C and binaries from `6dda2093a` before reuse.
+It verifies the [mask edit](../benchmarks/bend2-law-v1/REACHABLE-MASK.md)
+and requires each word fixture to insert the exact library declaration
+and change only the recurrence expression. The cached SEMAPRAX compiler
+at `f3dd27c36` compiled the standalone inputs. This avoids depending on
+a newer bundled library. Apple clang 21 used the ordinary compiler flags,
+including -O2 for SEMAPRAX and -O3 for Bend. Bend ran with two runtime
+threads. The tool revisions are operator supplied. The file hashes bind
+the measured artifacts.
+
+To replay locally, keep the original reachable-pair scratch directory,
+including arm2 and arm3, and use a new empty directory for the four
+SEMAPRAX builds. The original binaries are local and platform specific.
+Run with trusted tools in an offline sandbox.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/word_comparison.py \
+  --semaprax "$SPX" --revision "$BUILD_COMMIT" \
+  --prior "$PAIR_SCRATCH" --scratch "$EMPTY_SCRATCH"
+```

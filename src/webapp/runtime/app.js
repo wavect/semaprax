@@ -73,6 +73,8 @@ async function api(method, url, pin, body, beginWrite, match, create) {
       }
       headers["x-semaprax-create-ticket"] = create.ticket;
     }
+    // A throttled tab may have missed the timer while awaiting CSRF.
+    if (pin && pin === PIN && expireIfDue()) return null;
     if (beginWrite && !beginWrite()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
@@ -99,7 +101,8 @@ async function api(method, url, pin, body, beginWrite, match, create) {
   const received = unbound && method === "GET" && r.status === 200 ? r.headers?.get(sessionHeader) : null;
   const passwordChange = method === "GET" && url === "/api/session/all" &&
     r.headers?.get("x-semaprax-password-change") === "1";
-  return { status: r.status, data, pin: received, passwordChange };
+  const remaining = received ? r.headers.get("x-semaprax-session-remaining-ms") : null;
+  return { status: r.status, data, pin: received, remaining, passwordChange };
 }
 let D = Object.create(null); // path -> readable rows (with .$c computed values as served)
 let I = Object.create(null); // path -> Map(id -> row), or Map(id -> string) for label-only dependencies
@@ -663,7 +666,7 @@ function entryView(en, withRow) {
 function historyBox(url, withRow) {
   const box = h("div", {}, h("p", { class: "mut" }, "Loading…"));
   const my = seq, hash = location.hash;
-  const current = () => my === seq && hash === location.hash;
+  const current = () => my === seq && hash === location.hash && !expireIfDue();
   api("GET", url, PIN).then((res) => {
     if (!current()) return;
     if (ACC && res.status === 401) return signIn();
@@ -1231,7 +1234,37 @@ let changingSession = 0;
 // A switch between CSRF issuance and dispatch may fail CSRF first.
 const sessionRejected = (res) => res.status === 401 ||
   (res.status === 403 && res.data?.error === "invalid CSRF token");
+// This deadline can only discard a view. It never authenticates, renews
+// or revokes the cookie. Start before discovery to include network delay.
+let lifetime = null;
+function cancelLifetime() {
+  if (lifetime) clearTimeout(lifetime.timer);
+  lifetime = null;
+}
+function expireIfDue() {
+  if (!lifetime || lifetime.left() > 0) return false;
+  changingSession = 0;
+  sessionNotice("This session may have expired. Check your account and any pending changes before continuing.");
+  return true;
+}
+function watchLifetime(text, wall, monotonic) {
+  if (typeof text !== "string" || !/^[1-9][0-9]{0,7}$/.test(text) || Number(text) > 28_800_000)
+    throw new Error("invalid session lifetime");
+  // A wall clock can jump backwards. A monotonic clock can pause in sleep.
+  const duration = Number(text);
+  cancelLifetime();
+  const view = lifetime = {
+    left: () => duration - Math.max(Date.now() - wall, performance.now() - monotonic),
+  };
+  const check = () => {
+    if (view !== lifetime || expireIfDue()) return;
+    view.timer = setTimeout(check, Math.max(1, Math.ceil(view.left())));
+  };
+  check();
+}
 function clearSession() {
+  cancelLifetime();
+  for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
   for (const key of Object.keys(LS)) delete LS[key];
   D = Object.create(null); I = Object.create(null);
   PIN = null; ME = null; SETUP = false;
@@ -1449,15 +1482,18 @@ function unavailable(err) {
     " ", h("button", { onclick: route }, "Retry")));
 }
 async function route() {
-  if (suspended || changingSession || reloadRequired) return;
+  if (suspended || changingSession || reloadRequired || expireIfDue()) return;
+  // Check on every continuation, including before dependent label reads.
+  // A background timer can run later than a pending network response.
   const my = ++seq, hash = location.hash;
-  const current = () => my === seq && hash === location.hash;
+  const current = () => my === seq && hash === location.hash && !expireIfDue();
   const target = destination(hash);
   let tiles, links, listing, sessions, initial;
   try {
     if (my === 1) initial = takeDashboard(target);
     let setup = false, me = null, pin = null;
     if (ACC) {
+      const wall = Date.now(), monotonic = performance.now();
       const s = await api("GET", "/api/session");
       if (!current()) return;
       if (s.status === 401) return signIn();
@@ -1466,11 +1502,14 @@ async function route() {
       pin = s.pin;
       setup = s.data?.setup === true && Object.keys(s.data).length === 1;
       if (!setup) me = decode(ents[ACC.entity], s.data);
+      // Do not leave an old account visible under the new account's timer.
+      if (!sameSession(me, setup, pin)) clearSession();
+      if (!setup) watchLifetime(s.remaining, wall, monotonic);
+      if (!current()) return;
     }
     const data = await loadRoute(target, me, setup, pin, current, initial);
     if (!current()) return;
     if (!data) return signIn();
-    if (!sameSession(me, setup, pin)) clearSession();
     PIN = pin; ME = me; SETUP = setup;
     D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing; sessions = data.sessions;
   } catch (err) {
@@ -1491,6 +1530,7 @@ async function route() {
     const row = I[e.path].get(key);
     view = kind === "detail" ? detailView(e, row, links, current) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
+  if (!current()) return;
   visible = { current, busy: false };
   // Keep the already visible public dashboard only on an exact DOM match.
   if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
@@ -1506,7 +1546,6 @@ function watchTabs() {
     channel.onmessage = event => {
       if (channel !== tabs || suspended || reloadRequired || event.data !== "changed") return;
       changingSession = 0;
-      for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
       sessionNotice("The session may have changed in another tab. Check the current account before continuing.");
     };
     tabs = channel;
@@ -1519,6 +1558,8 @@ function notifyTabs() {
 // responses are no-store. Never thaw an old account's rows or controls.
 if (ACC) {
   watchTabs();
+  window.addEventListener("focus", expireIfDue);
+  document.addEventListener("visibilitychange", expireIfDue);
   const suspend = () => {
     suspended = true;
     ++seq;

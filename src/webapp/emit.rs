@@ -157,7 +157,7 @@ pub(super) fn api(model: &Model) -> String {
     let mut out = String::new();
     if let Some((entity, login)) = &model.login {
         out.push_str(&format!(
-            "auth: POST /api/session {{\"login\": <{entity}.{login}>, \"password\"}} (also accepts \"{login}\" as the login key) sets the session cookie; GET /api/session; DELETE /api/session; GET|DELETE /api/session/all (signed in, X-Semaprax-Session required); DELETE /api/session/others (signed in, X-Semaprax-Session required, keeps this session); POST /api/session/password (--self-service-password, signed in, X-Semaprax-Session required, current_password and new_password, ends all account sessions); first run: --setup\n"
+            "auth: POST /api/session {{\"login\": <{entity}.{login}>, \"password\"}} (also accepts \"{login}\" as the login key) sets the session cookie; GET /api/session (signed-in responses include X-Semaprax-Session-Remaining-Ms from 1 to 28800000); DELETE /api/session; GET|DELETE /api/session/all (signed in, X-Semaprax-Session required); DELETE /api/session/others (signed in, X-Semaprax-Session required, keeps this session); POST /api/session/password (--self-service-password, signed in, X-Semaprax-Session required, current_password and new_password, ends all account sessions); first run: --setup\n"
         ));
     }
     out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&filter.<bool field>=true|false&filter.<ref field>=positive_i64&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links[?limit=N]; GET /api/audit; GET /api/~dashboard; GET|HEAD /api/~ready; GET /api/~labels?entity=<entity>\n");

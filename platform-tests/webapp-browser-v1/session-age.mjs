@@ -49,7 +49,10 @@ async function call(path, status, options) {
   const res = await fetch(base + path, { ...options, redirect: "error", signal: AbortSignal.timeout(10000) });
   const text = await res.text();
   assert.equal(res.status, status, path + " " + text);
-  return { text, cookie: res.headers.get("set-cookie")?.split(";")[0], pin: res.headers.get("x-semaprax-session") };
+  const remaining = res.headers.get("x-semaprax-session-remaining-ms");
+  if (path !== "session" || (options?.method && options.method !== "GET") || status !== 200)
+    assert.equal(remaining, null, "remaining time leaked on " + path);
+  return { text, cookie: res.headers.get("set-cookie")?.split(";")[0], pin: res.headers.get("x-semaprax-session"), remaining };
 }
 async function post(path, status, body) {
   const seed = await call("session/csrf", 200);
@@ -67,19 +70,26 @@ try {
     Date.now = () => Number(readFileSync(new URL("./now", import.meta.url), "utf8"));`);
   setTime(start);
   await serve(async () => {
+    assert.equal((await call("session", 200)).remaining, null); // setup is not a session
     await post("member", 201, { email, password, active: true, viewer: false });
     original = await login();
     await login(); // An untouched expired entry must also disappear on the next write.
     assert.equal(Object.keys(auth().sessions).length, 2);
     assert.deepEqual(auth().sessions[digest(original)], { id: "1", issuedAt: start });
+    assert.equal((await access(original, 200)).remaining, "28800000");
+    setTime(start + 1234);
+    assert.equal((await access(original, 200)).remaining, "28798766");
+    assert.equal((await access(original, 200)).remaining, "28798766");
+    assert.equal(auth().sessions[digest(original)].issuedAt, start);
   });
 
   setTime(end - 1);
   await serve(async () => {
-    await access(original, 200);
+    assert.equal((await access(original, 200)).remaining, "1");
     setTime(end);
     await access(original, 401);
     fresh = await login();
+    assert.equal((await access(fresh, 200)).remaining, "28800000");
     assert.deepEqual(auth().sessions, { [digest(fresh)]: { id: "1", issuedAt: end } });
   });
 

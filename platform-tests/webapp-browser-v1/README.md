@@ -427,6 +427,30 @@ Run the [browser cases](tests/session-all.spec.mjs) with two browser contexts.
 SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/session-all.spec.mjs --workers=1
 ```
 
+### Expiry in an open tab
+
+Run [session-age.mjs](session-age.mjs) above to check the generated
+server with a controlled clock. The remaining lifetime starts at
+28800000 ms, falls across reads and restart, reaches 1 ms and disappears
+at the first 401. Setup, login and CSRF replies omit the header.
+
+For the generated browser, use the same Workboard site.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test \
+  'tests/session-deadline.*spec.mjs' tests/history-session.spec.mjs \
+  tests/session-tabs.spec.mjs --workers=1
+```
+
+The [deadline tests](tests/session-deadline.spec.mjs) shorten the
+advertised duration and control Chromium's clock. They cover password
+clearing, replacement timers, explicit recovery, focus after sleep,
+invalid headers and time spent waiting for discovery. The
+[delayed responses](tests/session-deadline-race.spec.mjs) hold a task
+read or CSRF response while the deadline passes. A late reply must
+neither restore the view nor start another request, including a label
+lookup. This is a simulation of elapsed time in a running browser.
+
 ### Session notices between tabs
 
 Use a fresh Workboard projection and run this group with one worker.

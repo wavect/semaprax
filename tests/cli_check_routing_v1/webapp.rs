@@ -71,6 +71,12 @@ fn inventory(example: &str, module: &str) -> Value {
     assert!(human.status.success());
     let human = String::from_utf8(human.stdout).unwrap();
     assert!(human.contains("DELETE /api/session/others"));
+    assert!(human.contains("X-Semaprax-Session-Remaining-Ms from 1 to 28800000"));
+    assert_eq!(
+        routes["session"]["signed_in_headers"],
+        json!({"X-Semaprax-Session-Remaining-Ms":{
+            "format":"decimal_integer","min":1,"max":28800000}})
+    );
     assert!(human.contains("X-Semaprax-Create-Ticket on POST /api/<entity>/once"));
     let ticket = &doc["preconditions"]["create_ticket"];
     assert_eq!(ticket["issue"]["header"], "X-Semaprax-Create-For");

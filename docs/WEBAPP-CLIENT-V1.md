@@ -160,6 +160,9 @@ source and compiler when the contract changes.
   without accounts. Otherwise it identifies the account entity and its
   login field. `account.password` describes write-only password requirements.
   The contract contains no passwords, sessions or row data.
+- In account apps, `routes.session.signed_in_headers` describes
+  `X-Semaprax-Session-Remaining-Ms` for [signed-in session discovery](WEBAPP-PROJECTION-V3.md#expiry-in-an-open-tab).
+  It is a response duration. Never send it as a credential or session pin.
 - `routes` supplies shared templates. Substitute the entity's exact path
   segment and a positive decimal row ID. The `list`, `page` and `window`
   query templates advertise `filter.{bool_field}` as `true_or_false`.

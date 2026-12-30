@@ -479,8 +479,9 @@ function who(req) {
   if (!ACCOUNT) return { u: null, free: true };
   const tok = sid(req), digest = tok && sha(tok), record = digest && auth.sess.get(digest);
   if (record) {
-    const u = activeSession(record, Date.now()) && accT.rows.get(BigInt(record.id));
-    if (u && allowed(u)) return { u, free: false };
+    const now = Date.now();
+    const u = activeSession(record, now) && accT.rows.get(BigInt(record.id));
+    if (u && allowed(u)) return { u, free: false, remaining: SESSION_MS - (now - record.issuedAt) };
     auth.sess.delete(digest);
   }
   if (setupOpen) return { u: null, free: true, setup: true };
@@ -600,7 +601,9 @@ async function session(req, res) {
   if (m === "GET") {
     const c = who(req);
     if (!c) return fail(res, 401, "sign in required");
-    return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u), undefined, { [sessionHeader]: binding(req, c) });
+    const headers = { [sessionHeader]: binding(req, c) };
+    if (!c.setup) headers["x-semaprax-session-remaining-ms"] = String(c.remaining);
+    return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u), undefined, headers);
   }
   if (m === "DELETE") {
     const c = who(req);

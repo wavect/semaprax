@@ -1,3 +1,11 @@
+## Clear private Web views at session expiry
+
+- A signed-in session lookup now includes its remaining lifetime.
+  [Open tabs](docs/WEBAPP-PROJECTION-V3.md#expiry-in-an-open-tab)
+  discard private rows and drafts at the deadline and offer a session
+  check. Regenerate and deploy the server and browser together. A suspended
+  tab may clear late (#3682–#3684).
+
 ## Match one-sided integer ranges in Rust
 
 - [Inline matches](crates/semaprax-inline/README.md#match-a-range)

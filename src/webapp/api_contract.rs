@@ -80,7 +80,9 @@ fn routes(accounts: bool) -> Value {
         "csrf": {"method":"GET","path":"/api/session/csrf","status":200},
     });
     if accounts {
-        routes["session"] = json!({"method":"GET","path":"/api/session","status":200});
+        routes["session"] = json!({"method":"GET","path":"/api/session","status":200,
+            "signed_in_headers":{"X-Semaprax-Session-Remaining-Ms":{
+                "format":"decimal_integer","min":1,"max":28800000}}});
         routes["login"] = json!({"method":"POST","path":"/api/session","status":200,
                                  "body":["login","password"]});
         routes["logout"] = json!({"method":"DELETE","path":"/api/session","status":204});

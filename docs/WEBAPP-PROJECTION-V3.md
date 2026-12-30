@@ -534,6 +534,31 @@ rechecks its principal after reading the body.
 
 See the [session checks](../platform-tests/webapp-browser-v1/README.md#session-lifetime).
 
+### Expiry in an open tab
+
+Deploy the generated server and browser files together. For a signed-in
+account, a successful `GET /api/session` includes
+`X-Semaprax-Session-Remaining-Ms`. Its value is the unexpired portion
+of the eight hours at the server's access check, in canonical decimal
+milliseconds from 1 through 28800000. Setup and denied requests omit
+it. A missing or malformed value on a signed-in reply prevents the
+new browser from showing private data. Preserve this header in transit.
+
+The tab starts counting before sending that request. It can therefore
+clear a view slightly early. When the time is up, the tab removes the
+account, rows and form controls, including **unsaved drafts**. It offers
+**Check session** without polling or repeating a change. Check the
+current data before retrying a write that might already have reached
+the server.
+
+The browser compares elapsed wall time and [monotonic time](https://developer.mozilla.org/en-US/docs/Web/API/Performance/now#ticking_during_sleep)
+and uses the larger value. A forward clock adjustment can clear the
+view early. [Throttled timers](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout#timeouts_in_inactive_tabs)
+or a suspended browser can delay clearing. The app checks again on
+focus, visibility changes and before using late route data. This display
+precaution neither signs out other tabs nor detects early revocation.
+The server continues enforcing its own deadline on every request.
+
 ## Review and end all sessions
 
 After signing in, choose **Sessions** to see how many sessions are active

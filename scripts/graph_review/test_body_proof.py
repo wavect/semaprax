@@ -84,5 +84,125 @@ class BodyProofTest(unittest.TestCase):
         self.assertEqual(result["status"], "incomplete")
 
 
+class BitwiseCallTermsTest(unittest.TestCase):
+    @staticmethod
+    def integer(value):
+        return {
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "kind": "int",
+            "value": str(value),
+        }
+
+    @staticmethod
+    def call(name, *args):
+        return {
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "kind": "call",
+            "callee": name,
+            "args": list(args),
+        }
+
+    @staticmethod
+    def add(left, right):
+        return {
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "kind": "binary",
+            "op": "+",
+            "left": left,
+            "right": right,
+        }
+
+    def lower(self, expression):
+        return body_proof.body_terms.Lowerer(allow_bitwise=True).expr(
+            expression, {}, "i64"
+        )
+
+    def test_signed_operands_and_high_bit_masks(self):
+        cases = [
+            ("i64_bit_and", -1, -(1 << 63), -(1 << 63)),
+            ("i64_bit_and", -2, 0xFFFFFFFF, 0xFFFFFFFE),
+            ("i64_bit_xor", -(1 << 63), -1, (1 << 63) - 1),
+            ("i64_bit_xor", -6, 3, -7),
+            ("i64_bit_or", -(1 << 63), 1, -(1 << 63) + 1),
+            ("i64_bit_or", -8, 3, -5),
+        ]
+        for name, left, right, expected in cases:
+            with self.subTest(name=name, left=left, right=right):
+                value, safe = self.lower(
+                    self.call(
+                        "core.num." + name, self.integer(left), self.integer(right)
+                    )
+                )
+                self.assertEqual(z3.simplify(value).as_signed_long(), expected)
+                self.assertTrue(z3.is_true(z3.simplify(safe)))
+
+    def test_both_operands_are_evaluated_even_when_masked(self):
+        overflow = self.add(self.integer((1 << 63) - 1), self.integer(1))
+        zero = self.integer(0)
+        for args in ((overflow, zero), (zero, overflow)):
+            with self.subTest(args=args):
+                value, safe = self.lower(self.call("core.num.i64_bit_and", *args))
+                self.assertEqual(z3.simplify(value).as_signed_long(), 0)
+                self.assertTrue(z3.is_false(z3.simplify(safe)))
+
+    def test_range_shortcuts_keep_nearby_overflows(self):
+        def mask(x, m):
+            return self.call("core.num.i64_bit_and", self.integer(x), self.integer(m))
+
+        for op, left, right in (
+            ("*", mask(-1, 2**32 - 1), mask(-1, 2**32 - 1)),
+            ("+", mask(-1, 2**63 - 1), self.integer(1)),
+            ("-", mask(-1, -(2**63)), self.integer(1)),
+        ):
+            with self.subTest(op=op):
+                _, safe = self.lower({**self.add(left, right), "op": op})
+                self.assertTrue(z3.is_false(z3.simplify(safe)))
+        with self.assertRaises(ValueError):
+            body_proof.body_terms.Lowerer().expr(mask(1, 1), {}, "i64")
+
+    def test_invalid_call_shapes_and_near_miss_identities_are_refused(self):
+        x = self.integer(1)
+        valid = self.call("core.num.i64_bit_and", x, x)
+        invalid = [
+            self.call("core.num.i64_bit_and"),
+            self.call("core.num.i64_bit_and", x),
+            self.call("core.num.i64_bit_and", x, x, x),
+            {**valid, "args": None},
+            {
+                **valid,
+                "args": [
+                    x,
+                    {
+                        "type_id": "bool",
+                        "ownership_mode": "value",
+                        "kind": "bool",
+                        "value": True,
+                    },
+                ],
+            },
+            {**valid, "type_id": "bool"},
+            {**valid, "ownership_mode": "borrow"},
+        ]
+        for name in (
+            "core.num.i64_bit_and",
+            "core.num.i64_bit_xor",
+            "core.num.i64_bit_or",
+        ):
+            invalid.extend(
+                [
+                    self.call(name + "_extra", x, x),
+                    self.call(name.replace("core.num.", "other.num."), x, x),
+                    self.call(name.replace("core.num.", ""), x, x),
+                ]
+            )
+        for expression in invalid:
+            with self.subTest(expression=expression):
+                with self.assertRaises(ValueError):
+                    self.lower(expression)
+
+
 if __name__ == "__main__":
     unittest.main()

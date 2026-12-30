@@ -111,11 +111,13 @@ def snapshot_module(data, source, binary, root, rule):
     return module_inventory(data, source, binary, root, rule)[0]
 
 
-def module_inventory(data, source, binary, root, rule, *, first_root=False):
+def module_inventory(
+    data, source, binary, root, rule, *, first_root=False, allow_bitwise=False
+):
     if rule not in POLICIES:
         raise ValueError("unknown contract policy")
     graph, nodes, report = review.checked_module(
-        data, source, binary, root, first_root=first_root
+        data, source, binary, root, first_root=first_root, allow_bitwise=allow_bitwise
     )
     reachable = {row["id"]: row for row in report["functions"]}
     unsupported = {}
@@ -137,7 +139,9 @@ def module_inventory(data, source, binary, root, rule, *, first_root=False):
         calls_by_id[identity] = calls
         edges[identity] = []
         for target in calls:
-            if vector and target in review.VECTOR_BUILTINS:
+            if (vector and target in review.VECTOR_BUILTINS) or (
+                allow_bitwise and target in review.BITWISE_BUILTINS
+            ):
                 continue
             if target not in nodes:
                 raise ValueError("unsupported call target")
@@ -207,7 +211,8 @@ def module_inventory(data, source, binary, root, rule, *, first_root=False):
             builtins=[
                 target
                 for target in calls
-                if vector and target in review.VECTOR_BUILTINS
+                if (vector and target in review.VECTOR_BUILTINS)
+                or (allow_bitwise and target in review.BITWISE_BUILTINS)
             ],
             requires=len(node["requires_graph"]),
             ensures=len(node["ensures_graph"]),

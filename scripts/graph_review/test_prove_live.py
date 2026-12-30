@@ -171,6 +171,57 @@ class LiveProof(unittest.TestCase):
                 reason, [o["reason"] for o in self.rate(report)["obligations"]]
             )
 
+    def test_standard_word_range_and_modular_result(self):
+        import body_proof
+        import body_terms
+        import impact
+        import review
+        import z3
+
+        package = CLI.parents[2] / "std/num-overflow/src/overflow.spx"
+        library = package.read_text(encoding="utf-8")
+        identity = "std.num.overflow.wrapping_mul_add_u32"
+        start = library.index(f'@id("{identity}")')
+        helper = library[start : library.index("\n@id(", start)]
+        # The first inventory root is disconnected from the word function.
+        text = (
+            'module words;\n@id("app.main") fn main() -> i64 ensures result == 0 { 0 }\n'
+            + helper
+        )
+        proc, report = self.run_cli(text)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual([row["id"] for row in report["rows"]], ["app.main", identity])
+        data = text.encode()
+        raw, binary = review.compile_snapshot(Path(SPX), data)
+        self.assertEqual(report["graph"], review.digest(raw))
+        with self.assertRaisesRegex(ValueError, "unsupported call target"):
+            impact.checked(raw, data, binary)
+        _, nodes, _ = impact.checked(raw, data, binary, allow_bitwise=True)
+        terms = body_terms.lower(nodes[identity], allow_bitwise=True)
+        self.assertEqual(terms.pre, [])
+        # Independent 32-bit modular specification. The graph body uses
+        # checked 64-bit intermediates and a signed representative instead.
+        a, b, c = [z3.Extract(31, 0, arg) for arg in terms.args]
+        expected = z3.ZeroExt(32, a * b + c)
+        mismatch = z3.Or(z3.Not(terms.body[1]), terms.body[0] != expected)
+        self.assertEqual(body_proof._check([mismatch], terms.args), ("unsat", None))
+        graph = review.decode(raw)
+        next(n for n in graph["nodes"] if n.get("id") == identity)["id"] = (
+            "core.num.i64_bit_and"
+        )
+        with self.assertRaisesRegex(ValueError, "ambiguous builtin identity"):
+            impact.checked(review.encode(graph), data, binary, allow_bitwise=True)
+
+    def test_bitwise_mask_does_not_hide_overflow(self):
+        text = source(body="i64_bit_and(x + 1, 0)").replace("app.main", "z.main")
+        proc, report = self.run_cli(text)
+        self.assertEqual(proc.returncode, 3)
+        failure = next(
+            o for o in self.rate(report)["obligations"] if o["phase"] == "body"
+        )
+        self.assertEqual(failure["args"], [str(2**63 - 1)])
+        self.assertEqual(failure["replay"]["status"]["code"], 1)
+
     def test_bool_witness_and_trace(self):
         text = source(ensures=("result == x",), body="false").replace(
             "rate(x: i64) -> i64", "rate(x: bool) -> bool"

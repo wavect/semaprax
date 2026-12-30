@@ -1,3 +1,10 @@
+## Bitwise body proofs
+
+- The [standalone body checker](scripts/graph_review/BODY_PROOF.md#checked-bitwise-arithmetic)
+  can now prove checked calculations with signed 64-bit AND, OR and XOR.
+  A live regression proves the standard multiply-add against a separate
+  32-bit specification (#3606).
+
 ## Low-word multiply-add
 
 - [`std.num.overflow.wrapping_mul_add_u32`](docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add)

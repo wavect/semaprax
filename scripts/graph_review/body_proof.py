@@ -48,7 +48,9 @@ def _check(conditions, args):
         if isinstance(conditions, (tuple, list)) and all(
             z3.is_bool(c) and c.ctx == z3.main_ctx() for c in conditions
         ):
-            if any(_obviously_false(c) for c in conditions) or _negates_premise(conditions):
+            if any(_obviously_false(c) for c in conditions) or _negates_premise(
+                conditions
+            ):
                 return "unsat", None
         return _solve(conditions, args)
     except (z3.Z3Exception, TypeError, ValueError):
@@ -78,7 +80,7 @@ def _solve(conditions, args):
     return "sat", values
 
 
-def prove(node):
+def prove(node, *, allow_bitwise=False):
     pre = node.get("requires_graph", [])
     post = node.get("ensures_graph", [])
     pre = pre if isinstance(pre, list) else []
@@ -91,7 +93,11 @@ def prove(node):
     try:
         if len(pre) > MAX_CLAUSES or len(post) > MAX_CLAUSES:
             raise ValueError("clause limit")
-        terms = body_terms.lower(node)
+        terms = (
+            body_terms.lower(node, allow_bitwise=True)
+            if allow_bitwise
+            else body_terms.lower(node)
+        )
         if len(terms.pre) != len(pre) or len(terms.post) != len(post):
             raise ValueError("clause mismatch")
     except (ValueError, TypeError, KeyError, AttributeError, z3.Z3Exception):

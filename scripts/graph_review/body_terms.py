@@ -32,9 +32,68 @@ class Lowerer:
     value_types = ("i64", "bool")
     select = staticmethod(z3.If)
 
-    def __init__(self):
+    def __init__(self, *, allow_bitwise=False):
+        self.allow_bitwise = allow_bitwise
+        # Keep strong AST references. Every recorded bound holds for the
+        # bit-vector value itself, independent of path and operand safety.
+        self.ranges = {}
         self.count = 0
         self.bindings = set()
+
+    def bounds(self, term):
+        if z3.is_bv_value(term):
+            n = term.as_signed_long()
+            return n, n
+        return self.ranges.get(term, (LO, HI))
+
+    def bitwise(self, e, expected, sub):
+        args = e.get("args")
+        name = e.get("callee")
+        require(
+            expected == "i64"
+            and type(args) is list
+            and len(args) == 2
+            and type(name) is str
+            and name
+            in ("core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"),
+            "invalid bitwise call",
+        )
+        a, sa = sub(args[0], "i64")
+        b, sb = sub(args[1], "i64")
+        al, ah = self.bounds(a)
+        bl, bh = self.bounds(b)
+        if name == "core.num.i64_bit_and":
+            value = a & b
+            # Any nonnegative operand clears the sign bit. AND can only
+            # remove more of its set bits.
+            if al >= 0 or bl >= 0:
+                self.ranges[value] = (
+                    0,
+                    min(ah if al >= 0 else HI, bh if bl >= 0 else HI),
+                )
+        else:
+            value = a | b if name == "core.num.i64_bit_or" else a ^ b
+            if al >= 0 and bl >= 0:
+                self.ranges[value] = (0, (1 << max(ah, bh).bit_length()) - 1)
+        return value, z3.And(sa, sb)
+
+    def bounded_arithmetic(self, op, a, b):
+        # The extrema of a bilinear product on a rectangle occur at its
+        # corners. Use unbounded Python integers for the bounds themselves.
+        al, ah = self.bounds(a)
+        bl, bh = self.bounds(b)
+        if op == "*":
+            corners = (al * bl, al * bh, ah * bl, ah * bh)
+            low, high = min(corners), max(corners)
+        elif op == "+":
+            low, high = al + bl, ah + bh
+        else:
+            low, high = al - bh, ah - bl
+        if LO <= low <= high <= HI:
+            value = a * b if op == "*" else a + b if op == "+" else a - b
+            self.ranges[value] = (low, high)
+            return value
+        return None
 
     def binding(self, b, env, value):
         require(
@@ -132,6 +191,8 @@ class Lowerer:
                 self.binding(b, scope, v)
             v, s = sub(e["tail"], expected, scope)
             return v, z3.And(safe, s)
+        if k == "call" and self.allow_bitwise:
+            return self.bitwise(e, expected, sub)
         require(k == "binary", "unsupported expression")
         op = e.get("op")
         if op in ("+", "-", "*", "/", "%"):
@@ -159,6 +220,10 @@ class Lowerer:
                 z3.And(sa, z3.Implies(a if op == "&&" else z3.Not(a), sb)),
             )
         safe = z3.And(sa, sb)
+        if self.allow_bitwise and self.ranges and op in ("+", "-", "*"):
+            bounded = self.bounded_arithmetic(op, a, b)
+            if bounded is not None:
+                return bounded, safe
         if op in ("+", "-") and z3.is_bv_value(b):
             # Compute the offset as a mathematical integer. In particular,
             # subtracting MIN adds 2**63, so only negative inputs are safe.
@@ -197,7 +262,7 @@ class Lowerer:
         }[op](), safe
 
 
-def lower(node):
+def lower(node, *, allow_bitwise=False):
     try:
         require(
             type(node) is dict
@@ -207,7 +272,7 @@ def lower(node):
             and len(node["params"]) <= 4,
             "invalid function",
         )
-        worker, env, args = Lowerer(), {}, []
+        worker, env, args = Lowerer(allow_bitwise=allow_bitwise), {}, []
         for p in node["params"]:
             require(
                 type(p) is dict and p.get("type_id") in ("i64", "bool"),

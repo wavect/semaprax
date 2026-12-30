@@ -131,12 +131,39 @@ reproduce the status and report exactly the completed prefix, with no
 dropped events. False clauses fail, interrupted ones abort. A body fault
 has no clause ID. Any disagreement refuses the report.
 
+## Checked bitwise arithmetic
+
+The standalone body command without `--baseline` also admits the exact
+`core.num.i64_bit_and`, `core.num.i64_bit_or` and `core.num.i64_bit_xor`
+identities on two by-value `i64` arguments. Both arguments must evaluate
+safely. A declaration using a builtin identity makes the graph ambiguous
+and is refused. Baseline comparisons, edit sessions and other review
+commands retain their previous admission rules.
+
+The checker models all 64 bits. AND with a nonnegative operand bounds the
+result between zero and that operand's upper bound. OR and XOR of two
+nonnegative operands preserve their maximum bit width. For addition,
+subtraction and multiplication, integer endpoint bounds discharge a
+local overflow check only when the entire interval fits. Otherwise the
+existing checked arithmetic obligations remain. No bound removes an
+operand's evaluation conditions.
+
+[The live regression](test_prove_live.py) extracts the exact
+[standard multiply-add](../../std/num-overflow/src/overflow.spx)
+into an executable module and checks its range contract and body safety.
+It binds a second graph to the same digest, then separately asks whether
+any result can differ from zero-extending a 32-bit multiply-add. The
+second obligation checks the mathematical meaning beyond the declared
+range. It belongs to this test, so the CLI alone does not establish
+that stronger specification. A negative case replays overflow in
+`i64_bit_and(x + 1, 0)` with `x = 9223372036854775807`.
+
 ## Limits and trust
 
-The profile admits pure, call-free value expressions over `i64` and
-`bool`, comparisons, lazy operators, checked arithmetic, immutable local
-bindings and conditionals. It excludes loops, calls, mutation, ownership
-transfers, effect handlers, floating point and aggregate types.
+The profile admits pure value expressions over `i64` and `bool`,
+comparisons, lazy operators, checked arithmetic, immutable local
+bindings and conditionals. It excludes loops, user calls, mutation,
+ownership transfers, effect handlers, floating point and aggregate types.
 
 - At most 1 MiB per source, 16 MiB per graph, 32 functions and 128 total
   obligations per module. Each function has up to four parameters, eight

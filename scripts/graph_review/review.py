@@ -33,6 +33,9 @@ VECTOR_BUILTINS = frozenset(
         "core.num.i64_from_usize",
     }
 )
+BITWISE_BUILTINS = frozenset(
+    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
+)
 RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
 
 
@@ -226,8 +229,13 @@ def inventory(graph, root):
     return _inventory(graph, root, _functions(graph))
 
 
-def _inventory(graph, root, functions):
+def _inventory(graph, root, functions, *, allow_bitwise=False):
     vector_profile = graph["schema"] == "semaprax.graph.v81"
+    if allow_bitwise and any(
+        isinstance(node.get("id"), str) and node["id"] in BITWISE_BUILTINS
+        for node in graph["nodes"]
+    ):
+        raise ValueError("ambiguous builtin identity")
     if root not in functions or functions[root].get("persistent") is not True:
         raise ValueError("expected a persistent function root")
     # Sorted neighbours and discovery on enqueue give a canonical shortest
@@ -257,7 +265,9 @@ def _inventory(graph, root, functions):
             raise ValueError("review exceeds limit")
         rows.append(row)
         for target in calls:
-            if vector_profile and target in VECTOR_BUILTINS:
+            if (vector_profile and target in VECTOR_BUILTINS) or (
+                allow_bitwise and target in BITWISE_BUILTINS
+            ):
                 continue
             if target not in functions:
                 raise ValueError("unsupported call target")
@@ -273,7 +283,9 @@ def review(data, source, binary, root):
     return checked_module(data, source, binary, root)[2]
 
 
-def checked_module(data, source, binary, root, *, first_root=False):
+def checked_module(
+    data, source, binary, root, *, first_root=False, allow_bitwise=False
+):
     """Keep the original graph and declaration index local to one review."""
     graph = decode(data)
     functions = _functions(graph)
@@ -281,7 +293,7 @@ def checked_module(data, source, binary, root, *, first_root=False):
         if not functions:
             raise ValueError("module contains no functions")
         root = min(functions)
-    rows = _inventory(graph, root, functions)
+    rows = _inventory(graph, root, functions, allow_bitwise=allow_bitwise)
     revision = graph.get("revision")
     if not isinstance(revision, str) or not re.fullmatch(
         "sha256:[0-9a-f]{64}", revision

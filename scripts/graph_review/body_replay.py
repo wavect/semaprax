@@ -78,7 +78,7 @@ def check_trace(trace, source, revision, selector, node, item, outcome):
     return clause
 
 
-def replay(compiler, source, revision, binary, node, item):
+def replay(compiler, source, revision, binary, node, item, *, allow_bitwise=False):
     args = item["args"]
     wrapped, selector = caller(source, node, args)
     with tempfile.TemporaryDirectory(prefix="body-witness-") as directory:
@@ -109,7 +109,9 @@ def replay(compiler, source, revision, binary, node, item):
             )
         graph, tool = review.compile_snapshot(compiler, wrapped)
         require(tool == binary, "compiler changed")
-        snapshot, nodes, _ = impact.checked(graph, wrapped, binary)
+        snapshot, nodes, _ = impact.checked(
+            graph, wrapped, binary, allow_bitwise=allow_bitwise
+        )
         require(
             selector in nodes
             and review.encode(nodes[node["id"]]) == review.encode(node),

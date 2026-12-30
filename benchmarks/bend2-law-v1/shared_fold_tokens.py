@@ -9,11 +9,11 @@ import re
 import statistics
 import sys
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parallel_fold import ARMS, ORDER, identity, require, BEND
 from shared_fold import FLAGS, PINS, expected
 
+HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures/shared-fold-v1"
 
 

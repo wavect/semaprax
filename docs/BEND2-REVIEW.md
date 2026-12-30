@@ -970,3 +970,74 @@ outside that directory.
 python3 -IB benchmarks/bend2-law-v1/wide_fold.py \
   --before "$BEFORE" --after "$AFTER" --compiler "$SPX" --scratch "$SCRATCH"
 ```
+
+## The same wide countdown on both compilers
+
+The [four programs](../benchmarks/bend2-law-v1/fixtures/shared-fold-v1)
+each run two logical countdowns of 12 million steps. Starting with seeds
+1 and 17, each update multiplies by 31, adds the decremented count and
+takes the remainder by 8,796,093,022,151. The entry combines the two
+results as `(3 × left + right) mod m`. Both compilers received a serial
+program and one with an explicit pair of parallel calls.
+
+The previous 48-bit modulus lets the product exceed the pinned
+[Bend C runtime's Nat limit](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/comp.ts#L3353).
+With the new 43-bit modulus, the largest update before reduction is
+272,678,895,686,649. The final combination is at most 35,184,372,088,600.
+Both fit below 2⁴⁸. Bend's [literal parser](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/bend2/bend.ts#L2301)
+rejects a literal this large, so its program computes the constant as
+4,194,304 × 2,097,152 − 57. The [source counts](../benchmarks/bend2-law-v1/evidence/shared-fold-tokens-v1.json)
+include that helper, the SEMAPRAX declaration IDs and each final newline.
+
+| Program | Median ms | Executable bytes | Source bytes | Source tokens |
+| --- | ---: | ---: | ---: | ---: |
+| SEMAPRAX serial | 2.510 | 34,120 | 345 | 126 |
+| Bend serial | 89.163 | 71,272 | 480 | 174 |
+| SEMAPRAX paired | 2.714 | 35,256 | 348 | 128 |
+| Bend paired | 48.119 | 71,624 | 476 | 172 |
+
+The [native receipt](../benchmarks/bend2-law-v1/evidence/shared-fold-v1.json)
+records arm64 macOS and Apple clang 21.0.0 with the same C11, O3,
+pthread and math library flags. Bend used two runtime threads. One
+warmup per executable preceded eight blocks. Each program ran twice
+in each position. All 36 processes printed 5,546,056,394,414 with
+empty stderr, matching direct iteration in Python. Timings include
+process launch, output and exit, excluding compilation and checking.
+
+SEMAPRAX had a lower median in both schedules. Pairing reduced Bend's
+median while SEMAPRAX ran fastest serially. The SEMAPRAX compiler
+replaced each eligible loop with a bounded calculation. The checker
+derived the same scale (3,195,552,188,529) and offset (7,398,985,711,336)
+from both SEMAPRAX graphs. These are arithmetic checks on the leaf.
+They do not prove scheduler behavior, compiler correctness or general
+parallel throughput. We did not hand-specialize the Bend algorithm.
+
+### Reproduce the comparison
+
+Use the [measured runner](https://github.com/wavect/semaprax/blob/c3c6bb87e3282f3c56b6d5f8a942d9c5fa87ee4a/benchmarks/bend2-law-v1/shared_fold.py)
+from #3668 for its exact digest. The subsequent edit only moves the
+fixture path assignment below the imports. The run used focused drivers
+from the SEMAPRAX tree at `1ace6d7d5`. One invoked the same parser and
+C emitter as [emit_fold.rs](../benchmarks/bend2-law-v1/emit_fold.rs).
+The graph driver also checked canonical round trips and graph equality.
+Use a compiler supporting bounded parallel calls for `SPX`, a clean
+Bend checkout at `6dda2093ab084e21529e1906b3d0e55b8b5ebe50`, Bun,
+clang, Python 3.11 or later and an empty private scratch directory.
+Run each command separately in a trusted offline environment.
+
+```sh
+D=benchmarks/bend2-law-v1
+python3 -IB "$D/shared_fold.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --compiler "$SPX" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/test_shared_fold_tokens.py"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/shared-fold-v1.json" \
+  --verify "$D/evidence/shared-fold-tokens-v1.json"
+```
+
+Choose a fresh report path outside scratch. The tokenizer requires
+tiktoken 0.12.0 with cached cl100k_base and o200k_base encodings. Both
+gave the counts above. The [recount](../benchmarks/bend2-law-v1/shared_fold_tokens.py)
+checks all four fixture hashes, proof bindings, run order, output and
+medians before reporting. Exact replay also binds the native receipt
+bytes. Recounting the supplied evidence does not rerun the binaries.

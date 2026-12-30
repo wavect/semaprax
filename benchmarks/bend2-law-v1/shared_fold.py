@@ -12,10 +12,10 @@ import subprocess
 import sys
 import time
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parallel_fold import ARMS, BEND, ORDER, identity, require
 
+HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures/shared-fold-v1"
 MODULUS = 8796093022151
 COUNT = 12_000_000

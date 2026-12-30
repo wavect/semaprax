@@ -1,3 +1,11 @@
+## Compare a wide countdown with Bend
+
+- [Four matched programs](docs/BEND2-REVIEW.md#the-same-wide-countdown-on-both-compilers)
+  returned the same answer across 36 executions. On arm64 macOS,
+  SEMAPRAX used 126 tokens and 2.510 ms median in the serial case
+  versus 174 tokens and 89.163 ms for Bend. The token comparison now
+  checks the complete sample inventory before reporting (#3668, #3669).
+
 ## Specialize wider checked countdowns
 
 - The native C11 emitter now handles [wide countdown products](docs/BEND2-REVIEW.md#wide-countdown-products)

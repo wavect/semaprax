@@ -82,7 +82,13 @@ def fails_at_domain_input(query, args, inputs):
 
 
 def prove(
-    nodes, root, *, lower=call_terms.lower, reuse_domain=False, retry_ensures=False
+    nodes,
+    root,
+    *,
+    lower=call_terms.lower,
+    reuse_domain=False,
+    retry_ensures=False,
+    retry_body=False,
 ):
     node = nodes[root]
     rows = list(obligations(node))
@@ -130,10 +136,28 @@ def prove(
         ):
             # Like an ordinary model, this still requires concrete replay.
             state, witness = "sat", domain_input
-        if retry_ensures and phase == "ensures" and state == "unknown":
+        if state == "unknown" and (
+            (retry_ensures and phase == "ensures") or (retry_body and phase == "body")
+        ):
             # Use the same assumptions, lazy operand safety and full goal.
-            # A second unknown still blocks all subsequent clauses.
             state, witness = _check(query, terms.args, direct_smt=True)
+            # P implies (A and B) iff P implies A and P implies B.
+            # Split only the outer conjunction. Never pull a check out
+            # of its guard, or assume the preceding parts succeeded.
+            if (
+                state == "unknown"
+                and phase == "body"
+                and z3.is_and(goal)
+                and 2 <= goal.num_args() <= 32
+            ):
+                row["safety_parts"] = goal.num_args()
+                for part, term in enumerate(goal.children()):
+                    state, witness = _check(
+                        assumptions + [z3.Not(term)], terms.args, direct_smt=True
+                    )
+                    if state != "unsat":
+                        row["stopped_at_part"] = part
+                        break
         if (
             phase == "body"
             and state == "sat"

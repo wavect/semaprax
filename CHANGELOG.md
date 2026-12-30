@@ -1,3 +1,9 @@
+## Web create retries
+
+- [Return to a draft](docs/WEBAPP-PROJECTION-V3.md#one-create-per-draft)
+  after a lost reply without creating the same row twice. The generated
+  browser retains a single-use ticket for that draft (#3631).
+
 ## Contracts on bounded loops
 
 - The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#bounded-affine-loops)

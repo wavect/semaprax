@@ -1,6 +1,8 @@
 // node create-ticket.mjs WORKBOARD_ROOT
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { start, stop } from "./tests/fixture.mjs";
 
 assert.equal(process.argv.length, 3, "pass the generated Workboard directory");
@@ -9,6 +11,38 @@ const owner = { email: "owner@example.test", active: true, viewer: false, passwo
 const viewer = { email: "viewer@example.test", active: true, viewer: true, password: owner.password };
 const task = { title: "Ticket test", points: 3, stage: "Open", review: "Open" };
 let fixture;
+const { createTickets } = await import(pathToFileURL(join(root, "security.mjs")));
+let clock = 0;
+const pool = createTickets({ clock: () => clock, capacity: 1 });
+const issue = () => pool.issue("task", "csrf");
+const spend = token => pool.consume(token, "task", "csrf");
+const older = issue();
+clock = 5;
+const newer = issue();
+assert.equal(pool.valid(newer, "task", "different seed"), false);
+assert.equal(pool.valid(newer, "other", "csrf"), false);
+assert.equal(pool.valid(newer.slice(0, -1) + (newer.endsWith("0") ? "1" : "0"), "task", "csrf"), false);
+const undo = spend(newer);
+assert.equal(typeof undo, "function");
+assert.equal(spend(older), "busy");
+assert.equal(spend(newer), "rejected");
+undo();
+assert.equal(typeof spend(older), "function");
+clock = 900000;
+assert.equal(pool.valid(older, "task", "csrf"), false);
+assert.equal(spend(newer), "busy");
+clock = 900005;
+assert.equal(spend(newer), "rejected");
+assert.equal(typeof spend(issue()), "function");
+
+// Enable a real mirror failure only after restart.
+const fault = new URL("./tests/recovery-fault.mjs", import.meta.url);
+const preload = new URL("data:text/javascript," + encodeURIComponent(`
+  import { existsSync } from "node:fs";
+  import { join } from "node:path";
+  const data = process.argv[process.argv.indexOf("--data") + 1];
+  if (existsSync(join(data, "state.json"))) await import(${JSON.stringify(fault.href)});
+`));
 
 async function request(method, path, { cookie, pin, body, ticket, issue } = {}) {
   const headers = {};
@@ -19,7 +53,7 @@ async function request(method, path, { cookie, pin, body, ticket, issue } = {}) 
   if (method !== "GET") {
     const seed = await request("GET", "session/csrf", { cookie });
     assert.equal(seed.status, 200);
-    headers.cookie = [cookie, seed.cookie].filter(Boolean).join("; ");
+    headers.cookie = cookie?.includes("csrfSeed=") ? cookie : [cookie, seed.cookie].filter(Boolean).join("; ");
     headers["x-csrf-token"] = seed.data.token;
   }
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -51,6 +85,7 @@ async function ticket(session, entity = "task") {
   assert.equal(seed.status, 200);
   assert.equal(typeof seed.data.token, "string");
   assert.match(seed.ticket, /^[0-9a-f]{112}$/);
+  if (!session.cookie.includes("csrfSeed=")) session.cookie += "; " + seed.cookie;
   return seed.ticket;
 }
 async function post(session, key, body = task, path = "task/once") {
@@ -67,7 +102,7 @@ async function tasks(session) {
 }
 
 try {
-  fixture = await start(root, undefined, { restartable: true, requireSessionPin: true });
+  fixture = await start(root, undefined, { restartable: true, requireSessionPin: true, preload });
   const setup = await discover();
   assert.equal((await request("POST", "member", { ...setup, body: owner })).status, 201);
   let first = await login(owner);
@@ -99,6 +134,18 @@ try {
   rejected(concurrent.find(x => x.status === 409));
   assert.equal((await tasks(first)).length, before.length + 1);
 
+  const retry = await ticket(first);
+  const state = () => readFileSync(join(fixture.dataDir, "state.json"), "utf8");
+  const prior = state();
+  const blocker = join(fixture.dataDir, "state.json.tmp");
+  mkdirSync(blocker);
+  try {
+    assert.equal((await post(first, retry)).status, 500);
+    assert.ok(state() === prior);
+  } finally { rmdirSync(blocker); }
+  assert.equal((await post(first, retry)).status, 201);
+  rejected(await post(first, retry));
+
   const stale = await ticket(first);
   fixture = await fixture.restart();
   first = await discover(first.cookie);
@@ -106,6 +153,13 @@ try {
   const saved = await tasks(first);
   rejected(await post(first, stale));
   assert.deepEqual(await tasks(first), saved);
-  assert.equal((await post(second, await ticket(second))).status, 201);
+  const finalTicket = await ticket(second);
+  const committed = await post(second, finalTicket);
+  assert.equal(committed.status, 503);
+  assert.equal(committed.data.committed, true);
+  const after = state();
+  rejected(await post(second, finalTicket));
+  assert.ok(state() === after && !after.includes(finalTicket));
+  assert.equal((await tasks(second)).length, saved.length + 1);
   console.log("Create tickets: reuse, isolation, validation and restart passed");
 } finally { await stop(fixture); }

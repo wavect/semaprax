@@ -23,7 +23,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
-import { acceptOrigin, security, hashPw, verifyPassword, preparePassword } from "./security.mjs";
+import { acceptOrigin, security, createTickets, hashPw, verifyPassword, preparePassword } from "./security.mjs";
 import { loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
@@ -176,6 +176,8 @@ let origin = tlsOrigin;
 // otherwise hide a duplicate origin or a late deployment precondition.
 if (server) server.maxHeadersCount = 0;
 const protection = security({ secure });
+const tickets = createTickets();
+const ticketHeader = "x-semaprax-create-ticket";
 const { sid, sessionCookie } = protection;
 fs.mkdirSync(path.resolve(opt.data), { recursive: true, ...(INIT && { mode: 0o700 }) });
 const dir = fs.realpathSync(path.resolve(opt.data)), dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
@@ -1070,7 +1072,12 @@ async function api(req, res, parts, c) {
   if (!t) return fail(res, 404, "unknown entity");
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
   if (parts.length === 2 && parts[1] === "window") return listWindow(req, res, t, c);
-  const m = req.method, hasId = parts.length >= 2, hist = parts[2] === "history";
+  // The /once path is distinct so an old deployment cannot treat a
+  // ticketed client request as a plain collection create.
+  const once = parts.length === 2 && parts[1] === "once" && req.url === "/api/" + parts.join("/");
+  const m = req.method, hasId = !once && parts.length >= 2, hist = parts[2] === "history";
+  const ticket = req.headers[ticketHeader], csrf = req.headers["x-csrf-token"];
+  const rejectTicket = () => send(res, 409, '{"createTicketRejected":true}');
   const links = parts.length === 3 && parts[2] === "links";
   // Only a declared verb at the canonical endpoint is a mutation. Never
   // route an unknown action through the ordinary update or delete handlers.
@@ -1094,9 +1101,11 @@ async function api(req, res, parts, c) {
   let cur = hasId ? t.rows.get(id) : null;
   if (cur && !canR(c, t, cur)) cur = undefined; // unreadable rows are absent
   if (!hasId) {
-    if (m === "GET") return list(req, res, t, c);
+    if (!once && m === "GET") return list(req, res, t, c);
     if (m !== "POST") return fail(res, 405, "method not allowed");
     if (!canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
+    if (once && ticket === undefined) return fail(res, 428, "Supply X-Semaprax-Create-Ticket.");
+    if (ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
   } else {
     if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
@@ -1142,6 +1151,7 @@ async function api(req, res, parts, c) {
     if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
     const cur = hasId ? t.rows.get(id) : null;
     if (!hasId && !canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
+    if (!hasId && ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
     if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
     if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
@@ -1182,6 +1192,14 @@ async function api(req, res, parts, c) {
   }
   ({ c, cur } = candidate);
   const { row, pw } = candidate;
+  // The last check and publication share a synchronous section. Roll
+  // back only if commit also rolls back the authoritative row.
+  let undoTicket;
+  if (!hasId && ticket !== undefined) {
+    undoTicket = tickets.consume(ticket, t.ent.path, csrf);
+    if (undoTicket === "rejected") return rejectTicket();
+    if (undoTicket === "busy") return fail(res, 503, "Create ticket capacity reached.");
+  }
   const key = String(row.id), oldPw = auth.pw.get(key);
   if (pw !== null) auth.pw.set(key, prepared);
   const restore = hasId && t === accT && (pw !== null || !allowed(row)) ? revokeSessions(key) : null;
@@ -1196,7 +1214,7 @@ async function api(req, res, parts, c) {
     return send(res, 200, out(t, row));
   }
   t.next += 1n; t.rows.set(row.id, row);
-  if (!commit(res, () => { t.rows.delete(row.id); t.next = row.id; undoPw(); }, audit(c, t, row.id, "create", null, row, pw !== null))) return;
+  if (!commit(res, () => { t.rows.delete(row.id); t.next = row.id; undoPw(); undoTicket?.(); }, audit(c, t, row.id, "create", null, row, pw !== null))) return;
   send(res, 201, out(t, row), undefined, { location: `/api/${t.ent.path}/${row.id}` });
 }
 // One read-policy pass per entity, in stored order. In particular a later
@@ -1260,8 +1278,17 @@ async function route(req, res, p) {
   }
   if (p.length === 2 && p[0] === "session" && p[1] === "csrf" && req.method === "GET") {
     const csrf = protection.issue(req);
+    const entity = req.headers["x-semaprax-create-for"];
+    if (entity !== undefined) {
+      if (!tables.has(entity)) return fail(res, 400, "Invalid create entity.");
+      res.setHeader(ticketHeader, tickets.issue(entity, csrf.token));
+    }
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
+  if (req.headers[ticketHeader] !== undefined &&
+      !(req.method === "POST" && tables.has(p[0]) &&
+        (p.length === 1 || (p.length === 2 && p[1] === "once")) && req.url === "/api/" + p.join("/")))
+    return fail(res, 400, "Create ticket requires a collection create.");
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
   if (ACCOUNT && p.length === 2 && p[0] === "session" && (p[1] === "all" || p[1] === "others")) return accountSessions(req, res);
   if (ACCOUNT && p.length === 1 && p[0] === "session") return session(req, res);

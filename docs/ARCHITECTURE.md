@@ -5981,7 +5981,10 @@ For [direct HTTPS](WEBAPP-PROJECTION-V3.md#direct-https), `server.mjs` reads
 the operator-selected PEM files and configures the listener before opening
 application data. `security.mjs` checks the pinned origin, sets browser
 policies and separates HTTPS cookies from development cookies.
-The embedded `security.mjs` owns bounded sign-in budgets and session-bound CSRF,
+The embedded `security.mjs` also owns the bounded, process-local
+[create ticket](WEBAPP-PROJECTION-V3.md#one-create-per-draft) table. The
+server spends a ticket after validation and rolls it back together with
+an unpublished row. The same module owns sign-in budgets and session-bound CSRF,
 and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.

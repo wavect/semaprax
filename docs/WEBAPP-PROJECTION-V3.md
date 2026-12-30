@@ -940,8 +940,48 @@ outcomes. It ignores responses belonging to a view you have already left.
 and the current detail page after an edit or action. Normal session and
 access checks apply. The review uses GET requests only. A row might have
 changed again or no longer be readable. Inspect the audit history when
-available. Reviewing does not guarantee delivery or deduplicate a manual
-retry.
+available. Review cannot guarantee delivery. A new draft is a separate
+create, even when every field matches a previous draft.
+
+### One create per draft
+
+If a reply is lost, **Return to draft** keeps the original create ticket.
+Submitting this draft again can create a row only if no earlier submission
+with that ticket committed. Two simultaneous submissions can produce
+different proposals. The first valid one to commit wins. If the server
+rejects the ticket, use **Review current data** before opening a new form.
+Rejection alone cannot tell you whether the original request succeeded.
+
+For a custom client, send `X-Semaprax-Create-For: task` on the existing
+`GET /api/session/csrf` exchange, substituting the entity's exact path
+segment. Retain the returned CSRF cookie, token and
+`X-Semaprax-Create-Ticket` response header. The last value is opaque
+and consists of 112 lowercase hexadecimal characters. Send it unchanged
+as a header of the same name on `POST /api/task/once` along with all
+ordinary credentials, pins, CSRF and fields. This route requires the
+ticket and rejects its absence with 428. An older server will refuse
+the path. Never fall back to an unticketed create after a lost reply.
+The generated browser always pins the projection and uses the same
+ticket check on the existing collection POST. Existing clients can
+still create without tickets on the collection path.
+
+- A ticket is valid for 15 minutes on its issuing process and only for
+  the same entity, CSRF seed and session. Signing in again, losing the
+  cookie or restarting invalidates it. Issuance grants no permission.
+- A used, malformed, expired or mismatched ticket receives 409 and
+  `{"createTicketRejected":true}` after ordinary access checks. The
+  response contains no stored row. A failed validation or a failure
+  before snapshot publication leaves the ticket available. A committed
+  503 consumes it even when a mirror write failed.
+- The process keeps at most 65,536 spent tickets for 15 minutes after
+  each commit, with no row data or saved responses. At capacity, new
+  ticketed writes receive 503 until space returns. Issuing a ticket
+  reserves no storage. A restart discards the table and rotates the key.
+
+This applies only to creates using the same ticket. It does not suppress
+separate drafts, row actions or other writes. Keep retries manual.
+See the [HTTP checks](../platform-tests/webapp-browser-v1/create-ticket.mjs)
+and [lost-response browser case](../platform-tests/webapp-browser-v1/tests/recovery.spec.mjs).
 
 ## Row-aware create preflight
 

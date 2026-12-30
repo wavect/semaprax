@@ -99,3 +99,37 @@ export function security({ now = Date.now, random = crypto.randomBytes, secure =
   }
   return { sid: sidOf, sessionCookie, issue, valid, attempt };
 }
+
+// A ticket is a precondition, never authorization. Bind the random nonce
+// to this server lifetime, the entity and the ordinary validated CSRF token
+// (which already binds the seed and session cookies). No issuance storage.
+export function createTickets({ clock = () => performance.now(), capacity = 65536 } = {}) {
+  const key = crypto.randomBytes(32), spent = new Map(), lifetime = 900000;
+  const tag = (entity, csrf, prefix) => crypto.createHmac("sha256", key)
+    .update(JSON.stringify(["semaprax.webapp.create.v1", entity, csrf, prefix])).digest();
+  const issue = (entity, csrf) => {
+    const prefix = Math.floor(clock()).toString(16).padStart(16, "0") + crypto.randomBytes(16).toString("hex");
+    return prefix + tag(entity, csrf, prefix).toString("hex");
+  };
+  function valid(ticket, entity, csrf) {
+    if (typeof ticket !== "string" || !/^[0-9a-f]{112}$/.test(ticket)) return false;
+    const prefix = ticket.slice(0, 48);
+    if (!crypto.timingSafeEqual(Buffer.from(ticket.slice(48), "hex"), tag(entity, csrf, prefix))) return false;
+    const age = clock() - parseInt(prefix.slice(0, 16), 16);
+    return age >= 0 && age < lifetime && !spent.has(ticket);
+  }
+  function consume(ticket, entity, csrf) {
+    if (!valid(ticket, entity, csrf)) return "rejected";
+    const now = clock();
+    // Commit order is monotonic. Keep entries for the full lifetime
+    // after commit, even if a later commit used an older ticket.
+    for (const [id, until] of spent) {
+      if (until > now) break;
+      spent.delete(id);
+    }
+    if (spent.size >= capacity) return "busy";
+    spent.set(ticket, now + lifetime);
+    return () => spent.delete(ticket);
+  }
+  return { issue, valid, consume };
+}

@@ -291,6 +291,7 @@ node password-work.mjs "$BOARD"
 node password-change.mjs "$BOARD"
 node session-age.mjs "$BOARD"
 node session-all.mjs "$BOARD"
+node create-ticket.mjs "$BOARD"
 node session-life.mjs "$BOARD"
 node action-server.mjs "$BOARD"
 ```
@@ -311,6 +312,11 @@ for the browser cases.
 ```sh
 SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/password-change.spec.mjs --workers=1
 ```
+
+[Create tickets](create-ticket.mjs) checks simultaneous POSTs, cookie and
+entity binding, rollback, mirror failure, restart, expiry and capacity.
+The Tickets recovery cases also retry after dropping a real 201 reply and
+verify that only one row and one audit event survive.
 
 [Account-wide sign-out](session-all.mjs) checks the active count, exact
 session binding, CSRF, account isolation, failed publication, recovery

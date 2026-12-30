@@ -94,6 +94,10 @@ async function api(method, url, pin, body, beginWrite, match, create) {
   // A committed sign-out can also return 503 without a structured flag.
   if (changesSession && (r.status === 200 || r.status === 204 ||
       (method === "DELETE" && r.status === 503))) notifyTabs();
+  // Session discovery advertises display policy even on the signed-out
+  // form. Later responses cannot turn it off for this document.
+  if (unbound && method === "GET" && r.headers?.get("x-semaprax-clear-on-hide") === "1")
+    clearOnHide = true;
   const text = await r.text();
   let data = null;
   if (text) try { data = rt.parseJSON(text); } catch { /* non-JSON body */ }
@@ -1268,6 +1272,13 @@ function del(e, row) {
 // Only the sequence that started a session change may release its lock.
 // A suspended page can resume before an old request has unwound.
 let changingSession = 0;
+let clearOnHide = false, reviewHiddenView = false, hideCount = 0;
+function discardHiddenView() {
+  if (suspended || reloadRequired) return;
+  reviewHiddenView = true;
+  changingSession = 0;
+  sessionNotice("This tab was hidden. Unsaved drafts were cleared. Check your account and any pending changes before continuing.");
+}
 // A switch between CSRF issuance and dispatch may fail CSRF first.
 const sessionRejected = (res) => res.status === 401 ||
   (res.status === 403 && res.data?.error === "invalid CSRF token");
@@ -1354,7 +1365,14 @@ function sessionNotice(message) {
   const mine = ++seq, hash = location.hash;
   clearSession();
   const check = h("button", { type: "button", onclick: () => {
-    if (mine === seq && hash === location.hash && check.isConnected) void route();
+    if (mine !== seq || !check.isConnected || suspended || reloadRequired) return;
+    if (reviewHiddenView) {
+      // Navigation while hidden may have changed the hash. Only this
+      // explicit check can start a fresh read of the current destination.
+      if (document.hidden) return;
+      reviewHiddenView = false;
+    } else if (hash !== location.hash) return;
+    void route();
   } }, "Check session");
   $main.replaceChildren(h("div", { class: "flash", role: "alert" },
     message, " ", check));
@@ -1519,7 +1537,8 @@ function unavailable(err) {
     " ", h("button", { onclick: route }, "Retry")));
 }
 async function route() {
-  if (suspended || changingSession || reloadRequired || expireIfDue()) return;
+  if (suspended || changingSession || reloadRequired || reviewHiddenView || expireIfDue()) return;
+  if (clearOnHide && document.hidden) return discardHiddenView();
   // Check on every continuation, including before dependent label reads.
   // A background timer can run later than a pending network response.
   const my = ++seq, hash = location.hash;
@@ -1531,8 +1550,13 @@ async function route() {
     let setup = false, me = null, pin = null;
     if (ACC) {
       const wall = Date.now(), monotonic = performance.now();
+      // The first response may teach us this policy after a hide/show
+      // cycle has already finished. Never publish that older discovery.
+      const hidden = document.hidden, started = hideCount;
       const s = await api("GET", "/api/session");
       if (!current()) return;
+      if (clearOnHide && (hidden || document.hidden || started !== hideCount))
+        return discardHiddenView();
       if (s.status === 401) return signIn();
       if (s.status !== 200) throw new Error("invalid session (" + s.status + ")");
       if (!validPin(s.pin)) throw new Error("invalid session precondition");
@@ -1596,7 +1620,13 @@ function notifyTabs() {
 if (ACC) {
   watchTabs();
   window.addEventListener("focus", expireIfDue);
-  document.addEventListener("visibilitychange", expireIfDue);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      ++hideCount;
+      if (clearOnHide) return discardHiddenView();
+    }
+    expireIfDue();
+  });
   const suspend = () => {
     suspended = true;
     ++seq;
@@ -1614,6 +1644,7 @@ if (ACC) {
     suspended = false;
     watchTabs();
     if (reloadRequired) requireReload();
+    else if (clearOnHide) discardHiddenView();
     else void route();
   });
 }

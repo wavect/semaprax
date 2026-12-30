@@ -699,6 +699,34 @@ clients, administrative account edits and expiry do not send these
 notices. The normal server checks apply on every request even when
 browser messaging is unavailable. See the [browser tests](../platform-tests/webapp-browser-v1/README.md#session-notices-between-tabs).
 
+### Clear private views when the tab hides
+
+For a shared screen or workstation, start a generated account app with
+an initialized data directory and opt in to clearing the display.
+
+```sh
+node server.mjs --data DIR --host 127.0.0.1 --port 8080 --clear-on-hide
+```
+
+**Switching tabs can discard unsaved work.** This serving option is off
+by default. Regenerate and deploy the browser and server together. Only
+`GET /api/session` advertises `X-Semaprax-Clear-On-Hide: 1`, including
+setup and signed-out responses. Once the browser sees it, the policy
+stays on for the life of that document. Older clients can ignore it.
+
+On a hidden [visibility change](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event),
+the client clears displayed rows, session bindings, passwords and drafts.
+It discards late results, including a first discovery spanning a hide and
+return. Hiding sends no request. Returning or changing the route cannot
+restore the view automatically. Select **Check session** in the visible
+tab to read the current session and open the current destination.
+
+The server session remains active. Clearing the display neither challenges
+the password nor guarantees memory erasure. Delivery depends
+on the browser. A write still waiting for CSRF cannot start, but a write
+already sent may have committed. Check its result before trying again.
+See the [focused browser cases](../platform-tests/webapp-browser-v1/README.md#hidden-tabs).
+
 ### Require a session pin
 
 For an account app, add `--require-session-pin` to the HTTP or
@@ -759,8 +787,10 @@ the app clears the private view, form controls, loaded rows and session
 binding. It ignores late results from work started before the page was
 hidden. **Unsaved drafts are lost** on history restoration.
 
-On `pageshow` with `persisted: true`, the app makes a fresh
-`GET /api/session` before showing any private view. The current cookies
+On `pageshow` with `persisted: true`, the app normally makes a fresh
+`GET /api/session` before showing any private view. With
+[`--clear-on-hide`](#clear-private-views-when-the-tab-hides) active, it
+waits for **Check session** before that request. The current cookies
 may now belong to a different account. Restoration never repeats a write,
 sign-in or sign-out. Hiding the page cannot undo a request already sent.
 If the page already requires a deployment reload, that prompt stays in

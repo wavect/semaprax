@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "require-projection", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--revalidate-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--revalidate-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -56,8 +56,9 @@ const REQUIRE_CREATE_TICKET = optionsSeen.has("require-create-ticket");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
 const SELF_PASSWORD = optionsSeen.has("self-service-password");
 const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
+const CLEAR_ON_HIDE = optionsSeen.has("clear-on-hide");
 const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
-if ((SELF_PASSWORD || REQUIRE_SESSION_PIN) && !ACCOUNT) usage();
+if ((SELF_PASSWORD || REQUIRE_SESSION_PIN || CLEAR_ON_HIDE) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const INIT = optionsSeen.has("init-account");
@@ -599,6 +600,7 @@ function accountSessions(req, res) {
 async function session(req, res) {
   const m = req.method;
   if (m === "GET") {
+    if (CLEAR_ON_HIDE) res.setHeader("X-Semaprax-Clear-On-Hide", "1");
     const c = who(req);
     if (!c) return fail(res, 401, "sign in required");
     const headers = { [sessionHeader]: binding(req, c) };

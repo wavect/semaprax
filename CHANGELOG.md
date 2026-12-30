@@ -1,3 +1,9 @@
+## Clear private views when a tab hides
+
+- Account apps can opt in to [`--clear-on-hide`](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-when-the-tab-hides).
+  Switching tabs discards drafts and passwords. **Check session** reads
+  the current account before showing data again (#3721, #3722).
+
 ## Test scalar patterns inside inline Rust expressions
 
 - Use [`matches!`](crates/semaprax-inline/README.md#test-membership-in-a-pattern)

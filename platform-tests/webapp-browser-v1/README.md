@@ -451,6 +451,22 @@ read or CSRF response while the deadline passes. A late reply must
 neither restore the view nor start another request, including a label
 lookup. This is a simulation of elapsed time in a running browser.
 
+### Hidden tabs
+
+With a fresh Workboard projection, run the seven cases together.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test \
+  'tests/session-hide.*spec.mjs' tests/history-session.spec.mjs --workers=1
+```
+
+[Hidden views](tests/session-hide.spec.mjs) compare the default with
+`--clear-on-hide` on a generated server. They cover setup, sign-in,
+drafts, a pending row read, navigation and explicit recovery.
+[Pending requests](tests/session-hide-race.spec.mjs) delay session
+discovery and a CSRF reply. These cases control visibility events in
+Chromium. They do not measure OS suspension or browser event delivery.
+
 ### Session notices between tabs
 
 Use a fresh Workboard projection and run this group with one worker.

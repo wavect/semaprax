@@ -9,6 +9,7 @@ mod exchange;
 mod input;
 
 use declaration::Declaration;
+use exchange::Report;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -136,7 +137,7 @@ impl std::error::Error for PreviewError {}
 /// Only the decoded SEMAPRAX source and selections reach the trusted builder
 /// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
 pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
-    preview(input)
+    preview(input, Report::Capture)
         .map(|(_, report)| report)
         .map_err(|error| PreviewError(error).to_string())
 }
@@ -144,7 +145,7 @@ pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
 /// As with [preview_rust_api], buffer the entire successful response before
 /// publishing any bytes. Report a write error separately from SDK refusal.
 pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (_, report) = preview(input).map_err(PreviewError)?;
+    let (_, report) = preview(input, Report::Capture).map_err(PreviewError)?;
     output
         .write_all(&report)
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -154,7 +155,7 @@ pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), Pr
 /// selected declarations. This includes private helpers and authored text.
 /// Do not append a newline or copy the configured tool's report to stdout.
 pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input).map_err(PreviewError)?;
+    let (decl, _) = preview(input, Report::Discard).map_err(PreviewError)?;
     output
         .write_all(decl.source.as_bytes())
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -164,7 +165,7 @@ pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), Prev
 /// v3 adds the shared host type. Only this report includes declared Rust paths.
 /// Rust resolves and checks types when building the host, never during preview.
 pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input).map_err(PreviewError)?;
+    let (decl, _) = preview(input, Report::Discard).map_err(PreviewError)?;
     let bindings: Vec<_> = decl
         .bindings
         .iter()
@@ -201,7 +202,7 @@ pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), Pr
         .map_err(|_| PreviewError(PreviewFailure::Write))
 }
 
-fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
+fn preview(input: impl Read, report: Report) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
     let decl = read_declaration(input).map_err(PreviewFailure::Input)?;
     let builder = env::var("SEMAPRAX_INLINE_BUILDER")
         .ok()
@@ -230,7 +231,7 @@ fn preview(input: impl Read) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| PreviewFailure::Tool("cannot start native SDK builder"))?;
-    let (sent, output) = exchange::exchange(child, decl.source.as_bytes())
+    let (sent, output) = exchange::exchange(child, decl.source.as_bytes(), report)
         .map_err(|_| PreviewFailure::Interrupted)?;
     if !sent || !output.status.success() {
         return Err(PreviewFailure::Refused(diagnostic::parse(
@@ -304,7 +305,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("SPX-INLINE001 cannot start native SDK builder");
-    let (sent, output) = exchange::exchange(child, decl.source.as_bytes())
+    let (sent, output) = exchange::exchange(child, decl.source.as_bytes(), Report::Capture)
         .expect("SPX-INLINE003 SDK builder interrupted");
     if !sent || !output.status.success() {
         let reason = diagnostic::describe(

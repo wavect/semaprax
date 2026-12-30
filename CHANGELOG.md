@@ -1,3 +1,9 @@
+## Inline Rust preview memory
+
+- `semaprax-inline preview --source` and `--bindings` now drain unused
+  SDK reports without retaining them. Both still require the SDK to
+  accept the complete input before publishing output (#3600).
+
 ## Web deployment checks
 
 - Generated HTTP and HTTPS servers can [require the deployed projection](docs/WEBAPP-PROJECTION-V3.md#require-the-deployed-projection)

@@ -16,6 +16,7 @@ fn diagnostic_prefix(mut pipe: impl Read) -> io::Result<Vec<u8>> {
     Ok(prefix)
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Report {
     Capture,
     Discard,

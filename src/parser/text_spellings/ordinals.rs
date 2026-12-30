@@ -7,6 +7,9 @@ pub(in crate::parser) const SCALAR_AT: &str = "string_scalar_at";
 pub(in crate::parser) const BYTE_OFFSET: &str = "string_byte_offset";
 pub(in crate::parser) const FIND_SCALAR: &str = "string_find_scalar";
 
+pub(in crate::parser) const SUBSTRING: &str = "string_substring";
+pub(in crate::parser) const CHAR_AT_OR: &str = "string_char_at_or";
+
 const SCALAR_AT_SOURCE: &str = r#"
 @id("MODULE.string_scalar_at")
 fn string_scalar_at(text: borrow str, ordinal: i64) -> i64
@@ -67,8 +70,60 @@ fn string_find_scalar(text: borrow str, needle: char, from: i64) -> i64
 }
 "#;
 
-pub(super) const FUNCTIONS: [Function; 3] = [
+/// Clip both endpoints without arithmetic on the caller's indices. Once
+/// the start is known, an end at least as large as the byte length must
+/// include the whole suffix, even when its scalar length is unknown.
+const SUBSTRING_SOURCE: &str = r#"
+@id("MODULE.string_substring")
+fn string_substring(text: borrow str, start: i64, end: i64) -> string
+{
+    let size = str_len_bytes(text);
+    if end <= 0 || start >= end || start >= size {
+        return "";
+    }
+    let mut index = 0;
+    let mut offset = 0;
+    let mut first = 0;
+    for c in text {
+        if index == start {
+            first = offset;
+        }
+        if index >= start && end >= size {
+            return string_slice(string_from_str(text), first, size);
+        }
+        if index == end {
+            return string_slice(string_from_str(text), first, offset);
+        }
+        let code = i64_from_char(c);
+        let width = if code < 128 { 1 } else if code < 2048 { 2 } else if code < 65536 { 3 } else { 4 };
+        offset = offset + width;
+        index = index + 1;
+    }
+    if index <= start { "" } else { string_slice(string_from_str(text), first, size) }
+}
+"#;
+
+const CHAR_AT_OR_SOURCE: &str = r#"
+@id("MODULE.string_char_at_or")
+fn string_char_at_or(text: borrow str, ordinal: i64, fallback: borrow str) -> string
+{
+    if ordinal >= 0 {
+        let mut index = 0;
+        for c in text {
+            if index == ordinal {
+                return string_from_char(c);
+            }
+            index = index + 1;
+        }
+    }
+    string_from_str(fallback)
+}
+"#;
+
+pub(super) const FUNCTIONS: [Function; 5] = [
     (SCALAR_AT, "scalar_at", SCALAR_AT_SOURCE),
     (BYTE_OFFSET, "byte_offset", BYTE_OFFSET_SOURCE),
     (FIND_SCALAR, "find_scalar", FIND_SCALAR_SOURCE),
+    (SUBSTRING, "substring", SUBSTRING_SOURCE),
+    (CHAR_AT_OR, "char_at_or", CHAR_AT_OR_SOURCE),
 ];

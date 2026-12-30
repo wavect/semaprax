@@ -902,3 +902,45 @@ fn main() -> i64 { "A".scalar_at(2) }
     assert_eq!(full.matches("fn string_scalar_at(").count(), 1);
     assert_eq!(run(own, false), (Some(0), "12\n".into(), String::new()));
 }
+
+#[test]
+fn scalar_substring_and_char_at_or_clip_and_preserve_borrows() {
+    let source = printing(
+        r#"    let text = "Aé🙂éZ";
+    let view = string_as_str(text);
+    let fallback = "missing🙂";
+    let low = -9223372036854775808;
+    let high = 9223372036854775807;
+    println("{}|{}|{}", text.substring(1, 4), string_substring(view, -4, 2), view.substring(4, high));
+    println("{}|{}|{}", text.substring(3, 2), text.substring(high, high), string_substring("", low, high));
+    println("{}|{}|{}", text.char_at_or(2, fallback), string_char_at_or(view, 4, fallback), view.char_at_or(5, fallback));
+    println("{}|{}|{}", text.char_at_or(-1, fallback), text.char_at_or(high, fallback), "".char_at_or(0, fallback));
+    println("{}|{}", text.substring(low, high), text);
+    0"#,
+    );
+    let full = canonical(&source);
+    let short = semaprax::formatted(&source, Path::new("everyday.spx")).unwrap();
+    for op in ["string_substring", "string_char_at_or"] {
+        assert_eq!(full.matches(&format!("fn {op}(")).count(), 1);
+        assert!(!short.contains(&format!("fn {op}(")), "{short}");
+        assert!(short.contains(&format!("{op}(")), "{short}");
+    }
+    assert_eq!(canonical(&short), full);
+    default_prints(
+        &source,
+        0,
+        "é🙂e|Aé|́Z\n||\n🙂|́|Z\nmissing🙂|missing🙂|missing🙂\nAé🙂éZ|Aé🙂éZ\n",
+    );
+}
+
+#[test]
+fn scalar_substring_and_char_at_or_reject_wrong_types() {
+    for bad in [
+        "    let part = string_substring(\"é\", false, 1); 0",
+        "    let part = string_substring(\"é\", 0, false); 0",
+        "    let part = string_char_at_or(\"é\", false, \"x\"); 0",
+        "    let part = string_char_at_or(\"é\", 0, 7); 0",
+    ] {
+        assert_eq!(codes(&printing(bad)), ["SPX-T205"], "{bad}");
+    }
+}

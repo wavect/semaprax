@@ -319,8 +319,8 @@ Provided by the same rule as [split and lines](#split-and-lines).
 ### Unicode scalar positions
 
 A scalar ordinal starts at zero. Each combining mark counts separately.
-The functions borrow `text` as `str`, scan from the start and return an
-`i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
+The functions borrow `text` as `str` and scan from the start. The
+position lookups return an `i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
 `string` or `str`. No import or vector of characters is needed.
 
 | Call | Result |
@@ -328,14 +328,22 @@ The functions borrow `text` as `str`, scan from the start and return an
 | `string_scalar_at(text, ordinal)` | Unicode scalar value at the given ordinal, or −1 if absent |
 | `string_byte_offset(text, ordinal)` | UTF-8 byte offset of the scalar, or the byte length for the boundary just after the last scalar |
 | `string_find_scalar(text, needle, from)` | Ordinal of the first matching `char` at or after `from`, or −1 if absent |
+| `string_substring(text, start, end)` | New string from the half-open scalar interval, with each bound clipped to `[0, count]`. Reversed bounds give an empty string |
+| `string_char_at_or(text, index, fallback)` | New string containing the scalar at `index`, or the entire borrowed `fallback` if absent |
 
-Both position arguments have type `i64`. A negative position or one
-beyond the end returns −1. At the end, only the byte offset exists.
+The ordinal arguments have type `i64`. For the three position lookups, a
+negative position or one beyond the end returns −1. At the end, only the byte offset exists.
 For example, `"".byte_offset(0)` returns 0 and `"".scalar_at(0)`
 returns −1. In `"Aé🙂éé"`, ordinal 2 holds the scalar 128578, ordinal
 3 starts at byte 7, and searching for `'é'` from ordinal 2 returns 5.
 The decomposed accent at ordinal 4 does not form a match with the
-preceding letter.
+preceding letter. For example, `"Aé🙂".substring(1, 3)` returns `"é🙂"`.
+`"Aé🙂".substring(3, 1)` returns `""`, and `"Aé".char_at_or(2, "none")`
+returns `"none"`. Negative and out-of-range indices select the fallback.
+
+Both string-returning helpers take borrowed `str` inputs and return owned
+`string` values. Arguments are evaluated left to right, including the fallback
+when the index is present. `string_slice` keeps its byte-based behavior.
 
 The compiler [provides these functions as source](#split-and-lines).
 Each uses a text loop and can return early. For a complete traversal,

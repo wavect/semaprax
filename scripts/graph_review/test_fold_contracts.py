@@ -17,6 +17,60 @@ FIXTURE = HERE / "contracted-fold.spx"
     os.environ.get("SPX") and importlib.util.find_spec("z3"), "SPX and Z3 required"
 )
 class LiveFoldContracts(unittest.TestCase):
+    def test_fixed_increment_module_proof_and_stale_receipt(self):
+        source = (
+            FIXTURE.read_text()
+            .replace("count = 12000000", "count = 2")
+            .replace("acc * 31 + count", "acc * 31 + 17")
+            .replace("result == 2552465940", "result == 21396")
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            path, receipt = root / "input.spx", root / "receipt.json"
+
+            def run(text, *extra):
+                path.write_text(text)
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        HERE / "verify_contracts.py",
+                        "--compiler",
+                        os.environ["SPX"],
+                        "--scratch",
+                        root,
+                        "--source",
+                        path,
+                        *extra,
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+
+            first = run(source)
+            self.assertEqual(first.returncode, 0, (first.stderr, first.stdout[-900:]))
+            report = json.loads(first.stdout)
+            self.assertEqual(report["status"], "proved")
+            fold = next(row for row in report["functions"] if row["id"] == "folds.fold")
+            self.assertEqual(fold["affine_fold"]["increment"], "17")
+            receipt.write_bytes(first.stdout)
+            replay = run(source, "--verify", receipt)
+            self.assertEqual((replay.returncode, replay.stdout), (0, first.stdout))
+            changed = source.replace("acc * 31 + 17", "acc * 31 + 18")
+            stale = run(changed, "--verify", receipt)
+            self.assertEqual((stale.returncode, stale.stdout), (2, b""))
+            self.assertIn(b"stale receipt", stale.stderr)
+            fresh = run(changed)
+            self.assertEqual(fresh.returncode, 3, (fresh.stderr, fresh.stdout[-900:]))
+            rows = {r["id"]: r for r in json.loads(fresh.stdout)["functions"]}
+            self.assertEqual(rows["folds.fold"]["status"], "proved")
+            self.assertEqual(rows["folds.main"]["status"], "refuted")
+            failure = next(
+                o for o in rows["folds.main"]["obligations"] if o["status"] == "refuted"
+            )
+            self.assertEqual(failure["replay"]["failure"]["phase"], "ensures")
+
     def test_affine_calls_proof_receipt_and_refusals(self):
         source = FIXTURE.read_text()
         with tempfile.TemporaryDirectory() as work:

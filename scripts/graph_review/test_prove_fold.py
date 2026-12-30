@@ -17,6 +17,34 @@ FIXTURE = (
 
 
 class FoldMath(unittest.TestCase):
+    def test_fixed_increment_matches_direct_iteration_and_bounds(self):
+        for modulus in (2, 5, 17):
+            for increment in (0, 1, 17):
+                for count in (0, 1, 2, 9):
+                    proof = prove(count, 7, modulus, increment)
+                    self.assertEqual(proof["increment"], str(increment))
+                    for seed in range(modulus):
+                        value = seed
+                        for _ in range(count):
+                            value = (value * 7 + increment) % modulus
+                        self.assertEqual(
+                            (int(proof["scale"]) * seed + int(proof["offset"]))
+                            % modulus,
+                            value,
+                        )
+        self.assertNotIn("increment", prove(2, 7, 17))
+        self.assertEqual(
+            prove(1, (1 << 63) - 1, 2, 0)["product_max"], str((1 << 63) - 1)
+        )
+        for args in (
+            (1, (1 << 63) - 1, 2, 1),
+            (1, (1 << 63) - 1, 3, 0),
+            (1, 1, 2, -1),
+            (1, 1, 2, True),
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                prove(*args)
+
     def test_summary_matches_small_streams_for_every_seed(self):
         for modulus in (2, 3, 5, 11, 17):
             for multiplier in (0, 1, 2, 7):

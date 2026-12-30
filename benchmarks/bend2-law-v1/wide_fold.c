@@ -3,13 +3,18 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef SPX_FIXED_INCREMENT
+#define MODULUS INT64_C(8796093022151)
+#else
+#define MODULUS INT64_C(281474976710597)
+#endif
 static unsigned hits;
 #define SPX_NO_ENTRY_WRAPPER
 #include "instrumented.c"
 #define fold spx_decl_666f6c64732e666f6c64
 
 static void check(int64_t seed, unsigned expected_hits, uint32_t failure) {
-    const int64_t modulus = INT64_C(281474976710597);
+    const int64_t modulus = MODULUS;
     struct spx_status_entry entry;
     struct spx_context ctx = {0};
     assert(spx_context_init(&ctx, 1, &entry, 1, NULL, NULL, NULL));
@@ -26,13 +31,18 @@ static void check(int64_t seed, unsigned expected_hits, uint32_t failure) {
     }
     assert(status == SPX_STATUS_SUCCESS && ctx.status_arena.length == 0);
     for (int64_t n = 12000000; n > 0;) {
-        seed = (seed * 31 + --n) % modulus;
+        --n;
+#ifdef SPX_FIXED_INCREMENT
+        seed = (seed * 31 + 17) % modulus;
+#else
+        seed = (seed * 31 + n) % modulus;
+#endif
     }
     assert(result == seed);
 }
 
 int main(void) {
-    const int64_t modulus = INT64_C(281474976710597);
+    const int64_t modulus = MODULUS;
     check(0, 1, 0);
     check(1, 1, 0);
     check(17, 1, 0);

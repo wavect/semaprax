@@ -347,8 +347,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 
     fn emit_affine_prefix(&mut self, condition: &ResolvedExpr, body: &ResolvedExpr) {
-        let Some((acc, counter, count, multiplier, modulus)) =
-            affine::recognize(self.function, condition, body)
+        let Some(affine::Fold {
+            acc,
+            counter,
+            count,
+            multiplier,
+            modulus,
+            addend,
+        }) = affine::recognize(self.function, condition, body)
         else {
             return;
         };
@@ -360,7 +366,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             return;
         }
         let (acc, counter) = (acc.name.clone(), counter.name.clone());
-        let (scale, offset) = coefficients::coefficients(count, multiplier, modulus);
+        let (scale, offset) = coefficients::coefficients(count, multiplier, modulus, addend);
         // On success the ordinary loop immediately exits. Other seeds and
         // traced executions take the original checked path without changes.
         self.line("/* checked affine countdown */");

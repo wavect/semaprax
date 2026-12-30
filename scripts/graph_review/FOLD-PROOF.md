@@ -66,6 +66,15 @@ compositions using Python integers. Substituting `t = n` gives the
 reported scale and offset. The [tests](test_prove_fold.py) compare the
 formula with direct iteration for every seed in several small domains.
 
+For a [fixed increment](../../benchmarks/bend2-law-v1/fixtures/fixed-fold-v1/plain.spx),
+use the same command with `--source benchmarks/bend2-law-v1/fixtures/fixed-fold-v1/plain.spx`.
+The loop still decrements the counter but adds a nonnegative literal
+`c` in place of the counter. One step has `B = 0` and `C = c mod m`.
+For a nonempty loop the checker bounds the original sum by
+`(m − 1) × a + c` before reduction. Zero remains a conservative lower
+bound. Only this form records the decimal string `proof.increment`,
+including `"0"` when the update adds zero.
+
 The proof trusts the compiler graph and the checker. It grants no
 authority, verifies no callers or scheduler, and makes no claim about
 machine code, available fuel or wall time. It does not change program

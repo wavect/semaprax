@@ -4,11 +4,12 @@ I64_MAX = (1 << 63) - 1
 MAX_COUNT = 1 << 24
 
 
-def prove(count, multiplier, modulus):
+def prove(count, multiplier, modulus, increment=None):
     """Return exact low-residue coefficients for every admitted initial seed.
 
     Each step decrements count, then sets acc to
-    (acc * multiplier + count) % modulus. Inputs must be literal integers.
+    (acc * multiplier + count) % modulus, or adds the supplied fixed
+    increment. Inputs must be literal integers.
     """
     if (
         type(count) is not int
@@ -17,12 +18,17 @@ def prove(count, multiplier, modulus):
         or not 0 <= count <= MAX_COUNT
         or not 0 <= multiplier <= I64_MAX
         or not 1 <= modulus <= I64_MAX
+        or (
+            increment is not None
+            and (type(increment) is not int or not 0 <= increment <= I64_MAX)
+        )
     ):
         raise ValueError("fold arguments outside admitted bounds")
-    # The first iteration can attain this maximum because every residue is
-    # an admitted seed. Later counters and every later residue are no larger.
+    # Every residue is an admitted seed; later counters are no larger.
     product_max = (modulus - 1) * multiplier if count else 0
-    sum_max = product_max + count - 1 if count else 0
+    sum_max = (
+        product_max + (count - 1 if increment is None else increment) if count else 0
+    )
     if sum_max > I64_MAX:
         raise ValueError("fold arithmetic may overflow i64")
 
@@ -39,7 +45,11 @@ def prove(count, multiplier, modulus):
         )
 
     result = (1 % modulus, 0, 0, 0)
-    power = (multiplier % modulus, 1 % modulus, (-1) % modulus, 1)
+    power = (
+        (multiplier % modulus, 1 % modulus, (-1) % modulus, 1)
+        if increment is None
+        else (multiplier % modulus, 0, increment % modulus, 1)
+    )
     remaining = count
     while remaining:
         if remaining & 1:
@@ -49,7 +59,7 @@ def prove(count, multiplier, modulus):
             power = compose(power, power)
     scale, term, constant, _ = result
     offset = (term * count + constant) % modulus
-    return dict(
+    proof = dict(
         count=str(count),
         multiplier=str(multiplier),
         modulus=str(modulus),
@@ -64,3 +74,6 @@ def prove(count, multiplier, modulus):
         scale=str(scale),
         offset=str(offset),
     )
+    if increment is not None:
+        proof["increment"] = str(increment)
+    return proof

@@ -30,11 +30,28 @@ def valid_identity(value):
 
 def validate(report, fixtures):
     require(isinstance(fixtures, Path) and fixtures.is_dir(), "missing fixtures")
-    require(
-        type(report) is dict
-        and report.get("schema") == "semaprax.shared-fold.native.v1",
-        "invalid receipt",
-    )
+    require(type(report) is dict, "invalid receipt")
+    names, orders, pins, oracle = ARMS, (*ORDER, *ORDER), PINS, expected
+    tool_keys = {"clang", "bun", "emitter", "compiler", "runner"}
+    fixed = report.get("schema") == "semaprax.fixed-fold.native.v1"
+    if fixed:
+        import fixed_fold
+
+        names = (*ARMS, "old-plain.spx", "old-pair.spx")
+        orders = [tuple((i + j) % 6 for j in (0, 1, 5, 2, 4, 3)) for i in range(6)]
+        pins, oracle = fixed_fold.PINS, fixed_fold.expected
+        tool_keys.update(("before", "fixed"))
+        probe = report.get("probe")
+        require(
+            type(probe) is dict
+            and set(probe) == {"harness", "source", "binary"}
+            and all(valid_identity(i) for i in probe.values()),
+            "invalid probe",
+        )
+    else:
+        require(
+            report.get("schema") == "semaprax.shared-fold.native.v1", "invalid receipt"
+        )
     require(
         report.get("authority") is False and report.get("bend_revision") == BEND,
         "invalid authority or revision",
@@ -48,7 +65,7 @@ def validate(report, fixtures):
     tools = report.get("tools")
     require(
         type(tools) is dict
-        and set(tools) == {"clang", "bun", "emitter", "compiler", "runner"}
+        and set(tools) == tool_keys
         and all(valid_identity(value) for value in tools.values()),
         "invalid tools",
     )
@@ -66,10 +83,24 @@ def validate(report, fixtures):
             and proof.get("authority") == "none",
             "wrong proof scope",
         )
+        terms = proof.get("proof")
+        require(type(terms) is dict, "missing proof terms")
+        if fixed:
+            require(
+                terms.get("increment") == "17"
+                and terms.get("count") == "12000000"
+                and terms.get("modulus") == "8796093022151"
+                and terms.get("multiplier") == "31"
+                and terms.get("scale") == "3195552188529"
+                and terms.get("offset") == "2983625309786",
+                "unexpected fixed coefficients",
+            )
+        else:
+            require("increment" not in terms, "unexpected increment")
         inputs = proof.get("input")
         require(
             type(inputs) is dict
-            and inputs.get("source") == "sha256:" + PINS[name]
+            and inputs.get("source") == "sha256:" + pins[name]
             and inputs.get("compiler") == "sha256:" + tools["compiler"]["sha256"],
             "wrong proof binding",
         )
@@ -82,27 +113,29 @@ def validate(report, fixtures):
     require(
         type(answer) is str
         and re.fullmatch(r"[0-9]+\n", answer) is not None
-        and answer == expected(),
+        and answer == oracle(),
         "invalid answer",
     )
     arms = report.get("arms")
-    require(type(arms) is dict and set(arms) == set(ARMS), "invalid arms")
-    for name in ARMS:
+    require(type(arms) is dict and set(arms) == set(names), "invalid arms")
+    for name in names:
         row = arms[name]
         require(type(row) is dict, "invalid arm")
         for key in ("source", "translation_unit", "binary"):
             require(valid_identity(row.get(key)), "invalid identity")
         try:
-            actual = identity(fixtures / name)
+            actual = identity(fixtures / name.removeprefix("old-"))
         except OSError as error:
             raise ValueError("missing fixture") from error
         require(
-            row["source"] == actual and actual["sha256"] == PINS[name], "fixture drift"
+            row["source"] == actual
+            and actual["sha256"] == pins[name.removeprefix("old-")],
+            "fixture drift",
         )
     samples = report.get("samples")
     sequence = [
-        (block, ARMS[index])
-        for block, order in enumerate([range(4), *ORDER, *ORDER], -1)
+        (block, names[index])
+        for block, order in enumerate([range(len(names)), *orders], -1)
         for index in order
     ]
     require(type(samples) is list and len(samples) == len(sequence), "invalid samples")
@@ -121,7 +154,7 @@ def validate(report, fixtures):
             and row["stdout"] == answer,
             "invalid observation",
         )
-    for name in ARMS:
+    for name in names:
         times = [
             row["elapsed_ns"]
             for row in samples
@@ -150,13 +183,17 @@ def render(receipt):
         report, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
     require(wire == (canonical + "\n").encode(), "noncanonical native receipt")
-    validate(report, FIXTURES)
+    fixed = (
+        type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
+    )
+    fixtures = HERE / "fixtures/fixed-fold-v1" if fixed else FIXTURES
+    validate(report, fixtures)
     encodings = {
         name: tiktoken.get_encoding(name) for name in ("cl100k_base", "o200k_base")
     }
     rows, snapshots = {}, {}
     for name in ARMS:
-        raw = snapshots[name] = (FIXTURES / name).read_bytes()
+        raw = snapshots[name] = (fixtures / name).read_bytes()
         require(
             fingerprint(raw) == report["arms"][name]["source"], "counted source drift"
         )
@@ -169,7 +206,9 @@ def render(receipt):
             },
         )
     output = dict(
-        schema="semaprax.shared-fold.source-tokens.v1",
+        schema="semaprax.fixed-fold.source-tokens.v1"
+        if fixed
+        else "semaprax.shared-fold.source-tokens.v1",
         authority=False,
         receipt=fingerprint(wire),
         tiktoken="0.12.0",
@@ -178,7 +217,7 @@ def render(receipt):
     require(
         receipt.read_bytes() == wire
         and all(
-            (FIXTURES / name).read_bytes() == data for name, data in snapshots.items()
+            (fixtures / name).read_bytes() == data for name, data in snapshots.items()
         ),
         "input drift",
     )

@@ -84,6 +84,25 @@ def capture(args):
         )
         return proc.stdout
 
+    before = args.fixed_before.resolve(strict=True) if args.fixed_before else None
+    fixtures, pins, oracle = FIXTURES, PINS, expected
+    names, orders = ARMS, (*ORDER, *ORDER)
+    origins = {name: name for name in ARMS}
+    extra = {}
+    if before:
+        import fixed_fold
+
+        fixtures = HERE / "fixtures/fixed-fold-v1"
+        pins, oracle = fixed_fold.PINS, fixed_fold.expected
+        require(
+            fixed_fold.COUNT == COUNT and fixed_fold.MODULUS == MODULUS, "oracle drift"
+        )
+        origins.update({"old-plain.spx": "plain.spx", "old-pair.spx": "pair.spx"})
+        names = tuple(origins)
+        # Each program occupies every position once and directly follows
+        # each other program once across the six timed blocks.
+        orders = [tuple((i + j) % 6 for j in (0, 1, 5, 2, 4, 3)) for i in range(6)]
+
     def authenticate():
         require(
             run("git", "-C", bend, "rev-parse", "HEAD").decode().strip() == BEND
@@ -101,7 +120,7 @@ def capture(args):
         )
         for arm in ARMS:
             require(
-                identity(FIXTURES / arm)["sha256"] == PINS[arm], f"fixture drift: {arm}"
+                identity(fixtures / arm)["sha256"] == pins[arm], f"fixture drift: {arm}"
             )
         return dict(
             clang=identity(clang),
@@ -109,6 +128,11 @@ def capture(args):
             emitter=identity(emitter),
             compiler=identity(compiler),
             runner=identity(Path(__file__)),
+            **(
+                dict(before=identity(before), fixed=identity(Path(fixed_fold.__file__)))
+                if before
+                else {}
+            ),
         )
 
     tools = authenticate()
@@ -116,7 +140,7 @@ def capture(args):
     # Emit before invoking clang. Keep every generated unit for inspection.
     for i, name in enumerate(ARMS):
         src, unit = root / name, root / f"arm{i}.c"
-        src.write_bytes((FIXTURES / name).read_bytes())
+        src.write_bytes((fixtures / name).read_bytes())
         if name.endswith(".bend"):
             run(
                 bun,
@@ -151,7 +175,7 @@ def capture(args):
             report = proofs[name] = json.loads(proof)
             require(
                 report["status"] == "proved"
-                and report["input"]["source"] == "sha256:" + PINS[name]
+                and report["input"]["source"] == "sha256:" + pins[name]
                 and report["input"]["compiler"]
                 == "sha256:" + tools["compiler"]["sha256"],
                 "proof input drift",
@@ -162,6 +186,20 @@ def capture(args):
                 == (COUNT, MODULUS, 31),
                 "wrong proof shape",
             )
+            if before:
+                require(terms.get("increment") == "17", "wrong increment")
+                old, probe = fixed_fold.baseline(
+                    run, root, before, name, c, clang, FLAGS
+                )
+                if probe:
+                    extra["probe"] = probe
+                prior = root / f"arm{names.index('old-' + name)}.c"
+                prior.write_bytes(old)
+                arms["old-" + name] = dict(
+                    source=identity(src), translation_unit=identity(prior)
+                )
+            else:
+                require("increment" not in terms, "unexpected increment")
             for key, local in [("scale", "bits"), ("offset", "sum")]:
                 require(
                     c.count(f"spx_affine_{local} = UINT64_C({terms[key]})".encode())
@@ -173,27 +211,32 @@ def capture(args):
         proofs["plain.spx"]["proof"] == proofs["pair.spx"]["proof"],
         "different worker proofs",
     )
-    for i, name in enumerate(ARMS):
+    for i, name in enumerate(names):
         run(clang, *FLAGS, f"arm{i}.c", "-o", f"arm{i}")
         arms[name]["binary"] = identity(root / f"arm{i}")
-    answer = expected()
-    for block, order in enumerate([range(4), *ORDER, *ORDER], -1):
+    answer = oracle()
+    for block, order in enumerate([range(len(names)), *orders], -1):
         for i in order:
             start = time.perf_counter_ns()
             output = run(root / f"arm{i}")
             elapsed = time.perf_counter_ns() - start
             require(
-                output == answer.encode(), f"wrong output: {ARMS[i]} {output[:80]!r}"
+                output == answer.encode(), f"wrong output: {names[i]} {output[:80]!r}"
             )
             samples.append(
                 dict(
-                    arm=ARMS[i], block=block, elapsed_ns=elapsed, stdout=output.decode()
+                    arm=names[i],
+                    block=block,
+                    elapsed_ns=elapsed,
+                    stdout=output.decode(),
                 )
             )
-    for i, name in enumerate(ARMS):
+    for i, name in enumerate(names):
         row = arms[name]
         require(
-            row["source"] == identity(root / name) == identity(FIXTURES / name)
+            row["source"]
+            == identity(root / origins[name])
+            == identity(fixtures / origins[name])
             and row["translation_unit"] == identity(root / f"arm{i}.c")
             and row["binary"] == identity(root / f"arm{i}"),
             "artifact drift",
@@ -203,7 +246,10 @@ def capture(args):
         )
     require(tools == authenticate(), "tool drift")
     return dict(
-        schema="semaprax.shared-fold.native.v1",
+        schema="semaprax.fixed-fold.native.v1"
+        if before
+        else "semaprax.shared-fold.native.v1",
+        **extra,
         authority=False,
         bend_revision=BEND,
         tools=tools,
@@ -221,6 +267,11 @@ def capture(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--fixed-before",
+        type=Path,
+        help="compare fixed increments with this earlier emitter and Bend",
+    )
     for name in ("scratch", "bend", "bun", "emitter", "compiler"):
         parser.add_argument("--" + name, type=Path, required=True)
     try:

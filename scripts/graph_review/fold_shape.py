@@ -185,6 +185,8 @@ def _extract(graph, root, *, contracted):
         product, offset = binary(summand, "+")
         factor, multiplier = binary(product, "*")
         place(factor, acc)
+        if type(offset) is dict and offset.get("kind") == "int":
+            return count, literal(multiplier), literal(modulus), literal(offset)
         place(offset, counter)
         return count, literal(multiplier), literal(modulus)
     except (KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:

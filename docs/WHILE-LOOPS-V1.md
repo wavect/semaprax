@@ -320,10 +320,13 @@ remain `SPX-U101`–`SPX-U106`.
   check the computed result before publication, including when a formula
   replaces the loop. The emitter derives its own guards independently of
   any source guarantee or proof receipt.
-  The update must be `acc = (acc * k + count) % m` after the decrement,
+  After the decrement the update must be `acc = (acc * k + term) % m`,
   with nonnegative literal `k` and positive signed `i64` literal `m`.
-  The emitter checks that `(m - 1) * k + max(initial_count - 1, 0)`
-  fits in signed 64 bits. Each nonnegative remainder stays below `m`,
+  The term can be the counter or a nonnegative `i64` literal, including
+  zero. Its upper bound is `max(initial_count - 1, 0)` for the counter
+  and the literal itself for a [fixed increment](BEND2-REVIEW.md#fixed-increments-on-both-compilers).
+  The emitter checks that `(m - 1) * k + upper_bound` fits in signed
+  64 bits before reducing any term. Each remainder stays below `m`,
   so this bound applies on every step. Repeated squaring at emission
   time computes a scale and offset below `m`. Two products of residues
   and a residue fit in the emitter's unsigned 128-bit intermediate.

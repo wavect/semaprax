@@ -846,3 +846,62 @@ fn wide_affine_countdown_keeps_checked_fallback() {
     assert!(c.contains("/* wide affine product */"));
     assert_affine_contract_order(&c);
 }
+
+#[test]
+fn fixed_increment_countdown_keeps_checked_fallback() {
+    use semaprax::{codegen, parse};
+    use std::path::Path;
+
+    let plain = include_str!("../../benchmarks/bend2-law-v1/fixtures/parallel-fold-v1/plain.spx");
+    let path = Path::new("fixed-fold.spx");
+    let fixed = plain
+        .replace("4294967296", "8796093022151")
+        .replace("acc * 31 + count", "acc * 31 + 17");
+    let emit = |source: &str| codegen::emit_c(&parse(source, path).unwrap()).unwrap();
+    let c = emit(&fixed);
+    let start = c
+        .find("/* checked affine countdown */")
+        .expect("fixed shortcut");
+    let fallback = c[start..]
+        .find("spx_status = spx_rt_mul(spx_ctx,")
+        .expect("checked fallback")
+        + start;
+    let shortcut = &c[start..fallback];
+    assert!(shortcut.contains("spx_ctx->trace == NULL"));
+    assert!(shortcut.contains("spx_local_1 == INT64_C(12000000)"));
+    assert!(shortcut.contains("spx_local_0 >= 0"));
+    assert!(shortcut.contains("spx_local_0 < INT64_C(8796093022151)"));
+    assert!(shortcut.contains("/* wide affine product */"));
+    assert!(shortcut.contains("UINT64_C(3195552188529)"));
+    assert!(shortcut.contains("UINT64_C(2983625309786)"));
+    assert!(!shortcut.contains("__int128"));
+
+    let zero = fixed.replace("acc * 31 + 17", "acc * 31 + 0");
+    let c = emit(&zero);
+    let start = c.find("/* checked affine countdown */").unwrap();
+    let fallback = c[start..].find("spx_status = spx_rt_mul(spx_ctx,").unwrap() + start;
+    let shortcut = &c[start..fallback];
+    assert!(shortcut.contains("UINT64_C(3195552188529)"));
+    assert!(shortcut.contains("UINT64_C(0)"));
+
+    let narrow = fixed
+        .replace("8796093022151", "256")
+        .replace("count = 12000000", "count = 3");
+    let c = emit(&narrow);
+    let start = c.find("/* checked affine countdown */").unwrap();
+    let fallback = c[start..].find("spx_status = spx_rt_mul(spx_ctx,").unwrap() + start;
+    let shortcut = &c[start..fallback];
+    assert!(shortcut.contains("UINT64_C(95) * (uint64_t)spx_local_0 + UINT64_C(241)"));
+    assert!(!shortcut.contains("/* wide affine product */"));
+
+    for rejected in [
+        fixed.replace("acc * 31 + 17", "acc * 31 + 9223372036854775807"),
+        fixed.replace("acc * 31 + 17", "acc * 31 + seed"),
+        fixed.replace("acc * 31 + 17", "acc * 31 + -1"),
+    ] {
+        assert_ne!(rejected, fixed);
+        let c = emit(&rejected);
+        assert!(!c.contains("/* checked affine countdown */"), "{rejected}");
+        assert!(c.contains("spx_status = spx_rt_mul(spx_ctx,"));
+    }
+}

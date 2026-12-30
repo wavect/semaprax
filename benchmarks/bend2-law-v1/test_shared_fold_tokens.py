@@ -22,6 +22,26 @@ class SharedFoldReceiptTests(unittest.TestCase):
     def test_recorded_receipt_and_fixtures_validate(self):
         shared_fold_tokens.validate(self.report, FIXTURES)
 
+    def test_fixed_increment_arm_inventory_and_proof(self):
+        fixtures = HERE / "fixtures/fixed-fold-v1"
+        report = json.loads((HERE / "evidence/fixed-fold-v1.json").read_bytes())
+        shared_fold_tokens.validate(report, fixtures)
+        for key in ["increment", "offset", "scale"]:
+            changed = copy.deepcopy(report)
+            for proof in changed["proofs"].values():
+                proof["proof"][key] = "0"
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                shared_fold_tokens.validate(changed, fixtures)
+        for name in ("old-plain.spx", "old-pair.spx"):
+            changed = copy.deepcopy(report)
+            changed["arms"][name]["source"]["sha256"] = "0" * 64
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                shared_fold_tokens.validate(changed, fixtures)
+        changed = copy.deepcopy(report)
+        changed["samples"][-2:] = changed["samples"][-2:][::-1]
+        with self.assertRaises(ValueError):
+            shared_fold_tokens.validate(changed, fixtures)
+
     def test_sample_inventory_order_and_content_are_bound(self):
         changes = []
         missing = copy.deepcopy(self.report)

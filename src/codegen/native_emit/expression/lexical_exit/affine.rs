@@ -1,5 +1,6 @@
 //! Admission of the checked bounded affine countdown shape.
 
+use super::coefficients::Addend;
 use crate::ast::BinaryOp;
 use crate::hir::{
     OwnershipMode, ResolvedExpr, ResolvedExprKind as E, ResolvedFunction, ResolvedStatement as S,
@@ -22,11 +23,20 @@ fn place(expr: &ResolvedExpr, id: &ValueId) -> bool {
         && matches!(&expr.kind, E::Place(p) if p.root == *id && p.projections.is_empty())
 }
 
+pub(super) struct Fold<'a> {
+    pub acc: &'a ValueId,
+    pub counter: &'a ValueId,
+    pub count: u64,
+    pub multiplier: u64,
+    pub modulus: u64,
+    pub addend: Addend,
+}
+
 pub(super) fn recognize<'a>(
     f: &'a ResolvedFunction,
     condition: &ResolvedExpr,
     body: &ResolvedExpr,
-) -> Option<(&'a ValueId, &'a ValueId, u64, u64, u64)> {
+) -> Option<Fold<'a>> {
     let [param] = f.params.as_slice() else {
         return None;
     };
@@ -98,9 +108,17 @@ pub(super) fn recognize<'a>(
     else {
         return None;
     };
-    if !place(factor, acc) || !place(offset, counter) {
+    if !place(factor, acc) {
         return None;
     }
+    // Check the unreduced source sum. A small residue alone cannot
+    // justify a literal that would overflow before the remainder.
+    let (addend, max_term) = if place(offset, counter) {
+        (Addend::Counter, count.saturating_sub(1))
+    } else {
+        let n = literal(offset)?;
+        (Addend::Fixed(n), n)
+    };
     let multiplier = literal(multiplier)?;
     let modulus = literal(modulus)?;
     if modulus == 0 {
@@ -108,9 +126,16 @@ pub(super) fn recognize<'a>(
     }
     let maximum = (modulus - 1)
         .checked_mul(multiplier)?
-        .checked_add(count.saturating_sub(1))?;
+        .checked_add(max_term)?;
     if maximum > i64::MAX as u64 {
         return None;
     }
-    Some((acc, counter, count, multiplier, modulus))
+    Some(Fold {
+        acc,
+        counter,
+        count,
+        multiplier,
+        modulus,
+        addend,
+    })
 }

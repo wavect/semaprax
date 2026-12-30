@@ -1,3 +1,10 @@
+## Prove and accelerate countdowns with fixed increments
+
+- Checked native folds can now skip repeated modular updates that add
+  a nonnegative literal. The [graph checker](scripts/graph_review/FOLD-PROOF.md)
+  independently derives the result. A [comparison with Bend](docs/BEND2-REVIEW.md#fixed-increments-on-both-compilers)
+  checks the same two folds, serial and paired (#3677–#3679).
+
 ## Clear private Web views when a session changes in another tab
 
 - [Account apps](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)

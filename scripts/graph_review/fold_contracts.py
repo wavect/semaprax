@@ -37,8 +37,9 @@ def summaries(graph, nodes):
         return result
     for key, node in sorted(nodes.items()):
         try:
-            count, multiplier, modulus = fold_shape.extract_contracted(graph, key)
-            proof = fold_math.prove(count, multiplier, modulus)
+            shape = fold_shape.extract_contracted(graph, key)
+            modulus = shape[2]
+            proof = fold_math.prove(*shape)
             if _seed_domain(node, modulus):
                 result[key] = proof
         except (ValueError, KeyError, TypeError, RecursionError, z3.Z3Exception):

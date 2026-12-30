@@ -200,7 +200,8 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/contracted-fold.spx"
 ```
 
 The `affine_calls` engine recognizes the [fixed countdown](FOLD-PROOF.md#why-the-formula-holds)
-in an acyclic scalar v15 module. The leaf can have call-free contracts.
+in an acyclic scalar v15 module. Each step may add the decremented
+counter or a nonnegative literal. The leaf can have call-free contracts.
 For each candidate the checker asks whether a seed can safely satisfy
 all preconditions and fall outside the residue interval. Only an
 unsatisfiable answer admits the formula. The checker still verifies

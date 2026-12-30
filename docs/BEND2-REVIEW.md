@@ -1041,3 +1041,56 @@ gave the counts above. The [recount](../benchmarks/bend2-law-v1/shared_fold_toke
 checks all four fixture hashes, proof bindings, run order, output and
 medians before reporting. Exact replay also binds the native receipt
 bytes. Recounting the supplied evidence does not rerun the binaries.
+
+## Fixed increments on both compilers
+
+What if the update adds 17 instead of the decreasing counter? The
+[serial and paired programs](../benchmarks/bend2-law-v1/fixtures/fixed-fold-v1)
+each apply `(31 × x + 17) mod 8796093022151` 12 million times to each
+of two seeds, 1 and 17. The largest sum is 272678883686667, within
+Bend's 48-bit Nat range. The [oracle](../benchmarks/bend2-law-v1/fixed_fold.py)
+iterates both sequences, combines them as `(3 × a + b) mod 8796093022151`
+and checks that dropping or exchanging the leaves changes the answer.
+All 42 processes printed `5476800832516` with empty stderr.
+
+| Program | Median ms (range) | Executable bytes | Source tokens |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX serial before | 78.985 (78.779–79.388) | 33,432 | 127 |
+| SEMAPRAX serial after | 1.949 (1.798–2.871) | 34,120 | 127 |
+| Bend serial | 79.206 (79.023–80.030) | 71,272 | 176 |
+| SEMAPRAX paired before | 41.459 (41.276–43.197) | 35,256 | 129 |
+| SEMAPRAX paired after | 1.998 (1.916–2.279) | 35,256 | 129 |
+| Bend paired | 41.684 (41.591–41.943) | 71,624 | 174 |
+
+The earlier SEMAPRAX and Bend ranges overlap in both cases. The new
+emitter eliminates work. These measurements include startup, output and
+exit and say little about cost per iteration or useful parallel speedup.
+The [native record](../benchmarks/bend2-law-v1/evidence/fixed-fold-v1.json)
+includes one warmup per program and six timed blocks on arm64 macOS.
+Each program occupies every position once and follows every other
+program once within blocks. Apple clang 21 used `-std=c11 -O3 -pthread -lm`
+throughout, with two runtime threads for Bend at `6dda2093ab0`.
+Both encodings gave the same [source counts](../benchmarks/bend2-law-v1/evidence/fixed-fold-tokens-v1.json).
+
+The two [graph proofs](../scripts/graph_review/FOLD-PROOF.md) recover
+scale 3195552188529 and offset 2983625309786 for every seed in the
+residue interval. The runner checks both against the generated C.
+Removing the guarded shortcut reproduces the previous C byte for byte.
+A separate untimed [probe](../benchmarks/bend2-law-v1/wide_fold.c)
+checks six shortcut hits, four out-of-range fallbacks and two arithmetic
+failures. Both failures preserve the output slot and report the original
+operation. The proofs cover the fold, while the probe samples native
+behavior.
+
+Use the [setup above](#reproduce-the-comparison) with a fresh scratch
+directory. Set `OLD` to the earlier emitter from `1ace6d7d5` and
+`EMITTER` to the fixed-increment emitter. The local run reused the
+earlier graph driver and emitter and built the new emitter separately.
+
+```sh
+python3 -IB "$D/shared_fold.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --fixed-before "$OLD" --compiler "$SPX" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/fixed-fold-v1.json" \
+  --verify "$D/evidence/fixed-fold-tokens-v1.json"
+```

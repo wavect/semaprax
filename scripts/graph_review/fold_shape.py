@@ -62,6 +62,32 @@ def binding(node):
 
 
 def extract(graph, root):
+    return _extract(graph, root, contracted=False)
+
+
+def extract_contracted(graph, root):
+    return _extract(graph, root, contracted=True)
+
+
+def _call_free(value):
+    pending = [value]
+    visited = 0
+    while pending:
+        visited += 1
+        require(visited <= 200000)
+        item = pending.pop()
+        if type(item) is dict:
+            kind = item.get("kind")
+            require(
+                type(kind) is not str
+                or not (kind == "call" or kind == "call_instance" or kind == "invoke" or kind.endswith("_call"))
+            )
+            pending.extend(item.values())
+        elif type(item) is list:
+            pending.extend(item)
+
+
+def _extract(graph, root, *, contracted):
     try:
         require(
             type(graph) is dict
@@ -77,12 +103,13 @@ def extract(graph, root):
             and node.get("identity_origin") == "explicit"
             and node.get("persistent") is True
         )
-        require(
-            node.get("effects") == []
-            and node.get("requires_graph") == []
-            and node.get("ensures_graph") == []
-            and node.get("calls") == []
-        )
+        requires, ensures = node.get("requires_graph"), node.get("ensures_graph")
+        require(node.get("effects") == [] and node.get("calls") == [])
+        require(type(requires) is list and type(ensures) is list)
+        if contracted:
+            _call_free([requires, ensures])
+        else:
+            require(requires == [] and ensures == [])
         require(
             node.get("return_type_id") == "i64"
             and type(node.get("params")) is list

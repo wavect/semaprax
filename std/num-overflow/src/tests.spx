@@ -10,6 +10,7 @@ use function @id("std.num.overflow.saturating_sub") from std.num.overflow as sat
 use function @id("std.num.overflow.sub_overflows") from std.num.overflow as sub_overflows;
 use function @id("std.num.overflow.wrapping_add") from std.num.overflow as wrapping_add;
 use function @id("std.num.overflow.wrapping_mul") from std.num.overflow as wrapping_mul;
+use function @id("std.num.overflow.wrapping_mul_add_u32") from std.num.overflow as wrapping_mul_add_u32;
 use function @id("std.num.overflow.wrapping_neg") from std.num.overflow as wrapping_neg;
 use function @id("std.num.overflow.wrapping_sub") from std.num.overflow as wrapping_sub;
 
@@ -55,6 +56,12 @@ fn wrapping_multiplication_ordinary() -> bool
     wrapping_mul(max(), max()) == 1 && wrapping_mul(max(), -1) == -9223372036854775807 && wrapping_mul(6, 7) == 42 && wrapping_mul(-6, 7) == -42 && wrapping_mul(-6, -7) == 42 && wrapping_mul(1234567891, 987654323) == 1219326314583142793 && wrapping_mul(3037000500, 3037000500) == -9223372036709301616
 }
 
+@id("std.num.overflow.tests.wrapping_multiply_add_u32")
+fn wrapping_multiply_add_u32() -> bool
+{
+    wrapping_mul_add_u32(123456789, 987654321, 42) == 4227814319 && wrapping_mul_add_u32(4294967297, 8589934595, 4294967301) == 8 && wrapping_mul_add_u32(-6, 7, -9) == 4294967245 && wrapping_mul_add_u32(-1, -1, -1) == 0 && wrapping_mul_add_u32(min(), max(), min()) == 0 && wrapping_mul_add_u32(max(), max(), max()) == 0 && wrapping_mul_add_u32(4294967295, 4294967295, 4294967295) == 0 && wrapping_mul_add_u32(4294967295, 2147483648, 0) == 2147483648 && wrapping_mul_add_u32(4294967295, 2147483648, 4294967295) == 2147483647 && wrapping_mul_add_u32(4294967295, 2147483647, 0) == 2147483649 && wrapping_mul_add_u32(4294967295, 2147483647, 4294967295) == 2147483648
+}
+
 @id("std.num.overflow.tests.saturating")
 fn saturating() -> bool
 {
@@ -71,5 +78,6 @@ fn main() -> i64
     failed = failed + if saturating() { 0 } else { 8 };
     failed = failed + if wrapping_multiplication_boundaries() { 0 } else { 16 };
     failed = failed + if wrapping_multiplication_ordinary() { 0 } else { 32 };
+    failed = failed + if wrapping_multiply_add_u32() { 0 } else { 64 };
     failed
 }

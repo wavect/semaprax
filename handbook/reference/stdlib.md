@@ -93,7 +93,7 @@ interpreter and native C11. Core Wasm is listed for every module except
 | `std.metrics` | `useful-data.v2` | 44 | Counters, gauges, histogram observation, label and cardinality rules. |
 | `std.net` | `useful-data.v1` | 24 | Network value checks: ports, hosts, IPv4 classes (loopback, private, link-local), wait results. |
 | `std.num` | none (`scalar`) | 15 | `abs`, `sign`, `gcd`, `pow`, `isqrt`, `div_euclid`, `rem_euclid`, `digit_count`, `log2_floor`, `log10_floor`. |
-| `std.num.overflow` | none (`scalar`) | 13 | Overflow detection plus wrapping and saturating add, sub, neg, mul. |
+| `std.num.overflow` | none (`scalar`) | 14 | Overflow detection, wrapping and saturating arithmetic, and [low-word multiply-add](../../docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add). |
 | `std.path` | `useful-data.v1` | 6 | Path text queries: absolute, segments, file name, parent, extension. |
 | `std.path.normalize` | `owned-data-api.v1` | 17 | Normalize a path (resolve `.` and `..`) into an owned buffer. |
 | `std.path.value` | `owned-data-api.v1` | 16 | Owned `Path` value: validation, join, parent. |

@@ -274,7 +274,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | Module | Required scope | Status |
 | --- | --- | --- |
 | `std.core` | Option, Result, ordering, equality, ranges, conversion, and core traits/interfaces | Partial: `i64` ordering as `-1`/`0`/`1`, extrema, clamping, range membership, `bool` conversions and connectives; compiler-owned scalar conversion includes checked `u8_from_i64` and exact `char_from_u8`; `Option` and `Result` remain compiler-owned |
-| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, [least common multiple and its fit check](NUMERIC-FUNCTIONS-V1.md#nonnegative-least-common-multiple), checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication. Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
+| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, [least common multiple and its fit check](NUMERIC-FUNCTIONS-V1.md#nonnegative-least-common-multiple), checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication, plus [low-word multiply-add](#low-word-multiply-add). Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
 | `std.iter` | Iterators, adapters, folds, collection, and ranges | Missing as a standard-library package. Private consuming scalar/Bytes iterators, loops, map/filter/fold and scalar-snapshot closures are implemented separately. A general public iterator interface, associated types, lifetime rules and supported package surface remain required |
 | `std.mem` | Ownership helpers, regions, arenas, boxes, shared immutable values | Partial: authenticated transparent wrappers for compiler-owned `Box<T>` `new`, synchronous `get`, and consuming `into_inner` over exactly eight Copy scalars, with explicit conformance and no public exports; regions, arenas, shared immutable values, allocator interfaces, owned payloads, and broader ownership helpers remain Missing |
 | `std.collections` | Vector, deque, map, set, heap, and fixed-capacity collections | Partial: authenticated transparent wrappers for `with_capacity`, `push`, `reserve_exact`, `set`, `clear`, `len`, `capacity`, and `get` over exactly the eight Owned Bounded Vec v1 Copy scalars have focused local Project/package evidence, explicit conformance instantiations, generated catalogs, and no public exports; `push`, `reserve_exact`, `set`, and `clear` consume and return the one owner, while every broader collection operation remains Missing |
@@ -334,6 +334,25 @@ saturating half of `std.num`. Stable identities follow the module:
 `std.num.overflow.wrapping_add`. Ordering is the `i64` triple `-1`, `0`, `1`
 until variants cross the Project boundary; `std.core.ordering.less` and its
 siblings name the values.
+
+### Low-word multiply-add
+
+[`std.num.overflow.wrapping_mul_add_u32(left, right, addend)`](../std/num-overflow/src/overflow.spx)
+accepts three signed `i64` values. It returns the unique integer in
+[0, 2³² − 1] congruent to the mathematical `left × right + addend`
+modulo 2³². For example, `wrapping_mul_add_u32(-6, 7, -9)` returns
+4,294,967,245. Ordinary multiplication and addition remain checked.
+A mask applied after a failing multiplication cannot recover its low bits.
+
+Let M = 2³² and H = 2³¹. Masking the first and third operands gives
+a and c in [0, M − 1]. For the masked second operand r, flipping bit 31
+and subtracting H gives b = r when r < H and b = r − M otherwise.
+Thus −H ≤ b ≤ H − 1. Each replacement preserves the operand modulo M.
+
+The product lies between −(M − 1)H and (M − 1)(H − 1). Adding c
+keeps the lower bound and raises the upper bound to (M − 1)H.
+Since (M − 1)H = 9,223,372,034,707,292,160 < 2⁶³, every intermediate
+fits in a signed `i64`. The final mask selects the required residue.
 
 ### Admission limits that shape packages today
 

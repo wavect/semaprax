@@ -11312,6 +11312,19 @@
         {
           "description": [],
           "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn wrapping_mul_add_u32(left: i64, right: i64, addend: i64) -> i64",
+            "    ensures result >= 0 && result <= 4294967295"
+          ],
+          "id": "std.num.overflow.wrapping_mul_add_u32",
+          "kind": "function",
+          "name": "wrapping_mul_add_u32",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
           "ensures": 0,
           "head": [
             "fn saturating_add(left: i64, right: i64) -> i64"

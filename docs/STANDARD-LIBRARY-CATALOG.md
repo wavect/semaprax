@@ -6555,6 +6555,13 @@ fn wrapping_mul(left: i64, right: i64) -> i64
     ensures mul_overflows(left, right) || result == left * right
 ```
 
+### `std.num.overflow.wrapping_mul_add_u32`
+
+```semaprax
+fn wrapping_mul_add_u32(left: i64, right: i64, addend: i64) -> i64
+    ensures result >= 0 && result <= 4294967295
+```
+
 ### `std.num.overflow.saturating_add`
 
 ```semaprax

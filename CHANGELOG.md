@@ -1,3 +1,9 @@
+## Low-word multiply-add
+
+- [`std.num.overflow.wrapping_mul_add_u32`](docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add)
+  computes the low 32 bits of a product plus an addend for any three
+  signed `i64` inputs, including inputs whose full product overflows (#3604).
+
 ## Batch contract verification
 
 - [Verify two to sixteen independent modules](scripts/graph_review/VERIFY-CONTRACTS.md#check-independent-files-together)

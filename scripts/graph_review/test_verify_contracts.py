@@ -177,6 +177,55 @@ class Installed(unittest.TestCase):
         self.assertEqual(data["authority"], "none")
         return data
 
+    def test_batch_receipt_status_and_refusals(self):
+        sources = [LONG, LONG.replace("n - 1", "n - 0"), LONG.replace("n - 1", "n - 2")]
+        paths = [self.root / f"batch-{i}.spx" for i in range(len(sources))]
+        for path, source in zip(paths, sources):
+            path.write_text(source)
+
+        def batch(files, code, *extra):
+            cmd = [
+                sys.executable, "-I", "-B", verify.__file__,
+                "--compiler", os.environ["SPX"], "--scratch", self.root,
+                "--batch", *files, "--variant-induction", *extra,
+            ]
+            p = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120)
+            self.assertEqual(p.returncode, code, (p.stderr, p.stdout[-900:]))
+            if code == 2:
+                self.assertEqual(p.stdout, b"")
+                self.assertIn(b"verification refused", p.stderr)
+                return
+            self.assertEqual(p.stderr, b"")
+            report = json.loads(p.stdout)
+            self.assertEqual(p.stdout, verify.review.encode(report))
+            self.assertEqual(report["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code])
+            self.assertEqual(report["authority"], "none")
+            self.assertFalse(report["runtime_limits_proved"])
+            return report
+
+        incomplete = batch(paths[:2], 4)
+        self.assertEqual([row["status"] for row in incomplete["items"]], ["proved", "incomplete"])
+        report = batch(paths, 3)
+        self.assertEqual(report["schema"], "semaprax.graph-contract-batch.v1")
+        self.assertEqual([row["status"] for row in report["items"]], ["proved", "incomplete", "refuted"])
+        for source, code, row in zip(sources, (0, 4, 3), report["items"]):
+            standalone = self.run_check(source, code, "--variant-induction")
+            self.assertEqual(standalone.pop("tools"), report["tools"])
+            self.assertEqual(row, standalone)
+
+        receipt = self.root / "batch-receipt.json"
+        raw = verify.review.encode(report)
+        receipt.write_bytes(raw)
+        self.assertEqual(batch(paths, 3, "--verify", receipt), report)
+        brief = batch(paths, 3, "--verify", receipt, "--compact")
+        self.assertEqual(brief["full"], verify.review.digest(raw))
+        self.assertEqual([row["status"] for row in brief["items"]], ["proved", "incomplete", "refuted"])
+        batch([paths[1], paths[0], paths[2]], 2, "--verify", receipt)
+        batch(paths, 2, "--compact", "--max-bytes", "1")
+        invalid = self.root / "invalid.spx"
+        invalid.write_text("not a valid program")
+        batch([paths[0], invalid], 2)
+
     def test_variant_and_exact_replay(self):
         ok = self.run_check(VARIANT)
         self.assertTrue(ok["variants"])

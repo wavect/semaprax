@@ -71,7 +71,6 @@ fn scalar_dispatch_refuses_ambiguous_or_non_tail_forms() {
         "match &tag { 0 => 0, _ => 1 }",
         "match pick!(tag) { 0 => 0, _ => 1 }",
         "match $tag { 0 => 0, _ => 1 }",
-        "let n = match tag { 0 => 0, _ => 1 }; n",
         "1 + match tag { 0 => 0, _ => 1 }",
     ] {
         assert_eq!(
@@ -261,5 +260,66 @@ fn scalar_dispatch_refuses_empty_noncanonical_or_overlapping_ranges() {
     ] {
         let input = function(&format!("match tag {{ {case} => 1, _ => 0 }}"));
         assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{case}");
+    }
+}
+
+#[test]
+fn scalar_dispatch_let_match_lowers_exactly_and_replays() {
+    let host = function("let n = match tag { 0 => 0, _ => 1 }; n");
+    let declaration = parse(&host).unwrap();
+    assert!(
+        declaration
+            .source
+            .contains("let n = if tag == 0 { 0 } else { 1 }; n"),
+        "{}",
+        declaration.source
+    );
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.source, declaration.source);
+    assert_eq!(replay.pattern, declaration.pattern);
+}
+
+#[test]
+fn scalar_dispatch_let_computed_guards_nested_branches_and_hygiene() {
+    let host = function("let spx_match_0 = tag; let n = match tag + 1 { 1 | -2 if tag > 0 => { let x = 10; x }, _ => 20 }; let m = match tag + 2 { 0 => n, _ => spx_match_0 }; if tag > 0 { let v = match tag { 1 => n, _ => m }; v } else { n + m }");
+    let declaration = parse(&host).unwrap();
+    let text = &declaration.source;
+    let first = text.find("let spx_match_1 = tag + 1;").unwrap();
+    let n = text.find("let n = if").unwrap();
+    let second = text.find("let spx_match_2 = tag + 2;").unwrap();
+    let m = text.find("let m = if").unwrap();
+    assert!(first < n && n < second && second < m, "{text}");
+    assert_eq!(text.matches("tag + 1").count(), 1);
+    assert_eq!(text.matches("tag + 2").count(), 1);
+    assert!(
+        text.contains("let v = if tag == 1 { n } else { m }; v"),
+        "{text}"
+    );
+    assert!(
+        text.contains("tag > 0") && text.contains("let x = 10; x"),
+        "{text}"
+    );
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.source, declaration.source);
+    assert_eq!(replay.pattern, declaration.pattern);
+}
+
+#[test]
+fn scalar_dispatch_let_match_rejects_bad_initializers() {
+    for body in [
+        "let n = match tag { 0 => 0 }; n",
+        "let n = match tag { _ => 0 }; n",
+        "let n = match tag { 0 => 0, 0 => 1, _ => 2 }; n",
+        "let n = match tag { 0 if tag = 1 => 0, _ => 1 }; n",
+        "let n = match pick!(tag) { 0 => 0, _ => 1 }; n",
+        "let n = match tag { x => x, _ => 1 }; n",
+        "let n = 1 + match tag { 0 => 0, _ => 1 }; n",
+        "let mut n = match tag { 0 => 0, _ => 1 }; n",
+    ] {
+        assert_eq!(
+            parse(&function(body)).err().as_deref(),
+            Some(BODY),
+            "{body}"
+        );
     }
 }

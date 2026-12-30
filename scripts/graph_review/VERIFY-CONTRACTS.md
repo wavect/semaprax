@@ -163,6 +163,27 @@ entry, covering every signed word and both guard values. A separate
 checked the two signed extrema, transitions at each bound and guard
 fallthrough. Editing just the inclusive endpoint invalidated the bridge.
 
+### Match results in local bindings
+
+Use [match-reuse.rs](../../examples/calculator-rust/inline-functions/match-reuse.rs)
+as the Rust source in the [inline commands](#prove-semaprax-inside-a-rust-file).
+The embedded function selects a weight from the low two bits of a signed
+word. It adds that weight to itself. For every signed word, the contract
+requires 0, 14, 28 or 42 according to those bits.
+
+On arm64 macOS the rebuilt inline helper with a cached compiler and SDK
+builder proved three obligations for `math.priority_score` and three for
+the generated entry. Exact replay returned a 316-byte verdict in 109
+tokens versus 5,048 bytes and 2,265 tokens in full (tiktoken 0.12.0,
+o200k_base, including digests and newlines).
+
+The [focused regression](test_inline_contracts.py) changes `1 => 7` to
+`1 => 8` in a private copy. It requires stale receipt refusal and then
+a fresh postcondition counterexample with low bits 01. The interpreter
+replayed input 1 locally. The proof covers only the embedded SEMAPRAX.
+[Linked callers](../../crates/semaprax-inline/README.md#reuse-a-match-result)
+exercise native execution separately.
+
 ## Bounded affine loops
 
 [The example](contracted-fold.spx) declares that the seed and result

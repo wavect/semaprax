@@ -1,3 +1,11 @@
+## Reuse a match result inside Rust
+
+- [Bind a match to a local](crates/semaprax-inline/README.md#reuse-a-match-result)
+  in `semaprax!` and use the result in later statements. Computed selectors
+  run once. A linked Rust example checks callback order and a second
+  [example](scripts/graph_review/VERIFY-CONTRACTS.md#match-results-in-local-bindings)
+  proves the score for every signed input (#3672, #3673).
+
 ## Check whether a contract determines a variant result
 
 - [Verify a unique answer](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-variant-answer)

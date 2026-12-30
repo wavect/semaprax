@@ -958,6 +958,14 @@ lazy disjunction before evaluating its guard. The helper rejects empty
 intervals and overlaps with alternatives in the same arm or an earlier
 unguarded arm.
 
+An [immutable local](../crates/semaprax-inline/README.md#reuse-a-match-result)
+can take a complete match as its initializer. The selector binding, if
+needed, precedes the user binding in the same block. It follows all
+earlier statements. The user binding receives the selected arm's value
+once, after any guard and arm effects. Failure prevents the binding and
+all subsequent statements. The existing checked SDK handles the lowered
+conditionals and locals. The native ABI and grants are unchanged.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

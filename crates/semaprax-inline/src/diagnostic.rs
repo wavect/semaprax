@@ -305,6 +305,66 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         Some(mapped)
     }
 
+    // A computed match emits its selector before the authored binding.
+    // Present the selector and conditional together to the existing match
+    // checker. Consume exactly one authored statement, even inside an arm.
+    fn pair_local(
+        mut keyword: TokenTree,
+        generated: &mut dyn Iterator<Item = TokenTree>,
+        original: TokenTree,
+        authored: &mut dyn Iterator<Item = TokenTree>,
+        offset: usize,
+    ) -> Option<Option<proc_macro2::Span>> {
+        fn statement(
+            tokens: &mut dyn Iterator<Item = TokenTree>,
+        ) -> Option<(TokenStream, TokenTree)> {
+            let mut value = TokenStream::new();
+            loop {
+                let t = tokens.next()?;
+                if matches!(&t, TokenTree::Punct(p) if p.as_char() == ';') {
+                    return Some((value, t));
+                }
+                value.extend([t]);
+            }
+        }
+
+        let name = authored.next()?;
+        let eq = authored.next()?;
+        let (rhs, end) = statement(authored)?;
+        let mut target = generated.next()?;
+        let mut value = TokenStream::new();
+        if target.to_string() != name.to_string() {
+            if !matches!(rhs.clone().into_iter().next(), Some(TokenTree::Ident(id)) if id == "match")
+            {
+                return None;
+            }
+            let (selector, semi) = statement(generated)?;
+            value.extend([keyword, target]);
+            value.extend(selector);
+            value.extend([semi]);
+            keyword = generated.next()?;
+            target = generated.next()?;
+        }
+        let equal = generated.next()?;
+        let (body, semi) = statement(generated)?;
+        value.extend(body);
+        let mut mapped = pair_arm(value, rhs, offset)?;
+        for (generated, authored) in [
+            (keyword, original),
+            (target, name),
+            (equal, eq),
+            (semi, end),
+        ] {
+            if generated.to_string() != authored.to_string() {
+                return None;
+            }
+            if generated.span().byte_range().start == offset {
+                mapped = Some(authored.span());
+            }
+        }
+        Some(mapped)
+    }
+
     fn pair_arm(
         spx: TokenStream,
         rust: TokenStream,
@@ -324,6 +384,11 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                 continue;
             }
             let original = authored.next()?;
+            if matches!(&original, TokenTree::Ident(id) if id == "let") {
+                let position = pair_local(token, &mut generated, original, &mut authored, offset)?;
+                mapped = mapped.or(position);
+                continue;
+            }
             if matches!(&original, TokenTree::Ident(id) if id == "match") {
                 return Some(locate_match(token, generated, authored, offset)?.or(mapped));
             }
@@ -372,6 +437,13 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                 continue;
             }
             let original = authored.next()?;
+            if matches!(&original, TokenTree::Ident(id) if id == "let") {
+                let position = pair_local(token, &mut generated, original, &mut authored, offset)?;
+                if position.is_some() {
+                    return position;
+                }
+                continue;
+            }
             if matches!(&original, TokenTree::Ident(id) if id == "match") {
                 return locate_match(token, generated, authored, offset)?;
             }

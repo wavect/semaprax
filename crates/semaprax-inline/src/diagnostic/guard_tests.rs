@@ -89,3 +89,48 @@ fn range_endpoints_and_guards_map_but_generated_tokens_do_not() {
         );
     }
 }
+
+#[test]
+fn match_local_tracks_both_bindings_and_the_later_expression() {
+    let text = "fn f(x:i64) -> i64 { let a = match x + 1 { 0 => 10, _ => 20 }; let b = match a { 10 => 4, _ => 9 }; b + a }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(x:i64) -> i64 { let spx_match_0 = x + 1; let a = if spx_match_0 == 0 { 10 } else { 20 }; let b = if a == 10 { 4 } else { 9 }; b + a }";
+    for (spx, rust) in [
+        ("x + 1", "x + 1"),
+        ("a = if", "a = match"),
+        ("20", "20"),
+        ("a == 10", "a { 10"),
+        ("4 }", "4,"),
+        ("b + a", "b + a"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(spx).unwrap()),
+            Some((1, text.find(rust).unwrap() + 1)),
+            "{spx}"
+        );
+    }
+    for injected in [
+        "let spx",
+        "spx_match_0 =",
+        "spx_match_0 ==",
+        "if a",
+        "== 10",
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(injected).unwrap()),
+            None,
+            "{injected}"
+        );
+    }
+    for bad in [
+        source.replace("x + 1", "x + 2"),
+        source.replace("let a", "let c"),
+        source.replace("== 0", "== 1"),
+        source.replace("== 10", "== 11"),
+    ] {
+        assert_eq!(
+            expression_location(&bad, &host, bad.find("b + a").unwrap()),
+            None
+        );
+    }
+}

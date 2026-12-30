@@ -158,6 +158,77 @@ fn main() {{ std::fs::write({json.dumps(str(marker))}, "executed").unwrap(); }}
             )
             self.assertEqual(identity["status"], "proved")
 
+    def test_inline_match_local_proof_and_edited_arm(self):
+        compiler, inline, builder = TOOLS
+        example = (
+            HERE.parents[1] / "examples/calculator-rust/inline-functions/match-reuse.rs"
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            host, receipt = root / "host.rs", root / "full.json"
+
+            def run(code, *extra):
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-IB",
+                        HERE / "verify_contracts.py",
+                        "--compiler",
+                        compiler,
+                        "--scratch",
+                        root,
+                        "--rust-source",
+                        host,
+                        "--inline",
+                        inline,
+                        "--builder",
+                        builder,
+                        *extra,
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    proc.returncode, code, (proc.stderr, proc.stdout[-900:])
+                )
+                if code == 2:
+                    self.assertIn(b"stale receipt", proc.stderr)
+                    self.assertFalse(proc.stdout)
+                else:
+                    self.assertFalse(proc.stderr)
+                return proc.stdout
+
+            source = example.read_bytes()
+            host.write_bytes(source)
+            raw = run(0)
+            report = json.loads(raw)
+            self.assertEqual(report["input"]["rust_source"], digest(source))
+            self.assertEqual(report["scope"], "inline_semaprax_only")
+            self.assertEqual(
+                {r["id"]: r["status"] for r in report["functions"]},
+                {"math.priority_score": "proved", "math.main": "proved"},
+            )
+            receipt.write_bytes(raw)
+            verdict = json.loads(
+                run(0, "--verify", receipt, "--verdict", "--max-bytes", "512")
+            )
+            self.assertEqual(verdict["full"], digest(raw))
+            self.assertEqual(verdict["status"], "proved")
+
+            self.assertEqual(source.count(b"1 => 7"), 1)
+            host.write_bytes(source.replace(b"1 => 7", b"1 => 8"))
+            run(2, "--verify", receipt)
+            bad = json.loads(run(3))
+            score = next(
+                r for r in bad["functions"] if r["id"] == "math.priority_score"
+            )
+            failed = next(o for o in score["obligations"] if o["status"] == "refuted")
+            self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(failed["replay"]["failure"]["phase"], "ensures")
+            self.assertEqual(int(failed["args"][0]) & 3, 1)
+            self.assertEqual(receipt.read_bytes(), raw)
+
     def test_change_during_preview_is_refused(self):
         import verify_contracts
 

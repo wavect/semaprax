@@ -523,11 +523,10 @@ fn block(input: ParseStream<'_>, scope: &mut Scope<'_>, result: &str) -> syn::Re
             initializer.extend([input.parse::<TokenTree>()?]);
         }
         input.parse::<Token![;]>()?;
-        let value = tail_expr(initializer, scope, "")?;
-        write!(body, "let {name} = {value}; ").unwrap();
+        dispatch::local(&mut body, &name, initializer, scope)?;
     }
     if input.peek(Token![match]) {
-        body.push_str(&dispatch::lower(input, scope, result)?);
+        body.push_str(&dispatch::lower(input, scope, result, None)?);
     } else {
         body.push_str(&tail_expr(input.parse()?, scope, result)?);
     }

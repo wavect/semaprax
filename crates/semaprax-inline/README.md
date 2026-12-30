@@ -756,7 +756,8 @@ call. The Rust matcher still checks the original declaration, including
 the arm bodies. Replay with `bash scripts/opt3526.sh --dispatch-only`
 using the [native tools](#run-the-example) and an absolute `TMPDIR`.
 
-Use `match` as the last expression of a scalar function or branch. Separate
+Use `match` as the last expression of a scalar function or branch, or as
+the [initializer for a local](#reuse-a-match-result). Separate
 arms with commas. The last comma is optional. Use `true`, `false`, a [bounded range](#match-a-range)
 or signed decimal `i64` literals in canonical form (no separators,
 suffixes, leading zeros or negative zero). For local bindings, unit
@@ -837,6 +838,37 @@ Run `bash scripts/opt3526.sh --computed-only` for the callback and the
 The script links both callers and checks that an edited selector fails
 against each old bridge. The [proof example](../../scripts/graph_review/VERIFY-CONTRACTS.md#computed-scalar-matches)
 uses only the pure classifier.
+
+### Reuse a match result
+
+A whole `match` can initialize an immutable local. The
+[callback example](../../examples/calculator-rust/inline-functions/match-local.rs)
+records the selected arm, records the next score and reuses the saved
+score for its return value.
+
+```rust
+let score = match select(value) + 1 {
+    1 | 2 if allow(value) => { record(7); 40 },
+    1 | 2 => { record(0); 0 },
+    _ => 0,
+};
+let next = score + 1;
+record(next);
+score + 2
+```
+
+For input zero, Rust sees `select(0)`, `allow(0)`, `record(7)` and
+`record(41)` in order. The result is 42. For the largest signed word
+the addition overflows after `select`. The guard, arms and following
+statements never run. Use the same form inside a branch. Finish the
+binding with a semicolon and use the local in later expressions.
+A match embedded directly in an arithmetic operand is still unsupported.
+
+Run `bash scripts/opt3526.sh --match-local-only` for the callback and
+the [pure classifier](../../examples/calculator-rust/inline-functions/match-reuse.rs).
+Both linked callers also check an edit against the old bridge. The
+[proof check](../../scripts/graph_review/VERIFY-CONTRACTS.md#match-results-in-local-bindings)
+covers the pure classifier.
 
 ### Compare declaration sizes
 

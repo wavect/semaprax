@@ -1,4 +1,4 @@
-//! Translate a scalar tail match into the SDK's checked conditional subset.
+//! Translate a scalar match into the SDK's checked conditional subset.
 use super::{block, permitted, plain, BODY};
 use proc_macro2::{TokenStream, TokenTree};
 use std::fmt::Write as _;
@@ -292,13 +292,35 @@ pub(crate) fn parse_dispatch(input: ParseStream<'_>) -> syn::Result<(Selector, V
     Ok((selector, parse_arms(&cases)?))
 }
 
+pub(super) fn local(
+    body: &mut String,
+    name: &str,
+    initializer: TokenStream,
+    scope: &mut Scope<'_>,
+) -> syn::Result<()> {
+    // Split off the entire initializer first. A computed selector runs
+    // here, after earlier statements and only in the current branch.
+    if matches!(initializer.clone().into_iter().next(), Some(TokenTree::Ident(id)) if id == "match")
+    {
+        let binding =
+            (|input: ParseStream<'_>| lower(input, scope, "", Some(name))).parse2(initializer)?;
+        write!(body, "{binding}; ").unwrap();
+    } else {
+        let value = super::tail_expr(initializer, scope, "")?;
+        write!(body, "let {name} = {value}; ").unwrap();
+    }
+    Ok(())
+}
+
 pub(super) fn lower(
     input: ParseStream<'_>,
     scope: &mut Scope<'_>,
     result: &str,
+    binding: Option<&str>,
 ) -> syn::Result<String> {
     input.parse::<Token![match]>()?;
-    if !matches!(result, "i64" | "bool") {
+    // The empty result context is an inferred local, including its arms.
+    if !matches!(result, "i64" | "bool" | "") {
         return Err(input.error(BODY));
     }
     let (selector, arms) = parse_dispatch(input)?;
@@ -311,6 +333,9 @@ pub(super) fn lower(
             name
         }
     };
+    if let Some(name) = binding {
+        write!(out, "let {name} = ").unwrap();
+    }
     for arm in arms {
         let tests = arm
             .patterns

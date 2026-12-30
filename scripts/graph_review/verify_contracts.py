@@ -733,6 +733,11 @@ def main():
     inputs.add_argument(
         "--batch", type=Path, nargs="+", action="append", metavar="FILE"
     )
+    parser.add_argument(
+        "--record-contracts",
+        action="store_true",
+        help="check the contracts on flat record inputs in one source",
+    )
     projection = parser.add_mutually_exclusive_group()
     projection.add_argument("--compact", action="store_true")
     projection.add_argument("--verdict", action="store_true")
@@ -814,7 +819,27 @@ def main():
             require(
                 not (args.inline or args.builder), "inline tools require --rust-source"
             )
-        if args.rust_source is not None:
+        if args.record_contracts:
+            require(
+                args.source is not None
+                and not any(
+                    (
+                        args.variant_induction,
+                        args.unique_result,
+                        args.rank_prefix,
+                        args.variant_rank_prefix,
+                        args.explain,
+                        args.compact,
+                    )
+                ),
+                "--record-contracts requires --source and supports full or --verdict output",
+            )
+            # Establish the trusted library path before any direct Z3 imports.
+            tool_ids()
+            import record_contracts
+
+            result = record_contracts.generate(args.compiler, args.source, tool_ids)
+        elif args.rust_source is not None:
             require(
                 not args.variant_induction,
                 "inline verification requires scalar functions",

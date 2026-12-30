@@ -39,6 +39,60 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Prove contracts over record fields
+
+For a module whose contracted functions each take a single flat record,
+add `--record-contracts`. Use the same trusted tools and scratch directory
+as above. Both examples contain a deliberate failure and exit 3. Run each
+command separately.
+
+```sh
+DIR=benchmarks/cross-language-v1/ailang
+set -- --compiler "$SPX" --scratch "$TMPDIR" --record-contracts
+"$PYTHON" -IB scripts/graph_review/verify_contracts.py "$@" --source "$DIR/record_fields.spx"
+"$PYTHON" -IB scripts/graph_review/verify_contracts.py "$@" --source "$DIR/permissions.spx" --verdict
+```
+
+The [record checker](record_contracts.py) checks every function with
+contracts and lists all other functions, including an uncontracted
+`main`, in `scope.excluded`. It accepts compiler module graphs v10 and v22
+with no permits. It requires persistent explicit function and record IDs,
+one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
+`Option`), a scalar `bool` or `i64` result, and at least one postcondition
+per selected function. Use immutable locals, field reads, direct record
+bindings, exhaustive unguarded option cases, conditionals, logical operators
+and scalar comparisons. The only admitted call is `string_len`.
+Unrecognized shapes, extra proof options and unsupported calls fail closed.
+
+The input model gives every optional field a separate presence bit.
+Signed comparisons cover the entire 64-bit range. Strings are observable
+only by UTF-8 byte length, represented by a nonnegative signed 64-bit value.
+Every such length has an ASCII representative in the mathematical model.
+This makes no claim that a real process can allocate it. A counterexample
+requiring more than 256 bytes per text field or 4,096 bytes of record
+literal remains incomplete. The checker requires a satisfiable precondition
+and discharges clauses in order. An empty domain or solver uncertainty
+cannot pass. Limits are 32 functions, 128 domain and clause checks,
+eight preconditions and eight postconditions per function, 512 expression
+visits per function and the existing per-query solver limits.
+
+The [replay step](record_replay.py) adds a private wrapper to a copy,
+checks that the target graph is unchanged and interprets the call.
+Both the authenticated outcome and the contract trace must agree with
+the failed postcondition. A replay mismatch refuses the report.
+Keep full stdout for `--verify`. A verdict carries its digest and scope.
+Exit 0 means every selected contract was proved under these assumptions,
+2 means refusal, 3 a replayed counterexample and 4 incomplete coverage.
+The proof trusts the compiler graph and solver. It does not verify memory
+management, resource limits or generated backends.
+
+On the [mixed record](../../benchmarks/cross-language-v1/ailang/record_fields.md)
+the proof returned an empty title, absent count and inactive flag.
+On the [permissions example](../../benchmarks/cross-language-v1/ailang/permissions.md)
+it returned all three flags true. Both controls were proved. AILANG 1.10.0
+with Z3 4.12.5 reached the same conclusions. SEMAPRAX additionally replayed
+each counterexample against its own interpreter in the same command.
+
 ## Explain a failed check
 
 Use `--explain` with one `--source` or `--rust-source`. For example,

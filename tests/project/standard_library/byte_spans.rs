@@ -401,9 +401,12 @@ fn byte_comparison_steps_and_selected_native_reads() {
     let mut calls = Vec::new();
     let mut scalar = String::new();
     let mut words = String::new();
+    let mut fast_words = String::new();
     for (number, (len, mismatch)) in [
         (0usize, None),
         (1, None),
+        (2, None),
+        (4, None),
         (8, None),
         (17, Some(8)),
         (17, Some(16)),
@@ -460,6 +463,12 @@ fn byte_comparison_steps_and_selected_native_reads() {
             for start in (0..compared).step_by(8) {
                 let word = format!("W{}", "B".repeat((len - start).min(8)));
                 words.push_str(&word.repeat(2));
+                let width = (len - start).min(8);
+                let fast = match width {
+                    2 | 4 | 8 => format!("W{width}"),
+                    _ => format!("W{}", "B".repeat(width)),
+                };
+                fast_words.push_str(&fast.repeat(2));
             }
         }
         cases.push_str(&format!(
@@ -479,9 +488,15 @@ fn byte_comparison_steps_and_selected_native_reads() {
         );
         let ast = parse(&program, "comparison.spx").unwrap();
         let generated = semaprax::codegen::emit_c(&ast).unwrap();
-        // Instrument the selected Option payload writes and the inner byte
-        // assembly separately. A word still consumes each constituent byte.
-        let mut probe = String::from("#include <stdio.h>\n");
+        // The wrapper records only calls actually made at a selected fixed-size
+        // word load. Scalar fallback continues to report its real byte reads.
+        let mut probe = String::from(concat!(
+            "#include <stdio.h>\n#include <string.h>\n",
+            "void *spx_test_word_memcpy(void *dst, const void *src, size_t n) { ",
+            "fputc(n == 2 ? '2' : n == 4 ? '4' : n == 8 ? '8' : '?', stderr); ",
+            "return memcpy(dst, src, n); }\n",
+        ));
+        assert_eq!(generated.matches("int main(void) {").count(), 1);
         for line in generated.lines() {
             if line.contains(".spx_payload.") && line.contains(").ptr[") {
                 probe.push_str("fputc('G', stderr); ");
@@ -490,8 +505,22 @@ fn byte_comparison_steps_and_selected_native_reads() {
             } else if line.contains("spx_word_read_value |=") {
                 probe.push_str("fputc('B', stderr); ");
             }
-            probe.push_str(line);
+            if line.contains("memcpy(&spx_word_read_value,") {
+                probe.push_str(&line.replace("memcpy(", "spx_test_word_memcpy("));
+            } else {
+                probe.push_str(line);
+            }
             probe.push('\n');
+            if line.trim() == "int main(void) {" {
+                probe.push_str(concat!(
+                    "#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 1 && ",
+                    "defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && ",
+                    "__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && ",
+                    "defined(SIZE_MAX) && SIZE_MAX >= UINT64_MAX && ",
+                    "defined(UINT16_MAX) && defined(UINT32_MAX)\n",
+                    "fputc('L', stderr);\n#else\nfputc('S', stderr);\n#endif\n",
+                ));
+            }
         }
         for level in ["-O0", "-O2"] {
             let binary = root.join(format!("{label}{level}{}", std::env::consts::EXE_SUFFIX));
@@ -500,14 +529,22 @@ fn byte_comparison_steps_and_selected_native_reads() {
             assert!(output.status.success(), "{label} {level}: {output:?}");
             assert_eq!(output.stdout, b"0\n");
             let trace = String::from_utf8(output.stderr).unwrap();
+            let (target, trace) = trace.split_at(1);
             let count = |event: char| trace.matches(event).count();
             println!(
-                "OPT3356 {label} {level} native_gets={} word_reads={} word_bytes={}",
+                "OPT3356 {label} {level} native_gets={} word_reads={} word_bytes={} fixed_loads={}",
                 count('G'),
                 count('W'),
-                count('B')
+                count('B') + 2 * count('2') + 4 * count('4') + 8 * count('8'),
+                count('2') + count('4') + count('8')
             );
-            assert_eq!(trace, expected, "{label} {level}");
+            let wanted = if label == "after" && target == "L" {
+                &fast_words
+            } else {
+                &expected
+            };
+            assert!(target == "L" || target == "S");
+            assert_eq!(trace, wanted, "{label} {level} target={target}");
         }
     }
 }

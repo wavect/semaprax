@@ -49,13 +49,14 @@ and equal. No value is reserved for failure and no buffer is copied.
 
 The first unequal window ends the comparison. A difference at the first
 byte can therefore cost up to seven extra in-range byte reads on each
-side. These operations remain unsuitable for secrets. The checked word
-reads still assemble bytes individually in emitted C and private Wasm.
-The change adds 353 source bytes to `bytes.spx` relative to `621f0419c`.
+side. These operations remain unsuitable for secrets. On hosted little-endian
+C targets with the required integer widths, a checked 2-, 4- or 8-byte
+window uses one exact-size `memcpy` into a zeroed word. Other windows,
+the portable C fallback and private Wasm assemble bytes individually.
 
 Run the focused `byte_comparison_steps_and_selected_native_reads` test
 with `--nocapture` to see interpreter steps for each triple of equality,
 prefix and suffix calls, plus the selected operations in instrumented
 native C at O0 and O2. The trace counts completed byte gets, word reads
-and byte assembly iterations. These counts establish neither elapsed
+and selected bytes, separating fixed-size copies from scalar iterations. These counts establish neither elapsed
 time nor selection of a platform `memcmp`.

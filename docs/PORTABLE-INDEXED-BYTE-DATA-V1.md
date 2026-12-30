@@ -124,7 +124,12 @@ there is no signed conversion or sentinel value.
 
 The operation borrows the current authenticated view and does not allocate a
 byte buffer or transfer ownership. Native code checks the current view before
-reading; Core-Wasm uses the existing byte host operations and adds no host ABI.
+reading. Hosted C with known little-endian byte order, at least 64-bit
+`size_t` and exact 16-, 32- and 64-bit unsigned types may copy exactly 2,
+4 or 8 bytes into the low end of a zeroed word with `memcpy`. The start
+need not be aligned. All other cases retain scalar assembly after the
+same bounds check. Core-Wasm uses the existing byte host operations
+and adds no host ABI.
 The exact compiler-owned `Option<usize>` result has ordinary Copy metadata and
 layout. This addition does not widen public export signatures. The cross-backend regression compares dynamic
 widths and indices, empty and derived views, and high-bit words against an

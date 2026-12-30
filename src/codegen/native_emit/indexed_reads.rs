@@ -70,9 +70,19 @@ impl<O: COutput> CEmitter<'_, O> {
         self.line(&format!("if ({width} >= UINT64_C(1) && {width} <= UINT64_C(8) && {index} <= ({slice}).len && {width} <= ({slice}).len - {index}) {{"));
         self.indent += 1;
         self.line("uint64_t spx_word_read_value = UINT64_C(0);");
+        self.line("#if defined(__STDC_HOSTED__) && __STDC_HOSTED__ == 1 && defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && defined(SIZE_MAX) && SIZE_MAX >= UINT64_MAX && defined(UINT16_MAX) && defined(UINT32_MAX)");
+        self.line(&format!("if ({width} == UINT64_C(2)) memcpy(&spx_word_read_value, ({slice}).ptr + (size_t)({index}), sizeof(uint16_t));"));
+        self.line(&format!("else if ({width} == UINT64_C(4)) memcpy(&spx_word_read_value, ({slice}).ptr + (size_t)({index}), sizeof(uint32_t));"));
+        self.line(&format!("else if ({width} == UINT64_C(8)) memcpy(&spx_word_read_value, ({slice}).ptr + (size_t)({index}), sizeof(uint64_t));"));
+        self.line("else");
+        self.line("#endif");
+        self.line("{");
+        self.indent += 1;
         self.line(&format!("for (uint64_t spx_word_read_index = 0; spx_word_read_index < {width}; ++spx_word_read_index) {{"));
         self.indent += 1;
         self.line(&format!("spx_word_read_value |= ((uint64_t)({slice}).ptr[{index} + spx_word_read_index]) << (8 * spx_word_read_index);"));
+        self.indent -= 1;
+        self.line("}");
         self.indent -= 1;
         self.line("}");
         self.line(&format!(

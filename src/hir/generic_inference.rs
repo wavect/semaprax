@@ -13,6 +13,7 @@ impl Resolver<'_, '_> {
         target: &crate::ast::program_source::FunctionRef<'_>,
         args: &[Expr],
         bindings: &BTreeMap<String, Binding>,
+        call: Option<&Expr>,
     ) -> Option<Vec<Type>> {
         if !matches!(caller, FunctionExecutionId::Monomorphic(_))
             || target.payload().type_parameters.is_empty()
@@ -21,9 +22,18 @@ impl Resolver<'_, '_> {
             return None;
         }
         let mut remaining = MAX_EVIDENCE_NODES;
-        self.infer_call_arguments_with_budget(caller, target, args, bindings, &mut remaining, 0)
+        self.infer_call_arguments_with_budget(
+            caller,
+            target,
+            args,
+            bindings,
+            &mut remaining,
+            0,
+            call,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn infer_call_arguments_with_budget(
         &self,
         caller: &FunctionExecutionId,
@@ -32,6 +42,7 @@ impl Resolver<'_, '_> {
         bindings: &BTreeMap<String, Binding>,
         remaining: &mut usize,
         depth: usize,
+        call: Option<&Expr>,
     ) -> Option<Vec<Type>> {
         if target.payload().type_parameters.is_empty()
             || args.len() != target.payload().params.len()
@@ -40,12 +51,10 @@ impl Resolver<'_, '_> {
         }
         let owner = self.declarations.held_identity(&target.payload().stable_id);
         let mut inferred = vec![None; target.payload().type_parameters.len()];
-        for (formal, argument) in target.payload().params.iter().zip(args) {
-            let formal = self
-                .resolve_function_type_ref(target, &formal.ty, formal.span)
-                .ok()?;
-            let actual = self.evidence_type(caller, argument, bindings, remaining, depth)?;
-            let mut pending = vec![(&formal, &actual)];
+        let unify = |formal: &ResolvedType,
+                     actual: &ResolvedType,
+                     inferred: &mut [Option<Type>]| {
+            let mut pending = vec![(formal, actual)];
             while let Some((formal, actual)) = pending.pop() {
                 if matches!(formal, ResolvedType::TypeParameter { owner: parameter_owner, .. } if *parameter_owner == owner)
                 {
@@ -77,6 +86,29 @@ impl Resolver<'_, '_> {
                     return None;
                 }
             }
+            Some(())
+        };
+        for (formal, argument) in target.payload().params.iter().zip(args) {
+            let formal = self
+                .resolve_function_type_ref(target, &formal.ty, formal.span)
+                .ok()?;
+            let actual = self.evidence_type(caller, argument, bindings, remaining, depth)?;
+            unify(&formal, &actual, &mut inferred)?;
+        }
+        if inferred.iter().any(Option::is_none) {
+            let FunctionExecutionId::Monomorphic(id) = caller else {
+                return None;
+            };
+            let current = self.source_functions_with_id(id.as_str()).next()?;
+            let call = call?;
+            let expected = current.expected_result(call)?;
+            let actual = self
+                .resolve_function_type_ref(current, expected, call.span)
+                .ok()?;
+            let formal = self
+                .resolve_function_type_ref(target, &target.payload().return_type, call.span)
+                .ok()?;
+            unify(&formal, &actual, &mut inferred)?;
         }
         inferred.into_iter().collect()
     }
@@ -250,8 +282,9 @@ impl Resolver<'_, '_> {
         }
         let inferred;
         let arguments = if type_arguments.is_empty() {
-            inferred = self
-                .infer_call_arguments_with_budget(caller, target, args, bindings, remaining, depth);
+            inferred = self.infer_call_arguments_with_budget(
+                caller, target, args, bindings, remaining, depth, None,
+            );
             inferred.as_deref()?
         } else {
             type_arguments
@@ -395,11 +428,11 @@ impl Resolver<'_, '_> {
         authored_arguments: &[Type],
         args: &[Expr],
         bindings: &BTreeMap<String, Binding>,
-        span: Span,
+        (span, call): (Span, Option<&Expr>),
     ) -> Result<(Vec<ResolvedType>, Option<FunctionInstanceId>, Type), Diagnostic> {
         let inferred =
             if authored_arguments.is_empty() && !target.payload().type_parameters.is_empty() {
-                self.infer_call_arguments_ref(caller, target, args, bindings)
+                self.infer_call_arguments_ref(caller, target, args, bindings, call)
             } else {
                 None
             };
@@ -459,6 +492,7 @@ impl Resolver<'_, '_> {
             &crate::ast::program_source::FunctionRef::ordinary(target),
             args,
             bindings,
+            None,
         )
     }
 
@@ -478,7 +512,7 @@ impl Resolver<'_, '_> {
             authored_arguments,
             args,
             bindings,
-            span,
+            (span, None),
         )
     }
 }

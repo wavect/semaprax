@@ -511,7 +511,7 @@ impl Resolver<'_, '_> {
                                     type_arguments,
                                     args,
                                     &bindings,
-                                    expr.span,
+                                    (expr.span, Some(expr)),
                                 )?;
                             frames.push(Frame::FinishCall {
                                 span: expr.span,

@@ -419,3 +419,8 @@ fn argument_inference_v3_symbolic_missing_conflict_and_cycles_fail_closed() {
         assert!(errors.iter().any(|e|e.code==code),"{declarations}: {errors:?}");
     }
 }
+
+#[path = "generic_argument_inference/expected.rs"]
+mod expected;
+#[path = "generic_argument_inference/patterns.rs"]
+mod patterns;

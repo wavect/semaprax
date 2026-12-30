@@ -875,7 +875,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         let inferred_arguments;
                         let type_arguments = if type_arguments.is_empty() {
                             inferred_arguments =
-                                self.omitted_type_arguments(target, args, scope, expression.span);
+                                self.omitted_type_arguments(target, expression, scope);
                             inferred_arguments.as_deref().unwrap_or(type_arguments)
                         } else {
                             type_arguments

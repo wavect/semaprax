@@ -570,6 +570,7 @@ pub(super) fn check_generic_function_cycles_with_types<'p>(
     reason = "Run the same controls against independent receivers."
 )]
 mod traversal_scope;
+mod match_scope;
 use traversal_scope::static_binding;
 const MAX_STATIC_MAPPING_DEPTH: usize = 128;
 /// Carries the lexical scope, declaration table, and bounded traversal state
@@ -632,8 +633,8 @@ fn check_omitted_generic_mappings(
             if target.payload().type_parameters.is_empty() || !type_arguments.is_empty() {
                 return;
             }
-            let inferred = crate::source_verify::generic_inference::arguments_ref(
-                program, current, &target, args, bindings, functions, types,
+            let inferred = crate::source_verify::generic_inference::arguments_for_call(
+                program, current, &target, expression, bindings, functions, types,
             );
             if !inferred.as_ref().is_some_and(|arguments| {
                 generic_function_arguments_are_forwarded(
@@ -866,7 +867,7 @@ fn check_omitted_generic_mappings(
             }
         }
         ExprKind::Match {
-            scrutinee, arms, ..
+            mode, scrutinee, arms,
         } => {
             check_omitted_generic_mappings(
                 program,
@@ -881,6 +882,9 @@ fn check_omitted_generic_mappings(
             for arm in arms {
                 let mut arm_scope = bindings.clone();
                 clear_pattern_bindings(&arm.pattern, &mut arm_scope);
+                match_scope::bind(
+                    program, current, *mode, scrutinee, &arm.pattern, bindings, &mut arm_scope, functions, types,
+                );
                 if let Some(guard) = &arm.guard {
                     check_omitted_generic_mappings(
                         program,

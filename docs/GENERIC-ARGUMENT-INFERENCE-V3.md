@@ -53,7 +53,7 @@ source spelling does not establish owner identity.
 The inferred vector must satisfy the existing explicit forwarding predicate.
 Permutation, repetition, differing arity and admitted concrete arguments retain
 their exact meaning. Inference adds no composite symbolic mapping operands,
-constraints, return-context inference, or implicit ownership conversion.
+constraints or implicit ownership conversion.
 
 Before concrete template checking, the source forwarding precheck derives
 omitted vectors from lexical type facts and authenticates them just as it does
@@ -62,9 +62,15 @@ must be derived from declared or supported static type facts. Unknown facts do
 not justify a guessed vector. A shadowing declaration removes the previous
 binding even when its replacement type cannot be derived. The row of a traversal
 of a `Vec` of scalars or of a type parameter has the element type, and a position
-is `usize`; other loop binders and every pattern binder hide outer facts without
-a new type. Calls depending on those unknown
-facts retain the explicit-vector requirement. The precheck traverses at most
+is `usize`. Other loop binders hide the outer fact. Pattern binders first
+hide the outer fact in their own arm. A by-value `Option::Some` supplies
+the payload type. A complete record pattern supplies the declared scalar
+and direct parameter types after substitution, including aliases in nested
+patterns. The walk shares a 4,096-field budget across a pattern and stops
+at 128 record levels. A missing, repeated or unknown field, mismatched
+record or duplicate binding publishes no record facts. A borrowed owner
+does not become a by-value argument. Unknown facts still require explicit
+type arguments. Ordinary pattern checking continues to reject shadowing. The precheck traverses at most
 128 lexical expression levels and rejects omitted generic calls left beyond
 that boundary, while existing explicit mappings retain their ordinary check. The unchanged call graph still rejects direct,
 indirect and transitive generic cycles. Every existing admitted substitution is
@@ -74,6 +80,25 @@ Neither the source precheck nor HIR evidence collection checks or evaluates
 expressions speculatively. A binding's type grants no permission to reuse a
 moved owner. Argument evaluation and staging remain left to right; ownership
 transfers at the same checked boundary as an explicit call.
+
+## Declared result evidence
+
+The local extension in #3819 consults the expected type only after every
+argument has supplied consistent evidence and some parameters remain
+unknown. A direct function body tail may use the declared return type.
+A direct initializer may use the declared type of its own `let` or
+`let mut`. For example, `let xs: Vec<i64> = with_capacity(2usize);`
+selects the same specialization as `with_capacity<i64>(2usize)`.
+
+Both passes identify the exact call node in the caller's body, including a
+zero-argument call. A bounded lookup inspects up to 4,096 statements and
+child edges for local declarations. Source and HIR unify the result
+independently, retaining the usual parameter ownership and admission
+checks. A mismatched carrier, conflicting binding, missing slot or exhausted
+lookup cannot justify an omitted vector. The usual `SPX-T225` applies.
+Explicit vectors keep their existing checks. This rule does not propagate
+an expected type through a parent call, a branch or an assignment. It adds
+no new signature shapes. Generic `Option<T>` factories are tracked in #3837.
 
 ## Graph, roots and replay
 

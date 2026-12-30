@@ -14,7 +14,7 @@ use crate::diagnostic::Diagnostic;
 
 mod creation;
 
-const SUBSET_HELP: &str = "webapp functions may use literals, their parameters, `let`, arithmetic, comparisons, `&&`/`||`/`!`, `if`/`else`, `match` on variants and scalars, payload-free variant cases, string_len, string_len_chars, string_is_empty, string_contains, string_starts_with, string_concat, string_from_i64, string_from_char, `string_as_str` with the `str_*` view functions, and calls to other such functions";
+const SUBSET_HELP: &str = "webapp functions may use literals, their parameters, `let`, arithmetic, i64 bitwise operations and shifts, i64_min, i64_max, i64_abs, comparisons, `&&`/`||`/`!`, `if`/`else`, `match` on variants and scalars, payload-free variant cases, string_len, string_len_chars, string_is_empty, string_contains, string_starts_with, string_concat, string_from_i64, string_from_char, `string_as_str` with the `str_*` view functions, and calls to other such functions";
 
 /// A JSON string literal, which is also a JavaScript string literal.
 pub(super) fn js_string(text: &str) -> String {
@@ -52,6 +52,7 @@ pub(super) struct Translator<'a> {
     enums: &'a BTreeMap<String, Vec<String>>,
     functions: &'a BTreeMap<&'a str, &'a Function>,
     helpers: BTreeMap<String, String>,
+    needs_words: bool,
     pending: BTreeSet<String>,
     scope: Vec<Binding>,
     used: BTreeSet<String>,
@@ -69,6 +70,7 @@ impl<'a> Translator<'a> {
             enums,
             functions,
             helpers: BTreeMap::new(),
+            needs_words: false,
             pending: BTreeSet::new(),
             scope: Vec::new(),
             used: BTreeSet::new(),
@@ -78,7 +80,12 @@ impl<'a> Translator<'a> {
 
     /// Every helper function reached from an entity function, by name.
     pub(super) fn helpers(&self) -> String {
-        self.helpers.values().map(String::as_str).collect()
+        let mut code = String::new();
+        if self.needs_words {
+            code.push_str(include_str!("runtime/words.js"));
+        }
+        code.extend(self.helpers.values().map(String::as_str));
+        code
     }
 
     /// Whether a helper with this name was translated.
@@ -588,13 +595,14 @@ impl<'a> Translator<'a> {
         args: &'a [Expr],
         expr: &Expr,
     ) -> Result<(String, Ty), Diagnostic> {
-        let builtin = builtin(name);
+        let builtin = builtin(name, args.len());
         let mut translated = Vec::new();
         for arg in args {
             translated.push(self.expr(arg)?.0);
         }
         let args = translated.join(", ");
         if let Some((target, ty)) = builtin {
+            self.needs_words |= target.starts_with("words.");
             return Ok((format!("{target}({args})"), ty));
         }
         let function = *self
@@ -641,8 +649,20 @@ fn binary_values(
     })
 }
 
-fn builtin(name: &str) -> Option<(&'static str, Ty)> {
+fn builtin(name: &str, arity: usize) -> Option<(&'static str, Ty)> {
     match name {
+        // Nullary extrema are source declarations. Source verification has
+        // checked the signatures of the compiler-owned calls.
+        "i64_min" if arity == 2 => Some(("words.i64_min", Ty::Int)),
+        "i64_max" if arity == 2 => Some(("words.i64_max", Ty::Int)),
+        "i64_abs" => Some(("words.i64_abs", Ty::Int)),
+        "i64_bit_and" => Some(("words.i64_bit_and", Ty::Int)),
+        "i64_bit_or" => Some(("words.i64_bit_or", Ty::Int)),
+        "i64_bit_xor" => Some(("words.i64_bit_xor", Ty::Int)),
+        "i64_bit_not" => Some(("words.i64_bit_not", Ty::Int)),
+        "i64_shl" => Some(("words.i64_shl", Ty::Int)),
+        "i64_shr" => Some(("words.i64_shr", Ty::Int)),
+        "i64_ushr" => Some(("words.i64_ushr", Ty::Int)),
         "string_len" => Some(("rt.len", Ty::Int)),
         "string_len_chars" => Some(("rt.lenChars", Ty::Int)),
         "string_is_empty" => Some(("rt.isEmpty", Ty::Bool)),

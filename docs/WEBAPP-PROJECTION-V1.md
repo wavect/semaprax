@@ -77,7 +77,9 @@ patterns, wildcards, bindings, guards, unary `-` and `!`, the arithmetic and
 comparison operators, `&&`, `||`, payload-free variant construction, calls to
 `string_len`, `string_len_chars`, `string_is_empty`, `string_contains`,
 `string_starts_with`, `string_concat`, `string_from_i64`, `string_from_char`,
-and calls to other admitted functions. Everything else is `SPX-WA103`, which
+the [signed word operations](NUMERIC-FUNCTIONS-V1.md#bitwise-functions-on-i64)
+and their operator spellings, `i64_min`, `i64_max`, `i64_abs`, and calls to
+other admitted functions. Everything else is `SPX-WA103`, which
 names the construct and lists the subset.
 
 The translation keeps SEMAPRAX semantics:
@@ -86,6 +88,13 @@ The translation keeps SEMAPRAX semantics:
   `div`/`rem`, which trap with `overflow` outside the signed 64-bit range,
   with `division_by_zero`, and on `MIN % -1`. Division truncates toward zero
   and the remainder takes the dividend's sign.
+- A site using word operations includes their shared helpers in `schema.js`.
+  Left shifts discard high bits. Right shifts extend the sign (`i64_shr`)
+  or fill with zeros (`i64_ushr`). Both operands evaluate once, left to
+  right, before a count outside 0 through 63 traps with `conversion`.
+  The result always has a signed 64-bit interpretation, even for logical
+  shift by zero. The magnitude of −2⁶³ traps with `overflow`. Nullary
+  calls to `i64_min()` and `i64_max()` use their declared source bodies.
 - Executed functions evaluate their body once, then check every `ensures` in
   declaration order before returning the provisional result. Body and precondition
   failures take precedence. `_valid` remains a rule-only convention.

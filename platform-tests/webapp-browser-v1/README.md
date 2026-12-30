@@ -1559,3 +1559,16 @@ These counts exclude initial page loads.
 After the search change at `fe73e0d87`, the fixed browser asset check
 above measured 92,386 identity bytes and 28,925 gzip bytes on the same
 host and Node.js version.
+
+## Signed word operations
+
+From this directory, use the generated schema for both the arithmetic
+oracle and the live HTTP and Chromium checks. The oracle reconstructs bits
+with division and remainders and handles signed shifts with floor division.
+
+```sh
+WORDS="$(mktemp -d)/words"
+"$SEMAPRAX_BIN" webapp words.spx -o "$WORDS"
+node word-operations.mjs "$WORDS"
+SEMAPRAX_WORDS_ROOT="$WORDS" ./node_modules/.bin/playwright test tests/words.spec.mjs --workers=1
+```

@@ -15,6 +15,7 @@ record Local { owner: i64, }
 record Textual { label: string, }
 record Negated { owner: i64, }
 record Trap { score: i64, }
+record Shift { score: i64, }
 record NotTrap { score: i64, }
 record UnknownTrap { score: i64, }
 record LiteralMatch { score: i64, }
@@ -52,6 +53,10 @@ fn local_can_write(owner: i64, me: i64, my_role: Role) -> bool {
 }
 fn textual_can_write(label: string, my_role: Role) -> bool { string_len(label) > 0 && role_allowed(my_role) }
 fn negated_can_write(owner: i64, me: i64, my_role: Role) -> bool { !(owner != me || my_role == Role::Viewer {}) }
+fn i64_min() -> i64 { 1 }
+fn shift_can_write(score: i64, my_divisor: i64) -> bool {
+    i64_shl(i64_min(), 64 - my_divisor) == i64_min(score, 0)
+}
 fn trap_can_write(score: i64, my_divisor: i64) -> bool { score > 0 && 10 / my_divisor > 0 }
 fn not_trap_can_write(score: i64, my_divisor: i64) -> bool { !(10 / my_divisor > 0) || score > 0 }
 fn unknown_trap_can_write(score: i64) -> bool { 10 / score > 0 }

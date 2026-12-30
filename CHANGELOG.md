@@ -1,3 +1,9 @@
+## Use signed words on both sides of a Web app
+
+- The [Web projection](docs/WEBAPP-PROJECTION-V1.md#expression-subset-and-semantics)
+  translates ten checked integer operations for the browser and server.
+  Sites without these operations omit the helpers (#3745, #3746).
+
 ## Prove and run a browser request reducer
 
 - [The request tracker](examples/request-web/README.md) ignores stale

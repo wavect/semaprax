@@ -2,6 +2,9 @@
 //! `--strict` (#3013).
 use super::*;
 
+#[path = "carriers/record_match.rs"]
+mod record_match;
+
 const CARRIERS: &str = r#"
 module test.probe;
 

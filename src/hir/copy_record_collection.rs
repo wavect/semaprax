@@ -14,6 +14,19 @@ pub(crate) fn fields<'a>(
     index: &'a DeclarationIndex,
     ty: &ResolvedType,
 ) -> Option<&'a [ResolvedFieldDeclaration]> {
+    authored_fields(index, ty).filter(|fields| {
+        fields
+            .iter()
+            .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty))
+    })
+}
+
+/// Authenticate shape and origins only. Each caller must independently
+/// authorize every field type before using a row.
+pub(crate) fn authored_fields<'a>(
+    index: &'a DeclarationIndex,
+    ty: &ResolvedType,
+) -> Option<&'a [ResolvedFieldDeclaration]> {
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -31,9 +44,6 @@ pub(crate) fn fields<'a>(
     }
     let fields = index.record_fields(declaration)?;
     if !(1..=MAX_FIELDS).contains(&fields.len())
-        || fields
-            .iter()
-            .any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
         || !fields
             .iter()
             .all(|field| index.declaration(&field.id).is_some_and(authored))

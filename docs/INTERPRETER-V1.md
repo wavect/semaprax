@@ -411,6 +411,14 @@ matched repeatedly in loops and reused afterwards without cleanup leaves.
 C11 and retains non-Copy scrutinee and hostile ownership refusals. The
 selected boundary, envelope schema, and callee-signature profiles are unchanged.
 
+The interpreter also admits a value-mode single-arm record match with a scalar
+result when its scrutinee has an exact authored monomorphic flat Copy record
+type. The record has one through eight fields, each `bool` or `Option<bool>`,
+with at least one optional field. The arm names the record and binds its
+fields as in `match p { Policy { primary, backup, admin } => admin, }`.
+This admission is interpreter-only and does not widen other record patterns,
+payload types or backend profiles.
+
 ### Copy `Result` and `Option` propagation
 
 Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`

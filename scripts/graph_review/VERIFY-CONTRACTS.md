@@ -6,8 +6,9 @@ on private copies, uses the resulting typed graph to construct Z3
 obligations and emits a single read-only report. Use it when code calls
 a helper, contains a recursive group or selects among tagged alternatives.
 
-For a fixed-trip multiply-add-remainder loop, [prove a selected fold](FOLD-PROOF.md)
-over the stated seed interval with the separate arithmetic checker.
+To check [bounded countdowns and their callers](#bounded-affine-loops),
+use the same command with a scalar module. For a contract-free root, use
+the separate [arithmetic checker](FOLD-PROOF.md) over its stated interval.
 
 ## A checked example
 
@@ -33,6 +34,42 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-contract.spx"
 Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
+
+## Bounded affine loops
+
+[The example](contracted-fold.spx) declares that the seed and result
+are 32-bit residues. The caller asks a stronger question. Does combining
+the two calls in this order produce exactly 2,552,465,940? A range alone
+cannot settle that question. The checker derives an exact formula from
+the loop body and instantiates it twice.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/contracted-fold.spx"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/folds.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/folds.json" --verdict --max-bytes 512
+```
+
+The `affine_calls` engine recognizes the [fixed countdown](FOLD-PROOF.md#why-the-formula-holds)
+in an acyclic scalar v15 module. The leaf can have call-free contracts.
+For each candidate the checker asks whether a seed can safely satisfy
+all preconditions and fall outside the residue interval. Only an
+unsatisfiable answer admits the formula. The checker still verifies
+precondition safety in order and checks that some input is admitted.
+Unsafe steps, wider domains and unmatched updates leave the loop unproved.
+
+The full receipt records the coefficients and intermediate bounds under
+`affine_fold`. The [lowerer](fold_contracts.py) reduces the widened product
+and offset before converting back to i64. A power-of-two modulus needs
+only the low bits. Each call checks its arguments, the callee's preconditions,
+body safety and guarantees. The callee is also checked independently over
+its declared domain.
+
+A proposed failure must pass [direct iteration](fold_replay.py) and the
+interpreter trace check. Concrete evaluation shares a 10,000-step budget
+across the call tree. Hitting this limit leaves the obligation incomplete.
+It cannot turn a countermodel into a confirmed failure. The proof does
+not establish runtime fuel, native optimization or backend equivalence.
 
 ## Scalar word helpers
 

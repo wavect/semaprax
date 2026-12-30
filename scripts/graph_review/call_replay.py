@@ -36,7 +36,9 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
     return evidence
 
 
-def _checked_graph(info, nodes, root, item, variants, profile, *, allow_bitwise=False):
+def _checked_graph(
+    info, nodes, root, item, variants, profile, *, allow_bitwise=False, folds=None
+):
     require(
         info["schema"]
         in (
@@ -48,7 +50,15 @@ def _checked_graph(info, nodes, root, item, variants, profile, *, allow_bitwise=
         ),
         "unsupported graph schema",
     )
-    if allow_bitwise:
+    if folds:
+        import fold_replay
+
+        require(
+            not variants and profile is None and info["schema"] == "semaprax.graph.v15",
+            "invalid fold replay",
+        )
+        worker = fold_replay.Evaluator(nodes, folds)
+    elif allow_bitwise:
         require(not variants and profile is None, "invalid bitwise profile")
         worker = call_eval.BitwiseEvaluator(nodes)
     else:
@@ -153,9 +163,17 @@ def replay(
     variants=False,
     profile=None,
     allow_bitwise=False,
+    folds=None,
 ):
     evidence, expected = _checked_graph(
-        info, nodes, root, item, variants, profile, allow_bitwise=allow_bitwise
+        info,
+        nodes,
+        root,
+        item,
+        variants,
+        profile,
+        allow_bitwise=allow_bitwise,
+        folds=folds,
     )
     evidence.pop("mode")
     node = nodes[root]

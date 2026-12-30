@@ -1,3 +1,9 @@
+## Contracts on bounded loops
+
+- The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#bounded-affine-loops)
+  now checks preconditions, loop results and caller guarantees for
+  bounded affine countdowns. A refutation requires concrete replay (#3629).
+
 ## Exact fold results
 
 - The unmetered native compiler now [specializes bounded affine folds](docs/BEND2-REVIEW.md#specializing-the-same-two-folds)

@@ -113,15 +113,38 @@ def generate(compiler, source):
 
 
 def solve_calls(
-    compiler, data, info, nodes, *, variants=False, profile=None, allow_bitwise=False
+    compiler,
+    data,
+    info,
+    nodes,
+    *,
+    variants=False,
+    profile=None,
+    allow_bitwise=False,
+    folds=None,
 ):
     import call_eval
     import call_proof
 
+    if folds:
+        import fold_contracts
+        import fold_replay
+
+        require(not variants and profile is None, "invalid fold profile")
     rows = []
     remaining = review.MAX_REPORT
     for key, node in sorted(nodes.items()):
-        if allow_bitwise:
+        if folds:
+            row = call_proof.prove(
+                nodes,
+                key,
+                lower=lambda ns, root: fold_contracts.lower(
+                    ns, root, folds, allow_bitwise=allow_bitwise
+                ),
+            )
+            if key in folds:
+                row["affine_fold"] = folds[key]
+        elif allow_bitwise:
             import call_terms
 
             require(not variants and profile is None, "invalid bitwise profile")
@@ -166,11 +189,19 @@ def solve_calls(
                         variants=variants,
                         profile=profile,
                         allow_bitwise=allow_bitwise,
+                        folds=folds,
                     )
                 except call_eval.RecursionLimit:
                     # The solver found a reachable expansion boundary. No
                     # concrete failure was observed before that boundary.
                     item.update(status="incomplete", reason="recursion limit")
+                    row["status"] = "incomplete"
+                except ValueError as error:
+                    if not folds or not isinstance(error, fold_replay.ReplayLimit):
+                        raise
+                    item.update(
+                        status="incomplete", reason="fold replay limit", args=None
+                    )
                     row["status"] = "incomplete"
         remaining -= len(review.encode(row))
         require(remaining >= 0, "report too large")

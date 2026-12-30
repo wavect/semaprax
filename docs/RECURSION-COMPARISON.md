@@ -87,6 +87,37 @@ preservation of the input array through a linear read. Neither proposal
 was counted as shipped. The scalar countdown says nothing about either
 property. No upstream compiler ran on the new countdown.
 
+## From loop progress to a checked caller
+
+The [earlier Rattle comparison](https://github.com/wavect/semaprax/issues/1015)
+distinguished progress from a preserved invariant. On the [two-fold workload](BEND2-REVIEW.md#two-fixed-length-workers),
+a decreasing counter establishes a step bound. Keeping the accumulator
+in the word interval establishes arithmetic safety. Neither fact alone
+establishes the caller's exact result.
+
+The [contracted example](../scripts/graph_review/contracted-fold.spx)
+states only the input and result ranges on the leaf. The caller asserts
+the exact joined answer. The ordinary expansion engine at `50845d501`
+left both functions incomplete on the original spelling `count = count - 1`.
+The [affine call checker](../scripts/graph_review/VERIFY-CONTRACTS.md#bounded-affine-loops)
+proved all seven obligations on both that spelling and the canonical
+`count -= 1`. Its independent coefficient calculation covers all 2³²
+admitted inputs even though the caller selects only 1 and 17.
+
+On 30 December 2026 the canonical file produced a 5,141-byte full
+receipt and a 292-byte verdict after exact replay. The respective
+o200k_base counts were 2,237 and 99 (tiktoken 0.12.0). Both used the
+cached debug compiler identified above. The verdict carries the digest
+of the full report. Keep the report to replay it.
+
+An invalid first call failed its precondition before entering the loop.
+A false guarantee on a two-step loop failed in the interpreter.
+A false claim about the full-length caller exhausted the concrete replay
+budget and stayed incomplete. The [tests](../scripts/graph_review/test_fold_contracts.py)
+also exercise a non-power-of-two reduction whose intermediate summary
+product exceeds unsigned 64 bits. These results concern SEMAPRAX's checker
+only. No competing verifier was timed on this example.
+
 ## What the performance results establish
 
 The following measurements came from separate experiments. They do not

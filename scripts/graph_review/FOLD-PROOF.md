@@ -18,6 +18,8 @@ The source also accepts other signed inputs. Those inputs are outside
 this proof. A sufficiently large positive seed can overflow on the
 first multiplication.
 
+For a function with written contracts, [check the entire module](VERIFY-CONTRACTS.md#bounded-affine-loops) to include callers and ordered contract checks.
+
 ## Check and replay
 
 Use Python 3.11 or later, a trusted absolute compiler path in `SPX` and

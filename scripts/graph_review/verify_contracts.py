@@ -21,13 +21,25 @@ from regression import require
 def tool_ids(*, variant_induction=False):
     tools = prove_induction.tool_ids()
     import variant_calls
+    import fold_contracts
+    import fold_math
+    import fold_replay
+    import fold_shape
 
     if variant_induction:
         import induct_variants
 
         path = Path(induct_variants.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
-    for module in (variant_terms, variant_calls, sys.modules[__name__]):
+    for module in (
+        variant_terms,
+        variant_calls,
+        fold_contracts,
+        fold_math,
+        fold_replay,
+        fold_shape,
+        sys.modules[__name__],
+    ):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
@@ -255,6 +267,14 @@ def _analyze(compiler, data, raw, binary, variant_induction):
             profile.admit_recursion(nodes)
             engine = "variant_recursion"
             limits.update(frames_per_function=profile.max_active)
+        folds = {}
+        if scalar_words and not cycles and not templates:
+            import fold_contracts
+
+            folds = fold_contracts.summaries(graph, nodes)
+            if folds:
+                engine = "affine_calls"
+                limits.update(fold_steps=1 << 24, replay_steps=10000)
         rows = prove_calls.solve_calls(
             compiler,
             data,
@@ -263,6 +283,7 @@ def _analyze(compiler, data, raw, binary, variant_induction):
             variants=variants,
             profile=profile,
             allow_bitwise=bitwise,
+            folds=folds,
         )
     groups, status = prove_calls.summarize(rows, templates)
     return dict(

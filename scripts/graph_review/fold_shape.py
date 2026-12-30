@@ -80,7 +80,12 @@ def _call_free(value):
             kind = item.get("kind")
             require(
                 type(kind) is not str
-                or not (kind == "call" or kind == "call_instance" or kind == "invoke" or kind.endswith("_call"))
+                or not (
+                    kind == "call"
+                    or kind == "call_instance"
+                    or kind == "invoke"
+                    or kind.endswith("_call")
+                )
             )
             pending.extend(item.values())
         elif type(item) is list:

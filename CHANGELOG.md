@@ -1,3 +1,10 @@
+## Match one-sided integer ranges in Rust
+
+- [Inline matches](crates/semaprax-inline/README.md#match-a-range)
+  accept `..end`, `..=end` and `start..`. The linked classifier checks
+  both signed extremes. A [contract check](scripts/graph_review/VERIFY-CONTRACTS.md#signed-range-matches)
+  catches a one-character endpoint edit at zero (#3680, #3681).
+
 ## Prove and accelerate countdowns with fixed increments
 
 - Checked native folds can now skip repeated modular updates that add

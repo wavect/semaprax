@@ -950,10 +950,13 @@ and effects once. The declaration matcher binds the authored selector.
 Generated temporary names have no Rust source location and no public
 ABI identity.
 
-The helper accepts [bounded signed integer patterns](../crates/semaprax-inline/README.md#match-a-range).
+The helper accepts [signed integer ranges](../crates/semaprax-inline/README.md#match-a-range).
 Each interval contributes one case. The lower bound is inclusive.
-The upper comparison is `<` for `..` and `<=` for `..=`. Neither comparison
-adjusts the endpoint at run time. A group joins these conjunctions with
+The upper comparison is `<` for `..` and `<=` for `..=`. A one-sided
+pattern (`..b`, `..=b`, `a..`) emits only the written comparison.
+The helper uses the missing signed extreme for overlap checking alone.
+Bare `..` is invalid. No comparison adjusts the endpoint at run time.
+A group joins the individual pattern tests with
 lazy disjunction before evaluating its guard. The helper rejects empty
 intervals and overlaps with alternatives in the same arm or an earlier
 unguarded arm.

@@ -134,3 +134,40 @@ fn match_local_tracks_both_bindings_and_the_later_expression() {
         );
     }
 }
+
+#[test]
+fn one_sided_range_endpoints_follow_the_authored_comparison() {
+    let text =
+        "fn f(tag:i64) -> i64 { match tag { ..=-9 | 4.. if tag != 0 => 10, ..2 => 20, _ => 30 } }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(tag:i64) -> i64 { if (tag <= -9 || tag >= 4) && (tag != 0) { 10 } else if tag < 2 { 20 } else { 30 } }";
+    for (generated, authored) in [
+        ("-9", "-9"),
+        ("4) &&", "4.."),
+        ("2 { 20", "2 =>"),
+        ("30", "30"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    for injected in ["<=", "tag >=", ">=", "< 2"] {
+        assert_eq!(
+            expression_location(source, &host, source.find(injected).unwrap()),
+            None,
+            "{injected}"
+        );
+    }
+    for broken in [
+        source.replace("<=", "<"),
+        source.replace(">=", ">"),
+        source.replace("< 2", "<= 2"),
+    ] {
+        assert_eq!(
+            expression_location(&broken, &host, broken.find("30").unwrap()),
+            None
+        );
+    }
+}

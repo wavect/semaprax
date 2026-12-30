@@ -278,28 +278,27 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
             if index != 0 {
                 operator(tokens, '|')?;
             }
-            let TokenTree::Ident(name) = tokens.next()? else {
-                return None;
-            };
-            if &name != selector {
-                return None;
-            }
-            if index == 0 && name.span().byte_range().start == offset {
-                mapped = authored_selector.map(|id| id.span());
-            }
-            if pattern.end.is_some() {
-                comparison(tokens, '>', true)?;
-            } else {
-                operator(tokens, '=')?;
-            }
-            mapped = mapped.or(endpoint(tokens, &pattern.start, offset)?);
-            if let Some((inclusive, end)) = &pattern.end {
-                operator(tokens, '&')?;
-                if !matches!(tokens.next()?, TokenTree::Ident(name) if &name == selector) {
+            for (part, (op, bound)) in pattern.comparisons().enumerate() {
+                if part != 0 {
+                    operator(tokens, '&')?;
+                }
+                let TokenTree::Ident(name) = tokens.next()? else {
+                    return None;
+                };
+                if &name != selector {
                     return None;
                 }
-                comparison(tokens, '<', *inclusive)?;
-                mapped = mapped.or(endpoint(tokens, end, offset)?);
+                if index == 0 && part == 0 && name.span().byte_range().start == offset {
+                    mapped = authored_selector.map(|id| id.span());
+                }
+                match op {
+                    "==" => operator(tokens, '=')?,
+                    ">=" => comparison(tokens, '>', true)?,
+                    "<=" => comparison(tokens, '<', true)?,
+                    "<" => comparison(tokens, '<', false)?,
+                    _ => return None,
+                }
+                mapped = mapped.or(endpoint(tokens, bound, offset)?);
             }
         }
         Some(mapped)

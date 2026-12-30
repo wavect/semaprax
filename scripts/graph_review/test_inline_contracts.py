@@ -28,6 +28,73 @@ def digest(data):
     "set absolute SPX, SEMAPRAX_INLINE and SEMAPRAX_INLINE_BUILDER and install Z3",
 )
 class LiveInlineContracts(unittest.TestCase):
+    def test_inline_tails_proof_and_edited_arm(self):
+        compiler, inline, builder = TOOLS
+        example = HERE.parents[1] / "examples/calculator-rust/inline-functions/tails.rs"
+        source = example.read_text()
+        self.assertIn("..=0 if enabled", source)
+        changed = source.replace("..=0 if enabled", "..0 if enabled")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            host, receipt = root / "host.rs", root / "receipt.json"
+
+            def run(text, code, *extra):
+                host.write_text(text)
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        HERE / "verify_contracts.py",
+                        "--compiler",
+                        compiler,
+                        "--scratch",
+                        root,
+                        "--rust-source",
+                        host,
+                        "--inline",
+                        inline,
+                        "--builder",
+                        builder,
+                        *extra,
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    proc.returncode, code, (proc.stderr, proc.stdout[-900:])
+                )
+                self.assertEqual(host.read_text(), text)
+                if code == 2:
+                    self.assertEqual(proc.stdout, b"")
+                    self.assertTrue(proc.stderr)
+                else:
+                    self.assertEqual(proc.stderr, b"")
+                return proc.stdout
+
+            raw = run(source, 0)
+            report = json.loads(raw)
+            self.assertEqual(report["status"], "proved")
+            self.assertEqual(report["scope"], "inline_semaprax_only")
+            receipt.write_bytes(raw)
+            verdict = json.loads(
+                run(source, 0, "--verify", receipt, "--verdict", "--max-bytes", "512")
+            )
+            self.assertEqual(verdict["full"], digest(raw))
+            self.assertEqual(verdict["scope"], "inline_semaprax_only")
+            run(changed, 2, "--verify", receipt)
+            broken = json.loads(run(changed, 3))
+            row = next(
+                item for item in broken["functions"] if item["id"] == "math.classify"
+            )
+            failed = next(
+                item for item in row["obligations"] if item["status"] == "refuted"
+            )
+            self.assertEqual(failed["phase"], "ensures")
+            self.assertEqual(failed["args"], ["0", "true"])
+            self.assertEqual(failed["replay"]["failure"]["phase"], "ensures")
+
     def test_inline_proof_replay_receipt_and_refusals(self):
         compiler, inline, builder = TOOLS
         with tempfile.TemporaryDirectory() as work:

@@ -246,8 +246,6 @@ fn scalar_dispatch_refuses_empty_noncanonical_or_overlapping_ranges() {
         "-0..3",
         "1..=2i64",
         "1..=1_0",
-        "..2",
-        "2..",
         "1...2",
         "1..2..3",
         "1..=3 | 3",
@@ -321,5 +319,90 @@ fn scalar_dispatch_let_match_rejects_bad_initializers() {
             Some(BODY),
             "{body}"
         );
+    }
+}
+
+#[test]
+fn scalar_dispatch_open_ranges_lower_and_replay() {
+    for (pattern, comparison) in [
+        ("..2", "tag < 2"),
+        ("..=2", "tag <= 2"),
+        ("2..", "tag >= 2"),
+        ("..=-9223372036854775808", "tag <= -9223372036854775808"),
+        ("9223372036854775807..", "tag >= 9223372036854775807"),
+        ("..=9223372036854775807", "tag <= 9223372036854775807"),
+        ("-9223372036854775808..", "tag >= -9223372036854775808"),
+    ] {
+        let declaration = parse(&function(&format!(
+            "match tag {{ {pattern} => 1, _ => 0 }}"
+        )))
+        .unwrap();
+        assert!(
+            declaration
+                .source
+                .contains(&format!("if {comparison} {{ 1 }} else {{ 0 }}")),
+            "{}",
+            declaration.source
+        );
+        let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+        assert_eq!(replay.source, declaration.source);
+        assert_eq!(replay.pattern, declaration.pattern);
+    }
+    let source =
+        function("match tag { ..-2 | 3.. if tag != 0 => 10, ..=-2 => 20, 3.. => 30, _ => 40 }");
+    let declaration = parse(&source).unwrap();
+    assert!(
+        declaration
+            .source
+            .contains("if (tag < -2 || tag >= 3) && (tag != 0)"),
+        "{}",
+        declaration.source
+    );
+    assert!(declaration.source.contains("else if tag <= -2"));
+    assert!(declaration.source.contains("else if tag >= 3"));
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.source, declaration.source);
+    assert_eq!(replay.pattern, declaration.pattern);
+}
+
+#[test]
+fn scalar_dispatch_open_range_budget_and_refusals() {
+    let adjacent = (0..31)
+        .map(|n| format!("{n}..{} => 1, ", n + 1))
+        .collect::<String>();
+    assert!(parse(&function(&format!(
+        "match tag {{ ..0 => 1, {adjacent}_ => 0 }}"
+    )))
+    .is_ok());
+    assert_eq!(
+        parse(&function(&format!(
+            "match tag {{ ..0 => 1, {adjacent}31.. => 1, _ => 0 }}"
+        )))
+        .err()
+        .as_deref(),
+        Some(BODY)
+    );
+    for pattern in [
+        "..",
+        "..=",
+        "..-9223372036854775808",
+        "..9223372036854775808",
+        "..=-9223372036854775809",
+        "9223372036854775808..",
+        "-0..",
+        "..01",
+        "..=1i64",
+        "1_0..",
+        "..true",
+        "false..",
+        "..2 | 1",
+        "2.. | 3",
+        "..2 | 1..",
+        "..=2 => 1, 2..",
+        "2.. => 1, ..=2",
+        "..2 => 1, 1 if tag > 0",
+    ] {
+        let input = function(&format!("match tag {{ {pattern} => 1, _ => 0 }}"));
+        assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{pattern}");
     }
 }

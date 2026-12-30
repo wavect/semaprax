@@ -1,6 +1,7 @@
 """Measure checked declaration pairs with tiktoken 0.12.0 and cached encodings."""
 from importlib.metadata import version
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -162,6 +163,18 @@ ranges = header + "        match status {\n" + "".join(
     for index, (low, high) in enumerate(bands, 1)
 ) + "            _ => 0,\n        }\n" + footer
 
+# Restore the formerly required extreme endpoints on the same contract.
+tails = block(directory / "tails.rs")
+bounded = tails
+for short, full in (
+    ("..=0 if enabled", "-9223372036854775808..=0 if enabled"),
+    ("..-10 =>", "-9223372036854775808..-10 =>"),
+    ("100.. =>", "100..=9223372036854775807 =>"),
+):
+    if bounded.count(short) != 1:
+        sys.exit("Unexpected one-sided classifier.")
+    bounded = bounded.replace(short, full)
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -171,6 +184,7 @@ pairs = [
     ("branches", branches, block(directory / "branches.rs"), 1, 2),
     ("dispatch", chain, dispatch, 1, 0),
     ("ranges", range_chain, ranges, 1, 0),
+    ("tails", bounded, tails, 1, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
@@ -180,8 +194,10 @@ elif sys.argv[2:] == ["--dispatch-only"]:
     pairs = [pair for pair in pairs if pair[0] == "dispatch"]
 elif sys.argv[2:] == ["--ranges-only"]:
     pairs = [pair for pair in pairs if pair[0] == "ranges"]
+elif sys.argv[2:] == ["--tails-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "tails"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only or --ranges-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only or --tails-only.")
 for name, explicit, short, exports, imports in pairs:
     if name in ("dispatch", "ranges"):
         command = [sys.argv[1], "preview", "--source"]
@@ -189,13 +205,34 @@ for name, explicit, short, exports, imports in pairs:
             command, input=short.encode()
         ):
             sys.exit(f"{name} and conditional bodies differ.")
-    api = preview(short)
-    if (api != preview(explicit) or api.count(b"\nexport ") != exports
+    api, previous = preview(short), preview(explicit)
+    if name == "tails":
+        command = [sys.argv[1], "preview", "--source"]
+        old = subprocess.check_output(command, input=explicit.encode())
+        new = subprocess.check_output(command, input=short.encode())
+        lower = b"code >= -9223372036854775808 && "
+        upper = b" && code <= 9223372036854775807"
+        if (old.count(lower) != 2 or old.count(upper) != 1
+                or old.replace(lower, b"").replace(upper, b"") != new):
+            sys.exit("Expected only the three redundant i64 bounds to disappear.")
+        # Different checked sources must have distinct header digests.
+        header_digest = re.compile(rb"^Rust API inline[.]math [^ \n]+ sha256:([a-f0-9]{64})\n")
+        a, b = header_digest.match(api), header_digest.match(previous)
+        if not a or not b or a[1] == b[1]:
+            sys.exit("Expected distinct one-sided and bounded source digests.")
+        same_api = (api[:a.start(1)], api[a.end(1):]) == (
+            previous[:b.start(1)], previous[b.end(1):]
+        )
+    else:
+        same_api = api == previous
+    if (not same_api or api.count(b"\nexport ") != exports
             or api.count(b"\nimport ") != imports):
         sys.exit(f"Expected matching SDK API previews for {name}.")
 encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
     labels = ("if", "match") if name in ("dispatch", "ranges") else ("literal", "block")
+    if name == "tails":
+        labels = ("bounded", "one-sided")
     for label, text in zip(labels, (explicit, short)):
         print(name, label, len(text.encode()), *(len(e.encode_ordinary(text)) for e in encodings))

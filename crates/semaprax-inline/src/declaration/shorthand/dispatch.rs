@@ -21,24 +21,37 @@ fn spelling(tokens: &[TokenTree]) -> String {
     tokens.iter().map(ToString::to_string).collect()
 }
 
+// Keep each comparison next to its authored endpoint. The location mapper
+// consumes the same sequence as the renderer, including one-sided ranges.
+type Comparison = (&'static str, Vec<TokenTree>);
+
 pub(crate) struct Pattern {
-    pub(crate) start: Vec<TokenTree>,
-    pub(crate) end: Option<(bool, Vec<TokenTree>)>,
-    // Closed interval for duplicate detection only. The comparison sent
-    // to the SDK keeps the original bound and inclusivity.
+    first: Comparison,
+    second: Option<Comparison>,
+    // Closed interval for duplicate detection only.
     bounds: (i64, i64),
 }
 
 impl Pattern {
-    fn condition(&self, selector: &str) -> String {
-        let start = spelling(&self.start);
-        match &self.end {
-            None => format!("{selector} == {start}"),
-            Some((inclusive, end)) => {
-                let op = if *inclusive { "<=" } else { "<" };
-                format!("{selector} >= {start} && {selector} {op} {}", spelling(end))
-            }
+    fn single(op: &'static str, endpoint: Vec<TokenTree>, low: i64, high: i64) -> Self {
+        Self {
+            first: (op, endpoint),
+            second: None,
+            bounds: (low, high),
         }
+    }
+
+    pub(crate) fn comparisons(&self) -> impl Iterator<Item = (&'static str, &[TokenTree])> {
+        std::iter::once(&self.first)
+            .chain(&self.second)
+            .map(|(op, endpoint)| (*op, endpoint.as_slice()))
+    }
+
+    fn condition(&self, selector: &str) -> String {
+        self.comparisons()
+            .map(|(op, endpoint)| format!("{selector} {op} {}", spelling(endpoint)))
+            .collect::<Vec<_>>()
+            .join(" && ")
     }
 }
 
@@ -70,38 +83,42 @@ fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Pa
         // Boolean and integer cases never mix, so each boolean occupies
         // a distinct singleton in the same overlap check.
         let n = i64::from(input.fork().parse::<LitBool>()?.value);
-        return Ok(Pattern {
-            start: vec![input.parse()?],
-            end: None,
-            bounds: (n, n),
-        });
+        return Ok(Pattern::single("==", vec![input.parse()?], n, n));
     }
-    let (start, low) = integer(input)?;
-    if !input.peek(Token![..]) {
-        return Ok(Pattern {
-            start,
-            end: None,
-            bounds: (low, low),
-        });
-    }
+    let lower = if input.peek(Token![..]) {
+        None
+    } else {
+        let (start, low) = integer(input)?;
+        if !input.peek(Token![..]) {
+            return Ok(Pattern::single("==", start, low, low));
+        }
+        Some((start, low))
+    };
     let inclusive = input.peek(Token![..=]);
     if inclusive {
         input.parse::<Token![..=]>()?;
     } else {
         input.parse::<Token![..]>()?;
+        if input.peek(Token![|]) || input.peek(Token![if]) || input.peek(Token![=>]) {
+            let (start, low) = lower.ok_or_else(|| input.error(BODY))?;
+            return Ok(Pattern::single(">=", start, low, i64::MAX));
+        }
     }
     let (end, high) = integer(input)?;
-    let last = if inclusive {
-        high
+    let (op, last) = if inclusive {
+        ("<=", high)
     } else {
-        high.checked_sub(1).ok_or_else(|| input.error(BODY))?
+        ("<", high.checked_sub(1).ok_or_else(|| input.error(BODY))?)
+    };
+    let Some((start, low)) = lower else {
+        return Ok(Pattern::single(op, end, i64::MIN, last));
     };
     if last < low {
         return Err(input.error(BODY));
     }
     Ok(Pattern {
-        start,
-        end: Some((inclusive, end)),
+        first: (">=", start),
+        second: Some((op, end)),
         bounds: (low, last),
     })
 }

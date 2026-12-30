@@ -163,6 +163,16 @@ entry, covering every signed word and both guard values. A separate
 checked the two signed extrema, transitions at each bound and guard
 fallthrough. Editing just the inclusive endpoint invalidated the bridge.
 
+For one-sided ranges, use [tails.rs](../../examples/calculator-rust/inline-functions/tails.rs).
+The helper built for #3680 with a cached SDK builder and compiler
+proved three obligations for `math.classify` and three for the generated
+entry. The contract covers every `i64` and both values of `enabled`.
+The [regression](test_inline_contracts.py) edits `..=0` to `..0` and
+checks rejection of the old receipt. Fresh checking finds `code = 0`,
+`enabled = true`. The interpreter reproduces the postcondition failure.
+This verifies embedded SEMAPRAX. The Rust host is exercised separately
+with `bash scripts/opt3526.sh --tails-only`.
+
 ### Match results in local bindings
 
 Use [match-reuse.rs](../../examples/calculator-rust/inline-functions/match-reuse.rs)

@@ -1094,3 +1094,50 @@ python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
 python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/fixed-fold-v1.json" \
   --verify "$D/evidence/fixed-fold-tokens-v1.json"
 ```
+
+### Reading packed integers
+
+The [two programs](../benchmarks/bend2-law-v1/fixtures/packed-reads-v1)
+decode a million little-endian integers from 32 values. For each
+countdown value `i` from 1,000,000 to 1 they start at `i % 29`, read two
+bytes for even values or four for odd values, and add the word modulo
+65,521 to a running checksum modulo 1,000,003. A separate Python
+[oracle](../benchmarks/bend2-law-v1/packed_reads.py) uses `int.from_bytes`
+and sums complete 58-step periods plus the remainder. All 21 processes
+printed `834776` with empty stderr.
+
+| Program | Median ms (range) | Executable bytes | Source tokens |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX before | 6.823 (5.558–9.271) | 33,432 | 368 |
+| SEMAPRAX after | 6.527 (5.482–7.543) | 33,432 | 368 |
+| Bend | 6.805 (5.709–9.044) | 71,336 | 569 |
+
+The ranges overlap. These samples do not establish a speed advantage.
+Inspection of the arm64 code showed a byte loop before and halfword
+and word loads after. Both SEMAPRAX builds use the same formatted
+source, a literal byte array and a borrowed slice. The
+[checked read](PORTABLE-INDEXED-BYTE-DATA-V1.md) returns an option.
+Bend initializes an array of 32 U32 values using the same formula
+`(37 * index + 11) % 256`, threads it through each read and joins the
+bytes explicitly. Its array indices wrap at capacity. Every window
+fits, so the comparison exercises neither wrapping nor absent results.
+The [token counts](../benchmarks/bend2-law-v1/evidence/packed-reads-tokens-v1.json)
+include both complete programs, including initialization and the Bend
+helpers for matching pairs. Both tiktoken 0.12.0 encodings agreed.
+
+The [native record](../benchmarks/bend2-law-v1/evidence/packed-reads-v1.json)
+includes startup, initialization, output and exit on arm64 macOS.
+After one warmup per program, each of the six possible orders ran once.
+All used Apple clang 21 with `-std=c11 -O3 -pthread -lm`. Bend at
+`6dda2093ab0` used one runtime thread. The local offline run used
+focused drivers for the C emitter from #3677 and #3698. For reproduction
+use the [setup above](#reproduce-the-comparison) with a fresh directory,
+`OLD` from `aa533b7cf` and `EMITTER` from `f4cdcf7ef`.
+
+```sh
+python3 -IB "$D/packed_reads.py" --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/packed-reads-v1.json" \
+  --verify "$D/evidence/packed-reads-tokens-v1.json"
+```

@@ -22,6 +22,25 @@ class SharedFoldReceiptTests(unittest.TestCase):
     def test_recorded_receipt_and_fixtures_validate(self):
         shared_fold_tokens.validate(self.report, FIXTURES)
 
+    def test_packed_orders_both_emitters_and_output(self):
+        fixtures = HERE / "fixtures/packed-reads-v1"
+        report = json.loads((HERE / "evidence/packed-reads-v1.json").read_bytes())
+        shared_fold_tokens.validate_packed(report, fixtures)
+        for path, replacement in [
+            (("tools", "before"), report["tools"]["emitter"]),
+            (("arms", "after", "source"), report["arms"]["bend"]["source"]),
+            (("samples", 0, "stdout"), "wrong\n"),
+            (("samples", 5, "arm"), report["samples"][4]["arm"]),
+            (("arms", "before", "median_ns"), 0),
+        ]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                changed = copy.deepcopy(report)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = replacement
+                shared_fold_tokens.validate_packed(changed, fixtures)
+
     def test_fixed_increment_arm_inventory_and_proof(self):
         fixtures = HERE / "fixtures/fixed-fold-v1"
         report = json.loads((HERE / "evidence/fixed-fold-v1.json").read_bytes())

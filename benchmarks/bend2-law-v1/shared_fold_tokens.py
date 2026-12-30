@@ -1,4 +1,4 @@
-"""Validate a shared-fold measurement and count complete source inputs."""
+"""Validate a fold or packed-read measurement and count complete source inputs."""
 
 import argparse
 import hashlib
@@ -109,6 +109,40 @@ def validate(report, fixtures):
         and proofs["plain.spx"]["proof"] == proofs["pair.spx"].get("proof"),
         "worker proof mismatch",
     )
+    sources = {name: name.removeprefix("old-") for name in names}
+    schedule = [tuple(names[index] for index in order) for order in orders]
+    validate_samples(report, fixtures, sources, pins, (names, *schedule), oracle)
+
+
+def validate_packed(report, fixtures):
+    import packed_reads as packed
+
+    require(
+        type(report) is dict
+        and report.get("schema") == "semaprax.packed-reads.native.v1"
+        and report.get("authority") is False
+        and report.get("bend_revision") == BEND
+        and report.get("flags") == FLAGS
+        and type(report.get("bend_threads")) is int
+        and report["bend_threads"] == 1,
+        "unexpected packed-read profile",
+    )
+    tools = report.get("tools")
+    require(
+        type(tools) is dict
+        and set(tools) == {"before", "emitter", "bun", "runner", "clang"}
+        and all(valid_identity(value) for value in tools.values())
+        and tools["before"] != tools["emitter"]
+        and tools["runner"] == identity(Path(packed.__file__)),
+        "invalid packed-read tools",
+    )
+    validate_samples(
+        report, fixtures, packed.ORIGINS, packed.PINS, packed.ORDERS, packed.expected
+    )
+
+
+def validate_samples(report, fixtures, sources, pins, orders, oracle):
+    names = tuple(sources)
     answer = report.get("answer")
     require(
         type(answer) is str
@@ -124,19 +158,16 @@ def validate(report, fixtures):
         for key in ("source", "translation_unit", "binary"):
             require(valid_identity(row.get(key)), "invalid identity")
         try:
-            actual = identity(fixtures / name.removeprefix("old-"))
+            actual = identity(fixtures / sources[name])
         except OSError as error:
             raise ValueError("missing fixture") from error
         require(
-            row["source"] == actual
-            and actual["sha256"] == pins[name.removeprefix("old-")],
+            row["source"] == actual and actual["sha256"] == pins[sources[name]],
             "fixture drift",
         )
     samples = report.get("samples")
     sequence = [
-        (block, names[index])
-        for block, order in enumerate([range(len(names)), *orders], -1)
-        for index in order
+        (block, name) for block, order in enumerate(orders, -1) for name in order
     ]
     require(type(samples) is list and len(samples) == len(sequence), "invalid samples")
     for row, (block, name) in zip(samples, sequence):
@@ -186,17 +217,35 @@ def render(receipt):
     fixed = (
         type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
     )
-    fixtures = HERE / "fixtures/fixed-fold-v1" if fixed else FIXTURES
-    validate(report, fixtures)
+    if (
+        type(report) is dict
+        and report.get("schema") == "semaprax.packed-reads.native.v1"
+    ):
+        import packed_reads
+
+        fixtures = packed_reads.FIXTURES
+        validate_packed(report, fixtures)
+        origins = packed_reads.ORIGINS
+        schema = "semaprax.packed-reads.source-tokens.v1"
+    else:
+        fixtures = HERE / "fixtures/fixed-fold-v1" if fixed else FIXTURES
+        validate(report, fixtures)
+        origins = {name: name for name in ARMS}
+        schema = (
+            "semaprax.fixed-fold.source-tokens.v1"
+            if fixed
+            else "semaprax.shared-fold.source-tokens.v1"
+        )
     encodings = {
         name: tiktoken.get_encoding(name) for name in ("cl100k_base", "o200k_base")
     }
     rows, snapshots = {}, {}
-    for name in ARMS:
-        raw = snapshots[name] = (fixtures / name).read_bytes()
+    for arm, name in origins.items():
+        raw = (fixtures / name).read_bytes()
         require(
-            fingerprint(raw) == report["arms"][name]["source"], "counted source drift"
+            fingerprint(raw) == report["arms"][arm]["source"], "counted source drift"
         )
+        snapshots[name] = raw
         text = raw.decode("utf-8")
         rows[name] = dict(
             source=fingerprint(raw),
@@ -206,9 +255,7 @@ def render(receipt):
             },
         )
     output = dict(
-        schema="semaprax.fixed-fold.source-tokens.v1"
-        if fixed
-        else "semaprax.shared-fold.source-tokens.v1",
+        schema=schema,
         authority=False,
         receipt=fingerprint(wire),
         tiktoken="0.12.0",

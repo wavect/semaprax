@@ -1,3 +1,9 @@
+## Guarded dispatch in inline Rust
+
+- [Group cases and guard them](crates/semaprax-inline/README.md#dispatch-on-a-scalar)
+  inside `semaprax!`. A matching group evaluates its guard once. A false
+  guard allows the next arm to run. A failed callback stops the call (#3638).
+
 ## Prove inline SEMAPRAX
 
 - [Check embedded scalar contracts](scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)

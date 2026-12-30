@@ -4,6 +4,9 @@ use serde_json::Value;
 
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 
+#[cfg(test)]
+mod guard_tests;
+
 pub(super) const MAX_RECORD: usize = 256;
 
 // Only map positions in the user's contracts and bodies. The adapter supplies
@@ -132,78 +135,32 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         if arms.delimiter() != Delimiter::Brace || host.next().is_some() {
             return None;
         }
-        let mut arms = arms.stream().into_iter().peekable();
-        let mut parsed = Vec::new();
-        loop {
-            let mut pattern = vec![arms.next()?];
-            if matches!(&pattern[0], TokenTree::Punct(p) if p.as_char() == '-') {
-                pattern.push(arms.next()?);
-            }
-            let wildcard = matches!(&pattern[0], TokenTree::Ident(id) if id == "_");
-            let valid = if pattern.len() == 1 {
-                matches!(&pattern[0], TokenTree::Ident(id) if id == "_" || id == "true" || id == "false")
-                    || matches!(&pattern[0], TokenTree::Literal(l) if l.to_string().parse::<i64>().is_ok())
-            } else {
-                matches!(&pattern[1], TokenTree::Literal(l) if format!("-{}", l).parse::<i64>().is_ok())
-            };
-            if !valid
-                || !matches!(arms.next()?, TokenTree::Punct(p) if p.as_char() == '=')
-                || !matches!(arms.next()?, TokenTree::Punct(p) if p.as_char() == '>')
-            {
-                return None;
-            }
-            let mut body = Vec::new();
-            while arms
-                .peek()
-                .is_some_and(|t| !matches!(t, TokenTree::Punct(p) if p.as_char() == ','))
-            {
-                body.push(arms.next()?);
-            }
-            if body.is_empty() {
-                return None;
-            }
-            let comma = arms.next().is_some();
-            parsed.push((pattern, body, wildcard));
-            if wildcard {
-                if arms.next().is_some() || parsed.len() < 2 || parsed.len() > 33 {
-                    return None;
-                }
-                break;
-            }
-            if !comma || parsed.len() > 32 {
-                return None;
-            }
-        }
+        use syn::parse::Parser;
+        let parsed = crate::declaration::parse_arms.parse2(arms.stream()).ok()?;
         let mut spx = std::iter::once(first).chain(generated);
         let mut mapped = None;
-        for (pattern, body, wildcard) in &parsed {
-            if !wildcard {
-                if !matches!(spx.next()?, TokenTree::Ident(id) if id == "if") {
-                    return None;
-                }
-                let TokenTree::Ident(name) = spx.next()? else {
-                    return None;
+        for arm in parsed {
+            let fallback = arm.patterns.is_empty() && arm.guard.is_none();
+            if !fallback && !matches!(spx.next()?, TokenTree::Ident(id) if id == "if") {
+                return None;
+            }
+            if !arm.patterns.is_empty() {
+                let position = if arm.guard.is_some() {
+                    let mut group = parentheses(spx.next()?)?.into_iter();
+                    let found = pair_patterns(&mut group, &selector, &arm.patterns, offset)?;
+                    if group.next().is_some() {
+                        return None;
+                    }
+                    operator(&mut spx, '&')?;
+                    found
+                } else {
+                    pair_patterns(&mut spx, &selector, &arm.patterns, offset)?
                 };
-                if name != selector {
-                    return None;
-                }
-                if name.span().byte_range().start == offset {
-                    mapped = Some(selector.span());
-                }
-                for expected in ['=', '='] {
-                    if !matches!(spx.next()?, TokenTree::Punct(p) if p.as_char() == expected) {
-                        return None;
-                    }
-                }
-                for original in pattern {
-                    let token = spx.next()?;
-                    if token.to_string() != original.to_string() {
-                        return None;
-                    }
-                    if token.span().byte_range().start == offset {
-                        mapped = Some(original.span());
-                    }
-                }
+                mapped = mapped.or(position);
+            }
+            if let Some(guard) = arm.guard {
+                let condition = parentheses(spx.next()?)?;
+                mapped = mapped.or(pair_arm(condition, guard, offset)?);
             }
             let TokenTree::Group(group) = spx.next()? else {
                 return None;
@@ -211,25 +168,64 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
             if group.delimiter() != Delimiter::Brace {
                 return None;
             }
-            let host_body: TokenStream = if let [TokenTree::Group(g)] = body.as_slice() {
-                if g.delimiter() == Delimiter::Brace {
-                    g.stream()
-                } else {
-                    body.iter().cloned().collect()
-                }
-            } else {
-                body.iter().cloned().collect()
-            };
-            let position = pair_arm(group.stream(), host_body, offset)?;
-            if group.span().byte_range().contains(&offset) {
-                mapped = position;
-            }
-            if !wildcard && !matches!(spx.next()?, TokenTree::Ident(id) if id == "else") {
+            mapped = mapped.or(pair_arm(group.stream(), arm.body, offset)?);
+            if !fallback && !matches!(spx.next()?, TokenTree::Ident(id) if id == "else") {
                 return None;
             }
         }
         if spx.next().is_some() {
             return None;
+        }
+        Some(mapped)
+    }
+
+    fn parentheses(token: TokenTree) -> Option<TokenStream> {
+        match token {
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis => Some(g.stream()),
+            _ => None,
+        }
+    }
+
+    fn operator(tokens: &mut dyn Iterator<Item = TokenTree>, op: char) -> Option<()> {
+        for spacing in [proc_macro2::Spacing::Joint, proc_macro2::Spacing::Alone] {
+            if !matches!(tokens.next()?, TokenTree::Punct(p) if p.as_char() == op && p.spacing() == spacing)
+            {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    fn pair_patterns(
+        tokens: &mut dyn Iterator<Item = TokenTree>,
+        selector: &proc_macro2::Ident,
+        patterns: &[Vec<TokenTree>],
+        offset: usize,
+    ) -> Option<Option<proc_macro2::Span>> {
+        let mut mapped = None;
+        for (index, literal) in patterns.iter().enumerate() {
+            if index != 0 {
+                operator(tokens, '|')?;
+            }
+            let TokenTree::Ident(name) = tokens.next()? else {
+                return None;
+            };
+            if &name != selector {
+                return None;
+            }
+            if index == 0 && name.span().byte_range().start == offset {
+                mapped = Some(selector.span());
+            }
+            operator(tokens, '=')?;
+            for original in literal {
+                let token = tokens.next()?;
+                if token.to_string() != original.to_string() {
+                    return None;
+                }
+                if token.span().byte_range().start == offset {
+                    mapped = Some(original.span());
+                }
+            }
         }
         Some(mapped)
     }

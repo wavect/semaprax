@@ -395,7 +395,8 @@ modules. Every authored function still needs its own guarantee.
 
 Run `bash scripts/opt3526.sh --proved-only` with the [native tools](#run-the-example)
 and an absolute `TMPDIR` to check the compiled Rust caller separately.
-It checks three successful codes, neighboring values and signed extremes.
+It checks three codes with the guard enabled and disabled, neighboring
+values and signed extremes.
 The script also checks that changing one match arm invalidates the bridge.
 
 ## Call a Rust function from the block
@@ -744,13 +745,35 @@ call. The Rust matcher still checks the original declaration, including
 the arm bodies. Replay with `bash scripts/opt3526.sh --dispatch-only`
 using the [native tools](#run-the-example) and an absolute `TMPDIR`.
 
-Use `match` as the last expression of a scalar function or branch. Give
-1–32 distinct cases of one type, then a required `_` fallback. Separate
+Use `match` as the last expression of a scalar function or branch. Separate
 arms with commas. The last comma is optional. Patterns are `true`, `false`
 or signed decimal `i64` literals in canonical form (no separators,
 suffixes, leading zeros or negative zero). For local bindings, unit
-callbacks or a nested match, wrap the arm in braces. Guards, ranges,
-bindings in patterns and computed selectors are unsupported.
+callbacks or a nested match, wrap the arm in braces.
+
+Group literals with `|` and use `if` to decide whether to take the arm.
+In the [guarded caller](../../examples/calculator-rust/inline-functions/guarded.rs)
+the SDK calls Rust's `allow` once for a member of the group and skips
+it entirely for other values.
+
+```rust
+match tag {
+    1 | 2 | 3 if allow(tag) => { record(42); 42 },
+    1 | 2 | 3 => { record(0); 0 },
+    _ if tag < 0 => { record(-1); -1 },
+    _ => 0,
+}
+```
+
+A false guard continues to the next arm. An error from `allow` stops
+the call before `record`. The caller tests both paths and a later
+successful call with `bash scripts/opt3526.sh --guarded-only`.
+
+Include at least one literal and finish with an unguarded `_`. Each
+literal occurrence and each guarded `_` counts toward the limit of 32.
+A literal may recur after a guard fails. Repeats within one group or
+after an unguarded case are rejected. Use one literal type throughout.
+Ranges, binding patterns and computed selectors remain unsupported.
 
 For eight HTTP status codes, the declaration used 301 bytes and 92 tokens
 with either o200k_base or cl100k_base. The inline conditional chain used

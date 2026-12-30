@@ -62,13 +62,106 @@ fn scalar_dispatch_refuses_ambiguous_or_non_tail_forms() {
         "match tag { 9223372036854775808 => 0, _ => 1 }",
         "match tag { -9223372036854775809 => 0, _ => 1 }",
         "match tag { 0 => 0 1 => 1, _ => 2 }",
-        "match tag { 0 | 1 => 0, _ => 1 }",
+        "match tag { 0 || 1 => 0, _ => 1 }",
         "match tag { 0..=1 => 0, _ => 1 }",
         "match tag { n if n > 0 => n, _ => 0 }",
         "match (tag) { 0 => 0, _ => 1 }",
         "match tag + 1 { 0 => 0, _ => 1 }",
         "let n = match tag { 0 => 0, _ => 1 }; n",
         "1 + match tag { 0 => 0, _ => 1 }",
+    ] {
+        assert_eq!(
+            parse(&function(body)).err().as_deref(),
+            Some(BODY),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn scalar_dispatch_alternatives_and_guarded_fallthrough_replay() {
+    let source = function("match tag { 0 | 1 => 0, _ => 1 }");
+    let declaration = parse(&source).unwrap();
+    let compact: String = declaration
+        .source
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(
+        compact.contains("tag==0") && compact.contains("tag==1") && compact.contains("||"),
+        "{compact}"
+    );
+    let rebound = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(rebound.pattern, declaration.pattern);
+    assert_eq!(rebound.source, declaration.source);
+
+    let guarded = function(
+        "match tag { 1 | -2 if tag > 0 => 10, 1 | -2 => 20, _ if tag < 0 => 30, _ => 40 }",
+    );
+    let declaration = parse(&guarded).unwrap();
+    let compact: String = declaration
+        .source
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert_eq!(compact.matches("tag==1").count(), 2, "{compact}");
+    assert_eq!(compact.matches("tag==-2").count(), 2, "{compact}");
+    for token in ["||", "&&", "tag>0", "tag<0", "else"] {
+        assert!(compact.contains(token), "{token}: {compact}");
+    }
+    let rebound = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(rebound.pattern, declaration.pattern);
+    assert_eq!(rebound.source, declaration.source);
+
+    let boolean = "semaprax! { mod dispatch; fn select(tag: bool) -> i64 { match tag { true | false if tag => 1, true | false => 2, _ => 3 } } }";
+    let declaration = parse(boolean).unwrap();
+    let compact: String = declaration
+        .source
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(
+        compact.contains("tag==true")
+            && compact.contains("tag==false")
+            && compact.contains("||")
+            && compact.contains("&&")
+    );
+    let rebound = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(rebound.source, declaration.source);
+    assert_eq!(rebound.pattern, declaration.pattern);
+}
+
+#[test]
+fn scalar_dispatch_guarded_budget_and_hostile_guards() {
+    let arms = (0..31).map(|n| format!("{n} => {n}, ")).collect::<String>();
+    assert!(parse(&function(&format!(
+        "match tag {{ {arms}_ if tag < 0 => 0, _ => 1 }}"
+    )))
+    .is_ok());
+    assert_eq!(
+        parse(&function(&format!(
+            "match tag {{ {arms}_ if tag < 0 => 0, _ if tag > 0 => 1, _ => 2 }}"
+        )))
+        .err()
+        .as_deref(),
+        Some(BODY)
+    );
+    for body in [
+        "match tag { _ if tag > 0 => 1, _ => 0 }",
+        "match tag { 0 if => 1, _ => 0 }",
+        "match tag { 0 if () => 1, _ => 0 }",
+        "match tag { 0 if check!(tag) => 1, _ => 0 }",
+        "match tag { 0 if tag = 1 => 1, _ => 0 }",
+        "match tag { 0 if $guard => 1, _ => 0 }",
+        "match tag { 0 | => 1, _ => 0 }",
+        "match tag { | 0 => 1, _ => 0 }",
+        "match tag { 0 | 0 => 1, _ => 0 }",
+        "match tag { 0 | 0 if tag > 0 => 1, _ => 0 }",
+        "match tag { 0 => 1, 0 | 1 if tag > 0 => 2, _ => 0 }",
+        "match tag { 0 => 1, 1 | 0 => 2, _ => 0 }",
+        "match tag { 0 if tag > 0 => 1, _ if tag < 0 => 2 }",
+        "match tag { 0 => 1, _ => 2, _ if tag > 0 => 3 }",
+        "match tag { name if tag > 0 => 1, _ => 0 }",
     ] {
         assert_eq!(
             parse(&function(body)).err().as_deref(),

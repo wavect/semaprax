@@ -39,7 +39,8 @@ and a replayed postcondition failure for `choice.step`.
 
 The [status example](../../examples/calculator-rust/inline-functions/proved.rs)
 embeds a private classifier and an exported wrapper in Rust. Both promise
-an exact value for every signed input. Supply absolute paths to the trusted
+an exact value for every signed code and both values of the guard.
+Supply absolute paths to the trusted
 [inline helper and SDK builder](../../crates/semaprax-inline/README.md#run-the-example)
 as well as the compiler and Python environment above. Choose a fresh
 receipt path inside the private scratch directory.

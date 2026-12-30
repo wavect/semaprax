@@ -5,7 +5,7 @@ use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
-mod dispatch;
+pub(crate) mod dispatch;
 #[cfg(test)]
 mod dispatch_tests;
 

@@ -1,0 +1,27 @@
+module stock;
+
+record Stock {
+    title: string,
+    available: i64,
+    reserved: i64,
+    empty: bool,
+}
+
+record StockChanges {
+    available: i64,
+    reserved: i64,
+    empty: bool,
+}
+
+@id("stock.reserve")
+fn stock_action_reserve(available: i64, reserved: i64, input_units: i64) -> StockChanges
+    requires available >= 0
+    requires reserved >= 0
+    requires input_units > 0 && input_units <= available
+    requires reserved <= 9223372036854775807 - input_units
+    ensures result.available == available - input_units
+    ensures result.reserved == reserved + input_units
+    ensures result.empty == (result.available == 0)
+{
+    StockChanges { empty: available == input_units, reserved: reserved + input_units, available: available - input_units }
+}

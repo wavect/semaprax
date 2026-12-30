@@ -24,6 +24,54 @@ and a unique result. To focus on one action, replace `--all-actions` with
 Give the action and each helper an explicit persistent `@id`. Automatic
 identities can change on an edit.
 
+## Check several fields together
+
+[Reserve stock](../../examples/request-web/stock.spx) decreases available
+units, adds them to the reserved count and sets the empty flag.
+The last guarantee ties the flag to the **new** quantity.
+
+```spx
+    ensures result.available == available - input_units
+    ensures result.reserved == reserved + input_units
+    ensures result.empty == (result.available == 0)
+```
+
+Try the original and a copy without the last line. The first command
+that runs the checker proves nine obligations and one unique record.
+The second exits 3 even though the implementation still behaves correctly.
+
+```sh
+DIR=$(mktemp -d "$TMPDIR/stock.XXXXXXXX")
+stock=examples/request-web/stock.spx
+set -- --compiler "$SPX" --scratch "$DIR" --action stock.reserve --explain
+"$PYTHON" -IB scripts/graph_review/verify_actions.py "$@" --source "$stock"
+sed '/ensures result.empty/d' "$stock" > "$DIR/weak.spx"
+"$PYTHON" -IB scripts/graph_review/verify_actions.py "$@" --source "$DIR/weak.spx"
+```
+
+With two units available, zero reserved and one requested, a local
+run showed that both `{available=1, reserved=1, empty=true}` and
+`{available=1, reserved=1, empty=false}` pass the weaker contract.
+Restore the guarantee to rule out the first answer. A different solver
+build can choose different inputs.
+
+To try actual failures, change the flag or remove the overflow guard.
+Both checks should exit 3. The first points to guarantee 3 with
+`available=1, reserved=0, input_units=1`. The second names the
+`reserved` initializer. Then exercise the generated JavaScript with
+Node using only sites you generated yourself.
+
+```sh
+sed 's/empty: available == input_units/empty: false/' "$stock" > "$DIR/bad.spx"
+sed '/requires reserved <=/d' "$stock" > "$DIR/unsafe.spx"
+"$PYTHON" -IB scripts/graph_review/verify_actions.py "$@" --source "$DIR/bad.spx"
+"$PYTHON" -IB scripts/graph_review/verify_actions.py "$@" --source "$DIR/unsafe.spx"
+"$SPX" webapp "$stock" -o "$DIR/good"
+"$SPX" webapp "$DIR/bad.spx" -o "$DIR/bad"
+"$SPX" webapp "$DIR/unsafe.spx" -o "$DIR/unsafe"
+node examples/request-web/check-stock.mjs "$DIR/good" "$DIR/bad" "$DIR/unsafe"
+```
+
 ## Read a failure
 
 Try this in a fresh private directory. The checker should exit 3.
@@ -93,13 +141,13 @@ The current input is a capability-free Web library with v10 nodes.
 their names before applying proof restrictions. Unsupported candidates
 refuse the whole selection. Scalar computed fields are outside it.
 
-[Projection](action_projection.py) admits direct single-field
-`<Entity>Changes` literals. The field must match a stored `i64` or
-`bool`. The Web model excludes invariants on changes records. The
-initializer is the sole value to evaluate. The checker substitutes its
-scalar result only for the corresponding result-field projections.
-No other fields, record updates, protocols or owning cleanup are
-admitted. The ordinary scalar inventory validates the selected call
+[Projection](action_projection.py) admits direct `<Entity>Changes`
+literals with one to eight stored `i64` or `bool` fields. The Web model
+excludes invariants on changes records. The checker matches fields by
+identity, checks every initializer in source order and binds all results
+together for the guarantees. A field left out of the guarantees can
+still fail during initialization. Record updates, protocols and owning
+cleanup are outside this subset. The ordinary scalar inventory validates the selected call
 closure. Each action and helper is pure, with at most four scalar
 parameters. Calls expand with their own preconditions, bodies and
 guarantees. A helper's specification is never assumed in place of its
@@ -115,6 +163,13 @@ per-query limits. Nested guards remain intact. Every part must pass.
 [Uniqueness](scalar_unique.py) asks whether two different answers could
 pass the same guarantees with the same input. It independently evaluates
 both proposed answers before reporting ambiguity.
+For [several fields](action_records.py) the solver varies two complete
+records at once. This catches alternatives that require changing two
+fields together. For large numbers it can try one more query bounding
+the inputs and both answers to −2 through 2. Only a successful second
+search can replace the original pair. The report lists the field IDs
+in declaration order in `fields` and uses named values in both answers.
+Single-field reports retain `field` and scalar answers.
 
 The proof concerns the source action. It excludes unselected functions
 outside the expanded calls, the correctness of the compiler and solver,
@@ -144,4 +199,5 @@ environment and run this command.
 
 ```sh
 SPX_ACTION_COMPILER="$SPX" "$PYTHON" -IB scripts/graph_review/test_verify_actions.py -v
+SPX_ACTION_COMPILER="$SPX" "$PYTHON" -IB scripts/graph_review/test_action_records.py -v
 ```

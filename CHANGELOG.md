@@ -1,3 +1,10 @@
+## Check coordinated Web changes
+
+- [Reserve stock](scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together)
+  shows how to verify several fields together. The checker names
+  the first failing initializer or displays two complete records
+  when a guarantee leaves a choice open (#3788–#3790).
+
 ## Verify Web actions before launching the app
 
 - [Check all named actions](scripts/graph_review/VERIFY-ACTIONS.md)

@@ -123,7 +123,18 @@ class LiveActionContracts(unittest.TestCase):
                     f"state: step(state, {event}, input_ticket), extra: 0 }}",
                 )
             extra = extra.replace("title: string,", "title: string, extra: i64,")
-            run(extra, 2, action=None)
+            # A second stored field is supported, but no guarantee fixes it.
+            report = run(extra, 3, action=None)
+            self.assertEqual(report["status"], "ambiguous")
+            self.assertEqual(len(report["functions"]), 3)
+            for row in report["functions"]:
+                left, right = row["uniqueness"]["witness"]["answers"]
+                self.assertEqual(left["state"], right["state"])
+                self.assertNotEqual(left["extra"], right["extra"])
+            too_many = extra.replace(
+                "extra: i64,", ", ".join(f"extra{i}: i64" for i in range(8)) + ","
+            ).replace("extra: 0", ", ".join(f"extra{i}: 0" for i in range(8)))
+            run(too_many, 2, action=None)
             run(source.replace('@id("requests.start")', ""), 2, action=None)
             run(source, 2, "--action", "requests.finish")
             run(source, 2, action="requests.missing")

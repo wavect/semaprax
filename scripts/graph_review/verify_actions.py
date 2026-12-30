@@ -1,4 +1,4 @@
-"""Check guarantees and uniqueness of selected singleton Web changes."""
+"""Check guarantees and uniqueness of selected Web changes."""
 
 import argparse
 from itertools import product
@@ -19,8 +19,14 @@ from regression import require
 def tool_ids():
     tools = prove_calls.tool_ids()
     import scalar_unique
+    import action_records
 
-    for module in (scalar_unique, action_projection, sys.modules[__name__]):
+    for module in (
+        scalar_unique,
+        action_records,
+        action_projection,
+        sys.modules[__name__],
+    ):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
@@ -59,7 +65,7 @@ def compile_web(compiler, data, scratch):
     return raw, binary
 
 
-def small_example(nodes, key, item, schema):
+def small_example(nodes, key, item, schema, profile):
     """Preserve the model. Offer a second input only for the same failure."""
     choices = [
         ("false", "true")
@@ -86,7 +92,7 @@ def small_example(nodes, key, item, schema):
                 key,
                 dict(item, args=list(args)),
                 False,
-                None,
+                profile,
                 allow_bitwise=True,
             )
         except ValueError:
@@ -100,13 +106,19 @@ def analyze(nodes, fields, schema):
     import call_proof
     import call_terms
     import scalar_unique
+    import action_records
 
     rows = []
 
-    def lower(ns, key):
-        return call_terms.lower(ns, key, allow_bitwise=True)
-
     for key in sorted(fields):
+        field = fields[key]
+        profile = action_records.Action(key, field) if isinstance(field, dict) else None
+
+        def lower(ns, root, action=profile):
+            if action is not None:
+                return action.terms(ns)
+            return call_terms.lower(ns, root, allow_bitwise=True)
+
         row = call_proof.prove(
             nodes,
             key,
@@ -115,7 +127,10 @@ def analyze(nodes, fields, schema):
             retry_ensures=True,
             retry_body=True,
         )
-        row["field"] = fields[key]
+        if profile:
+            row["fields"] = list(field)
+        else:
+            row["field"] = field
         row["name"] = nodes[key]["name"]
         row["parameters"] = [p["name"] for p in nodes[key]["params"]]
         for item in row["obligations"]:
@@ -126,12 +141,16 @@ def analyze(nodes, fields, schema):
                     key,
                     item,
                     False,
-                    None,
+                    profile,
                     allow_bitwise=True,
                 )
                 item["replay"] = evidence
-                small_example(nodes, key, item, schema)
-        row["uniqueness"] = scalar_unique.check(nodes, key, row["status"], bitwise=True)
+                small_example(nodes, key, item, schema, profile)
+        row["uniqueness"] = (
+            profile.uniqueness(nodes, row["status"])
+            if profile
+            else scalar_unique.check(nodes, key, row["status"], bitwise=True)
+        )
         rows.append(row)
     status = prove_calls.worst(row["status"] for row in rows)
     unique = {row["uniqueness"]["status"] for row in rows}
@@ -196,6 +215,11 @@ def explain(report):
                 phase += f" #{failure['index'] + 1}"
             if "stopped_at_part" in failure:
                 phase += f" safety check {failure['stopped_at_part'] + 1} of {failure['safety_parts']}"
+            initializer = (
+                failure.get("replay", {}).get("failure", {}).get("initializer")
+            )
+            if initializer:
+                phase += f" while computing {initializer}"
             reason = failure["reason"]
             if reason == "empty domain":
                 reason = "no input satisfies the preconditions"
@@ -209,7 +233,14 @@ def explain(report):
             message = "incomplete. Add an ensures clause describing the result"
         elif unique["status"] == "ambiguous":
             w = unique["witness"]
-            message = f"ambiguous. Both {' and '.join(w['answers'])} satisfy the contract with {inputs(row, w['args'])}"
+
+            def describe(answer):
+                if isinstance(answer, dict):
+                    return "{" + ", ".join(f"{k}={v}" for k, v in answer.items()) + "}"
+                return answer
+
+            answers = " and ".join(map(describe, w["answers"]))
+            message = f"ambiguous. Both {answers} satisfy the contract with {inputs(row, w['args'])}"
         elif unique["status"] == "unique":
             message = (
                 f"proved {len(row['obligations'])} obligations and a unique result"

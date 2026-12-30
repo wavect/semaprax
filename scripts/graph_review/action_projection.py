@@ -1,4 +1,4 @@
-"""Reduce one checked, invariant-free Changes field to its scalar initializer."""
+"""Bind checked Web changes to scalar result places by field identity."""
 
 from copy import deepcopy
 import re
@@ -10,9 +10,9 @@ import prove_calls
 from regression import require
 
 
-def _scalar_result(node, declarations):
+def _action_result(node, declarations):
     # The Web compiler has already bound the action and ruled out invariants
-    # on Changes. Restrict this proof further to one matching stored field.
+    # on Changes. Check the stored field and initializer types independently.
     body = node["body"]
     result = node["return_type_id"]
     while body["kind"] == "block":
@@ -27,26 +27,19 @@ def _scalar_result(node, declarations):
         body["kind"] == "construct_record"
         and body["type_id"] == result
         and body["ownership_mode"] == "value"
-        and len(body["fields"]) == 1,
-        "expected one result field",
+        and 1 <= len(body["fields"]) <= 8,
+        "expected one to eight result fields",
     )
     record = declarations[body["record"]]
-    entry = body["fields"][0]
-    field = declarations[entry["field"]]
-    kind = field["type_id"]
+    entries = {e["field"]: e["value"] for e in body["fields"]}
     require(
         record["kind"] == "record"
         and record["type_id"] == result
-        and record["fields"] == [field["id"]]
+        and len(entries) == len(body["fields"]) == len(record["fields"])
+        and entries.keys() == set(record["fields"])
         and record["name"].endswith("Changes")
-        and field["kind"] == "field"
-        and field["owner"] == record["id"]
-        and field["index"] == 0
-        and kind in ("i64", "bool")
-        and entry["value"]["type_id"] == kind
-        and entry["value"]["ownership_mode"] == "value"
         and record["id"] + "#invariant" not in declarations,
-        "invalid singleton changes record",
+        "invalid changes record",
     )
     owner = record["name"].removesuffix("Changes")
     stored = [
@@ -58,23 +51,38 @@ def _scalar_result(node, declarations):
         re.fullmatch(
             re.escape(path) + r"_action_[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*",
             node["name"],
-        )
-        and sum(
-            declarations[key]["name"] == field["name"]
-            and declarations[key]["type_id"] == kind
-            for key in stored[0]["fields"]
-        )
-        == 1,
-        "invalid action name or field",
+        ),
+        "invalid action name",
     )
+    fields = {}
+    for i, key in enumerate(record["fields"]):
+        field, value = declarations[key], entries[key]
+        kind, name = field["type_id"], field["name"]
+        require(
+            field["kind"] == "field"
+            and field["owner"] == record["id"]
+            and field["index"] == i
+            and kind in ("i64", "bool")
+            and value["type_id"] == kind
+            and value["ownership_mode"] == "value"
+            and name not in {f["name"] for f in fields.values()}
+            and sum(
+                declarations[k]["name"] == name and declarations[k]["type_id"] == kind
+                for k in stored[0]["fields"]
+            )
+            == 1,
+            "invalid action field",
+        )
+        fields[key] = dict(id=key, name=name, type_id=kind, ownership_mode="value")
     require(
         node["result"]
         == dict(id=node["result_id"], type_id=result, ownership_mode="value"),
         "invalid result identity",
     )
 
-    # A single scalar initializer has no sibling evaluations to erase.
-    # Rewrite exactly its result place, never an input or a helper's result.
+    # Project only the root result. A multi-field record keeps the
+    # original ordered constructor. Its fields become separate bindings
+    # in the postconditions only after every initializer has succeeded.
     pending = list(node["ensures_graph"])
     while pending:
         expr = pending.pop()
@@ -85,18 +93,27 @@ def _scalar_result(node, declarations):
                 expr.get("kind") == "place"
                 and expr["place"]["root"] == node["result_id"]
             ):
+                projections = expr["place"]["projections"]
+                require(len(projections) == 1, "expected direct result field")
+                key = projections[0]["field"]
                 require(
-                    expr["place"]["projections"]
-                    == [dict(kind="field", field=field["id"])]
-                    and expr["type_id"] == kind
+                    projections == [dict(kind="field", field=key)]
+                    and key in fields
+                    and expr["type_id"] == fields[key]["type_id"]
                     and expr["ownership_mode"] == "value",
                     "wrong action result projection",
                 )
-                expr["place"]["projections"] = []
+                expr["place"] = dict(
+                    root=key if len(fields) > 1 else node["result_id"], projections=[]
+                )
             pending.extend(expr.values())
-    node["body"] = entry["value"]
-    node["return_type_id"] = node["result"]["type_id"] = kind
-    return field["id"]
+    if len(fields) == 1:
+        key, value = next(iter(entries.items()))
+        node["body"] = value
+        node["return_type_id"] = node["result"]["type_id"] = value["type_id"]
+        return key
+    node["body"] = body
+    return fields
 
 
 def project(graph, roots):
@@ -110,7 +127,7 @@ def project(graph, roots):
     )
     if roots is None:
         # Enumerate before applying proof restrictions. In particular a
-        # multi-field action must block this request, not disappear from it.
+        # non-scalar field must block this request, not disappear from it.
         record_types = {n["type_id"] for n in graph["nodes"] if n["kind"] == "record"}
         roots = [
             n["id"]
@@ -159,13 +176,13 @@ def project(graph, roots):
         )
         if key in roots:
             try:
-                fields[key] = _scalar_result(node, declarations)
+                fields[key] = _action_result(node, declarations)
             except ValueError as exc:
                 raise ValueError(
-                    f"{node['name']!r} needs a direct single-field Changes result ({exc})"
+                    f"{node['name']!r} needs a direct Changes result ({exc})"
                 ) from exc
         require(
-            node["return_type_id"] in ("bool", "i64")
+            (key in roots or node["return_type_id"] in ("bool", "i64"))
             and all(
                 p["type_id"] in ("bool", "i64") and p["ownership_mode"] == "value"
                 for p in node["params"]

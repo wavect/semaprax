@@ -39,6 +39,11 @@ fn request_phase(state: i64) -> string
 fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
+    ensures result.state == if input_ticket > i64_ushr(state, 2) {
+        i64_shl(input_ticket, 2) + 1
+    } else {
+        state
+    }
 {
     RequestChanges { state: step(state, 0, input_ticket) }
 }
@@ -46,6 +51,11 @@ fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
 fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
+    ensures result.state == if input_ticket == i64_ushr(state, 2) {
+        i64_shl(input_ticket, 2)
+    } else {
+        state
+    }
 {
     RequestChanges { state: step(state, 1, input_ticket) }
 }
@@ -53,6 +63,11 @@ fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
 fn request_action_finish(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
+    ensures result.state == if state == i64_shl(input_ticket, 2) + 1 {
+        i64_shl(input_ticket, 2) + 2
+    } else {
+        state
+    }
 {
     RequestChanges { state: step(state, 2, input_ticket) }
 }

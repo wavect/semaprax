@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { start, stop } from "./fixture.mjs";
 
@@ -94,5 +96,63 @@ test("the server keeps locked state on create and compares PUT against the curre
     expect(await write("request/1", { title: "Renamed", state: 17 }, 200, "PUT"))
       .toMatchObject({ title: "Renamed", state: 17 });
     expect((await write("request/1/actions/finish", { input_ticket: 4 }, 200)).state).toBe(18);
+  } finally { await stop(fixture); }
+});
+
+test("miswired finish is refused without changing the saved request", async ({ page }) => {
+  const miswired = process.env.SEMAPRAX_MISWIRED_TRACKER_ROOT;
+  test.skip(!miswired, "set SEMAPRAX_MISWIRED_TRACKER_ROOT to the miswired tracker projection");
+  const schema = await import(pathToFileURL(resolve(miswired, "schema.js")).href);
+  const entity = schema.entities.find(e => e.path === "request");
+  const apply = entity.actions.find(a => a.name === "finish").apply;
+  let failure;
+  try { apply({ title: "Search", state: 9n }, { input_ticket: 2n }); }
+  catch (error) { failure = error; }
+  expect(failure?.code).toBe("postcondition");
+  const fixture = await start(resolve(miswired));
+  const url = path => new URL(path, fixture.baseURL).href;
+  try {
+    await page.goto(url("#/request/new"));
+    await page.getByLabel("title", { exact: true }).fill("Search");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page).toHaveURL(url("#/request/1"));
+    const start = page.getByRole("form", { name: "Start", exact: true });
+    await start.getByLabel("Ticket", { exact: true }).fill("2");
+    await start.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.locator("main")).toContainText("Waiting");
+    const finish = page.getByRole("form", { name: "Finish", exact: true });
+    await finish.getByLabel("Ticket", { exact: true }).fill("2");
+    await expect(finish.getByRole("button", { name: "Finish", exact: true })).toBeDisabled();
+
+    await expect(finish.getByRole("status")).toHaveText("Action requirements are not met.");
+    const csrf = await page.request.get(url("api/session/csrf"));
+    expect(csrf.status()).toBe(200);
+    const token = (await csrf.json()).token;
+    const read = async path => {
+      const response = await page.request.get(url(path));
+      expect(response.status()).toBe(200);
+      return response.text();
+    };
+    const row = () => read("api/request/1");
+    const history = () => read("api/request/1/history");
+    const beforeRow = await row(), beforeHistory = await history();
+    expect(JSON.parse(beforeHistory)).toHaveLength(2);
+    const beforeFile = readFileSync(join(fixture.dataDir, "state.json"));
+    expect(beforeRow).toContain('"phase":"Waiting"');
+    expect(beforeRow).toContain('"ticket":2');
+    const refused = await page.request.post(url("api/request/1/actions/finish"), {
+      headers: { "x-csrf-token": token }, data: { input_ticket: 2 },
+    });
+    expect(refused.status()).toBe(400);
+    expect(await refused.text()).toContain("action unavailable");
+    expect(await row()).toBe(beforeRow);
+    expect(await history()).toBe(beforeHistory);
+    expect(readFileSync(join(fixture.dataDir, "state.json"))).toEqual(beforeFile);
+
+    const cancel = page.getByRole("form", { name: "Cancel", exact: true });
+    await cancel.getByLabel("Ticket", { exact: true }).fill("2");
+    await cancel.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.locator("main")).toContainText("Idle");
+    expect(await row()).toContain('"phase":"Idle"');
   } finally { await stop(fixture); }
 });

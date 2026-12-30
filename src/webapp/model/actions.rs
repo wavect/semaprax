@@ -86,7 +86,7 @@ pub(super) fn classify(
         // A route itself may contain "_action_", e.g. LogActionItem.
         return Ok(ordinary);
     };
-    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields or explicit input_<name> values and a direct literal of the same record or <Entity>Changes; only requires clauses are supported";
+    const HELP: &str = "use <snake_case_entity>_action_<verb> with lowercase words separated by single underscores, exact row fields or explicit input_<name> values and a direct literal of the same record or <Entity>Changes; postconditions may read result fields directly";
     let error = |reason: &str| {
         shape_error(
             format!("invalid action `{}`: {reason}", function.name),
@@ -120,8 +120,8 @@ pub(super) fn classify(
         }
         _ => return Err(error("the result must belong to the owning record")),
     };
-    if !function.ensures.is_empty() || function.yields.is_some() || function.follows.is_some() {
-        return Err(error("unsupported postcondition or protocol"));
+    if function.yields.is_some() || function.follows.is_some() {
+        return Err(error("unsupported action protocol"));
     }
     Ok(Kind::Action {
         verb: verb.to_owned(),

@@ -34,6 +34,12 @@ The [locked state](../../docs/WEBAPP-VIEWS-V1.md#fields-updated-by-actions)
 prevents an ordinary title edit from resetting the ticket. An accepted
 action can add history even when its result leaves state unchanged.
 
+Each action checks its own [postcondition](../../docs/WEBAPP-VIEWS-V1.md#check-the-proposed-result)
+against the previous state and the submitted ticket. For example, finishing
+a waiting ticket must make its result visible. Calling Cancel instead
+would produce a valid idle state and pass the reducer's own contract for
+Cancel. The Finish guarantee catches the wiring error before saving.
+
 This is an account-free local app. Anyone with access can submit actions
 or delete a row. A new row has its own sequence. The proof below applies
 to the scalar source. Server storage, action dispatch and the generated
@@ -41,10 +47,20 @@ JavaScript have separate executable checks.
 
 With the browser dependencies installed, stop the server and run the
 [Chromium and HTTP tests](../../platform-tests/webapp-browser-v1/tests/request-tracker.spec.mjs)
-against temporary data.
+against temporary data. Generate a second site from a private copy with
+Finish wired to Cancel. The test checks the exact postcondition trap,
+disabled Finish button and HTTP 400 response even with a valid CSRF
+token. The row, history and saved state bytes must stay unchanged.
+A subsequent Cancel must still succeed.
 
 ```sh
-(cd platform-tests/webapp-browser-v1 && SEMAPRAX_TRACKER_ROOT="$ROOT/site" ./node_modules/.bin/playwright test tests/request-tracker.spec.mjs --workers=1)
+sed 's/step(state, 2, input_ticket)/step(state, 1, input_ticket)/' \
+  examples/request-web/tracker.spx > "$ROOT/incorrect.spx"
+"$SPX" webapp "$ROOT/incorrect.spx" -o "$ROOT/miswired"
+(cd platform-tests/webapp-browser-v1 && \
+  SEMAPRAX_TRACKER_ROOT="$ROOT/site" \
+  SEMAPRAX_MISWIRED_TRACKER_ROOT="$ROOT/miswired" \
+  ./node_modules/.bin/playwright test tests/request-tracker.spec.mjs --workers=1)
 ```
 
 ## Call the same reducer from Rust

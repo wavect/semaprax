@@ -170,7 +170,7 @@ action needs to receive or copy the title. The changes record has no
 collection, route or independent constraints. Keep invariants on the
 stored entity. The server validates the entire resulting row.
 
-Preconditions and field expressions use the
+Preconditions, field expressions and postconditions use the
 same checked expression subset as other webapp functions. The compiler
 emits the available routes in `webapp --api`. An existing scalar
 `task_action_cost` still defines a computed field.
@@ -233,6 +233,41 @@ variant names use JSON strings. A boolean uses `true` or `false`.
 Missing, extra, repeated or mistyped arguments return HTTP 400. Session,
 CSRF and row permissions still apply. The history records resulting field
 changes. Inputs themselves add no storage fields.
+
+### Check the proposed result
+
+Use `ensures` to check the relationship between the old row, typed inputs
+and the actual result. For example, an action that increases an estimate
+can also promise to leave the workflow alone.
+
+```spx
+fn task_action_estimate(points: i64, stage: Stage, review: Stage, input_amount: i64) -> TaskChanges
+    requires input_amount > 0
+    ensures result.points == points + input_amount
+    ensures result.stage == stage && result.review == review
+{
+    TaskChanges {
+        points: points + input_amount,
+        stage: stage,
+        review: review,
+    }
+}
+```
+
+The generated browser and server check preconditions first, evaluate
+each initializer once in source order, then check each guarantee in
+declaration order. A direct `result.field` reads the value already
+computed for that field. In a changes record only the declared fields
+are available this way. Omitted stored fields come from the current row
+after the checks. The expression subset supports scalar field reads and
+pure scalar helpers. Passing the whole result record to a helper is
+outside that subset and yields `SPX-WA103`.
+
+A failed guarantee disables the preview. The server independently checks
+the operation on the current row. A failed check returns HTTP 400 before
+the row or its history changes. A successful check still requires the
+usual row validation and permissions. These guarantees run on each
+invocation. They do not establish that every input will pass.
 
 ### Require an unchanged row
 

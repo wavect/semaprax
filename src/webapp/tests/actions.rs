@@ -93,7 +93,6 @@ fn actions_refuse_account_mutations_shadowing_and_unsupported_shapes() {
         ("password", action.replace("name: string", "password: string").replace("name: name", "name: password")),
         ("wrong-record", "record Note { name: string, } fn job_action_finish(name: string) -> Note { Note { name: name } }".to_owned()),
         ("effect", action.replace("-> Job {", "-> Job uses { process.stdout.write } { println(\"write\");")),
-        ("contract", action.replace("-> Job {", "-> Job ensures true {")),
         ("indirect", action.replace("Job { name: name }", "let text = name; Job { name: text }")),
         ("unsupported", action.replace("name: name", "name: { let mut n = 0; n = n + 1; string_concat(name, string_from_i64(n)) }")),
     ];
@@ -193,4 +192,57 @@ fn action_inputs_refuse_mistyped_fields_noncanonical_names_and_authority() {
         assert_eq!(errors[0].code, "SPX-WA102", "{parameter}: {errors:?}");
         assert!(errors[0].help.as_deref().unwrap().contains("input_"));
     }
+}
+
+#[test]
+fn action_postconditions_check_constructed_fields_after_initializers() {
+    let source = r#"module desk;
+record Job { __proto__: i64, amount: i64, }
+record JobChanges { __proto__: i64, }
+fn positive(value: i64) -> bool { value >= 0 }
+fn job_action_full(amount: i64) -> Job
+    ensures true
+    ensures positive(result.amount) && result.__proto__ == amount
+{
+    Job { __proto__: amount, amount: amount }
+}
+fn job_action_partial(amount: i64, input_delta: i64) -> JobChanges
+    ensures result.__proto__ == amount + input_delta
+{
+    JobChanges { __proto__: amount + input_delta }
+}
+"#;
+    let projected = generate(&write_temp("action-postconditions", source)).unwrap();
+    let js = schema(&projected);
+    assert!(js.contains("rt.postcondition(true);"), "{js}");
+    assert!(js.contains("f_positive(action_1)"), "{js}");
+    assert!(js.contains("action_0"), "{js}");
+    assert!(js.contains("inputs.input_delta"), "{js}");
+    assert!(js.contains("[\"__proto__\"]: action_0"), "{js}");
+    let initializer = js.find("const action_0 =").unwrap();
+    let check = js[initializer..].find("rt.postcondition(").unwrap() + initializer;
+    let returned = js[check..].find("return { __proto__: null").unwrap() + check;
+    assert!(initializer < check && check < returned);
+}
+
+#[test]
+fn action_postconditions_refuse_unsupported_expression() {
+    let source = r#"module desk;
+record Job { amount: i64, }
+fn job_action_reset(amount: i64) -> Job
+    ensures { let mut n = 0; n = n + 1; n > 0 }
+{ Job { amount: amount } }
+"#;
+    let errors = generate(&write_temp("action-postcondition-assignment", source)).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-U106", "{errors:?}");
+
+    let source = r#"module desk;
+record Job { amount: i64, }
+fn positive(value: Job) -> bool { value.amount > 0 }
+fn job_action_reset(amount: i64) -> Job
+    ensures positive(result)
+{ Job { amount: amount } }
+"#;
+    let errors = generate(&write_temp("action-postcondition-record", source)).unwrap_err();
+    assert_eq!(errors[0].code, "SPX-WA103", "{errors:?}");
 }

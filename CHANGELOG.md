@@ -1,3 +1,12 @@
+## Check Web actions before saving
+
+- [Row actions](docs/WEBAPP-VIEWS-V1.md#check-the-proposed-result)
+  support postconditions on the fields they return. The generated
+  browser and server check the same proposal (#3779).
+- The [request tracker](examples/request-web/README.md#run-the-full-stack-tracker)
+  now checks that each action applies its intended event. The regression
+  wires Finish to Cancel and checks that no write occurs (#3780, #3781).
+
 ## Check Android shrinking and iOS relaunch
 
 - The [Android demo](examples/mobile-bindings/README.md#android) has

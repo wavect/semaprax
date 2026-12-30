@@ -240,6 +240,7 @@ impl<'a> Translator<'a> {
         let mut remaining: BTreeMap<_, _> =
             stored.iter().map(|f| (f.name.as_str(), &f.ty)).collect();
         let mut properties = vec![String::from("__proto__: null")];
+        let mut results = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             let (value, ty) = self.expr(&field.value).map_err(|error| vec![error])?;
             if remaining.remove(field.name.as_str()) != Some(&ty) {
@@ -247,7 +248,28 @@ impl<'a> Translator<'a> {
             }
             out.push_str(&format!("const action_{index} = {value}; "));
             properties.push(format!("[{}]: action_{index}", js_string(&field.name)));
+            if !function.ensures.is_empty() {
+                results.push(Binding {
+                    name: format!("result.{}", field.name),
+                    js: format!("action_{index}"),
+                    ty,
+                    param: false,
+                });
+            }
         }
+        // Dots cannot occur in a source binding name. Install these keys
+        // only for the contracts, after every initializer. A Changes result
+        // has no access to omitted fields via the eventual merged row.
+        let depth = self.scope.len();
+        self.scope.extend(results);
+        for clause in &function.ensures {
+            let (condition, ty) = self.expr(clause).map_err(|error| vec![error])?;
+            if ty != Ty::Bool {
+                return Err(vec![outside("a non-bool action postcondition", clause)]);
+            }
+            out.push_str(&format!("rt.postcondition({condition}); "));
+        }
+        self.scope.truncate(depth);
         if partial {
             // Initializers have all run. Retain only omitted stored fields
             // from the caller's current row, never id or computed metadata.
@@ -447,6 +469,10 @@ impl<'a> Translator<'a> {
             ExprKind::Var(name) => self
                 .lookup(name)
                 .ok_or_else(|| outside(&format!("`{name}`"), expr))?,
+            ExprKind::Project { base, field, .. } if matches!(&base.kind, ExprKind::Var(name) if name == "result") => {
+                self.lookup(&format!("result.{field}"))
+                    .ok_or_else(|| outside("this result field", expr))?
+            }
             ExprKind::Unary { op, value } => {
                 let (js, ty) = self.expr(value)?;
                 match (op, &ty) {

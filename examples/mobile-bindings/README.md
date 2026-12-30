@@ -194,9 +194,11 @@ Kotlin stdlib 2.0.21 and their dependencies cached. Use the Android
 environment [below](#reproduce-the-local-checks), including a fully booted,
 unlocked disposable emulator. The [installer](tests/install.sh) checks
 the emulator and package identities and refuses a preexisting demo.
-It requires the running process and a fresh UI hierarchy, force-stops
-the app, waits for the process to disappear, then repeats the launch
-and display checks. The installer uninstalls its demo on exit.
+It requires the running process and uses [Python 3](tests/validate-hierarchy.py)
+to parse a fresh XML hierarchy. Exactly one success label must appear in
+the demo's TextView and no failure label may appear. The installer
+force-stops the app, waits for the process to disappear, repeats the
+launch and display checks and uninstalls its demo on exit.
 
 ```sh
 cp -R "$MOBILE/android" "$ROOT/android-app"
@@ -205,6 +207,23 @@ cp "$ROOT/mobile.aar" "$ROOT/android-app/libs/"
 gradle --offline --no-daemon --max-workers=1 -p "$ROOT/android-app" assembleDebug
 APK="$ROOT/android-app/build/outputs/apk/debug/RequestDemo-debug.apk"
 "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$APK"
+bash "$MOBILE/tests/install.sh" "$APK"
+```
+
+For a focused local R8 check, build the `shrunk` variant in the same
+disposable copy. It uses the default optimize rules, is non-debuggable and
+uses the debug signing key for emulator testing only. Distribution signing
+remains unconfigured. Check the 16 KiB alignment, class mapping and
+merged consumer rule before installing it on the disposable emulator.
+
+```sh
+gradle --offline --no-daemon --max-workers=1 -p "$ROOT/android-app" assembleShrunk
+APK="$ROOT/android-app/build/outputs/apk/shrunk/RequestDemo-shrunk.apk"
+"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$APK"
+MAP="$ROOT/android-app/build/outputs/mapping/shrunk"
+grep -Fx '# compiler: R8' "$MAP/mapping.txt"
+grep -Fx 'dev.semaprax.Semaprax -> dev.semaprax.Semaprax:' "$MAP/mapping.txt"
+grep -F -- '-keep class dev.semaprax.Semaprax' "$MAP/configuration.txt"
 bash "$MOBILE/tests/install.sh" "$APK"
 ```
 
@@ -255,8 +274,8 @@ private test directory. Cleanup removes both.
 Run these two tests separately. They put mock tools in a private directory
 and check that a mismatched identity stops the script before installation,
 file transfer or use of an unexpected simulator. The Android test also
-rejects a stale success screen after a failed dump and a fresh failure
-screen. The scripts explicitly exit on failed identity checks because
+rejects stale, failed, malformed, duplicate and mixed displays as well
+as labels from the wrong package or widget class. The scripts explicitly exit on failed identity checks because
 macOS Bash 3.2 can continue after a false standalone `[[ ... ]]` under
 `set -e`.
 
@@ -387,6 +406,14 @@ native library unstripped and its bytes matched the AAR. The installed
 app displayed **Ticket 2 complete** before and after a force-stop on an
 API 35 arm64 emulator. The test uninstalled it. The separate R8 DEX
 client ran on that emulator. The debug APK itself was unshrunk.
+
+A second run used the complete `shrunk` APK and the same local AAR.
+R8 8.13.6 renamed the exception class and kept the native entry in the
+DEX. The merged configuration contained the AAR's consumer rule. The
+APK passed 16 KiB ZIP alignment and included the original native library
+byte for byte. It displayed **Ticket 2 complete** before and after a
+force-stop on an API 35 arm64 emulator. The installer removed the app.
+
 The unsigned Xcode Release bundle contained the Swift method and
 generated C symbol. Its executable targeted arm64 iOS 15 with SDK 26.5.
 A separate arm64 Simulator Release build displayed **Ticket 2 complete**

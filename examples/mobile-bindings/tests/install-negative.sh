@@ -42,12 +42,23 @@ case "$*" in
       printf 'dev.semaprax.demo\n'
     fi ;;
   'shell uiautomator dump '*)
+    good='<node index="0" text="Ticket 2 complete" class="android.widget.TextView" package="dev.semaprax.demo"/>'
     if [[ ! -f "$MOCK_STATE/restarted" ]]; then
-      printf '<node index="0" text="Ticket 2 complete" class="android.widget.TextView" package="dev.semaprax.demo"/>\n' > "$MOCK_STATE/screen"
+      printf '<hierarchy>%s</hierarchy>\n' "$good" > "$MOCK_STATE/screen"
     else
       touch "$MOCK_STATE/retried"
-      if [[ "$MOCK_MODE" == stale ]]; then exit 1; fi
-      printf '<node index="0" text="Binding check failed" class="android.widget.TextView" package="dev.semaprax.demo"/>\n' > "$MOCK_STATE/screen"
+      case "$MOCK_MODE" in
+        stale) exit 1 ;;
+        failed) xml='<node text="Binding check failed"/>' ;;
+        duplicate) xml="$good$good" ;;
+        mixed) xml="$good<node text=\"Binding check failed\"/>" ;;
+        wrong_package) xml='<node text="Ticket 2 complete" class="android.widget.TextView" package="other.demo"/>' ;;
+        wrong_class) xml='<node text="Ticket 2 complete" class="android.view.View" package="dev.semaprax.demo"/>' ;;
+        malformed) printf '<hierarchy>%s' "$good" > "$MOCK_STATE/screen"; exit 0 ;;
+        valid) xml="$good" ;;
+        *) exit 1 ;;
+      esac
+      printf '<hierarchy>%s</hierarchy>\n' "$xml" > "$MOCK_STATE/screen"
     fi ;;
   'shell cat '*) cat "$MOCK_STATE/screen" ;;
   'shell rm -f '*) : ;; # Preserve the old hierarchy deliberately.
@@ -77,7 +88,7 @@ refuse env MOCK_ABI=x86_64 bash "$installer" "$scratch/demo.apk"
 refuse env MOCK_REMOTE=/bad bash "$installer" "$scratch/demo.apk"
 refuse env MOCK_REMOTE=/bad bash "$dex" run "$scratch"
 echo "Android device, package, ABI and scratch mismatches refused"
-for mode in stale failed; do
+for mode in stale failed duplicate mixed wrong_package wrong_class malformed; do
   export MOCK_MODE="$mode" MOCK_STATE="$scratch/$mode"
   mkdir "$MOCK_STATE"
   if bash "$installer" "$scratch/demo.apk" > "$scratch/output" 2>&1; then
@@ -92,8 +103,17 @@ for mode in stale failed; do
   grep -Fxq uninstall "$MOCK_STATE/cleanup"
   if [[ "$mode" == stale ]]; then
     grep -Fq 'Ticket 2 complete' "$MOCK_STATE/screen"
-  else
+  elif [[ "$mode" == failed || "$mode" == mixed ]]; then
     grep -Fq 'Binding check failed' "$MOCK_STATE/screen"
   fi
   echo "relaunch rejected $mode hierarchy and cleaned up"
 done
+
+export MOCK_MODE=valid MOCK_STATE="$scratch/valid"
+mkdir "$MOCK_STATE"
+bash "$installer" "$scratch/demo.apk" > "$scratch/output" 2>&1
+[[ $(grep -c 'Android demo displayed Ticket 2 complete' "$scratch/output") == 2 ]] || exit 1
+for step in started stopped restarted retried; do test -f "$MOCK_STATE/$step"; done
+grep -Fxq cleanup "$MOCK_STATE/cleanup"
+grep -Fxq uninstall "$MOCK_STATE/cleanup"
+echo "relaunch accepted two fresh valid hierarchies and cleaned up"

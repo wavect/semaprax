@@ -10,6 +10,7 @@ device emu avd name | tr -d '\r' | grep -Fx -- "$AVD_NAME"
 [[ "$(device shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]] || exit 1
 [[ "$(device shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]] || exit 1
 package=dev.semaprax.demo
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 manifest=$("${ANDROID_HOME:?}/build-tools/35.0.0/aapt2" dump badging "$1")
 [[ "$manifest" == "package: name='$package' "* ]] || exit 1
 packages=$(device shell pm list packages -u | tr -d '\r')
@@ -46,7 +47,7 @@ observe_screen() {
     if grep -Fxq "$package" <<< "$processes" &&
        device shell uiautomator dump "$remote/screen.xml" >/dev/null 2>&1; then
       hierarchy=$(device shell cat "$remote/screen.xml")
-      if grep -Eq '<node [^>]* text="Ticket 2 complete"[^>]* class="android[.]widget[.]TextView"[^>]* package="dev[.]semaprax[.]demo"' <<< "$hierarchy"; then
+      if printf '%s' "$hierarchy" | python3 -IB "$script_dir/validate-hierarchy.py"; then
         echo "Android demo displayed Ticket 2 complete"
         return 0
       fi

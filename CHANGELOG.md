@@ -1,3 +1,9 @@
+## Test the Android app after shrinking
+
+- The [Android demo](examples/mobile-bindings/README.md#android) has
+  a local R8 build. The emulator test checks the exact TextView and
+  rejects duplicate or conflicting results on both launches (#3776, #3777).
+
 ## Reuse overlapping native searches
 
 - [Native `string_find`](docs/TEXT-TOOLKIT-V1.md#reusing-overlapping-searches)

@@ -13,6 +13,17 @@ apply plugin: 'com.android.application'
 android {
     namespace 'dev.semaprax.demo'
     compileSdk 35
+    buildTypes {
+        // Exercise the AAR's consumer rules in an installable local APK.
+        // Leave the release signing configuration untouched.
+        shrunk {
+            initWith release
+            debuggable false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.debug
+        }
+    }
     defaultConfig {
         applicationId 'dev.semaprax.demo'
         minSdk 34

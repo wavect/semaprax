@@ -113,6 +113,173 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         (variant.span().byte_range().start == offset).then(|| name.span())
     }
 
+    // Validate the entire correspondence before returning a position.
+    // None means a mismatch, Some(None) means a valid rewrite with no
+    // authored token at this offset (for instance the injected equality).
+    fn locate_match(
+        first: TokenTree,
+        generated: impl Iterator<Item = TokenTree>,
+        authored: impl Iterator<Item = TokenTree>,
+        offset: usize,
+    ) -> Option<Option<proc_macro2::Span>> {
+        let mut host = authored;
+        let TokenTree::Ident(selector) = host.next()? else {
+            return None;
+        };
+        let TokenTree::Group(arms) = host.next()? else {
+            return None;
+        };
+        if arms.delimiter() != Delimiter::Brace || host.next().is_some() {
+            return None;
+        }
+        let mut arms = arms.stream().into_iter().peekable();
+        let mut parsed = Vec::new();
+        loop {
+            let mut pattern = vec![arms.next()?];
+            if matches!(&pattern[0], TokenTree::Punct(p) if p.as_char() == '-') {
+                pattern.push(arms.next()?);
+            }
+            let wildcard = matches!(&pattern[0], TokenTree::Ident(id) if id == "_");
+            let valid = if pattern.len() == 1 {
+                matches!(&pattern[0], TokenTree::Ident(id) if id == "_" || id == "true" || id == "false")
+                    || matches!(&pattern[0], TokenTree::Literal(l) if l.to_string().parse::<i64>().is_ok())
+            } else {
+                matches!(&pattern[1], TokenTree::Literal(l) if format!("-{}", l).parse::<i64>().is_ok())
+            };
+            if !valid
+                || !matches!(arms.next()?, TokenTree::Punct(p) if p.as_char() == '=')
+                || !matches!(arms.next()?, TokenTree::Punct(p) if p.as_char() == '>')
+            {
+                return None;
+            }
+            let mut body = Vec::new();
+            while arms
+                .peek()
+                .is_some_and(|t| !matches!(t, TokenTree::Punct(p) if p.as_char() == ','))
+            {
+                body.push(arms.next()?);
+            }
+            if body.is_empty() {
+                return None;
+            }
+            let comma = arms.next().is_some();
+            parsed.push((pattern, body, wildcard));
+            if wildcard {
+                if arms.next().is_some() || parsed.len() < 2 || parsed.len() > 33 {
+                    return None;
+                }
+                break;
+            }
+            if !comma || parsed.len() > 32 {
+                return None;
+            }
+        }
+        let mut spx = std::iter::once(first).chain(generated);
+        let mut mapped = None;
+        for (pattern, body, wildcard) in &parsed {
+            if !wildcard {
+                if !matches!(spx.next()?, TokenTree::Ident(id) if id == "if") {
+                    return None;
+                }
+                let TokenTree::Ident(name) = spx.next()? else {
+                    return None;
+                };
+                if name != selector {
+                    return None;
+                }
+                if name.span().byte_range().start == offset {
+                    mapped = Some(selector.span());
+                }
+                for expected in ['=', '='] {
+                    if !matches!(spx.next()?, TokenTree::Punct(p) if p.as_char() == expected) {
+                        return None;
+                    }
+                }
+                for original in pattern {
+                    let token = spx.next()?;
+                    if token.to_string() != original.to_string() {
+                        return None;
+                    }
+                    if token.span().byte_range().start == offset {
+                        mapped = Some(original.span());
+                    }
+                }
+            }
+            let TokenTree::Group(group) = spx.next()? else {
+                return None;
+            };
+            if group.delimiter() != Delimiter::Brace {
+                return None;
+            }
+            let host_body: TokenStream = if let [TokenTree::Group(g)] = body.as_slice() {
+                if g.delimiter() == Delimiter::Brace {
+                    g.stream()
+                } else {
+                    body.iter().cloned().collect()
+                }
+            } else {
+                body.iter().cloned().collect()
+            };
+            let position = pair_arm(group.stream(), host_body, offset)?;
+            if group.span().byte_range().contains(&offset) {
+                mapped = position;
+            }
+            if !wildcard && !matches!(spx.next()?, TokenTree::Ident(id) if id == "else") {
+                return None;
+            }
+        }
+        if spx.next().is_some() {
+            return None;
+        }
+        Some(mapped)
+    }
+
+    fn pair_arm(
+        spx: TokenStream,
+        rust: TokenStream,
+        offset: usize,
+    ) -> Option<Option<proc_macro2::Span>> {
+        let mut generated = spx.into_iter().peekable();
+        let mut authored = rust.into_iter();
+        let mut mapped = None;
+        while let Some(token) = generated.next() {
+            if matches!(&token, TokenTree::Ident(id) if id == "let")
+                && matches!(generated.peek(), Some(TokenTree::Ident(id)) if id == "_")
+            {
+                generated.next();
+                if !matches!(generated.next()?, TokenTree::Punct(p) if p.as_char() == '=') {
+                    return None;
+                }
+                continue;
+            }
+            let original = authored.next()?;
+            if matches!(&original, TokenTree::Ident(id) if id == "match") {
+                return Some(locate_match(token, generated, authored, offset)?.or(mapped));
+            }
+            match (&token, &original) {
+                (TokenTree::Group(a), TokenTree::Group(b)) if a.delimiter() == b.delimiter() => {
+                    let inner = pair_arm(a.stream(), b.stream(), offset)?;
+                    if a.span().byte_range().contains(&offset) {
+                        mapped = inner.or_else(|| {
+                            if a.span_open().byte_range().start == offset {
+                                Some(b.span_open())
+                            } else if a.span_close().byte_range().start == offset {
+                                Some(b.span_close())
+                            } else {
+                                None
+                            }
+                        });
+                    }
+                }
+                (TokenTree::Group(_), _) | (_, TokenTree::Group(_)) => return None,
+                _ if token.to_string() != original.to_string() => return None,
+                _ if token.span().byte_range().start == offset => mapped = Some(original.span()),
+                _ => {}
+            }
+        }
+        authored.next().is_none().then_some(mapped)
+    }
+
     fn locate_tokens(
         spx: TokenStream,
         rust: TokenStream,
@@ -134,6 +301,9 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
                 continue;
             }
             let original = authored.next()?;
+            if matches!(&original, TokenTree::Ident(id) if id == "match") {
+                return locate_match(token, generated, authored, offset)?;
+            }
             if let (TokenTree::Ident(ty), TokenTree::Ident(name)) = (&token, &original) {
                 if ty == "Option" || ty == "Result" {
                     return locate_variant(ty.clone(), generated, name.clone(), authored, offset);
@@ -265,6 +435,45 @@ mod tests {
         let value =
             json!({"code": code, "schema":"semaprax.native-rust-sdk-diagnostic.v1", "span":span});
         format!("{value}\n")
+    }
+
+    #[test]
+    fn match_arm_locations_skip_generated_control_tokens() {
+        let host: TokenStream =
+            "fn f(tag:i64) -> i64 { match tag { -1 => { let n = 1; n }, 0 => 10, _ => 20, } }"
+                .parse()
+                .unwrap();
+        let source = "fn f(tag:i64) -> i64 { if tag == -1 { let n = 1; n } else if tag == 0 { 10 } else { 20 } }";
+        let at = |needle: &str| expression_location(source, &host, source.find(needle).unwrap());
+        assert!(at("tag ==").is_some());
+        assert!(at("let n").is_some());
+        assert!(at("10").is_some());
+        assert!(at("20").is_some());
+        assert_eq!(at("if tag"), None);
+        assert_eq!(at("else"), None);
+        let mismatch = source.replace("10", "11");
+        assert_eq!(
+            expression_location(&mismatch, &host, mismatch.find("20").unwrap()),
+            None
+        );
+    }
+
+    #[test]
+    fn match_arm_locations_follow_unit_calls_and_nested_dispatch() {
+        let text = "fn f(tag:i64) -> i64 { match tag { 1 => { note(tag); match tag { 2 => missing, _ => tag } }, _ => 99 } }";
+        let host = text.parse().unwrap();
+        let source = "fn f(tag:i64) -> i64 { if tag == 1 { let _ = note (tag); if tag == 2 { missing } else { tag } } else { 99 } }";
+        for needle in ["note", "missing", "99"] {
+            assert_eq!(
+                expression_location(source, &host, source.find(needle).unwrap()),
+                Some((1, text.find(needle).unwrap() + 1)),
+                "{needle}"
+            );
+        }
+        assert_eq!(
+            expression_location(source, &host, source.find("let _").unwrap()),
+            None
+        );
     }
 
     #[test]

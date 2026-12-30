@@ -5,6 +5,10 @@ use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 
+mod dispatch;
+#[cfg(test)]
+mod dispatch_tests;
+
 syn::custom_keyword!(bind);
 syn::custom_keyword!(state);
 syn::custom_keyword!(permit);
@@ -435,8 +439,7 @@ fn variant(input: ParseStream<'_>, result: &str) -> syn::Result<String> {
 
 // Keep the original token spelling on the expression-only path. When an
 // arm contains statements, lower it in place, never before its condition.
-// Only a complete if/else expression introduces statement scopes. Parse
-// else-if chains iteratively so only nested groups consume stack depth.
+// Parse else-if chains iteratively so only nested groups consume stack depth.
 fn body_expression(tokens: TokenStream, units: &[String], result: &str) -> syn::Result<String> {
     use syn::parse::Parser;
 
@@ -507,7 +510,11 @@ fn function_body(input: ParseStream<'_>, units: &[String], result: &str) -> syn:
         let value = body_expression(initializer, units, "")?;
         write!(body, "let {name} = {value}; ").unwrap();
     }
-    body.push_str(&body_expression(input.parse()?, units, result)?);
+    if input.peek(Token![match]) {
+        body.push_str(&dispatch::lower(input, units, result)?);
+    } else {
+        body.push_str(&body_expression(input.parse()?, units, result)?);
+    }
     Ok(body)
 }
 

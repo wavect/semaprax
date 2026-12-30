@@ -139,7 +139,7 @@ Bodies end in a SEMAPRAX expression. Immutable local bindings and
 The helper accepts scalar operands,
 calls, parentheses, comparisons, arithmetic, boolean operators,
 [signed `i64` bitwise expressions](../../docs/NATIVE-RUST-INTEROP-V1.md#scalar-bitwise-expressions) and
-`if` expressions. The SDK checks types, effects and arithmetic. No Rust
+`if` expressions. Use a [scalar `match`](#dispatch-on-a-scalar) for several cases. The SDK checks types, effects and arithmetic. No Rust
 expression is evaluated by the helper. The pure block above selects no imports or
 capabilities. Use the literal form below for custom IDs.
 Each call uses the SDK's checked free export with fresh admission.
@@ -701,6 +701,44 @@ equivalent literal was 897 bytes and 236 / 235 tokens. The
 previews first. Pass `--branches-only` after the executable path to
 repeat this pair with tiktoken 0.12.0. Counts exclude the Rust caller
 and build files.
+
+### Dispatch on a scalar
+
+Bind a Rust callback result once and use its name as the selector.
+The [working caller](../../examples/calculator-rust/inline-functions/dispatch.rs)
+declares both callbacks and grants the SDK `host.events`.
+
+```rust
+fn apply(value: i64) -> i64 uses { host.events } {
+    let tag = select(value);
+    match tag {
+        -1 => { record(-1); 1 / (tag + 1) },
+        0 => { record(0); 42 },
+        _ => { record(tag); tag + 2 },
+    }
+}
+```
+
+For `40` the caller observes one selection, one recording and the result
+`42`. For `-1` the recording precedes the checked division error. The
+helper emits an `if` chain over the immutable name. It never repeats the
+call. The Rust matcher still checks the original declaration, including
+the arm bodies. Replay with `bash scripts/opt3526.sh --dispatch-only`
+using the [native tools](#run-the-example) and an absolute `TMPDIR`.
+
+Use `match` as the last expression of a scalar function or branch. Give
+1–32 distinct cases of one type, then a required `_` fallback. Separate
+arms with commas. The last comma is optional. Patterns are `true`, `false`
+or signed decimal `i64` literals in canonical form (no separators,
+suffixes, leading zeros or negative zero). For local bindings, unit
+callbacks or a nested match, wrap the arm in braces. Guards, ranges,
+bindings in patterns and computed selectors are unsupported.
+
+For eight HTTP status codes, the declaration used 301 bytes and 92 tokens
+with either o200k_base or cl100k_base. The inline conditional chain used
+310 bytes and 109 tokens. The [comparison](../../scripts/opt3526_tokens.py)
+requires identical emitted source and SDK API previews. Run it with the
+path to `semaprax-inline`, then `--dispatch-only`, using tiktoken 0.12.0.
 
 ### Handle a fallible callback
 

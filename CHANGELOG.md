@@ -1,3 +1,9 @@
+## Scalar dispatch in Rust
+
+- [Match a callback result](crates/semaprax-inline/README.md#dispatch-on-a-scalar)
+  inside `semaprax!` with integer or boolean cases and a fallback. Only
+  the chosen arm runs. Editor locations follow nested cases (#3633).
+
 ## Web create retries
 
 - [Return to a draft](docs/WEBAPP-PROJECTION-V3.md#one-create-per-draft)

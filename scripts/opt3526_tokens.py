@@ -136,6 +136,21 @@ fn main() -> i64 { 0 }
 "#;
 }
 '''
+# Compare a multi-way dispatch with the previous inline spelling. The
+# emitted source must also agree, including the actual branch bodies.
+codes = (200, 201, 202, 204, 400, 401, 403, 404)
+header = """semaprax! {
+    mod http;
+    fn classify(status: i64) -> i64 {
+"""
+footer = "    }\n}\n"
+chain = header + "        " + " else ".join(
+    f"if status == {code} {{ {index} }}" for index, code in enumerate(codes)
+) + " else { 8 }\n" + footer
+dispatch = header + "        match status {\n" + "".join(
+    f"            {code} => {index},\n" for index, code in enumerate(codes)
+) + "            _ => 8,\n        }\n" + footer
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -143,14 +158,23 @@ pairs = [
     ("locals", local_bindings, block(directory / "locals.rs"), 1, 1),
     ("private", private_helper, block(directory / "private.rs"), 1, 0),
     ("branches", branches, block(directory / "branches.rs"), 1, 2),
+    ("dispatch", chain, dispatch, 1, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
 elif sys.argv[2:] == ["--branches-only"]:
     pairs = [pair for pair in pairs if pair[0] == "branches"]
+elif sys.argv[2:] == ["--dispatch-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "dispatch"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only or --branches-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only or --dispatch-only.")
 for name, explicit, short, exports, imports in pairs:
+    if name == "dispatch":
+        command = [sys.argv[1], "preview", "--source"]
+        if subprocess.check_output(command, input=explicit.encode()) != subprocess.check_output(
+            command, input=short.encode()
+        ):
+            sys.exit("Dispatch and conditional bodies differ.")
     api = preview(short)
     if (api != preview(explicit) or api.count(b"\nexport ") != exports
             or api.count(b"\nimport ") != imports):
@@ -158,5 +182,6 @@ for name, explicit, short, exports, imports in pairs:
 encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
-    for label, text in [("literal", explicit), ("block", short)]:
+    labels = ("if", "match") if name == "dispatch" else ("literal", "block")
+    for label, text in zip(labels, (explicit, short)):
         print(name, label, len(text.encode()), *(len(e.encode_ordinary(text)) for e in encodings))

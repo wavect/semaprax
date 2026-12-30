@@ -189,3 +189,61 @@ class CallReplay(unittest.TestCase):
             check_calls(query("shared_input", args=["1"]), old, new, "step")
         with self.assertRaises(ValueError):
             check_calls(query("changed_return"), old, old, "step")
+
+
+class BitwiseReplay(unittest.TestCase):
+    @staticmethod
+    def builtin(name, a, b):
+        return dict(call("core.num.i64_bit_" + name), args=[a, b])
+
+    def test_signed_results_and_default_refusal(self):
+        for name, a, b, expected in (
+            ("and", -1, 4294967295, "4294967295"),
+            ("or", -9223372036854775808, 1, "-9223372036854775807"),
+            ("xor", -1, 9223372036854775807, "-9223372036854775808"),
+        ):
+            with self.subTest(name=name):
+                item = node(self.builtin(name, integer(a), integer(b)), [])
+                with self.assertRaises(ValueError):
+                    side({"step": item}, "step", [], None)
+                self.assertEqual(
+                    side({"step": item}, "step", [], None, allow_bitwise=True)[
+                        "actual"
+                    ],
+                    expected,
+                )
+
+    def test_substituted_result_and_changed_return(self):
+        mask = self.builtin("and", result(), integer(1))
+        post = binary("==", mask, integer(1), "bool", id="odd")
+        strict = node(integer(1), [post])
+        weak = node(integer(1), [boolean(True)])
+        out = check(query("added_result", "2"), strict, weak, allow_bitwise=True)
+        self.assertEqual(out["before"]["check"]["status"], "rejected")
+        self.assertEqual(out["after"]["check"]["status"], "accepted")
+        changed = node(self.builtin("xor", integer(-1), integer(1)), [])
+        self.assertEqual(
+            check(query("changed_return"), weak, changed, allow_bitwise=True)["after"][
+                "actual"
+            ],
+            "-2",
+        )
+
+    def test_invalid_shapes_collisions_and_operand_faults(self):
+        good = self.builtin("and", integer(1), integer(2))
+        bad_calls = (
+            dict(good, args=[integer(1)]),
+            dict(good, args=[boolean(True), integer(2)]),
+            dict(good, ownership_mode="borrow"),
+            dict(good, id=""),
+            dict(good, callee="core.num.i64_bit_unknown"),
+        )
+        for bad in bad_calls:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                side({"step": node(bad, [])}, "step", [], None, allow_bitwise=True)
+        graph = {"step": node(good, []), good["callee"]: function(integer(0))}
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            side(graph, "step", [], None, allow_bitwise=True)
+        fault = self.builtin("or", binary("/", integer(1), integer(0)), integer(1))
+        with self.assertRaises(ValueError):
+            side({"step": node(fault, [])}, "step", [], None, allow_bitwise=True)

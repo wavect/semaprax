@@ -25,9 +25,9 @@ def _symbol(name, kind):
     return z3.Bool(name) if kind == "bool" else z3.BitVec(name, 64)
 
 
-def lower(node):
+def lower(node, *, allow_bitwise=False):
     """Align arguments by position. Keep the candidate answer free of the body."""
-    return _lower(node, body_terms.Lowerer())
+    return _lower(node, body_terms.Lowerer(allow_bitwise=allow_bitwise))
 
 
 def lower_calls(nodes, root):

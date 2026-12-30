@@ -36,6 +36,37 @@ one scalar result. It checks the module inventories and proves the selected
 body on each side before comparing them. Use [baseline review](AGAINST.md)
 for changes to interfaces, effects or other declarations.
 
+## Compare bitwise results
+
+Add `--bitwise` to both paired invocations to select
+`pure-bool-i64-bitwise.v1`. The profile admits the same three signed
+[bitwise operations](BODY_PROOF.md#checked-bitwise-arithmetic) as the
+standalone body checker. Use it without `--calls` or `--source`.
+A receipt binds the selected profile, both checked graphs and the
+tools. Replay requires the original full receipt.
+
+Consider a function that returns `i64_bit_and(x, 255)`. The
+[Rattle byte-prefix review](../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+asks whether the contract determines one answer. A similar question
+applies here. The guarantees `result >= 0` and `result <= 255`
+accept every byte. They allow 1 even when x is zero. The guarantee
+`result == i64_bit_and(x, 255)` selects exactly one answer.
+
+| Change | Check | Expected finding |
+| --- | --- | --- |
+| Keep the exact guarantee and body | `--require-unique` | Compatible |
+| Replace the exact guarantee by the range, keeping the body | `--require-unique` | Additional answers and ambiguity, with identical actual returns |
+| Keep the range and replace x in the body by `i64_bit_xor(x, 1)` | `--same-return` | Changed return, with the same permitted answers |
+
+The [live comparisons](test_refinement.py) exercise all three cases.
+For each satisfiable query, a separate graph evaluator uses signed Python
+integers to check both the original result and any proposed alternative.
+The interpreter then runs the actual bodies at the witness inputs. Only
+the graph evaluator substitutes a proposed answer. An unsatisfiable
+query still depends on the solver and the checked graph translation.
+The [concrete replay tests](test_refinement_replay.py) cover high bits,
+argument faults, malformed calls and identity collisions.
+
 ## Follow helper calls
 
 Add `--calls` to both paired invocations to select `pure-bool-i64-calls.v1`.

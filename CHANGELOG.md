@@ -1,3 +1,10 @@
+## Bitwise contract comparisons
+
+- [Compare masked results](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)
+  with `refinement.py --bitwise`. Check whether the candidate permits
+  extra answers or actually returns a different value. Replay verifies
+  concrete witnesses against the checked graphs and interpreter (#3609).
+
 ## Logarithmic skip-ahead
 
 - [Jump to the final value](docs/STANDARD-LIBRARY-V1.md#skipping-steps)

@@ -137,8 +137,9 @@ The standalone body command without `--baseline` also admits the exact
 `core.num.i64_bit_and`, `core.num.i64_bit_or` and `core.num.i64_bit_xor`
 identities on two by-value `i64` arguments. Both arguments must evaluate
 safely. A declaration using a builtin identity makes the graph ambiguous
-and is refused. Baseline comparisons, edit sessions and other review
-commands retain their previous admission rules.
+and is refused. For a paired comparison, use [refinement with `--bitwise`](REFINEMENT.md#compare-bitwise-results).
+The `--baseline` option here and edit sessions retain their previous
+admission rules.
 
 The checker models all 64 bits. AND with a nonnegative operand bounds the
 result between zero and that operand's upper bound. OR and XOR of two

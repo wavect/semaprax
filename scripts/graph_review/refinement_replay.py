@@ -4,6 +4,61 @@ import call_eval
 from regression import require
 
 
+_BITWISE = frozenset(
+    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
+)
+
+
+class _BitwiseEvaluator(call_eval.Evaluator):
+    """Concrete replay of the three exact scalar builtins, without Z3."""
+
+    def __init__(self, nodes):
+        require(
+            type(nodes) is dict and not (_BITWISE & nodes.keys()),
+            "ambiguous builtin identity",
+        )
+        super().__init__(nodes)
+
+    def expr(self, e, env, expected, depth=0):
+        if (
+            type(e) is not dict
+            or e.get("kind") != "call"
+            or type(e.get("callee")) is not str
+            or e["callee"] not in _BITWISE
+        ):
+            return super().expr(e, env, expected, depth)
+        self.tick()
+        require(
+            depth <= 80
+            and expected == "i64"
+            and e.get("type_id") == "i64"
+            and e.get("ownership_mode") == "value"
+            and type(e.get("args")) is list
+            and len(e["args"]) == 2,
+            "invalid builtin call",
+        )
+        a = self.expr(e["args"][0], env, "i64", depth + 1)
+        b = self.expr(e["args"][1], env, "i64", depth + 1)
+        require(type(e.get("id")) is str and e["id"], "missing call identity")
+        self.tick()
+        require(len(self.stack) < 80, "invalid call graph")
+        key = e["callee"]
+        value = (
+            a & b
+            if key == "core.num.i64_bit_and"
+            else a | b
+            if key == "core.num.i64_bit_or"
+            else a ^ b
+        )
+        require(call_eval.LO <= value <= call_eval.HI, "invalid builtin result")
+        return value
+
+
+def _evaluate(nodes, root, args, allow_bitwise):
+    worker = _BitwiseEvaluator(nodes) if allow_bitwise else None
+    return call_eval.evaluate(nodes, root, args, worker=worker)
+
+
 RESULT_QUERIES = (
     "added_result",
     "removed_result",
@@ -78,10 +133,10 @@ def _failure(nodes, root, observation, phase):
     return dict(status="rejected", **site)
 
 
-def side(nodes, root, args, value):
+def side(nodes, root, args, value, *, allow_bitwise=False):
     """Replay one witness against a complete normalized call graph."""
     node = nodes[root]
-    actual = call_eval.evaluate(nodes, root, args)
+    actual = _evaluate(nodes, root, args, allow_bitwise)
     if actual["failure"] is not None:
         return dict(
             admitted=False, actual=None, check=_failure(nodes, root, actual, "requires")
@@ -92,7 +147,7 @@ def side(nodes, root, args, value):
         # A shallow, private graph copy replaces just the result-producing
         # expression. The original bindings and ordered guards stay intact.
         probe = dict(node, body=_literal(node["return_type_id"], value))
-        alternate = call_eval.evaluate({**nodes, root: probe}, root, args)
+        alternate = _evaluate({**nodes, root: probe}, root, args, allow_bitwise)
         check = (
             dict(status="accepted", phase="ensures")
             if alternate["failure"] is None
@@ -107,7 +162,7 @@ def _signature(node):
     return node["id"], [p["type_id"] for p in node["params"]], node["return_type_id"]
 
 
-def check(query, old_node, new_node):
+def check(query, old_node, new_node, *, allow_bitwise=False):
     """Accept only a concrete witness for the named direction on the given graphs."""
     try:
         return check_calls(
@@ -115,12 +170,13 @@ def check(query, old_node, new_node):
             {old_node["id"]: old_node},
             {new_node["id"]: new_node},
             old_node["id"],
+            allow_bitwise=allow_bitwise,
         )
     except (AttributeError, KeyError, TypeError) as exc:
         raise ValueError("invalid refinement witness or graph") from exc
 
 
-def check_calls(query, old_nodes, new_nodes, root):
+def check_calls(query, old_nodes, new_nodes, root, *, allow_bitwise=False):
     """Replay a witness using the complete old and new call inventories."""
     try:
         old_node, new_node = old_nodes[root], new_nodes[root]
@@ -136,7 +192,8 @@ def check_calls(query, old_nodes, new_nodes, root):
             _signature(old_node) == _signature(new_node), "witness signature mismatch"
         )
         before, after = (
-            side(nodes, root, args, value) for nodes in (old_nodes, new_nodes)
+            side(nodes, root, args, value, allow_bitwise=allow_bitwise)
+            for nodes in (old_nodes, new_nodes)
         )
         old, new = before["admitted"], after["admitted"]
         left = before["check"]["status"] == "accepted"

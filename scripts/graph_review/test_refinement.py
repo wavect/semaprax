@@ -279,6 +279,71 @@ class Installed(unittest.TestCase):
             ["changed_return"],
         )
 
+    def test_bitwise_masked_range_uniqueness_and_replay(self):
+        body = "i64_bit_and(x, 255)"
+        exact = source((), ("result == i64_bit_and(x, 255)",), body)
+        loose = source((), ("result >= 0", "result <= 255"), body)
+        self.assertIn(b"unsupported call target", self.run_pair(exact, exact, 2))
+        exact_report = self.run_pair(exact, exact, 0, "--bitwise", "--require-unique")
+        self.assertEqual(exact_report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(exact_report["status"], "compatible")
+        report = self.run_pair(exact, loose, 3, "--bitwise", "--require-unique")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(report["violations"], ["added_result", "after_ambiguous"])
+        rows = {q["name"]: q for q in report["queries"]}
+        self.assertEqual(rows["changed_return"]["status"], "unsat")
+        self.assertEqual(
+            rows["added_result"]["checks"]["before"]["check"]["status"], "rejected"
+        )
+        receipt = self.work / "receipt"
+        receipt.write_bytes(r.review.encode(report))
+        brief = self.run_pair(
+            exact,
+            loose,
+            3,
+            "--bitwise",
+            "--require-unique",
+            "--verify",
+            receipt,
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["profile"], report["profile"])
+        self.assertEqual(brief["evidence"], r.review.digest(receipt.read_bytes()))
+        ambiguity = rows["after_ambiguous"]
+        self.assertEqual(ambiguity["status"], "sat")
+        actual = int(ambiguity["checks"]["after"]["actual"])
+        self.assertEqual(actual, int(ambiguity["arguments"][0]) & 255)
+        self.assertNotEqual(int(ambiguity["value"]), actual)
+        observation = report["observations"][ambiguity["observation"]]
+        for side in ("before", "after"):
+            self.assertEqual(observation[side]["kind"], "returned")
+            self.assertEqual(
+                int(observation[side]["evidence"]["outcome"]["value"]), actual
+            )
+
+    def test_bitwise_changed_return_and_option_conflicts(self):
+        contract = ("result >= 0", "result <= 255")
+        old = source((), contract, "i64_bit_and(x, 255)")
+        new = source((), contract, "i64_bit_and(i64_bit_xor(x, 1), 255)")
+        report = self.run_pair(old, new, 3, "--bitwise", "--same-return")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(report["violations"], ["changed_return"])
+        changed = next(q for q in report["queries"] if q["name"] == "changed_return")
+        self.assertEqual(changed["status"], "sat")
+        x = int(changed["arguments"][0])
+        self.assertEqual(int(changed["checks"]["before"]["actual"]), x & 255)
+        self.assertEqual(int(changed["checks"]["after"]["actual"]), (x ^ 1) & 255)
+        observation = report["observations"][changed["observation"]]
+        for side in ("before", "after"):
+            self.assertEqual(observation[side]["kind"], "returned")
+            self.assertEqual(
+                observation[side]["evidence"]["outcome"]["value"],
+                changed["checks"][side]["actual"],
+            )
+        self.run_pair(old, new, 2, "--bitwise", "--calls")
+        self.run_pair(old, new, 2, "--bitwise", "--source", self.old)
+
     def test_disjoint_and_guard_sites(self):
         old = source(("x < 0",))
         new = source(("x >= 0",))

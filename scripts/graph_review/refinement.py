@@ -42,6 +42,7 @@ EXIT = {
 
 
 CALL_PROFILE = "pure-bool-i64-calls.v1"
+BITWISE_PROFILE = "pure-bool-i64-bitwise.v1"
 
 
 def pins(compiler, calls=False):
@@ -72,11 +73,11 @@ def pins(compiler, calls=False):
     return tools
 
 
-def proof(compiler, source, info, node, inventory=None):
+def proof(compiler, source, info, node, inventory=None, bitwise=False):
     if inventory is None:
         import body_proof
 
-        row = body_proof.prove(node)
+        row = body_proof.prove(node, allow_bitwise=bitwise)
     else:
         import call_proof
         import call_replay
@@ -107,7 +108,13 @@ def proof(compiler, source, info, node, inventory=None):
         if item["status"] == "refuted":
             if inventory is None:
                 item["replay"] = body_replay.replay(
-                    compiler, source, info["revision"], info["compiler"], node, item
+                    compiler,
+                    source,
+                    info["revision"],
+                    info["compiler"],
+                    node,
+                    item,
+                    allow_bitwise=bitwise,
                 )
             else:
                 item["replay"] = call_replay.replay(
@@ -155,7 +162,9 @@ def validate_observation(actual, expected, root):
         )
 
 
-def replay(compiler, sources, snapshots, nodes, queries, inventories=None):
+def replay(
+    compiler, sources, snapshots, nodes, queries, inventories=None, *, bitwise=False
+):
     # A model is checked against the graph on every use. Only actual body
     # executions can be shared, keyed by positional arguments within this run.
     observations, seen = [], {}
@@ -167,7 +176,7 @@ def replay(compiler, sources, snapshots, nodes, queries, inventories=None):
             if query["status"] != "sat":
                 continue
             checked = (
-                refinement_replay.check(query, *nodes)
+                refinement_replay.check(query, *nodes, allow_bitwise=bitwise)
                 if inventories is None
                 else refinement_replay.check_calls(query, *inventories, nodes[0]["id"])
             )
@@ -246,12 +255,16 @@ def generate(
     same_return=False,
     require_unique=False,
     calls=False,
+    bitwise=False,
 ):
     policy = dict(
         equivalent=equivalent, same_return=same_return, require_unique=require_unique
     )
     require(
-        type(calls) is bool and all(type(v) is bool for v in policy.values()),
+        type(calls) is bool
+        and type(bitwise) is bool
+        and not (calls and bitwise)
+        and all(type(v) is bool for v in policy.values()),
         "invalid policy",
     )
     require(type(root) is str and 0 < len(root.encode()) <= 512, "invalid root")
@@ -272,7 +285,7 @@ def generate(
             info, inventory = call_snapshot(compiler, raw, tools["compiler"], root)
         else:
             info, _, (_, inventory, _) = prove_body._snapshot(
-                compiler, raw, tools["compiler"]
+                compiler, raw, tools["compiler"], allow_bitwise=bitwise
             )
         require(
             root in inventory and info["compiler"] == tools["compiler"],
@@ -284,7 +297,7 @@ def generate(
     shape = signature(nodes[0])
     require(signature(nodes[1]) == shape, "target signature changed")
     proofs = [
-        proof(compiler, raw, info, node, inventory)
+        proof(compiler, raw, info, node, inventory, bitwise)
         for raw, info, node, inventory in zip(
             sources, snapshots, nodes, inventories, strict=True
         )
@@ -294,11 +307,17 @@ def generate(
         terms = (
             [refinement_terms.lower_calls(inv, root) for inv in inventories]
             if calls
-            else [refinement_terms.lower(node) for node in nodes]
+            else [refinement_terms.lower(node, allow_bitwise=bitwise) for node in nodes]
         )
         queries = refinement_queries.compare(*terms)
         observations = replay(
-            compiler, sources, snapshots, nodes, queries, inventories if calls else None
+            compiler,
+            sources,
+            snapshots,
+            nodes,
+            queries,
+            inventories if calls else None,
+            bitwise=bitwise,
         )
     status, violations = decide(proofs, queries, policy)
     require(
@@ -310,7 +329,11 @@ def generate(
         schema="semaprax.contract-refinement.v1",
         authority="none",
         root=root,
-        profile=CALL_PROFILE if calls else "pure-bool-i64.v1",
+        profile=CALL_PROFILE
+        if calls
+        else BITWISE_PROFILE
+        if bitwise
+        else "pure-bool-i64.v1",
         signature=shape,
         policy=policy,
         tools=tools,
@@ -514,7 +537,11 @@ def render(report, limit=None, prior=None):
         groups.setdefault(key, dict(names=[], **witness))["names"].append(q["name"])
     brief = dict(
         schema="semaprax.contract-refinement-brief.v1",
-        **({"profile": CALL_PROFILE} if report.get("profile") == CALL_PROFILE else {}),
+        **(
+            {"profile": report["profile"]}
+            if report.get("profile") in (CALL_PROFILE, BITWISE_PROFILE)
+            else {}
+        ),
         evidence=review.digest(wire),
         **{
             k: report[k]
@@ -581,6 +608,7 @@ def main(argv=None):
         help="emit a bounded brief with complete witnesses",
     )
     for option, help_text in (
+        ("bitwise", "check scalar i64 AND, OR and XOR in a paired comparison"),
         ("calls", "expand checked acyclic helpers and concrete generic instances"),
         ("equivalent", "also reject gained inputs and removed permissions"),
         ("require-unique", "reject ambiguous candidate results"),
@@ -611,6 +639,7 @@ def main(argv=None):
                     args.before
                     or args.after
                     or args.calls
+                    or args.bitwise
                     or args.equivalent
                     or args.same_return
                     or args.require_unique
@@ -643,6 +672,7 @@ def main(argv=None):
                 same_return=args.same_return,
                 require_unique=args.require_unique,
                 calls=args.calls,
+                bitwise=args.bitwise,
             )
         wire = render(report, args.max_bytes, prior)
         if args.verify is not None:

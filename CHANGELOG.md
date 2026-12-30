@@ -1,3 +1,9 @@
+## Keep large Web integers exact on older engines
+
+- Generated sites preserve numeric tokens when JSON revivers lack source
+  context. The mobile Chromium check follows a maximum ticket through
+  completion, reload, editing and a stale cancellation (#3751).
+
 ## Reserve Web fields for named actions
 
 - The [full-stack request tracker](examples/request-web/README.md#run-the-full-stack-tracker)

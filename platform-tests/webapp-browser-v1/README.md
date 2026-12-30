@@ -1572,3 +1572,19 @@ WORDS="$(mktemp -d)/words"
 node word-operations.mjs "$WORDS"
 SEMAPRAX_WORDS_ROOT="$WORDS" ./node_modules/.bin/playwright test tests/words.spec.mjs --workers=1
 ```
+
+## Mobile integer compatibility
+
+Generate the [tracker](../../examples/request-web/README.md#run-the-full-stack-tracker)
+first. From this directory, point `TRACKER` at its verified site.
+
+```sh
+node json-compat.mjs "$TRACKER"
+SEMAPRAX_TRACKER_ROOT="$TRACKER" ./node_modules/.bin/playwright test tests/mobile-integers.spec.mjs --workers=1
+```
+
+The Node check compares exact numbers, references, quoted values and
+malformed syntax with and without reviver source context. The Chromium
+test masks that feature in a 390 by 844 touch viewport. It checks the
+largest ticket through actions, reload and a title edit. This simulates
+a browser capability gap. Safari and Android WebView require separate runs.

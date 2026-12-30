@@ -252,8 +252,12 @@ the basename or output directory.
   JSON `i64`, `f64`, and reference fields require
   number tokens; quoted numeric strings are rejected. Browser form controls
   still accept decimal text and encode it as a number token. `i64` values
-  round-trip exactly. With JSON source-token support, integer and reference
-  fields accept a decimal or exponent token only when its exact value is a
+  round-trip exactly. When the engine omits the original numeric token
+  from its JSON reviver, the decoder validates the input first, then tags
+  string and numeric values separately before decoding. This extra pass
+  preserves numeric precision in older WebViews with BigInt support.
+  Integer and reference fields accept decimal and exponent tokens only
+  when their exact value is a
   signed 64-bit integer. For example, `9007199254740993.0` is accepted,
   while `1.00000000000000001` and `1e-9999` are rejected. The decoder
   expands at most 19 digits for integer conversion.

@@ -63,9 +63,21 @@ class Raw { constructor(source) { this.source = source; } }
 // JSON numeric tokens stay distinguishable from form controls, whose values
 // are decimal strings decoded by the browser before it serializes a request.
 export const isJSONNumber = (value) => value instanceof Raw || typeof value === "number";
-// JSON.parse that keeps number source text (exact big ints) where the engine supports it.
-export const parseJSON = (text) =>
-  JSON.parse(text, (k, v, ctx) => (typeof v === "number" && ctx && typeof ctx.source === "string" ? new Raw(ctx.source) : v));
+// Older WebViews don't expose the original number to a JSON reviver.
+// Validate first, so rewriting a token can never make bad JSON acceptable.
+// Tag every string value as well as every number. Keys stay unchanged, even
+// when escaped or repeated. The second parse handles escapes and nesting.
+const sourceTokens = JSON.parse("0", (_, value, ctx) => ctx?.source) === "0";
+function parseWithTags(text) {
+  JSON.parse(text);
+  const tagged = text.replace(/"(?:[^"\\]|\\.)*"(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (token, key) => key ? token : token[0] === '"' ? '"s' + token.slice(1) : '"n' + token + '"');
+  return JSON.parse(tagged, (_, v) => typeof v !== "string" ? v
+    : v[0] === "n" ? new Raw(v.slice(1)) : v.slice(1));
+}
+export const parseJSON = sourceTokens
+  ? text => JSON.parse(text, (_, v, ctx) => typeof v === "number" ? new Raw(ctx.source) : v)
+  : parseWithTags;
 
 const BAD_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const INT_ERR = "must be an integer within the signed 64-bit range";

@@ -148,8 +148,10 @@ Java Activity. Use Gradle 8.14.3 with Android Gradle Plugin 8.13.0,
 Kotlin stdlib 2.0.21 and their dependencies cached. Use the Android
 environment [below](#reproduce-the-local-checks), including a fully booted,
 unlocked disposable emulator. The [installer](tests/install.sh) checks
-the emulator and package identities, refuses a preexisting demo, reads
-the UI hierarchy on that emulator and uninstalls the demo on exit.
+the emulator and package identities and refuses a preexisting demo.
+It requires the running process and a fresh UI hierarchy, force-stops
+the app, waits for the process to disappear, then repeats the launch
+and display checks. The installer uninstalls its demo on exit.
 
 ```sh
 cp -R "$MOBILE/android" "$ROOT/android-app"
@@ -202,6 +204,21 @@ lose the success label. Recognition can fail if the simulator displays
 an alert or if the installed text recognition model gives a different
 reading. Each screenshot moves from the demo's temporary sandbox to the
 private test directory. Cleanup removes both.
+
+### Check refusal paths without a device
+
+Run these two tests separately. They put mock tools in a private directory
+and check that a mismatched identity stops the script before installation,
+file transfer or use of an unexpected simulator. The Android test also
+rejects a stale success screen after a failed dump and a fresh failure
+screen. The scripts explicitly exit on failed identity checks because
+macOS Bash 3.2 can continue after a false standalone `[[ ... ]]` under
+`set -e`.
+
+```sh
+/bin/bash "$MOBILE/tests/ios-negative.sh"
+/bin/bash "$MOBILE/tests/install-negative.sh"
+```
 
 ## Integrate the sources directly
 
@@ -322,8 +339,9 @@ names survived shrinking and all four methods ran on ART.
 
 The debug APK passed the 16 KiB ZIP alignment check. Gradle left the
 native library unstripped and its bytes matched the AAR. The installed
-app displayed **Ticket 2 complete** on an API 35 arm64 emulator and the
-test uninstalled it. R8 coverage is for the separate DEX client only.
+app displayed **Ticket 2 complete** before and after a force-stop on an
+API 35 arm64 emulator. The test uninstalled it. The separate R8 DEX
+client ran on that emulator. The debug APK itself was unshrunk.
 The unsigned Xcode Release bundle contained the Swift method and
 generated C symbol. Its executable targeted arm64 iOS 15 with SDK 26.5.
 A separate arm64 Simulator Release build displayed **Ticket 2 complete**

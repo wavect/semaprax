@@ -23,12 +23,12 @@ device() { adb -s "$ANDROID_SERIAL" "$@"; }
 
 run_caller() {
   local work=$1
-  [[ "${ANDROID_SERIAL:?set the disposable emulator serial}" =~ ^emulator-[0-9]+$ ]]
+  [[ "${ANDROID_SERIAL:?set the disposable emulator serial}" =~ ^emulator-[0-9]+$ ]] || exit 1
   device emu avd name | tr -d '\r' | grep -Fx -- "${AVD_NAME:?set the expected AVD name}"
   device shell getprop ro.product.cpu.abi | grep -Fx arm64-v8a
   device shell getprop ro.build.version.sdk | grep -Fx 35
   remote=$(device shell mktemp -d /data/local/tmp/semaprax.XXXXXX)
-  [[ "$remote" =~ ^/data/local/tmp/semaprax\.[A-Za-z0-9]+$ ]]
+  [[ "$remote" =~ ^/data/local/tmp/semaprax\.[A-Za-z0-9]+$ ]] || exit 1
   trap 'device shell rm -f "$remote/classes.dex" "$remote/libsemaprax.so"; device shell rmdir "$remote"' EXIT
   device push "$work/libsemaprax.so" "$work/classes.dex" "$remote/"
   device shell chmod 500 "$remote/libsemaprax.so"

@@ -2,6 +2,9 @@
 
 - The [SwiftUI demo](examples/mobile-bindings/README.md#ios) displayed
   the checked ticket result on both launches in iOS 26.5 Simulator (#3766).
+- The [Android demo](examples/mobile-bindings/README.md#android) passed
+  a force-stop and relaunch on API 35. Both platforms now exit explicitly
+  on mismatched test identities under macOS Bash 3.2 (#3767, #3768).
 
 ## Search for a delimiter without building a prefix table
 

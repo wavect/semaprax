@@ -82,16 +82,18 @@ The [inductive lowerer](induct_variants.py) requires a recursive module
 with a Copy variant in a function signature. Contracts must be call-free.
 It gives each call site its own symbolic result. A function's parameters
 and all the abstract results together may occupy 64 scalar slots including
-tags and inactive fields. Each case used for ranking may carry at most one
-i64. The following steps apply to each function.
+tags and inactive fields. The following steps apply to each function.
 
 1. Establish that the admitted input set is nonempty. Check argument
    evaluation, callee preconditions and body safety for arbitrary abstract
    results. This conservative step can leave a safe body incomplete.
 2. Derive when each call is selected from its guarded safety expression.
    The rank is a tuple in parameter order. Each i64 contributes itself.
-   A variant contributes the selected integer field, or zero when absent.
-   Ignore Boolean parameters. On every selected recursive edge the caller
+   A variant contributes the active case's i64 fields in declaration order.
+   Ignore booleans. Pad each case on the right with zeros up to the largest
+   integer field count in that variant, with a minimum width of one. Inactive
+   fields cannot affect the rank. The report lists each contributing
+   parameter position once. On every selected recursive edge the caller
    and callee tuples must have equal positive length, have only nonnegative
    values and decrease lexicographically.
 3. Use each selected callee's postconditions to check the caller's
@@ -102,6 +104,15 @@ i64. The following steps apply to each function.
    return can be permitted by a weak summary yet never occur. Only a
    concrete fault confirmed by graph evaluation and an interpreter trace
    earns a refutation. Failed descent leaves the proof incomplete.
+
+For a [nested countdown](variant-grid.spx), substitute `variant-grid.spx`
+in the command above. Each call within a row reduces the column count.
+At column zero, a new row reduces the row count and resets the column
+count to three. The intermediate Boolean field must survive every step.
+The two integer fields range independently from zero through i64 MAX.
+The proof also covers the empty case. Replacing `c - 1` with `c` leaves
+an unproved step. Replacing it with `c - 2` exposes a precondition
+violation when the column count is one.
 
 Try changing `n - 1` to `n - 0` for a rejected rank, or to `n - 2` for a
 replayed precondition violation on Tick(1). The latter occurs outside the

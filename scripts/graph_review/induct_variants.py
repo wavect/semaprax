@@ -26,13 +26,20 @@ def rank(node, values, types):
         if t == "i64":
             out.append(value)
             continue
-        n = z3.BitVecVal(0, 64)
+        # Give each variant a fixed width across all its cases. The graph
+        # validates declaration order. Short cases contribute trailing zeros,
+        # so a following parameter cannot shift into an inactive field.
+        zero = z3.BitVecVal(0, 64)
+        payload = [zero]
         for tag, fields in enumerate(types[t][1].values()):
-            integers = [field for field, ty in fields.items() if ty == "i64"]
-            require(len(integers) <= 1, "ambiguous payload rank")
-            if integers:
-                n = z3.If(value.tag == tag, value.fields[integers[0]], n)
-        out.append(n)
+            integers = (field for field, ty in fields.items() if ty == "i64")
+            for position, field in enumerate(integers):
+                if position == len(payload):
+                    payload.append(zero)
+                payload[position] = z3.If(
+                    value.tag == tag, value.fields[field], payload[position]
+                )
+        out.extend(payload)
     return out
 
 

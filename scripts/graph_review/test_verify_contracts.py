@@ -74,18 +74,26 @@ class VariantRank(unittest.TestCase):
         import variant_calls
         import z3
 
-        bv = lambda n: z3.BitVecVal(n, 64)
+        def bv(n):
+            return z3.BitVecVal(n, 64)
+
         node = {"params": [{"type_id": "State"}, {"type_id": "i64"}]}
         types = {
-            "State": (None, {
-                "Pair": {"z_outer": "i64", "flag": "bool", "a_inner": "i64"},
-                "Single": {"only": "i64"},
-                "Empty": {"enabled": "bool"},
-            })
+            "State": (
+                None,
+                {
+                    "Pair": {"z_outer": "i64", "flag": "bool", "a_inner": "i64"},
+                    "Single": {"only": "i64"},
+                    "Empty": {"enabled": "bool"},
+                },
+            )
         }
         fields = {
-            "z_outer": bv(5), "flag": z3.BoolVal(True), "a_inner": bv(9),
-            "only": bv(-7), "enabled": z3.BoolVal(False),
+            "z_outer": bv(5),
+            "flag": z3.BoolVal(True),
+            "a_inner": bv(9),
+            "only": bv(-7),
+            "enabled": z3.BoolVal(False),
         }
         for tag, expected in ((0, [5, 9, 3]), (1, [7, 0, 3]), (2, [0, 0, 3])):
             with self.subTest(tag=tag):
@@ -94,7 +102,9 @@ class VariantRank(unittest.TestCase):
                     case_fields.update(z_outer=bv(-5), a_inner=bv(-9), only=bv(7))
                 value = variant_calls.Value(bv(tag), case_fields)
                 result = induct_variants.rank(node, [value, bv(3)], types)
-                self.assertEqual([z3.simplify(x).as_signed_long() for x in result], expected)
+                self.assertEqual(
+                    [z3.simplify(x).as_signed_long() for x in result], expected
+                )
 
         empty_types = {"State": (None, {"Empty": {"enabled": "bool"}})}
         value = variant_calls.Value(bv(0), {"enabled": z3.BoolVal(True)})
@@ -105,7 +115,9 @@ class VariantRank(unittest.TestCase):
         import induct_variants
         import z3
 
-        bv = lambda n: z3.BitVecVal(n, 64)
+        def bv(n):
+            return z3.BitVecVal(n, 64)
+
         cases = (
             ([2, 1, 4], [1, 9, 4], True),
             ([2, 1, 4], [1, -1, 4], False),
@@ -115,7 +127,9 @@ class VariantRank(unittest.TestCase):
         )
         for before, after, expected in cases:
             with self.subTest(before=before, after=after):
-                formula = induct_variants.descent(list(map(bv, before)), list(map(bv, after)))
+                formula = induct_variants.descent(
+                    list(map(bv, before)), list(map(bv, after))
+                )
                 self.assertEqual(z3.is_true(z3.simplify(formula)), expected)
         self.assertIsNone(induct_variants.descent([bv(1)], [bv(0), bv(0)]))
         self.assertIsNone(induct_variants.descent([], []))
@@ -386,6 +400,80 @@ fn main() -> i64
         )
         self.run_check(LONG, 2, "--verify", receipt)
         self.run_check(CALLS, 2, "--variant-induction")
+
+    def test_variant_grid_induction_and_failures(self):
+        grid = (HERE / "variant-grid.spx").read_text()
+        mode = "--variant-induction"
+        report = self.run_check(grid, 0, mode)
+        scan = next(r for r in report["functions"] if r["id"] == "grid.scan")
+        self.assertEqual(scan["rank"], [0])
+        calls = [o for o in scan["obligations"] if o["phase"] == "decrease"]
+        self.assertEqual([o["reason"] for o in calls], ["strict descent"] * 2)
+        self.assertEqual(len({o["clause"] for o in calls}), 2)
+        receipt = self.root / "grid-proof"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(
+            grid, 0, mode, "--verify", receipt, "--compact", "--max-bytes", "2048"
+        )
+        self.assertEqual(brief["full"], verify.review.digest(receipt.read_bytes()))
+        self.run_check(
+            grid.replace("columns: 3", "columns: 2"), 2, mode, "--verify", receipt
+        )
+
+        # A nondecreasing inner counter, a larger outer counter with a smaller
+        # inner one, and a negative rank must all block the caller's proof.
+        for change in (
+            grid.replace("c - 1", "c"),
+            grid.replace(
+                "rows: r, mark: m, columns: c - 1", "rows: 1, mark: m, columns: c - 1"
+            ),
+            grid.replace("c >= 0", "c >= -1"),
+        ):
+            with self.subTest(change=change):
+                blocked = self.run_check(change, 4, mode)
+                for row in blocked["functions"]:
+                    self.assertEqual(row["status"], "incomplete")
+                    self.assertNotIn("replay", row)
+                self.assertTrue(
+                    any(
+                        o["reason"] == "rank rejected"
+                        for row in blocked["functions"]
+                        for o in row["obligations"]
+                    )
+                )
+
+        bad = self.run_check(grid.replace("c - 1", "c - 2"), 3, mode)
+        scan = next(r for r in bad["functions"] if r["id"] == "grid.scan")
+        evidence = scan["replay"]
+        self.assertEqual(evidence["args"][0]["fields"]["grid.columns"], "1")
+        self.assertEqual(evidence["failure"]["phase"], "requires")
+        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+
+    def test_variant_grid_mutual_edges(self):
+        grid = (HERE / "variant-grid.spx").read_text()
+        prefix, rest = grid.split('@id("grid.scan")')
+        scan, main = rest.split('@id("app.main")')
+        # Each step crosses functions. Resetting the second coordinate
+        # on the outer step is valid in both directions of the cycle.
+        mutual = (
+            prefix
+            + '@id("grid.scan")'
+            + scan.replace("=> scan(", "=> next(")
+            + '@id("grid.next")'
+            + scan.replace("fn scan(", "fn next(")
+            + '@id("app.main")'
+            + main
+        )
+        mode = "--variant-induction"
+        report = self.run_check(mutual, 0, mode)
+        for row in report["functions"]:
+            if row["id"] != "app.main":
+                self.assertEqual(row["component"], ["grid.next", "grid.scan"])
+                self.assertEqual(
+                    sum(o["reason"] == "strict descent" for o in row["obligations"]), 2
+                )
+        stalled = self.run_check(mutual.replace("r - 1", "r", 1), 4, mode)
+        self.assertTrue(all(r["status"] == "incomplete" for r in stalled["functions"]))
 
     def test_variant_induction_checks_descent_and_false_alarms(self):
         incomplete = self.run_check(

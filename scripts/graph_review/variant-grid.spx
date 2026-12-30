@@ -1,0 +1,42 @@
+module grid;
+
+@id("grid.type")
+variant Grid {
+    @id("grid.cell")
+    Cell {
+        @id("grid.rows")
+        rows: i64,
+        @id("grid.mark")
+        mark: bool,
+        @id("grid.columns")
+        columns: i64,
+    },
+    @id("grid.empty")
+    Empty,
+}
+
+@id("grid.scan")
+fn scan(grid: Grid) -> bool
+    requires match grid {
+        Grid::Cell { rows: r, mark: m, columns: c } => r >= 0 && c >= 0,
+        Grid::Empty {} => true,
+    }
+    ensures match grid {
+        Grid::Cell { rows: r, mark: m, columns: c } => result == m,
+        Grid::Empty {} => !result,
+    }
+{
+    match grid {
+        Grid::Cell { rows: r, mark: m, columns: c } if c > 0 => scan(Grid::Cell { rows: r, mark: m, columns: c - 1 }),
+        Grid::Cell { rows: r, mark: m, columns: c } if r > 0 => scan(Grid::Cell { rows: r - 1, mark: m, columns: 3 }),
+        Grid::Cell { rows: r, mark: m, columns: c } => m,
+        Grid::Empty {} => false,
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 1
+{
+    if (scan(Grid::Cell { rows: 4, mark: true, columns: 3 })) { 1 } else { 0 }
+}

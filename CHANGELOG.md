@@ -1,3 +1,10 @@
+## Reduce checked running sums in native code
+
+- [Packed integer decoding](docs/BEND2-REVIEW.md#reducing-the-running-checksum)
+  took 3.677 ms at the median on arm64 macOS, down from 5.586 ms.
+  The executable grew by 848 bytes. The fast path checks the sum
+  before using one subtraction (#3715, #3716).
+
 ## Check whether a recursive contract determines the answer
 
 - Combine [variant induction and result uniqueness](scripts/graph_review/VERIFY-CONTRACTS.md#unique-results-after-induction)

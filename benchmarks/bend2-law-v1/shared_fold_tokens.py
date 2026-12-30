@@ -117,9 +117,16 @@ def validate(report, fixtures):
 def validate_packed(report, fixtures):
     import packed_reads as packed
 
+    require(type(report) is dict, "invalid packed-read report")
+    reduction = report.get("schema") == "semaprax.packed-reduction.native.v1"
     require(
-        type(report) is dict
-        and report.get("schema") == "semaprax.packed-reads.native.v1"
+        (
+            (reduction and report.get("comparison") == "same-loads-guarded-sum")
+            or (
+                report.get("schema") == "semaprax.packed-reads.native.v1"
+                and "comparison" not in report
+            )
+        )
         and report.get("authority") is False
         and report.get("bend_revision") == BEND
         and report.get("flags") == FLAGS
@@ -128,12 +135,28 @@ def validate_packed(report, fixtures):
         "unexpected packed-read profile",
     )
     tools = report.get("tools")
+    # The earlier runner predates --reduction. Its identity is valid only
+    # for the exact canonical #3699 receipt, never for a new measurement.
+    runner = identity(Path(packed.__file__))
+    if not reduction:
+        wire = (
+            json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            + "\n"
+        ).encode()
+        if (
+            hashlib.sha256(wire).hexdigest()
+            == "c44bb9d9041468398661ddc7573127fbd5b9d9e58d391b5bf2517295f6f49940"
+        ):
+            runner = {
+                "sha256": "e415c75132d2e233e64a47e7218e2f38a6d17c7bc10439dc51f5a42ff141716e",
+                "size": 6234,
+            }
     require(
         type(tools) is dict
         and set(tools) == {"before", "emitter", "bun", "runner", "clang"}
         and all(valid_identity(value) for value in tools.values())
         and tools["before"] != tools["emitter"]
-        and tools["runner"] == identity(Path(packed.__file__)),
+        and tools["runner"] == runner,
         "invalid packed-read tools",
     )
     validate_samples(
@@ -217,16 +240,16 @@ def render(receipt):
     fixed = (
         type(report) is dict and report.get("schema") == "semaprax.fixed-fold.native.v1"
     )
-    if (
-        type(report) is dict
-        and report.get("schema") == "semaprax.packed-reads.native.v1"
+    if type(report) is dict and report.get("schema") in (
+        "semaprax.packed-reads.native.v1",
+        "semaprax.packed-reduction.native.v1",
     ):
         import packed_reads
 
         fixtures = packed_reads.FIXTURES
         validate_packed(report, fixtures)
         origins = packed_reads.ORIGINS
-        schema = "semaprax.packed-reads.source-tokens.v1"
+        schema = report["schema"].replace(".native.", ".source-tokens.")
     else:
         fixtures = HERE / "fixtures/fixed-fold-v1" if fixed else FIXTURES
         validate(report, fixtures)

@@ -319,10 +319,7 @@ fn emit_native_prelude_inner(
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
     }
-    if usize_math {
-        // Gate portable u64 usize helpers so programs without usize retain exact bytes.
-        output.push_str(NATIVE_USIZE_RUNTIME_C);
-    }
+    usize_math.emit(output);
     if owned_carrier::needs_string_runtime(program, strings) {
         if strings.selected_final_utf8 {
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
@@ -699,11 +696,14 @@ fn program_uses_borrowed_str(program: &ResolvedProgram, include_instances: bool)
 }
 
 /// Select checked arithmetic and loop guards, including instances and closure bodies.
-fn arithmetic_profile(program: &ResolvedProgram) -> (bool, bool, bool, bool) {
+fn arithmetic_profile(
+    program: &ResolvedProgram,
+) -> (bool, narrow_remainder::UsizeRuntime, bool, bool) {
     use hir::ResolvedStatement::{LexicalWhile, While};
     use BinaryOp::{Add, Div, Mul, Rem, Sub};
     let closures = closure::enabled(program);
-    let (mut byte, mut size, mut loops, mut word) = (closures, closures, false, false);
+    let (mut byte, mut loops, mut word) = (closures, false, false);
+    let mut size = narrow_remainder::UsizeRuntime::new(closures);
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in string_runtime_functions(program, true) {
         pending.push(&function.body);
@@ -713,7 +713,7 @@ fn arithmetic_profile(program: &ResolvedProgram) -> (bool, bool, bool, bool) {
         if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
             if matches!(op, Add | Sub | Mul | Div | Rem) {
                 byte |= left.ty == ResolvedType::U8;
-                size |= left.ty == ResolvedType::Usize;
+                size.observe(*op, left, right);
                 word |= left.ty == ResolvedType::U32;
             }
             pending.push(left);

@@ -548,3 +548,64 @@ fn byte_comparison_steps_and_selected_native_reads() {
         }
     }
 }
+
+#[test]
+fn native_bounded_remainder_preserves_checked_addition() {
+    let source = r#"module checksum;
+@id("checksum.reduce")
+fn reduce(acc: usize, word: usize, divisor: usize) -> usize {
+    (acc + (word % 7usize)) % 11usize
+}
+@id("app.main")
+fn main() -> i64 {
+    if reduce(0usize, 0usize, 7usize) == 0usize &&
+       reduce(4usize, 13usize, 7usize) == 10usize &&
+       reduce(5usize, 13usize, 7usize) == 0usize &&
+       reduce(15usize, 13usize, 7usize) == 10usize &&
+       reduce(16usize, 13usize, 7usize) == 0usize &&
+       reduce(21usize, 13usize, 7usize) == 5usize &&
+       reduce(18446744073709551600usize, 13usize, 7usize) == 6usize { 0 } else { 1 }
+}
+"#;
+    let emit =
+        |text: &str| semaprax::codegen::emit_c(&parse(text, "checksum.spx").unwrap()).unwrap();
+    let generated = emit(source);
+    assert!(generated.contains("spx_bounded_remainder"));
+    let root = crate::temp_dir::TempDir::new("bounded-remainder");
+    for level in ["-O0", "-O2"] {
+        let binary = root.join(format!("checksum{level}{}", std::env::consts::EXE_SUFFIX));
+        super::compile_c(&generated, &binary, level);
+        super::run_returns_zero(&binary);
+    }
+
+    let overflow = source.replace(
+        "reduce(0usize, 0usize,",
+        "reduce(18446744073709551615usize, 1usize,",
+    );
+    assert_ne!(overflow, source);
+    let overflow_c = emit(&overflow);
+    assert!(overflow_c.contains("spx_bounded_remainder"));
+    let binary = root.join(format!("overflow{}", std::env::consts::EXE_SUFFIX));
+    super::compile_c(&overflow_c, &binary, "-O2");
+    let output = std::process::Command::new(binary).output().unwrap();
+    assert_eq!(output.status.code(), Some(71));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("addition overflow"));
+
+    for expression in [
+        "(acc + (word % 0usize)) % 11usize",  // inner failure
+        "(acc + (word % 7usize)) % 0usize",   // outer failure
+        "(acc + (word % 7usize)) % 8usize",   // power of two
+        "(acc + (word % 12usize)) % 11usize", // inner bound exceeds outer
+        "(acc + (word % divisor)) % 11usize", // dynamic inner divisor
+        "(acc + (word % 7usize)) % divisor",  // dynamic outer divisor
+        "(acc + (word % 7usize)) % 18446744073709551615usize", // too wide
+    ] {
+        let changed = source.replace("(acc + (word % 7usize)) % 11usize", expression);
+        assert_ne!(changed, source);
+        assert!(
+            !emit(&changed).contains("spx_bounded_remainder"),
+            "{expression}"
+        );
+    }
+}

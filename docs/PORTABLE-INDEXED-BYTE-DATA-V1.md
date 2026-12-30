@@ -37,6 +37,14 @@ evaluation and sticky-arithmetic-failure rules. Native lowers the value to
 arithmetic and comparisons. Conversion to a physical address or Wasm `i32`
 offset is never implicit and occurs only after a checked length/range proof.
 
+Native C can reduce `(acc + (word % k)) % m` with either order of the
+addends when the moduli are positive literals, `k <= m`, `m` is not a
+power of two and doubling `m` fits. It evaluates the operands in source
+order and checks the addition before testing the sum. Below `2 * m`
+it subtracts `m` once if needed. Other sums use ordinary remainder.
+An overflowing addition still fails even when the mathematical remainder
+would fit.
+
 `[u8; N]` is a fixed-size, inline, Copy array. `N` is a canonical unsigned
 decimal source constant in `0..=65536`; it is part of the type identity.
 Array literals are either an explicit byte inventory such as

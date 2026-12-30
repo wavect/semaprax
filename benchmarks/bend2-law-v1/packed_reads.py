@@ -12,11 +12,11 @@ import subprocess
 import sys
 import time
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reachable_pair import BEND, identity, require
 from shared_fold import FLAGS
 
+HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures/packed-reads-v1"
 PINS = {
     "decode.spx": "bb37d9294e25eca7de585486aa9374e83ff8881a38734bb0167d415811d5a1df",
@@ -44,6 +44,30 @@ def expected():
         17 + rounds * sum(map(term, range(1, 59))) + sum(map(term, range(1, tail + 1)))
     )
     return f"{total % 1000003}\n"
+
+
+def check_reduction(before, after):
+    # Both emitters must generate exactly the same loads, checked sum and
+    # fallback. Only the guard and one-subtraction arm may differ.
+    original = b"        spx_status = spx_rt_usize_rem(spx_ctx, spx_internal_18, UINT64_C(1000003), &spx_internal_19);"
+    guarded = b"""        if (spx_internal_18 < UINT64_C(2000006)) { /* spx_bounded_remainder */
+            spx_internal_19 = spx_internal_18 >= UINT64_C(1000003) ? spx_internal_18 - UINT64_C(1000003) : spx_internal_18;
+            spx_status = SPX_STATUS_SUCCESS;
+        } else {
+            spx_status = spx_rt_large_sum_rem(spx_ctx, spx_internal_18, UINT64_C(1000003), &spx_internal_19);
+        }"""
+    fallback = b"""static __attribute__((unused, cold, noinline)) spx_status_token spx_rt_large_sum_rem(
+    struct spx_context *spx_ctx, uint64_t a, uint64_t b, uint64_t *result_out
+) {
+    return spx_rt_usize_rem(spx_ctx, a, b, result_out);
+}
+"""
+    require(
+        before.count(original) == 1
+        and after.count(fallback) == 1
+        and before.replace(original, guarded) == after.replace(fallback, b""),
+        "unexpected difference outside the checksum reduction",
+    )
 
 
 def capture(args):
@@ -125,10 +149,13 @@ def capture(args):
         name: run(program, "decode.spx")
         for name, program in (("before", before), ("after", emitter))
     }
+    if args.reduction:
+        check_reduction(units["before"], units["after"])
     for name, c in units.items():
         require(c.count(b"spx_word_read_value |=") == 1, "missing scalar assembly")
         require(
-            c.count(b"memcpy(&spx_word_read_value,") == (3 if name == "after" else 0),
+            c.count(b"memcpy(&spx_word_read_value,")
+            == (3 if args.reduction or name == "after" else 0),
             "load profile mismatch",
         )
         (root / (name + ".c")).write_bytes(c)
@@ -166,8 +193,11 @@ def capture(args):
         )
     require(tools == authenticate(), "tool drift")
     return dict(
-        schema="semaprax.packed-reads.native.v1",
+        schema="semaprax.packed-reduction.native.v1"
+        if args.reduction
+        else "semaprax.packed-reads.native.v1",
         authority=False,
+        **({"comparison": "same-loads-guarded-sum"} if args.reduction else {}),
         bend_revision=BEND,
         tools=tools,
         system=platform.system(),
@@ -183,6 +213,11 @@ def capture(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--reduction",
+        action="store_true",
+        help="compare emitters with the same exact-width loads",
+    )
     for name in ("scratch", "bend", "bun", "emitter", "before"):
         parser.add_argument("--" + name, type=Path, required=True)
     try:

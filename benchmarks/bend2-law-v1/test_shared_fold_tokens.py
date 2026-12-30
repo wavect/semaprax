@@ -26,7 +26,32 @@ class SharedFoldReceiptTests(unittest.TestCase):
         fixtures = HERE / "fixtures/packed-reads-v1"
         report = json.loads((HERE / "evidence/packed-reads-v1.json").read_bytes())
         shared_fold_tokens.validate_packed(report, fixtures)
+        self.check_packed_mutations(report, fixtures)
+
+    def test_packed_reduction_verifies_current_runner_and_both_loads(self):
+        import packed_reads
+
+        fixtures = HERE / "fixtures/packed-reads-v1"
+        report = json.loads((HERE / "evidence/packed-reduction-v1.json").read_bytes())
+        shared_fold_tokens.validate_packed(report, fixtures)
+        self.check_packed_mutations(report, fixtures)
+        old = json.loads((HERE / "evidence/packed-reads-v1.json").read_bytes())
+        changed = copy.deepcopy(report)
+        changed["tools"]["runner"] = old["tools"]["runner"]
+        with self.assertRaises(ValueError):
+            shared_fold_tokens.validate_packed(changed, fixtures)
+        with self.assertRaises(ValueError):
+            packed_reads.check_reduction(b"missing", b"missing")
+
+    def check_packed_mutations(self, report, fixtures):
         for path, replacement in [
+            (("comparison",), "different-loads"),
+            (
+                ("schema",),
+                "semaprax.packed-reads.native.v1"
+                if "comparison" in report
+                else "semaprax.packed-reduction.native.v1",
+            ),
             (("tools", "before"), report["tools"]["emitter"]),
             (("arms", "after", "source"), report["arms"]["bend"]["source"]),
             (("samples", 0, "stdout"), "wrong\n"),

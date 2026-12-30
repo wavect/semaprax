@@ -1141,3 +1141,45 @@ python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
 python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/packed-reads-v1.json" \
   --verify "$D/evidence/packed-reads-tokens-v1.json"
 ```
+
+### Reducing the running checksum
+
+The earlier timings left open how much the running sum cost. This
+[second measurement](../benchmarks/bend2-law-v1/evidence/packed-reduction-v1.json)
+keeps the [same two programs](../benchmarks/bend2-law-v1/fixtures/packed-reads-v1),
+oracle, thread count, compiler flags and six orders. Both SEMAPRAX
+emitters use the checked reads from #3698. The runner compares their
+generated C byte for byte outside the new reduction and its fallback.
+
+| Program | Median ms (range) | Executable bytes | Source tokens |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX before | 5.586 (4.662–9.665) | 33,432 | 368 |
+| SEMAPRAX after | 3.677 (3.364–5.257) | 34,280 | 368 |
+| Bend | 6.087 (5.540–7.904) | 71,336 | 569 |
+
+All 21 processes printed `834776`. The new code finished first in
+each measured block, with some overlap between the SEMAPRAX ranges.
+Its executable grew by 848 bytes. Each sample includes process startup,
+initialization, output and exit on arm64 macOS with Apple clang 21.
+The [token counts](../benchmarks/bend2-law-v1/evidence/packed-reduction-tokens-v1.json)
+cover both complete inputs. These are local results for one checksum.
+
+For a checked sum below twice the modulus, a single conditional
+subtraction suffices. The compiler tests that bound at runtime after
+checking addition. A first version left the full remainder in the loop
+on this machine. Clang calculated it before choosing the answer.
+Moving it to a separate cold function left a comparison and conditional
+selection in the common path. Large sums still use the full remainder.
+An application that regularly takes that path may pay extra for the
+branch and call.
+
+Use the [same setup](#reproduce-the-comparison) with a fresh directory,
+Bend at `6dda2093ab0`, `OLD` from `f4cdcf7ef` and `EMITTER` from #3715.
+
+```sh
+python3 -IB "$D/packed_reads.py" --reduction --scratch "$SCRATCH" --bend "$BEND" \
+  --bun "$BUN" --emitter "$EMITTER" --before "$OLD" > "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
+python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/packed-reduction-v1.json" \
+  --verify "$D/evidence/packed-reduction-tokens-v1.json"
+```

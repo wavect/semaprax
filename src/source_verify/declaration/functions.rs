@@ -342,6 +342,7 @@ pub(super) fn check_function_declarations<'p>(
                 types,
             );
             let owned_result = generic_result::profile(function.payload());
+            let option_factory = generic_result::option_factory(function.payload());
             let collection = crate::source_verify::declared_type::generic_collection::profile(
                 function.payload(),
             );
@@ -392,6 +393,7 @@ pub(super) fn check_function_declarations<'p>(
                 }
             }
             if !owned_result
+                && !option_factory
                 && !variant
                 && !collection
                 && !generic_function_signature_slot(
@@ -449,6 +451,7 @@ pub(super) fn check_function_declarations<'p>(
                 types,
                 function.body(),
             ) || generic_result::body(function.payload(), function.body())
+                || option_factory
             {
                 None
             } else {
@@ -1027,20 +1030,19 @@ pub(super) fn check_function_bodies<'p>(
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
-        let type_parameters = template
-            .payload()
-            .type_parameters
+        let type_parameters = template.payload().type_parameters
             .iter()
             .map(|parameter| parameter.name.as_str())
             .collect::<HashSet<_>>();
         let return_frontier = diagnostics.len();
-        check_declared_type(
+        crate::source_verify::declared_type::check_declared_type_in_profile(
             program,
             &template.payload().return_type,
             template.payload().span,
             types,
             &type_parameters,
             diagnostics,
+            generic_result::option_factory(template.payload()),
         );
         let return_unknown = diagnostics[return_frontier..]
             .iter()

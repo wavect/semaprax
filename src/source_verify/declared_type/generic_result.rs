@@ -2,6 +2,56 @@
 use super::*;
 use crate::ast::Statement;
 
+/// A pure, exact Copy Option factory with no computation in its body.
+pub(in crate::source_verify) fn option_factory(function: &Function) -> bool {
+    let [parameter] = function.type_parameters.as_slice() else {
+        return false;
+    };
+    let Type::Named { name, arguments } = &function.return_type else {
+        return false;
+    };
+    if name != "Option"
+        || !matches!(arguments.as_slice(), [Type::Named { name, arguments }] if name == &parameter.name && arguments.is_empty())
+        || !function.effects.is_empty()
+        || function.yields.is_some()
+    {
+        return false;
+    }
+    let ExprKind::Block { statements, tail } = &function.body.kind else {
+        return false;
+    };
+    if !statements.is_empty() {
+        return false;
+    }
+    let ExprKind::ConstructVariant {
+        type_name,
+        type_arguments,
+        case_name,
+        fields,
+        ..
+    } = &tail.kind
+    else {
+        return false;
+    };
+    if type_name != "Option" || type_arguments != arguments {
+        return false;
+    }
+    match (
+        case_name.as_str(),
+        function.params.as_slice(),
+        fields.as_slice(),
+    ) {
+        ("None", [], []) => true,
+        ("Some", [param], [field]) => {
+            param.mode == ParamMode::Value
+                && matches!(&param.ty, Type::Named { name, arguments } if name == &parameter.name && arguments.is_empty())
+                && field.name == "value"
+                && matches!(&field.value.kind, ExprKind::Var(name) if name == &param.name)
+        }
+        _ => false,
+    }
+}
+
 pub(in crate::source_verify) fn slot(function: &Function, ty: &Type) -> bool {
     let [parameter] = function.type_parameters.as_slice() else {
         return false;

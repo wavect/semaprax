@@ -492,6 +492,7 @@ pub(super) fn validate_type(
                     &template.id,
                     template.type_parameters.len(),
                 )))
+        || (ty == &template.return_type && super::super::generic_result::option_factory(template))
         || (super::super::generic_result::profile(template)
             && (super::super::generic_result::slot(
                 ty,
@@ -914,7 +915,9 @@ pub(super) fn substitutions(
     }
     if super::super::generic_collection::profile(template) {
         super::super::generic_collection::substitutions(template.type_parameters.len())
-    } else if super::super::generic_variant::profile(program, template) {
+    } else if super::super::generic_variant::profile(program, template)
+        || super::super::generic_result::option_factory(template)
+    {
         super::super::generic_variant::substitutions()
     } else if super::super::generic_result::profile(template) {
         super::super::generic_result::substitutions(&template.return_type)
@@ -938,6 +941,17 @@ impl HirValidator<'_> {
         values: &mut generic_template::values::Values<'value>,
         path: &str,
     ) -> Result<(), Diagnostic> {
+        if path == "body.tail" && super::super::generic_result::option_factory(template) {
+            let ResolvedExprKind::ConstructVariant { fields, .. } = &expression.kind else {
+                return Err(hir_error("expected a direct Option constructor"));
+            };
+            if let [field] = fields.as_slice() {
+                self.validate_template_expr(
+                    template, execution, &field.value, values, "body.tail.field.0.value",
+                )?;
+            }
+            return Ok(());
+        }
         if !super::super::generic_result::profile(template) || !path.starts_with("body") {
             return Err(hir_error(
                 "generic Result expression requires its exact owning relay body",

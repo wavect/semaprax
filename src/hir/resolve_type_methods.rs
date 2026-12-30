@@ -270,6 +270,11 @@ impl<'v, 'p> Resolver<'v, 'p> {
                     &owner,
                     function.payload().type_parameters.len(),
                 )
+                && !super::generic_result::option_slot(
+                    &instance,
+                    &owner,
+                    function.payload().type_parameters.len(),
+                )
                 && !super::generic_result::slot(
                     &instance,
                     &owner,

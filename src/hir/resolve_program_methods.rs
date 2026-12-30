@@ -128,6 +128,13 @@ impl<'v, 'p> Resolver<'v, 'p> {
             &function.payload().return_type,
             function.payload().span,
         )?;
+        if super::generic_result::option_slot(
+            &result_type,
+            &self.declarations.held_identity(&function.payload().stable_id),
+            function.payload().type_parameters.len(),
+        ) {
+            return Ok(super::generic_variant::arguments(arguments));
+        }
         if super::generic_result::slot(
             &result_type,
             &self

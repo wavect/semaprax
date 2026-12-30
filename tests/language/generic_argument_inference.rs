@@ -424,3 +424,5 @@ fn argument_inference_v3_symbolic_missing_conflict_and_cycles_fail_closed() {
 mod expected;
 #[path = "generic_argument_inference/patterns.rs"]
 mod patterns;
+#[path = "generic_argument_inference/optional.rs"]
+mod optional;

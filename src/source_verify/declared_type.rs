@@ -141,6 +141,18 @@ pub(super) fn check_declared_type(
     parameters: &HashSet<&str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    check_declared_type_in_profile(program, ty, span, types, parameters, diagnostics, false);
+}
+
+pub(super) fn check_declared_type_in_profile(
+    program: &dyn ProgramSource,
+    ty: &Type,
+    span: Span,
+    types: &TypeTable<'_>,
+    parameters: &HashSet<&str>,
+    diagnostics: &mut Vec<Diagnostic>,
+    option_factory: bool,
+) {
     let mut pending = vec![ty];
     while let Some(ty) = pending.pop() {
         if *ty == Type::Never {
@@ -283,6 +295,15 @@ pub(super) fn check_declared_type(
             ) && (1..=2).contains(&parameters.len())
                 && matches!(arguments.as_slice(), [Type::Named { name, arguments }]
                     if arguments.is_empty() && parameters.contains(name.as_str())))
+        {
+            continue;
+        }
+        if option_factory
+            && declaration.stable_id == crate::prelude::OPTION_ID
+            && name == "Option"
+            && parameters.len() == 1
+            && matches!(arguments.as_slice(), [Type::Named { name, arguments }]
+                if arguments.is_empty() && parameters.contains(name.as_str()))
         {
             continue;
         }
@@ -515,6 +536,9 @@ fn generic_function_arguments_fit(
     arguments: &[Type],
     types: &TypeTable<'_>,
 ) -> bool {
+    if generic_result::option_factory(function) {
+        return matches!(arguments, [ty] if crate::vec_ops::ast_element_is_admitted(ty));
+    }
     // Collection helpers own their exact one- or two-parameter profile. A
     // Step-bearing collection helper also satisfies the narrower generic
     // variant shape, so it must select its full ordered vector first.

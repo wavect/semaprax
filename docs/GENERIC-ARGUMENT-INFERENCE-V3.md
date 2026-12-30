@@ -97,8 +97,31 @@ independently, retaining the usual parameter ownership and admission
 checks. A mismatched carrier, conflicting binding, missing slot or exhausted
 lookup cannot justify an omitted vector. The usual `SPX-T225` applies.
 Explicit vectors keep their existing checks. This rule does not propagate
-an expected type through a parent call, a branch or an assignment. It adds
-no new signature shapes. Generic `Option<T>` factories are tracked in #3837.
+an expected type through a parent call, a branch or an assignment. It does
+not extend signature admission on its own.
+
+## Generic Option constructors
+
+The private constructor profile in #3837 accepts two pure factory shapes.
+
+```spx
+@id("infer.none") fn none<T>() -> Option<T> { Option<T>::None {} }
+@id("infer.some") fn some<T>(v: T) -> Option<T> { Option<T>::Some { value: v } }
+```
+
+The function and parameter names are arbitrary. A single parameter of the
+type system ranges over `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64` and
+`bool`. The body is a block with no statements and one direct constructor.
+The empty case takes no arguments. The populated case forwards its single
+by-value parameter unchanged. HIR checks the prelude case and field identities,
+the parameter owner and index, the source of the value and the ownership mode.
+Every admitted substitution is checked. A string or owned payload, a different
+expression for the field, or additional computation falls outside this profile.
+
+`let a: Option<bool> = none();` and the direct tail of a function returning
+`Option<i64>` both determine the payload of `none()`. A bare `let a = none();`
+still requires a type. The constructor profile adds no general match in a
+generic function and grants no public aggregate ABI support.
 
 ## Graph, roots and replay
 

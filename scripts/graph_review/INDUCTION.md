@@ -75,8 +75,9 @@ See [five live repair controls](test_recursive_repair.py).
    whenever that arm runs. Resolve body calls by declaration and graph expression ID.
    Build the transitive call graph and group mutually reachable functions.
    Direct self-calls form recursive edges too.
-2. Every called function supplies its result expression via its first
-   guarantee, `ensures result == expression`. The expression can depend on
+2. Every called scalar function supplies its first guarantee as
+   `ensures result == expression` or a signed bound `result >= expression`
+   or `result <= expression`. The expression can depend on
    arguments but cannot use `result`, including inside builtin operands.
    Contracts admit the supported signed i64 [word operations](VERIFY-CONTRACTS.md#scalar-word-helpers).
    User calls are excluded even inside a builtin argument. Every function needs a guarantee to
@@ -86,8 +87,16 @@ See [five live repair controls](test_recursive_repair.py).
 3. For each root check ordered requirement safety and require an
    inhabited domain. Check argument evaluation, callee requirements,
    arithmetic and the result expression in a fresh binding environment.
-   Use the proposed result at each call. Check every guarantee against
-   the actual one-step body, including the proposed result equation.
+   For equality use the proposed result at each call. For a lower
+   bound, take the signed maximum of the bound and a fresh arbitrary
+   word. For an upper bound take the signed minimum. Every allowed
+   answer is reachable by choosing that word. This remains true at
+   both signed extremes. Different calls get independent words, so
+   a client cannot assume that two calls agree from a bound alone.
+   Check every guarantee against the actual one-step body. A loose
+   bound can leave a caller incomplete even when the body is correct.
+   Use [scalar uniqueness](VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer)
+   to check whether the full contract permits multiple answers.
 4. To recover reachability, add a distinct Boolean marker to each call's
    safety condition. Establish body safety with all markers true first.
    Disable exactly one marker. Safety then fails precisely on paths

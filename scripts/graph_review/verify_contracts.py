@@ -32,10 +32,11 @@ def tool_ids(*, variant_induction=False, uniqueness=False):
         path = Path(induct_variants.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     if uniqueness:
+        import scalar_unique
         import variant_unique
         import variant_unique_replay
 
-        for module in (variant_unique, variant_unique_replay):
+        for module in (scalar_unique, variant_unique, variant_unique_replay):
             path = Path(module.__file__).resolve()
             tools["review"][path.name] = regression.file_digest(path)
     for module in (
@@ -170,18 +171,27 @@ def inline_inputs(compiler, hosts, inline, builder):
     )
 
 
-def generate_inline(compiler, rust_source, inline, builder):
+def generate_inline(compiler, rust_source, inline, builder, *, unique_result=None):
     """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
-    inventory = tool_ids()
+    inventory = tool_ids(uniqueness=unique_result is not None)
     with inline_inputs(compiler, [rust_source], inline, builder) as (
         projections,
         tools,
     ):
         ((source, host_digest),) = projections
         raw, binary = review.compile_snapshot(compiler, source)
-        result = _analyze(compiler, source, raw, binary, False, inline=True)
+        result = _analyze(
+            compiler,
+            source,
+            raw,
+            binary,
+            False,
+            inline=True,
+            unique_result=unique_result,
+        )
         require(
-            inventory == tool_ids() and regression.file_digest(compiler) == binary,
+            inventory == tool_ids(uniqueness=unique_result is not None)
+            and regression.file_digest(compiler) == binary,
             "tool drift",
         )
     result["input"]["rust_source"] = host_digest
@@ -381,8 +391,7 @@ def _analyze(
             type(rank_prefix) is int
             and 1 <= rank_prefix <= 4
             and cycles
-            and not (variants or templates or inline or variant_induction)
-            and unique_result is None,
+            and not (variants or templates or inline or variant_induction),
             "rank prefix requires ordinary recursive scalar functions",
         )
     if variant_rank_prefix is not None:
@@ -406,11 +415,19 @@ def _analyze(
         require(
             type(unique_result) is str
             and unique_result in nodes
-            and not (templates or inline)
-            and (not cycles or variant_induction)
-            and profile is not None
-            and nodes[unique_result]["return_type_id"] in profile.types,
-            "expected a flat Copy variant result in an acyclic module or explicit variant induction",
+            and not templates
+            and (
+                (
+                    not variants
+                    and nodes[unique_result]["return_type_id"] in ("bool", "i64")
+                )
+                or (
+                    profile is not None
+                    and (not cycles or variant_induction)
+                    and nodes[unique_result]["return_type_id"] in profile.types
+                )
+            ),
+            "expected a monomorphic scalar module or a flat Copy variant result",
         )
     if variant_induction:
         import induct_variants
@@ -486,12 +503,19 @@ def _analyze(
     if variant_rank_prefix is not None:
         extra["variant_rank_prefix"] = variant_rank_prefix
     if unique_result is not None:
-        import variant_unique
+        if not variants:
+            import scalar_unique
 
-        limits.update(symbolic_slots=64)
-        decision = variant_unique.check(
-            profile, nodes, unique_result, status, inductive=variant_induction
-        )
+            decision = scalar_unique.check(
+                nodes, unique_result, status, bitwise=bitwise
+            )
+        else:
+            import variant_unique
+
+            limits.update(symbolic_slots=64)
+            decision = variant_unique.check(
+                profile, nodes, unique_result, status, inductive=variant_induction
+            )
         extra["uniqueness"] = decision
         if status == "proved":
             status = {
@@ -634,7 +658,7 @@ def main():
         "--unique-result",
         metavar="ID",
         action="append",
-        help="require one permitted flat Copy variant result (use --variant-induction for recursion)",
+        help="require one permitted scalar or flat Copy variant result",
     )
     parser.add_argument(
         "--rank-prefix",
@@ -664,7 +688,7 @@ def main():
             or (
                 args.source is not None
                 and len(args.rank_prefix) == 1
-                and not (args.variant_induction or args.unique_result)
+                and not args.variant_induction
             ),
             "supply --rank-prefix once with --source only",
         )
@@ -679,8 +703,8 @@ def main():
         )
         require(
             args.unique_result is None
-            or (args.source is not None and len(args.unique_result) == 1),
-            "supply --unique-result once with --source only",
+            or (args.batch is None and len(args.unique_result) == 1),
+            "supply --unique-result once with --source or --rust-source",
         )
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
@@ -694,7 +718,11 @@ def main():
                 "inline verification requires scalar functions",
             )
             result = generate_inline(
-                args.compiler, args.rust_source, args.inline, args.builder
+                args.compiler,
+                args.rust_source,
+                args.inline,
+                args.builder,
+                unique_result=args.unique_result[0] if args.unique_result else None,
             )
         elif args.batch is None:
             result = generate(

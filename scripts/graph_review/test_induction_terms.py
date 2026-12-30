@@ -96,6 +96,32 @@ class InductionTermsTests(unittest.TestCase):
         )
         self.assertTrue(z3.is_false(z3.simplify(terms.body[1])))
 
+    def test_one_sided_summary_includes_every_allowed_signed_answer(self):
+        for op, sign in ((">=", 1), ("<=", -1)):
+            target = summary(function(place("x")), place("x"))
+            target["ensures_graph"][0]["op"] = op
+            # Reusing a symbolic result between calls would make this
+            # subtraction identically zero despite the weak contract.
+            root = function(
+                binary("-", call("g", integer(0), "a"), call("g", integer(0), "b"))
+            )
+            terms, _ = induction_terms.lower({"f": root, "g": target}, "f")
+            solver = z3.Solver()
+            solver.add(terms.body[1], terms.body[0] == 7 * sign)
+            self.assertEqual(solver.check(), z3.sat)
+            one = function(call("g", place("x")))
+            terms, _ = induction_terms.lower({"f": one, "g": target}, "f")
+            result, x = terms.body[0], terms.args[0]
+            solver = z3.Solver()
+            solver.add(result < x if sign > 0 else result > x)
+            self.assertEqual(solver.check(), z3.unsat)
+            target["ensures_graph"][0]["right"] = binary("/", integer(1), integer(0))
+            terms, _ = induction_terms.lower({"f": one, "g": target}, "f")
+            self.assertTrue(z3.is_false(z3.simplify(terms.body[1])))
+            target["ensures_graph"][0]["right"] = place("r")
+            with self.assertRaises(ValueError):
+                induction_terms.lower({"f": one, "g": target}, "f")
+
     def test_rank_reset_and_contract_refusal(self):
         target = summary(function(place("x")), place("x"))
         root = function(call("g", integer(10)))

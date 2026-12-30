@@ -1,3 +1,13 @@
+## Check scalar contracts and unique results together
+
+- [Module verification](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer)
+  now checks scalar uniqueness for ordinary source and inline Rust.
+  The request example used 110 o200k_base tokens for the combined replay
+  verdict, down from 210 across two verdicts (#3759, #3760).
+- [Scalar induction](scripts/graph_review/INDUCTION.md#induction-rule)
+  accepts a signed lower or upper bound as the first guarantee and
+  checks callers against every result the bound permits (#3762).
+
 ## Call scalar functions from Swift and Kotlin
 
 - The [mobile bindings example](examples/mobile-bindings/README.md)

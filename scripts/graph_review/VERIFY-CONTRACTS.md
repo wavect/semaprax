@@ -35,6 +35,59 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Check for a second scalar answer
+
+Use `--unique-result ID` to check a scalar contract and the entire
+module in one invocation. For example, a cancelled request must stay
+cancelled even when its old ticket completes. A proof that the body
+satisfies the contract would also pass if the contract allowed both
+a cancelled and a visible result.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source examples/request-web/requests.spx \
+  --unique-result requests.step
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/combined.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/combined.json" \
+  --verdict --max-bytes 512
+```
+
+Select a single `i64` or `bool` function in a monomorphic scalar module.
+For [inline Rust](#prove-semaprax-inside-a-rust-file), add the option
+to the `--rust-source` command with the embedded function ID. Host
+bytes and tools remain bound by the receipt. The Rust caller is outside
+the proof. Scalar induction permits [rank selection](#choose-the-countdown-parameters)
+in the same command. Batch inputs are excluded.
+
+After module success, [the checker](scalar_unique.py) gives two distinct
+result symbols the same inputs. Both answers must pass every guarantee
+safely. Only the result symbol changes, including in the safety terms.
+The query uses direct SMT under the ordinary timeout and resource limits.
+Neither the recursive body nor the countdown loop needs to run again.
+If both answers are possible, the concrete evaluator substitutes each as
+the return value and checks the ordered contracts. The witness contains
+`args` and `answers`. This is a specification ambiguity. It does not show
+that the actual implementation produces two outputs. Statuses and exit
+codes follow the table below. [Scalar tests](test_scalar_unique.py) and
+[inline tests](test_inline_unique.py) exercise both outcomes.
+
+On December 30, 2026 the request example proved all 16 obligations and
+uniqueness. Compared with running module verification and
+`refinement.py --bitwise --root requests.step` separately, the combined
+receipt avoids a duplicate body proof. Both routes replayed their full
+receipts. Counts sum each command's output including the final newline
+using tiktoken 0.12.0 and local compiler SHA-256 prefix `9e42ffeed496`.
+
+| Output | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Two full receipts | 13,201 | 5,616 | 5,536 |
+| Combined receipt | 6,564 | 2,714 | 2,672 |
+| Two replay verdicts | 610 | 210 | 212 |
+| Combined replay verdict | 339 | 110 | 109 |
+
+These measurements cover one unique result. For a comparison of actual
+and permitted answers or a proposed witness, use [refinement](REFINEMENT.md).
+
 ## Check for a second variant answer
 
 In [variant-calls.spx](variant-calls.spx), `make(0)` returns `Choice::None`.

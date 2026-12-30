@@ -133,7 +133,10 @@ class Lowerer(call_terms.Lowerer):
         require(
             type(summary) is dict
             and summary.get("kind") == "binary"
-            and summary.get("op") == "=="
+            and (
+                summary.get("op") == "=="
+                or (expected == "i64" and summary.get("op") in (">=", "<="))
+            )
             and summary.get("type_id") == "bool"
             and summary.get("ownership_mode") == "value"
             and result_place(summary.get("left"), result["id"]),
@@ -161,6 +164,15 @@ class Lowerer(call_terms.Lowerer):
                 safety.extend((safe, value))
             value, safe = self.expr(rhs, scope, expected, depth + 1)
             safety.append(safe)
+            if summary["op"] != "==":
+                # A different free word at each call. Clamping covers every
+                # permitted result, even at signed extrema, without a new
+                # assumption that could hide a failed bound or descent.
+                candidate = z3.FreshConst(value.sort())
+                allowed = (
+                    candidate >= value if summary["op"] == ">=" else candidate <= value
+                )
+                value = z3.If(allowed, candidate, value)
         finally:
             self.bindings = old
         caller = self.nodes[self.root]

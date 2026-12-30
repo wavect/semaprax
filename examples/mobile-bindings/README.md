@@ -180,6 +180,29 @@ xcrun vtool -show-build "$APP/RequestDemo"
 xcrun lipo -archs "$APP/RequestDemo"
 ```
 
+For a cold launch test, build the same app for arm64 Simulator. Use an
+arm64 Mac with Xcode and the iOS 26.5 runtime. The [test](tests/ios-app.sh)
+rejects a device bundle, creates a new iPhone 16 simulator and targets
+only its UDID. It boots, installs and launches the app, terminates it,
+then launches it again. The test deletes that simulator on exit.
+
+```sh
+xcodebuild -project "$ROOT/ios-app/RequestDemo.xcodeproj" -scheme RequestDemo \
+  -configuration Release -destination 'generic/platform=iOS Simulator' -jobs 1 \
+  -derivedDataPath "$ROOT/SimDerivedData" -disableAutomaticPackageResolution \
+  -skipPackageUpdates COMPILER_INDEX_STORE_ENABLE=NO ARCHS=arm64 build
+APP="$ROOT/SimDerivedData/Build/Products/Release-iphonesimulator/RequestDemo.app"
+bash "$MOBILE/tests/ios-app.sh" "$APP"
+```
+
+[Apple Vision](tests/Screen.swift) checks the rendered label locally on
+each launch. It requires a single centered success with high confidence
+and rejects a recognized failure label. The intervening screen must
+lose the success label. Recognition can fail if the simulator displays
+an alert or if the installed text recognition model gives a different
+reading. Each screenshot moves from the demo's temporary sandbox to the
+private test directory. Cleanup removes both.
+
 ## Integrate the sources directly
 
 - **iOS** — Add `Semaprax.swift` and `semaprax.c` to the target. Import
@@ -303,12 +326,15 @@ app displayed **Ticket 2 complete** on an API 35 arm64 emulator and the
 test uninstalled it. R8 coverage is for the separate DEX client only.
 The unsigned Xcode Release bundle contained the Swift method and
 generated C symbol. Its executable targeted arm64 iOS 15 with SDK 26.5.
-Only the standalone Swift clients ran on the simulator.
+A separate arm64 Simulator Release build displayed **Ticket 2 complete**
+on iOS 26.5 both before and after termination, with distinct launch PIDs.
+The intervening screen no longer showed that label. The checker rejected
+a device bundle and separate failure, duplicate, mixed and empty inputs.
 
 This example addresses the client use case in
 [Bend issue 2230](https://github.com/bendlang/bend/issues/2230).
-Its scope is native scalar calls. Physical devices, iOS app execution,
-app lifecycle transitions and distribution signing remain untested.
+Its scope is native scalar calls. Physical devices, background
+resumption, saved state restoration and distribution signing remain untested.
 The private ownership adapters have separate
 [Swift](../../docs/APPLE-SWIFT-OWNERSHIP-V1.md) and
 [Kotlin](../../docs/ANDROID-JNI-OWNERSHIP-V1.md) contracts.

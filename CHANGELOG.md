@@ -1,3 +1,8 @@
+## Check mobile app startup after termination
+
+- The [SwiftUI demo](examples/mobile-bindings/README.md#ios) displayed
+  the checked ticket result on both launches in iOS 26.5 Simulator (#3766).
+
 ## Search for a delimiter without building a prefix table
 
 - Native length-delimited String operations and borrowed text use

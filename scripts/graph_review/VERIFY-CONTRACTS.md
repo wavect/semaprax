@@ -319,7 +319,9 @@ returns a tagged byte. Requiring the right tag alone leaves a choice of
 payload. See the [replayed example](../../benchmarks/cross-language-v1/rattle/README.md#tagged-word-results).
 A skipped guard cannot fault. Constructing a payload still evaluates a
 checked shift even if a wildcard immediately discards that payload.
-The checker refuses word operations in recursive variant modules.
+The default bounded expansion still refuses word operations in recursive
+variant modules. The explicit `--variant-induction` route accepts them in
+its supported structured profile.
 
 In ordinary recursive scalar modules, `verify_contracts.py` also accepts
 these operations in bodies, preconditions and guarantees. For example,
@@ -333,8 +335,8 @@ User calls in a body still generate dependency or descent obligations
 when nested in either operand. Contracts cannot call user functions,
 including through a builtin argument. The standalone
 [prove_induction.py](INDUCTION.md) supports the same ordinary scalar induction
-profile, including these operations and independent concrete replay. Variant
-and generic profiles retain their earlier restrictions.
+profile, including these operations and independent concrete replay. Generic
+profiles and default bounded variant expansion retain their earlier restrictions.
 
 For example, consider a function with `requires n >= 0` and
 `ensures result == 0`. The [recursive regression](test_verify_contracts.py)
@@ -429,9 +431,24 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-induction.spx"
 "$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/inductive.json" --compact --max-bytes 2048
 ```
 
+[The bit countdown](variant-bit-countdown.spx) replaces the decrement with
+`i64_ushr(n, 1)` and starts at `9223372036854775807`. On the nonnegative
+payload domain the shift strictly decreases each positive value. The
+guarantee preserves the tag and requires zero for a Tick. Changing the
+shift to zero blocks the descent proof. Shifting by 64 gives a conversion
+failure on a positive payload. To reproduce the proof and replay, run
+
+```sh
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-bit-countdown.spx" --variant-induction
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/bit-inductive.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/bit-inductive.json" --verdict --max-bytes 512
+```
+
 The [inductive lowerer](induct_variants.py) requires a recursive module
-with a Copy variant in a function signature. Contracts must be call-free.
-It gives each call site its own symbolic result. A function's parameters
+with a Copy variant in a function signature. Contracts admit the supported
+word builtins. The checker rejects user calls in contracts, including
+calls nested inside a mask. Each user call site in the body gets its
+own symbolic result. A function's parameters
 and all the abstract results together may occupy 64 scalar slots including
 tags and inactive fields. The following steps apply to each function.
 

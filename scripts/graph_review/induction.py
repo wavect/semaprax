@@ -91,14 +91,20 @@ def plan(key, node, edges, members):
     )
 
 
-def local(nodes, row, replay, *, lower=None, allow_bitwise=False):
+def local(nodes, row, replay, *, variant_profile=None, allow_bitwise=False):
     key = row["id"]
     node = nodes[key]
     try:
-        if allow_bitwise:
-            terms, edges = induction_terms.lower(nodes, key, allow_bitwise=True)
+        if variant_profile is None:
+            terms, edges = induction_terms.lower(
+                nodes, key, allow_bitwise=allow_bitwise
+            )
         else:
-            terms, edges = (lower or induction_terms.lower)(nodes, key)
+            import induct_variants
+
+            terms, edges = induct_variants.lower(
+                nodes, key, variant_profile.types, allow_bitwise=allow_bitwise
+            )
     except (
         ValueError,
         TypeError,
@@ -189,12 +195,21 @@ def local(nodes, row, replay, *, lower=None, allow_bitwise=False):
         row["reason"] = "missing guarantee"
 
 
-def solve(nodes, replay, *, lower=None, allow_bitwise=False):
-    require(not allow_bitwise or lower is None, "invalid induction profile")
+def solve(nodes, replay, *, variant_profile=None, allow_bitwise=False):
+    require(not allow_bitwise or variant_profile is None, "invalid induction profile")
+    if variant_profile is not None:
+        # Keep inventory, edge coverage and symbolic lowering on one profile.
+        allow_bitwise = variant_profile.allow_bitwise
     edges, component, reach = inventory(nodes, allow_bitwise=allow_bitwise)
     rows = {k: plan(k, nodes[k], edges[k], component[k]) for k in sorted(nodes)}
     for row in rows.values():
-        local(nodes, row, replay, lower=lower, allow_bitwise=allow_bitwise)
+        local(
+            nodes,
+            row,
+            replay,
+            variant_profile=variant_profile,
+            allow_bitwise=allow_bitwise,
+        )
     # An SCC is valid only when every local step in the entire dependency
     # closure is valid. Snapshot before updating any caller.
     incomplete = {k for k, r in rows.items() if r["status"] != "conditional"}

@@ -53,14 +53,16 @@ def descent(before, after):
 
 
 class Step(variant_calls.Lowerer):
-    def __init__(self, nodes, types):
-        super().__init__(nodes, types)
+    def __init__(self, nodes, types, *, allow_bitwise=False):
+        super().__init__(nodes, types, allow_bitwise=allow_bitwise)
         self.sites = []
         self.edges = []
         self.input_count = None
 
     def expr(self, e, env, expected, depth=0):
-        if e["kind"] != "call":
+        if e["kind"] != "call" or (
+            self.allow_bitwise and e["callee"] in call_eval.BITWISE
+        ):
             return super().expr(e, env, expected, depth)
         self.sites.append(e["id"])
         try:
@@ -72,8 +74,8 @@ class Step(variant_calls.Lowerer):
     def function(self, key, values=None):
         if values is None:
             return super().function(key)
-        # Contracts contain no calls. Each expression site receives independent
-        # result slots, even for calls to the same target with equal arguments.
+        # Contracts may use word builtins but cannot call user functions. Each
+        # user call site gets fresh slots even for identical arguments.
         if self.input_count is None:
             self.input_count = len(self.slots)
         node = self.nodes[key]
@@ -104,8 +106,8 @@ class Step(variant_calls.Lowerer):
         return body_terms.Terms([], pre, (value, marker), [])
 
 
-def lower(nodes, key, types):
-    worker = Step(nodes, types)
+def lower(nodes, key, types, *, allow_bitwise=False):
+    worker = Step(nodes, types, allow_bitwise=allow_bitwise)
     terms = worker.function(key)
     edges = worker.edges
     if edges:
@@ -163,12 +165,18 @@ def solve(compiler, data, info, nodes, profile):
             status="refuted", phase=phase, index=index, clause=clause, args=args
         )
         return call_replay.replay(
-            compiler, data, info, nodes, key, item, variants=True, profile=profile
+            compiler,
+            data,
+            info,
+            nodes,
+            key,
+            item,
+            variants=True,
+            profile=profile,
+            allow_bitwise=profile.allow_bitwise,
         )
 
-    rows = induction.solve(
-        nodes, replay, lower=lambda ns, key: lower(ns, key, profile.types)
-    )
+    rows = induction.solve(nodes, replay, variant_profile=profile)
     for row in rows:
         node = nodes[row["id"]]
         row["rank"] = rank_indices(node, profile.types)

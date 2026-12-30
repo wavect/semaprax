@@ -354,8 +354,9 @@ def _analyze(
     cycles = recursive(nodes, builtins=builtins)
     if variants and bitwise:
         require(
-            not cycles and not templates,
-            "expected acyclic monomorphic variant word module",
+            not templates
+            and (not cycles or (variant_induction and profile is not None)),
+            "expected acyclic monomorphic variant word module or explicit variant induction",
         )
         if profile is not None:
             profile.allow_bitwise = True

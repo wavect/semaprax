@@ -194,3 +194,37 @@ fn scalar_extrema_methods_map_chains_and_arguments_without_injected_commas() {
         None
     );
 }
+
+#[test]
+fn contract_match_maps_selector_range_guard_and_arm_only() {
+    let text = "fn f(x:i64, enabled:bool) -> i64 requires (match x { ..0 => enabled, _ => true }) ensures (match x { ..0 => result == -1, 0..=9 if enabled => result == 42, _ => result == 0 }) { 0 }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(x:i64, enabled:bool) -> i64 requires (if x < 0 { enabled } else { true }) ensures (if x < 0 { result == -1 } else if (x >= 0 && x <= 9) && (enabled) { result == 42 } else { result == 0 }) { 0 }";
+    for (generated, authored) in [
+        ("x < 0", "x { ..0"),
+        ("0 { enabled", "0 => enabled"),
+        ("enabled }", "enabled, _"),
+        ("-1", "-1"),
+        ("9) &&", "9 if"),
+        ("enabled) { result", "enabled => result"),
+        ("42", "42"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    for injected in ["if x", "< 0", ">=", "&& x", "else if"] {
+        assert_eq!(
+            expression_location(source, &host, source.find(injected).unwrap()),
+            None,
+            "{injected}"
+        );
+    }
+    let bad = source.replace("x <= 9", "x < 9");
+    assert_eq!(
+        expression_location(&bad, &host, bad.find("42").unwrap()),
+        None
+    );
+}

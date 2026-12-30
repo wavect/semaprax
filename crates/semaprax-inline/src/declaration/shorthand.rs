@@ -531,10 +531,13 @@ fn block(input: ParseStream<'_>, scope: &mut Scope<'_>, result: &str) -> syn::Re
 
 // Keep the delimiters in the generated source. They separate a predicate
 // from the next clause and give diagnostics a group to map back to Rust.
-fn predicate(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+fn predicate(input: ParseStream<'_>) -> syn::Result<String> {
     let group;
     parenthesized!(group in input);
-    expression(&group)
+    if group.peek(Token![match]) {
+        return dispatch::predicate(&group);
+    }
+    Ok(expression(&group)?.to_string())
 }
 
 const MAX_SOURCE: usize = 16_777_216;

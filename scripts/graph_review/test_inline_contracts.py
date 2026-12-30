@@ -40,6 +40,11 @@ class LiveInlineContracts(unittest.TestCase):
         )
         self.assertGreaterEqual(int(failed["args"][0]), 42)
 
+    def test_inline_match_predicates(self):
+        failed = self.check_edit("predicates.rs", "math.category", "x < 10", "x < 9")
+        self.assertEqual(failed["args"], ["9", "true"])
+        self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+
     def check_edit(self, name, target, original, replacement):
         compiler, inline, builder = TOOLS
         example = HERE.parents[1] / "examples/calculator-rust/inline-functions" / name

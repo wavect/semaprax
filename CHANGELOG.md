@@ -1,3 +1,9 @@
+## Match cases in inline Rust contracts
+
+- Write [guarded cases](crates/semaprax-inline/README.md#match-cases-in-a-contract)
+  in `requires` and `ensures`. The [proof example](scripts/graph_review/VERIFY-CONTRACTS.md#match-predicates-in-rust)
+  catches a one-value error at a range endpoint (#3709, #3710).
+
 ## Check a Web submission after losing the reply
 
 - The generated browser and [Rust client](docs/WEBAPP-CLIENT-V1.md#create-once-from-rust)

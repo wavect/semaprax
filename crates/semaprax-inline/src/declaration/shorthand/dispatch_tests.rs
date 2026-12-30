@@ -406,3 +406,40 @@ fn scalar_dispatch_open_range_budget_and_refusals() {
         assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{pattern}");
     }
 }
+
+#[test]
+fn scalar_dispatch_contract_match_lowers_and_replays() {
+    let host = "semaprax! { mod math; fn f(x: i64, enabled: bool) -> i64 requires (match x { ..0 => enabled, _ => true }) ensures (match x { ..0 => result == -1, 0..=9 if enabled => result == 42, _ => result == 0 }) { 0 } }";
+    let declaration = parse(host).unwrap();
+    assert!(
+        declaration
+            .source
+            .contains("requires (if x < 0 { enabled } else { true })"),
+        "{}",
+        declaration.source
+    );
+    assert!(declaration.source.contains("ensures (if x < 0 { result == - 1 } else if (x >= 0 && x <= 9) && (enabled) { result == 42 } else { result == 0 })"), "{}", declaration.source);
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.source, declaration.source);
+    assert_eq!(replay.pattern, declaration.pattern);
+}
+
+#[test]
+fn scalar_dispatch_contract_match_rejects_non_whole_and_invalid_forms() {
+    for expr in [
+        "match x + 1 { 0 => true, _ => false }",
+        "match (x) { 0 => true, _ => false }",
+        "match pick(x) { 0 => true, _ => false }",
+        "match x { 0 => { true }, _ => false }",
+        "match x { 0 => true }",
+        "match x { _ => true }",
+        "match x { 0 => check!(x), _ => false }",
+        "match x { 0 if guard!(x) => true, _ => false }",
+        "match x { 0 || 1 => true, _ => false }",
+        "match x { 0 => true, 0 => false, _ => true }",
+        "true && match x { 0 => true, _ => false }",
+    ] {
+        let host = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 requires ({expr}) {{ 0 }} }}");
+        assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{expr}");
+    }
+}

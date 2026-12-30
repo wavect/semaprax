@@ -142,6 +142,22 @@ generated entry. Full and replayed verdict output used 2,438 and 99
 o200k_base tokens respectively with tiktoken 0.12.0. These counts
 include revision-specific digests.
 
+### Match predicates in Rust
+
+Use [predicates.rs](../../examples/calculator-rust/inline-functions/predicates.rs)
+for `--rust-source` with a fresh receipt. Its two match predicates check
+the input domain and the result separately. Every nonnegative input is
+admitted. Negative inputs require `enabled`. For an enabled caller,
+input 9 must return 42 and input 10 must return zero.
+
+The local run proved four obligations for `math.category` and three for
+the generated entry. The full receipt used 2,299 o200k_base tokens
+and the verified verdict used 108 with tiktoken 0.12.0. Counts include
+revision-specific digests. The [regression](test_inline_contracts.py)
+changes only `x < 10` to `x < 9` in the body. The old receipt fails
+verification. A fresh check finds `(9, true)` and the interpreter
+reproduces the postcondition failure. The Rust host is outside the proof.
+
 ### Computed scalar matches
 
 In the [inline commands above](#prove-semaprax-inside-a-rust-file), replace

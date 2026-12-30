@@ -978,6 +978,13 @@ lazy disjunction before evaluating its guard. The helper rejects empty
 intervals and overlaps with alternatives in the same arm or an earlier
 unguarded arm.
 
+A [whole predicate](../crates/semaprax-inline/README.md#match-cases-in-a-contract)
+in `requires` or `ensures` can match a named scalar. The helper uses
+the same pattern tests and lazy guards. A computed selector or a braced
+arm is rejected before SDK generation. Expression arms must satisfy
+the usual Boolean and purity checks for contracts. The expansion
+introduces no locals and grants no callback authority.
+
 An [immutable local](../crates/semaprax-inline/README.md#reuse-a-match-result)
 can take a complete match as its initializer. The selector binding, if
 needed, precedes the user binding in the same block. It follows all

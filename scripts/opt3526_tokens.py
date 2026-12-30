@@ -186,6 +186,19 @@ for method, direct in (
         sys.exit("Unexpected signed extrema example.")
     explicit_extrema = explicit_extrema.replace(method, direct)
 
+predicates = block(directory / "predicates.rs")
+conditional_predicates = predicates
+for cases, conditional in (
+    ("match x { ..0 => enabled, _ => true }", "if x < 0 { enabled } else { true }"),
+    (
+        "match x { ..0 => result == -1, 0..=9 if enabled => result == 42, _ => result == 0 }",
+        "if x < 0 { result == -1 } else if (x >= 0 && x <= 9) && (enabled) { result == 42 } else { result == 0 }",
+    ),
+):
+    if conditional_predicates.count(cases) != 1:
+        sys.exit("Unexpected match predicate example.")
+    conditional_predicates = conditional_predicates.replace(cases, conditional)
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -197,6 +210,7 @@ pairs = [
     ("ranges", range_chain, ranges, 1, 0),
     ("tails", bounded, tails, 1, 0),
     ("extrema", explicit_extrema, extrema, 2, 0),
+    ("predicates", conditional_predicates, predicates, 1, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
@@ -210,10 +224,12 @@ elif sys.argv[2:] == ["--tails-only"]:
     pairs = [pair for pair in pairs if pair[0] == "tails"]
 elif sys.argv[2:] == ["--extrema-only"]:
     pairs = [pair for pair in pairs if pair[0] == "extrema"]
+elif sys.argv[2:] == ["--predicates-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "predicates"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only --tails-only or --extrema-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only, --tails-only, --extrema-only or --predicates-only.")
 for name, explicit, short, exports, imports in pairs:
-    if name in ("dispatch", "ranges", "extrema"):
+    if name in ("dispatch", "ranges", "extrema", "predicates"):
         command = [sys.argv[1], "preview", "--source"]
         if subprocess.check_output(command, input=explicit.encode()) != subprocess.check_output(
             command, input=short.encode()
@@ -245,7 +261,7 @@ for name, explicit, short, exports, imports in pairs:
 encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
-    labels = ("if", "match") if name in ("dispatch", "ranges") else ("literal", "block")
+    labels = ("if", "match") if name in ("dispatch", "ranges", "predicates") else ("literal", "block")
     if name == "extrema":
         labels = ("functions", "methods")
     if name == "tails":

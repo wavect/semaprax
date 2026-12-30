@@ -346,15 +346,39 @@ pub(super) fn lower(
     if let Some(name) = binding {
         write!(out, "let {name} = ").unwrap();
     }
+    render(out, &selector, arms, |tokens| {
+        (|body: ParseStream<'_>| block(body, scope, result)).parse2(tokens)
+    })
+}
+
+// Predicates have no statement position for a temporary or an arm block.
+// Reuse the body parser and renderer without evaluating a selector twice.
+pub(super) fn predicate(input: ParseStream<'_>) -> syn::Result<String> {
+    input.parse::<Token![match]>()?;
+    let (selector, arms) = parse_dispatch(input)?;
+    let Selector::Named(name) = selector else {
+        return Err(input.error(BODY));
+    };
+    render(String::new(), &name.to_string(), arms, |_| {
+        Err(input.error(BODY))
+    })
+}
+
+fn render(
+    mut out: String,
+    selector: &str,
+    arms: Vec<Arm>,
+    mut render_block: impl FnMut(TokenStream) -> syn::Result<String>,
+) -> syn::Result<String> {
     for arm in arms {
         let tests = arm
             .patterns
             .iter()
-            .map(|case| case.condition(&selector))
+            .map(|case| case.condition(selector))
             .collect::<Vec<_>>()
             .join(" || ");
         let value = if arm.block {
-            (|body: ParseStream<'_>| block(body, scope, result)).parse2(arm.body)?
+            render_block(arm.body)?
         } else {
             arm.body.to_string()
         };

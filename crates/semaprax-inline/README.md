@@ -420,6 +420,42 @@ Run `bash scripts/opt3526.sh --contracts-only` with the native tools
 configured to check both codes and rejection of a stale bridge after
 changing only the postcondition.
 
+### Match cases in a contract
+
+Use a whole `match` as a predicate when different inputs have different
+obligations. In [this classifier](../../examples/calculator-rust/inline-functions/predicates.rs),
+negative inputs require an enabled caller. The upper endpoint 9 belongs
+to the middle case only when the guard succeeds.
+
+```rust
+semaprax! {
+    mod math;
+    fn category(x: i64, enabled: bool) -> i64
+        requires (match x { ..0 => enabled, _ => true })
+        ensures (match x {
+            ..0 => result == -1,
+            0..=9 if enabled => result == 42,
+            _ => result == 0,
+        })
+    {
+        if x < 0 { -1 } else if enabled && x < 10 { 42 } else { 0 }
+    }
+}
+```
+
+Match a named scalar and give each arm a Boolean expression without
+braces. End with an unguarded `_`. Cases use the [same pattern rules](#dispatch-on-a-scalar)
+as the body. The SDK checks types and purity. Use a body match for
+computed selectors or arms containing statements.
+
+Run `bash scripts/opt3526.sh --predicates-only` for the linked caller
+and stale bridge check. The [token comparison](../../scripts/opt3526_tokens.py)
+accepts `--predicates-only` after the executable path. The file's macro
+uses 106 tokens versus 116 for nested conditionals on both encodings.
+The generated source and Rust API previews agree byte for byte.
+[Replay the proof](../../scripts/graph_review/VERIFY-CONTRACTS.md#match-predicates-in-rust)
+to see the effect of excluding 9 from the body.
+
 ### Prove the embedded functions
 
 Check the [status example](../../examples/calculator-rust/inline-functions/proved.rs)

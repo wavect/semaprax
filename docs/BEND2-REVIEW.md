@@ -800,3 +800,52 @@ python3 -IB "$D/parallel_fold.py" --scratch "$ARCHIVE" --units "$UNITS" \
 python3 -IB "$D/parallel_fold_probe.py" --scratch "$PROBE" \
   --archive "$ARCHIVE" --receipt "$TIMING" > "$DISPATCH"
 ```
+
+## Specializing the same two folds
+
+At `50164836b`, the native compiler can replace all 12 million logical
+steps in a leaf with one affine calculation.
+The four authored programs are unchanged. The compiler derives the two
+coefficients from the resolved loop at emission time. For this example it
+computes `(2087100417 * seed + 4161258112) % 4294967296` at entry for
+seeds from 0 to 4,294,967,295. The [graph proof](../scripts/graph_review/FOLD-PROOF.md)
+derives the same coefficients independently. No proof file or benchmark
+result is an input to code generation.
+
+The [driver](../benchmarks/bend2-law-v1/affine_fold.py) checked all four
+archived sources, C files and binaries against the earlier receipt. The two
+new C files match their predecessors byte for byte after removing the
+guarded calculation. On the same arm64 Mac, each shape had one warmup
+per executable and six measured blocks covering all orders of the three
+executables. All [42 processes](../benchmarks/bend2-law-v1/evidence/affine-fold-v1.json)
+printed 2,552,465,940 with no stderr. Times include process startup and exit.
+
+| Shape | Earlier SEMAPRAX median | Specialized SEMAPRAX median | Bend median |
+| --- | ---: | ---: | ---: |
+| Serial | 40.459 ms | 2.882 ms | 22.498 ms |
+| Parallel | 24.341 ms | 3.201 ms | 13.547 ms |
+
+The new serial and pair binaries were 33,432 and 35,256 bytes respectively.
+The specialized implementation wins both comparisons by eliminating work.
+The serial form is now faster than dispatching a pair. This run measures
+neither general parallel throughput nor the cost of 24 million physical
+updates. It excludes emission and compilation time. The earlier overlap
+probe applies only to the earlier loops.
+
+An [untimed C probe](../benchmarks/bend2-law-v1/affine_probe.c) counted
+entries into the shortcut and compared seven results with direct signed
+iteration. Negative seeds and 2³² stayed on the checked path. Three overflow
+cases preserved their arithmetic codes and left the result untouched.
+A failing right call ran on a distinct thread. When both sides failed, the
+left addition error took priority over the right multiplication error.
+
+To repeat, keep the exact private archive from the preceding comparison.
+Build [emit_fold.rs](../benchmarks/bend2-law-v1/emit_fold.rs) against the
+revision under test. The recorded run used a focused local compiler build
+with the same parse and emit calls. The revision is supplied by the runner.
+Use a trusted offline environment and a fresh scratch directory.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/affine_fold.py --archive "$ARCHIVE" \
+  --scratch "$SCRATCH" --emitter "$EMITTER" --revision "$REVISION"
+```

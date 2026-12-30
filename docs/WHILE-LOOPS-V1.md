@@ -312,6 +312,18 @@ remain `SPX-U101`–`SPX-U106`.
   Each step tests the condition before the decrement and checks the call
   status before assigning the accumulator. An odd last iteration exits at
   the second condition. Metered loops keep the single-step form.
+  A separate [affine specialization](BEND2-REVIEW.md#specializing-the-same-two-folds)
+  applies only to unmetered, monomorphic legacy output for a pure,
+  contract-free [bounded fold](SCOPED-PAIR-V1.md#bounded-countdown-folds).
+  The update must be `acc = (acc * k + count) % m` after the decrement,
+  with nonnegative literal `k` and literal `1 <= m <= 2^32`. The emitter
+  checks that `(m - 1) * k + max(initial_count - 1, 0)` fits in signed
+  64 bits. Each nonnegative remainder stays below `m`, so this bound
+  applies on every step. Repeated squaring at emission time yields a scale
+  and offset below `m`. Their product with the seed and subsequent sum fit
+  in unsigned 64 bits. With no trace, the original count and a seed in
+  `[0, m)`, the calculation sets the final accumulator and zeroes the count.
+  Otherwise the original checked loop runs with its original inputs.
 - **Wasm**: `block $exit { loop $top { <cond> i32.eqz br_if 1 <body> drop
   br 0 } }`; failures use the same host imports/traps as straight-line code.
 - **Interpreter**: per-node fuel charging bounds every iteration; exhaustion

@@ -95,6 +95,10 @@ emitter checks the resolved bindings, effects, cleanup, loans, operands
 and loop structure again. A target that fails that second check cannot
 run on a worker. The usual [while semantics](WHILE-LOOPS-V1.md) and
 ordered failure rules apply, including when both children fail.
+Each child independently checks whether it can use the native
+[affine shortcut](BEND2-REVIEW.md#specializing-the-same-two-folds).
+One child can finish directly while the other takes the signed loop
+and reports an arithmetic failure.
 
 ## Binding both results
 

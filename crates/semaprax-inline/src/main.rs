@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--module PATH] [--diagnostic-json] < source.rs"
+        "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--module PATH] [--expect-export ID] [--diagnostic-json] < source.rs"
     );
     eprintln!(
         "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline> [--callbacks | --library]"
@@ -22,7 +22,7 @@ fn main() -> ExitCode {
     let Ok(args) = std::env::args_os()
         .skip(1)
         // Read one past the longest accepted invocation to reject trailing arguments.
-        .take(6)
+        .take(8)
         .map(|arg| arg.into_string())
         .collect::<Result<Vec<_>, _>>()
     else {
@@ -41,6 +41,7 @@ fn main() -> ExitCode {
         [cmd, flag, rest @ ..] if cmd == "preview" => {
             let mut json = false;
             let mut module = None;
+            let mut expected = None;
             let mut options = rest.iter();
             while let Some(option) = options.next() {
                 match option.as_str() {
@@ -54,8 +55,33 @@ fn main() -> ExitCode {
                         }
                         module = Some(Path::new(path));
                     }
+                    "--expect-export" if expected.is_none() => {
+                        let Some(id) = options.next() else {
+                            return usage();
+                        };
+                        if id.is_empty() || id.starts_with('-') || id.chars().any(char::is_control)
+                        {
+                            return usage();
+                        }
+                        expected = Some(id.as_str());
+                    }
                     _ => return usage(),
                 }
+            }
+            if let Some(id) = expected {
+                let Some(path) = module else { return usage() };
+                if flag != "--source" {
+                    return usage();
+                }
+                return preview_status(
+                    semaprax_inline::write_source_with_expected_export(
+                        io::stdin().lock(),
+                        io::stdout().lock(),
+                        path,
+                        id,
+                    ),
+                    json,
+                );
             }
             if let Some(path) = module {
                 let result = match flag.as_str() {

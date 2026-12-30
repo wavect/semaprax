@@ -1,4 +1,4 @@
-"""Replay a scalar proof and check Web and mobile projections of one source."""
+"""Check Web and mobile projections and an optional Rust selection against one proof."""
 
 import argparse
 from pathlib import Path
@@ -85,15 +85,46 @@ def agreement(proof, description, manifest, web, root):
 
 
 def check(args, work):
+    rust = args.rust_source is not None
+
     def tools():
-        return dict(
+        pins = dict(
             checker=regression.file_digest(Path(__file__).resolve()),
             compiler=regression.file_digest(args.compiler),
             generator=regression.file_digest(args.generator),
         )
 
+        if rust:
+            pins["inline"] = regression.file_digest(args.inline)
+            pins["builder"] = regression.file_digest(args.builder)
+        return pins
+
     pins = tools()
-    source = review.read(args.source, review.MAX_SOURCE)
+    if rust:
+        source = verify_contracts._read_module(args.source)
+        host = review.digest(
+            review.read(args.rust_source, verify_contracts.MAX_RUST_HOST)
+        )
+        # One SDK admission and one module proof. Check the selection before
+        # asking either of the other generators to do any work.
+        proof = verify_contracts.generate_inline(
+            args.compiler,
+            args.rust_source,
+            args.inline,
+            args.builder,
+            module=args.source,
+            expected_export=args.export,
+            unique_result=args.export,
+        )
+        require(
+            proof["input"]["selected_export"] == args.export
+            and proof["input"]["rust_source"] == host
+            and proof["input"]["source"] == review.digest(source)
+            and all(proof["tools"][key] == pins[key] for key in ("inline", "builder")),
+            "Rust selection or input drift",
+        )
+    else:
+        source = review.read(args.source, review.MAX_SOURCE)
     local = work / "module.spx"
     local.write_bytes(source)
     web = inventory(args.web, WEB)
@@ -122,22 +153,36 @@ def check(args, work):
     )
     require(code == 0 and inventory(rebuilt, WEB) == web, "Web rebuild mismatch")
     manifest = review.decode(review.read(rebuilt / MANIFEST, review.MAX_REPORT))
-    proof = verify_contracts.generate(args.compiler, local, unique_result=args.export)
+    if rust:
+        require(
+            source == verify_contracts._read_module(args.source)
+            and host
+            == review.digest(
+                review.read(args.rust_source, verify_contracts.MAX_RUST_HOST)
+            ),
+            "Rust input drift",
+        )
+    else:
+        proof = verify_contracts.generate(
+            args.compiler, local, unique_result=args.export
+        )
     agreement(proof, description, manifest, web, args.export)
     require(
         proof["input"]["compiler"] == pins["compiler"]
         and proof["input"]["source"] == review.digest(source)
         and source == review.read(local, review.MAX_SOURCE)
-        and source == review.read(args.source, review.MAX_SOURCE)
+        and (rust or source == review.read(args.source, review.MAX_SOURCE))
         and inventory(args.web, WEB) == web
         and inventory(args.mobile, MOBILE) == mobile
         and tools() == pins,
         "input or tool drift",
     )
     return dict(
-        schema="semaprax.checked-exports.v1",
+        schema="semaprax.checked-exports.v2" if rust else "semaprax.checked-exports.v1",
         authority="none",
-        scope="source_proof_and_generated_files",
+        scope="source_proof_and_generated_files_and_rust_selection"
+        if rust
+        else "source_proof_and_generated_files",
         proof=proof,
         tools=pins,
         description=description,
@@ -158,6 +203,8 @@ def main():
         "verify",
     ):
         parser.add_argument("--" + name, type=Path, required=name != "verify")
+    for flag in ("rust-source", "inline", "builder"):
+        parser.add_argument("--" + flag, type=Path, action="append")
     parser.add_argument("--export", required=True)
     parser.add_argument("--verdict", action="store_true")
     args = parser.parse_args()
@@ -167,6 +214,15 @@ def main():
             args.scratch.is_absolute() and args.scratch.is_dir(),
             "private absolute scratch required",
         )
+        options = (args.rust_source, args.inline, args.builder)
+        if any(options):
+            require(
+                all(value and len(value) == 1 for value in options),
+                "Rust options require --rust-source, --inline and --builder exactly once",
+            )
+            args.rust_source, args.inline, args.builder = (
+                value[0] for value in options
+            )
         require(not args.verdict or args.verify, "verdict requires full receipt")
         require(0 < len(args.export.encode()) <= 512, "invalid export ID")
         args.mobile = args.mobile.absolute()
@@ -184,7 +240,9 @@ def main():
         if args.verdict:
             wire = review.encode(
                 dict(
-                    schema="semaprax.checked-exports-verdict.v1",
+                    schema="semaprax.checked-exports-verdict.v2"
+                    if args.rust_source
+                    else "semaprax.checked-exports-verdict.v1",
                     authority="none",
                     scope=result["scope"],
                     export=args.export,

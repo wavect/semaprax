@@ -110,7 +110,7 @@ def generate(
 MAX_RUST_HOST = 17 << 20
 
 
-def _inline_preview(host, inline, builder, module=None):
+def _inline_preview(host, inline, builder, module=None, expected_export=None):
     # The helper only parses Rust tokens. It sends its exact lowering to
     # the specified SDK for admission before writing anything on stdout.
     with (
@@ -123,6 +123,9 @@ def _inline_preview(host, inline, builder, module=None):
             snapshot = Path(work).resolve() / "module.spx"
             snapshot.write_bytes(module)
             command.extend(["--module", str(snapshot)])
+        if expected_export is not None:
+            require(module is not None, "export comparison needs a shared module")
+            command.extend(["--expect-export", expected_export])
         preview = subprocess.run(
             command,
             cwd=work,
@@ -169,7 +172,9 @@ def _read_module(path):
 
 
 @contextmanager
-def inline_inputs(compiler, hosts, inline, builder, *, module=None):
+def inline_inputs(
+    compiler, hosts, inline, builder, *, module=None, expected_export=None
+):
     """Keep host and tool identities stable through preview and proof."""
     require(inline and builder, "supply --inline and --builder for a Rust source")
     paths = dict(inline=inline, builder=builder)
@@ -192,7 +197,10 @@ def inline_inputs(compiler, hosts, inline, builder, *, module=None):
     data = [review.read(p, MAX_RUST_HOST) for p in hosts]
     module_data = _read_module(module) if module is not None else None
     projections = [
-        (_inline_preview(host, inline, builder, module_data), review.digest(host))
+        (
+            _inline_preview(host, inline, builder, module_data, expected_export),
+            review.digest(host),
+        )
         for host in data
     ]
     if module_data is not None:
@@ -214,11 +222,25 @@ def inline_inputs(compiler, hosts, inline, builder, *, module=None):
 
 
 def generate_inline(
-    compiler, rust_source, inline, builder, *, unique_result=None, module=None
+    compiler,
+    rust_source,
+    inline,
+    builder,
+    *,
+    unique_result=None,
+    module=None,
+    expected_export=None,
 ):
     """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
     inventory = tool_ids(uniqueness=unique_result is not None)
-    with inline_inputs(compiler, [rust_source], inline, builder, module=module) as (
+    with inline_inputs(
+        compiler,
+        [rust_source],
+        inline,
+        builder,
+        module=module,
+        expected_export=expected_export,
+    ) as (
         projections,
         tools,
     ):
@@ -241,6 +263,8 @@ def generate_inline(
     result["input"]["rust_source"] = host_digest
     if module is not None:
         result["input"]["source_kind"] = "file"
+    if expected_export is not None:
+        result["input"]["selected_export"] = expected_export
     return dict(result, tools={**inventory, **tools}, scope="inline_semaprax_only")
 
 

@@ -96,6 +96,51 @@ answer. The 8,558-byte receipt used 3,645 o200k_base tokens. Its
 256-byte verdict used 84 (tiktoken 0.12.0). The [focused checks](../../scripts/graph_review/test_verify_exports.py)
 also exercise a Boolean export and altered artifacts.
 
+## Include a Rust host in the export check
+
+Use this route when the [Rust client](../request-web/consumer.rs), browser
+and both mobile clients must agree on one export. Use the same environment
+and generated files as [the Web and mobile check](#verify-a-shared-web-and-mobile-export).
+Set `SEMAPRAX_INLINE` and `SEMAPRAX_INLINE_BUILDER` to absolute paths to the
+trusted [helper and SDK builder](../../crates/semaprax-inline/README.md#run-the-example).
+
+```sh
+set -- scripts/graph_review/verify_exports.py --compiler "$SPX" \
+  --generator "$(realpath "$TOOL")" --scratch "$ROOT" \
+  --source examples/request-web/requests.spx --export requests.step \
+  --web "$ROOT/web" --mobile "$ROOT/generated" \
+  --rust-source examples/request-web/consumer.rs \
+  --inline "$SEMAPRAX_INLINE" --builder "$SEMAPRAX_INLINE_BUILDER"
+"$PYTHON" -IB "$@" > "$ROOT/clients.json"
+"$PYTHON" -IB "$@" --verify "$ROOT/clients.json" --verdict
+```
+
+Supply the last three options together, once each. The v2 check uses the
+Rust helper's `--expect-export` to require only the selected declaration
+and empty import and capability lists. The SDK must accept the file, and
+its source projection must match the same bytes used for the Web and
+mobile files. The checker records the Rust host digest, the two additional
+tool digests and the selected ID. It runs one scalar proof with uniqueness.
+A different valid ID in the same source, an extra selection, a host comment
+edit or a substituted tool with identical output failed the focused checks.
+The original two-package route still emits v1.
+
+The Rust portion checks the file-backed declaration against the supplied
+module. It does not evaluate `build.rs`, check which file Cargo selected
+or run the Rust caller. Use the [native test](../request-web/README.md#call-the-same-reducer-from-rust)
+separately. As with v1, the receipt grants no authority.
+
+On December 30, 2026 the combined and separate runs agreed on the 16
+obligations, unique result and 13 generated files. These counts use
+tiktoken 0.12.0 with o200k_base on the exact local JSON bytes, including
+the final newline. Tool digests affect token counts.
+
+| Request example | Full receipt tokens | Replay verdict tokens |
+| --- | ---: | ---: |
+| Rust host alone | 2,854 | 115 |
+| Web and mobile alone | 3,643 | 83 |
+| All four clients together | 3,882 | 88 |
+
 ## Use a local package
 
 Run either helper with the same source, bindings and IDs as above. Choose

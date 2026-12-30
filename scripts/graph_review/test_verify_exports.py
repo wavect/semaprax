@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -151,3 +152,64 @@ class LiveExports(unittest.TestCase):
             )
         )
         run(refusal=b"require a proved module and unique export")
+
+    @unittest.skipUnless(
+        os.getenv("SEMAPRAX_INLINE") and os.getenv("SEMAPRAX_INLINE_BUILDER"),
+        "SEMAPRAX_INLINE and SEMAPRAX_INLINE_BUILDER required",
+    )
+    def test_rust_export(self):
+        inline = os.environ["SEMAPRAX_INLINE"]
+        builder = os.environ["SEMAPRAX_INLINE_BUILDER"]
+        source = SOURCE.replace(
+            '@id("demo.main")',
+            '@id("demo.other") fn other() -> i64 ensures result == 1 { 1 }\n\n@id("demo.main")',
+        )
+        run, d, _, _, _ = self.prepare(source)
+        host, receipt = d / "host.rs", d / "receipt.json"
+        host_text = 'semaprax! { mod demo; exports ["demo.permit"]; imports []; capabilities []; source file; }\n'
+        host.write_text(host_text)
+        rust = ["--rust-source", host, "--inline", inline, "--builder", builder]
+
+        raw = run(*rust)
+        report = json.loads(raw)
+        self.assertEqual(report["schema"], "semaprax.checked-exports.v2")
+        self.assertEqual(report["proof"]["input"]["selected_export"], "demo.permit")
+        self.assertEqual(
+            report["scope"], "source_proof_and_generated_files_and_rust_selection"
+        )
+        self.assertEqual(
+            report["proof"]["input"]["rust_source"],
+            "sha256:" + hashlib.sha256(host_text.encode()).hexdigest(),
+        )
+        for name, tool in (("inline", inline), ("builder", builder)):
+            self.assertEqual(report["tools"][name], "sha256:" + self.tool_hash(tool))
+        receipt.write_bytes(raw)
+        verdict = json.loads(run(*rust, "--verify", receipt, "--verdict"))
+        self.assertEqual(verdict["schema"], "semaprax.checked-exports-verdict.v2")
+        self.assertEqual(verdict["full"], "sha256:" + hashlib.sha256(raw).hexdigest())
+        for selected in ('"demo.other"', '"demo.permit", "demo.other"'):
+            host.write_text(host_text.replace('"demo.permit"', selected))
+            run(*rust, refusal=b"inline preview refused")
+        host.write_text(host_text + "// changed\n")
+        run(*rust, "--verify", receipt, refusal=b"stale receipt")
+        host.write_text(host_text)
+        for partial in (
+            ["--rust-source", host],
+            ["--inline", inline],
+            ["--builder", builder],
+        ):
+            run(*partial, refusal=b"Rust options")
+            run(*rust, *partial, refusal=b"Rust options")
+        if os.name == "posix":
+            # Same preview bytes through a different executable invalidate replay.
+            other = d / "alternate"
+            other.write_text("#!/bin/sh\nexec " + shlex.quote(inline) + ' "$@"\n')
+            other.chmod(0o700)
+            args = [other if arg == inline else arg for arg in rust]
+            run(*args, "--verify", receipt, refusal=b"stale receipt")
+        self.assertEqual(receipt.read_bytes(), raw)
+
+    @staticmethod
+    def tool_hash(tool):
+        with Path(tool).open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()

@@ -140,7 +140,7 @@ impl std::error::Error for PreviewError {}
 /// Only the decoded SEMAPRAX source and selections reach the trusted builder
 /// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
 pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
-    preview(input, Report::Capture, None)
+    preview(input, Report::Capture, None, None)
         .map(|(_, report)| report)
         .map_err(|error| PreviewError(error).to_string())
 }
@@ -165,7 +165,7 @@ fn render_rust_api(
     mut output: impl Write,
     module: Option<&Path>,
 ) -> Result<(), PreviewError> {
-    let (_, report) = preview(input, Report::Capture, module).map_err(PreviewError)?;
+    let (_, report) = preview(input, Report::Capture, module, None).map_err(PreviewError)?;
     output
         .write_all(&report)
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -175,7 +175,7 @@ fn render_rust_api(
 /// selected declarations. This includes private helpers and authored text.
 /// Do not append a newline or copy the configured tool's report to stdout.
 pub fn write_source(input: impl Read, output: impl Write) -> Result<(), PreviewError> {
-    render_source(input, output, None)
+    render_source(input, output, None, None)
 }
 
 /// Like [write_source], with an explicit SEMAPRAX file for `source file;`.
@@ -184,15 +184,27 @@ pub fn write_source_with_module(
     output: impl Write,
     path: &Path,
 ) -> Result<(), PreviewError> {
-    render_source(input, output, Some(path))
+    render_source(input, output, Some(path), None)
+}
+
+/// Preview a shared module only when its declaration selects exactly one
+/// expected export and grants no imports or capabilities.
+pub fn write_source_with_expected_export(
+    input: impl Read,
+    output: impl Write,
+    path: &Path,
+    expected: &str,
+) -> Result<(), PreviewError> {
+    render_source(input, output, Some(path), Some(expected))
 }
 
 fn render_source(
     input: impl Read,
     mut output: impl Write,
     module: Option<&Path>,
+    expected: Option<&str>,
 ) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input, Report::Discard, module).map_err(PreviewError)?;
+    let (decl, _) = preview(input, Report::Discard, module, expected).map_err(PreviewError)?;
     output
         .write_all(decl.source.as_bytes())
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -219,7 +231,7 @@ fn render_bindings(
     mut output: impl Write,
     module: Option<&Path>,
 ) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input, Report::Discard, module).map_err(PreviewError)?;
+    let (decl, _) = preview(input, Report::Discard, module, None).map_err(PreviewError)?;
     let bindings: Vec<_> = decl
         .bindings
         .iter()
@@ -260,8 +272,20 @@ fn preview(
     input: impl Read,
     report: Report,
     module: Option<&Path>,
+    expected: Option<&str>,
 ) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
     let decl = read_declaration(input, module).map_err(PreviewFailure::Input)?;
+    if let Some(expected) = expected {
+        if decl.exports.len() != 1
+            || decl.exports[0] != expected
+            || !decl.imports.is_empty()
+            || !decl.capabilities.is_empty()
+        {
+            return Err(PreviewFailure::Input(
+                "expected exactly the requested export and no imports or capabilities".into(),
+            ));
+        }
+    }
     let builder = env::var("SEMAPRAX_INLINE_BUILDER")
         .ok()
         .filter(|s| !s.contains(['\n', '\r']))

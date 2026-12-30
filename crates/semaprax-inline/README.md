@@ -1382,6 +1382,12 @@ semaprax-inline preview --rust-api --module examples/request-web/requests.spx \
   < examples/request-web/consumer.rs
 ```
 
+For [cross-client verification](../../examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check),
+use `preview --source --module PATH --expect-export ID`. The ID must be the
+sole export and both imports and capabilities must be empty. A selection
+mismatch reports `SPX-INLINE002` without any source output. The general
+preview forms still accept multiple exports and explicit Rust callbacks.
+
 A missing selection or a file supplied alongside a literal or function
 block is an error. Preview never expands `include_str!` or reads a path
 from Rust tokens. See the [linked example and proof](../../examples/request-web/README.md#call-the-same-reducer-from-rust).

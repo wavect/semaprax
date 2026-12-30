@@ -75,3 +75,99 @@ fn shared_module_preview_uses_the_supplied_file() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires SEMAPRAX_INLINE_BUILDER pointing to the matching SDK builder"]
+fn shared_selection_requires_exact_single_export_and_no_authority() {
+    let builder = env::var_os(BUILDER).expect("set SEMAPRAX_INLINE_BUILDER");
+    let root = env::temp_dir().join(format!("semaprax-shared-selection-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("requests.spx");
+    fs::write(&path, SOURCE).unwrap();
+    let module = path.to_str().unwrap();
+    let preview = |host: &str, id: &str| {
+        inline(
+            &[
+                "preview",
+                "--source",
+                "--module",
+                module,
+                "--expect-export",
+                id,
+            ],
+            host.as_bytes(),
+            Some(Path::new(&builder)),
+        )
+    };
+    let good = preview(HOST_FILE, "requests.step");
+    assert!(good.status.success() && good.stderr.is_empty(), "{good:?}");
+    assert_eq!(good.stdout, SOURCE.as_bytes());
+    refused(preview(HOST_FILE, "requests.cancelled"), "SPX-INLINE002");
+    let extra = HOST_FILE.replace(
+        "\"requests.step\"",
+        "\"requests.step\", \"requests.cancelled\"",
+    );
+    refused(preview(&extra, "requests.step"), "SPX-INLINE002");
+
+    #[cfg(unix)]
+    {
+        let link = root.join("alias.spx");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        refused(
+            inline(
+                &[
+                    "preview",
+                    "--source",
+                    "--module",
+                    link.to_str().unwrap(),
+                    "--expect-export",
+                    "requests.step",
+                ],
+                HOST_FILE.as_bytes(),
+                Some(Path::new(&builder)),
+            ),
+            "SPX-INLINE002",
+        );
+    }
+
+    let (prefix, rest) = HOST.split_once("source r#\"").unwrap();
+    let (callback_source, suffix) = rest.split_once("\"#;").unwrap();
+    fs::write(&path, callback_source).unwrap();
+    let callback = format!("{prefix}source file;{suffix}");
+    refused(preview(&callback, "math.apply"), "SPX-INLINE002");
+    for args in [
+        &["preview", "--source", "--expect-export", "requests.step"][..],
+        &[
+            "preview",
+            "--rust-api",
+            "--module",
+            module,
+            "--expect-export",
+            "requests.step",
+        ],
+        &[
+            "preview",
+            "--bindings",
+            "--module",
+            module,
+            "--expect-export",
+            "requests.step",
+        ],
+        &["preview", "--source", "--module", module, "--expect-export"],
+        &[
+            "preview",
+            "--source",
+            "--module",
+            module,
+            "--expect-export",
+            "requests.step",
+            "--expect-export",
+            "requests.step",
+        ],
+    ] {
+        let output = inline(args, HOST_FILE.as_bytes(), Some(Path::new(&builder)));
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

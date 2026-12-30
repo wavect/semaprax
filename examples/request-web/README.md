@@ -84,6 +84,9 @@ The full Rust receipt used 2,853 o200k_base tokens and replay returned
 117 (tiktoken 0.12.0). The native call and wrapper checks are separate
 from the proof.
 
+For one receipt covering the Rust selection and the generated browser,
+Swift and Kotlin files, run the [combined export check](../mobile-bindings/README.md#include-a-rust-host-in-the-export-check).
+
 ## What the proof covers
 
 A state is a nonnegative signed word. The high bits hold the largest

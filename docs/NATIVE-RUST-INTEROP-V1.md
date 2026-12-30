@@ -1029,6 +1029,13 @@ scalar SDK stdin route, requested exports, imports and capabilities as
 the literal form. The generated matcher checks the module bytes in
 addition to the Rust declaration. The native ABI remains unchanged.
 
+For a single shared pure entry point, file-backed source preview accepts
+`--expect-export ID`. It checks the Rust selection before SDK admission
+and withholds source if the declaration contains any other export, import
+or capability. The [combined check](../examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check)
+uses this condition to compare the Rust selection to the mobile and Web
+export. It makes no claim about Rust execution.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

@@ -1,3 +1,10 @@
+## Check one export across four clients
+
+- [Combined verification](examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check)
+  compares the Rust selection with Web, Swift and Kotlin using one scalar
+  proof. The request example's replay used 88 tokens, down from 198 for
+  the two separate responses (#3772, #3773).
+
 ## Share one SEMAPRAX module with a Rust application
 
 - [Cargo and preview](crates/semaprax-inline/README.md#share-a-semaprax-file)

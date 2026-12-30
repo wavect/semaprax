@@ -116,6 +116,26 @@ directly with an invalid state, an invalid event and two invalid tickets.
 To explore manually, serve only `$WORK/site` on loopback with
 `"$PYTHON" -m http.server --bind 127.0.0.1 --directory "$WORK/site"`.
 
+## Compare the two projections
+
+After the proof replay and tracker generation above, use the same private
+directories. Verify the site before loading its JavaScript.
+
+```sh
+"$SPX" webapp examples/request-web/tracker.spx --verify-site "$ROOT/site"
+node examples/request-web/compare.mjs "$WORK" "$ROOT/site"
+```
+
+[The comparison](compare.mjs) checks the exact reducer declaration,
+the tracker source digest and the link from the proof receipts to the
+Wasm package. It relies on the earlier replay and on trusted local files.
+It compares the generated action proposals with the Wasm export for
+162 valid inputs and checks the resulting phase, ticket and unchanged
+title. Another 18 inputs must fail a precondition on both sides. A control
+wires Start to Cancel and must fail the same comparison. These cases
+passed locally on scalar graph revision `fca4cfc2dcc0`. They exercise
+the generated code on a finite sample. They do not prove the translation.
+
 ## Local results
 
 With cached compiler `9e42ffeed496` and graph revision `fca4cfc2dcc0`,

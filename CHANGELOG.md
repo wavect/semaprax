@@ -1,3 +1,10 @@
+## Keep browser assets on one Web deployment
+
+- [`--pin-assets`](docs/WEBAPP-PROJECTION-V3.md#keep-browser-files-on-one-deployment)
+  checks generated files at startup and serves the browser modules and
+  stylesheet under one projection digest. A stale page offers a reload
+  if the deployment changes while it loads (#3728, #3729).
+
 ## Use a match inside an inline Rust expression
 
 - [Parenthesized scalar matches](crates/semaprax-inline/README.md#use-a-match-in-an-expression)

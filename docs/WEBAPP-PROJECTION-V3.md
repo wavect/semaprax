@@ -83,6 +83,43 @@ Deploy the generated files together. Comparing the declared digests
 cannot detect mixed files served with the same schema, authenticate
 a client or prove the running code is unmodified.
 
+### Keep browser files on one deployment
+
+By default, the server reads each browser file when requested. A file
+replacement between requests can mix releases. Use `--pin-assets` when
+serving from a verified directory. For example, after initializing an
+account app offline, run the following from the generated site.
+
+```sh
+node server.mjs --host 127.0.0.1 --port 8080 --data DIR --pin-assets
+```
+
+At startup the server reads the eight generated files and recomputes
+the framed projection digest above. A mismatch stops startup before
+opening application data. The five public files stay in memory until
+the process exits. Replacing a file on disk does not update a running
+site. Restart from the next verified directory to deploy a change.
+
+The HTML at `/` or `/index.html` points to
+`/assets/<projection hex>/style.css` and `/assets/<projection hex>/app.js`.
+The two relative imports resolve under the same prefix. The prefix uses
+all 64 lowercase digits, without `sha256:`. Bare asset paths and paths
+for other projections return 404. Preserve the path through any proxy.
+If a rollout interrupts module loading, **Reload page** opens the
+current home page without repeating an action. A server-rendered summary
+can still be visible while the scripts are unavailable.
+
+Use `--require-projection` independently for the API. Optional static
+revalidation and compression still apply to the three fixed assets.
+Account and API responses never enter the startup snapshot.
+
+Run `semaprax webapp SOURCE --verify-site SITE` before launching Node.
+Use a trusted, immutable release directory. Node imports server modules
+before this check can run. The digest is public and the source filename
+comment is excluded. Pinning cannot authenticate a release or protect
+against code replacement during startup. The [rollout tests](../platform-tests/webapp-browser-v1/README.md#pinned-browser-files)
+cover accidental file changes and a switch between generated sites.
+
 ## Initialize the first account offline
 
 On a fresh deployment with accounts, provision the first user before

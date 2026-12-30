@@ -8,6 +8,8 @@ const $main = document.getElementById("main");
 const $nav = document.getElementById("nav");
 const $who = document.getElementById("who");
 document.title = app.title;
+// This link remains usable when another deployment refuses our module graph.
+document.getElementById("spx-reload")?.remove();
 
 // ---- DOM helper: text is always set as text nodes, never as HTML ----
 function h(tag, attrs, ...kids) {

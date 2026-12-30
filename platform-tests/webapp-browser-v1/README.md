@@ -307,6 +307,27 @@ measured. Chromium checked first paint with scripting disabled, reuse
 of the visible node, fresh aggregates after a write, deep links, malformed
 inputs, changed text and both mismatched digests.
 
+### Pinned browser files
+
+Use the three generated sites from [Initial dashboard](#initial-dashboard)
+and run from this directory.
+
+```sh
+node pin-assets.mjs "$ROOT/board"
+SEMAPRAX_WORKBOARD_ROOT="$ROOT/board" SEMAPRAX_FLAGS_ROOT="$ROOT/flags" \
+  SEMAPRAX_TICKETS_ROOT="$ROOT/tickets" ./node_modules/.bin/playwright test \
+  'tests/pin-assets.*spec.mjs' --workers=1
+```
+
+[Startup checks](pin-assets.mjs) change one file per copy and exercise
+invalid flag combinations. The [HTTP tests](tests/pin-assets-http.spec.mjs)
+replace files after startup and check HEAD, Brotli, validators and old
+URLs. [Chromium](tests/pin-assets.spec.mjs) follows the two relative
+module imports, reuses a rendered summary and navigates to live rows.
+A controlled rollout serves the old Flags document once at the Tickets
+origin. The asset request fails before any API read. The reload link
+opens the new app. These are local server checks without a proxy.
+
 ### Cold dashboard transfer
 
 Use the Flags site and browser dependencies from [Initial dashboard](#initial-dashboard).

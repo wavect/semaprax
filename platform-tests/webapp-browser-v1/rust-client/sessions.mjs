@@ -11,20 +11,20 @@ import { start, stop } from "../tests/fixture.mjs";
 const [, , root, binary] = process.argv;
 assert.ok(isAbsolute(root) && isAbsolute(binary));
 const { sourceDigest, projectionDigest } = await import(pathToFileURL(join(root, "schema.js")));
-let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true, requireSessionPin: true });
+let fixture = await start(root, undefined, { restartable: true, selfServicePassword: true, requireSessionPin: true, requireProjection: true });
 const session = "/api/session", endpoint = session + "/all";
 const fetchLocal = (path, options) => fetch(new URL(path, fixture.baseURL), {
   ...options, redirect: "error", signal: AbortSignal.timeout(10000),
 });
 async function csrf(cookie = "") {
-  const response = await fetchLocal(session + "/csrf", { headers: { cookie } });
+  const response = await fetchLocal(session + "/csrf", { headers: { cookie, "X-Semaprax-Projection": projectionDigest } });
   assert.equal(response.status, 200);
   const seed = response.headers.get("set-cookie").split(";")[0];
   return { cookie: [cookie, seed].filter(Boolean).join("; "), "x-csrf-token": (await response.json()).token };
 }
 async function post(path, payload, expected, extra = {}) {
   const response = await fetchLocal(path, {
-    method: "POST", headers: { ...await csrf(), ...extra, "content-type": "application/json" },
+    method: "POST", headers: { ...await csrf(), ...extra, "X-Semaprax-Projection": projectionDigest, "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
   assert.equal(response.status, expected);
@@ -32,7 +32,7 @@ async function post(path, payload, expected, extra = {}) {
   return response.headers;
 }
 async function discover(cookie, expected) {
-  const response = await fetchLocal(session, { headers: { cookie } });
+  const response = await fetchLocal(session, { headers: { cookie, "X-Semaprax-Projection": projectionDigest } });
   assert.equal(response.status, expected);
   await response.text();
   return response.headers.get("x-semaprax-session");
@@ -40,6 +40,10 @@ async function discover(cookie, expected) {
 
 let child;
 try {
+  const missingProjection = await fetchLocal(session);
+  assert.equal(missingProjection.status, 412);
+  assert.equal(missingProjection.headers.get("x-semaprax-source-mismatch"), "1");
+  await missingProjection.text();
   const email = "owner@example.test", password = randomBytes(16).toString("hex");
   const setup = { "X-Semaprax-Session": await discover("", 200) };
   assert.ok(/^[a-f0-9]{64}$/.test(setup["X-Semaprax-Session"]));
@@ -54,7 +58,7 @@ try {
   };
   const first = await login(), current = await login();
   assert.ok(first.pin !== current.pin);
-  const unbound = await fetchLocal("/api/task", { headers: { cookie: current.cookie } });
+  const unbound = await fetchLocal("/api/task", { headers: { cookie: current.cookie, "X-Semaprax-Projection": projectionDigest } });
   assert.equal(unbound.status, 401);
   await unbound.text();
   // A stale tab retains the first pin, but the browser sends the newer cookie.

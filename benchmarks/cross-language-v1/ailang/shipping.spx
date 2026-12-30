@@ -1,0 +1,13 @@
+module shipping;
+@id("request") record Request { @id("request.n") n: i64, @id("request.enabled") enabled: bool, }
+@id("shipping.step") fn step(n: i64) -> i64
+    requires n >= 0
+    ensures result >= 0
+{ n }
+@id("shipping.total") fn total(r: Request) -> i64
+    ensures result >= 0
+{ if r.enabled { step(r.n) } else { 0 } }
+@id("shipping.plan") fn plan(n: i64) -> i64
+    ensures result >= 0
+{ total(Request { n: n, enabled: true }) }
+@id("app.main") fn main() -> i64 { plan(-1) }

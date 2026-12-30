@@ -58,13 +58,13 @@ def solve(conditions, symbols, faults=()):
             return "unknown", None, None
     # Children precede their parents and the left operand precedes the
     # right. Once a fault is selected later symbolic values have no force.
-    for condition, code in faults:
+    for condition, fault in faults:
         hit = model.eval(condition, model_completion=True)
         if z3.is_true(hit):
-            return "sat", values, code
+            return "sat", values, fault.trace(model)
         if not z3.is_false(hit):
             return "unknown", None, None
-    require(not faults, "overflow model missing fault")
+    require(not faults, "model missing execution failure")
     return "sat", values, None
 
 
@@ -219,11 +219,61 @@ def bind(env, binding, term):
     env[key] = term
 
 
+@dataclass(frozen=True)
+class Fault:
+    stack: tuple
+    phase: str
+    clause: str | None
+    overflow: int | None
+    prior: tuple
+
+    def trace(self, model):
+        events = []
+        for path, event in self.prior:
+            active = model.eval(path, model_completion=True)
+            require(
+                z3.is_true(active) or z3.is_false(active), "unresolved execution path"
+            )
+            if z3.is_true(active):
+                events.append(event)
+        if self.clause is not None:
+            events.append(
+                dict(
+                    function=self.stack[-1],
+                    phase=self.phase,
+                    clause=self.clause,
+                    outcome="aborted" if self.overflow else "failed",
+                )
+            )
+        return dict(
+            stack=list(self.stack),
+            phase=self.phase,
+            clause=self.clause,
+            overflow=self.overflow,
+            events=events,
+        )
+
+
+class ScalarInput:
+    def __init__(self, ty):
+        value = z3.Int("param") if ty == "i64" else z3.Bool("param")
+        self.symbols = [value]
+        self.constraints = [value >= LO, value <= HI] if ty == "i64" else []
+        self.term = Term(ty, value)
+
+    def literal(self, values):
+        return values[0]
+
+
 class Lower:
     """Accumulate arithmetic faults only on paths evaluated by the interpreter."""
 
-    def __init__(self, inputs):
-        self.inputs = inputs
+    def __init__(self, nodes, root):
+        self.nodes = nodes
+        self.stack = (root["id"],)
+        self.phase, self.clause = "body", None
+        self.events = []
+        self.expanded = set()
         self.remaining = 512
         self.path = z3.BoolVal(True)
         self.faults = []
@@ -236,10 +286,67 @@ class Lower:
         finally:
             self.path = previous
 
-    def segment(self, node, env, ty):
+    def fail_if(self, condition, overflow=None):
+        fault = Fault(self.stack, self.phase, self.clause, overflow, tuple(self.events))
+        self.faults.append((condition, fault))
+
+    def evaluate(self, node, env, phase):
+        old = self.phase, self.clause
+        self.phase = phase
+        self.clause = None if phase == "body" else node["id"]
+        result = self.expr(node, env)
+        if phase != "body":
+            require(
+                result.kind == "bool" and len(self.events) < 64,
+                "invalid or excessive contract events",
+            )
+            if phase == "ensures" or len(self.stack) > 1:
+                self.fail_if(z3.And(self.path, z3.Not(result.value)))
+            self.events.append(
+                (
+                    self.path,
+                    dict(
+                        function=self.stack[-1],
+                        phase=phase,
+                        clause=node["id"],
+                        outcome="passed",
+                    ),
+                )
+            )
+        self.phase, self.clause = old
+        return result
+
+    def segment(self, node, env, phase):
         self.faults = []
-        value = self.scalar(node, env, ty)
-        return value, self.faults
+        result = self.evaluate(node, env, phase)
+        return result, self.faults
+
+    def call(self, callee, args, env):
+        require(
+            self.phase == "body" and callee not in self.stack and len(self.stack) < 8,
+            "recursive, deep or contract expression call",
+        )
+        target = self.nodes[callee]
+        require(
+            target["kind"] == "function"
+            and target["ensures_graph"]
+            and not target["effects"]
+            and len(target["params"]) == len(args) == 1,
+            "expected contracted unary helper",
+        )
+        local = {}
+        # The argument executes in the caller, before the callee's requires.
+        bind(local, target["params"][0], self.expr(args[0], env))
+        self.expanded.add(callee)
+        self.stack += (callee,)
+        for pre in target["requires_graph"]:
+            self.evaluate(pre, local, "requires")
+        result = self.evaluate(target["body"], local, "body")
+        bind(local, target["result"], result)
+        for post in target["ensures_graph"]:
+            self.evaluate(post, local, "ensures")
+        self.stack = self.stack[:-1]
+        return result
 
     def expr(self, node, env):
         self.remaining -= 1
@@ -259,7 +366,7 @@ class Lower:
             item = env[n["place"]["root"]]
             for part in n["place"]["projections"]:
                 require(
-                    part["kind"] == "field" and item.kind == self.inputs.term.kind,
+                    part["kind"] == "field" and isinstance(item.value, dict),
                     "unsupported projection",
                 )
                 item = item.value[part["field"]]
@@ -283,8 +390,34 @@ class Lower:
             return Term("i64", z3.IntVal(value))
         if k == "unary" and n["op"] == "!":
             return Term("bool", z3.Not(self.scalar(n["value"], env, "bool")))
+        if k == "construct_record":
+            record = self.nodes[n["record"]]
+            require(
+                record["kind"] == "record"
+                and record["type_id"] == ty
+                and 1 <= len(record["fields"]) <= 8
+                and not record.get("invariants"),
+                "unsupported record constructor",
+            )
+            fields = {}
+            for field in n["fields"]:
+                name = field["field"]
+                decl = self.nodes[name]
+                require(
+                    name not in fields
+                    and decl["owner"] == record["id"]
+                    and decl["type_id"] in SCALARS,
+                    "expected unique scalar field",
+                )
+                value = self.expr(field["value"], env)
+                require(value.kind == decl["type_id"], "field type mismatch")
+                fields[name] = value
+            require(sorted(fields) == sorted(record["fields"]), "missing record field")
+            return Term(ty, fields)
         if k == "call":
             args = n["args"]
+            if n["callee"] in self.nodes:
+                return self.call(n["callee"], args, env)
             if n["callee"] == "core.string.starts_with" and len(args) == 2:
                 text, prefix = (self.scalar(arg, env, "string") for arg in args)
                 require(isinstance(text, Text), "expected a record string")
@@ -326,7 +459,7 @@ class Lower:
                 operation, code = OPS[op]
                 result = operation(a.value, b.value)
                 overflow = z3.And(self.path, z3.Or(result < LO, result > HI))
-                self.faults.append((overflow, code))
+                self.fail_if(overflow, code)
                 return Term("i64", result)
             require(
                 op in COMPARE and (a.kind == "i64" or op in ("==", "!=")),
@@ -354,12 +487,12 @@ class Lower:
             n["exhaustive"] is True and all("guard" not in a for a in arms),
             "unguarded exhaustive match required",
         )
-        if item.kind == self.inputs.term.kind:
+        if isinstance(item.value, dict):
             require(len(arms) == 1, "one record pattern required")
             p = arms[0]["pattern"]
             require(
                 p["kind"] == "record_pattern"
-                and p["record"] == self.inputs.row["id"]
+                and self.nodes[p["record"]]["type_id"] == item.kind
                 and p["record_type_id"] == item.kind
                 and sorted(f["field"] for f in p["fields"]) == sorted(item.value),
                 "record pattern mismatch",
@@ -414,28 +547,42 @@ def prove(compiler, binary, data, nodes, node):
         and len(params) == 1
         and node["return_type_id"] in SCALARS
         and not node["effects"]
-        and set(node["calls"]) <= {"core.string.len", "core.string.starts_with"}
         and len(pre) <= body_proof.MAX_CLAUSES
         and 0 < len(post) <= body_proof.MAX_CLAUSES,
         f"unsupported record signature or calls in {node['id']}",
     )
-    inputs = Input(nodes, params[0], literals(node))
-    lower = Lower(inputs)
-    env = {params[0]["id"]: inputs.term}
-    guards = [lower.segment(x, env, "bool") for x in pre]
-    body, body_faults = lower.segment(node["body"], env, node["return_type_id"])
-    bind(env, node["result"], Term(node["return_type_id"], body))
-    clauses = [lower.segment(x, env, "bool") for x in post]
+    param = params[0]
+    if param["type_id"] in SCALARS:
+        inputs = ScalarInput(param["type_id"])
+    else:
+        inputs = Input(nodes, param, literals(node))
+    lower = Lower(nodes, node)
+    env = {param["id"]: inputs.term}
+    guards = [lower.segment(x, env, "requires") for x in pre]
+    body, body_faults = lower.segment(node["body"], env, "body")
+    bind(env, node["result"], body)
+    clauses = [lower.segment(x, env, "ensures") for x in post]
     row = dict(
         id=node["id"],
         status="incomplete",
         proved=0,
         clauses=len(clauses),
         arithmetic_checks=0,
+        expanded=sorted(lower.expanded),
     )
     domain = list(inputs.constraints)
 
-    def witness(values, phase, clause, code):
+    def check(faults):
+        if not faults:
+            return None
+        if any(fault.overflow is not None for _, fault in faults):
+            row["arithmetic_checks"] += 1
+        state, values, failure = solve(domain, inputs.symbols, faults)
+        if state == "unknown":
+            return dict(row, reason="solver_unknown")
+        if state == "unsat":
+            return None
+        require(state == "sat" and failure, "missing failure evidence")
         argument = inputs.literal(values)
         if argument is None or len(argument.encode()) > 4096:
             return dict(row, reason="witness_limit")
@@ -445,47 +592,30 @@ def prove(compiler, binary, data, nodes, node):
             data,
             node,
             argument,
-            phase=phase,
-            clause=clause,
-            overflow=code,
+            dependencies=[nodes[key] for key in row["expanded"]],
+            **failure,
         )
         return dict(
             row, status="refuted", witness=dict(argument=argument, replay=evidence)
         )
 
-    def check_arithmetic(faults, phase, clause=None):
-        if not faults:
-            return None
-        row["arithmetic_checks"] += 1
-        state, values, code = solve(domain, inputs.symbols, faults)
-        if state == "unknown":
-            return dict(row, reason="solver_unknown")
-        if state == "sat":
-            return witness(values, phase, clause, code)
-        return None
-
-    for clause, (guard, faults) in zip(pre, guards, strict=True):
-        failure = check_arithmetic(faults, "requires", clause["id"])
+    for guard, faults in guards:
+        failure = check(faults)
         if failure:
             return failure
-        domain.append(guard)
+        domain.append(guard.value)
     state, _, _ = solve(domain, inputs.symbols)
     if state != "sat":
         return dict(
             row, reason="empty_domain" if state == "unsat" else "solver_unknown"
         )
-    failure = check_arithmetic(body_faults, "body")
+    failure = check(body_faults)
     if failure:
         return failure
-    for clause, (predicate, faults) in zip(post, clauses, strict=True):
-        failure = check_arithmetic(faults, "ensures", clause["id"])
+    for _, faults in clauses:
+        failure = check(faults)
         if failure:
             return failure
-        state, values, _ = solve([*domain, z3.Not(predicate)], inputs.symbols)
-        if state == "unknown":
-            return dict(row, reason="solver_unknown")
-        if state == "sat":
-            return witness(values, "ensures", clause["id"], None)
         row["proved"] += 1
     return dict(row, status="proved")
 

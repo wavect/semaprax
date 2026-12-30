@@ -42,7 +42,7 @@ and a replayed postcondition failure for `choice.step`.
 ## Prove contracts over record fields
 
 For a module whose contracted functions each take a single flat record,
-add `--record-contracts`. Use the same trusted tools and scratch directory
+`i64` or `bool`, add `--record-contracts`. Use the same trusted tools and scratch directory
 as above. Both examples contain a deliberate failure and exit 3. Run each
 command separately.
 
@@ -63,7 +63,10 @@ per selected function. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
-inequality against literal text. Other calls remain outside this profile.
+inequality against literal text. Direct calls to contracted unary functions
+are supported in bodies. The checker expands those calls in evaluation order.
+It admits scalar-field record constructors. Recursive calls, user calls
+inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
 
 The input model gives every optional field a separate presence bit.
@@ -87,8 +90,8 @@ cannot pass. Limits are 32 functions, 128 domain and clause checks,
 eight preconditions and eight postconditions per function, 512 expression
 visits per function and the existing per-query solver limits.
 
-An additional safety query checks each precondition, body or postcondition
-that contains arithmetic. The solver uses mathematical integers with signed
+The checker groups failures by clause or body, including arithmetic and
+nested call obligations. The solver uses mathematical integers with signed
 64-bit input and operation bounds. An arithmetic expression can fail only
 on the selected path. In particular, a skipped right operand of `&&` or
 `||` cannot cause overflow. On an unsafe input, the first executed overflow
@@ -98,7 +101,7 @@ shows how this differs from checking the final inequality alone.
 The [replay step](record_replay.py) adds a private wrapper to a copy,
 checks that the target graph is unchanged and interprets the call.
 The authenticated outcome and ordered contract trace must agree with the
-failed postcondition or arithmetic fault. A clause interrupted by overflow
+failed precondition, postcondition or arithmetic fault. A clause interrupted by overflow
 reports an aborted evaluation. A body overflow runs no postconditions. A replay mismatch refuses the report.
 Keep full stdout for `--verify`. A verdict carries its digest and scope.
 Exit 0 means every selected contract was proved under these assumptions,
@@ -112,6 +115,30 @@ On the [permissions example](../../benchmarks/cross-language-v1/ailang/permissio
 it returned all three flags true. Both controls were proved. AILANG 1.10.0
 with Z3 4.12.5 reached the same conclusions. SEMAPRAX additionally replayed
 each counterexample against its own interpreter in the same command.
+
+### Find a failed precondition through two callers
+
+Use `--record-contracts` on [shipping.spx](../../benchmarks/cross-language-v1/ailang/shipping.spx).
+The entry function `plan` builds a request. The record function `total`
+calls `step` only when the request is enabled. A nonnegative count is an
+assumption when proving `step` itself and an obligation at every call.
+A disabled request never reaches that call.
+
+The checker proved `step` and replayed the other two failures, starting with
+`Request { n: -1, enabled: true }` and `-1`. The latter witness has
+`shipping.plan`, `shipping.total` and `shipping.step` in its symbolic stack.
+The local interpreter must agree with the predicted sequence of contract
+events and failure status. The stack comes from symbolic expansion. The
+interpreter trace records contract events, not a physical stack.
+Changing the guard to `r.enabled && r.n >= 0` proved all three functions.
+
+The matched [AILANG fixture](../../benchmarks/cross-language-v1/ailang/shipping.ail)
+also produced two precondition failures at −1 and one verified helper
+with `ailang verify --json --strict shipping.ail` on 1.10.0 and Z3 4.12.5.
+For each SEMAPRAX root, expansion admits up to eight live functions,
+64 contract events across all explored branches and 512 expression visits
+including calls. The wrapper must preserve the graph of every expanded
+function. A stale dependency cannot reuse an earlier receipt.
 
 ### Optional text comparisons
 

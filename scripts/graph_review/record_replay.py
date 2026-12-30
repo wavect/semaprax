@@ -9,7 +9,20 @@ import review
 require = regression.require
 
 
-def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
+def replay(
+    compiler,
+    binary,
+    data,
+    node,
+    argument,
+    *,
+    phase,
+    clause,
+    overflow,
+    stack,
+    events,
+    dependencies,
+):
     require(
         isinstance(compiler, Path) and compiler.is_absolute(),
         "absolute compiler required",
@@ -49,6 +62,14 @@ def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
         and review.encode(target[0]) == review.encode(node),
         "wrapper changed target",
     )
+    indexed = {n["id"]: n for n in nodes}
+    require(
+        len(indexed) == len(nodes)
+        and all(
+            review.encode(indexed[n["id"]]) == review.encode(n) for n in dependencies
+        ),
+        "wrapper changed helper",
+    )
     helper = helper[0]
     require(
         helper["params"] == [] and helper["return_type_id"] == "i64", "invalid wrapper"
@@ -67,7 +88,9 @@ def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
     )
     require(
         len(calls[0]["args"]) == 1
-        and calls[0]["args"][0].get("kind") == "construct_record",
+        and calls[0]["args"][0]["type_id"] == node["params"][0]["type_id"]
+        and calls[0]["args"][0].get("kind")
+        in ("construct_record", "int", "unary", "bool"),
         "invalid record literal",
     )
     # Reject executable expressions hidden inside the argument, including
@@ -100,6 +123,8 @@ def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
         elif type(item) is list:
             pending.extend(item)
     expected = regression.POST
+    if phase == "requires":
+        expected = dict(regression.POST, status=dict(regression.POST["status"], code=1))
     if overflow is not None:
         require(overflow in (1, 2, 3), "unrecognized arithmetic status")
         expected = {
@@ -151,25 +176,6 @@ def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
             and review.encode(value["outcome"]) == review.encode(expected),
             "trace binding drift",
         )
-        events = []
-        for stage in ("requires", "ensures"):
-            if stage == "ensures" and phase == "body":
-                break
-            for check in node[stage + "_graph"]:
-                target = check["id"] == clause and phase == stage
-                outcome = ("aborted" if overflow else "failed") if target else "passed"
-                events.append(
-                    dict(
-                        function=node["id"],
-                        clause=check["id"],
-                        phase=stage,
-                        outcome=outcome,
-                    )
-                )
-                if target:
-                    break
-            if phase == stage:
-                break
         require(
             (phase == "body" or (events and events[-1]["outcome"] != "passed"))
             and review.encode(value["events"]) == review.encode(events),
@@ -177,6 +183,8 @@ def replay(compiler, binary, data, node, argument, *, phase, clause, overflow):
         )
         return dict(
             mode="interpreter_trace",
+            function=stack[-1],
+            stack=stack,
             phase=phase,
             clause=clause,
             status=first["outcome"]["status"],

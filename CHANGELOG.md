@@ -1,3 +1,10 @@
+## Prove loops whose count depends on a previous call
+
+- The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#caller-supplied-loop-counts)
+  proves bounded modular countdowns with two inputs and checks exact
+  caller results. Known result bounds can settle a comparison while
+  preserving failures in either operand (#3733–#3735).
+
 ## Speed up checked loops with caller-supplied counts
 
 - Native code can evaluate [modular countdowns](docs/BEND2-REVIEW.md#caller-supplied-counts)

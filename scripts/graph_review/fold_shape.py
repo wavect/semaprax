@@ -118,9 +118,10 @@ def _extract(graph, root, *, contracted):
         require(
             node.get("return_type_id") == "i64"
             and type(node.get("params")) is list
-            and len(node["params"]) == 1
+            and (len(node["params"]) == 1 or contracted and len(node["params"]) == 2)
         )
-        seed = binding(node["params"][0])
+        params = [binding(param) for param in node["params"]]
+        require(len(set(params)) == len(params))
         result = node["result"]
         require(
             type(result) is dict
@@ -142,8 +143,12 @@ def _extract(graph, root, *, contracted):
                 and item["mutable"] is True
             )
         aid, bid = binding(first["binding"]), binding(second["binding"])
-        require(len({seed, aid, bid, result["id"]}) == 4)
-        if first["value"].get("kind") == "place":
+        require(len(set(params + [aid, bid, result["id"]])) == len(params) + 3)
+        # Both runtime initializers are places. The returned local
+        # distinguishes the accumulator, independently of let order.
+        expression(tail, "place", "i64", {"place"})
+        require(type(tail["place"]) is dict)
+        if tail["place"].get("root") == aid:
             acc, counter, initial, count_value = (
                 aid,
                 bid,
@@ -157,9 +162,17 @@ def _extract(graph, root, *, contracted):
                 second["value"],
                 first["value"],
             )
-        place(initial, seed)
-        count = literal(count_value)
         place(tail, acc)
+        if len(params) == 1:
+            place(initial, params[0])
+            count = literal(count_value)
+        else:
+            expression(initial, "place", "i64", {"place"})
+            require(type(initial["place"]) is dict)
+            index = 0 if initial["place"].get("root") == params[0] else 1
+            place(initial, params[index])
+            place(count_value, params[1 - index])
+            count = {"seed_index": index, "count_index": 1 - index}
         require(
             type(loop) is dict
             and set(loop) == {"kind", "condition", "body"}

@@ -9,14 +9,57 @@ import fold_math
 import fold_shape
 
 
-def _seed_domain(node, modulus):
-    # Prove containment on a fresh symbolic argument, even if every
-    # syntactic caller passes a literal. Do not assume a postcondition.
+def runtime_proof(indices, multiplier, modulus, increment=None):
+    # The longest admitted execution bounds every unreduced step. Its
+    # final coefficients apply only to that length, so omit them here.
+    proof = fold_math.prove(fold_math.MAX_COUNT, multiplier, modulus, increment)
+    if modulus > 1 << 32:
+        raise ValueError("runtime fold modulus exceeds 32 bits")
+    for field in ("count", "scale", "offset"):
+        del proof[field]
+    return dict(proof, **indices, count_min="0", count_max=str(fold_math.MAX_COUNT))
+
+
+def runtime_residue(seed, steps, proof):
+    modulus = int(proof["modulus"])
+    factor = int(proof["multiplier"])
+    fixed = int(proof["increment"]) if "increment" in proof else None
+    steps = z3.simplify(steps)
+    if z3.is_bv_value(steps) and steps.as_long() <= fold_math.MAX_COUNT:
+        # A caller can supply a constant, including a previous call's result.
+        return z3.simplify(
+            residue(seed, fold_math.prove(steps.as_long(), factor, modulus, fixed))
+        )
+
+    # Read the selected powers largest first. When a block of length h
+    # starts, larger blocks are spent, leaving exactly the low log2(h)+1
+    # bits of the original counter. Reduce before multiplying so every
+    # word holds at most (m-1)^2 + (m-1), including at m = 2^32.
+    blocks = [fold_math.step(factor, modulus, fixed)]
+    while blocks[-1][3] < fold_math.MAX_COUNT:
+        blocks.append(fold_math.compose(blocks[-1], blocks[-1], modulus))
+
+    def reduce(x):
+        return (
+            x & (modulus - 1) if modulus & (modulus - 1) == 0 else z3.URem(x, modulus)
+        )
+
+    value = reduce(seed)
+    for a, b, c, h in reversed(blocks):
+        remaining = steps & (2 * h - 1)
+        offset = reduce(b * reduce(remaining) + c) if b else c
+        value = z3.If((steps & h) != 0, reduce(a * value + offset), value)
+    return value
+
+
+def _domain(node, proof):
+    # Prove containment on fresh arguments, independent of all callers.
     terms = body_terms.Lowerer()
-    (param,) = node["params"]
-    seed = z3.BitVec("seed", 64)
     env = {}
-    terms.binding(param, env, seed)
+    args = []
+    for i, param in enumerate(node["params"]):
+        args.append(z3.BitVec(f"arg{i}", 64))
+        terms.binding(param, env, args[-1])
     predicates = node["requires_graph"]
     if not 0 < len(predicates) <= 8:
         return False
@@ -26,9 +69,18 @@ def _seed_domain(node, modulus):
         assumptions.extend((safe, value))
     # The ordinary call prover still checks the safety of each predicate
     # in order and that the admitted domain is nonempty.
-    outside = z3.Or(seed < 0, seed >= modulus)
-    state, _ = body_proof._check([*assumptions, outside], [seed])
+    inside = _bounds(args, proof)
+    state, _ = body_proof._check([*assumptions, z3.Not(inside)], args)
     return state == "unsat"
+
+
+def _bounds(args, proof):
+    seed = args[proof.get("seed_index", 0)]
+    inside = z3.And(seed >= 0, seed < int(proof["modulus"]))
+    if "count_index" in proof:
+        steps = args[proof["count_index"]]
+        inside = z3.And(inside, steps >= 0, steps <= fold_math.MAX_COUNT)
+    return inside
 
 
 def summaries(graph, nodes):
@@ -38,9 +90,9 @@ def summaries(graph, nodes):
     for key, node in sorted(nodes.items()):
         try:
             shape = fold_shape.extract_contracted(graph, key)
-            modulus = shape[2]
-            proof = fold_math.prove(*shape)
-            if _seed_domain(node, modulus):
+            prove = runtime_proof if isinstance(shape[0], dict) else fold_math.prove
+            proof = prove(*shape)
+            if _domain(node, proof):
                 result[key] = proof
         except (ValueError, KeyError, TypeError, RecursionError, z3.Z3Exception):
             # Leave unsupported loops to the ordinary fail-closed lowerer.
@@ -64,6 +116,21 @@ class Lowerer(call_terms.Lowerer):
         super().__init__(nodes, allow_bitwise=allow_bitwise)
         self.folds = folds
 
+    def comparison(self, op, a, b):
+        # Both operands have already been lowered. Their safety conditions
+        # stay with the caller, even if the comparison is constant.
+        if op in ("<", "<=", ">", ">=") and (a in self.ranges or b in self.ranges):
+            if op in (">", ">="):
+                a, b = b, a
+                op = "<" if op == ">" else "<="
+            low, high = self.bounds(a)
+            other_low, other_high = self.bounds(b)
+            if high < other_low or (op == "<=" and high == other_low):
+                return z3.BoolVal(True)
+            if low > other_high or (op == "<" and low == other_high):
+                return z3.BoolVal(False)
+        return super().comparison(op, a, b)
+
     def expr(self, e, env, expected, depth=0):
         key = self.stack[-1]
         node = self.nodes[key]
@@ -72,13 +139,17 @@ class Lowerer(call_terms.Lowerer):
         self.count += 1
         body_terms.require(self.count <= 512 and expected == "i64", "invalid fold")
         proof = self.folds[key]
-        seed = env[node["params"][0]["id"]][1]
+        args = [env[param["id"]][1] for param in node["params"]]
+        seed = args[proof.get("seed_index", 0)]
         modulus = int(proof["modulus"])
-        value = residue(seed, proof)
+        if "count_index" in proof:
+            value = runtime_residue(seed, args[proof["count_index"]], proof)
+        else:
+            value = residue(seed, proof)
         self.ranges[value] = (0, modulus - 1)
         # Recheck the interval on every instantiation. The independent
         # implication above ensures this cannot invent an execution fault.
-        return value, z3.And(seed >= 0, seed < modulus)
+        return value, _bounds(args, proof)
 
 
 def lower(nodes, root, folds, *, allow_bitwise):

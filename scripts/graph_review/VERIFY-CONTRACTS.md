@@ -335,6 +335,48 @@ Use [affine refinement](REFINEMENT.md#review-affine-countdowns) to
 check whether one contract uniquely specifies the result or compare
 the guarantees and actual returns of two countdowns.
 
+### Caller-supplied loop counts
+
+[This module](runtime-fold.spx) adds contracts to the
+[three countdowns measured against Bend](../../docs/BEND2-REVIEW.md#caller-supplied-counts).
+The final call uses the first answer as its seed and adds the second
+answer to its count. The checker proves that the module returns
+`155020` and that the loop returns a residue for every admitted input.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/runtime-fold.spx"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/runtime.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/runtime.json" --verdict --max-bytes 512
+```
+
+The two mutable locals must start from distinct `i64` parameters.
+Parameter and binding order can vary. The preconditions must imply
+`0 <= seed < m` and `0 <= steps <= 16777216`, where the literal modulus
+m is positive and at most 2³². The product and unreduced sum must fit
+in signed arithmetic across that whole interval. The receipt gives
+the parameter positions and the count interval. A single pair of
+coefficients would describe just one count.
+
+For a symbolic count, the checker considers blocks of 2²⁴ steps down
+to one step. At a selected block of length h, the larger powers have
+already been consumed. The remaining counter is therefore the original
+count modulo 2h. The [exact formula](fold_contracts.py) applies that
+block with the remaining counter, including the decrement before the
+first update. A constant count uses the fixed-length formula directly.
+Both forms reduce the result into the residue interval. When these
+bounds decide a signed comparison, the checker still checks both
+operands for failure. Overlapping ranges retain the symbolic comparison.
+
+All eight obligations proved locally with compiler digest
+`9e42ffeed496`. With tiktoken 0.12.0 the full receipt took 2,335 tokens
+under `o200k_base` and 2,305 under `cl100k_base`. The verified verdict
+took 98 under each. These counts include the final newline and can
+change with tool digests. The [live tests](test_runtime_fold_contracts.py)
+also exercise stale evidence, a false short result, a negative count
+inside a comparison and the concrete replay limit. These checks cover
+source semantics. The native shortcut has separate execution tests.
+
 ## Guarded scalar matches
 
 [The HTTP example](status-match.spx) classifies every signed 64-bit input.

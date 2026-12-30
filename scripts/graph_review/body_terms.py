@@ -306,6 +306,9 @@ class Lowerer:
                     value = z3.If(z3.Or(b == 1, b == -1), 0, a)
                 return value, z3.And(safe, valid)
             return (a / b if op == "/" else z3.SRem(a, b)), z3.And(safe, valid)
+        return self.comparison(op, a, b), safe
+
+    def comparison(self, op, a, b):
         return {
             "<": lambda: a < b,
             "<=": lambda: a <= b,
@@ -313,7 +316,7 @@ class Lowerer:
             ">=": lambda: a >= b,
             "==": lambda: a == b,
             "!=": lambda: a != b,
-        }[op](), safe
+        }[op]()
 
 
 def lower(node, *, allow_bitwise=False):

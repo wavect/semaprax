@@ -4,6 +4,27 @@ I64_MAX = (1 << 63) - 1
 MAX_COUNT = 1 << 24
 
 
+# A tuple (a,b,c,k) represents x' = a*x + b*t + c (mod m),
+# t' = t-k. Compose after(before(x,t)) and exponentiate by squaring.
+def compose(after, before, modulus):
+    a, b, c, k = after
+    d, e, f, j = before
+    return (
+        a * d % modulus,
+        (a * e + b) % modulus,
+        (a * f - b * j + c) % modulus,
+        k + j,
+    )
+
+
+def step(multiplier, modulus, increment):
+    return (
+        (multiplier % modulus, 1 % modulus, (-1) % modulus, 1)
+        if increment is None
+        else (multiplier % modulus, 0, increment % modulus, 1)
+    )
+
+
 def prove(count, multiplier, modulus, increment=None):
     """Return exact low-residue coefficients for every admitted initial seed.
 
@@ -32,31 +53,15 @@ def prove(count, multiplier, modulus, increment=None):
     if sum_max > I64_MAX:
         raise ValueError("fold arithmetic may overflow i64")
 
-    # A tuple (a,b,c,k) represents x' = a*x + b*t + c (mod m),
-    # t' = t-k. Compose after(before(x,t)) and exponentiate by squaring.
-    def compose(after, before):
-        a, b, c, k = after
-        d, e, f, j = before
-        return (
-            a * d % modulus,
-            (a * e + b) % modulus,
-            (a * f - b * j + c) % modulus,
-            k + j,
-        )
-
     result = (1 % modulus, 0, 0, 0)
-    power = (
-        (multiplier % modulus, 1 % modulus, (-1) % modulus, 1)
-        if increment is None
-        else (multiplier % modulus, 0, increment % modulus, 1)
-    )
+    power = step(multiplier, modulus, increment)
     remaining = count
     while remaining:
         if remaining & 1:
-            result = compose(power, result)
+            result = compose(power, result, modulus)
         remaining //= 2
         if remaining:
-            power = compose(power, power)
+            power = compose(power, power, modulus)
     scale, term, constant, _ = result
     offset = (term * count + constant) % modulus
     proof = dict(

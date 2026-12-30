@@ -8,8 +8,8 @@ import call_terms
 require = body_terms.require
 
 
-def inspect(expr, forbidden_result=None):
-    """Reject calls and optional result references in a bounded graph subtree."""
+def inspect(expr, forbidden_result=None, *, allow_bitwise=False):
+    """Check calls and optional result references in a bounded graph subtree."""
     todo = [expr]
     count = 0
     while todo:
@@ -17,7 +17,27 @@ def inspect(expr, forbidden_result=None):
         count += 1
         require(count <= 4096, "contract inspection limit")
         if type(item) is dict:
-            require(item.get("kind") != "call", "call in contract")
+            require(item.get("kind") != "call_instance", "call in contract")
+            if item.get("kind") == "call":
+                args = item.get("args")
+                require(
+                    allow_bitwise
+                    and type(item.get("callee")) is str
+                    and item["callee"] in BITWISE
+                    and type(item.get("id")) is str
+                    and bool(item["id"])
+                    and item.get("type_id") == "i64"
+                    and item.get("ownership_mode") == "value"
+                    and type(args) is list
+                    and len(args) == 2
+                    and all(
+                        type(arg) is dict
+                        and arg.get("type_id") == "i64"
+                        and arg.get("ownership_mode") == "value"
+                        for arg in args
+                    ),
+                    "call in contract",
+                )
             if item.get("kind") == "place" and forbidden_result is not None:
                 place = item.get("place")
                 require(
@@ -103,7 +123,7 @@ class Lowerer(call_terms.Lowerer):
             "missing summary",
         )
         for item in pre + post:
-            inspect(item)
+            inspect(item, allow_bitwise=self.allow_bitwise)
         summary = post[0]
         require(
             type(summary) is dict
@@ -115,7 +135,7 @@ class Lowerer(call_terms.Lowerer):
             "invalid summary",
         )
         rhs = summary["right"]
-        inspect(rhs, result["id"])
+        inspect(rhs, result["id"], allow_bitwise=self.allow_bitwise)
         values, safety = [], []
         for arg, param in zip(e["args"], target["params"]):
             require(
@@ -175,7 +195,7 @@ def lower(nodes, root, *, allow_bitwise=False):
             clauses = node[name]
             require(type(clauses) is list and len(clauses) <= 8, "invalid clauses")
             for clause in clauses:
-                inspect(clause)
+                inspect(clause, allow_bitwise=allow_bitwise)
         worker = Lowerer(nodes, root, allow_bitwise=allow_bitwise)
         terms = worker.function(root)
         safety = terms.body[1]

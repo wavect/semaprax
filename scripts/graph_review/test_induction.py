@@ -63,6 +63,24 @@ class InductionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             induction.inventory(nodes, allow_bitwise=True)
 
+    def test_bitwise_contract_inventory_preserves_unique_sites(self):
+        word = "core.num.i64_bit_and"
+        mask = dict(call(word, integer(0), "mask"), args=[place("x"), integer(7)])
+        f = node(call("f", place("x"), "step"))
+        f["requires_graph"] = [binary(">=", mask, integer(0), "bool")]
+        nodes = {"f": f}
+        edges, _, _ = induction.inventory(nodes, allow_bitwise=True)
+        self.assertEqual(edges, {"f": [("step", "f")]})
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes)
+        mask["id"] = "step"
+        with self.assertRaisesRegex(ValueError, "invalid call identity"):
+            induction.inventory(nodes, allow_bitwise=True)
+        mask["id"] = "mask"
+        mask["args"][0] = call("f", place("x"), "hidden")
+        with self.assertRaisesRegex(ValueError, "calls in contracts"):
+            induction.inventory(nodes, allow_bitwise=True)
+
     def test_no_descent_is_not_a_program_refutation(self):
         f = node(call("f", place("x")))
         row = induction.solve({"f": f}, self.no_replay)[0]

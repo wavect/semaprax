@@ -66,8 +66,16 @@ covers every nonnegative signed 64-bit input. The recursive step must
 decrease even when its caller masks the result. A stalled step remained
 incomplete. An overflowing base case under a zero mask was refuted at
 zero and confirmed by interpreter trace. Ten focused checks passed with
-the cached compiler. This check covers scalar source semantics and
-requires call-free induction contracts.
+the cached compiler.
+
+[The follow-up](https://github.com/wavect/semaprax/issues/3619) also
+checks a nonconstant summary. For nonnegative `n` and `x`, the recursive
+helper returns the low byte of `x` after counting down `n`. Its caller
+proved that `mask(3, 123)` returns 123. A seven-bit summary still fits
+that one call, but fails for other inputs. Checking the helper on its
+own domain found the error and the interpreter confirmed it. The
+[regression](../scripts/graph_review/test_verify_contracts.py) also
+refused a stale receipt and a user call hidden in a precondition.
 
 On 30 December the reviewed Rattle and Bend heads were unchanged.
 [AILANG's induction implementation](https://github.com/sunholo-data/ailang/blob/c1435fa97966fb92292d15c245835cec15631cb9/internal/smt/induction.go)

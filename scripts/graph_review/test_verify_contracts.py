@@ -455,11 +455,55 @@ fn main() -> i64 ensures result == 0 { down(3) }
         self.assertEqual(down["replay"]["mode"], "interpreter_trace")
         self.assertEqual(down["replay"]["status"]["code"], 1)
 
-        # Induction contracts retain their call-free grammar, even for builtins.
         contract_call = source.replace(
             "requires n >= 0", "requires n >= 0 && i64_bit_and(n, 1) >= 0"
         )
-        self.run_check(contract_call, 2)
+        self.assertEqual(self.run_check(contract_call)["status"], "proved")
+        nested_user_call = (
+            contract_call.replace("i64_bit_and(n, 1)", "i64_bit_and(identity(n), 1)")
+            + '\n@id("word.identity") fn identity(x: i64) -> i64 ensures result == x { x }\n'
+        )
+        self.run_check(nested_user_call, 2)
+
+    def test_bitwise_recursive_summary_contract_and_receipt(self):
+        source = """module word;
+@id("word.mask")
+fn mask(n: i64, x: i64) -> i64
+    requires n >= 0 && x >= 0 && i64_bit_and(x, 1) >= 0
+    ensures result == i64_bit_and(x, 255)
+    ensures result >= 0 && result <= 255 && i64_bit_or(result, i64_bit_xor(0, 0)) == result
+{
+    if n == 0 { i64_bit_and(x, 255) } else { mask(n - 1, x) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 123 { mask(3, 123) }
+"""
+        report = self.run_check(source)
+        self.assertEqual(report["engine"], "induction")
+        self.assertTrue(all(row["status"] == "proved" for row in report["functions"]))
+        receipt = self.root / "bitwise-induction-receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        self.assertEqual(self.run_check(source, 0, "--verify", receipt), report)
+        self.run_check(source + "\n", 2, "--verify", receipt)
+
+        false_summary = source.replace(
+            "ensures result == i64_bit_and(x, 255)",
+            "ensures result == i64_bit_and(x, 127)",
+        )
+        failed = self.run_check(false_summary, 3)
+        row = next(r for r in failed["functions"] if r["id"] == "word.mask")
+        self.assertEqual(row["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(row["replay"]["failure"]["phase"], "ensures")
+        self.assertEqual(row["replay"]["status"]["code"], 2)
+
+        unsafe_contract = source.replace(
+            "ensures result >= 0 && result <= 255 && i64_bit_or(result, i64_bit_xor(0, 0)) == result",
+            "ensures n != 0 || i64_bit_and(result + 9223372036854775807 + 1, 0) == 0",
+        )
+        failed = self.run_check(unsafe_contract, 3)
+        row = next(r for r in failed["functions"] if r["id"] == "word.mask")
+        self.assertEqual(row["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(row["replay"]["status"]["code"], 1)
 
     def test_variant_and_exact_replay(self):
         ok = self.run_check(VARIANT)

@@ -97,7 +97,7 @@ class InductionTermsTests(unittest.TestCase):
         self.assertEqual(at(terms.body[0], terms.args[0], 3).as_signed_long(), 2)
         self.assertTrue(z3.is_true(at(edges[0]["descent"], terms.args[0], 3)))
 
-    def test_bitwise_rejects_contract_calls_and_collisions(self):
+    def test_bitwise_contracts_and_collisions(self):
         bitwise = expr(
             "call",
             "i64",
@@ -108,7 +108,8 @@ class InductionTermsTests(unittest.TestCase):
         node = function(bitwise)
         node["requires_graph"] = [binary("==", bitwise, integer(0), "bool")]
         with self.assertRaises(ValueError):
-            induction_terms.lower({"f": node}, "f", allow_bitwise=True)
+            induction_terms.lower({"f": node}, "f")
+        induction_terms.lower({"f": node}, "f", allow_bitwise=True)
         node["requires_graph"] = []
         with self.assertRaises(ValueError):
             induction_terms.lower(
@@ -121,3 +122,37 @@ class InductionTermsTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 induction_terms.lower({"f": function(bad)}, "f", allow_bitwise=True)
+
+    def test_bitwise_summary_and_nested_contract_refusals(self):
+        def word(a, b, name="and"):
+            return expr(
+                "call", "i64", id="word", callee=f"core.num.i64_bit_{name}", args=[a, b]
+            )
+
+        root = function(call("g", place("x")))
+        for name in ("and", "or", "xor"):
+            target = summary(function(place("x")), word(place("x"), integer(7), name))
+            with self.subTest(name=name):
+                terms, edges = induction_terms.lower(
+                    {"f": root, "g": target}, "f", allow_bitwise=True
+                )
+                self.assertEqual(len(edges), 1)
+                self.assertEqual(
+                    at(terms.body[0], terms.args[0], 3).as_signed_long(),
+                    {"and": 3, "or": 7, "xor": 4}[name],
+                )
+        for bad in (
+            word(place("r"), integer(7)),
+            word(word(place("r"), integer(1)), integer(7)),
+            word(call("g", place("x")), integer(7)),
+            word(word(place("x"), integer(1), "other"), integer(7)),
+            dict(word(place("x"), integer(7)), id=""),
+            dict(word(place("x"), integer(7)), args=[place("x")]),
+            dict(word(place("x"), integer(7)), type_id="bool"),
+            dict(word(place("x"), integer(7)), ownership_mode="borrow"),
+            word(dict(place("x"), type_id="bool"), integer(7)),
+            word(place("x"), dict(integer(7), ownership_mode="borrow")),
+        ):
+            target = summary(function(place("x")), bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                induction_terms.lower({"f": root, "g": target}, "f", allow_bitwise=True)

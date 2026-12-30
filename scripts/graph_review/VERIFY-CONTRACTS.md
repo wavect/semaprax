@@ -45,11 +45,17 @@ builtin argument still creates a dependency. The inventory rejects an
 ambiguous builtin identity, a malformed signature or an unknown call.
 
 In ordinary recursive scalar modules, `verify_contracts.py` also accepts
-these operations in function bodies. The induction engine checks both
-operands, including every user call inside them. Only those user calls
-generate dependency and descent obligations. Preconditions and guarantees
-must remain call-free. The standalone `prove_induction.py`, variant and
-generic profiles retain their earlier restrictions.
+these operations in bodies, preconditions and guarantees. For example,
+the first guarantee `ensures result == i64_bit_and(x, 255)` tells callers
+the exact low byte for every admitted input. Each caller must establish
+the callee's preconditions and the safety of that expression. The callee
+must prove the guarantee on its own domain. A summary cannot refer to
+`result` on the right, even inside a mask.
+
+User calls in a body still generate dependency or descent obligations
+when nested in either operand. Contracts cannot call user functions,
+including through a builtin argument. The standalone `prove_induction.py`,
+variant and generic profiles retain their earlier restrictions.
 
 For example, consider a function with `requires n >= 0` and
 `ensures result == 0`. The [recursive regression](test_verify_contracts.py)

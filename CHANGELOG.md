@@ -1,5 +1,9 @@
 ## Induction over bitwise expressions
 
+- State exact masked results in recursive scalar contracts. The verifier
+  checks the summary on every admitted input and rejects references to
+  the result inside its own definition (#3619).
+
 - [Verify a recursive scalar body](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
   with AND, OR or XOR. User calls inside the operands still require
   verified dependencies and strict descent on recursive edges (#3618).

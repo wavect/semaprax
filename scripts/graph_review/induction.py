@@ -28,10 +28,18 @@ def inventory(nodes, *, allow_bitwise=False):
     edges = {}
     for key, node in sorted(nodes.items()):
         edges[key] = []
-        require(
-            not any(calls([node["requires_graph"], node["ensures_graph"]])),
-            "calls in contracts",
-        )
+        # Pure word operations do not introduce contract dependencies.
+        # Walk their operands too, so no user call hides inside a mask.
+        for site, target in calls([node["requires_graph"], node["ensures_graph"]]):
+            require(
+                type(target) is str and target in builtins,
+                "calls in contracts",
+            )
+            require(
+                type(site) is str and site and site not in sites,
+                "invalid call identity",
+            )
+            sites.add(site)
         for site, target in calls(node["body"]):
             require(
                 type(site) is str

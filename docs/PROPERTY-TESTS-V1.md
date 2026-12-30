@@ -25,16 +25,22 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   reports `byte_budget`.
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
-- `--strict`: after the report is printed, exit with status 1 when a function
-  is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
+- `--strict`: after the report is printed, exit with status 1 for any observed
+  counterexample or any report truncation. It also fails when a function with
+  `ensures` has every sampled case filtered and has neither a passing boundary
+  probe nor a counterexample. These conditions do not establish that the
+  declared domain is empty. Strict mode also fails when a function is
+  `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
   that meets `requires` stopped the function at a division by zero or an
   index outside its list (`division_by_zero`, `remainder_by_zero`, a reason
   with `index` or `bounds`): that input is a witness of an operation that
   nothing guards. Without such an input nothing is claimed. An integer
   overflow (`arithmetic_overflow`, `negation_overflow`) is counted in
-  `runtime_reasons` and does not fail `--strict`: every `a + b` without
-  bounds has one. Standard error
-  names each one. Without it the command exits 0 for any report.
+  `runtime_reasons` and does not by itself fail `--strict`: every `a + b`
+  without bounds has one. Standard error names strict failures. Without
+  `--strict`, the command prints the same report and exits 0 for any report.
+  This command's strict conditions are distinct from the guided route's
+  [strict decision](PROPERTY-GUIDED-V1.md). Sampling alone cannot prove a contract.
 
 ## Admission and evaluation model
 
@@ -97,7 +103,8 @@ Each candidate tuple is classified exactly once:
    for that function. All-passing tuples count as discharged.
 
 Evaluation shares one invocation-wide step budget; exhaustion stops the run
-and reports `step_budget` truncation for unprocessed functions.
+and reports `step_budget` truncation for unprocessed functions. A passing
+boundary probe shows that at least one input met the preconditions.
 
 ### `match`, `?`, variants, `Result` and `Option`
 

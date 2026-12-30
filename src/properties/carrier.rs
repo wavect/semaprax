@@ -226,10 +226,8 @@ pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usi
 /// report counts it in `runtime_reasons`.
 const UNGUARDED: [&str; 2] = ["division_by_zero", "remainder_by_zero"];
 
-/// Why `--strict` fails a report: every function that an input which meets
-/// its `requires` stops at a division by zero or an index, every
-/// deferred function and every function with a case that exceeded the call
-/// depth, broke a loop `invariant` or whose `decreases` measure did not decrease.
+/// Explain counterexamples, missing coverage and selected runtime failures.
+/// A filtered sample can still have an admitted extra boundary case.
 pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
@@ -247,6 +245,18 @@ pub fn strict_failures(report: &str) -> Vec<String> {
                 String::new()
             };
             failures.push(format!("`{name}` is deferred ({reason}){note}"));
+        }
+        if let Some(index) = function["counterexample"]["index"].as_u64() {
+            failures.push(format!("`{name}` has a counterexample to ensures[{index}]"));
+        } else if function["ensures"]
+            .as_array()
+            .is_some_and(|clauses| !clauses.is_empty())
+            && function["cases_attempted"]
+                .as_u64()
+                .is_some_and(|n| n > 0 && function["filtered_cases"].as_u64() == Some(n))
+            && function["boundary_held"].as_u64().unwrap_or(0) == 0
+        {
+            failures.push(format!("`{name}` filtered every sampled input through `requires` and checked no postcondition"));
         }
         // An input that met `requires` and stopped the function is a witness
         // of an operation that nothing guards (#3071).
@@ -283,6 +293,18 @@ pub fn strict_failures(report: &str) -> Vec<String> {
     if failures.is_empty() && deferred > 0 {
         failures.push(format!(
             "{deferred} functions are deferred; {listed} functions fit the report"
+        ));
+    }
+    if report["truncation"]["truncated"] == true {
+        let reasons = report["truncation"]["reasons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>();
+        failures.push(format!(
+            "property report truncated ({})",
+            reasons.join(", ")
         ));
     }
     failures

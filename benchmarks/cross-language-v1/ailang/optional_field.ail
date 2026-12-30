@@ -1,0 +1,9 @@
+module optional_field
+import std/option (Option, Some, None)
+export type D = { v: Option[string] }
+export pure func always_one(d: D) -> int
+  ensures { result == 1 }
+{ 1 }
+export pure func empty_is_zero(d: D) -> int
+  ensures { result == 1 }
+{ match d.v { Some(text) => if text == "" then 0 else 1, None => 1 } }

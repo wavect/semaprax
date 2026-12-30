@@ -5,7 +5,8 @@ reports that a property test skipped a record parameter containing
 optional text. The [SEMAPRAX example](optional-field.spx) asks the same
 question with `D { v: Option<string> }`. It adds a second function to
 distinguish checking a contract from accepting a constant answer.
-This comparison uses the AILANG issue report. We did not run AILANG.
+The original comparison used the issue report. The later run below
+checked the released AILANG binary directly.
 
 Both functions promise to return 1. The first always does. The second
 returns 0 if the string is present and empty. The earlier local
@@ -45,3 +46,25 @@ The local run exercised the property and witness APIs directly. The
 [guided command](../../../docs/PROPERTY-GUIDED-V1.md) uses the same
 APIs. See [optional inputs](../../../docs/PROPERTY-TESTS-V1.md#optional-inputs)
 for the admission rules.
+
+## Bulk strict checks against AILANG 1.10.0
+
+From this directory, run the [matching AILANG functions](optional_field.ail)
+and the two SEMAPRAX functions together with their entry point.
+
+```sh
+ailang test --seed 0 optional_field.ail
+semaprax properties optional-field.spx --seed 7 --max-cases 4 --strict
+```
+
+Both commands should return 1. On macOS arm64, AILANG
+[1.10.0](https://github.com/sunholo-data/ailang/releases/tag/v1.10.0)
+tested 100 inputs for the constant function and found the empty string
+on case 27 for the other. It skipped neither function. The earlier issue
+report therefore does not describe this release on this fixture.
+
+SEMAPRAX sampled four inputs for the constant function and found the same
+failure on the second input for the other function. The focused compiler
+driver reported `empty_is_zero` and `ensures[0]` on standard error.
+Both tools found `Some("")`. The two sampling schedules differ, so these
+case counts cannot rank the generators. Neither run proves the contract.

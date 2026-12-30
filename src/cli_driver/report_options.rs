@@ -282,8 +282,7 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
     if args.get(2).is_some_and(|s| s == "--guided") {
         return guided::run(&path, &args[3..]);
     }
-    // `--strict` takes no value: a deferred function or a case that exceeded
-    // the call depth fails the run after the report is printed.
+    // Apply the strict policy after printing the same bounded report.
     let strict = args.iter().skip(2).any(|argument| argument == "--strict");
     let plain: Vec<String> = args
         .iter()

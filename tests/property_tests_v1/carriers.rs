@@ -108,7 +108,11 @@ fn strict_names_deferred_functions_and_exceeded_call_depth() {
     let report = properties::generate(&path, &PropertyTestOptions::default()).unwrap();
     assert_eq!(
         properties::strict_failures(&report),
-        ["`deep` has a case with call_depth_exceeded"]
+        [
+            "`grade` has a counterexample to ensures[0]",
+            "`checked` has a counterexample to ensures[0]",
+            "`deep` has a case with call_depth_exceeded",
+        ]
     );
 
     let deferred = temp_source::write_temp(
@@ -346,4 +350,76 @@ fn main() -> i64 { 0 }
     );
     assert_ne!(source, replay);
     semaprax::check(&replay, Path::new("replay.spx")).unwrap();
+}
+
+#[test]
+fn strict_cli_rejects_counterexamples_filtered_and_truncated_reports() {
+    let run = |source: &str, options: &[&str]| {
+        let path = temp_source::write_temp(source);
+        let invoke = |strict: bool| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+            command.arg("properties").arg(&path).args(options);
+            if strict {
+                command.arg("--strict");
+            }
+            command.output().unwrap()
+        };
+        (invoke(false), invoke(true))
+    };
+    let counterexample = r#"module property;
+@id("property.bad") fn bad(x: i64) -> i64 ensures result == 0 { x }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let filtered = r#"module property;
+@id("property.filtered") fn filtered(x: i64) -> i64
+    requires x < 0 && x > 0
+    ensures result == x
+{ x }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let passing = r#"module property;
+@id("property.good") fn good(x: i64) -> i64 ensures result == x { x }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    for (source, options, expected) in [
+        (counterexample, &[][..], "counterexample"),
+        (filtered, &[][..], "filtered"),
+        (passing, &["--max-functions", "1"][..], "truncated"),
+    ] {
+        let (plain, strict) = run(source, options);
+        assert_eq!(plain.status.code(), Some(0));
+        assert_eq!(strict.status.code(), Some(1));
+        assert_eq!(strict.stdout, plain.stdout);
+        assert!(String::from_utf8_lossy(&strict.stderr).contains(expected));
+    }
+    let (plain, strict) = run(passing, &[]);
+    assert_eq!(plain.status.code(), Some(0));
+    assert_eq!(strict.status.code(), Some(0));
+    assert_eq!(strict.stdout, plain.stdout);
+    assert!(strict.stderr.is_empty());
+}
+
+#[test]
+fn strict_counts_admitted_law_boundaries_and_detects_byte_truncation() {
+    let source = r#"module probe;
+@id("probe.boundary")
+law boundary(x: i64) requires x % 10000 == 9973 { x != 1 }
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let options = PropertyTestOptions::new(1, 64, 65536, 7).unwrap();
+    let report = properties::generate(&path, &options).unwrap();
+    let value: Value = serde_json::from_str(&report).unwrap();
+    let law = function_entry(&value, "boundary");
+    assert_eq!(law["filtered_cases"], 1);
+    assert_eq!(law["boundary_held"], 1);
+    assert!(properties::strict_failures(&report).is_empty());
+
+    let path = temp_source::write_temp(CARRIERS);
+    let options = PropertyTestOptions::new(64, 64, 2048, 7).unwrap();
+    let report = properties::generate(&path, &options).unwrap();
+    assert!(properties::strict_failures(&report)
+        .iter()
+        .any(|failure| failure.contains("truncated (byte_budget)")));
 }

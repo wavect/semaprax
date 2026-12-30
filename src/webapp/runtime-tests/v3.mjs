@@ -1,7 +1,7 @@
 import { div, toJSON, evalComputed, withCollectionRollups, withRollups } from "./runtime.js";
 import assert from "node:assert/strict";
 import { security } from "./security.mjs";
-import { changedEnums, loadState, migrateSnapshot, stateSchema, constraintErrors } from "./state.mjs";
+import { changedEnums, loadState, migrateSnapshot, stateSchema, constraintErrors, liveConstraintErrors } from "./state.mjs";
 let now = 0;
 const guard = security({ now: () => now });
 const anonymous = { headers: {} }, issued = guard.issue(anonymous);
@@ -29,6 +29,79 @@ assert.equal(tables.get("booking").rows.size, 1, "candidate checks cannot publis
 const child = { name: "Child", path: "child", fields: [field("value")], constraints: [{ name: "limit", other: "booking", fields: ["value"], test: (r, o) => r.value <= o.end }] };
 tables.set("child", { ent: child, rows: new Map([[1n, { id: 1n, value: 8n }]]), next: 2n });
 assert.equal(constraintErrors(tables, { path: "booking", id: 1n, row: { id: 1n, room: 1n, start: 0n, end: 7n } }).length, 1, "incoming row changes recheck dependent entities");
+// The live path assumes the baseline has already passed the exhaustive check.
+// Compare the complete result, including which rule wins and its field, for
+// changes at different positions in each table's insertion order.
+{
+  const big = 9007199254740993n;
+  const ids = [big, 2n, big + 1n];
+  const makeRows = () => new Map(ids.map(id => [id, { id, value: 0n }]));
+  const rule = (name, other, test) => ({ name, other, fields: [name], test });
+  const a = { name: "A", path: "a", constraints: [
+    rule("same", "a", (r, o) => r.value <= o.value),
+    rule("outgoing", "b", (r, o) => r.value <= o.value),
+  ] };
+  const b = { name: "B", path: "b", constraints: [
+    rule("incoming", "a", (r, o) => r.value <= o.value),
+    rule("trap", "a", (r, o) => { if (r.value === 2n || o.value === 2n) throw Error("trap"); return true; }),
+  ] };
+  const fixture = new Map([["a", { ent: a, rows: makeRows(), next: big + 2n }],
+    ["b", { ent: b, rows: makeRows(), next: big + 2n }]]);
+  assert.deepEqual(constraintErrors(fixture), []);
+  const before = structuredClone([...fixture].map(([path, t]) => [path, [...t.rows], t.next]));
+  for (const path of ["a", "b"]) for (const id of [...ids, big + 2n]) {
+    for (const value of [-1n, 0n, 1n, 2n]) {
+      const change = { path, id, row: { id, value } };
+      assert.deepEqual(liveConstraintErrors(fixture, change), constraintErrors(fixture, change),
+        `${path} ${id} value ${value}`);
+    }
+    const change = { path, id, row: null };
+    assert.deepEqual(liveConstraintErrors(fixture, change), constraintErrors(fixture, change),
+      `${path} ${id} delete`);
+  }
+  assert.deepEqual([...fixture].map(([path, t]) => [path, [...t.rows], t.next]), before,
+    "candidate checks leave the baseline unchanged");
+}
+{
+  const throwing = { name: "Throwing", path: "throwing", constraints: [{ name: "trap", other: "other", fields: ["value"],
+    test: (r, o) => { if (r.value === 2n || o.value === 2n) throw Error("trap"); return true; } }] };
+  const fixture = new Map([["throwing", { ent: throwing, rows: new Map([[1n, { id: 1n, value: 0n }]]) }],
+    ["other", { ent: { name: "Other", path: "other" }, rows: new Map([[1n, { id: 1n, value: 0n }]]) }]]);
+  assert.deepEqual(constraintErrors(fixture), []);
+  for (const path of ["throwing", "other"]) {
+    const change = { path, id: 1n, row: { id: 1n, value: 2n } };
+    assert.deepEqual(liveConstraintErrors(fixture, change), constraintErrors(fixture, change));
+    assert.deepEqual(liveConstraintErrors(fixture, change), [{ field: path === "throwing" ? "value" : "",
+      message: "Throwing: trap cross-row constraint failed" }]);
+  }
+}
+{
+  let calls = 0, unrelatedCalls = 0;
+  const ent = { name: "Large", path: "large", constraints: [{ name: "pairs", other: "large", fields: [],
+    test: () => { calls++; return true; } }] };
+  const unrelated = { name: "Unrelated", path: "unrelated", constraints: [{ name: "pairs", other: "unrelated", fields: [],
+    test: () => { unrelatedCalls++; return true; } }] };
+  const rows = new Map(Array.from({ length: 2048 }, (_, i) => [BigInt(i), { id: BigInt(i) }]));
+  const fixture = new Map([["large", { ent, rows }], ["unrelated", { ent: unrelated, rows: new Map([[1n, { id: 1n }], [2n, { id: 2n }]]) }]]);
+  for (const [change, expected] of [
+    [{ path: "large", id: 100n, row: { id: 100n } }, 4094],
+    [{ path: "large", id: 100n, row: null }, 0],
+    [{ path: "large", id: 2048n, row: { id: 2048n } }, 4096],
+  ]) {
+    calls = 0; unrelatedCalls = 0;
+    assert.deepEqual(liveConstraintErrors(fixture, change), []);
+    assert.equal(calls, expected);
+    assert.equal(unrelatedCalls, 0, "live checks do not scan unrelated rules");
+  }
+}
+{
+  let calls = 0;
+  const ent = { name: "Invalid", path: "invalid", constraints: [{ name: "pairs", other: "invalid", fields: ["value"],
+    test: (r, o) => { calls++; return !(r.id === 3n && o.id === 2n); } }] };
+  const fixture = new Map([["invalid", { ent, rows: new Map([1n, 2n, 3n].map(id => [id, { id }])) }]]);
+  assert.deepEqual(constraintErrors(fixture), [{ field: "value", message: "Invalid: pairs cross-row constraint failed" }]);
+  assert.equal(calls, 6, "exhaustive validation still scans an invalid baseline");
+}
 const oldEntity = { name: "Item", path: "item", fields: [field("begin")] };
 const entity = { name: "Item", path: "item", fields: [field("start"), { name: "label", type: "string" }], migrations: [{ field: "start", inputs: [field("begin")], value: (o) => o.begin + 1n }, { field: "label", inputs: [], value: () => "new" }] };
 const bytes = JSON.stringify({ version: 2, schema: stateSchema([oldEntity], {}), next: { item: "100" }, rows: { item: [{ id: "3", begin: "41" }] } });

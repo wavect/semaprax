@@ -93,13 +93,13 @@ interpreter and native C11. Core Wasm is listed for every module except
 | `std.metrics` | `useful-data.v2` | 44 | Counters, gauges, histogram observation, label and cardinality rules. |
 | `std.net` | `useful-data.v1` | 24 | Network value checks: ports, hosts, IPv4 classes (loopback, private, link-local), wait results. |
 | `std.num` | none (`scalar`) | 15 | `abs`, `sign`, `gcd`, `pow`, `isqrt`, `div_euclid`, `rem_euclid`, `digit_count`, `log2_floor`, `log10_floor`. |
-| `std.num.overflow` | none (`scalar`) | 14 | Overflow detection, wrapping and saturating arithmetic, and [low-word multiply-add](../../docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add). |
+| `std.num.overflow` | none (`scalar`) | 15 | Overflow detection, wrapping and saturating arithmetic, [low-word multiply-add](../../docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add) and [affine skip-ahead](../../docs/STANDARD-LIBRARY-V1.md#skipping-steps). |
 | `std.path` | `useful-data.v1` | 6 | Path text queries: absolute, segments, file name, parent, extension. |
 | `std.path.normalize` | `owned-data-api.v1` | 17 | Normalize a path (resolve `.` and `..`) into an owned buffer. |
 | `std.path.value` | `owned-data-api.v1` | 16 | Owned `Path` value: validation, join, parent. |
 | `std.pattern` | `owned-data-api.v1` | 13 | Match text against a pattern. |
 | `std.process` | `process-io.v1` | 29 | `Argv` and `Output` records and `run` for subprocesses. |
-| `std.random` | none (`scalar`) | 4 | Deterministic seeded generator: `next_seed`, `sample_below`. |
+| `std.random` | none (`scalar`) | 4 | Deterministic seeded generator with `next_seed`, [`advance`](../../docs/STANDARD-LIBRARY-V1.md#skipping-steps) and `sample_below`. |
 | `std.test` | none (`scalar`) | 10 | Assertion helpers: `equal_i64`, `equal_bool`, failure bit sets. |
 | `std.test.bytes` | `useful-data.v2` | 8 | Byte assertions and snapshot comparison. |
 | `std.text` | `useful-text-consumer.v1` | 5 | Byte length, `contains`, `equals`, `is_empty`, `starts_with` over borrowed text. |

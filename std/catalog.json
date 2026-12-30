@@ -11325,6 +11325,20 @@
         {
           "description": [],
           "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn advance_affine_u32(initial: i64, factor: i64, term: i64, delta: i64, steps: i64) -> i64",
+            "    requires steps >= 0",
+            "    ensures result >= 0 && result <= 4294967295"
+          ],
+          "id": "std.num.overflow.advance_affine_u32",
+          "kind": "function",
+          "name": "advance_affine_u32",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
           "ensures": 0,
           "head": [
             "fn saturating_add(left: i64, right: i64) -> i64"

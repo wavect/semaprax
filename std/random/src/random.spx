@@ -26,10 +26,12 @@ fn advance(seed: i64, steps: i64) -> i64
     ensures result >= 1 && result <= 2147483646
 {
     let mut current = seed;
+    let mut factor = 16807;
     let mut remaining = steps;
     while remaining > 0 {
-        current = next_seed(current);
-        remaining = remaining - 1;
+        if remaining % 2 == 1 { current = current * factor % 2147483647; }
+        factor = factor * factor % 2147483647;
+        remaining = remaining / 2;
         remaining > 0
     }
     current

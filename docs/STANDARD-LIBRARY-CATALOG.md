@@ -6562,6 +6562,14 @@ fn wrapping_mul_add_u32(left: i64, right: i64, addend: i64) -> i64
     ensures result >= 0 && result <= 4294967295
 ```
 
+### `std.num.overflow.advance_affine_u32`
+
+```semaprax
+fn advance_affine_u32(initial: i64, factor: i64, term: i64, delta: i64, steps: i64) -> i64
+    requires steps >= 0
+    ensures result >= 0 && result <= 4294967295
+```
+
 ### `std.num.overflow.saturating_add`
 
 ```semaprax

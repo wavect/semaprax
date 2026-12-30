@@ -22,7 +22,26 @@ fn sequence() -> bool
 @id("std.random.tests.advancement")
 fn advancement() -> bool
 {
-    advance(1, 0) == 1 && advance(1, 1) == 16807 && advance(1, 2) == 282475249 && advance(1, 5) == 1144108930
+    advance(1, 0) == 1 && advance(1, 1) == 16807 && advance(1, 2) == 282475249 && advance(1, 5) == 1144108930 && advance(1, 100000) == 46831694 && advance(2147483646, 0) == 2147483646 && advance(2147483646, 16) == 1009961144 && advance(2147483646, 100000) == 2100651953 && advance(123456789, 99999) == 314510130 && advance(123456789, 100000) == 1014499643
+}
+
+@id("std.random.tests.advance_matches_stream")
+fn advance_matches_stream() -> bool
+{
+    let mut first = 1;
+    let mut last = 2147483646;
+    let mut middle = 123456789;
+    let mut steps = 0;
+    let mut matches = true;
+    while steps <= 20 {
+        matches = matches && advance(1, steps) == first && advance(2147483646, steps) == last && advance(123456789, steps) == middle;
+        first = next_seed(first);
+        last = next_seed(last);
+        middle = next_seed(middle);
+        steps = steps + 1;
+        steps <= 20
+    }
+    matches
 }
 
 @id("std.random.tests.sampling")
@@ -39,5 +58,6 @@ fn main() -> i64
     failed = failed + if sequence() { 0 } else { 2 };
     failed = failed + if advancement() { 0 } else { 4 };
     failed = failed + if sampling() { 0 } else { 8 };
+    failed = failed + if advance_matches_stream() { 0 } else { 16 };
     failed
 }

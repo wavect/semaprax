@@ -1,3 +1,10 @@
+## Logarithmic skip-ahead
+
+- [Jump to the final value](docs/STANDARD-LIBRARY-V1.md#skipping-steps)
+  of a low-word affine recurrence with `advance_affine_u32`. The existing
+  `std.random.advance` also skips ahead in logarithmic time while keeping
+  its seed and step bounds (#3607, #3608).
+
 ## Bitwise body proofs
 
 - The [standalone body checker](scripts/graph_review/BODY_PROOF.md#checked-bitwise-arithmetic)

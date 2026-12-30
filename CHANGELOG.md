@@ -8095,6 +8095,21 @@ format: `Unreleased` then release buckets, grouped by impact.
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-30
+
+### Language and execution
+
+- Add indexed Project context output for shorter call edges while retaining the default projection.
+- Find Unicode scalar positions in borrowed text.
+- Preserve left-to-right interpreter evaluation when the right operand changes a vector index.
+- Preserve live owners across nested joins and native text loops.
+
+### Tooling and verification
+
+- Preserve comments, contracts, permits, and incomplete edits in exact source packets.
+- Keep scalar help within its existing byte and token limits.
+- Authenticate source history and report fixtures across Linux, macOS, and Windows.
+
 ## 0.14.0 — 2026-12-25
 
 ### Language and Projects

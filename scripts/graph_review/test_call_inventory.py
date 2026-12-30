@@ -57,6 +57,43 @@ def fixture():
     }, execution
 
 
+def bitwise_fixture(name="and", schema="semaprax.graph.v10"):
+    def literal(value):
+        return {
+            "kind": "int",
+            "id": f"literal-{value}",
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "value": str(value),
+        }
+
+    call = {
+        "kind": "call",
+        "id": "call-bitwise",
+        "callee": f"core.num.i64_bit_{name}",
+        "type_id": "i64",
+        "ownership_mode": "value",
+        "args": [literal(1), literal(2)],
+    }
+    return {
+        "schema": schema,
+        "view": {"kind": "module"},
+        "nodes": [
+            {
+                "kind": "function",
+                "id": "main",
+                "identity_origin": "explicit",
+                "persistent": True,
+                "params": [],
+                "return_type_id": "i64",
+                "body": call,
+                "requires_graph": [],
+                "ensures_graph": [],
+            }
+        ],
+    }
+
+
 class InventoryTests(unittest.TestCase):
     def test_instance_and_no_mutation(self):
         graph, execution = fixture()
@@ -106,3 +143,66 @@ class InventoryTests(unittest.TestCase):
             mutate(graph)
             with self.subTest(mutate=mutate), self.assertRaises(ValueError):
                 call_inventory.inventory(graph)
+
+    def test_bitwise_opt_in_is_exact_and_preserves_graph(self):
+        for schema in ("semaprax.graph.v10", "semaprax.graph.v15"):
+            for name in ("and", "or", "xor"):
+                graph = bitwise_fixture(name, schema)
+                original = copy.deepcopy(graph)
+                with self.subTest(schema=schema, name=name):
+                    with self.assertRaises(ValueError):
+                        call_inventory.inventory(graph)
+                    nodes, templates = call_inventory.inventory(
+                        graph, allow_bitwise=True
+                    )
+                    self.assertEqual(graph, original)
+                    self.assertEqual(templates, {})
+                    self.assertEqual(
+                        nodes["main"]["body"], original["nodes"][0]["body"]
+                    )
+
+    def test_bitwise_refuses_malformed_and_unknown_calls(self):
+        mutations = (
+            lambda c: c.update(callee="core.num.i64_bit_not"),
+            lambda c: c.update(callee="other.i64_bit_and"),
+            lambda c: c.update(args=[]),
+            lambda c: c["args"].pop(),
+            lambda c: c["args"].append(copy.deepcopy(c["args"][0])),
+            lambda c: c.update(id=""),
+            lambda c: c.pop("id"),
+            lambda c: c.update(type_id="bool"),
+            lambda c: c.update(ownership_mode="borrow"),
+            lambda c: c["args"][0].update(type_id="bool"),
+            lambda c: c["args"][1].update(ownership_mode="borrow"),
+            lambda c: c["args"][0].update(
+                kind="call", id="nested", callee="core.num.i64_bit_not", args=[]
+            ),
+        )
+        for mutate in mutations:
+            graph = bitwise_fixture()
+            mutate(graph["nodes"][0]["body"])
+            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+                call_inventory.inventory(graph, allow_bitwise=True)
+
+    def test_bitwise_refuses_colliding_nodes_and_other_profiles(self):
+        for kind in ("function", "record", "function_template"):
+            graph = bitwise_fixture()
+            graph["nodes"].append(
+                {
+                    "id": "core.num.i64_bit_and",
+                    "kind": kind,
+                    "identity_origin": "explicit",
+                    "persistent": True,
+                }
+            )
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                call_inventory.inventory(graph, allow_bitwise=True)
+        for schema in ("semaprax.graph.v14", "semaprax.graph.v34"):
+            with self.subTest(schema=schema), self.assertRaises(ValueError):
+                call_inventory.inventory(
+                    bitwise_fixture(schema=schema), allow_bitwise=True
+                )
+        with self.assertRaises(ValueError):
+            call_inventory.inventory(
+                bitwise_fixture(), variants=True, allow_bitwise=True
+            )

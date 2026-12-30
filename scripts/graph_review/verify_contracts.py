@@ -34,7 +34,7 @@ def tool_ids(*, variant_induction=False):
     return tools
 
 
-def recursive(nodes):
+def recursive(nodes, *, builtins=frozenset()):
     # Removing leaves also removes diamonds. Only cycles and their callers
     # survive. Do not retry on a different engine after an unknown result.
     edges = {
@@ -43,6 +43,7 @@ def recursive(nodes):
                 [n["requires_graph"], n["body"], n["ensures_graph"]]
             )
         )
+        - builtins
         for key, n in nodes.items()
     }
     while edges:
@@ -175,8 +176,17 @@ def _analyze(compiler, data, raw, binary, variant_induction):
         for n in graph["nodes"]
     )
     profile = variant_calls.profile(graph) if variants else None
+    import call_eval
+
+    scalar_words = not variants and graph["schema"] in (
+        "semaprax.graph.v10",
+        "semaprax.graph.v15",
+    )
     nodes, templates = call_inventory.inventory(
-        graph, variants=variants, variant_calls=profile is not None
+        graph,
+        variants=variants,
+        variant_calls=profile is not None,
+        allow_bitwise=scalar_words,
     )
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
@@ -198,7 +208,16 @@ def _analyze(compiler, data, raw, binary, variant_induction):
         source=review.digest(data),
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
-    cycles = recursive(nodes)
+    builtins = call_eval.BITWISE if scalar_words else frozenset()
+    bitwise = bool(builtins) and any(
+        name in builtins
+        for node in nodes.values()
+        for name in prove_calls.dependencies(
+            [node["requires_graph"], node["body"], node["ensures_graph"]]
+        )
+    )
+    cycles = recursive(nodes, builtins=builtins)
+    require(not (bitwise and cycles), "bitwise induction is unsupported")
     if variant_induction:
         import induct_variants
 
@@ -238,7 +257,13 @@ def _analyze(compiler, data, raw, binary, variant_induction):
             engine = "variant_recursion"
             limits.update(frames_per_function=profile.max_active)
         rows = prove_calls.solve_calls(
-            compiler, data, info, nodes, variants=variants, profile=profile
+            compiler,
+            data,
+            info,
+            nodes,
+            variants=variants,
+            profile=profile,
+            allow_bitwise=bitwise,
         )
     groups, status = prove_calls.summarize(rows, templates)
     return dict(

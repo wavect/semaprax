@@ -36,7 +36,7 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
     return evidence
 
 
-def _checked_graph(info, nodes, root, item, variants, profile):
+def _checked_graph(info, nodes, root, item, variants, profile, *, allow_bitwise=False):
     require(
         info["schema"]
         in (
@@ -48,7 +48,11 @@ def _checked_graph(info, nodes, root, item, variants, profile):
         ),
         "unsupported graph schema",
     )
-    worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
+    if allow_bitwise:
+        require(not variants and profile is None, "invalid bitwise profile")
+        worker = call_eval.BitwiseEvaluator(nodes)
+    else:
+        worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
     expected = call_eval.evaluate(nodes, root, item["args"], worker=worker)
     failure = expected["failure"]
     require(
@@ -138,8 +142,21 @@ def _checked_graph(info, nodes, root, item, variants, profile):
     return evidence, expected
 
 
-def replay(compiler, source, info, nodes, root, item, *, variants=False, profile=None):
-    evidence, expected = _checked_graph(info, nodes, root, item, variants, profile)
+def replay(
+    compiler,
+    source,
+    info,
+    nodes,
+    root,
+    item,
+    *,
+    variants=False,
+    profile=None,
+    allow_bitwise=False,
+):
+    evidence, expected = _checked_graph(
+        info, nodes, root, item, variants, profile, allow_bitwise=allow_bitwise
+    )
     evidence.pop("mode")
     node = nodes[root]
     structured = profile is not None and profile.structured(node)
@@ -185,7 +202,10 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False, profile
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
         wrapped_nodes, _ = call_inventory.inventory(
-            graph, variants=variants, variant_calls=profile is not None
+            graph,
+            variants=variants,
+            variant_calls=profile is not None,
+            allow_bitwise=allow_bitwise,
         )
         if profile is not None:
             profile.check_layouts(graph)

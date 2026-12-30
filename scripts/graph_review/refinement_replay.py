@@ -4,58 +4,8 @@ import call_eval
 from regression import require
 
 
-_BITWISE = frozenset(
-    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
-)
-
-
-class _BitwiseEvaluator(call_eval.Evaluator):
-    """Concrete replay of the three exact scalar builtins, without Z3."""
-
-    def __init__(self, nodes):
-        require(
-            type(nodes) is dict and not (_BITWISE & nodes.keys()),
-            "ambiguous builtin identity",
-        )
-        super().__init__(nodes)
-
-    def expr(self, e, env, expected, depth=0):
-        if (
-            type(e) is not dict
-            or e.get("kind") != "call"
-            or type(e.get("callee")) is not str
-            or e["callee"] not in _BITWISE
-        ):
-            return super().expr(e, env, expected, depth)
-        self.tick()
-        require(
-            depth <= 80
-            and expected == "i64"
-            and e.get("type_id") == "i64"
-            and e.get("ownership_mode") == "value"
-            and type(e.get("args")) is list
-            and len(e["args"]) == 2,
-            "invalid builtin call",
-        )
-        a = self.expr(e["args"][0], env, "i64", depth + 1)
-        b = self.expr(e["args"][1], env, "i64", depth + 1)
-        require(type(e.get("id")) is str and e["id"], "missing call identity")
-        self.tick()
-        require(len(self.stack) < 80, "invalid call graph")
-        key = e["callee"]
-        value = (
-            a & b
-            if key == "core.num.i64_bit_and"
-            else a | b
-            if key == "core.num.i64_bit_or"
-            else a ^ b
-        )
-        require(call_eval.LO <= value <= call_eval.HI, "invalid builtin result")
-        return value
-
-
 def _evaluate(nodes, root, args, allow_bitwise):
-    worker = _BitwiseEvaluator(nodes) if allow_bitwise else None
+    worker = call_eval.BitwiseEvaluator(nodes) if allow_bitwise else None
     return call_eval.evaluate(nodes, root, args, worker=worker)
 
 

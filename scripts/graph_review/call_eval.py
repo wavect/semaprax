@@ -282,6 +282,61 @@ class Evaluator:
         raise ValueError("invalid argument")
 
 
+BITWISE = frozenset(
+    {"core.num.i64_bit_and", "core.num.i64_bit_or", "core.num.i64_bit_xor"}
+)
+
+
+class BitwiseEvaluator(Evaluator):
+    """Concrete replay of the three exact scalar builtins, without Z3."""
+
+    @staticmethod
+    def _require(condition, message):
+        if not condition:
+            raise ValueError(message)
+
+    def __init__(self, nodes):
+        self._require(
+            type(nodes) is dict and not (BITWISE & nodes.keys()),
+            "ambiguous builtin identity",
+        )
+        super().__init__(nodes)
+
+    def expr(self, e, env, expected, depth=0):
+        if (
+            type(e) is not dict
+            or e.get("kind") != "call"
+            or type(e.get("callee")) is not str
+            or e["callee"] not in BITWISE
+        ):
+            return super().expr(e, env, expected, depth)
+        self.tick()
+        self._require(
+            depth <= 80
+            and expected == "i64"
+            and e.get("type_id") == "i64"
+            and e.get("ownership_mode") == "value"
+            and type(e.get("args")) is list
+            and len(e["args"]) == 2,
+            "invalid builtin call",
+        )
+        a = self.expr(e["args"][0], env, "i64", depth + 1)
+        b = self.expr(e["args"][1], env, "i64", depth + 1)
+        self._require(type(e.get("id")) is str and e["id"], "missing call identity")
+        self.tick()
+        self._require(len(self.stack) < 80, "invalid call graph")
+        key = e["callee"]
+        value = (
+            a & b
+            if key == "core.num.i64_bit_and"
+            else a | b
+            if key == "core.num.i64_bit_or"
+            else a ^ b
+        )
+        self._require(LO <= value <= HI, "invalid builtin result")
+        return value
+
+
 def evaluate(nodes, root, args, *, worker=None):
     try:
         if type(nodes) is not dict or type(root) is not str or type(args) is not list:

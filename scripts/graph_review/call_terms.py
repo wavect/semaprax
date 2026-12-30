@@ -12,8 +12,8 @@ class Lowerer(body_terms.Lowerer):
     def argument(self, i, t):
         return z3.BitVec(f"x{i}", 64) if t == "i64" else z3.Bool(f"x{i}")
 
-    def __init__(self, nodes):
-        super().__init__()
+    def __init__(self, nodes, *, allow_bitwise=False):
+        super().__init__(allow_bitwise=allow_bitwise)
         self.nodes = nodes
         self.stack = []
         self.binding_count = 0
@@ -25,6 +25,10 @@ class Lowerer(body_terms.Lowerer):
 
     def expr(self, e, env, expected, depth=0):
         if type(e) is not dict or e.get("kind") != "call":
+            return super().expr(e, env, expected, depth)
+        if self.allow_bitwise and e.get("callee") not in self.nodes:
+            # The inventory validated the builtin. The scalar lowerer
+            # checks the exact identity and lowers arguments through self.
             return super().expr(e, env, expected, depth)
         self.count += 1
         require(
@@ -120,9 +124,9 @@ class Lowerer(body_terms.Lowerer):
             self.stack.pop()
 
 
-def lower(nodes, root):
+def lower(nodes, root, *, allow_bitwise=False):
     try:
         require(type(nodes) is dict, "invalid functions")
-        return Lowerer(nodes).function(root)
+        return Lowerer(nodes, allow_bitwise=allow_bitwise).function(root)
     except (KeyError, TypeError, IndexError, RecursionError, z3.Z3Exception) as exc:
         raise ValueError("invalid function graph") from exc

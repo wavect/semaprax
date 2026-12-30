@@ -31,6 +31,31 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Scalar word helpers
+
+For acyclic scalar modules in graph v10 or v15, the `calls` engine
+recognizes [signed AND, OR and XOR](BODY_PROOF.md#checked-bitwise-arithmetic).
+A client can call a masked arithmetic helper and rely on its checked
+result. The verifier expands the helper at the call site and also checks
+the helper separately on its whole admitted domain. It checks both
+operands of each builtin, including expressions whose bits a mask clears.
+
+Only user functions appear in the dependency list. A call inside a
+builtin argument still creates a dependency. The inventory rejects an
+ambiguous builtin identity, a malformed signature or an unknown call.
+Recursive modules using word operations are refused before induction.
+The variant and generic profiles retain their earlier restrictions.
+
+The [live tests](test_verify_contracts.py) extract the exact
+`std.num.overflow.wrapping_mul_add_u32` declaration, prove its range
+through two caller levels and compare standalone and batch results.
+An overflowing operand under a zero mask fails at the addition. A
+bit-flipping helper with a false guarantee fails at its own postcondition
+inside the caller's OR. Independent graph evaluation and the interpreter
+trace must agree about the first failure. These checks cover source
+contracts under the solver assumptions. They do not prove generated
+machine code or physical resource limits.
+
 ## Variant parameters and results
 
 Run the same commands with [variant-calls.spx](variant-calls.spx) as the

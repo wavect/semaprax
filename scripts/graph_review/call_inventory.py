@@ -18,7 +18,9 @@ def scalar(t):
     return t["name"]
 
 
-def _inventory(graph, variants):
+def _inventory(graph, variants, allow_bitwise):
+    from call_eval import BITWISE
+
     require(
         type(graph) is dict
         and graph.get("schema")
@@ -32,6 +34,14 @@ def _inventory(graph, variants):
         and graph.get("view") == {"kind": "module"},
         "expected module graph",
     )
+    require(
+        not allow_bitwise
+        or (
+            not variants
+            and graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
+        ),
+        "unsupported bitwise profile",
+    )
     raw = graph.get("nodes")
     require(type(raw) is list and len(raw) <= 10000, "invalid node inventory")
     declarations, instances, seen = {}, [], set()
@@ -42,6 +52,9 @@ def _inventory(graph, variants):
             and node["id"]
             and node["id"] not in seen,
             "invalid or duplicate node id",
+        )
+        require(
+            not allow_bitwise or node["id"] not in BITWISE, "ambiguous builtin identity"
         )
         seen.add(node["id"])
         kind = node.get("kind")
@@ -182,6 +195,31 @@ def _inventory(graph, variants):
                     value["kind"], value["callee"] = "call", execution
                 else:
                     execution = value.get("callee")
+                    if (
+                        allow_bitwise
+                        and type(execution) is str
+                        and execution in BITWISE
+                    ):
+                        args = value.get("args")
+                        require(
+                            type(value.get("id")) is str
+                            and value["id"]
+                            and value.get("type_id") == "i64"
+                            and value.get("ownership_mode") == "value"
+                            and type(args) is list
+                            and len(args) == 2
+                            and all(
+                                type(a) is dict
+                                and a.get("type_id") == "i64"
+                                and a.get("ownership_mode") == "value"
+                                for a in args
+                            ),
+                            "invalid bitwise call",
+                        )
+                        # Visit operands too. A nested call can be a dependency.
+                        for x in value.values():
+                            visit(x, depth + 1)
+                        return
                     require(
                         type(execution) is str and execution in nodes, "unknown call"
                     )
@@ -212,10 +250,10 @@ def _inventory(graph, variants):
     return nodes, templates
 
 
-def inventory(graph, *, variants=False, variant_calls=False):
+def inventory(graph, *, variants=False, variant_calls=False, allow_bitwise=False):
     """Return callable nodes and their template-to-execution mapping."""
     try:
-        nodes, templates = _inventory(graph, variants)
+        nodes, templates = _inventory(graph, variants, allow_bitwise)
         if variant_calls:
             require(variants and not templates, "expected ordinary variant calls")
         elif variants:

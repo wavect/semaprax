@@ -285,6 +285,131 @@ class Installed(unittest.TestCase):
         invalid.write_text("not a valid program")
         batch([paths[0], invalid], 2)
 
+    def test_bitwise_word_helper_batch_and_checked_argument(self):
+        library = (HERE.parents[1] / "std/num-overflow/src/overflow.spx").read_text()
+        helper = library.split('@id("std.num.overflow.wrapping_mul_add_u32")', 1)[1]
+        helper = (
+            '@id("std.num.overflow.wrapping_mul_add_u32")'
+            + helper.split("\n@id(", 1)[0]
+        )
+        source = (
+            "module word;\n\n"
+            + helper
+            + """
+
+@id("word.caller")
+fn caller(x: i64) -> i64
+    ensures result >= 0 && result <= 4294967295
+{
+    wrapping_mul_add_u32(x, -1, 3)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result >= 0 && result <= 4294967295
+{
+    caller(7)
+}
+"""
+        )
+        standalone = self.run_check(source)
+        self.assertEqual(standalone["engine"], "calls")
+        rows = {row["id"]: row for row in standalone["functions"]}
+        self.assertEqual(
+            rows["std.num.overflow.wrapping_mul_add_u32"]["dependencies"], []
+        )
+        self.assertEqual(
+            rows["word.caller"]["dependencies"],
+            ["std.num.overflow.wrapping_mul_add_u32"],
+        )
+        self.assertEqual(rows["app.main"]["dependencies"], ["word.caller"])
+
+        brief = verify.render(standalone, True, 2048)
+        self.assertEqual(json.loads(brief)["engine"], "calls")
+
+        paths = [self.root / "word-a.spx", self.root / "word-b.spx"]
+        for path in paths:
+            path.write_text(source)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                verify.__file__,
+                "--compiler",
+                os.environ["SPX"],
+                "--scratch",
+                self.root,
+                "--batch",
+                *paths,
+            ],
+            cwd=self.root,
+            capture_output=True,
+            timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, (proc.stderr, proc.stdout[-900:]))
+        self.assertEqual(proc.stderr, b"")
+        batch = json.loads(proc.stdout)
+        self.assertEqual(batch["status"], "proved")
+        self.assertEqual(standalone.pop("tools"), batch["tools"])
+        for item in batch["items"]:
+            self.assertEqual(item, standalone)
+
+    def test_bitwise_argument_replays_at_helper_and_caller(self):
+        bad = """module word;
+
+@id("word.checked")
+fn checked(x: i64) -> i64
+    requires x == 9223372036854775807
+    ensures result == 0
+{
+    i64_bit_and(x + 1, 0)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 0
+{
+    checked(9223372036854775807)
+}
+"""
+        report = self.run_check(bad, 3)
+        self.assertEqual(report["engine"], "calls")
+        row = next(row for row in report["functions"] if row["id"] == "word.checked")
+        failure = next(o for o in row["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["args"], ["9223372036854775807"])
+        self.assertEqual(failure["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(failure["replay"]["status"]["code"], 1)
+
+        caller = next(row for row in report["functions"] if row["id"] == "app.main")
+        failed = next(o for o in caller["obligations"] if o["status"] == "refuted")
+        self.assertEqual(
+            failed["replay"]["failure"]["stack"], ["app.main", "word.checked"]
+        )
+
+    def test_bitwise_nested_postcondition_failure(self):
+        report = self.run_check(
+            source := """module word;
+@id("word.flip")
+fn flip(x: i64) -> i64 ensures result == x { i64_bit_xor(x, 1) }
+@id("app.main")
+fn main() -> i64 ensures result == 0 { i64_bit_or(flip(0), 0) }
+""",
+            3,
+        )
+        row = next(r for r in report["functions"] if r["id"] == "app.main")
+        self.assertEqual(row["dependencies"], ["word.flip"])
+        failure = next(
+            o["replay"] for o in row["obligations"] if o["status"] == "refuted"
+        )
+        self.assertEqual(failure["mode"], "interpreter_trace")
+        self.assertEqual(failure["failure"]["stack"], ["app.main", "word.flip"])
+        self.assertEqual(failure["failure"]["phase"], "ensures")
+        self.assertEqual(failure["status"]["code"], 2)
+        self.run_check(
+            source.replace("i64_bit_xor(x, 1)", "i64_bit_xor(flip(x), 1)"), 2
+        )
+
     def test_variant_and_exact_replay(self):
         ok = self.run_check(VARIANT)
         self.assertTrue(ok["variants"])

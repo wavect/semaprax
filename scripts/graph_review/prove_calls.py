@@ -112,14 +112,25 @@ def generate(compiler, source):
     )
 
 
-def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
+def solve_calls(
+    compiler, data, info, nodes, *, variants=False, profile=None, allow_bitwise=False
+):
     import call_eval
     import call_proof
 
     rows = []
     remaining = review.MAX_REPORT
     for key, node in sorted(nodes.items()):
-        if profile is None:
+        if allow_bitwise:
+            import call_terms
+
+            require(not variants and profile is None, "invalid bitwise profile")
+            row = call_proof.prove(
+                nodes,
+                key,
+                lower=lambda ns, root: call_terms.lower(ns, root, allow_bitwise=True),
+            )
+        elif profile is None:
             row = call_proof.prove(nodes, key)
         else:
             row = call_proof.prove(nodes, key, lower=profile.lower)
@@ -132,6 +143,7 @@ def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
                     [node["requires_graph"], node["body"], node["ensures_graph"]]
                 )
             )
+            - (call_eval.BITWISE if allow_bitwise else set())
         )
         if "template" in node:
             row.update(
@@ -153,6 +165,7 @@ def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
                         item,
                         variants=variants,
                         profile=profile,
+                        allow_bitwise=allow_bitwise,
                     )
                 except call_eval.RecursionLimit:
                     # The solver found a reachable expansion boundary. No

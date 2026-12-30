@@ -1,3 +1,9 @@
+## Contracts across word helpers
+
+- [Verify a scalar module](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  that calls helpers using signed AND, OR and XOR. A failed nested
+  guarantee now carries the interpreter trace through the caller (#3611).
+
 ## Bitwise contract comparisons
 
 - [Compare masked results](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)

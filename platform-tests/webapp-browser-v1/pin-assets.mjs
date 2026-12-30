@@ -44,6 +44,12 @@ try {
     const error = run(site, ["--pin-assets", "--host", "127.0.0.1", "--port", "0", "--data", data, "--setup"]);
     assert.match(error, /asset projection mismatch/i, kind);
     assert.equal(existsSync(data), false, "refusal created data");
+    if (kind === "app") {
+      const cachedData = join(scratch, "data-mixed-cached");
+      const cachedError = run(site, ["--pin-assets", "--cache-pinned-assets", "--host", "127.0.0.1", "--port", "0", "--data", cachedData, "--setup"]);
+      assert.match(cachedError, /asset projection mismatch/i);
+      assert.equal(existsSync(cachedData), false, "cached refusal created data");
+    }
   }
   for (const [index, options] of [
     ["--self-test-offline"],
@@ -56,6 +62,21 @@ try {
   }
   for (const name of ["self-test-data", "init-data", "backup", "backup-data"])
     assert.equal(existsSync(join(scratch, name)), false, "offline refusal created data");
+  for (const [index, options] of [
+    ["--cache-pinned-assets"],
+    ["--pin-assets", "--cache-pinned-assets", "--revalidate-assets"],
+    ["--pin-assets", "--cache-pinned-assets", "--cache-pinned-assets"],
+    ["--pin-assets", "--cache-pinned-assets", "--self-test-offline"],
+    ["--pin-assets", "--cache-pinned-assets", "--self-test"],
+    ["--pin-assets", "--cache-pinned-assets", "--init-account"],
+    ["--pin-assets", "--cache-pinned-assets", "--backup-to", join(scratch, "cached-backup")],
+  ].entries()) {
+    const data = join(scratch, "cache-refusal-" + index);
+    const error = run(root, [...options, "--data", data]);
+    assert.match(error, /usage:/i, "cache combination " + index);
+    assert.equal(existsSync(data), false, "cache refusal created data");
+  }
+  assert.equal(existsSync(join(scratch, "cached-backup")), false);
   console.log("Asset pinning rejected mixed files and offline combinations");
 } finally {
   rmSync(scratch, { recursive: true, force: true });

@@ -356,6 +356,40 @@ created by another client appeared after reload. These local #3730
 checks measure request order and HTML size. They do not measure elapsed
 time on a production network.
 
+### Repeat visits with pinned assets
+
+From this directory use the [initial sites](#initial-dashboard) and
+generate a second Flags deployment with a different title.
+
+```sh
+"$SEMAPRAX_BIN" webapp flags.spx --title "Flags next" -o "$ROOT/next"
+SEMAPRAX_FLAGS_ROOT="$ROOT/flags" SEMAPRAX_FLAGS_NEXT_ROOT="$ROOT/next" \
+  ./node_modules/.bin/playwright test tests/pin-cache.spec.mjs --workers=1
+```
+
+With [private caching](../../docs/WEBAPP-PROJECTION-V3.md#reuse-pinned-assets-between-visits)
+enabled, [Chromium](tests/pin-cache.spec.mjs) navigated away to a blank
+page and returned in the same context. The network protocol recorded
+the following local GET counts for #3739.
+
+| Dashboard | First visit | Return visit | Cache hits on return |
+| --- | ---: | ---: | ---: |
+| Client | 6 | 3 | 3 |
+| Server | 5 | 2 | 3 |
+
+Both visits fetched HTML and schema. Client rendering also fetched the
+dashboard aggregate. Only `app.js`, `runtime.js` and `style.css` came
+from cache on return. A separate context added a fourth flag between
+visits. Both dashboards showed three active flags, up from two, and
+the table showed all four rows. The counts exclude the writer and
+subsequent table navigation. They measure ordinary navigation on
+loopback. Reload behavior, latency and remote proxies were unmeasured.
+
+Restarting on the same origin with the second deployment fetched all
+four assets at the new digest and displayed the new title. The
+[Workboard tests](tests/pin-assets-http.spec.mjs) check GET, HEAD,
+identity, gzip, Brotli, conditional responses and cache exclusions.
+
 ### Cold dashboard transfer
 
 Use the Flags site and browser dependencies from [Initial dashboard](#initial-dashboard).

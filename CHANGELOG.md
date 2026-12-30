@@ -1,3 +1,9 @@
+## Reduce repeat Web requests
+
+- [Private caching for pinned Web sites](docs/WEBAPP-PROJECTION-V3.md#reuse-pinned-assets-between-visits)
+  saved three requests per return visit in Chromium while displaying
+  current data. A new deployment fetched the new files (#3738, #3739).
+
 ## Check several inputs in one inline Rust pattern
 
 - [Tuple membership](crates/semaprax-inline/README.md#test-several-values-together)

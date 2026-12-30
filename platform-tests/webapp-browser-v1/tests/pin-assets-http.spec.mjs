@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { get } from "node:http";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -63,5 +65,72 @@ test("default asset routes remain unversioned", async ({ request }) => {
       expect((await request.get(new URL(asset, fixture.baseURL).href)).status(), asset).toBe(200);
     }
     expect((await request.get(new URL(`/assets/${"0".repeat(64)}/app.js`, fixture.baseURL).href)).status()).toBe(404);
+  } finally { await stop(fixture); }
+});
+
+test("pinned fixed assets cache by representation, while other responses do not", async () => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard projection");
+  const schema = readFileSync(join(resolve(root), "schema.js"), "utf8");
+  const pin = /^export const projectionDigest = "sha256:([a-f0-9]{64})";$/m.exec(schema);
+  expect(pin).not.toBeNull();
+  const digest = pin[1];
+  const fixture = await start(resolve(root), undefined, { pinAssets: true, cachePinnedAssets: true });
+  async function request(path, headers = {}, method = "GET") {
+    const response = await new Promise((done, reject) => {
+      get(new URL(path, fixture.baseURL), { method, headers, signal: AbortSignal.timeout(10000) }, done).on("error", reject);
+    });
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) };
+  }
+  try {
+    for (const name of ["app.js", "style.css", "runtime.js"]) {
+      const path = `/assets/${digest}/${name}`;
+      const tags = [];
+      for (const coding of ["identity", "br", "gzip"]) {
+        const headers = { "accept-encoding": coding };
+        const response = await request(path, headers);
+        expect(response.status).toBe(200);
+        expect(response.headers["cache-control"]).toBe("private, max-age=86400, immutable");
+        expect(response.headers.vary).toMatch(/accept-encoding/i);
+        expect(response.headers["content-encoding"]).toBe(coding === "identity" ? undefined : coding);
+        const tag = `"${coding}-${createHash("sha256").update(response.body).digest("hex")}"`;
+        expect(response.headers.etag).toBe(tag);
+        tags.push(tag);
+        const head = await request(path, headers, "HEAD");
+        expect(head.status).toBe(200);
+        expect(head.body.length).toBe(0);
+        expect(head.headers.etag).toBe(tag);
+        expect(head.headers["content-length"]).toBe(String(response.body.length));
+        expect(head.headers["cache-control"]).toBe(response.headers["cache-control"]);
+        for (const method of ["GET", "HEAD"]) {
+          const cached = await request(path, { ...headers, "if-none-match": tag }, method);
+          expect(cached.status).toBe(304);
+          expect(cached.body.length).toBe(0);
+          expect(cached.headers["content-length"]).toBeUndefined();
+          expect(cached.headers.etag).toBe(tag);
+          expect(cached.headers["cache-control"]).toBe(response.headers["cache-control"]);
+        }
+      }
+      expect(new Set(tags).size).toBe(3);
+      const wrongTag = await request(path, { "accept-encoding": "br", "if-none-match": tags[2] });
+      expect(wrongTag.status).toBe(200);
+      expect(wrongTag.headers.etag).toBe(tags[1]);
+      for (const [headers, status] of [
+        [{ "accept-encoding": "identity;q=0, br;q=0, gzip;q=0, *;q=0" }, 406],
+        [{ "if-match": '"different"' }, 412],
+      ]) {
+        const error = await request(path, headers);
+        expect(error.status).toBe(status);
+        expect(error.headers["cache-control"]).toBe("no-store");
+      }
+    }
+    const wrong = (digest[0] === "0" ? "1" : "0") + digest.slice(1);
+    for (const path of ["/", `/assets/${digest}/schema.js`, "/api/session", `/assets/${wrong}/app.js`]) {
+      const response = await request(path);
+      expect(response.headers["cache-control"], path).toBe("no-store");
+      expect(response.headers.etag, path).toBeUndefined();
+      expect(response.status, path).toBe(path.includes(wrong) ? 404 : 200);
+    }
   } finally { await stop(fixture); }
 });

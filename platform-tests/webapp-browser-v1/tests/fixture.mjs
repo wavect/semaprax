@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function start(root, database, { preload, restartable = false, selfServicePassword = false, requireRowGuards = false, requireCreateTicket = false, renderDashboard = false, revalidateAssets = false, requireSessionPin = false, clearOnHide = false, requireProjection = false, pinAssets = false } = {}) {
+export async function start(root, database, { preload, restartable = false, selfServicePassword = false, requireRowGuards = false, requireCreateTicket = false, renderDashboard = false, revalidateAssets = false, requireSessionPin = false, clearOnHide = false, requireProjection = false, pinAssets = false, cachePinnedAssets = false } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "semaprax-webapp-browser-"));
   if (database) writeFileSync(join(dataDir, "db.json"), JSON.stringify(database));
   const flags = [];
@@ -17,6 +17,7 @@ export async function start(root, database, { preload, restartable = false, self
   if (clearOnHide) flags.push("--clear-on-hide");
   if (requireProjection) flags.push("--require-projection");
   if (pinAssets) flags.push("--pin-assets");
+  if (cachePinnedAssets) flags.push("--cache-pinned-assets");
   return launch(root, dataDir, preload, restartable, "0", flags);
 }
 
@@ -40,11 +41,11 @@ async function launch(root, dataDir, preload, restartable, port, flags) {
   try {
     const baseURL = await ready;
     const fixture = { server, dataDir, baseURL };
-    if (restartable) fixture.restart = async () => {
+    if (restartable) fixture.restart = async (nextRoot = root) => {
       // Preserve the writer's directory and browser origin across a real process change.
       await stop({ server });
       if (server.exitCode !== 0) throw new Error("server did not stop cleanly");
-      return launch(root, dataDir, preload, restartable, new URL(baseURL).port, flags);
+      return launch(nextRoot, dataDir, preload, restartable, new URL(baseURL).port, flags);
     };
     return fixture;
   }

@@ -192,8 +192,11 @@ apply to these three assets. A failed strong `If-Match` check returns
 without a body. Both accept tag lists or a standalone `*`. A malformed
 field counts as a nonmatch. An unacceptable coding still returns 406.
 The [repeat dashboard measurement](../platform-tests/webapp-browser-v1/README.md#repeat-dashboard-transfer)
-shows how many body bytes are saved. The server still reads the files
-and computes their validators on each request.
+shows how many body bytes are saved. The server computes validators
+on each request. With [pinned files](WEBAPP-PROJECTION-V3.md#keep-browser-files-on-one-deployment)
+it reads the startup snapshot. Otherwise it reads from disk. For
+versioned URLs, [private caching](WEBAPP-PROJECTION-V3.md#reuse-pinned-assets-between-visits)
+also allows repeat visits to skip the request.
 
 ## Output
 

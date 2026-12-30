@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--revalidate-assets] [--pin-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -51,6 +51,8 @@ const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const RENDER_DASHBOARD = optionsSeen.has("render-dashboard");
 const REVALIDATE_ASSETS = optionsSeen.has("revalidate-assets");
+const CACHE_PINNED_ASSETS = optionsSeen.has("cache-pinned-assets");
+if (CACHE_PINNED_ASSETS && (!optionsSeen.has("pin-assets") || REVALIDATE_ASSETS)) usage();
 if (RENDER_DASHBOARD && ACCOUNT) usage();
 const REQUIRE_CREATE_TICKET = optionsSeen.has("require-create-ticket");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
@@ -1581,7 +1583,7 @@ async function dispatch(req, res) {
       const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);
       if (!encoding) return send(res, 406, "", undefined, headers);
       if (encoding !== "identity") buf = await compressedAsset(name, buf, encoding);
-      if (REVALIDATE_ASSETS) {
+      if (REVALIDATE_ASSETS || CACHE_PINNED_ASSETS) {
         // Derive a strong validator from the exact representation about
         // to be served, even across a file replacement or encoder update.
         const tag = `"${encoding}-${sha(buf)}"`;
@@ -1590,7 +1592,11 @@ async function dispatch(req, res) {
           return send(res, 412, "", undefined, headers);
         }
         headers.etag = tag;
-        headers["cache-control"] = "private, no-cache, must-revalidate";
+        // Only these three fixed files have fully digest-bound bytes.
+        // The schema includes a source comment outside the projection hash.
+        headers["cache-control"] = CACHE_PINNED_ASSETS
+          ? "private, max-age=86400, immutable"
+          : "private, no-cache, must-revalidate";
         if (none !== undefined && matchesAsset(none, tag, true)) {
           res.writeHead(304, headers);
           return res.end();

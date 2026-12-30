@@ -126,6 +126,31 @@ comment is excluded. Pinning cannot authenticate a release or protect
 against code replacement during startup. The [rollout tests](../platform-tests/webapp-browser-v1/README.md#pinned-browser-files)
 cover accidental file changes and a switch between generated sites.
 
+### Reuse pinned assets between visits
+
+For a verified deployment, the following serving options let private
+browser caches reuse `app.js`, `runtime.js` and `style.css` for one day.
+
+```sh
+node server.mjs --host 127.0.0.1 --port 8080 --data DIR --pin-assets --cache-pinned-assets
+```
+
+These three files have URLs bound to the verified projection. Their
+successful GET and HEAD responses use
+`Cache-Control: private, max-age=86400, immutable`. They retain
+[encoding-specific validators](WEBAPP-PROJECTION-V1.md#revalidate-fixed-assets-on-each-visit)
+for conditional requests. Browsers can evict files or revalidate early.
+The schema includes a source comment outside the projection digest and
+keeps `no-store`, as do HTML, session responses, API data and errors.
+
+Use `--revalidate-assets` when every reuse should contact the server.
+Combining these cache policies or omitting `--pin-assets` with
+`--cache-pinned-assets` stops startup. Disabling caching later does
+not evict previously stored files. Deploy a new verified projection to
+change URLs. Use `--require-projection` independently to reject stale
+API clients. [Chromium checks](../platform-tests/webapp-browser-v1/README.md#repeat-visits-with-pinned-assets)
+cover a second visit after a write and a same-origin rollout.
+
 ## Initialize the first account offline
 
 On a fresh deployment with accounts, provision the first user before

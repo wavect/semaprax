@@ -1,3 +1,10 @@
+## Clear private Web views when a session changes in another tab
+
+- [Account apps](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
+  now ask other open tabs to check their session after a browser login,
+  logout or password change. This discards unsaved drafts. Delivery is
+  best effort. The browser never retries a write on receipt (#3674–#3676).
+
 ## Reuse a match result inside Rust
 
 - [Bind a match to a local](crates/semaprax-inline/README.md#reuse-a-match-result)

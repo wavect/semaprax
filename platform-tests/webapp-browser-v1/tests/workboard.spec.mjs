@@ -617,6 +617,9 @@ test("pin reads, actions and sign-out to the session displayed in each tab", asy
     expect(created.status()).toBe(201);
 
     const other = await page.context().newPage();
+    // Simulate a sender without inter-tab messaging. Keep exercising the
+    // server's stale-session checks even if no notification ever arrives.
+    await other.addInitScript(() => { globalThis.BroadcastChannel = undefined; });
     const pin = "x-semaprax-session", session = url("api/session"), task = url("api/task/1");
     const add = page.getByRole("button", { name: "Add point", exact: true });
     const signOut = (tab) => tab.getByRole("button", { name: "Sign out" });

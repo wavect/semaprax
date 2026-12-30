@@ -76,10 +76,26 @@ async function api(method, url, pin, body, beginWrite, match, create) {
     if (beginWrite && !beginWrite()) return null;
   }
   if (match) headers["x-semaprax-if-row"] = match;
-  const r = await sourceFetch(url, { method, headers, body });
+  const changesSession = ACC && (
+    (method === "POST" && (url === "/api/session" || url === "/api/session/password")) ||
+    (method === "DELETE" && (url === "/api/session" || url === "/api/session/all")));
+  let r;
+  try { r = await sourceFetch(url, { method, headers, body }); }
+  catch (err) {
+    // Once dispatched the server may have completed the change even
+    // without a readable reply. A marked deployment refusal is definitive.
+    if (changesSession && !(err instanceof SourceMismatch)) notifyTabs();
+    throw err;
+  }
+  // A sign-in cookie can take effect before the response body arrives.
+  // Notify even if the initiating view is no longer current at that point.
+  // A committed sign-out can also return 503 without a structured flag.
+  if (changesSession && (r.status === 200 || r.status === 204 ||
+      (method === "DELETE" && r.status === 503))) notifyTabs();
   const text = await r.text();
   let data = null;
   if (text) try { data = rt.parseJSON(text); } catch { /* non-JSON body */ }
+  if (changesSession && method === "POST" && r.status === 503 && data?.committed === true) notifyTabs();
   const received = unbound && method === "GET" && r.status === 200 ? r.headers?.get(sessionHeader) : null;
   const passwordChange = method === "GET" && url === "/api/session/all" &&
     r.headers?.get("x-semaprax-password-change") === "1";
@@ -1480,9 +1496,29 @@ async function route() {
   if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
 }
+// A same-origin message is only a reason to discard a view. Never send
+// identities, pins or credentials, or perform a request on the sender's say-so.
+let tabs = null;
+function watchTabs() {
+  if (tabs) return;
+  try {
+    const channel = new BroadcastChannel("semaprax.webapp.session.v1");
+    channel.onmessage = event => {
+      if (channel !== tabs || suspended || reloadRequired || event.data !== "changed") return;
+      changingSession = 0;
+      for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
+      sessionNotice("The session may have changed in another tab. Check the current account before continuing.");
+    };
+    tabs = channel;
+  } catch { /* Session pins still protect requests without a channel. */ }
+}
+function notifyTabs() {
+  try { tabs?.postMessage("changed"); } catch { /* Delivery is best effort. */ }
+}
 // History traversal can restore an entire document, even though API
 // responses are no-store. Never thaw an old account's rows or controls.
 if (ACC) {
+  watchTabs();
   const suspend = () => {
     suspended = true;
     ++seq;
@@ -1491,11 +1527,14 @@ if (ACC) {
   };
   window.addEventListener("pagehide", event => {
     if (event.persisted) suspend();
+    tabs?.close();
+    tabs = null;
   });
   window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
     if (!suspended) suspend();
     suspended = false;
+    watchTabs();
     if (reloadRequired) requireReload();
     else void route();
   });

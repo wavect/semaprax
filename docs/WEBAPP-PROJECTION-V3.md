@@ -642,6 +642,38 @@ token for an entity mutation, the client clears the displayed state and shows
 sign-in. It never retries the mutation. Reload to check the active account and
 row before submitting again.
 
+### Clear private views across tabs
+
+Regenerate and deploy the browser files together. No extra server option
+is needed. In an account app, signing in, signing out, ending all sessions
+or changing your own password through **Sessions** now alerts other open
+tabs. **End other sessions** keeps tabs sharing this session active.
+A rejected sign-in sends no notice.
+
+A receiving tab discards its private view, including unsaved drafts, and
+offers **Check session**. It makes no request in response to the message.
+Choose the button to discover the current account and read the authorized
+view again. A request still waiting for CSRF cannot proceed in the old
+view. A request already sent might have committed. Check current data
+before repeating any change.
+
+An interrupted request can also trigger a notice. A sign-out that fails
+after the snapshot was published can return 503 even though access ended.
+Neither a notice nor its absence confirms which account is active.
+
+The browser sends only the string `changed` on
+`semaprax.webapp.session.v1`. The [Broadcast Channel API](https://developer.mozilla.org/en-US/docs/Web/API/Broadcast_Channel_API)
+requires a shared origin and storage partition. Other code on that origin
+can also send a notice and cause an unsaved draft to be discarded. Keep
+the app on a dedicated origin. No message can set an identity, supply a
+session pin or authorize a write.
+
+Delivery is best effort. A closed or suspended page can miss messages.
+History restoration checks the session separately. Other devices, API
+clients, administrative account edits and expiry do not send these
+notices. The normal server checks apply on every request even when
+browser messaging is unavailable. See the [browser tests](../platform-tests/webapp-browser-v1/README.md#session-notices-between-tabs).
+
 ### Require a session pin
 
 For an account app, add `--require-session-pin` to the HTTP or

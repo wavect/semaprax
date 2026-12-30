@@ -6001,6 +6001,11 @@ and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.
 
+For account apps, `app.js` treats a [same-origin session notice](WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
+as untrusted input. It can discard the current view and invalidate pending
+callbacks. It cannot change credentials, trigger a request or supply a
+session identity. Only the server can establish the current account.
+
 [Typed webapp views](WEBAPP-VIEWS-V1.md) are classified in
 `webapp/model/views.rs` before building the stored schema.
 `webapp/model/dashboard.rs` binds aggregate inputs. The generated server

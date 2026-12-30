@@ -427,6 +427,35 @@ Run the [browser cases](tests/session-all.spec.mjs) with two browser contexts.
 SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/session-all.spec.mjs --workers=1
 ```
 
+### Session notices between tabs
+
+Use a fresh Workboard projection and run this group with one worker.
+
+```sh
+SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test \
+  'tests/session-tab.*spec.mjs' tests/history-session.spec.mjs tests/workboard.spec.mjs \
+  -g 'pin reads|persisted|session-tab' --workers=1
+```
+
+All 11 cases passed on local Chromium with a focused Web generator
+linked to a cached compiler core (#3674–#3676).
+
+- [Sign-in and sign-out](tests/session-tabs.spec.mjs) check the exact
+  notice payload. A sibling makes no automatic request, then uses GET
+  for session review. An invalid password produces no login notice.
+- [Pending requests](tests/session-tab-race.spec.mjs) hold a real CSRF
+  response and an authorized task read in two tabs. A third signs out.
+  Releasing both replies sends no further DELETE and restores no task.
+- [Revocations](tests/session-tab-revoke.spec.mjs) cover password change,
+  ending all sessions and keeping the current one. A lost logout reply
+  and a mirror rename failure after snapshot publication both leave the
+  session revoked. Blocking the DELETE before it reaches the server
+  leaves the session active. The sibling discards its view in all three
+  cases and waits for explicit review.
+- The [stale pin regression](tests/workboard.spec.mjs) removes messaging
+  in the tab that switches accounts. The server must still reject the
+  other tabs' stale reads, exports, actions and sign-out.
+
 The [Workboard history cases](tests/history-session.spec.mjs) dispatch
 synthetic `pagehide` and `pageshow` events with `persisted: true`. They
 exercise clearing private state, ignoring late results and checking the

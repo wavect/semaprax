@@ -1,3 +1,9 @@
+## Batch contract verification
+
+- [Verify two to sixteen independent modules](scripts/graph_review/VERIFY-CONTRACTS.md#check-independent-files-together)
+  with one graph request. The batch preserves individual witnesses,
+  shares tool identities and rechecks every input on replay (#3603).
+
 ## Multi-field induction
 
 - The opt-in [contract checker](scripts/graph_review/VERIFY-CONTRACTS.md#induction-over-variant-payloads)

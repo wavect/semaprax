@@ -194,6 +194,72 @@ limited to 32 simultaneous frames overall and 512 expressions per root.
   source, compiler, solver library, Python bindings and review tools are
   bound into the full report.
 
+## Check independent files together
+
+Use `--batch` instead of `--source` for two to sixteen files. For example,
+to prove the grid and the countdown and then replay the full receipt,
+run these commands from the repository root with the environment above.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --variant-induction \
+  --batch "$D/variant-grid.spx" "$D/variant-induction.spx"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/batch.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/batch.json" --compact --max-bytes 4096
+```
+
+The [graph batch](graph_batch.py) runs one live compiler command and
+checks the order and digests before solving. Each module has separate
+obligations. Nothing proved about one module becomes a premise for another.
+The default selects the engine separately for each file. The explicit
+`--variant-induction` option applies to **every** file in the list.
+The first module uses the caller's solver. Each later module runs serially
+in a fresh Python process so earlier queries cannot change the choice of
+a witness. Replaying a concrete counterexample can invoke the compiler
+again. No saved graph is accepted as input.
+
+The full `semaprax.graph-contract-batch.v1` document has an ordered
+`items` array. Put the shared `tools` field back into an item to reconstruct
+its single-file report. The batch separately pins the graph batch driver
+in `graph_batch`. In `semaprax.compact-graph-contract-batch.v1`, the outer
+`full` digest covers the whole receipt. Each compact item's `full` covers
+the corresponding reconstructed single-file receipt. Only the exact full
+batch in the original order is accepted by `--verify`.
+
+A refutation anywhere gives exit 3 even if another module remains
+incomplete. Otherwise an incomplete row gives exit 4 and all proved
+gives exit 0. Refusals give exit 2 with no partial output. These include
+a malformed module, source or tool drift, a failed child process, or an
+exceeded budget. Each source is limited to 1 MiB, the total to 8 MiB,
+the encoded graph request to 10 MiB and its response to 32 MiB.
+The 4 MiB full report limit and `--max-bytes` apply to the entire batch.
+Each child has a 240-second deadline. Per-module solver limits are unchanged.
+
+### Local comparison
+
+[Three alternating pairs](contract-batch-local.json) at `eacbf088f` on arm64
+macOS used the two inputs above, Z3 5.5.0 and the cached debug compiler at
+`f3dd27c36`. The [driver](measure_contract_batch.py) checked that every
+reconstructed item matched its separate report byte for byte, including
+the selected witnesses. Run it with the same Python environment.
+
+```sh
+"$PYTHON" -I -B scripts/graph_review/measure_contract_batch.py --compiler "$SPX" --scratch "$TMPDIR"
+```
+
+| Cost for both proofs | Two commands | One batch |
+| --- | ---: | ---: |
+| Median elapsed time including startup | 915.465 ms | 805.131 ms |
+| Full output bytes | 10,257 | 7,463 |
+| o200k_base tokens | 4,282 | 2,870 |
+| cl100k_base tokens | 4,225 | 2,823 |
+
+Counts use tiktoken 0.12.0 `encode_ordinary` on complete UTF-8 reports
+including final newlines. The separate column sums two independent
+counts. The batch digest matched the timed receipt. This comparison
+measures local verification overhead and response size for these two
+files. It excludes prompts, model output and execution of compiled code.
+
 ## Limits and result handling
 
 There are at most 32 callable/template rows and 128 obligations. Both

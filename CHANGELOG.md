@@ -1,3 +1,9 @@
+## Induction over bitwise expressions
+
+- [Verify a recursive scalar body](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  with AND, OR or XOR. User calls inside the operands still require
+  verified dependencies and strict descent on recursive edges (#3618).
+
 ## Bitwise expressions in Rust
 
 - [Use signed AND, OR and XOR](examples/calculator-rust/inline-functions/word.rs)

@@ -217,7 +217,6 @@ def _analyze(compiler, data, raw, binary, variant_induction):
         )
     )
     cycles = recursive(nodes, builtins=builtins)
-    require(not (bitwise and cycles), "bitwise induction is unsupported")
     if variant_induction:
         import induct_variants
 
@@ -240,7 +239,14 @@ def _analyze(compiler, data, raw, binary, variant_induction):
 
         def replay(root, args):
             return induction_replay.replay(
-                compiler, data, info, nodes, root, args, variants=variants
+                compiler,
+                data,
+                info,
+                nodes,
+                root,
+                args,
+                variants=variants,
+                allow_bitwise=bitwise,
             )
 
         engine = "induction"
@@ -249,7 +255,7 @@ def _analyze(compiler, data, raw, binary, variant_induction):
             events=induction_replay.MAX_EVENTS,
             steps=induction_replay.MAX_STEPS,
         )
-        rows = induction.solve(nodes, replay)
+        rows = induction.solve(nodes, replay, allow_bitwise=bitwise)
     else:
         engine = "variant_calls" if profile is not None else "calls"
         if cycles:

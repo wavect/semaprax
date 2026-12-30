@@ -406,9 +406,60 @@ fn main() -> i64 ensures result == 0 { i64_bit_or(flip(0), 0) }
         self.assertEqual(failure["failure"]["stack"], ["app.main", "word.flip"])
         self.assertEqual(failure["failure"]["phase"], "ensures")
         self.assertEqual(failure["status"]["code"], 2)
-        self.run_check(
-            source.replace("i64_bit_xor(x, 1)", "i64_bit_xor(flip(x), 1)"), 2
+        recursive = self.run_check(
+            source.replace("i64_bit_xor(x, 1)", "i64_bit_xor(flip(x), 1)"), 4
         )
+        self.assertEqual(recursive["engine"], "induction")
+        flip = next(r for r in recursive["functions"] if r["id"] == "word.flip")
+        self.assertTrue(
+            any(o["reason"] == "rank rejected" for o in flip["obligations"])
+        )
+
+    def test_bitwise_recursive_induction_and_masked_overflow(self):
+        source = """module word;
+@id("word.down")
+fn down(n: i64) -> i64
+    requires n >= 0
+    ensures result == 0
+{
+    if n == 0 { 0 } else { i64_bit_and(i64_bit_or(down(n - 1), 0), i64_bit_xor(0, -1)) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 0 { down(3) }
+"""
+        report = self.run_check(source)
+        self.assertEqual(report["engine"], "induction")
+        down = next(r for r in report["functions"] if r["id"] == "word.down")
+        self.assertTrue(
+            any(
+                o["phase"] == "decrease"
+                and o["status"] == "proved"
+                and o["reason"] == "strict descent"
+                for o in down["obligations"]
+            )
+        )
+        stalled = self.run_check(source.replace("down(n - 1)", "down(n)"), 4)
+        down = next(r for r in stalled["functions"] if r["id"] == "word.down")
+        self.assertTrue(
+            any(o["reason"] == "rank rejected" for o in down["obligations"])
+        )
+        self.assertNotIn("replay", down)
+
+        bad = source.replace(
+            "if n == 0 { 0 }",
+            "if n == 0 { i64_bit_and(9223372036854775807 + n + 1, 0) }",
+        )
+        failed = self.run_check(bad, 3)
+        down = next(r for r in failed["functions"] if r["id"] == "word.down")
+        self.assertEqual(down["replay"]["args"], ["0"])
+        self.assertEqual(down["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(down["replay"]["status"]["code"], 1)
+
+        # Induction contracts retain their call-free grammar, even for builtins.
+        contract_call = source.replace(
+            "requires n >= 0", "requires n >= 0 && i64_bit_and(n, 1) >= 0"
+        )
+        self.run_check(contract_call, 2)
 
     def test_variant_and_exact_replay(self):
         ok = self.run_check(VARIANT)

@@ -70,3 +70,54 @@ class InductionTermsTests(unittest.TestCase):
         target["ensures_graph"] = [binary("==", place("r"), place("r"), "bool")]
         with self.assertRaises(ValueError):
             induction_terms.lower({"f": root, "g": target}, "f")
+
+    def test_bitwise_opt_in_preserves_nested_recursive_guard(self):
+        recursive = call("f", binary("-", place("x"), integer(1)), "recursive")
+        bitwise = expr(
+            "call",
+            "i64",
+            id="word",
+            callee="core.num.i64_bit_and",
+            args=[recursive, integer(7)],
+        )
+        body = expr(
+            "if",
+            "i64",
+            condition=binary(">", place("x"), integer(0), "bool"),
+            **{"then": bitwise, "else": integer(0)},
+        )
+        node = summary(function(body), place("x"))
+        with self.assertRaises(ValueError):
+            induction_terms.lower({"f": node}, "f")
+        terms, edges = induction_terms.lower({"f": node}, "f", allow_bitwise=True)
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0]["site"], "recursive")
+        self.assertTrue(z3.is_false(at(edges[0]["guard"], terms.args[0], 0)))
+        self.assertTrue(z3.is_true(at(edges[0]["guard"], terms.args[0], 3)))
+        self.assertEqual(at(terms.body[0], terms.args[0], 3).as_signed_long(), 2)
+        self.assertTrue(z3.is_true(at(edges[0]["descent"], terms.args[0], 3)))
+
+    def test_bitwise_rejects_contract_calls_and_collisions(self):
+        bitwise = expr(
+            "call",
+            "i64",
+            id="word",
+            callee="core.num.i64_bit_xor",
+            args=[place("x"), integer(-1)],
+        )
+        node = function(bitwise)
+        node["requires_graph"] = [binary("==", bitwise, integer(0), "bool")]
+        with self.assertRaises(ValueError):
+            induction_terms.lower({"f": node}, "f", allow_bitwise=True)
+        node["requires_graph"] = []
+        with self.assertRaises(ValueError):
+            induction_terms.lower(
+                {"f": node, "core.num.i64_bit_xor": node}, "f", allow_bitwise=True
+            )
+        for bad in (
+            dict(bitwise, args=[integer(1)]),
+            dict(bitwise, id=""),
+            dict(bitwise, callee="core.num.i64_bit_other"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                induction_terms.lower({"f": function(bad)}, "f", allow_bitwise=True)

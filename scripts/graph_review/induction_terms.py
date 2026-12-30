@@ -2,6 +2,7 @@
 
 import z3
 import body_terms
+from call_eval import BITWISE
 import call_terms
 
 require = body_terms.require
@@ -39,14 +40,26 @@ def result_place(e, result_id):
 
 
 class Lowerer(call_terms.Lowerer):
-    def __init__(self, nodes, root):
-        super().__init__(nodes)
+    def __init__(self, nodes, root, *, allow_bitwise=False):
+        require(type(nodes) is dict, "invalid functions")
+        require(
+            not allow_bitwise or not (BITWISE & nodes.keys()),
+            "ambiguous builtin identity",
+        )
+        super().__init__(nodes, allow_bitwise=allow_bitwise)
         self.root = root
         self.edges = []
         self.markers = []
 
     def expr(self, e, env, expected, depth=0):
         if type(e) is not dict or e.get("kind") != "call":
+            return super().expr(e, env, expected, depth)
+        if (
+            self.allow_bitwise
+            and type(e.get("callee")) is str
+            and e["callee"] in BITWISE
+        ):
+            require(type(e.get("id")) is str and e["id"], "invalid call identity")
             return super().expr(e, env, expected, depth)
         self.count += 1
         require(
@@ -151,7 +164,7 @@ class Lowerer(call_terms.Lowerer):
         return value, z3.And(*safety, marker)
 
 
-def lower(nodes, root):
+def lower(nodes, root, *, allow_bitwise=False):
     try:
         require(
             type(nodes) is dict and type(root) is str and root in nodes, "invalid root"
@@ -163,7 +176,7 @@ def lower(nodes, root):
             require(type(clauses) is list and len(clauses) <= 8, "invalid clauses")
             for clause in clauses:
                 inspect(clause)
-        worker = Lowerer(nodes, root)
+        worker = Lowerer(nodes, root, allow_bitwise=allow_bitwise)
         terms = worker.function(root)
         safety = terms.body[1]
         all_true = [(marker, z3.BoolVal(True)) for marker in worker.markers]

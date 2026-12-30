@@ -41,6 +41,28 @@ class InductionTests(unittest.TestCase):
                     {"g": node(dict(g["body"], **{key: value})), "f": f}
                 )
 
+    def test_bitwise_inventory_keeps_both_edges_and_all_site_identities(self):
+        word = "core.num.i64_bit_xor"
+        left = call("g", integer(0), "left")
+        right = call("f", place("x"), "right")
+        body = dict(call(word, left, "word"), args=[left, right])
+        nodes = {"f": node(body), "g": node(integer(0))}
+        edges, _, reach = induction.inventory(nodes, allow_bitwise=True)
+        self.assertEqual(edges["f"], [("left", "g"), ("right", "f")])
+        self.assertEqual(reach["f"], {"f", "g"})
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes)
+        for changes in ({"id": "right"}, {"callee": word + ".other"}):
+            with self.assertRaises(ValueError):
+                induction.inventory(
+                    dict(nodes, f=node(dict(body, **changes))), allow_bitwise=True
+                )
+        with self.assertRaises(ValueError):
+            induction.inventory({**nodes, word: node(integer(0))}, allow_bitwise=True)
+        nodes["f"]["requires_graph"] = [body]
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes, allow_bitwise=True)
+
     def test_no_descent_is_not_a_program_refutation(self):
         f = node(call("f", place("x")))
         row = induction.solve({"f": f}, self.no_replay)[0]

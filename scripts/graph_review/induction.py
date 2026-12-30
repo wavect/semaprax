@@ -1,6 +1,7 @@
 """Build and discharge finite induction obligations over checked function graphs."""
 
 from regression import require
+from call_eval import BITWISE
 import call_proof
 import induction_terms
 from body_proof import _check
@@ -18,7 +19,9 @@ def calls(value):
             yield from calls(sub)
 
 
-def inventory(nodes):
+def inventory(nodes, *, allow_bitwise=False):
+    builtins = BITWISE if allow_bitwise else frozenset()
+    require(not (builtins & nodes.keys()), "ambiguous builtin identity")
     require(0 < len(nodes) <= 32, "callable count")
     reach = {key: {key} for key in nodes}
     sites = set()
@@ -31,10 +34,18 @@ def inventory(nodes):
         )
         for site, target in calls(node["body"]):
             require(
-                type(site) is str and site and site not in sites and target in nodes,
+                type(site) is str
+                and site
+                and site not in sites
+                and type(target) is str
+                and (target in nodes or target in builtins),
                 "invalid call identity",
             )
             sites.add(site)
+            # Builtin identities are still unique sites. The walker visits
+            # their arguments, including any recursive calls, independently.
+            if target in builtins:
+                continue
             edges[key].append((site, target))
             reach[key].add(target)
     # Finite transitive closure. The cap bounds both time and space.
@@ -72,11 +83,14 @@ def plan(key, node, edges, members):
     )
 
 
-def local(nodes, row, replay, *, lower=None):
+def local(nodes, row, replay, *, lower=None, allow_bitwise=False):
     key = row["id"]
     node = nodes[key]
     try:
-        terms, edges = (lower or induction_terms.lower)(nodes, key)
+        if allow_bitwise:
+            terms, edges = induction_terms.lower(nodes, key, allow_bitwise=True)
+        else:
+            terms, edges = (lower or induction_terms.lower)(nodes, key)
     except (
         ValueError,
         TypeError,
@@ -92,7 +106,11 @@ def local(nodes, row, replay, *, lower=None):
     require(
         len(by_site) == len(edges)
         and sorted((e["site"], e["target"]) for e in edges)
-        == sorted(calls(node["body"])),
+        == sorted(
+            (site, target)
+            for site, target in calls(node["body"])
+            if not allow_bitwise or target not in BITWISE
+        ),
         "edge coverage drift",
     )
     require(
@@ -163,11 +181,12 @@ def local(nodes, row, replay, *, lower=None):
         row["reason"] = "missing guarantee"
 
 
-def solve(nodes, replay, *, lower=None):
-    edges, component, reach = inventory(nodes)
+def solve(nodes, replay, *, lower=None, allow_bitwise=False):
+    require(not allow_bitwise or lower is None, "invalid induction profile")
+    edges, component, reach = inventory(nodes, allow_bitwise=allow_bitwise)
     rows = {k: plan(k, nodes[k], edges[k], component[k]) for k in sorted(nodes)}
     for row in rows.values():
-        local(nodes, row, replay, lower=lower)
+        local(nodes, row, replay, lower=lower, allow_bitwise=allow_bitwise)
     # An SCC is valid only when every local step in the entire dependency
     # closure is valid. Snapshot before updating any caller.
     incomplete = {k for k, r in rows.items() if r["status"] != "conditional"}

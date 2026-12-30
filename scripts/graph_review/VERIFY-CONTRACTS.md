@@ -43,8 +43,20 @@ operands of each builtin, including expressions whose bits a mask clears.
 Only user functions appear in the dependency list. A call inside a
 builtin argument still creates a dependency. The inventory rejects an
 ambiguous builtin identity, a malformed signature or an unknown call.
-Recursive modules using word operations are refused before induction.
-The variant and generic profiles retain their earlier restrictions.
+
+In ordinary recursive scalar modules, `verify_contracts.py` also accepts
+these operations in function bodies. The induction engine checks both
+operands, including every user call inside them. Only those user calls
+generate dependency and descent obligations. Preconditions and guarantees
+must remain call-free. The standalone `prove_induction.py`, variant and
+generic profiles retain their earlier restrictions.
+
+For example, consider a function with `requires n >= 0` and
+`ensures result == 0`. The [recursive regression](test_verify_contracts.py)
+returns zero at zero. Its other branch computes
+`i64_bit_and(i64_bit_or(down(n - 1), 0), i64_bit_xor(0, -1))`.
+Changing the operand to `down(n)` blocks strict descent. An overflowing
+addition in the base case still fails when AND clears every output bit.
 
 The [live tests](test_verify_contracts.py) extract the exact
 `std.num.overflow.wrapping_mul_add_u32` declaration, prove its range

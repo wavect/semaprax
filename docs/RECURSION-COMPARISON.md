@@ -57,6 +57,28 @@ This is local analysis of checked source under the solver and graph
 assumptions. It grants no authority, removes no runtime checks and proves
 neither physical stack capacity nor preservation by a machine-code backend.
 
+## Calls inside bitwise expressions
+
+The [scalar checker](../scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+now proves a recursive countdown with a call inside OR and AND
+([#3618](https://github.com/wavect/semaprax/issues/3618)). Its postcondition
+covers every nonnegative signed 64-bit input. The recursive step must
+decrease even when its caller masks the result. A stalled step remained
+incomplete. An overflowing base case under a zero mask was refuted at
+zero and confirmed by interpreter trace. Ten focused checks passed with
+the cached compiler. This check covers scalar source semantics and
+requires call-free induction contracts.
+
+On 30 December the reviewed Rattle and Bend heads were unchanged.
+[AILANG's induction implementation](https://github.com/sunholo-data/ailang/blob/c1435fa97966fb92292d15c245835cec15631cb9/internal/smt/induction.go)
+had the same Git blob at its newer head. Two open proposals illustrate
+different proof obligations. [Rattle #1659](https://github.com/anthropics/rattle/pull/1659)
+models selected ARM64 instructions for Windows in AnTT.
+[Bend #2397](https://github.com/bendlang/bend/pull/2397) addresses
+preservation of the input array through a linear read. Neither proposal
+was counted as shipped. The scalar countdown says nothing about either
+property. No upstream compiler ran on the new countdown.
+
 ## What the performance results establish
 
 The following measurements came from separate experiments. They do not

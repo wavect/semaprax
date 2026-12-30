@@ -196,6 +196,23 @@ changes only `x < 10` to `x < 9` in the body. The old receipt fails
 verification. A fresh check finds `(9, true)` and the interpreter
 reproduces the postcondition failure. The Rust host is outside the proof.
 
+### Membership in Rust
+
+Use [membership.rs](../../examples/calculator-rust/inline-functions/membership.rs)
+as `--rust-source` with a fresh receipt. Its body checks a range and a
+single code under one guard. The separate postcondition states the
+accepted set without division. The check covers every signed code and
+both flag values, including the case where zero skips the division.
+The local run proved three obligations for `math.accepted` and three for
+the generated entry. The receipt and verified verdict used 2,275 and
+110 o200k_base tokens respectively, including revision-specific digests.
+
+The [regression](test_inline_contracts.py) reduces the endpoint from
+299 to 298 in the body alone. It rejects the stale receipt and confirms
+the failure at `(299, true)` by interpreter replay. Only the embedded
+SEMAPRAX is in proof scope. A [separate linked run](../../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
+checked the Rust boundary on ten inputs with both flag values.
+
 ### Computed scalar matches
 
 In the [inline commands above](#prove-semaprax-inside-a-rust-file), replace

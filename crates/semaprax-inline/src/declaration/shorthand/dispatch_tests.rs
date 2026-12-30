@@ -443,3 +443,61 @@ fn scalar_dispatch_contract_match_rejects_non_whole_and_invalid_forms() {
         assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{expr}");
     }
 }
+
+#[test]
+fn scalar_membership_lowers_guarded_patterns_and_replays() {
+    let host = "semaprax! { mod math; fn f(tag: i64, enabled: bool) -> i64 requires (matches!(tag, 1..=4 | 7 if enabled)) ensures (matches!(result, ..=0 | 10..)) { let found = matches!(tag, 1..=4 | 7); if found && matches!(enabled, true | false if enabled) { 10 } else { 0 } } }";
+    let declaration = parse(host).unwrap();
+    let compact: String = declaration.source.split_whitespace().collect();
+    assert!(
+        compact.contains("requires(((tag>=1&&tag<=4||tag==7)&&(enabled)))"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("ensures((result<=0||result>=10))"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("letfound=(tag>=1&&tag<=4||tag==7);"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("((enabled==true||enabled==false)&&(enabled))"),
+        "{compact}"
+    );
+    assert!(declaration.pattern.contains("matches"));
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.pattern, declaration.pattern);
+    assert_eq!(replay.source, declaration.source);
+}
+
+#[test]
+fn scalar_membership_refuses_nonliteral_or_unsafe_syntax() {
+    for expression in [
+        "matches!(tag + 1, 0)",
+        "matches!((tag), 0)",
+        "matches!(pick(tag), 0)",
+        "matches!(tag, _)",
+        "matches!(tag, 0 | true)",
+        "matches!(tag, 0 | 0)",
+        "matches!(tag, 1..=4 | 4..)",
+        "matches!(tag, 0 if)",
+        "matches!(tag, 0 if check!(tag))",
+        "matches!(tag, 0 if tag = 1)",
+        "matches!(tag, 0 || 1)",
+        "matches!(tag, name)",
+        "other!(tag, 0)",
+    ] {
+        let host = format!("semaprax! {{ mod m; fn f(tag: i64) -> bool {{ {expression} }} }}");
+        assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{expression}");
+    }
+    let patterns = (0..32)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let valid =
+        format!("semaprax! {{ mod m; fn f(tag: i64) -> bool {{ matches!(tag, {patterns}) }} }}");
+    assert!(parse(&valid).is_ok());
+    let overflow = valid.replace(&format!("{patterns})"), &format!("{patterns} | 32)"));
+    assert_eq!(parse(&overflow).err().as_deref(), Some(BODY));
+}

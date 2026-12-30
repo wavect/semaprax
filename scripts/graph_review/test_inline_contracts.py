@@ -45,6 +45,13 @@ class LiveInlineContracts(unittest.TestCase):
         self.assertEqual(failed["args"], ["9", "true"])
         self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
 
+    def test_inline_membership(self):
+        failed = self.check_edit(
+            "membership.rs", "math.accepted", "200..=299", "200..=298"
+        )
+        self.assertEqual(failed["args"], ["299", "true"])
+        self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+
     def check_edit(self, name, target, original, replacement):
         compiler, inline, builder = TOOLS
         example = HERE.parents[1] / "examples/calculator-rust/inline-functions" / name

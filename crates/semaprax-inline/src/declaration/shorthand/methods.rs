@@ -1,4 +1,4 @@
-//! Bounded postfix rewriting for the admitted scalar extrema methods.
+//! Bounded rewriting for scalar methods and named membership tests.
 use super::BODY;
 use proc_macro2::{Delimiter, Group, Ident, Punct, Spacing, TokenStream, TokenTree};
 
@@ -11,14 +11,15 @@ pub(super) fn checked(tokens: TokenStream) -> syn::Result<TokenStream> {
 }
 
 pub(crate) fn lower(tokens: TokenStream) -> syn::Result<TokenStream> {
-    fn has_dot(tokens: TokenStream) -> bool {
+    fn needs_lowering(tokens: TokenStream) -> bool {
         tokens.into_iter().any(|token| match token {
             TokenTree::Punct(p) => p.as_char() == '.',
-            TokenTree::Group(g) => has_dot(g.stream()),
+            TokenTree::Ident(id) => id == "matches",
+            TokenTree::Group(g) => needs_lowering(g.stream()),
             _ => false,
         })
     }
-    if !has_dot(tokens.clone()) {
+    if !needs_lowering(tokens.clone()) {
         return Ok(tokens);
     }
     fn walk(tokens: TokenStream, depth: usize) -> syn::Result<TokenStream> {
@@ -30,6 +31,21 @@ pub(crate) fn lower(tokens: TokenStream) -> syn::Result<TokenStream> {
         let mut chain = 0usize;
         while let Some(token) = input.next() {
             if let TokenTree::Punct(dot) = &token {
+                if dot.as_char() == '!'
+                    && matches!(output.last(), Some(TokenTree::Ident(id)) if id == "matches")
+                    && matches!(input.peek(), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)
+                {
+                    output.pop();
+                    let Some(TokenTree::Group(group)) = input.next() else {
+                        unreachable!()
+                    };
+                    // Lower nested expressions first, under the same depth
+                    // limit. No Rust macro is resolved or invoked.
+                    let args = walk(group.stream(), depth + 1)?;
+                    output.push(TokenTree::Group(super::dispatch::membership(args)?));
+                    chain = 0;
+                    continue;
+                }
                 if dot.as_char() == '.' {
                     // Match patterns also occur in diagnostic input. Keep
                     // range punctuation intact for the dispatch parser.

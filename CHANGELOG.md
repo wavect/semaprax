@@ -1,3 +1,10 @@
+## Test scalar patterns inside inline Rust expressions
+
+- Use [`matches!`](crates/semaprax-inline/README.md#test-membership-in-a-pattern)
+  with literals, ranges and a lazy guard in bodies or contracts.
+  The [proof example](scripts/graph_review/VERIFY-CONTRACTS.md#membership-in-rust)
+  catches a one-code error at a range endpoint (#3719, #3720).
+
 ## Sample optional fields in property checks
 
 - [Optional inputs](docs/PROPERTY-TESTS-V1.md#optional-inputs) distinguish

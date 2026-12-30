@@ -228,3 +228,66 @@ fn contract_match_maps_selector_range_guard_and_arm_only() {
         None
     );
 }
+
+#[test]
+fn membership_locations_preserve_selector_endpoints_and_guard() {
+    let text = "fn f(tag:i64, enabled:bool) -> bool { matches!(tag, 1..=4 | 7 if enabled) }";
+    let host: TokenStream = text.parse().unwrap();
+    let source =
+        "fn f(tag:i64, enabled:bool) -> bool { ((tag >= 1 && tag <= 4 || tag == 7) && (enabled)) }";
+    for (generated, authored) in [
+        ("tag >=", "tag, 1"),
+        ("1 &&", "1.."),
+        ("4 ||", "4 |"),
+        ("7)", "7 if"),
+        ("enabled))", "enabled)"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    for injected in [">=", "&& tag", "<=", "||", "tag ==", "=="] {
+        assert_eq!(
+            expression_location(source, &host, source.find(injected).unwrap()),
+            None,
+            "{injected}"
+        );
+    }
+    for broken in [
+        source.replace("tag <= 4", "tag < 4"),
+        source.replace("tag == 7", "tag == 8"),
+        source.replace("(enabled)", "(false)"),
+    ] {
+        assert_eq!(
+            expression_location(&broken, &host, broken.find("1 &&").unwrap()),
+            None
+        );
+    }
+}
+
+#[test]
+fn membership_in_a_contract_maps_the_guard_after_method_lowering() {
+    let text = "fn f(tag:i64) -> bool ensures (result == matches!(tag, 1.. if tag.abs() > 2,)) { tag > 2 }";
+    let host: TokenStream = text.parse().unwrap();
+    let source =
+        "fn f(tag:i64) -> bool ensures (result == ((tag >= 1) && (i64_abs(tag) > 2))) { tag > 2 }";
+    for (generated, authored) in [
+        ("tag >=", "tag, 1"),
+        ("1)", "1.."),
+        ("i64_abs", "abs"),
+        ("2)))", "2,"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    let drifted = source.replace("tag >= 1", "tag >= 0");
+    assert_eq!(
+        expression_location(&drifted, &host, drifted.find("i64_abs").unwrap()),
+        None
+    );
+}

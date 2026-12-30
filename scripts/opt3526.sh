@@ -5,8 +5,8 @@ set -euo pipefail
 if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
       $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only && $1 != --word-only && $1 != --shift-only && $1 != --dispatch-only && $1 != --proved-only && $1 != --guarded-only && $1 != --computed-only && $1 != --ranges-only && $1 != --match-local-only && $1 != --tails-only && $1 != --extrema-only && $1 != --predicates-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--word-only|--shift-only|--dispatch-only|--proved-only|--guarded-only|--computed-only|--ranges-only|--match-local-only|--tails-only|--extrema-only|--predicates-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only && $1 != --word-only && $1 != --shift-only && $1 != --dispatch-only && $1 != --proved-only && $1 != --guarded-only && $1 != --computed-only && $1 != --ranges-only && $1 != --match-local-only && $1 != --tails-only && $1 != --extrema-only && $1 != --predicates-only && $1 != --membership-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--word-only|--shift-only|--dispatch-only|--proved-only|--guarded-only|--computed-only|--ranges-only|--match-local-only|--tails-only|--extrema-only|--predicates-only|--membership-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -50,7 +50,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs,word.rs,shift.rs,shift-errors.rs,dispatch.rs,proved.rs,guarded.rs,computed.rs,lowbits.rs,ranges.rs,match-local.rs,match-reuse.rs,tails.rs,extrema.rs,extrema-errors.rs,predicates.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs,word.rs,shift.rs,shift-errors.rs,dispatch.rs,proved.rs,guarded.rs,computed.rs,lowbits.rs,ranges.rs,match-local.rs,match-reuse.rs,tails.rs,extrema.rs,extrema-errors.rs,predicates.rs,membership.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -266,4 +266,8 @@ fi
 if [[ $# == 0 || $1 == --extrema-only ]]; then
     replay_caller inline-extrema "$scratch/extrema.rs" 's/sample.min(42)/sample.min(41)/'
     replay_caller inline-extrema-errors "$scratch/extrema-errors.rs" 's/y + 1/y + 2/'
+fi
+
+if [[ $# == 0 || $1 == --membership-only ]]; then
+    replay_caller inline-membership "$scratch/membership.rs" 's/200\.\.=299/200..=298/'
 fi

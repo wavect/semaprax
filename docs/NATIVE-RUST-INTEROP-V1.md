@@ -978,6 +978,15 @@ lazy disjunction before evaluating its guard. The helper rejects empty
 intervals and overlaps with alternatives in the same arm or an earlier
 unguarded arm.
 
+The inline [`matches!` expression](../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
+uses a named scalar and one group of up to 32 disjoint alternatives.
+It lowers to parenthesized comparisons and a single lazy guard.
+An optional trailing comma is accepted. A computed selector, wildcard,
+binding or arbitrary macro is rejected. No Rust macro resolution takes
+place. The matcher retains the authored tokens. Diagnostics can map
+the first selector read, endpoints and guard to their original spans.
+Repeated reads and generated operators have no independent Rust span.
+
 A [whole predicate](../crates/semaprax-inline/README.md#match-cases-in-a-contract)
 in `requires` or `ensures` can match a named scalar. The helper uses
 the same pattern tests and lazy guards. A computed selector or a braced

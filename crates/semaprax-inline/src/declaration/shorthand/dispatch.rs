@@ -99,7 +99,11 @@ fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Pa
         input.parse::<Token![..=]>()?;
     } else {
         input.parse::<Token![..]>()?;
-        if input.peek(Token![|]) || input.peek(Token![if]) || input.peek(Token![=>]) {
+        if input.is_empty()
+            || input.peek(Token![|])
+            || input.peek(Token![if])
+            || input.peek(Token![=>])
+        {
             let (start, low) = lower.ok_or_else(|| input.error(BODY))?;
             return Ok(Pattern::single(">=", start, low, i64::MAX));
         }
@@ -143,43 +147,112 @@ fn guard(input: ParseStream<'_>) -> syn::Result<Option<TokenStream>> {
     Ok(Some(methods::checked(test)?))
 }
 
+// A membership test and a match arm share one closed pattern language.
+fn alternatives(
+    input: ParseStream<'_>,
+    boolean: &mut Option<bool>,
+    count: &mut usize,
+    covered: &[(i64, i64)],
+) -> syn::Result<Vec<Pattern>> {
+    let mut patterns: Vec<Pattern> = Vec::new();
+    loop {
+        *count += 1;
+        if *count > 32 {
+            return Err(input.error(BODY));
+        }
+        let case = pattern(input, boolean)?;
+        let (low, high) = case.bounds;
+        if patterns
+            .iter()
+            .map(|p| p.bounds)
+            .chain(covered.iter().copied())
+            .any(|(first, last)| low <= last && first <= high)
+        {
+            return Err(input.error(BODY));
+        }
+        patterns.push(case);
+        if !input.peek(Token![|]) {
+            return Ok(patterns);
+        }
+        input.parse::<Token![|]>()?;
+    }
+}
+
+pub(super) fn membership(tokens: TokenStream) -> syn::Result<proc_macro2::Group> {
+    use proc_macro2::{Delimiter, Group, Punct, Spacing, Span};
+
+    // Parsing operator strings would invent a location in a different file.
+    fn operator(value: &str) -> impl Iterator<Item = TokenTree> + '_ {
+        value.char_indices().map(|(index, ch)| {
+            let spacing = if index + 1 == value.len() {
+                Spacing::Alone
+            } else {
+                Spacing::Joint
+            };
+            TokenTree::Punct(Punct::new(ch, spacing))
+        })
+    }
+
+    // Keep the span of each original token only once. The repeated reads
+    // are always of a plain name, never a selector that can execute code.
+    fn parse(input: ParseStream<'_>) -> syn::Result<Group> {
+        let mut name = input.parse::<Ident>()?;
+        if !plain(&name.to_string()) {
+            return Err(input.error(BODY));
+        }
+        input.parse::<Token![,]>()?;
+        let cases = alternatives(input, &mut None, &mut 0, &[])?;
+        let mut tests = TokenStream::new();
+        for (i, case) in cases.iter().enumerate() {
+            if i > 0 {
+                tests.extend(operator("||"));
+            }
+            for (j, (op, endpoint)) in case.comparisons().enumerate() {
+                if j > 0 {
+                    tests.extend(operator("&&"));
+                }
+                tests.extend([TokenTree::Ident(name.clone())]);
+                name.set_span(Span::call_site());
+                tests.extend(operator(op));
+                tests.extend(endpoint.iter().cloned());
+            }
+        }
+        let group = |stream| Group::new(Delimiter::Parenthesis, stream);
+        let tests = group(tests);
+        if let Some(condition) = guard(input)? {
+            let mut joined = TokenStream::from(TokenTree::Group(tests));
+            joined.extend(operator("&&"));
+            joined.extend([TokenTree::Group(group(condition))]);
+            Ok(group(joined))
+        } else {
+            Ok(tests)
+        }
+    }
+
+    // Rust accepts one trailing comma, including after a guard.
+    let mut parts: Vec<_> = tokens.into_iter().collect();
+    if matches!(parts.last(), Some(TokenTree::Punct(p)) if p.as_char() == ',') {
+        parts.pop();
+    }
+    parse.parse2(parts.into_iter().collect())
+}
+
 fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
     let mut arms = Vec::new();
     let mut covered = Vec::new();
     let mut boolean = None;
     let mut count = 0;
     loop {
-        let mut patterns = Vec::new();
-        let mut intervals = Vec::new();
-        if input.peek(Token![_]) {
+        let patterns = if input.peek(Token![_]) {
             input.parse::<Token![_]>()?;
+            Vec::new()
         } else {
-            loop {
-                count += 1;
-                if count > 32 {
-                    return Err(input.error(BODY));
-                }
-                let case = pattern(input, &mut boolean)?;
-                let (low, high) = case.bounds;
-                if intervals
-                    .iter()
-                    .chain(&covered)
-                    .any(|&(first, last)| low <= last && first <= high)
-                {
-                    return Err(input.error(BODY));
-                }
-                intervals.push(case.bounds);
-                patterns.push(case);
-                if !input.peek(Token![|]) {
-                    break;
-                }
-                input.parse::<Token![|]>()?;
-            }
-        }
+            alternatives(input, &mut boolean, &mut count, &covered)?
+        };
         let guard = guard(input)?;
         let fallback = patterns.is_empty() && guard.is_none();
         if guard.is_none() {
-            covered.extend(intervals);
+            covered.extend(patterns.iter().map(|case| case.bounds));
         } else if patterns.is_empty() {
             count += 1;
             if count > 32 {

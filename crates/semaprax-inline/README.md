@@ -856,6 +856,41 @@ unguarded `_`. Each literal, range and guarded `_` counts once toward
 the limit of 32. Use one literal type throughout. Binding patterns
 remain unsupported.
 
+### Test membership in a pattern
+
+Use `matches!` when you need a Boolean in a larger expression. The
+[linked caller](../../examples/calculator-rust/inline-functions/membership.rs)
+checks the same condition with a separate postcondition.
+
+```rust
+semaprax! {
+    mod math;
+    fn accepted(code: i64, enabled: bool) -> bool
+        ensures (result == (enabled && ((code >= 200 && code <= 299) || code == 304)))
+    {
+        matches!(code, 200..=299 | 304 if enabled && 1 / code >= 0)
+    }
+}
+```
+
+The division runs only for a matching code with `enabled` set. Zero
+returns false. The helper translates this one spelling into grouped
+Boolean comparisons. It never runs a Rust macro. Use a scalar name
+as the first argument. Bind a computed value with `let` first so its
+effects and failures occur once. Write up to 32 disjoint literals or
+ranges of a single type, an optional `if` guard and an optional trailing
+comma. Wildcards and bindings are outside this shorthand. The same
+expression works in `requires` and `ensures` with the usual purity checks.
+
+Use `bash scripts/opt3526.sh --membership-only` for the caller and stale
+bridge check. Run `python3 -IB scripts/opt3526_tokens.py "$SEMAPRAX_INLINE" --membership-only`
+with the [native tools](#run-the-example) and both encodings cached.
+The complete declaration used 245 bytes and 78 tokens versus 261 bytes
+and 83 tokens for the explicit comparisons. Both encodings agreed with
+tiktoken 0.12.0. Checked source and Rust API previews matched exactly.
+The [proof replay](../../scripts/graph_review/VERIFY-CONTRACTS.md#membership-in-rust)
+also checks a one-code error at the upper endpoint.
+
 ### Match a range
 
 Use `a..b` to exclude the upper bound or `a..=b` to include it.

@@ -55,6 +55,11 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         if spx.delimiter() != rust.delimiter() {
             return None;
         }
+        // A synthesized membership group has no authored delimiters.
+        // Validate its whole expansion before locating any inner token.
+        if rust.span().byte_range().is_empty() {
+            return pair_arm(spx.stream(), rust.stream(), offset)?;
+        }
         if spx.span_open().byte_range().start == offset {
             return Some(rust.span_open());
         }

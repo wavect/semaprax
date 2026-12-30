@@ -77,6 +77,75 @@ def generate(compiler, source, *, variant_induction=False):
     return dict(result, tools=tools)
 
 
+MAX_RUST_HOST = 17 << 20
+
+
+def _inline_preview(host, inline, builder):
+    # The helper only parses Rust tokens. It sends its exact lowering to
+    # the specified SDK for admission before writing anything on stdout.
+    with (
+        tempfile.TemporaryDirectory(prefix="spx-inline-") as work,
+        tempfile.TemporaryFile() as output,
+        tempfile.TemporaryFile() as error,
+    ):
+        preview = subprocess.run(
+            [inline, "preview", "--source"],
+            cwd=work,
+            input=host,
+            env={"LC_ALL": "C", "SEMAPRAX_INLINE_BUILDER": str(builder)},
+            stdout=output,
+            stderr=error,
+            timeout=60,
+        )
+        error.seek(0)
+        require(
+            preview.returncode == 0 and not error.read(1),
+            "inline preview refused; check semaprax-inline preview --source",
+        )
+        output.seek(0)
+        source = output.read(review.MAX_SOURCE + 1)
+        require(0 < len(source) <= review.MAX_SOURCE, "inline source limit")
+        return source
+
+
+def generate_inline(compiler, rust_source, inline, builder):
+    """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
+    require(inline and builder, "supply --inline and --builder for a Rust source")
+    paths = dict(inline=inline, builder=builder)
+    for path in (compiler, inline, builder):
+        require(path.is_absolute() and path.is_file(), "absolute tool path required")
+
+    def stamp(path):
+        st = path.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns, st.st_mtime_ns
+
+    def tools():
+        return dict(
+            tool_ids(),
+            **{key: regression.file_digest(path) for key, path in paths.items()},
+        )
+
+    require(rust_source.is_file(), "expected a regular Rust source file")
+    watched = (rust_source, compiler, inline, builder)
+    before = list(map(stamp, watched))
+    inventory = tools()
+    host = review.read(rust_source, MAX_RUST_HOST)
+    source = _inline_preview(host, inline, builder)
+    raw, binary = review.compile_snapshot(compiler, source)
+    result = _analyze(compiler, source, raw, binary, False, inline=True)
+    require(
+        inventory == tools() and regression.file_digest(compiler) == binary,
+        "tool drift",
+    )
+    require(
+        review.read(rust_source, MAX_RUST_HOST) == host
+        and list(map(stamp, watched)) == before,
+        "inline input or tool changed during verification",
+    )
+    result["input"]["rust_source"] = review.digest(host)
+    return dict(result, tools=inventory, scope="inline_semaprax_only")
+
+
 def _isolated_item(compiler, source, graph, binary, variant_induction, tools):
     # A previous solver query can change Z3's choice of a valid witness.
     # Run subsequent modules in fresh interpreters. Only this process holds
@@ -174,7 +243,7 @@ def generate_batch(compiler, sources, *, variant_induction=False):
     )
 
 
-def _analyze(compiler, data, raw, binary, variant_induction):
+def _analyze(compiler, data, raw, binary, variant_induction, *, inline=False):
     import induction
     import body_proof
     import variant_calls
@@ -184,6 +253,26 @@ def _analyze(compiler, data, raw, binary, variant_induction):
         n.get("kind") == "variant" and n.get("identity_origin") != "compiler_owned"
         for n in graph["nodes"]
     )
+    if inline:
+        require(
+            not variants
+            and graph["permits"] == []
+            and graph["schema"]
+            in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16")
+            and all(
+                n["kind"] != "import"
+                and (
+                    n["kind"] != "function"
+                    or (
+                        n["effects"] == []
+                        and n["return_type_id"] in ("bool", "i64")
+                        and all(p["type_id"] in ("i64", "bool") for p in n["params"])
+                    )
+                )
+                for n in graph["nodes"]
+            ),
+            "expected pure inline scalar module",
+        )
     profile = variant_calls.profile(graph) if variants else None
     import call_eval
 
@@ -315,6 +404,8 @@ def _compact(result, digest):
         authority="none",
         runtime_limits_proved=False,
     )
+    if "scope" in result:
+        brief["scope"] = result["scope"]
     return brief
 
 
@@ -351,6 +442,7 @@ def render(result, compact, budget, prior=None, *, verdict=False):
                 status=result["status"],
                 full=review.digest(raw),
                 items=[_verdict_item(item) for item in items],
+                **({"scope": result["scope"]} if "scope" in result else {}),
             )
         )
     elif compact:
@@ -383,6 +475,19 @@ def main():
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--source", type=Path)
     inputs.add_argument(
+        "--rust-source",
+        type=Path,
+        help="check the inline SEMAPRAX module in this Rust host",
+    )
+    parser.add_argument(
+        "--inline", type=Path, help="absolute semaprax-inline path for --rust-source"
+    )
+    parser.add_argument(
+        "--builder",
+        type=Path,
+        help="absolute semaprax-native-rust-sdk path for --rust-source",
+    )
+    inputs.add_argument(
         "--batch", type=Path, nargs="+", action="append", metavar="FILE"
     )
     projection = parser.add_mutually_exclusive_group()
@@ -404,7 +509,19 @@ def main():
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        if args.batch is None:
+        if args.rust_source is None:
+            require(
+                not (args.inline or args.builder), "inline tools require --rust-source"
+            )
+        if args.rust_source is not None:
+            require(
+                not args.variant_induction,
+                "inline verification requires scalar functions",
+            )
+            result = generate_inline(
+                args.compiler, args.rust_source, args.inline, args.builder
+            )
+        elif args.batch is None:
             result = generate(
                 args.compiler, args.source, variant_induction=args.variant_induction
             )

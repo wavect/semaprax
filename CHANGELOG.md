@@ -1,3 +1,10 @@
+## Prove inline SEMAPRAX
+
+- [Check embedded scalar contracts](scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)
+  directly from a Rust file. Receipts bind the entire file, the admitted
+  SEMAPRAX source and the selected tools. Contracted pure shorthand now
+  specifies the generated entry’s zero return (#3637).
+
 ## Scalar match proofs
 
 - [Verify a guarded match](scripts/graph_review/VERIFY-CONTRACTS.md#guarded-scalar-matches)

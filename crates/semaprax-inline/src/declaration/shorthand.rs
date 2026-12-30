@@ -631,6 +631,7 @@ pub(super) fn parse(
     }
     let mut exports = Vec::new();
     let mut helpers = Vec::new();
+    let mut has_postcondition = false;
     while !input.is_empty() {
         // Visibility affects only SDK selection. Emit the same declaration
         // and stable identity so transitive checking sees the entire body.
@@ -664,6 +665,7 @@ pub(super) fn parse(
         }
         while input.peek(ensures) {
             input.parse::<ensures>()?;
+            has_postcondition = true;
             write!(clauses, " ensures ({})", predicate(input)?).unwrap();
         }
         let body;
@@ -694,7 +696,16 @@ pub(super) fn parse(
             }
         }
     }
-    writeln!(source, "\n@id(\"{name}.main\")\nfn main() -> i64 {{ 0 }}").unwrap();
+    let entry_contract = if profile == Profile::Scalar && has_postcondition {
+        " ensures (result == 0)"
+    } else {
+        ""
+    };
+    writeln!(
+        source,
+        "\n@id(\"{name}.main\")\nfn main() -> i64{entry_contract} {{ 0 }}"
+    )
+    .unwrap();
     if exports.is_empty() || source.len() > MAX_SOURCE {
         return Err(input.error(BODY));
     }
@@ -722,6 +733,30 @@ pub(super) fn parse(
 #[cfg(test)]
 mod tests {
     use super::super::{parse, BODY};
+
+    #[test]
+    fn scalar_contract_entry_tracks_public_private_and_non_scalar_profiles() {
+        let contracted = "fn main() -> i64 ensures (result == 0) { 0 }";
+        let plain = "fn main() -> i64 { 0 }";
+        for funcs in [
+            "fn f() -> i64 ensures (result == 1) { 1 }",
+            "private fn h() -> i64 ensures (result == 1) { 1 } fn f() -> i64 { 1 }",
+        ] {
+            let d = parse(&format!("semaprax! {{ mod math; {funcs} }}")).unwrap();
+            assert!(d.source.contains(contracted));
+        }
+        for funcs in [
+            "fn f() -> i64 { 1 }",
+            "fn f(x: i64) -> i64 requires (x > 0) { x }",
+        ] {
+            let d = parse(&format!("semaprax! {{ mod math; {funcs} }}")).unwrap();
+            assert!(d.source.contains(plain));
+            assert!(!d.source.contains(contracted));
+        }
+        let callback = parse("semaprax! { mod math; permit { host.math } import rust fn value() -> i64 effects { host.math } failure infallible; fn f() -> i64 ensures (result == 1) { 1 } }").unwrap();
+        assert!(callback.source.contains(plain));
+        assert!(!callback.source.contains(contracted));
+    }
 
     #[test]
     fn state_receiver_is_local_and_checked_in_the_stale_matcher() {

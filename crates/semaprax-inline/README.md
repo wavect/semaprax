@@ -380,6 +380,24 @@ Run `bash scripts/opt3526.sh --contracts-only` with the native tools
 configured to check both codes and rejection of a stale bridge after
 changing only the postcondition.
 
+### Prove the embedded functions
+
+Check the [status example](../../examples/calculator-rust/inline-functions/proved.rs)
+with the [contract checker](../../scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file).
+Pass the Rust file directly with `--rust-source`. The checker reads the
+SDK-admitted SEMAPRAX source and checks the public function, its private
+helper and the entry. No extraction step or Cargo build is needed.
+
+When pure scalar shorthand includes an `ensures` clause, the generated
+entry now declares `ensures (result == 0)` for its constant return. This
+changes the generated source digest. Regenerate any receipts for those
+modules. Every authored function still needs its own guarantee.
+
+Run `bash scripts/opt3526.sh --proved-only` with the [native tools](#run-the-example)
+and an absolute `TMPDIR` to check the compiled Rust caller separately.
+It checks three successful codes, neighboring values and signed extremes.
+The script also checks that changing one match arm invalidates the bridge.
+
 ## Call a Rust function from the block
 
 The [callback example](../../examples/calculator-rust/inline-functions/callback.rs)

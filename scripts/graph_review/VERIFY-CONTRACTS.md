@@ -35,6 +35,46 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Prove SEMAPRAX inside a Rust file
+
+The [status example](../../examples/calculator-rust/inline-functions/proved.rs)
+embeds a private classifier and an exported wrapper in Rust. Both promise
+an exact value for every signed input. Supply absolute paths to the trusted
+[inline helper and SDK builder](../../crates/semaprax-inline/README.md#run-the-example)
+as well as the compiler and Python environment above. Choose a fresh
+receipt path inside the private scratch directory.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" \
+  --rust-source examples/calculator-rust/inline-functions/proved.rs \
+  --inline "$SEMAPRAX_INLINE" --builder "$SEMAPRAX_INLINE_BUILDER"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/inline.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/inline.json" \
+  --verdict --max-bytes 512
+```
+
+The checker sends the Rust file to `semaprax-inline preview --source` in
+a private directory. The trusted helper first submits the module to the
+SDK. After admission the checker uses the exact emitted bytes, including
+the private helper and generated entry. The full report binds
+`input.rust_source` to the entire Rust file and `input.source` to the
+extracted module. It records both executable digests in `tools.inline`
+and `tools.builder`. Even a Rust comment edit invalidates a saved receipt.
+
+All three projections carry `scope: inline_semaprax_only`. The proof covers
+the embedded SEMAPRAX functions. It does not check the Rust caller, the
+native bridge, build scripts or the behavior of a linked binary. The
+verification command never invokes Cargo or runs user Rust. Use the
+separate [native replay](../../crates/semaprax-inline/README.md#prove-the-embedded-functions)
+to check the linked example.
+
+This route accepts one Rust file up to 17 MiB and a pure scalar module
+up to 1 MiB. Imports, permissions, owned signatures, variants, batch
+inputs and variant induction are excluded. Existing solver and replay
+limits apply. A missing user guarantee stays incomplete. A refuted
+guarantee must reproduce through the SEMAPRAX interpreter.
+
 ## Bounded affine loops
 
 [The example](contracted-fold.spx) declares that the seed and result

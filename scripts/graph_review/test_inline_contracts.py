@@ -1,0 +1,163 @@
+"""Opt-in inline Rust shorthand contract verification, without Rust execution."""
+
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+from unittest.mock import patch
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+TOOLS = [
+    os.environ.get(name)
+    for name in ("SPX", "SEMAPRAX_INLINE", "SEMAPRAX_INLINE_BUILDER")
+]
+
+
+def digest(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+@unittest.skipUnless(
+    all(value and Path(value).is_absolute() for value in TOOLS)
+    and importlib.util.find_spec("z3"),
+    "set absolute SPX, SEMAPRAX_INLINE and SEMAPRAX_INLINE_BUILDER and install Z3",
+)
+class LiveInlineContracts(unittest.TestCase):
+    def test_inline_proof_replay_receipt_and_refusals(self):
+        compiler, inline, builder = TOOLS
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            host = root / "host.rs"
+            marker = root / "executed"
+            source = f"""semaprax! {{
+    mod math;
+    fn identity(x: i64) -> i64 ensures (result == x) {{ x }}
+}}
+fn main() {{ std::fs::write({json.dumps(str(marker))}, "executed").unwrap(); }}
+"""
+            (root / "build.rs").write_text(
+                f'fn main() {{ std::fs::write({json.dumps(str(marker))}, "built").unwrap(); }}\n'
+            )
+
+            def run(text, code, *extra, selected_builder=builder):
+                host.write_text(text)
+                cmd = [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    HERE / "verify_contracts.py",
+                    "--compiler",
+                    compiler,
+                    "--scratch",
+                    root,
+                    "--rust-source",
+                    host,
+                    "--inline",
+                    inline,
+                    "--builder",
+                    selected_builder,
+                    *extra,
+                ]
+                proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=120)
+                self.assertEqual(
+                    proc.returncode, code, (proc.stderr, proc.stdout[-900:])
+                )
+                self.assertFalse(
+                    marker.exists(), "Rust caller or build script executed"
+                )
+                if code == 2:
+                    self.assertEqual(proc.stdout, b"")
+                    self.assertTrue(proc.stderr)
+                    return None
+                self.assertEqual(proc.stderr, b"")
+                return proc.stdout
+
+            raw = run(source, 0)
+            report = json.loads(raw)
+            self.assertEqual(report["status"], "proved")
+            self.assertEqual(report["scope"], "inline_semaprax_only")
+            self.assertNotIn(str(marker).encode(), raw)
+            self.assertEqual(report["input"]["rust_source"], digest(source.encode()))
+            self.assertEqual(
+                report["tools"]["inline"], digest(Path(inline).read_bytes())
+            )
+            self.assertEqual(
+                report["tools"]["builder"], digest(Path(builder).read_bytes())
+            )
+            self.assertEqual(
+                {row["id"] for row in report["functions"]},
+                {"math.identity", "math.main"},
+            )
+            self.assertTrue(
+                all(row["status"] == "proved" for row in report["functions"])
+            )
+            receipt = root / "full.json"
+            receipt.write_bytes(raw)
+            verdict = json.loads(
+                run(source, 0, "--verify", receipt, "--verdict", "--max-bytes", "512")
+            )
+            self.assertEqual(verdict["schema"], "semaprax.graph-contract-verdict.v1")
+            self.assertEqual(verdict["full"], digest(raw))
+            self.assertEqual(verdict["scope"], "inline_semaprax_only")
+            compact = json.loads(run(source, 0, "--verify", receipt, "--compact"))
+            self.assertEqual(compact["scope"], "inline_semaprax_only")
+            self.assertEqual(compact["full"], digest(raw))
+            run(source + "// comment only\n", 2, "--verify", receipt)
+
+            bad = source.replace("{ x }", "{ 0 }")
+            report = json.loads(run(bad, 3))
+            identity = next(
+                row for row in report["functions"] if row["id"] == "math.identity"
+            )
+            failed = next(
+                o for o in identity["obligations"] if o["status"] == "refuted"
+            )
+            self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(failed["replay"]["failure"]["phase"], "ensures")
+            missing = source.replace(" ensures (result == x)", "")
+            report = json.loads(run(missing, 4))
+            self.assertEqual(report["status"], "incomplete")
+            self.assertIn(
+                "math.identity",
+                {r["id"] for r in report["functions"] if r["status"] == "incomplete"},
+            )
+            run(source, 2, selected_builder=str(root / "missing-builder"))
+            run(
+                (
+                    HERE.parents[1]
+                    / "examples/calculator-rust/inline-functions/bound.rs"
+                ).read_text(),
+                2,
+            )
+            run(source.replace("{ x }", "{ x << 1 }"), 2)
+
+    def test_change_during_preview_is_refused(self):
+        import verify_contracts
+
+        compiler, inline, builder = map(Path, TOOLS)
+        with tempfile.TemporaryDirectory() as work:
+            host = Path(work) / "caller.rs"
+            host.write_text(
+                "semaprax! { mod math; fn f() -> i64 ensures (result == 1) { 1 } }"
+            )
+            preview = verify_contracts._inline_preview
+
+            def change_after_read(*args):
+                out = preview(*args)
+                host.write_text(host.read_text() + "// new host")
+                return out
+
+            with patch.object(
+                verify_contracts, "_inline_preview", side_effect=change_after_read
+            ):
+                with self.assertRaisesRegex(ValueError, "changed during verification"):
+                    verify_contracts.generate_inline(compiler, host, inline, builder)
+
+
+if __name__ == "__main__":
+    unittest.main()

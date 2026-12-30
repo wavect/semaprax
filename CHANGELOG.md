@@ -1,3 +1,13 @@
+## Check signed bounds across Rust and SEMAPRAX
+
+- [Inline methods](crates/semaprax-inline/README.md#bound-a-signed-value)
+  and the native scalar SDK now support signed minimum, maximum and
+  checked magnitude. The graph verifier proves saturation and variable
+  clamps and replays incorrect cutoffs (#3700–#3702, #3704, #3705).
+- [Choose the countdown parameters](scripts/graph_review/VERIFY-CONTRACTS.md#choose-the-countdown-parameters)
+  with `--rank-prefix` to prove recursion that carries unrelated signed
+  data. The default still checks every signed coordinate (#3703).
+
 ## Verify grouped cases in variant matches
 
 - [Contract verification](scripts/graph_review/VERIFY-CONTRACTS.md#group-cases-under-one-guard)

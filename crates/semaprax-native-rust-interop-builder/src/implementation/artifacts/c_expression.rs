@@ -252,6 +252,11 @@ fn write_word(
 ) -> Result<(), Diagnostic> {
     let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
     match (operator, args) {
+        ("min" | "max", [a, b]) => {
+            let comparison = if operator == "min" { "<=" } else { ">=" };
+            write!(out, "int64_t {name}=(({a}){comparison}({b})?({a}):({b}));").map_err(full)
+        }
+        ("abs", [a]) => write!(out, "int64_t {name}=({a});if({name}==INT64_MIN)return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(1);if({name}<0){name}=-{name};").map_err(full),
         ("~", [a]) => write!(out, "int64_t {name}=~({a});").map_err(full),
         ("&" | "|" | "^", [a, b]) => {
             write!(out, "int64_t {name}=(({a}) {operator} ({b}));").map_err(full)

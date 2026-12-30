@@ -370,7 +370,7 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         offset: usize,
     ) -> Option<Option<proc_macro2::Span>> {
         let mut generated = spx.into_iter().peekable();
-        let mut authored = rust.into_iter();
+        let mut authored = crate::declaration::lower_methods(rust).ok()?.into_iter();
         let mut mapped = None;
         while let Some(token) = generated.next() {
             if matches!(&token, TokenTree::Ident(id) if id == "let")
@@ -421,7 +421,7 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         offset: usize,
     ) -> Option<proc_macro2::Span> {
         let mut generated = spx.into_iter().peekable();
-        let mut authored = rust.into_iter();
+        let mut authored = crate::declaration::lower_methods(rust).ok()?.into_iter();
         while let Some(token) = generated.next() {
             // Only lowering a unit statement can introduce `let _ =`.
             // No host location exists for this prefix. Resume pairing
@@ -468,7 +468,11 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
     }
     for (spx, rust) in expressions(source.parse().ok()?).zip(expressions(host.clone())) {
         if spx.span().byte_range().contains(&offset) {
-            let at = locate(spx, rust, offset)?.start();
+            let span = locate(spx, rust, offset)?;
+            if span.byte_range().is_empty() {
+                return None; // A synthetic comma has no authored position.
+            }
+            let at = span.start();
             return Some((at.line, at.column + 1));
         }
     }

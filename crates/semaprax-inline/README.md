@@ -172,6 +172,40 @@ generated artifacts. Replay with tiktoken 0.12.0, both encodings cached,
 `SEMAPRAX_INLINE_BUILDER` configured and
 `python3 scripts/opt3526_tokens.py /absolute/path/to/semaprax-inline`.
 
+### Bound a signed value
+
+Use `.min(other)`, `.max(other)` and `.abs()` on signed integers in
+scalar functions, including contracts and match guards. The methods
+translate to `i64_min`, `i64_max` and `i64_abs` before SDK checking.
+They bind before unary operators, so `-x.abs()` negates the magnitude.
+Parenthesize a computed receiver as in `(x + y).abs()`.
+
+```rust
+semaprax! {
+    mod math;
+    fn level(sample: i64) -> i64
+        ensures (result == sample.max(-42).abs().min(42))
+    {
+        sample.min(42).max(-42).abs()
+    }
+}
+```
+
+The [complete caller](../../examples/calculator-rust/inline-functions/extrema.rs)
+limits the sample before taking its magnitude, so even `i64::MIN` gives 42.
+It also shows a variable interval with a `low <= high` precondition.
+Calling `.abs()` directly on the minimum value returns the SDK's semantic
+negation error, code 1. Both operands of a minimum or maximum run once in
+source order, even when the first one determines the answer.
+
+With the [native tools](#run-the-example) configured, run
+`bash scripts/opt3526.sh --extrema-only` for both linked callers and
+their stale bridge checks. Run `python3 -IB scripts/opt3526_tokens.py "$SEMAPRAX_INLINE" --extrema-only`
+with cached tiktoken 0.12.0 encodings to compare the complete macro in
+`extrema.rs` with explicit calls. Both encodings counted 119 tokens for
+methods and 136 for functions. The SEMAPRAX source and Rust API previews
+matched byte for byte. The bridge matcher still binds the authored tokens.
+
 ### Borrow text and return owned bytes
 
 Place `owned;` directly after the module name to select the

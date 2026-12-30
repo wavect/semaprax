@@ -19,7 +19,7 @@ fn valid_word_call(expression: &ResolvedExpr) -> bool {
         && type_arguments.is_empty()
         && instance.is_none()
         && args.len()
-            == if callee.as_str() == "core.num.i64_bit_not" {
+            == if matches!(callee.as_str(), "core.num.i64_bit_not" | "core.num.i64_abs") {
                 1
             } else {
                 2

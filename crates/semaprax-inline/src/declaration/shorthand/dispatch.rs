@@ -1,5 +1,5 @@
 //! Translate a scalar match into the SDK's checked conditional subset.
-use super::{block, permitted, plain, BODY};
+use super::{block, methods, plain, BODY};
 use proc_macro2::{TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{
@@ -137,11 +137,10 @@ fn guard(input: ParseStream<'_>) -> syn::Result<Option<TokenStream>> {
     }
     if test.is_empty()
         || matches!(test.clone().into_iter().next(), Some(TokenTree::Group(g)) if g.stream().is_empty())
-        || !permitted(test.clone())
     {
         return Err(input.error(BODY));
     }
-    Ok(Some(test))
+    Ok(Some(methods::checked(test)?))
 }
 
 fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
@@ -199,10 +198,7 @@ fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
             while !input.is_empty() && !input.peek(Token![,]) {
                 value.extend([input.parse::<TokenTree>()?]);
             }
-            if !permitted(value.clone()) {
-                return Err(input.error(BODY));
-            }
-            value
+            methods::checked(value)?
         };
         if body.is_empty() {
             return Err(input.error(BODY));
@@ -296,10 +292,7 @@ pub(crate) fn parse_dispatch(input: ParseStream<'_>) -> syn::Result<(Selector, V
             }
             expr.extend([input.parse::<TokenTree>()?]);
         }
-        if expr.is_empty() || !permitted(expr.clone()) {
-            return Err(input.error(BODY));
-        }
-        Selector::Computed(expr)
+        Selector::Computed(methods::checked(expr)?)
     };
     let cases;
     braced!(cases in input);

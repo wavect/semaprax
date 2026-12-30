@@ -112,6 +112,9 @@ fn word_operator(id: &str) -> Option<&'static str> {
         "core.num.i64_shl" => Some("<<"),
         "core.num.i64_shr" => Some(">>"),
         "core.num.i64_ushr" => Some(">>>"),
+        "core.num.i64_min" => Some("min"),
+        "core.num.i64_max" => Some("max"),
+        "core.num.i64_abs" => Some("abs"),
         _ => None,
     }
 }

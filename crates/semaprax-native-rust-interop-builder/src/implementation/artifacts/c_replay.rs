@@ -548,6 +548,9 @@ fn replay_word(
 ) -> Result<(), Diagnostic> {
     let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
     match (callee, args) {
+        ("core.num.i64_min", [a,b]) => write!(out, "int64_t {name}=(({a})<=({b})?({a}):({b}));"),
+        ("core.num.i64_max", [a,b]) => write!(out, "int64_t {name}=(({a})>=({b})?({a}):({b}));"),
+        ("core.num.i64_abs", [a]) => write!(out, "int64_t {name}=({a});if({name}==INT64_MIN)return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(1);if({name}<0){name}=-{name};"),
         ("core.num.i64_bit_not", [a]) => write!(out, "int64_t {name}=~({a});"),
         ("core.num.i64_bit_and", [a,b]) => write!(out, "int64_t {name}=(({a}) & ({b}));"),
         ("core.num.i64_bit_or", [a,b]) => write!(out, "int64_t {name}=(({a}) | ({b}));"),

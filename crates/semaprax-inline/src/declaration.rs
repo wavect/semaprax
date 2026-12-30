@@ -4,6 +4,7 @@ use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, To
 
 mod shorthand;
 pub(crate) use shorthand::dispatch::{parse_dispatch, Pattern, Selector};
+pub(crate) use shorthand::methods::lower as lower_methods;
 
 pub(super) enum Target {
     Path(String),

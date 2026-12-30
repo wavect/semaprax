@@ -9,6 +9,7 @@ use syn::{braced, parenthesized, parse::ParseStream, Ident, Token};
 pub(crate) mod dispatch;
 #[cfg(test)]
 mod dispatch_tests;
+pub(crate) mod methods;
 
 syn::custom_keyword!(bind);
 syn::custom_keyword!(state);
@@ -422,11 +423,7 @@ fn signature(
 }
 
 fn expression(group: ParseStream<'_>) -> syn::Result<TokenStream> {
-    let tokens = group.parse::<TokenStream>()?;
-    if tokens.is_empty() || !permitted(tokens.clone()) {
-        return Err(group.error(BODY));
-    }
-    Ok(tokens)
+    methods::checked(group.parse()?)
 }
 
 // Constructors are whole tails, never arbitrary Rust expressions. Keep
@@ -459,8 +456,8 @@ fn variant(input: ParseStream<'_>, result: &str) -> syn::Result<String> {
 fn tail_expr(tokens: TokenStream, scope: &mut Scope<'_>, result: &str) -> syn::Result<String> {
     use syn::parse::Parser;
 
-    if !tokens.is_empty() && permitted(tokens.clone()) {
-        return Ok(tokens.to_string());
+    if let Ok(value) = methods::checked(tokens.clone()) {
+        return Ok(value.to_string());
     }
     let conditional = |input: ParseStream<'_>| {
         if input.peek(Ident) {
@@ -473,9 +470,7 @@ fn tail_expr(tokens: TokenStream, scope: &mut Scope<'_>, result: &str) -> syn::R
             while !input.is_empty() && !input.peek(syn::token::Brace) {
                 condition.extend([input.parse::<TokenTree>()?]);
             }
-            if condition.is_empty() || !permitted(condition.clone()) {
-                return Err(input.error(BODY));
-            }
+            let condition = methods::checked(condition)?;
             let yes;
             braced!(yes in input);
             let arm = block(&yes, scope, result)?;
@@ -504,11 +499,12 @@ fn block(input: ParseStream<'_>, scope: &mut Scope<'_>, result: &str) -> syn::Re
             let name = input.parse::<Ident>()?.to_string();
             let args = input.parse::<TokenTree>()?;
             input.parse::<Token![;]>()?;
-            if !scope.units.contains(&name) || !permitted(TokenStream::from(args.clone())) {
+            if !scope.units.contains(&name) {
                 return Err(input.error(BODY));
             }
             // Shorthand excludes "_" everywhere. SEMAPRAX gives repeated
             // ignored bindings fresh names, skipping all user identifiers.
+            let args = methods::checked(TokenStream::from(args))?;
             write!(body, "let _ = {name} {args}; ").unwrap();
             continue;
         }

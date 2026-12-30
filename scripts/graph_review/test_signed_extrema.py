@@ -115,6 +115,26 @@ fn main() -> i64 ensures result == 42 { limit(3, -95) }
         row = next(r for r in report["functions"] if r["id"] == "extrema.limit")
         self.assertIn("decrease", [o["phase"] for o in row["obligations"]])
 
+    def test_variable_limits_need_an_ordering_guarantee(self):
+        source = """module extrema;
+@id("extrema.bound")
+fn bound(x: i64, low: i64, high: i64) -> i64
+    ensures result == if x < low { low } else if x > high { high } else { x }
+{
+    i64_min(i64_max(x, low), high)
+}
+@id("app.main")
+fn main() -> i64 ensures result == 0 { 0 }
+"""
+        report = self.run_proof("verify_contracts.py", source, 3)
+        row = next(r for r in report["functions"] if r["id"] == "extrema.bound")
+        failed = next(o for o in row["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failed["phase"], "ensures")
+        x, low, high = map(int, failed["args"])
+        self.assertGreater(low, high)
+        self.assertLess(x, low)
+        self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+
     def test_signed_extrema_eager_failures_and_bad_result(self):
         cases = (
             (

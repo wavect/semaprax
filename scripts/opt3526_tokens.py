@@ -175,6 +175,17 @@ for short, full in (
         sys.exit("Unexpected one-sided classifier.")
     bounded = bounded.replace(short, full)
 
+extrema = block(directory / "extrema.rs")
+explicit_extrema = extrema
+for method, direct in (
+    ("sample.max(-42).abs().min(42)", "i64_min(i64_abs(i64_max(sample, -42)), 42)"),
+    ("sample.min(42).max(-42).abs()", "i64_abs(i64_max(i64_min(sample, 42), -42))"),
+    ("value.max(low).min(high)", "i64_min(i64_max(value, low), high)"),
+):
+    if explicit_extrema.count(method) != 1:
+        sys.exit("Unexpected signed extrema example.")
+    explicit_extrema = explicit_extrema.replace(method, direct)
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -185,6 +196,7 @@ pairs = [
     ("dispatch", chain, dispatch, 1, 0),
     ("ranges", range_chain, ranges, 1, 0),
     ("tails", bounded, tails, 1, 0),
+    ("extrema", explicit_extrema, extrema, 2, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
@@ -196,15 +208,17 @@ elif sys.argv[2:] == ["--ranges-only"]:
     pairs = [pair for pair in pairs if pair[0] == "ranges"]
 elif sys.argv[2:] == ["--tails-only"]:
     pairs = [pair for pair in pairs if pair[0] == "tails"]
+elif sys.argv[2:] == ["--extrema-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "extrema"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only or --tails-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only --tails-only or --extrema-only.")
 for name, explicit, short, exports, imports in pairs:
-    if name in ("dispatch", "ranges"):
+    if name in ("dispatch", "ranges", "extrema"):
         command = [sys.argv[1], "preview", "--source"]
         if subprocess.check_output(command, input=explicit.encode()) != subprocess.check_output(
             command, input=short.encode()
         ):
-            sys.exit(f"{name} and conditional bodies differ.")
+            sys.exit(f"{name} and comparison bodies differ.")
     api, previous = preview(short), preview(explicit)
     if name == "tails":
         command = [sys.argv[1], "preview", "--source"]
@@ -232,6 +246,8 @@ encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
     labels = ("if", "match") if name in ("dispatch", "ranges") else ("literal", "block")
+    if name == "extrema":
+        labels = ("functions", "methods")
     if name == "tails":
         labels = ("bounded", "one-sided")
     for label, text in zip(labels, (explicit, short)):

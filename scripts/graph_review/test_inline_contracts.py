@@ -29,11 +29,23 @@ def digest(data):
 )
 class LiveInlineContracts(unittest.TestCase):
     def test_inline_tails_proof_and_edited_arm(self):
+        failed = self.check_edit(
+            "tails.rs", "math.classify", "..=0 if enabled", "..0 if enabled"
+        )
+        self.assertEqual(failed["args"], ["0", "true"])
+
+    def test_inline_extrema_proof_and_wrong_limit(self):
+        failed = self.check_edit(
+            "extrema.rs", "math.level", "sample.min(42)", "sample.min(41)"
+        )
+        self.assertGreaterEqual(int(failed["args"][0]), 42)
+
+    def check_edit(self, name, target, original, replacement):
         compiler, inline, builder = TOOLS
-        example = HERE.parents[1] / "examples/calculator-rust/inline-functions/tails.rs"
+        example = HERE.parents[1] / "examples/calculator-rust/inline-functions" / name
         source = example.read_text()
-        self.assertIn("..=0 if enabled", source)
-        changed = source.replace("..=0 if enabled", "..0 if enabled")
+        self.assertEqual(source.count(original), 1)
+        changed = source.replace(original, replacement)
         with tempfile.TemporaryDirectory() as work:
             root = Path(work).resolve()
             host, receipt = root / "host.rs", root / "receipt.json"
@@ -85,15 +97,13 @@ class LiveInlineContracts(unittest.TestCase):
             self.assertEqual(verdict["scope"], "inline_semaprax_only")
             run(changed, 2, "--verify", receipt)
             broken = json.loads(run(changed, 3))
-            row = next(
-                item for item in broken["functions"] if item["id"] == "math.classify"
-            )
+            row = next(item for item in broken["functions"] if item["id"] == target)
             failed = next(
                 item for item in row["obligations"] if item["status"] == "refuted"
             )
             self.assertEqual(failed["phase"], "ensures")
-            self.assertEqual(failed["args"], ["0", "true"])
             self.assertEqual(failed["replay"]["failure"]["phase"], "ensures")
+            return failed
 
     def test_inline_proof_replay_receipt_and_refusals(self):
         compiler, inline, builder = TOOLS

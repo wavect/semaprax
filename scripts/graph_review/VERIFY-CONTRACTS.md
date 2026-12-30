@@ -128,6 +128,20 @@ Use [inline refinement](REFINEMENT.md#review-embedded-semaprax-in-rust)
 to compare two Rust hosts or check whether one embedded contract allows
 a second result.
 
+### Signed bounds in Rust
+
+Use [extrema.rs](../../examples/calculator-rust/inline-functions/extrema.rs)
+as the `--rust-source` above. The variable clamp agrees with its three
+branches for all ordered signed bounds. Removing the ordering condition
+allows inverted bounds and the equivalence fails. The other function
+proves an output magnitude capped at 42 for all signed samples.
+[Editing only its body](test_inline_contracts.py) to cap positive values
+at 41 rejects the old receipt and yields a replayed postcondition failure.
+The local run proved seven authored obligations and three for the
+generated entry. Full and replayed verdict output used 2,438 and 99
+o200k_base tokens respectively with tiktoken 0.12.0. These counts
+include revision-specific digests.
+
 ### Computed scalar matches
 
 In the [inline commands above](#prove-semaprax-inside-a-rust-file), replace
@@ -315,8 +329,9 @@ arguments of an extremum run left to right, even when the first determines
 the result. Magnitude of the minimum signed integer selects
 `semaprax.arithmetic.v1` code 8. The symbolic lowering distributes
 magnitude through at most two nested selections to expose constant
-bounds. It retains the original safety condition, including the minimum
-check. The [signed examples](test_signed_extrema.py) prove two ways of
+bounds. A minimum or maximum also distributes over one prior selection
+on the left. Both transformations retain the original safety conditions,
+including the minimum check. The [signed examples](test_signed_extrema.py) prove two ways of
 limiting magnitude to 42 and replay an incorrect cutoff of 41.
 
 [Replace one packed byte](packed-byte.spx) takes a signed word, a lane

@@ -81,8 +81,17 @@ class Lowerer:
         b, sb = sub(args[1], "i64")
         if name in ("core.num.i64_min", "core.num.i64_max"):
             # Signed comparisons select the result. Both operands are eager.
-            first = a <= b if name == "core.num.i64_min" else a >= b
-            return z3.If(first, a, b), z3.And(sa, sb)
+            def select(x):
+                outside = x > b if name == "core.num.i64_min" else x < b
+                return z3.If(outside, b, x)
+
+            # Distribute over one prior selection so the comparison uses
+            # the underlying value directly, including for variable bounds.
+            if z3.is_app_of(a, z3.Z3_OP_ITE):
+                value = z3.If(a.arg(0), select(a.arg(1)), select(a.arg(2)))
+            else:
+                value = select(a)
+            return value, z3.And(sa, sb)
         if name in ("core.num.i64_shl", "core.num.i64_shr", "core.num.i64_ushr"):
             # Z3 defines even out-of-range shifts. SEMAPRAX rejects them.
             # An unsigned bound excludes all negative signed counts too.

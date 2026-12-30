@@ -237,7 +237,7 @@ fn word_calls_preserve_host_crossings_and_reject_operator_substitution() {
 
     let unsupported = SOURCE.replace(
         "host_add(left, right) + right",
-        "i64_min(host_add(left, right), right)",
+        "host_add(left, right) + i64_from_char('a')",
     );
     let program = crate::parse(&unsupported, Path::new("shift.spx")).unwrap();
     spec.source_revision = Some(domain_digest(
@@ -248,6 +248,46 @@ fn word_calls_preserve_host_crossings_and_reject_operator_substitution() {
         .err()
         .unwrap();
     assert_eq!(errors[0].code, "SPX-B107");
+}
+
+#[test]
+fn signed_extrema_preserve_crossings_and_reject_replay_mutations() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    for expression in [
+        "i64_abs(i64_min(host_add(left, right), i64_max(left, right)))",
+        "if left > 0 { i64_max(i64_abs(host_add(left, right)), right) } else { i64_min(left, right) }",
+    ] {
+        let source = SOURCE.replace("host_add(left, right) + right", expression);
+        let program = crate::parse(&source, Path::new("extrema.spx")).unwrap();
+        spec.source_revision = Some(domain_digest(
+            SOURCE_DOMAIN,
+            crate::format::canonical(&program).as_bytes(),
+        ));
+        let (prepared, crossings) =
+            phase_a::prepare_source_call_plan(&program, render_spec(&spec).as_bytes()).unwrap();
+        let resolved = hir::resolve(&program).unwrap();
+        let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+        let replay = |c: &str| replay_generated_exact(
+            &spec, &closure, &prepared.exports, &prepared.imports, &prepared.generated_header,
+            c, &prepared.generated_rust, &prepared.private_ffi_source,
+        );
+        let c = &prepared.generated_c;
+        replay(c).unwrap();
+        assert_eq!(crossings[0], 2);
+        let guard = c.split(';').find(|s| s.contains("==INT64_MIN") && s.contains("UINT32_C(1)"))
+            .expect("checked absolute value guard");
+        let changed = c.replacen(guard, &guard.replacen("UINT32_C(1)", "UINT32_C(8)", 1), 1);
+        assert_ne!(changed, *c);
+        assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+        for (old, new) in [("<=", ">="), (">=", "<=")] {
+            let statement = c.split(';').find(|s| s.contains("int64_t tmp_") && s.contains(old) && s.contains('?'))
+                .expect("extrema comparison");
+            let changed = c.replacen(statement, &statement.replacen(old, new, 1), 1);
+            assert_ne!(changed, *c);
+            assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+        }
+    }
 }
 
 #[test]

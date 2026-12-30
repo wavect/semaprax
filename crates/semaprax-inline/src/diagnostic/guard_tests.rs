@@ -171,3 +171,26 @@ fn one_sided_range_endpoints_follow_the_authored_comparison() {
         );
     }
 }
+
+#[test]
+fn scalar_extrema_methods_map_chains_and_arguments_without_injected_commas() {
+    let text = "fn f(x:i64) -> i64 { x.min(missing).abs() }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(x:i64) -> i64 { i64_abs (i64_min (x , missing)) }";
+    for (spx, rust) in [
+        ("i64_abs", "abs"),
+        ("i64_min", "min"),
+        ("missing", "missing"),
+        ("x ,", "x.min"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(spx).unwrap()),
+            Some((1, text.find(rust).unwrap() + 1)),
+            "{spx}"
+        );
+    }
+    assert_eq!(
+        expression_location(source, &host, source.find(',').unwrap()),
+        None
+    );
+}

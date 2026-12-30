@@ -916,6 +916,23 @@ capabilities, status conversion and panic handling. Trait methods and
 the `--rust-host`, `--rust-callbacks` and `--rust-state` templates keep
 positional arguments.
 
+### Signed extrema and magnitude
+
+Scalar exports admit the checked compiler identities `core.num.i64_min`,
+`core.num.i64_max` and `core.num.i64_abs` with their
+[language signatures](NUMERIC-FUNCTIONS-V1.md). Each adds zero crossings.
+Both arguments of an extremum are evaluated once, left to right, before
+the comparison. The magnitude operation checks the signed minimum before
+negation. That failure uses `semaprax.arithmetic.v1` code 8 in the language
+and the existing nonretryable negation status in the Rust bridge
+(`semaprax.native-rust-semantics.v1`, class `Semantic`, code 1).
+No result is published after failure. Replay independently reconstructs
+the comparison, guard and status from resolved identities.
+
+The [inline method syntax](../crates/semaprax-inline/README.md#bound-a-signed-value)
+generates the same calls. Nullary functions sharing an extrema name
+remain ordinary declarations.
+
 ### Scalar bitwise expressions
 
 Scalar exports support the [seven signed word operations](NUMERIC-FUNCTIONS-V1.md#bit-operators).

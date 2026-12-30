@@ -1,3 +1,9 @@
+## Bitwise expressions in Rust
+
+- [Use signed AND, OR and XOR](examples/calculator-rust/inline-functions/word.rs)
+  in an inline SEMAPRAX function. The native SDK checks both operands,
+  preserves the first failure and accounts for nested Rust calls (#3615, #3617).
+
 ## Web account sessions
 
 - [End other sessions](docs/WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions)

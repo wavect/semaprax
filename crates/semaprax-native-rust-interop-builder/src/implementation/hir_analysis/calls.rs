@@ -3,6 +3,26 @@
 
 use super::*;
 
+fn valid_word_call(expression: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Call {
+        type_arguments,
+        instance,
+        args,
+        ..
+    } = &expression.kind
+    else {
+        return false;
+    };
+    expression.ty == ResolvedType::I64
+        && expression.ownership == OwnershipMode::Value
+        && type_arguments.is_empty()
+        && instance.is_none()
+        && args.len() == 2
+        && args
+            .iter()
+            .all(|arg| arg.ty == ResolvedType::I64 && arg.ownership == OwnershipMode::Value)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::implementation) fn call_digest(
     direction: &str,
@@ -98,7 +118,13 @@ pub(in crate::implementation) fn visit_calls(
                     return Err(b107("scalar value signature required"))
                 }
                 ResolvedExprKind::Call { callee, .. } => {
-                    functions.insert(callee.clone());
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expression) {
+                            return Err(b107("scalar value signature required"));
+                        }
+                    } else {
+                        functions.insert(callee.clone());
+                    }
                 }
                 ResolvedExprKind::NativeRustImportCall(call) => {
                     imports.insert(call.import.clone());
@@ -355,14 +381,20 @@ pub(in crate::implementation) fn expression_call_site_census(
                     return Err(b107("scalar value signature required"))
                 }
                 ResolvedExprKind::Call { callee, .. } => {
-                    census.function_sites = census
-                        .function_sites
-                        .checked_add(1)
-                        .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
-                    census.function_id_bytes = census
-                        .function_id_bytes
-                        .checked_add(callee.as_str().len())
-                        .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expression) {
+                            return Err(b107("scalar value signature required"));
+                        }
+                    } else {
+                        census.function_sites = census
+                            .function_sites
+                            .checked_add(1)
+                            .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                        census.function_id_bytes = census
+                            .function_id_bytes
+                            .checked_add(callee.as_str().len())
+                            .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                    }
                 }
                 ResolvedExprKind::NativeRustImportCall(call) => {
                     census.import_sites = census
@@ -602,13 +634,20 @@ fn body_crossings(
             let cost = match &expr.kind {
                 ResolvedExprKind::NativeRustImportCall(_) => 1,
                 ResolvedExprKind::Call { callee, .. } => {
-                    let index = closure
-                        .binary_search_by(|function| function.id.cmp(callee))
-                        .map_err(|_| CrossingError::Descriptor)?;
-                    let Some(count) = memo[index] else {
-                        return Ok(None);
-                    };
-                    count
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expr) {
+                            return Err(CrossingError::Descriptor);
+                        }
+                        0
+                    } else {
+                        let index = closure
+                            .binary_search_by(|function| function.id.cmp(callee))
+                            .map_err(|_| CrossingError::Descriptor)?;
+                        let Some(count) = memo[index] else {
+                            return Ok(None);
+                        };
+                        count
+                    }
                 }
                 ResolvedExprKind::Int(_)
                 | ResolvedExprKind::Bool(_)

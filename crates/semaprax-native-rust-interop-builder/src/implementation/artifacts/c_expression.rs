@@ -623,7 +623,22 @@ fn c_expression_linear(
                     if !source.is_empty() {
                         arguments.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if *ty != ResolvedType::I64
+                            || source.len() != 2
+                            || source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                            || arguments.len() - start != 2
+                        {
+                            return Err(b111());
+                        }
+                        let name = format!("tmp_{}", *temporary_count);
+                        *temporary_count += 1;
+                        let left = &arguments[start];
+                        let right = &arguments[start + 1];
+                        write!(lines, "int64_t {name}=(({left}) {operator} ({right}));")
+                            .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         write!(
                             lines,
                             "status=spxnr1_f_{}(ctx",
@@ -1098,7 +1113,21 @@ fn c_expr_iterative(
                     if !call_args.is_empty() {
                         args.push(results.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if *ty != ResolvedType::I64
+                            || call_args.len() != 2
+                            || call_args.iter().any(|arg| arg.ty != ResolvedType::I64)
+                            || args.len() != 2
+                        {
+                            return Err(b111());
+                        }
+                        let name = allocate_temporary(temporary_count, &mut temporary_names);
+                        let left = &args[0];
+                        let right = &args[1];
+                        contexts[context]
+                            .push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                        results.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(
                             "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",
                             c_expression_hash(mode, callee),

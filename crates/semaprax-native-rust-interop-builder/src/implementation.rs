@@ -101,6 +101,17 @@ use crate::hir::{
     ResolvedStatement, ResolvedType,
 };
 
+// Match only reserved compiler identities after HIR validation. Do not
+// infer intrinsic behavior from source spellings or suffixes.
+fn word_operator(id: &str) -> Option<&'static str> {
+    match id {
+        "core.num.i64_bit_and" => Some("&"),
+        "core.num.i64_bit_or" => Some("|"),
+        "core.num.i64_bit_xor" => Some("^"),
+        _ => None,
+    }
+}
+
 const SPEC_SCHEMA: &str = "semaprax.native-rust-interop-spec.v1";
 const DESCRIPTOR_SCHEMA: &str = "semaprax.native-rust-interop-descriptor.v1";
 const BUNDLE_SCHEMA: &str = "semaprax.native-rust-interop-bundle.v1";

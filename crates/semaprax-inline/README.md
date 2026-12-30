@@ -137,11 +137,19 @@ Renaming the module or function changes its ID.
 Bodies end in a SEMAPRAX expression. Immutable local bindings and
 [unit callback statements](#call-rust-for-its-effects) can precede it.
 The helper accepts scalar operands,
-calls, parentheses, comparisons, arithmetic, boolean operators and
+calls, parentheses, comparisons, arithmetic, boolean operators,
+[signed `i64` bitwise expressions](../../docs/NATIVE-RUST-INTEROP-V1.md#scalar-bitwise-expressions) and
 `if` expressions. The SDK checks types, effects and arithmetic. No Rust
 expression is evaluated by the helper. The pure block above selects no imports or
 capabilities. Use the literal form below for custom IDs.
 Each call uses the SDK's checked free export with fresh admission.
+
+In [the word example](../../examples/calculator-rust/inline-functions/word.rs),
+`(x | y) ^ y & mask` means `(x | y) ^ (y & mask)`. Use `&&` and `||` for
+short-circuit Boolean operations. The shorthand rejects shifts, Rust
+borrows and compound assignments. Run `bash scripts/opt3526.sh --word-only`
+to check signed inputs, operand failure order and rejection of an edited
+declaration against the old bridge.
 
 An SDK error at a matched body token includes the Rust location and
 the generated SEMAPRAX location. When the token cannot be matched,

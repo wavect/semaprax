@@ -5,8 +5,8 @@ set -euo pipefail
 if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
       $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only && $1 != --word-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--word-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -50,7 +50,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs,word.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -215,4 +215,7 @@ fi
 if [[ $# == 0 || $1 == --utf8-only ]]; then
     # Change only a character of the private literal.
     replay_caller inline-utf8 "$scratch/utf8.rs" '/private fn label/s/ready/READY/'
+fi
+if [[ $# == 0 || $1 == --word-only ]]; then
+    replay_caller inline-word "$scratch/word.rs" 's/x | y/x ^ y/'
 fi

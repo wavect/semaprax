@@ -914,6 +914,16 @@ capabilities, status conversion and panic handling. Trait methods and
 the `--rust-host`, `--rust-callbacks` and `--rust-state` templates keep
 positional arguments.
 
+### Scalar bitwise expressions
+
+A scalar export can use signed `i64` AND, OR and XOR. The SDK recognizes
+the compiler identities of `i64_bit_and`, `i64_bit_or` and `i64_bit_xor`
+after normal type checking. Both operands run once, left to right.
+A failed operand stops the call. The operator adds no host crossing,
+and calls inside its operands retain their ordinary costs and permissions.
+The C generator and artifact replay each materialize a signed result.
+This support does not extend to shifts or arbitrary numeric intrinsics.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

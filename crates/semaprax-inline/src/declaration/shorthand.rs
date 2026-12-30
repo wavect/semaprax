@@ -179,8 +179,21 @@ fn permitted(tokens: TokenStream) -> bool {
                     _ => None,
                 };
                 match (op, next) {
-                    ('=' | '!' | '<' | '>', Some('=')) | ('&', Some('&')) | ('|', Some('|')) => {
+                    ('=' | '!' | '<' | '>', Some('=')) => {
                         tokens.next();
+                    }
+                    ('&' | '|' | '^', _) if operand => {
+                        if matches!((op, next), ('&', Some('&')) | ('|', Some('|'))) {
+                            tokens.next();
+                        }
+                        if !tokens.peek().is_some_and(|t| match t {
+                            TokenTree::Ident(_) | TokenTree::Literal(_) | TokenTree::Group(_) => {
+                                true
+                            }
+                            TokenTree::Punct(q) => matches!(q.as_char(), '-' | '!'),
+                        }) {
+                            return false;
+                        }
                     }
                     ('-', Some('>')) | ('<', Some('<')) | ('>', Some('>')) => return false,
                     ('!', _) if !operand => {}
@@ -1072,6 +1085,23 @@ mod tests {
         let rebound = parse(&format!("semaprax! {{ {} }}", d.pattern)).unwrap();
         assert_eq!(rebound.pattern, d.pattern);
         assert_eq!(rebound.source, d.source);
+    }
+
+    #[test]
+    fn scalar_bitwise_operators_require_two_operands() {
+        for body in ["x & y", "x | y", "x ^ y", "x & -1", "(x & y) ^ (x | y)"] {
+            let host = format!("semaprax! {{ mod m; fn f(x: i64, y: i64) -> i64 {{ {body} }} }}");
+            assert!(parse(&host).is_ok(), "{body}");
+        }
+        let logical = "semaprax! { mod m; fn f(x: bool, y: bool) -> bool { x && y || !x } }";
+        assert!(parse(logical).is_ok());
+        for body in [
+            "&x", "|x| x", "|| x", "x &", "x |", "x ^", "x & | y", "x &= y", "x |= y", "x ^= y",
+            "x << y", "x >> y", "x $ y",
+        ] {
+            let host = format!("semaprax! {{ mod m; fn f(x: i64, y: i64) -> i64 {{ {body} }} }}");
+            assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{body}");
+        }
     }
 
     #[test]

@@ -389,7 +389,19 @@ fn replay_c_expression(
                     if !args_source.is_empty() {
                         args.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if args_source.len() != 2
+                            || *ty != ResolvedType::I64
+                            || args_source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = next_temporary(temporary_count);
+                        let (left, right) = (&args[0], &args[1]);
+                        contexts[context]
+                            .push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(
                             "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",
                             replay_symbol_hash(callee),
@@ -856,7 +868,20 @@ fn replay_c_expression_linear_independent(
                     if !source.is_empty() {
                         arguments.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if source.len() != 2
+                            || *ty != ResolvedType::I64
+                            || source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = format!("tmp_{}", *temporary_count);
+                        *temporary_count += 1;
+                        let (left, right) = (&arguments[start], &arguments[start + 1]);
+                        write!(lines, "int64_t {name}=(({left}) {operator} ({right}));")
+                            .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         write!(lines, "status=spxnr1_f_{}(ctx", replay_symbol_hash(callee))
                             .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                         if start < arguments.len() {
@@ -1107,10 +1132,25 @@ fn replay_c_expression_recursive_reference(
             Ok(name)
         }
         ResolvedExprKind::Call { callee, args, .. } => {
+            let operator = word_operator(callee.as_str());
+            if operator.is_some()
+                && (args.len() != 2
+                    || expression.ty != ResolvedType::I64
+                    || args.iter().any(|arg| arg.ty != ResolvedType::I64))
+            {
+                return Err(b111());
+            }
             let args = args
                 .iter()
                 .map(|arg| replay_c_expression(arg, imports, temporary_count, lines))
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(operator) = operator {
+                let name = format!("tmp_{}", *temporary_count);
+                *temporary_count += 1;
+                let (left, right) = (&args[0], &args[1]);
+                lines.push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                return Ok(name);
+            }
             if expression.ty == ResolvedType::Unit {
                 lines.push(format!(
                     "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",

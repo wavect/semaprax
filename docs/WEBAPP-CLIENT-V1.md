@@ -763,8 +763,11 @@ asynchronous transports. For a low-level transport, add the generated
 (`"X-Semaprax-Projection"`, `web::PROJECTION_DIGEST`) after the source
 header and before any row or session header. Keep the session and CSRF checks.
 
-A server enforcing [both preconditions](WEBAPP-PROJECTION-V3.md#application-source-changes)
-returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1` if either fails.
+If the server uses [`--require-projection`](WEBAPP-PROJECTION-V3.md#require-the-deployed-projection),
+source-only clients fail even if the SEMAPRAX file is unchanged. Set
+the projection header on transport-owned requests too, including CSRF
+discovery and login. A missing required digest or either mismatched
+digest returns HTTP 412 with `X-Semaprax-Source-Mismatch: 1`.
 The [callback API](#use-one-rust-transport) returns `SendError::SourceChanged`
 for either mismatch. Check the marker yourself with the low-level API.
 The body decoder reports `Error::Status(412)` for a deployment mismatch

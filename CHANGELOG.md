@@ -1,3 +1,10 @@
+## Web deployment checks
+
+- Generated HTTP and HTTPS servers can [require the deployed projection](docs/WEBAPP-PROJECTION-V3.md#require-the-deployed-projection)
+  with `--require-projection`. Upgrade API callers first. The browser
+  sends the digest automatically. Rust clients opt in with
+  `--pin-projection` (#3599).
+
 ## Pairwise checks on Web writes
 
 - A live edit now checks only pairs containing the changed row. On 1,024

@@ -53,6 +53,9 @@ cd platform-tests/webapp-browser-v1
 node action-server.mjs "$WORKBOARD"
 node require-guards.mjs "$WORKBOARD"
 node require-session-pin.mjs "$WORKBOARD"
+BOOKING="$(mktemp -d)/booking"
+"$SEMAPRAX_BIN" webapp booking.spx -o "$BOOKING"
+node require-projection.mjs "$WORKBOARD" "$BOOKING"
 SEMAPRAX_WEBAPP_ROOT="$OUT_DIR" SEMAPRAX_WORKBOARD_ROOT="$WORKBOARD" \
   SEMAPRAX_FLAGS_ROOT="$FLAGS" npm test
 ```
@@ -65,8 +68,14 @@ and the exact digest sent after a redraw and full reload.
 
 [Required session pins](require-session-pin.mjs) checks setup and two
 concurrent sign-ins, rejects missing or mismatched pins and verifies
-unchanged state after refused writes and sign-out. The Workboard browser
-case enables both enforcement options through setup, redraw and reload.
+unchanged state after refused writes and sign-out.
+
+[Required projection digests](require-projection.mjs) checks Workboard
+and account-free Booking. It covers optional and required headers, cookie
+and storage effects, duplicate headers, readiness and offline commands.
+The Workboard browser case enables all three enforcement options through
+setup, redraw and reload. The Rust session test also requires the deployed
+projection and checks the exact headers sent by the generated client.
 
 Workboard uses a separate database. It checks coordinated workflow changes,
 presentation traps, exact numeric values and exclusion of view fields from

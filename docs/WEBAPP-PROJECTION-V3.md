@@ -14,7 +14,7 @@ Its two workflows demonstrate how to save a coordinated change.
 
 An open page can outlive a deployment. An action can change meaning
 after a source edit. Even with identical source, a new title or generated
-runtime can leave a page out of date. Two optional API request headers
+runtime can leave a page out of date. By default, two optional API request headers
 bind the request to values exported by the loaded `schema.js`.
 
 | Header | Schema value | Detects changes to |
@@ -56,8 +56,29 @@ whole app even for a read-only client or a subset of entities. A marked
 412 requires deployment review before another write. Never replay the
 refused request.
 
-Both digests are public.
-Clients can omit either header and older servers can ignore them.
+### Require the deployed projection
+
+Add `--require-projection` when starting the HTTP or [HTTPS server](#direct-https)
+to reject requests that omit `X-Semaprax-Projection`. This applies to apps
+with and without accounts, including setup. A missing digest gets the
+same marked 412 as a stale digest before any API handler can issue a
+cookie, check credentials or make a change. The source header stays
+optional. Any supplied source digest must still match.
+
+1. Deploy the site and update clients first. The generated browser sends
+   the digest automatically. Regenerate Rust clients with
+   [`--pin-projection`](WEBAPP-CLIENT-V1.md#pin-the-deployed-projection)
+   and the matching title, compiler and source.
+2. Check all API callers, including CSRF discovery, sign-in, sign-out and
+   CSV downloads. Open downloads through the app. A direct CSV link
+   cannot provide the required header.
+3. Enable the flag on the serving command only. Static files and
+   [readiness probes](#check-readiness) remain accessible without it.
+   A source-only client will now get 412 even when the source matches.
+   For an app with accounts, session pins and row guards can be required
+   independently.
+
+Both digests are public. Older servers can ignore them.
 Deploy the generated files together. Comparing the declared digests
 cannot detect mixed files served with the same schema, authenticate
 a client or prove the running code is unmodified.

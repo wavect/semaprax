@@ -186,10 +186,14 @@ def same_contract(nodes, alternate, root):
         )
 
 
-def snapshot(compiler, raw, expected_compiler, root, *, bitwise=False):
+def snapshot(compiler, raw, expected_compiler, root, *, bitwise=False, inline=False):
     graph_raw, binary = review.compile_snapshot(compiler, raw, expected_compiler)
     require(binary == expected_compiler, "compiler drift")
     graph = review.decode(graph_raw)
+    if inline:
+        import verify_contracts
+
+        verify_contracts.require_inline_graph(graph)
     import call_eval
 
     nodes, templates = call_inventory.inventory(

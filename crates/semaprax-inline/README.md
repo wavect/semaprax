@@ -394,6 +394,11 @@ Pass the Rust file directly with `--rust-source`. The checker reads the
 SDK-admitted SEMAPRAX source and checks the public function, its private
 helper and the entry. No extraction step or Cargo build is needed.
 
+Use [inline refinement](../../scripts/graph_review/REFINEMENT.md#review-embedded-semaprax-in-rust)
+with `--rust-before` and `--rust-after` to distinguish a changed return
+from a weaker guarantee. With one file, `--rust-source` can demonstrate
+a second allowed answer without editing the host.
+
 When pure scalar shorthand includes an `ensures` clause, the generated
 entry now declares `ensures (result == 0)` for its constant return. This
 changes the generated source digest. Regenerate any receipts for those

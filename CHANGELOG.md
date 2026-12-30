@@ -1,3 +1,11 @@
+## Review contracts directly in Rust files
+
+- [Compare embedded modules](scripts/graph_review/REFINEMENT.md#review-embedded-semaprax-in-rust)
+  or demonstrate a second permitted result from one Rust file. Replay
+  checks the host even when only a Rust comment changed (#3649, #3650).
+- The inline proof regression now checks a signed shift, a replayed
+  postcondition failure and malformed syntax separately (#3651).
+
 ## Compare signed word contracts
 
 - [Compare a helper call inside a shift](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)

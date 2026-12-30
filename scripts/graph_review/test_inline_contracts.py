@@ -134,7 +134,29 @@ fn main() {{ std::fs::write({json.dumps(str(marker))}, "executed").unwrap(); }}
                 ).read_text(),
                 2,
             )
-            run(source.replace("{ x }", "{ x << 1 }"), 2)
+            shifted = json.loads(run(source.replace("{ x }", "{ x << 1 }"), 3))
+            identity = next(
+                row for row in shifted["functions"] if row["id"] == "math.identity"
+            )
+            failure = next(
+                o for o in identity["obligations"] if o["status"] == "refuted"
+            )
+            self.assertEqual(failure["phase"], "ensures")
+            self.assertEqual(failure["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(failure["replay"]["failure"]["phase"], "ensures")
+            run(source.replace("{ x }", "{ x <<= 1 }"), 2)
+
+            signed = source.replace(
+                "ensures (result == x) { x }",
+                "ensures (result == if x < 0 { -1 } else { 0 }) { x >> 63 }",
+            )
+            self.assertNotEqual(signed, source)
+            report = json.loads(run(signed, 0))
+            self.assertEqual(report["status"], "proved")
+            identity = next(
+                row for row in report["functions"] if row["id"] == "math.identity"
+            )
+            self.assertEqual(identity["status"], "proved")
 
     def test_change_during_preview_is_refused(self):
         import verify_contracts

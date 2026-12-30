@@ -197,6 +197,12 @@ the resulting callable inventory. `refinement.py` requires
 fresh compilation, a second body proof, unchanged returns elsewhere and
 an interpreter observation. The private candidate never edits user files.
 
+For Rust hosts, `verify_contracts.inline_inputs` holds the host and tool
+identities across SDK preview and proof. Both review routes require a
+pure scalar graph for the entire admitted module. Refinement binds each
+original projection to its host before publishing the report. A private
+second body carries only its own SEMAPRAX snapshot.
+
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
 concrete generic execution identities. `call_terms.py` composes symbolic

@@ -76,6 +76,10 @@ inputs and variant induction are excluded. Existing solver and replay
 limits apply. A missing user guarantee stays incomplete. A refuted
 guarantee must reproduce through the SEMAPRAX interpreter.
 
+Use [inline refinement](REFINEMENT.md#review-embedded-semaprax-in-rust)
+to compare two Rust hosts or check whether one embedded contract allows
+a second result.
+
 ## Bounded affine loops
 
 [The example](contracted-fold.spx) declares that the seed and result

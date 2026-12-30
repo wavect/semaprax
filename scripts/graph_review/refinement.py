@@ -245,11 +245,11 @@ def decide(proofs, queries, policy):
     return "compatible", []
 
 
-def call_snapshot(compiler, raw, expected, root, *, bitwise=False):
+def call_snapshot(compiler, raw, expected, root, *, bitwise=False, inline=False):
     import refinement_calls
 
     info, inventory, dependencies = refinement_calls.snapshot(
-        compiler, raw, expected, root, bitwise=bitwise
+        compiler, raw, expected, root, bitwise=bitwise, inline=inline
     )
     return dict(info, dependencies=dependencies), inventory
 
@@ -265,6 +265,7 @@ def generate(
     require_unique=False,
     calls=False,
     bitwise=False,
+    inline=False,
 ):
     policy = dict(
         equivalent=equivalent, same_return=same_return, require_unique=require_unique
@@ -291,7 +292,7 @@ def generate(
     for raw in sources:
         if calls:
             info, inventory = call_snapshot(
-                compiler, raw, tools["compiler"], root, bitwise=bitwise
+                compiler, raw, tools["compiler"], root, bitwise=bitwise, inline=inline
             )
         else:
             info, _, (_, inventory, _) = prove_body._snapshot(
@@ -438,7 +439,9 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms, *, bitwise=F
     )
 
 
-def audit(compiler, path, root, args, answer, show=False, *, bitwise=False):
+def audit(
+    compiler, path, root, args, answer, show=False, *, bitwise=False, inline=False
+):
     """Prove the selected body once and search for a distinct permitted answer."""
     require(
         type(bitwise) is bool and path.is_absolute() and compiler.is_absolute(),
@@ -452,7 +455,7 @@ def audit(compiler, path, root, args, answer, show=False, *, bitwise=False):
     import refinement_terms
 
     info, inventory = call_snapshot(
-        compiler, raw, tools["compiler"], root, bitwise=bitwise
+        compiler, raw, tools["compiler"], root, bitwise=bitwise, inline=inline
     )
     shape = signature(inventory[root])
     proposal = proposal_for(shape, args, answer)
@@ -523,10 +526,12 @@ def render(report, limit=None, prior=None):
     require(
         type(limit) is int and 1 <= limit <= review.MAX_REPORT, "invalid byte budget"
     )
+    scope = {"scope": report["scope"]} if "scope" in report else {}
     if report.get("schema") == "semaprax.result-ambiguity.v1":
         query = report["query"]
         brief = dict(
             schema="semaprax.result-ambiguity-brief.v1",
+            **scope,
             evidence=review.digest(wire),
             **{
                 k: report[k]
@@ -561,6 +566,7 @@ def render(report, limit=None, prior=None):
         groups.setdefault(key, dict(names=[], **witness))["names"].append(q["name"])
     brief = dict(
         schema="semaprax.contract-refinement-brief.v1",
+        **scope,
         **(
             {"profile": report["profile"]}
             if report.get("profile")
@@ -597,6 +603,101 @@ def render(report, limit=None, prior=None):
     return out
 
 
+def run_review(args):
+    rust = bool(args.rust_source or args.rust_before or args.rust_after)
+    if rust:
+        require(
+            not (args.source or args.before or args.after),
+            "cannot mix Rust and SEMAPRAX inputs",
+        )
+    else:
+        require(not (args.inline or args.builder), "inline tools require Rust inputs")
+    single = args.rust_source or args.source
+    before, after = args.rust_before or args.before, args.rust_after or args.after
+    if single:
+        require(
+            not (
+                before
+                or after
+                or args.calls
+                or args.equivalent
+                or args.same_return
+                or args.require_unique
+            ),
+            "comparison options conflict with single source",
+        )
+        paths = [single]
+    else:
+        require(
+            before
+            and after
+            and not args.arg
+            and args.answer is None
+            and not args.demonstrate,
+            "supply a before and after pair, or a single source",
+        )
+        paths = [before, after]
+
+    def check(files):
+        if single:
+            return audit(
+                args.compiler,
+                files[0],
+                args.root,
+                args.arg,
+                args.answer,
+                args.demonstrate,
+                bitwise=rust or args.bitwise,
+                inline=rust,
+            )
+        return generate(
+            args.compiler,
+            *files,
+            args.root,
+            equivalent=args.equivalent,
+            same_return=args.same_return,
+            require_unique=args.require_unique,
+            calls=rust or args.calls,
+            bitwise=rust or args.bitwise,
+            inline=rust,
+        )
+
+    if not rust:
+        return check(paths)
+
+    import verify_contracts
+
+    verifier = Path(verify_contracts.__file__).resolve()
+    identity = regression.file_digest(verifier)
+    with (
+        verify_contracts.inline_inputs(
+            args.compiler, paths, args.inline, args.builder
+        ) as (projections, tools),
+        tempfile.TemporaryDirectory(prefix="spx-refine-", dir=args.scratch) as work,
+    ):
+        files = []
+        for index, (source, _) in enumerate(projections):
+            path = Path(work) / f"module-{index}.spx"
+            path.write_bytes(source)
+            files.append(path)
+        report = check(files)
+        snapshots = (
+            [report["snapshot"]]
+            if single
+            else [report["snapshots"][side] for side in SIDES]
+        )
+        for snapshot, (source, host_digest) in zip(snapshots, projections, strict=True):
+            require(
+                snapshot["source"] == review.digest(source), "inline projection drift"
+            )
+            snapshot["rust_source"] = host_digest
+        require(regression.file_digest(verifier) == identity, "inline verifier drift")
+        report["tools"]["proof"]["review"][verifier.name] = identity
+        report["tools"].update(tools)
+        report["scope"] = "inline_semaprax_only"
+        return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("compiler", "before", "after", "source", "scratch", "verify"):
@@ -606,6 +707,16 @@ def main(argv=None):
             required=name in ("compiler", "scratch"),
             action=boundary_delta.Once,
             help="audit one source for ambiguous results" if name == "source" else None,
+        )
+    for option, description in (
+        ("rust-source", "audit a single embedded SEMAPRAX module"),
+        ("rust-before", "original Rust host for an inline comparison"),
+        ("rust-after", "candidate Rust host for an inline comparison"),
+        ("inline", "absolute semaprax-inline executable for Rust inputs"),
+        ("builder", "absolute native Rust SDK executable for Rust inputs"),
+    ):
+        parser.add_argument(
+            "--" + option, type=Path, action=boundary_delta.Once, help=description
         )
     parser.add_argument(
         "--arg",
@@ -661,47 +772,7 @@ def main(argv=None):
         if args.verify is not None:
             require(args.verify.is_absolute(), "absolute receipt path required")
             prior = review.read(args.verify, review.MAX_REPORT)
-        if args.source is not None:
-            require(
-                not (
-                    args.before
-                    or args.after
-                    or args.calls
-                    or args.equivalent
-                    or args.same_return
-                    or args.require_unique
-                ),
-                "comparison options conflict with --source",
-            )
-            report = audit(
-                args.compiler,
-                args.source,
-                args.root,
-                args.arg,
-                args.answer,
-                args.demonstrate,
-                bitwise=args.bitwise,
-            )
-        else:
-            require(
-                args.before
-                and args.after
-                and not args.arg
-                and args.answer is None
-                and not args.demonstrate,
-                "supply --before and --after, or use --source",
-            )
-            report = generate(
-                args.compiler,
-                args.before,
-                args.after,
-                args.root,
-                equivalent=args.equivalent,
-                same_return=args.same_return,
-                require_unique=args.require_unique,
-                calls=args.calls,
-                bitwise=args.bitwise,
-            )
+        report = run_review(args)
         wire = render(report, args.max_bytes, prior)
         if args.verify is not None:
             require(

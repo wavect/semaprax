@@ -36,6 +36,43 @@ one scalar result. It checks the module inventories and proves the selected
 body on each side before comparing them. Use [baseline review](AGAINST.md)
 for changes to interfaces, effects or other declarations.
 
+## Review embedded SEMAPRAX in Rust
+
+Use the trusted [inline tools](VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)
+and the Python and scratch setup above. Each Rust file must contain one
+admitted pure scalar module. The checker expands helper calls and enables
+word operations automatically. Do not mix Rust and standalone inputs.
+
+```sh
+review_inline() {
+  "$PYTHON" -IB scripts/graph_review/refinement.py \
+    --compiler "$SPX" --scratch "$SCRATCH" --root math.apply \
+    --inline "$SEMAPRAX_INLINE" --builder "$SEMAPRAX_INLINE_BUILDER" "$@"
+}
+original=examples/calculator-rust/inline-functions/proved.rs
+review_inline --rust-source "$original"
+review_inline --rust-before "$original" --rust-after "$CANDIDATE_RS" \
+  --same-return --require-unique > "$SCRATCH/comparison.json"
+review_inline --rust-before "$original" --rust-after "$CANDIDATE_RS" \
+  --same-return --require-unique --verify "$SCRATCH/comparison.json" --max-bytes 2048
+```
+
+For a breaking example, copy the original to a private candidate path.
+Replace only the guarantee on `apply` with
+`ensures (result >= 0 && result <= 42)`. Both bodies still prove.
+The comparison exits 3 because the new contract permits more results
+and loses uniqueness. The actual return is unchanged for every input.
+Try a specific second result in that copy with
+`review_inline --rust-source "$CANDIDATE_RS" --arg 200 --arg false --answer 32 --demonstrate`.
+Only the private SEMAPRAX projection receives the witness edits.
+
+Full and brief reports say `inline_semaprax_only`. Each original snapshot
+binds the whole host in `rust_source` and the admitted bytes in `source`.
+The full receipt also pins both executables and the preview code.
+Changing a Rust comment invalidates replay. The evidence covers the
+selected function and its dependencies. The checker neither runs Rust
+nor verifies the caller, build scripts or linked bridge.
+
 ## Compare bitwise results
 
 Add `--bitwise` to both paired invocations to select

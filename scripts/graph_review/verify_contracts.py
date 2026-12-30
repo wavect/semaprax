@@ -1,6 +1,7 @@
 """Check a complete pure module using bounded Z3 call expansion or induction."""
 
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
@@ -108,8 +109,9 @@ def _inline_preview(host, inline, builder):
         return source
 
 
-def generate_inline(compiler, rust_source, inline, builder):
-    """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
+@contextmanager
+def inline_inputs(compiler, hosts, inline, builder):
+    """Keep host and tool identities stable through preview and proof."""
     require(inline and builder, "supply --inline and --builder for a Rust source")
     paths = dict(inline=inline, builder=builder)
     for path in (compiler, inline, builder):
@@ -120,30 +122,44 @@ def generate_inline(compiler, rust_source, inline, builder):
         return st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns, st.st_mtime_ns
 
     def tools():
-        return dict(
-            tool_ids(),
-            **{key: regression.file_digest(path) for key, path in paths.items()},
-        )
+        return {key: regression.file_digest(path) for key, path in paths.items()}
 
-    require(rust_source.is_file(), "expected a regular Rust source file")
-    watched = (rust_source, compiler, inline, builder)
+    require(all(p.is_file() for p in hosts), "expected a regular Rust source file")
+    watched = (*hosts, compiler, inline, builder)
     before = list(map(stamp, watched))
     inventory = tools()
-    host = review.read(rust_source, MAX_RUST_HOST)
-    source = _inline_preview(host, inline, builder)
-    raw, binary = review.compile_snapshot(compiler, source)
-    result = _analyze(compiler, source, raw, binary, False, inline=True)
+    data = [review.read(p, MAX_RUST_HOST) for p in hosts]
+    projections = [
+        (_inline_preview(host, inline, builder), review.digest(host)) for host in data
+    ]
+    yield projections, inventory
     require(
-        inventory == tools() and regression.file_digest(compiler) == binary,
-        "tool drift",
-    )
-    require(
-        review.read(rust_source, MAX_RUST_HOST) == host
+        inventory == tools()
+        and all(
+            review.read(p, MAX_RUST_HOST) == host
+            for p, host in zip(hosts, data, strict=True)
+        )
         and list(map(stamp, watched)) == before,
         "inline input or tool changed during verification",
     )
-    result["input"]["rust_source"] = review.digest(host)
-    return dict(result, tools=inventory, scope="inline_semaprax_only")
+
+
+def generate_inline(compiler, rust_source, inline, builder):
+    """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
+    inventory = tool_ids()
+    with inline_inputs(compiler, [rust_source], inline, builder) as (
+        projections,
+        tools,
+    ):
+        ((source, host_digest),) = projections
+        raw, binary = review.compile_snapshot(compiler, source)
+        result = _analyze(compiler, source, raw, binary, False, inline=True)
+        require(
+            inventory == tool_ids() and regression.file_digest(compiler) == binary,
+            "tool drift",
+        )
+    result["input"]["rust_source"] = host_digest
+    return dict(result, tools={**inventory, **tools}, scope="inline_semaprax_only")
 
 
 def _isolated_item(compiler, source, graph, binary, variant_induction, tools):
@@ -243,36 +259,44 @@ def generate_batch(compiler, sources, *, variant_induction=False):
     )
 
 
+def _has_variants(graph):
+    return any(
+        n.get("kind") == "variant" and n.get("identity_origin") != "compiler_owned"
+        for n in graph["nodes"]
+    )
+
+
+def require_inline_graph(graph):
+    require(
+        not _has_variants(graph)
+        and graph["permits"] == []
+        and graph["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16")
+        and all(
+            n["kind"] != "import"
+            and (
+                n["kind"] != "function"
+                or (
+                    n["effects"] == []
+                    and n["return_type_id"] in ("bool", "i64")
+                    and all(p["type_id"] in ("i64", "bool") for p in n["params"])
+                )
+            )
+            for n in graph["nodes"]
+        ),
+        "expected pure inline scalar module",
+    )
+
+
 def _analyze(compiler, data, raw, binary, variant_induction, *, inline=False):
     import induction
     import body_proof
     import variant_calls
 
     graph = review.decode(raw)
-    variants = any(
-        n.get("kind") == "variant" and n.get("identity_origin") != "compiler_owned"
-        for n in graph["nodes"]
-    )
     if inline:
-        require(
-            not variants
-            and graph["permits"] == []
-            and graph["schema"]
-            in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16")
-            and all(
-                n["kind"] != "import"
-                and (
-                    n["kind"] != "function"
-                    or (
-                        n["effects"] == []
-                        and n["return_type_id"] in ("bool", "i64")
-                        and all(p["type_id"] in ("i64", "bool") for p in n["params"])
-                    )
-                )
-                for n in graph["nodes"]
-            ),
-            "expected pure inline scalar module",
-        )
+        require_inline_graph(graph)
+    variants = _has_variants(graph)
     profile = variant_calls.profile(graph) if variants else None
     import call_eval
 

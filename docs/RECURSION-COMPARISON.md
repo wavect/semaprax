@@ -1,0 +1,76 @@
+# Proving a nested countdown
+
+30 December 2026 · [#3601](https://github.com/wavect/semaprax/issues/3601) and [#3602](https://github.com/wavect/semaprax/issues/3602)
+
+A grid scanner starts at an arbitrary row and column. A step decrements
+the column. At column zero it moves back one row and resets the column to
+three. Can we prove that the scan terminates and preserves a Boolean mark
+for every admitted grid, even when two functions take turns?
+
+## Four approaches to recursion
+
+The upstream links describe specific proof routes at the reviewed commits.
+Only the SEMAPRAX verifier ran on the new example.
+
+| Language | What the reviewed route checks | What to compare |
+| --- | --- | --- |
+| [Rattle](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#L178-L183) | The author supplies a decreasing numeric measure in the AnTT proof files. | A possible mathematical measure here is four times the row plus the column. It can exceed signed 64-bit range. A proof must justify the arithmetic domain. |
+| [Bend 2](https://github.com/bendlang/bend/blob/6dda2093ab084e21529e1906b3d0e55b8b5ebe50/guide/GUIDE.md#L87-L120) | Earlier arguments must remain unchanged up to the first structurally smaller argument. Later arguments can reset. Its guide excludes mutual recursion from this profile. | A pair of structural counters can express the order. The guide suggests combining mutually recursive functions and adding a selector. |
+| [AILANG](https://github.com/sunholo-data/ailang/blob/1a5030e34d72cfc35f35e0324cf05e9b59d4b863/internal/smt/induction.go#L3-L40) | The induction engine recognizes list tails and integer countdowns and guards hypotheses by descent. This route excludes mutual recursion. | The [earlier comparison](AILANG-THIRTY-SIXTH-REVIEW.md) covered an older revision. A bounded expansion alone no longer describes the reviewed engine. |
+| [SEMAPRAX](../scripts/graph_review/VERIFY-CONTRACTS.md#induction-over-variant-payloads) | The opt-in checker derives an ordered tuple from the active case's integer fields. It verifies every recursive edge and requires the entire group and its dependencies to pass. | One Copy variant carries both signed counters and the mark. The single-function and mutually recursive forms passed with no user-written measure. |
+
+## Proof and failure controls
+
+[Grid](../scripts/graph_review/variant-grid.spx) admits the empty case and all
+pairs of nonnegative i64 values with either mark. Each selected call must
+be safe and meet its callee's precondition. A step from (r, 0) to (r − 1, 3)
+decreases the first coordinate despite increasing the second. Comparing
+the tuple directly avoids computing a combined measure in machine arithmetic.
+
+At `edfbbc13c` the checker returned incomplete for the multi-field rank.
+After expanding the rank, the body check still exhausted its 100,000-unit
+solver budget. [Constant-offset checks](../scripts/graph_review/BODY_PROOF.md)
+settled that obligation with the original budget and one-second timeout.
+The [equivalence tests](../scripts/graph_review/test_body_terms.py) compare
+both the value and the overflow predicate with the old widened encoding
+for every signed left operand at seven fixed right operands per operator.
+
+[Regression cases](../scripts/graph_review/test_verify_contracts.py) check
+two descent obligations in the single function and four in the mutually
+recursive pair. A stalled inner step, an increasing outer counter and an
+admitted negative coordinate each prevent proof. Subtracting two columns
+instead of one produced a precondition failure at column one, confirmed by
+the interpreter wrapper. Changing the reset invalidated the old receipt.
+
+Run the [induction commands](../scripts/graph_review/VERIFY-CONTRACTS.md#induction-over-variant-payloads)
+with `variant-grid.spx` and the pinned Z3 environment. The local run used
+the verifier at `55845e8ee` and the cached macOS debug compiler at
+`f3dd27c36` (SHA-256 `9e42ffeed496ce8291851722d920187dafa83d1de8011d0edf0440b9831e1084`).
+The canonical graph contained both recursive call sites in the expected
+arms. The entry returned 1. Three fresh-process pairs generated identical
+5,204-byte receipts and replayed them to 990-byte summaries. Generation
+took 471.497, 460.092 and 460.668 ms. Replay took 459.284, 459.508 and
+454.580 ms. Order alternated, starting with generation. Replay recomputes
+the proof. Its benefit here is smaller output.
+
+This is local analysis of checked source under the solver and graph
+assumptions. It grants no authority, removes no runtime checks and proves
+neither physical stack capacity nor preservation by a machine-code backend.
+
+## What the performance results establish
+
+The following measurements came from separate experiments. They do not
+time the new proof, and the workloads cannot be aggregated into a ranking.
+
+| Opponent and workload | SEMAPRAX result | Remaining gap |
+| --- | --- | --- |
+| [Rattle, nine small Linux expression programs](RATTLE-SIXTEENTH-REVIEW.md#executed-comparison) | The specialized target used 2,452 combined ELF bytes against 3,545. | It won 40 of 81 timing comparisons. Rattle ran with `--unproved`. Neither the general native backend nor proof-checking speed inherits the size result. |
+| [Bend, 12 million arithmetic steps](BEND2-REVIEW.md#which-changes-helped-the-loop) | With a reachable but untaken parallel branch, 13.697 ms against 48.706 ms. | The plain loop lost at 13.715 ms against 10.992 ms. The experiment used an explicit low-word mask. [Actual splits](BEND2-REVIEW.md#standalone-pair-entry-29-december-2026) had overlapping ranges. |
+| [AILANG v1.1.0, shared accepted checks](AILANG-SEVENTH-REVIEW.md#time-to-a-usable-result) | Cold verdicts took 14.963 ms median against 26.303 ms. | A full SEMAPRAX batch of one took 347.426 ms. The tools used different reply formats, input routes and build profiles. |
+
+The old AILANG comparison excluded three rejected conjunctions. Replaying
+the exact [depth inputs](../benchmarks/cross-language-v1/ailang/nesting/measure.py)
+at 128, 129 and 160 with the cached SEMAPRAX compiler above produced
+verified footers for all three. The source digests matched the [original
+receipt](../benchmarks/cross-language-v1/ailang/nesting/local.json).
+This updates the acceptance result alone. The older timings are unchanged.

@@ -1,3 +1,11 @@
+## Multi-field induction
+
+- The opt-in [contract checker](scripts/graph_review/VERIFY-CONTRACTS.md#induction-over-variant-payloads)
+  now proves nested countdowns over flat Copy variants, including
+  mutually recursive steps. Constant signed offsets use direct overflow
+  bounds. See the [proof comparison and limits](docs/RECURSION-COMPARISON.md)
+  for the evidence (#3601, #3602).
+
 ## Inline Rust preview memory
 
 - `semaprax-inline preview --source` and `--bindings` now drain unused

@@ -1,3 +1,11 @@
+## Sample optional fields in property checks
+
+- [Optional inputs](docs/PROPERTY-TESTS-V1.md#optional-inputs) distinguish
+  missing values from present zero and empty text. The
+  [worked example](benchmarks/cross-language-v1/ailang/optional-field.md)
+  shows the same failing record in the bulk report, guided search and
+  individual witness. Passing samples stay inconclusive (#3717, #3718).
+
 ## Reduce checked running sums in native code
 
 - [Packed integer decoding](docs/BEND2-REVIEW.md#reducing-the-running-checksum)

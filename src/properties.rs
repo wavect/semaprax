@@ -3,6 +3,7 @@ mod boundaries;
 mod carrier;
 mod data;
 mod laws;
+mod optional;
 pub use carrier::strict_failures;
 pub(crate) use laws::sample_selected_laws;
 pub use laws::{sample_laws, LawSample};
@@ -526,6 +527,7 @@ enum Value {
     TextList(std::sync::Arc<[String]>),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
+    Optional(Box<optional::Sample>),
 }
 
 impl Value {
@@ -556,6 +558,7 @@ impl Value {
                 serde_json::to_string(value.as_ref()).expect("strings are JSON values")
             }
             Value::Rendered(value) => value.to_string(),
+            Value::Optional(sample) => sample.render(),
         }
     }
 }
@@ -644,7 +647,7 @@ struct Analyzer<'a> {
     /// The program for [`data::Route::Interpreter`], resolved on first use.
     cases: Option<Option<crate::interpreter::property_case::Cases>>,
     /// The program for [`data::Route::Calling`] of the selected function.
-    calling: Option<crate::interpreter::property_case::Cases>,
+    calling: Option<carrier::Caller>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -1116,7 +1119,7 @@ impl<'a> Analyzer<'a> {
             let mut environment: Environment = streams
                 .iter_mut()
                 .enumerate()
-                .map(|(position, stream)| data::input(function, position, stream, case_index))
+                .map(|(position, stream)| self.input(function, position, stream, case_index))
                 .collect();
             for (position, value) in fixed.into_iter().flatten() {
                 environment[*position].1 = value.clone();

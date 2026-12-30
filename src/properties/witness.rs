@@ -195,7 +195,7 @@ fn search<'a>(
         let env: Environment = streams
             .iter_mut()
             .enumerate()
-            .map(|(position, stream)| data::input(f, position, stream, i))
+            .map(|(position, stream)| a.input(f, position, stream, i))
             .collect();
         a.nested_failure = None;
         let case = a.classify(f, env.clone());

@@ -8,7 +8,8 @@ Use `--guided` when a narrow precondition filters out the usual scalar lattice.
 This opt-in command checks one explicit function ID. The ordinary
 [property report](PROPERTY-TESTS-V1.md) and [property witness
 example](PROPERTY-WITNESS-V1.md) retain their existing formats and streams.
-It takes `i64`, `i32`, `u8`, `usize` and `bool` parameters; the ordinary
+It takes `i64`, `i32`, `u8`, `usize` and `bool` parameters or one
+[optional input](PROPERTY-TESTS-V1.md#optional-inputs). The ordinary
 report also generates text and lists. To inspect a passing implementation for underconstrained results, use
 [alternate result checks](PROPERTY-MUTATIONS-V1.md). To compare concrete
 executions, run the [backend matrix](../scripts/verification_audit/MATRIX.md).
@@ -46,10 +47,18 @@ returns 3 for the confirmed violation. Only the shell redirection writes a file.
 The compiler checks the module, selects an explicit ID and applies the
 admission of the ordinary report: a body with a `match`, a `?` or a variant
 construction and a `Result` or `Option` result are evaluated by the reference
-interpreter. Guided inputs are restricted to at most 64 by-value `i64`, `i32`,
+interpreter. Guided scalar inputs are restricted to at most 64 by-value `i64`, `i32`,
 `u8`, `usize` and `bool` parameters. `--mutate-results` keeps the scalar
 analyzer and `i64` and `bool`. A
 zero-argument function has one candidate. Unsupported analysis is deferred.
+
+For one optional input use the ordinary sample sequence and budgets.
+This path records `mode: "sample"`, an empty `domains` array, `total: null`
+and `complete: false`. It never infers a finite product. Strict mode
+returns 3 on a counterexample and 4 for passing samples. The mutation
+audit remains restricted to its original scalar inputs.
+
+For scalar inputs, use the following search.
 
 * Start with every value of the parameter's type. Intersect all
   `requires` clauses and their top-level `&&` terms. Recognize direct parameter

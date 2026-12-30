@@ -21,6 +21,11 @@ fn is_carrier(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, .. } if name == "Result" || name == "Option")
 }
 
+pub(super) struct Caller {
+    pub(super) cases: Cases,
+    pub(super) optional: Option<optional::Shape>,
+}
+
 /// The checked program with the function that calls `function`, when the
 /// interpreter admits it. The error is the reason that replaces the ordinary
 /// deferral, if there is one.
@@ -31,8 +36,9 @@ pub(super) fn calling_program(
     program: &Program,
     function: &Function,
     source: Option<&str>,
-) -> Result<Cases, Option<&'static str>> {
-    if !is_carrier(&function.return_type)
+) -> Result<Caller, Option<&'static str>> {
+    let optional = optional::Shape::select(program, function);
+    if (optional.is_none() && !is_carrier(&function.return_type))
         || !function.type_parameters.is_empty()
         || !function.effects.is_empty()
     {
@@ -45,10 +51,37 @@ pub(super) fn calling_program(
     {
         return Err(Some(REASON_HELPER_DEFINED));
     }
-    admitted(program, function, source).ok_or(None)
+    let cases = admitted(program, function, source, optional.as_ref()).ok_or(None)?;
+    Ok(Caller { cases, optional })
 }
 
-fn admitted(program: &Program, function: &Function, source: Option<&str>) -> Option<Cases> {
+fn admitted(
+    program: &Program,
+    function: &Function,
+    source: Option<&str>,
+    optional: Option<&optional::Shape>,
+) -> Option<Cases> {
+    let helper = match optional {
+        Some(shape) => shape.caller(&function.name, CASE_ID, CASE_NAME),
+        None => result_caller(function)?,
+    };
+    let measured = !crate::interpreter::measures::sites(program).is_empty();
+    let mut written = match source.filter(|_| measured) {
+        Some(source) => source.to_owned(),
+        None => format::canonical(program),
+    };
+    written.push_str(&helper);
+    let calling = parse(&written, Path::new("property-case.spx")).ok()?;
+    if verify::verify(&calling)
+        .iter()
+        .any(|item| item.severity.is_error())
+    {
+        return None;
+    }
+    Cases::new(&calling).filter(|cases| cases.admits(CASE_ID))
+}
+
+fn result_caller(function: &Function) -> Option<String> {
     let mut params = Vec::with_capacity(function.params.len());
     for param in &function.params {
         if param.mode == ParamMode::Own || !data::generates(param) {
@@ -70,26 +103,12 @@ fn admitted(program: &Program, function: &Function, source: Option<&str>) -> Opt
         .iter()
         .map(|clause| format!("    requires {}\n", format::expr(clause, 0)))
         .collect();
-    let measured = !crate::interpreter::measures::sites(program).is_empty();
-    let written = match source.filter(|_| measured) {
-        Some(source) => source.to_owned(),
-        None => format::canonical(program),
-    };
-    let source = format!(
-        "{}\n@id(\"{CASE_ID}\")\nfn {CASE_NAME}({}) -> i64\n{requires}{{\n    let {RESULT_NAME} = {}({});\n    0\n}}\n",
-        written,
+    Some(format!(
+        "\n@id(\"{CASE_ID}\")\nfn {CASE_NAME}({}) -> i64\n{requires}{{\n    let {RESULT_NAME} = {}({});\n    0\n}}\n",
         params.join(", "),
         function.name,
         names.join(", "),
-    );
-    let calling = parse(&source, Path::new("property-case.spx")).ok()?;
-    if verify::verify(&calling)
-        .iter()
-        .any(|item| item.severity.is_error())
-    {
-        return None;
-    }
-    Cases::new(&calling).filter(|cases| cases.admits(CASE_ID))
+    ))
 }
 
 fn literal(expression: &Expr) -> Option<i128> {

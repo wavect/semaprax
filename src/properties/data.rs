@@ -94,8 +94,7 @@ pub(super) enum Route {
     Open,
     /// The reference interpreter.
     Interpreter,
-    /// The reference interpreter, through the function of [`carrier`] that
-    /// calls one with a `Result` or `Option` result.
+    /// A checked caller constructs an optional input or discards a carrier result.
     Calling,
 }
 
@@ -168,30 +167,36 @@ pub(super) fn result_type_text(ty: &Type) -> String {
     text.to_owned()
 }
 
-/// The input of one parameter in one case.
-pub(super) fn input(
-    function: &Function,
-    position: usize,
-    stream: &mut u64,
-    case_index: usize,
-) -> (String, Value) {
-    let param = &function.params[position];
-    let kind = input_kind(param).expect("admitted property parameter");
-    let sampled = case_index.checked_sub(kind.lattice_len());
-    let stated = carrier::domain(function, &param.name);
-    let value = match (input_value(kind, stream, case_index), stated) {
-        // The function states where its inputs lie.
-        (value, Some(bounds)) => carrier::place(value, bounds, sampled),
-        // Beside text or a list an integer is often an index or a count, which
-        // a full-range sample never hits.
-        (Value::Int(n), None)
-            if sampled.is_some() && case_index % 2 == 1 && takes_data(function) =>
-        {
-            Value::Int(n.rem_euclid(21) - 2)
+impl Analyzer<'_> {
+    /// The input of one parameter in one case.
+    pub(super) fn input(
+        &self,
+        function: &Function,
+        position: usize,
+        stream: &mut u64,
+        case_index: usize,
+    ) -> (String, Value) {
+        let param = &function.params[position];
+        if let Some(shape) = self.calling.as_ref().and_then(|c| c.optional.as_ref()) {
+            return (param.name.clone(), shape.sample(stream, case_index));
         }
-        (value, _) => value,
-    };
-    (param.name.clone(), value)
+        let kind = input_kind(param).expect("admitted property parameter");
+        let sampled = case_index.checked_sub(kind.lattice_len());
+        let stated = carrier::domain(function, &param.name);
+        let value = match (input_value(kind, stream, case_index), stated) {
+            // The function states where its inputs lie.
+            (value, Some(bounds)) => carrier::place(value, bounds, sampled),
+            // Beside text or a list an integer is often an index or a count, which
+            // a full-range sample never hits.
+            (Value::Int(n), None)
+                if sampled.is_some() && case_index % 2 == 1 && takes_data(function) =>
+            {
+                Value::Int(n.rem_euclid(21) - 2)
+            }
+            (value, _) => value,
+        };
+        (param.name.clone(), value)
+    }
 }
 
 pub(super) const fn text_lattice_len() -> usize {
@@ -265,7 +270,7 @@ fn argument(value: &Value) -> Option<CaseArgument> {
         Value::Text(value) => ArgumentValue::BorrowedStr(value.to_string()),
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
         Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
-        Value::Rendered(_) => return None,
+        Value::Rendered(_) | Value::Optional(_) => return None,
     }))
 }
 
@@ -400,13 +405,20 @@ impl<'a> Analyzer<'a> {
     }
 
     fn interpret(&mut self, function: &Function, env: &Environment) -> Case {
+        let expanded;
+        let env = if let [(_, Value::Optional(sample))] = env.as_slice() {
+            expanded = sample.arguments();
+            &expanded
+        } else {
+            env
+        };
         let arguments: Option<Vec<_>> = env
             .iter()
             .map(|(name, value)| Some((name.clone(), argument(value)?)))
             .collect();
         let calling = self.route == Route::Calling;
         let (cases, entry) = if calling {
-            (self.calling.as_ref(), carrier::CASE_ID)
+            (self.calling.as_ref().map(|c| &c.cases), carrier::CASE_ID)
         } else {
             (
                 self.cases.as_ref().and_then(Option::as_ref),

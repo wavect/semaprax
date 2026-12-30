@@ -2560,6 +2560,9 @@ in SemanticProgram v2, which the existing ProgramRoot segment authenticates. `sr
 `src/properties.rs`, and `src/hygienic.rs` build bounded read-only views over
 verified representations.
 
+`src/properties/optional.rs` selects optional input shapes and renders
+their witnesses. `src/properties/carrier.rs` checks the generated caller
+before the reference interpreter evaluates a sample.
 `src/properties/witness.rs` classifies scalar cases for both property
 reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
 `property_witness` and `brace_preview` examples read caller-selected paths

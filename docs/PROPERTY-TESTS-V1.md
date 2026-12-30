@@ -42,7 +42,10 @@ A function is admitted only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
 (`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
 `borrow str`, `Vec<i64>` or `borrow Vec<string>` parameters, and returns one
-of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
+of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)).
+Checked callers also support [carrier results](#match--variants-result-and-option)
+and [optional inputs](#optional-inputs). Every other function is reported
+as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -116,6 +119,27 @@ The result of a counterexample is the case and its payload, `Ok(3)`,
 `property_helper_defined` when the file itself declares a function named
 `semaprax_property_case` or the identity `semaprax.property.case`; `--strict`
 then says which name to change.
+
+### Optional inputs
+
+A pure monomorphic function with no `requires` and a primitive Copy
+scalar result can take one optional input. Use `Option<i64>` by value or
+`own Option<string>`. The argument may instead be a non-generic record
+with just that field, passed by value for integers or by ownership for
+text. Record invariants, additional fields, laws and combined optional
+inputs and carrier results stay outside this profile.
+
+The first case is `None`. Starting at case 1 the sampler wraps the usual
+integer or text sequence in `Some`, beginning with zero or the empty
+string. With a one-case budget the present branch is never tried.
+The compiler checks a generated caller that constructs each input
+before calling the original function. Helper collisions have the same
+diagnostic as for carrier results. The report retains the original
+parameter name and type. Text payloads use SEMAPRAX string escapes
+inside the reported value. For example, the
+[optional text example](../benchmarks/cross-language-v1/ailang/optional-field.md)
+reports `D { v: Some("") }` for `d`. The interpreter evaluates the original
+postcondition. A failure in a different callee remains a runtime failure.
 
 ### Sample domain
 
@@ -215,7 +239,8 @@ distinguishable without relying on any platform's decimal formatting.
 
 `borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
 borrowed) are generated. For `Vec<string>` only a borrowed parameter is
-generated. A record or other list parameter stays deferred.
+generated. Other lists and records outside the [optional input](#optional-inputs)
+profile stay deferred.
 
 - The first cases use fixed texts and lists. The texts include the empty text,
   characters of two, three and four bytes, NUL, quotes, a combining character

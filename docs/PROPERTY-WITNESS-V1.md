@@ -31,6 +31,12 @@ attempted, including filtered and trapping cases. This outcome includes
 `passed`, `filtered` and `runtime` counts and the number of `ensures` clauses. This cannot prove correctness
 or even the existence of an admissible input.
 
+For a single [optional input](PROPERTY-TESTS-V1.md#optional-inputs),
+the witness and guided search use the same cases as the bulk report.
+Both retain the original value during reduction. Replay with the source,
+ID, seed and limits that produced the receipt. The record spelling
+describes the input and is outside the scalar `interpret --arg` interface.
+
 For the first false postcondition, retain both its zero-based `case_index` and
 the first false `ensures_index`. Visit parameters once in declaration order.
 For i64, i32 and u8, try subtracting each power of two from the current magnitude

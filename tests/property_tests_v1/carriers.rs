@@ -198,3 +198,152 @@ fn a_file_that_defines_the_helper_name_says_so() {
         ["`maybe` is deferred (property_helper_defined): rename `semaprax_property_case` or the identity `semaprax.property.case`, which the file defines"]
     );
 }
+
+#[test]
+fn single_option_field_record_parameters_are_sampled() {
+    let source = r#"module test.options;
+
+@id("options.d")
+record D { @id("options.d.v") v: Option<i64>, }
+@id("options.wide")
+record Wide { @id("options.wide.v") v: Option<i64>, @id("options.wide.other") other: i64, }
+
+@id("options.good")
+fn good(input: D) -> i64
+    ensures result >= 0
+{
+    match input.v { Some(value) => if value == 0 { 1 } else { 2 }, None => 0, }
+}
+
+@id("options.bad")
+fn bad(original: D) -> i64
+    ensures result == 0
+{
+    match original.v { Some(value) => if value == 0 { 1 } else { 0 }, None => 0, }
+}
+
+@id("options.unsupported")
+fn unsupported(input: Wide) -> i64 { 0 }
+
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let report = generate_value(&path, &PropertyTestOptions::default());
+    let good = function_entry(&report, "good");
+    assert_eq!(good["outcome"], "analyzed");
+    assert_eq!(good["cases_attempted"], 64);
+    assert_eq!(good["discharged_cases"], 64);
+    assert!(good["counterexample"].is_null());
+
+    let bad = function_entry(&report, "bad");
+    assert_eq!(bad["outcome"], "analyzed");
+    assert_eq!(
+        bad["counterexample"]["arguments"],
+        serde_json::json!([
+            {"name": "original", "value": "D { v: Some(0) }"}
+        ])
+    );
+    assert_eq!(bad["counterexample"]["result"], "1");
+    assert_eq!(
+        function_entry(&report, "unsupported")["outcome"],
+        "deferred"
+    );
+}
+
+#[test]
+fn optional_text_witness_keeps_the_owned_record_and_never_claims_exhaustion() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("benchmarks/cross-language-v1/ailang/optional-field.spx");
+    let id = "optional_field.empty_is_zero";
+    let options = PropertyTestOptions::new(4, 8, 65536, 7).unwrap();
+    let report = generate_value(&path, &options);
+    assert_eq!(function_entry(&report, "always_one")["discharged_cases"], 4);
+    let args = serde_json::json!([{"name":"d","value":"D { v: Some(\"\") }"}]);
+    let bad = function_entry(&report, "empty_is_zero");
+    assert_eq!(bad["signature"]["params"][0]["type"], "D");
+    assert_eq!(bad["counterexample"]["arguments"], args);
+    assert_eq!(bad["counterexample"]["result"], "0");
+    let guided = properties::reduce_guided(&path, id, 7, 4, 8).unwrap();
+    assert_eq!(
+        guided,
+        properties::reduce_guided(&path, id, 7, 4, 8).unwrap()
+    );
+    let guided: Value = serde_json::from_str(&guided).unwrap();
+    assert_eq!(guided["mode"], "sample");
+    assert_eq!(guided["complete"], false);
+    assert!(guided["total"].is_null());
+    assert_eq!(guided["passed"], 1);
+    let ordinary: Value =
+        serde_json::from_str(&properties::reduce_counterexample(&path, id, 7, 4, 8).unwrap())
+            .unwrap();
+    for row in [&guided, &ordinary] {
+        let witness = &row["observation"];
+        assert_eq!(witness["outcome"], "counterexample");
+        assert_eq!(witness["case_index"], 1);
+        assert_eq!(witness["original"]["arguments"], args);
+        assert_eq!(witness["reduced"]["arguments"], args);
+        assert_eq!(witness["reduced"]["result"], "0");
+    }
+    let good: Value = serde_json::from_str(
+        &properties::reduce_guided(&path, "optional_field.always_one", 7, 4, 8).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(good["passed"], 4);
+    assert_eq!(good["complete"], false);
+    let mutation: Value =
+        serde_json::from_str(&properties::mutate_results(&path, id, 7, 4, 8).unwrap()).unwrap();
+    assert_eq!(mutation["observation"]["outcome"], "deferred");
+}
+
+#[test]
+fn optional_arguments_distinguish_none_and_refuse_helper_collisions() {
+    let source = r#"module optional;
+@id("o.check")
+fn probe(n: Option<i64>) -> bool
+    ensures result
+{
+    match n { Some(_) => true, None => false, }
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let report = generate_value(&path, &PropertyTestOptions::default());
+    let failure = &function_entry(&report, "probe")["counterexample"];
+    assert_eq!(failure["arguments"][0]["value"], "None");
+    assert_eq!(failure["result"], "false");
+    let conflict = source.replace("app.main", "semaprax.property.case");
+    let path = temp_source::write_temp(&conflict);
+    let report = generate_value(&path, &PropertyTestOptions::default());
+    assert_eq!(
+        function_entry(&report, "probe")["reason"],
+        "property_helper_defined"
+    );
+}
+
+#[test]
+fn optional_string_counterexample_is_a_checked_source_literal() {
+    let source = r#"module optional_text;
+@id("o.check")
+fn probe(n: own Option<string>) -> i64
+    ensures result != 4
+{
+    match own n { Some(text) => string_len(text), None => 0, }
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let options = PropertyTestOptions::new(12, 4, 65536, 7).unwrap();
+    let report = generate_value(&path, &options);
+    let counterexample = &function_entry(&report, "probe")["counterexample"];
+    let spelling = counterexample["arguments"][0]["value"].as_str().unwrap();
+    assert_eq!(spelling, r#"Some("\u{0}\n\"\\")"#);
+    let replay = source.replace(
+        "fn main() -> i64 { 0 }",
+        &format!("fn main() -> i64 {{ probe({spelling}) }}"),
+    );
+    assert_ne!(source, replay);
+    semaprax::check(&replay, Path::new("replay.spx")).unwrap();
+}

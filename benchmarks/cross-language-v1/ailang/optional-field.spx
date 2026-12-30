@@ -1,0 +1,32 @@
+module optional_field;
+
+@id("optional_field.d")
+record D {
+    @id("optional_field.d.v")
+    v: Option<string>,
+}
+
+@id("optional_field.always_one")
+fn always_one(d: own D) -> i64
+    ensures result == 1
+{
+    1
+}
+
+@id("optional_field.empty_is_zero")
+fn empty_is_zero(d: own D) -> i64
+    ensures result == 1
+{
+    match own d {
+        D { v } => match own v {
+            Some(text) => if string_len(text) == 0 { 0 } else { 1 },
+            None => 1,
+        },
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

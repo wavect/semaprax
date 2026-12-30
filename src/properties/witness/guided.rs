@@ -362,6 +362,8 @@ pub(super) fn search<'a>(
                     .then_some(REASON_UNSUPPORTED_RESULT_TYPE)
             })
             .or_else(|| a.scan_function_contracts_and_body(f))
+    } else if optional::Shape::select(a.program, f).is_some() {
+        a.admit(f)
     } else {
         // The admission of the bulk report: `match`, `?`, variants and a
         // `Result` or `Option` result go to the reference interpreter.
@@ -385,6 +387,20 @@ pub(super) fn search<'a>(
     if let Some(reason) = deferred {
         result["observation"] = json!({"outcome":"deferred","reason":reason});
         return result;
+    }
+    if a.calling.as_ref().is_some_and(|c| c.optional.is_some()) {
+        // This is a sampled input, never a zero-axis exhaustive product.
+        result["mode"] = json!("sample");
+        let mut stream = parameter_stream_seed(options.seed, index, 0);
+        let mut observation = json!({"outcome":"no_counterexample_observed"});
+        for i in 0..options.max_cases {
+            let env = vec![a.input(f, 0, &mut stream, i)];
+            if let Some(detail) = counts.observe(a, f, env, cap) {
+                observation = detail;
+                break;
+            }
+        }
+        return finish(counts, result, observation);
     }
     let (domains, residual) = infer(f);
     let total = if domains.iter().any(|d| d.size() == 0) {
@@ -424,6 +440,10 @@ pub(super) fn search<'a>(
     }
     result["complete"] =
         json!(exhaustive == Some(counts.attempted as u128) && observation["outcome"] != "deferred");
+    finish(counts, result, observation)
+}
+
+fn finish(counts: Counts, mut result: Json, observation: Json) -> Json {
     if let Some(audit) = &counts.audit {
         result["mutations"] = audit.report();
     }

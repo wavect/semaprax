@@ -1,4 +1,4 @@
-use super::exchange;
+use super::{exchange, Report};
 use crate::diagnostic;
 use std::io::{self, Read, Write};
 use std::process::{self, Child, Command, Stdio};
@@ -68,29 +68,42 @@ fn exchange_drains_both_outputs_under_backpressure_and_keeps_an_overflow_byte() 
     // Capture only the harness prefix, which can vary across toolchains.
     let banner = child("banner").wait_with_output().unwrap();
     assert!(banner.status.success() && banner.stderr.is_empty());
-    let (sent, output) = exchange(child("duplex"), &vec![b'i'; SIZE]).unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    assert!(sent);
-    let mut expected = banner.stdout;
-    expected.resize(expected.len() + SIZE, 0xa5);
-    expected.extend_from_slice(b"\0complete\n");
-    assert_eq!(output.stdout.len(), expected.len());
-    assert!(output.stdout == expected);
+    for (report, capture) in [(Report::Capture, true), (Report::Discard, false)] {
+        let (sent, output) = exchange(child("duplex"), &vec![b'i'; SIZE], report).unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert!(sent);
+        if capture {
+            let mut expected = banner.stdout.clone();
+            expected.resize(expected.len() + SIZE, 0xa5);
+            expected.extend_from_slice(b"\0complete\n");
+            assert_eq!(output.stdout.len(), expected.len());
+            assert!(output.stdout == expected);
+        } else {
+            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout.capacity(), 0);
+        }
 
-    let mut prefix = DIAGNOSTIC.to_vec();
-    prefix.resize(257, b'x');
-    assert_eq!(output.stderr.len(), 257);
-    assert_eq!(output.stderr, prefix);
-    assert!(diagnostic::parse(DIAGNOSTIC, None, "", None).is_some());
-    assert!(diagnostic::parse(&output.stderr, None, "", None).is_none());
+        let mut prefix = DIAGNOSTIC.to_vec();
+        prefix.resize(257, b'x');
+        assert_eq!(output.stderr.len(), 257);
+        assert_eq!(output.stderr, prefix);
+        assert!(diagnostic::parse(DIAGNOSTIC, None, "", None).is_some());
+        assert!(diagnostic::parse(&output.stderr, None, "", None).is_none());
+    }
 }
 
 #[test]
 fn exchange_preserves_diagnostic_when_child_exits_before_reading_input() {
-    let (sent, output) = exchange(child("refuse"), &vec![b'i'; SIZE]).unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(!sent);
-    assert_eq!(output.stderr, DIAGNOSTIC);
-    let error = diagnostic::parse(&output.stderr, None, "", None).unwrap();
-    assert_eq!(error.code, "SPX-T202");
+    for (report, capture) in [(Report::Capture, true), (Report::Discard, false)] {
+        let (sent, output) = exchange(child("refuse"), &vec![b'i'; SIZE], report).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!sent);
+        if !capture {
+            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout.capacity(), 0);
+        }
+        assert_eq!(output.stderr, DIAGNOSTIC);
+        let error = diagnostic::parse(&output.stderr, None, "", None).unwrap();
+        assert_eq!(error.code, "SPX-T202");
+    }
 }

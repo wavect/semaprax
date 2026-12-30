@@ -151,6 +151,17 @@ dispatch = header + "        match status {\n" + "".join(
     f"            {code} => {index},\n" for index, code in enumerate(codes)
 ) + "            _ => 8,\n        }\n" + footer
 
+# Equivalent HTTP status bands, including the inclusive upper endpoint.
+bands = ((100, 200), (200, 300), (300, 400), (400, 500), (500, 599))
+range_chain = header + "        " + " else ".join(
+    f"if status >= {low} && status {'<=' if low == 500 else '<'} {high} {{ {index} }}"
+    for index, (low, high) in enumerate(bands, 1)
+) + " else { 0 }\n" + footer
+ranges = header + "        match status {\n" + "".join(
+    f"            {low}..{'=' if low == 500 else ''}{high} => {index},\n"
+    for index, (low, high) in enumerate(bands, 1)
+) + "            _ => 0,\n        }\n" + footer
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -159,6 +170,7 @@ pairs = [
     ("private", private_helper, block(directory / "private.rs"), 1, 0),
     ("branches", branches, block(directory / "branches.rs"), 1, 2),
     ("dispatch", chain, dispatch, 1, 0),
+    ("ranges", range_chain, ranges, 1, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
@@ -166,15 +178,17 @@ elif sys.argv[2:] == ["--branches-only"]:
     pairs = [pair for pair in pairs if pair[0] == "branches"]
 elif sys.argv[2:] == ["--dispatch-only"]:
     pairs = [pair for pair in pairs if pair[0] == "dispatch"]
+elif sys.argv[2:] == ["--ranges-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "ranges"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only or --dispatch-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only or --ranges-only.")
 for name, explicit, short, exports, imports in pairs:
-    if name == "dispatch":
+    if name in ("dispatch", "ranges"):
         command = [sys.argv[1], "preview", "--source"]
         if subprocess.check_output(command, input=explicit.encode()) != subprocess.check_output(
             command, input=short.encode()
         ):
-            sys.exit("Dispatch and conditional bodies differ.")
+            sys.exit(f"{name} and conditional bodies differ.")
     api = preview(short)
     if (api != preview(explicit) or api.count(b"\nexport ") != exports
             or api.count(b"\nimport ") != imports):
@@ -182,6 +196,6 @@ for name, explicit, short, exports, imports in pairs:
 encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base")]
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
-    labels = ("if", "match") if name == "dispatch" else ("literal", "block")
+    labels = ("if", "match") if name in ("dispatch", "ranges") else ("literal", "block")
     for label, text in zip(labels, (explicit, short)):
         print(name, label, len(text.encode()), *(len(e.encode_ordinary(text)) for e in encodings))

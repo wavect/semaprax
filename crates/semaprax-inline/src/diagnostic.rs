@@ -232,11 +232,49 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
         tokens: &mut dyn Iterator<Item = TokenTree>,
         selector: &proc_macro2::Ident,
         authored_selector: Option<&proc_macro2::Ident>,
-        patterns: &[Vec<TokenTree>],
+        patterns: &[crate::declaration::Pattern],
         offset: usize,
     ) -> Option<Option<proc_macro2::Span>> {
+        fn comparison(
+            tokens: &mut dyn Iterator<Item = TokenTree>,
+            first: char,
+            equal: bool,
+        ) -> Option<()> {
+            let spacing = if equal {
+                proc_macro2::Spacing::Joint
+            } else {
+                proc_macro2::Spacing::Alone
+            };
+            if !matches!(tokens.next()?, TokenTree::Punct(p) if p.as_char() == first && p.spacing() == spacing)
+            {
+                return None;
+            }
+            if equal
+                && !matches!(tokens.next()?, TokenTree::Punct(p) if p.as_char() == '=' && p.spacing() == proc_macro2::Spacing::Alone)
+            {
+                return None;
+            }
+            Some(())
+        }
+        fn endpoint(
+            tokens: &mut dyn Iterator<Item = TokenTree>,
+            original: &[TokenTree],
+            offset: usize,
+        ) -> Option<Option<proc_macro2::Span>> {
+            let mut mapped = None;
+            for authored in original {
+                let token = tokens.next()?;
+                if token.to_string() != authored.to_string() {
+                    return None;
+                }
+                if token.span().byte_range().start == offset {
+                    mapped = Some(authored.span());
+                }
+            }
+            Some(mapped)
+        }
         let mut mapped = None;
-        for (index, literal) in patterns.iter().enumerate() {
+        for (index, pattern) in patterns.iter().enumerate() {
             if index != 0 {
                 operator(tokens, '|')?;
             }
@@ -249,15 +287,19 @@ fn expression_location(source: &str, host: &TokenStream, offset: usize) -> Optio
             if index == 0 && name.span().byte_range().start == offset {
                 mapped = authored_selector.map(|id| id.span());
             }
-            operator(tokens, '=')?;
-            for original in literal {
-                let token = tokens.next()?;
-                if token.to_string() != original.to_string() {
+            if pattern.end.is_some() {
+                comparison(tokens, '>', true)?;
+            } else {
+                operator(tokens, '=')?;
+            }
+            mapped = mapped.or(endpoint(tokens, &pattern.start, offset)?);
+            if let Some((inclusive, end)) = &pattern.end {
+                operator(tokens, '&')?;
+                if !matches!(tokens.next()?, TokenTree::Ident(name) if &name == selector) {
                     return None;
                 }
-                if token.span().byte_range().start == offset {
-                    mapped = Some(original.span());
-                }
+                comparison(tokens, '<', *inclusive)?;
+                mapped = mapped.or(endpoint(tokens, end, offset)?);
             }
         }
         Some(mapped)

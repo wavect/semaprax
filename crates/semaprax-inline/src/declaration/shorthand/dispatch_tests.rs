@@ -63,7 +63,7 @@ fn scalar_dispatch_refuses_ambiguous_or_non_tail_forms() {
         "match tag { -9223372036854775809 => 0, _ => 1 }",
         "match tag { 0 => 0 1 => 1, _ => 2 }",
         "match tag { 0 || 1 => 0, _ => 1 }",
-        "match tag { 0..=1 => 0, _ => 1 }",
+        "match tag { 0..= => 0, _ => 1 }",
         "match tag { n if n > 0 => n, _ => 0 }",
         "match { 0 => 0, _ => 1 }",
         "match tag, tag { 0 => 0, _ => 1 }",
@@ -201,4 +201,65 @@ fn scalar_dispatch_computes_once_and_avoids_capture() {
     assert!(source.contains("let spx_match_2 = tag + 1;"), "{source}");
     assert!(source.contains("let spx_match_4 = tag < 0;"), "{source}");
     assert!(!source.contains("let spx_match_3"));
+}
+
+#[test]
+fn scalar_dispatch_signed_ranges_replay_without_expansion() {
+    let input = function(
+        "match tag {
+        -9223372036854775808..-2 | 9..=9223372036854775807 if enabled(tag) => 3,
+        -3..=-2 => 2, -1 | 0..2 => 1, 2..=2 => 0, _ => 4
+    }",
+    );
+    let decl = parse(&input).unwrap();
+    assert!(decl.source.contains("if (tag >= -9223372036854775808 && tag < -2 || tag >= 9 && tag <= 9223372036854775807) && (enabled (tag))"), "{}", decl.source);
+    assert_eq!(decl.source.matches("enabled").count(), 1);
+    assert!(decl.source.contains("tag == -1 || tag >= 0 && tag < 2"));
+    let replay = parse(&format!("semaprax! {{ {} }}", decl.pattern)).unwrap();
+    assert_eq!(replay.source, decl.source);
+    assert_eq!(replay.pattern, decl.pattern);
+    let adjacent = (0..32)
+        .map(|a| format!("{a}..{} => 1, ", a + 1))
+        .collect::<String>();
+    assert!(parse(&function(&format!("match tag {{ {adjacent}_ => 0 }}"))).is_ok());
+    assert_eq!(
+        parse(&function(&format!(
+            "match tag {{ {adjacent}32..33 => 1, _ => 0 }}"
+        )))
+        .err()
+        .as_deref(),
+        Some(BODY)
+    );
+}
+
+#[test]
+fn scalar_dispatch_refuses_empty_noncanonical_or_overlapping_ranges() {
+    for case in [
+        "1..1",
+        "3..=2",
+        "-9223372036854775808..-9223372036854775808",
+        "0..=9223372036854775808",
+        "-9223372036854775809..0",
+        "true..=false",
+        "1..=true",
+        "1..=2 | true",
+        "0..=01",
+        "-0..3",
+        "1..=2i64",
+        "1..=1_0",
+        "..2",
+        "2..",
+        "1...2",
+        "1..2..3",
+        "1..=3 | 3",
+        "2 | 1..4",
+        "-5..0 | -2..2",
+        "1..=3 => 2, 3..4",
+        "1..=3 => 2, 2 if tag > 0",
+        "0 => 2, -1..1",
+        "0..2 => 2, 0..2",
+    ] {
+        let input = function(&format!("match tag {{ {case} => 1, _ => 0 }}"));
+        assert_eq!(parse(&input).err().as_deref(), Some(BODY), "{case}");
+    }
 }

@@ -1,3 +1,10 @@
+## Match signed intervals inside Rust
+
+- [Bounded ranges](crates/semaprax-inline/README.md#match-a-range) support
+  inclusive or exclusive upper limits, alternatives and guards. Five HTTP
+  status bands took 82 tokens versus 104 for the equivalent conditional
+  chain with identical emitted source and SDK API (#3662, #3663).
+
 ## Match computed values in inline Rust
 
 - [Match a callback or calculation](crates/semaprax-inline/README.md#match-a-computed-value)

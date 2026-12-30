@@ -5,8 +5,8 @@ set -euo pipefail
 if [[ (${1:-} == --starter-only || ${1:-} == --callback-starter-only) &&
       $# == 2 && $2 == /* && -x $2 && -f $2 ]]; then
     starter=$2
-elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only && $1 != --word-only && $1 != --shift-only && $1 != --dispatch-only && $1 != --proved-only && $1 != --guarded-only && $1 != --computed-only ]]; then
-    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--word-only|--shift-only|--dispatch-only|--proved-only|--guarded-only|--computed-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
+elif (( $# > 1 )) || [[ $# == 1 && $1 != --status-only && $1 != --contracts-only && $1 != --locals-only && $1 != --unit-only && $1 != --branches-only && $1 != --bound-only && $1 != --closures-only && $1 != --state-only && $1 != --private-only && $1 != --owned-only && $1 != --utf8-only && $1 != --word-only && $1 != --shift-only && $1 != --dispatch-only && $1 != --proved-only && $1 != --guarded-only && $1 != --computed-only && $1 != --ranges-only ]]; then
+    echo "Usage: bash scripts/opt3526.sh [--status-only|--contracts-only|--locals-only|--unit-only|--branches-only|--bound-only|--closures-only|--state-only|--private-only|--owned-only|--utf8-only|--word-only|--shift-only|--dispatch-only|--proved-only|--guarded-only|--computed-only|--ranges-only|--starter-only /path/to/semaprax-inline|--callback-starter-only /path/to/semaprax-inline]" >&2
     exit 2
 fi
 
@@ -50,7 +50,7 @@ else
     cp "$example/bridge"/{Cargo.toml,build.rs} "$scratch/$example/bridge/"
     cp "$example/bridge/src/lib.rs" "$scratch/$example/bridge/src/"
     cp "$example/src/main.rs" "$scratch/original.rs"
-    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs,word.rs,shift.rs,shift-errors.rs,dispatch.rs,proved.rs,guarded.rs,computed.rs,lowbits.rs} "$scratch/"
+    cp "$example"/{callback.rs,status.rs,contracts.rs,locals.rs,unit.rs,branches.rs,bound.rs,closures.rs,state.rs,private.rs,owned.rs,utf8.rs,word.rs,shift.rs,shift-errors.rs,dispatch.rs,proved.rs,guarded.rs,computed.rs,lowbits.rs,ranges.rs} "$scratch/"
     cp -R "$helper"/{Cargo.toml,src} "$scratch/$helper/"
 fi
 cd "$scratch/$example"
@@ -244,4 +244,8 @@ if [[ $# == 0 || $1 == --computed-only ]]; then
     # Change only the selector expression against the existing matcher.
     replay_caller inline-computed "$scratch/computed.rs" 's/match select(value) + 1/match select(value) + 2/'
     replay_caller inline-lowbits "$scratch/lowbits.rs" 's/match value & 3/match value \& 1/'
+fi
+
+if [[ $# == 0 || $1 == --ranges-only ]]; then
+    replay_caller inline-ranges "$scratch/ranges.rs" 's/304\.\.=305/304..=306/'
 fi

@@ -11,7 +11,7 @@ use syn::{
 // Keep the original tokens for the editor. Both the lowering and diagnostic
 // mapper consume this parser, including the boundary between guards and arms.
 pub(crate) struct Arm {
-    pub(crate) patterns: Vec<Vec<TokenTree>>,
+    pub(crate) patterns: Vec<Pattern>,
     pub(crate) guard: Option<TokenStream>,
     pub(crate) body: TokenStream,
     block: bool,
@@ -21,14 +21,28 @@ fn spelling(tokens: &[TokenTree]) -> String {
     tokens.iter().map(ToString::to_string).collect()
 }
 
-fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Vec<TokenTree>> {
-    let is_bool = input.peek(LitBool);
-    if *boolean.get_or_insert(is_bool) != is_bool {
-        return Err(input.error(BODY));
+pub(crate) struct Pattern {
+    pub(crate) start: Vec<TokenTree>,
+    pub(crate) end: Option<(bool, Vec<TokenTree>)>,
+    // Closed interval for duplicate detection only. The comparison sent
+    // to the SDK keeps the original bound and inclusivity.
+    bounds: (i64, i64),
+}
+
+impl Pattern {
+    fn condition(&self, selector: &str) -> String {
+        let start = spelling(&self.start);
+        match &self.end {
+            None => format!("{selector} == {start}"),
+            Some((inclusive, end)) => {
+                let op = if *inclusive { "<=" } else { "<" };
+                format!("{selector} >= {start} && {selector} {op} {}", spelling(end))
+            }
+        }
     }
-    if is_bool {
-        return Ok(vec![input.parse()?]);
-    }
+}
+
+fn integer(input: ParseStream<'_>) -> syn::Result<(Vec<TokenTree>, i64)> {
     let mut tokens = Vec::new();
     if input.peek(Token![-]) {
         tokens.push(input.parse()?);
@@ -40,13 +54,56 @@ fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Ve
     // Compare the signed spelling too, so aliases cannot hide duplicate
     // cases. Parsing the magnitude alone would reject the minimum i64.
     let literal = spelling(&tokens);
-    if !literal
-        .parse::<i64>()
-        .is_ok_and(|n| n.to_string() == literal)
-    {
+    let n = literal.parse::<i64>().map_err(|_| input.error(BODY))?;
+    if n.to_string() != literal {
         return Err(input.error(BODY));
     }
-    Ok(tokens)
+    Ok((tokens, n))
+}
+
+fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Pattern> {
+    let is_bool = input.peek(LitBool);
+    if *boolean.get_or_insert(is_bool) != is_bool {
+        return Err(input.error(BODY));
+    }
+    if is_bool {
+        // Boolean and integer cases never mix, so each boolean occupies
+        // a distinct singleton in the same overlap check.
+        let n = i64::from(input.fork().parse::<LitBool>()?.value);
+        return Ok(Pattern {
+            start: vec![input.parse()?],
+            end: None,
+            bounds: (n, n),
+        });
+    }
+    let (start, low) = integer(input)?;
+    if !input.peek(Token![..]) {
+        return Ok(Pattern {
+            start,
+            end: None,
+            bounds: (low, low),
+        });
+    }
+    let inclusive = input.peek(Token![..=]);
+    if inclusive {
+        input.parse::<Token![..=]>()?;
+    } else {
+        input.parse::<Token![..]>()?;
+    }
+    let (end, high) = integer(input)?;
+    let last = if inclusive {
+        high
+    } else {
+        high.checked_sub(1).ok_or_else(|| input.error(BODY))?
+    };
+    if last < low {
+        return Err(input.error(BODY));
+    }
+    Ok(Pattern {
+        start,
+        end: Some((inclusive, end)),
+        bounds: (low, last),
+    })
 }
 
 fn guard(input: ParseStream<'_>) -> syn::Result<Option<TokenStream>> {
@@ -77,7 +134,7 @@ fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
     let mut count = 0;
     loop {
         let mut patterns = Vec::new();
-        let mut names = Vec::new();
+        let mut intervals = Vec::new();
         if input.peek(Token![_]) {
             input.parse::<Token![_]>()?;
         } else {
@@ -86,13 +143,17 @@ fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
                 if count > 32 {
                     return Err(input.error(BODY));
                 }
-                let tokens = pattern(input, &mut boolean)?;
-                let name = spelling(&tokens);
-                if names.contains(&name) || covered.contains(&name) {
+                let case = pattern(input, &mut boolean)?;
+                let (low, high) = case.bounds;
+                if intervals
+                    .iter()
+                    .chain(&covered)
+                    .any(|&(first, last)| low <= last && first <= high)
+                {
                     return Err(input.error(BODY));
                 }
-                names.push(name);
-                patterns.push(tokens);
+                intervals.push(case.bounds);
+                patterns.push(case);
                 if !input.peek(Token![|]) {
                     break;
                 }
@@ -102,7 +163,7 @@ fn parse_arms(input: ParseStream<'_>) -> syn::Result<Vec<Arm>> {
         let guard = guard(input)?;
         let fallback = patterns.is_empty() && guard.is_none();
         if guard.is_none() {
-            covered.extend(names);
+            covered.extend(intervals);
         } else if patterns.is_empty() {
             count += 1;
             if count > 32 {
@@ -254,7 +315,7 @@ pub(super) fn lower(
         let tests = arm
             .patterns
             .iter()
-            .map(|lit| format!("{selector} == {}", spelling(lit)))
+            .map(|case| case.condition(&selector))
             .collect::<Vec<_>>()
             .join(" || ");
         let value = if arm.block {

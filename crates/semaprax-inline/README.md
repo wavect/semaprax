@@ -757,7 +757,7 @@ the arm bodies. Replay with `bash scripts/opt3526.sh --dispatch-only`
 using the [native tools](#run-the-example) and an absolute `TMPDIR`.
 
 Use `match` as the last expression of a scalar function or branch. Separate
-arms with commas. The last comma is optional. Patterns are `true`, `false`
+arms with commas. The last comma is optional. Use `true`, `false`, a [bounded range](#match-a-range)
 or signed decimal `i64` literals in canonical form (no separators,
 suffixes, leading zeros or negative zero). For local bindings, unit
 callbacks or a nested match, wrap the arm in braces.
@@ -780,11 +780,35 @@ A false guard continues to the next arm. An error from `allow` stops
 the call before `record`. The caller tests both paths and a later
 successful call with `bash scripts/opt3526.sh --guarded-only`.
 
-Include at least one literal and finish with an unguarded `_`. Each
-literal occurrence and each guarded `_` counts toward the limit of 32.
-A literal may recur after a guard fails. Repeats within one group or
-after an unguarded case are rejected. Use one literal type throughout.
-Ranges and binding patterns remain unsupported.
+Include at least one literal or bounded range and finish with an
+unguarded `_`. Each literal, range and guarded `_` counts once toward
+the limit of 32. Use one literal type throughout. Binding patterns
+remain unsupported.
+
+### Match a range
+
+Use `a..b` to exclude the upper bound or `a..=b` to include it.
+Both endpoints must be canonical signed decimal `i64` literals.
+The [status classifier](../../examples/calculator-rust/inline-functions/ranges.rs)
+accepts 299 and 305 when enabled and skips 300 and 306.
+
+```rust
+match code {
+    100..200 => 10,
+    200..300 | 304..=305 if enabled => 42,
+    _ => 0,
+}
+```
+
+The helper checks the bounds directly, so a range spanning billions
+of values still uses two comparisons. Empty or reversed ranges fail.
+Cases cannot overlap within a group or cover any value from an
+earlier unguarded case. After a guarded case a later arm may test
+the same values again.
+
+Run `bash scripts/opt3526.sh --ranges-only` for the linked caller and
+stale endpoint check. To [prove the embedded function](../../scripts/graph_review/VERIFY-CONTRACTS.md#signed-range-matches),
+use the same Rust file with `--rust-source`.
 
 ### Match a computed value
 
@@ -821,6 +845,13 @@ with either o200k_base or cl100k_base. The inline conditional chain used
 310 bytes and 109 tokens. The [comparison](../../scripts/opt3526_tokens.py)
 requires identical emitted source and SDK API previews. Run it with the
 path to `semaprax-inline`, then `--dispatch-only`, using tiktoken 0.12.0.
+
+For five HTTP status bands, `--ranges-only` measured 261 bytes and 82
+tokens for the range match versus 307 bytes and 104 tokens for the
+conditional chain in both encodings. Each count covers the declaration
+including its final newline. Both SDK previews and emitted modules
+matched byte for byte. This comparison excludes the Rust caller, build
+setup and generated code.
 
 ### Handle a fallible callback
 

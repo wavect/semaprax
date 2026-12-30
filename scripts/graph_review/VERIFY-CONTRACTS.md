@@ -103,6 +103,18 @@ expression again invalidates the receipt. The separate
 [linked callers](../../crates/semaprax-inline/README.md#match-a-computed-value)
 cover the Rust side and callback order.
 
+### Signed range matches
+
+Use [ranges.rs](../../examples/calculator-rust/inline-functions/ranges.rs)
+in place of `proved.rs` in the [inline commands](#prove-semaprax-inside-a-rust-file).
+The embedded classifier handles two disjoint ranges under a shared
+guard. The guarantee checks that guard first. Local replay for #3662
+proved three obligations for the classifier and three for the generated
+entry, covering every signed word and both guard values. A separate
+[linked run](../../crates/semaprax-inline/README.md#match-a-range)
+checked the two signed extrema, transitions at each bound and guard
+fallthrough. Editing just the inclusive endpoint invalidated the bridge.
+
 ## Bounded affine loops
 
 [The example](contracted-fold.spx) declares that the seed and result

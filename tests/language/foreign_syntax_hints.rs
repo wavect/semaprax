@@ -774,6 +774,9 @@ fn field_prefix_is_the_primary_location_and_removal_preserves_identity() {
         parse(&reserved, Path::new("habit.spx")).unwrap();
         let errors = semaprax::check(&reserved, "habit.spx").expect_err("reserved name");
         assert!(errors.iter().any(|d| d.code == "SPX-S110"), "{errors:?}");
+        let advice = help(errors.iter().find(|d| d.code == "SPX-S110").unwrap());
+        assert!(advice.contains("`let` is reserved") && advice.contains("`@id`"));
+        valid_fields(&reserved.replace("let: bool", "let_: bool"));
         let unknown = single_field_error(&field_module(kind, "maybe x: i64,"), "x");
         assert_eq!(
             unknown.message,
@@ -809,4 +812,56 @@ fn field_separator_distinguishes_semicolon_and_next_field_or_id() {
             format!("every {kind} field ends with `,`")
         );
     }
+}
+
+#[test]
+fn reserved_record_field_spelling_suggests_safe_identifier() {
+    let declaration = r#"module habit.field;
+record Request { let: i64, }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let construction = r#"module habit.field;
+record Request { delay: i64, }
+@id("app.main") fn main() -> i64 { let r = Request { let: 42, }; 0 }
+"#;
+    let projection = r#"module habit.field;
+record Request { delay: i64, }
+@id("app.main") fn main() -> i64 { let r = Request { delay: 42, }; r.let }
+"#;
+    for (source, code, expected_span) in [
+        (declaration, "SPX-S110", "let"),
+        (construction, "SPX-T212", "let: 42"),
+        (projection, "SPX-T214", "r.let"),
+    ] {
+        let errors = semaprax::check(source, "habit.spx").expect_err("reserved field");
+        let diagnostic = errors
+            .iter()
+            .find(|item| item.code == code)
+            .expect("original diagnostic");
+        let span = diagnostic.span.expect("field token span");
+        assert_eq!(&source[span.start..span.end], expected_span);
+        let suggestion = help(diagnostic);
+        for expected in ["reserved", "`let`", "`let_`"] {
+            assert!(suggestion.contains(expected), "{diagnostic}");
+        }
+        if code == "SPX-T212" {
+            assert!(
+                errors.iter().any(|item| item.code == "SPX-T213"),
+                "{errors:?}"
+            );
+        }
+    }
+    for name in ["timeout", "let_"] {
+        let valid = format!("module habit.field; record Request {{ {name}: i64, }} @id(\"app.main\") fn main() -> i64 {{ let r = Request {{ {name}: 42, }}; r.{name} }}");
+        valid_fields(&valid);
+    }
+    let near = construction.replace("delay: i64", "let_: i64");
+    let errors = semaprax::check(&near, "habit.spx").unwrap_err();
+    let advice = help(errors.iter().find(|item| item.code == "SPX-T212").unwrap());
+    assert!(advice.contains("reserved") && advice.contains("did you mean the field `let_`?"));
+    let typo = construction.replace("let: 42", "delai: 42");
+    let errors = semaprax::check(&typo, "habit.spx").unwrap_err();
+    let unknown = errors.iter().find(|item| item.code == "SPX-T212").unwrap();
+    assert!(help(unknown).contains("did you mean the field `delay`?"));
+    assert!(!help(unknown).contains("reserved"));
 }

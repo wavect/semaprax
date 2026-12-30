@@ -630,27 +630,30 @@ pub(super) fn source_identifier(value: &str) -> bool {
     let mut chars = value.chars();
     let plain = matches!(chars.next(), Some(first) if first == '_' || first.is_ascii_alphabetic())
         && chars.all(|character| character == '_' || character.is_ascii_alphanumeric());
-    plain
-        && !matches!(
-            value,
-            "module"
-                | "vec_of"
-                | "permit"
-                | "resource"
-                | "fn"
-                | "own"
-                | "borrow"
-                | "shared"
-                | "uses"
-                | "requires"
-                | "ensures"
-                | "let"
-                | "if"
-                | "else"
-                | "true"
-                | "false"
-                | "result"
-        )
+    plain && !reserved_identifier(value)
+}
+
+pub(super) fn reserved_identifier(value: &str) -> bool {
+    matches!(
+        value,
+        "module"
+            | "vec_of"
+            | "permit"
+            | "resource"
+            | "fn"
+            | "own"
+            | "borrow"
+            | "shared"
+            | "uses"
+            | "requires"
+            | "ensures"
+            | "let"
+            | "if"
+            | "else"
+            | "true"
+            | "false"
+            | "result"
+    )
 }
 
 /// Explicit Mutation v1 admits exactly the checked Copy scalar value types.

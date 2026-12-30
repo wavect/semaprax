@@ -355,7 +355,8 @@ fn emit_native_prelude_inner(
     let toolkit = strings.length_delimited
         && text_toolkit::program_uses_text_toolkit(program, strings.include_instances);
     let reads = string_reads::program_reads_views(program, strings.include_instances);
-    if (breadth && strings.length_delimited) || toolkit || reads {
+    let resource_search = needs_borrowed_str && strings.resource_strings;
+    if (breadth && strings.length_delimited) || toolkit || reads || resource_search {
         output.push_str(include_str!("text_search.c"));
     }
     if breadth {
@@ -1508,6 +1509,7 @@ static __attribute__((unused)) bool spx_str_contains(
     spx_str_require_valid(needle);
     if (needle.len == UINT64_C(0)) return true;
     if (needle.len > value.len) return false;
+    if (needle.len == 1) return memchr(value.data, needle.data[0], (size_t)value.len) != NULL;
 
     /* Fixed-capacity KMP: every byte advances or shortens the matched prefix. */
     uint16_t prefix[SPX_BORROWED_STR_MAX_BYTES];

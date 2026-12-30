@@ -40,5 +40,10 @@ int main(void) {
     const uint8_t suffix[] = {0, 0xf0, 0x9f, 0x98, 0x80};
     spx_str_v1 u = {unicode, sizeof(unicode)}, s = {suffix, sizeof(suffix)};
     if (!spx_str_contains(u, s) || !spx_str_contains(u, u)) return 16;
+    const uint8_t hit[] = {'a'}, missing[] = {'z'}, nul[] = {0};
+    spx_str_v1 one_hit = {hit, 1}, one_missing = {missing, 1}, one_nul = {nul, 1};
+    if (!spx_str_contains(v, one_hit)) return 17;
+    if (spx_str_contains(v, one_missing)) return 18;
+    if (!spx_str_contains(u, one_nul)) return 19;
     return 0;
 }

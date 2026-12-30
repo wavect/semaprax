@@ -24,8 +24,11 @@ Each invocation admits at most 65,536 borrowed-text bytes in total. It charges
 each external argument once; forwarding or aliasing the same admitted
 invocation-root view internally adds no second charge.
 
-For `contains`, native C and Wasm use fixed-capacity Knuth-Morris-Pratt prefix
-search. The interpreter uses the same byte-KMP semantics. Even on hostile
+For `contains`, native C checks both UTF-8 views before searching for a
+single byte with `memchr`. Embedded NUL is searchable. The foreign
+borrowed profile keeps fixed-capacity Knuth-Morris-Pratt prefix search
+for longer needles. Wasm uses fixed-capacity prefix search. The
+interpreter uses the same byte-KMP semantics. Even on hostile
 periodic inputs, search time is linear in the combined value and needle length,
 not quadratic. Native programs that reach authenticated owned String views
 select the constant-space Two-Way successor described in

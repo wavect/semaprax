@@ -112,6 +112,7 @@ static __attribute__((unused)) bool spx_str_contains(
     spx_str_require_valid(needle);
     if (needle.len == 0) return true;
     if (needle.len > value.len) return false;
+    if (needle.len == 1) return memchr(value.data, needle.data[0], (size_t)value.len) != NULL;
     const spx_str_factor_v1 forward = spx_str_factor(needle, false);
     const spx_str_factor_v1 backward = spx_str_factor(needle, true);
     const spx_str_factor_v1 factor = forward.split > backward.split ? forward : backward;

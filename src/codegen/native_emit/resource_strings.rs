@@ -178,33 +178,7 @@ static __attribute__((unused)) bool spx_str_starts_with(spx_str_v1 value, spx_st
 static __attribute__((unused)) bool spx_str_contains(spx_str_v1 value, spx_str_v1 needle) {
     spx_str_require_valid(value);
     spx_str_require_valid(needle);
-    if (needle.len == UINT64_C(0)) return true;
-    if (needle.len > value.len) return false;
-    uint32_t *prefix = (uint32_t *)malloc((size_t)needle.len * sizeof(uint32_t));
-    if (prefix == NULL) {
-        /* The table only saves time. Without memory for it, compare everywhere. */
-        for (uint64_t start = UINT64_C(0); start <= value.len - needle.len; ++start)
-            if (memcmp(value.data + start, needle.data, (size_t)needle.len) == 0) return true;
-        return false;
-    }
-    prefix[0] = UINT32_C(0);
-    uint64_t matched = UINT64_C(0);
-    for (uint64_t index = UINT64_C(1); index < needle.len; ++index) {
-        while (matched != UINT64_C(0) && needle.data[matched] != needle.data[index])
-            matched = (uint64_t)prefix[matched - UINT64_C(1)];
-        if (needle.data[matched] == needle.data[index]) ++matched;
-        prefix[index] = (uint32_t)matched;
-    }
-    matched = UINT64_C(0);
-    for (uint64_t index = UINT64_C(0); index < value.len; ++index) {
-        while (matched != UINT64_C(0) && needle.data[matched] != value.data[index])
-            matched = (uint64_t)prefix[matched - UINT64_C(1)];
-        if (needle.data[matched] == value.data[index] && ++matched == needle.len) {
-            free(prefix);
-            return true;
-        }
-    }
-    free(prefix);
-    return false;
+    return spx_text_search_v1((const char *)value.data, value.len,
+                              (const char *)needle.data, needle.len, 0) != UINT64_MAX;
 }
 "#;

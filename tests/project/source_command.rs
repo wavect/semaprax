@@ -426,6 +426,59 @@ fn resource_output_stages_large_appends_and_discards_every_failed_attempt() {
     assert!(result.is_err());
 }
 
+const RESOURCE_SEARCH: &str = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stdout.write }
+
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stdout.write }
+{
+    let data = file_read_text(arg_utf8(0usize));
+    let pattern = file_read_text(arg_utf8(1usize));
+    let text = string_as_str(data);
+    let needle = string_as_str(pattern);
+    let status = if str_contains(text, needle) { "found" } else { "absent" };
+    let view = string_as_str(status);
+    let written = stdout_append(str_as_bytes(view));
+    0
+}
+"#;
+
+#[test]
+#[cfg_attr(windows, ignore = "native SourceCommand adapter is Unix-only")]
+fn resource_output_search_handles_periodic_views_without_a_prefix_table() {
+    let manifest = RESOURCE_MANIFEST.replace(
+        "[\"fs.read\", \"process.args.read\", \"process.stderr.write\", \"process.stdout.write\"]",
+        "[\"fs.read\", \"process.args.read\", \"process.stdout.write\"]",
+    );
+    let fixture = Fixture::new(RESOURCE_SEARCH, &manifest);
+    let binary = fixture.0.join("search-command");
+    project::with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        snapshot.build_native(&binary)
+    })
+    .unwrap();
+    let check = |text: &[u8], needle: &[u8], expected: &[u8]| {
+        std::fs::write(fixture.0.join("text"), text).unwrap();
+        std::fs::write(fixture.0.join("needle"), needle).unwrap();
+        let result = Command::new(&binary)
+            .current_dir(fixture.0.path())
+            .args(["text", "needle"])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert!(result.stderr.is_empty());
+        assert_eq!(result.stdout, expected);
+    };
+    let mut text = vec![b'a'; 1_048_576];
+    let mut needle = vec![b'a'; 262_144];
+    *needle.last_mut().unwrap() = b'b';
+    check(&text, &needle, b"absent");
+    *text.last_mut().unwrap() = b'b';
+    check(&text, &needle, b"found");
+    check(b"", b"", b"found");
+    check(b"", b"x", b"absent");
+    check(b"a\0b", b"\0", b"found");
+}
+
 #[test]
 #[cfg_attr(windows, ignore = "native SourceCommand adapter is Unix-only")]
 fn resource_output_wide_direct_borrowed_text_uses_checked_v28_route() {

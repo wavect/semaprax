@@ -1,3 +1,5 @@
+#include <string.h>
+
 /* Two-way byte search for length-delimited String operations. As in the
  * owned str view matcher, split is the maximal suffix position plus one.
  * Neither input needs a terminator. An empty span may have a null address. */
@@ -66,6 +68,10 @@ static uint64_t spx_text_search_v1(
 ) {
     if (from > n || m > n - from) return UINT64_MAX;
     if (m == 0) return from;
+    if (m == 1) {
+        const char *found = memchr(text + from, (unsigned char)pattern[0], (size_t)(n - from));
+        return found == NULL ? UINT64_MAX : (uint64_t)(found - text);
+    }
     const uint64_t last = n - m;
     /* A fixed amount of work per start, including for repeated prefixes.
      * Two possibly overlapping four-byte ranges cover lengths 4 through 8.

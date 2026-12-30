@@ -1,3 +1,11 @@
+## Search for a delimiter without building a prefix table
+
+- Native length-delimited String operations and borrowed text use
+  bounded `memchr` for one byte, including NUL (#3763).
+- [Resource-output commands](docs/PROJECT-MANIFEST-V28.md#resource-output)
+  use constant-space linear search for borrowed text. This removes
+  the quadratic fallback on allocation failure (#3764).
+
 ## Verify generated Web and mobile files together
 
 - The [shared export check](examples/mobile-bindings/README.md#verify-a-shared-web-and-mobile-export)

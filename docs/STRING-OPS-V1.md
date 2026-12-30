@@ -243,7 +243,9 @@ aborted. The status is reported like any other, so an executable without
 - Operations with an own status for missing memory keep it: `string_format`
   (`semaprax.string-format.v1` code 1), vectors (`semaprax.vec.v1` code 3),
   `Box` (`semaprax.box.v1` code 1), lists, and host input such as files.
-- `str_contains` needs memory only to be fast, and compares without it.
+- Native `str_contains` does not allocate a heap search table. The
+  [resource-output profile](PROJECT-MANIFEST-V28.md#resource-output)
+  uses constant scratch space even for a large needle.
 - Native Project commands in the stdin-stream text and data profiles report
   the allocation status when the emitter can release every live owner. A
   constructor with no cleanup order for that exit still aborts. The two

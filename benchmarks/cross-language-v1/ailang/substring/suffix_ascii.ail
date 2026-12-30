@@ -1,0 +1,6 @@
+module suffix_ascii
+import std/io (println)
+import std/string (substring, repeat, length)
+pure func walk(s: string, n: int, seen: int) -> int =
+  if n <= 0 then seen + length(s) else walk(substring(s, 1, n), n - 1, seen + 1)
+export func main() -> () ! {IO} { println(show(walk(repeat("abcdefgh", 256), 2048, 0))) }

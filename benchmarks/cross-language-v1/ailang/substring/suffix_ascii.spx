@@ -1,0 +1,14 @@
+module scan;
+
+@id("scan.main")
+fn main() -> i64 {
+    let mut text = "abcdefgh".repeat(256);
+    let mut n = 2048;
+    let mut seen = 0;
+    while n > 0 {
+        text = text.substring(1, n);
+        n = n - 1;
+        seen = seen + 1;
+    }
+    seen + string_len_chars(text)
+}

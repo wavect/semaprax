@@ -915,6 +915,7 @@ fn scalar_substring_and_char_at_or_clip_and_preserve_borrows() {
     println("{}|{}|{}", text.substring(3, 2), text.substring(high, high), string_substring("", low, high));
     println("{}|{}|{}", text.char_at_or(2, fallback), string_char_at_or(view, 4, fallback), view.char_at_or(5, fallback));
     println("{}|{}|{}", text.char_at_or(-1, fallback), text.char_at_or(high, fallback), "".char_at_or(0, fallback));
+    println("{}|{}|{}", text.substring(1, 5), view.substring(1, 6), text.substring(6, 8));
     println("{}|{}", text.substring(low, high), text);
     0"#,
     );
@@ -929,7 +930,7 @@ fn scalar_substring_and_char_at_or_clip_and_preserve_borrows() {
     default_prints(
         &source,
         0,
-        "é🙂e|Aé|́Z\n||\n🙂|́|Z\nmissing🙂|missing🙂|missing🙂\nAé🙂éZ|Aé🙂éZ\n",
+        "é🙂e|Aé|́Z\n||\n🙂|́|Z\nmissing🙂|missing🙂|missing🙂\né🙂é|é🙂éZ|\nAé🙂éZ|Aé🙂éZ\n",
     );
 }
 

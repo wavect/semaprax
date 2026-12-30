@@ -70,9 +70,9 @@ fn string_find_scalar(text: borrow str, needle: char, from: i64) -> i64
 }
 "#;
 
-/// Clip both endpoints without arithmetic on the caller's indices. Once
-/// the start is known, an end at least as large as the byte length must
-/// include the whole suffix, even when its scalar length is unknown.
+/// Clip both endpoints without arithmetic on the caller's indices. A
+/// scalar takes at most four bytes. Only count when the end could be
+/// the final boundary and the byte length alone cannot establish that.
 const SUBSTRING_SOURCE: &str = r#"
 @id("MODULE.string_substring")
 fn string_substring(text: borrow str, start: i64, end: i64) -> string
@@ -83,12 +83,13 @@ fn string_substring(text: borrow str, start: i64, end: i64) -> string
     }
     let mut index = 0;
     let mut offset = 0;
+    let suffix = end >= size || (end >= size / 4 && end >= string_len_chars(text));
     let mut first = 0;
     for c in text {
         if index == start {
             first = offset;
         }
-        if index >= start && end >= size {
+        if index >= start && suffix {
             return string_slice(string_from_str(text), first, size);
         }
         if index == end {

@@ -184,16 +184,27 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     );
     let notes = String::from_utf8(notes.stdout).expect("release notes must be UTF-8");
     let title = format!("SEMAPRAX v{version} is beta software.");
-    // Three sampled entries of the current bucket, taken from the top, middle,
-    // and bottom of its section, plus the fixed frame. Samples are re-picked
-    // each release; the point they hold is that the renderer emits this
-    // bucket's own content, whole.
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+    let heading = format!("\n## {version} — ");
+    let (_, release) = changelog
+        .split_once(&heading)
+        .expect("current release heading");
+    let (_, section) = release.split_once('\n').expect("dated release heading");
+    let next = section.find("\n## ").unwrap_or(section.len());
+    let expected = section[..next].trim();
+    assert!(!expected.is_empty());
+    let (_, changes) = notes
+        .split_once("## Changes\n\n")
+        .expect("release changes heading");
+    let (rendered, _) = changes
+        .split_once("\n\n</details>")
+        .expect("closed release changes");
+    assert_eq!(
+        rendered, expected,
+        "render the complete selected release bucket"
+    );
     for exact in [
         title.as_str(),
-        "## Changes",
-        "Import generic scalar functions across Project modules.",
-        "Use typed holes to see which bindings and functions fit a missing expression.",
-        "Preserve the specific diagnostic for mutable byte views in traversal loops.",
         "These archives are not notarized",
         "SHA-256 checksums alone are integrity facts, not signatures",
     ] {
@@ -203,6 +214,7 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     // release: a renderer that walked past its section would pick that up
     // first.
     for other in [
+        "## 0.14.0",
         "## 0.13.0",
         "## 0.12.0",
         "## 0.11.0",

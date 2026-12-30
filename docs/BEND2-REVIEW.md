@@ -1233,3 +1233,15 @@ python3 -IB "$D/shared_fold_tokens.py" --receipt "$REPORT"
 python3 -IB "$D/shared_fold_tokens.py" --receipt "$D/evidence/runtime-fold-v1.json" \
   --verify "$D/evidence/runtime-fold-tokens-v1.json"
 ```
+
+## When a cancelled request finishes late
+
+[Bend PR 2340](https://github.com/bendlang/bend/pull/2340) demonstrates
+a proved event reducer and a TypeScript caller. The example assumes
+fresh tickets. The [SEMAPRAX exercise](../examples/request-web/README.md)
+also checks repeated starts after cancellation. A single verified
+function decides the next state and the generated Wasm package exposes
+that same persistent ID to Chromium. All 16 source obligations proved.
+Replaying the uniqueness check used 112 o200k_base tokens. A changed
+cancellation failed at the reducer and its caller. This is a comparison
+of guarantees and integration paths. We reviewed the Bend PR without running it.

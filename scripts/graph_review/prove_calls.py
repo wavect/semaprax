@@ -182,6 +182,7 @@ def solve_calls(
                 key,
                 lower=lambda ns, root: call_terms.lower(ns, root, allow_bitwise=True),
                 reuse_domain=True,
+                retry_ensures=True,
             )
         elif profile is None:
             row = call_proof.prove(

@@ -31,6 +31,48 @@ class RefinementQueries(unittest.TestCase):
             self.yes,
         )
 
+    def test_independent_results_after_inconclusive_search(self):
+        real = queries.body_proof._check
+
+        def retry(side):
+            def check(conditions, args, **options):
+                if args:
+                    return "unknown", None
+                return real(conditions, args, **options)
+
+            with patch.object(queries.body_proof, "_check", side_effect=check):
+                return queries.ambiguity(side)
+
+        exact = retry(self.exact)
+        self.assertEqual(exact["status"], "unsat")
+        self.assertEqual(exact["recovered_from"], "independent_results")
+        # A second answer is allowed at just one admitted input. A pair
+        # without an interpreter replay must not become a confirmed failure.
+        wide = replace(
+            self.exact,
+            permits=z3.Or(self.exact.permits, z3.And(self.x == 37, self.answer == 909)),
+        )
+        row = retry(wide)
+        self.assertEqual(row["status"], "unknown")
+        self.assertNotIn("recovered_from", row)
+        self.assertIsNone(row["value"])
+        outside = replace(self.exact, permits=z3.Or(self.exact.permits, self.x < 0))
+        self.assertEqual(retry(outside)["status"], "unsat")
+
+    def test_unknown_pair_and_pinned_proposal_never_prove_uniqueness(self):
+        with patch.object(
+            queries.body_proof, "_check", return_value=("unknown", None)
+        ) as check:
+            row = queries.ambiguity(self.exact)
+            self.assertEqual(row["status"], "unknown")
+            self.assertEqual(check.call_count, 2)
+            check.reset_mock()
+            proposal = {"arguments": ["37"], "value": "38"}
+            self.assertEqual(
+                queries.ambiguity(self.exact, proposal)["status"], "unknown"
+            )
+            check.assert_called_once()
+
     def test_interior_disjunction_separates_permission_from_return(self):
         wide = replace(
             self.exact,

@@ -81,7 +81,9 @@ def fails_at_domain_input(query, args, inputs):
         return False
 
 
-def prove(nodes, root, *, lower=call_terms.lower, reuse_domain=False):
+def prove(
+    nodes, root, *, lower=call_terms.lower, reuse_domain=False, retry_ensures=False
+):
     node = nodes[root]
     rows = list(obligations(node))
     result = dict(id=root, status="incomplete", obligations=rows)
@@ -128,6 +130,10 @@ def prove(nodes, root, *, lower=call_terms.lower, reuse_domain=False):
         ):
             # Like an ordinary model, this still requires concrete replay.
             state, witness = "sat", domain_input
+        if retry_ensures and phase == "ensures" and state == "unknown":
+            # Use the same assumptions, lazy operand safety and full goal.
+            # A second unknown still blocks all subsequent clauses.
+            state, witness = _check(query, terms.args, direct_smt=True)
         if (
             phase == "body"
             and state == "sat"

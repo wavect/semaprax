@@ -478,6 +478,14 @@ on the left. Both transformations retain the original safety conditions,
 including the minimum check. The [signed examples](test_signed_extrema.py) prove two ways of
 limiting magnitude to 42 and replay an incorrect cutoff of 41.
 
+For an inconclusive postcondition in the acyclic scalar word profile,
+the checker first tries the known domain input for a concrete failure.
+If still undecided, it retries the complete query once with direct SMT.
+The new solver gets the same time and resource limits. A counterexample
+still requires replay. A second unknown blocks later guarantees. The
+[request reducer](../../examples/request-web/README.md) checks an earlier
+guarantee before exposing a wrong cancellation at the next clause.
+
 [Replace one packed byte](packed-byte.spx) takes a signed word, a lane
 from 0 through 7 starting at the low byte, and a value from 0 through 255.
 Its first guarantee extracts the new byte with a logical right shift.

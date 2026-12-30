@@ -54,6 +54,10 @@ unambiguously. The ordinary separated spelling remains valid for all other IDs.
 This is a build profile, not a package manager, Component Model interface, or
 general JavaScript/TypeScript interoperability layer.
 
+The [request tracker](../examples/request-web/README.md) uses the
+generated TypeScript declarations in a browser and checks the package
+revision against a module proof and a separate result uniqueness check.
+
 ## Admission
 
 The complete emitted program must satisfy all of these conditions:

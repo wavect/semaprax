@@ -1,3 +1,11 @@
+## Prove and run a browser request reducer
+
+- [The request tracker](examples/request-web/README.md) ignores stale
+  completions and reused tickets. It links two proof receipts to the
+  generated Web package and exercises its TypeScript API in Chromium.
+  The verifier can now resolve additional word postconditions and
+  uniqueness queries under the existing per-query limits (#3740–#3744).
+
 ## Reduce repeat Web requests
 
 - [Private caching for pinned Web sites](docs/WEBAPP-PROJECTION-V3.md#reuse-pinned-assets-between-visits)

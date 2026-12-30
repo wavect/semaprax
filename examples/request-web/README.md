@@ -1,0 +1,102 @@
+# A request that stays cancelled
+
+Press **Start** with ticket 1, then **Cancel**. Press **Start** again
+without changing the ticket. The page stays idle. Start ticket 2 and
+finish ticket 1. The page still says `Waiting(2)`. Finishing ticket 2
+makes it visible.
+
+[One SEMAPRAX function](requests.spx) decides every transition.
+[The TypeScript caller](consumer.ts) parses a decimal ticket, calls
+the generated `requests.step` binding and displays its result. The demo
+models events locally. It issues no application requests and loses its
+history on reload.
+
+## What the proof covers
+
+A state is a nonnegative signed word. The high bits hold the largest
+accepted ticket and the low two bits hold the phase. Initially both
+are zero. A nonzero state must have a ticket and a phase of 0 (idle),
+1 (waiting) or 2 (visible). Pass tickets from 1 through 2⁶¹ − 1 as
+`bigint` throughout.
+
+| Event | When it changes the state | New state |
+| --- | --- | --- |
+| 0, start | The ticket is strictly newer | Wait for that ticket |
+| 1, cancel | The ticket is current | Idle, retaining the ticket |
+| 2, finish | Waiting for this ticket | Show its result |
+
+Every other admitted input preserves the state. At the maximum ticket
+the reducer cannot start another request. Invalid inputs return a
+contract error. A caller must retain the returned state to preserve the
+ordering guarantee.
+
+The [Bend example](https://github.com/bendlang/bend/pull/2340) motivates
+the late-completion case and asks the caller to use fresh tickets.
+Here the contract requires the reducer to ignore old and repeated starts.
+The proof checks that the result is a valid state, that its ticket never
+decreases and that the event fixes the answer. A separate query checks
+for two different permitted results at one input. These claims concern
+the checked source. They do not prove the compiler, the browser, delivery
+order, persistent storage or any external service.
+
+## Reproduce the checks
+
+Use absolute paths to a trusted compiler in `SPX`, a Python environment
+with [the pinned solver](../../scripts/graph_review/VERIFY-CONTRACTS.md#a-checked-example)
+in `PYTHON`, and an existing private scratch directory in `TMPDIR`.
+From the repository root, choose a fresh destination.
+
+```sh
+WORK="$TMPDIR/request-web"
+"$PYTHON" -IB examples/request-web/replay.py --compiler "$SPX" --work "$WORK" --controls
+```
+
+[The replay](replay.py) generates and rechecks both full receipts, then
+builds the [public Web scalar package](../../docs/WASM-SCALAR-EXPORTS-V1.md).
+It compares the source, compiler, graph, schema and revision across proofs
+and matches the revision against the package. It checks the sole export,
+the empty capability list and all six artifact digests. The generated
+loader checks the Wasm bytes before use. These checks assume trusted
+tools and private files throughout. The manifest is unsigned.
+
+With `--controls`, altered capabilities, ABI, revision and Wasm must
+fail. Replacing the cancellation result with the previous state must
+invalidate the receipt. Fresh interpreter replay must identify the same
+failed guarantee at the reducer and its caller.
+
+Use TypeScript 5.8.3, the browser test dependencies from
+[the Web harness](../../platform-tests/webapp-browser-v1/README.md)
+and an installed Chromium. Copy the spec to a separate test directory
+with access to those dependencies. Run these commands separately.
+
+```sh
+tsc --strict --noEmitOnError --target ES2022 --module ES2022 --moduleResolution bundler "$WORK/site/consumer.ts"
+cp examples/request-web/browser.spec.mjs "$WORK/"
+ln -s "$PWD/platform-tests/webapp-browser-v1/node_modules" "$WORK/node_modules"
+(cd "$WORK" && SEMAPRAX_REQUEST_WEB="$WORK/site" ./node_modules/.bin/playwright test browser.spec.mjs --workers=1)
+```
+
+[The test](browser.spec.mjs) serves only the UI and its imports on
+loopback. It checks cancellation, replacement, late events, rejected
+ticket reuse and the maximum ticket. It also calls the generated binding
+directly with an invalid state, an invalid event and two invalid tickets.
+To explore manually, serve only `$WORK/site` on loopback with
+`"$PYTHON" -m http.server --bind 127.0.0.1 --directory "$WORK/site"`.
+
+## Local results
+
+With cached compiler `9e42ffeed496` and graph revision `fca4cfc2dcc0`,
+the module proved 16 obligations and the independent result query
+established uniqueness. The 1,107-byte Wasm module and the six other
+package files matched on two builds. The strict TypeScript consumer
+and Chromium test passed locally. The changed cancellation failed at
+the fourth postcondition in both replays.
+
+| Check | Full bytes | Verified bytes | Full o200k_base tokens | Verified o200k_base tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Module | 6,207 | 285 | 2,552 | 94 |
+| Unique result | 6,994 | 325 | 3,063 | 112 |
+
+Counts use tiktoken 0.12.0 on complete outputs, including the final
+newline. Tool and source digests affect the counts. A compact verdict
+still requires replay of the full receipt.

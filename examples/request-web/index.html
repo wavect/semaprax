@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Request tracker</title>
+  </head>
+  <body>
+    <main>
+      <h1>Request tracker</h1>
+      <p>Start a request with a new ticket number. Cancel it, then try to finish it.
+        A cancelled ticket stays retired until you reload the page.</p>
+      <label for="ticket">Ticket number</label>
+      <input id="ticket" type="text" inputmode="numeric" value="1" aria-describedby="error">
+      <div>
+        <button id="start" type="button">Start</button>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="finish" type="button">Finish</button>
+      </div>
+      <p>Current state <output id="state" aria-live="polite">Loading…</output></p>
+      <p id="error" role="alert"></p>
+    </main>
+    <script type="module" src="./consumer.js"></script>
+  </body>
+</html>

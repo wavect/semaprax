@@ -217,6 +217,17 @@ source identities. Its `semaprax.result-ambiguity-brief.v1` projection
 retains the complete example and check when present, with the full
 digest and any second source digest. It refuses to truncate an example.
 
+After a successful body proof, an unrestricted single-source search
+can still return unknown. The checker then asks direct SMT whether two
+independent answers on the same admitted input can both satisfy the
+ordered guarantees. This query uses a fresh solver with the same limits.
+An unsatisfiable result proves uniqueness because the body already
+supplies a permitted answer. The receipt records
+`recovered_from: independent_results`. A satisfiable pair without a
+replayed alternative, or an unknown answer, leaves the result incomplete.
+Explicit proposals never use this fallback. The
+[request reducer](../../examples/request-web/README.md) exercises the retry.
+
 ### Demonstrate the alternative
 
 `--demonstrate` works with automatic search or a specified answer. On

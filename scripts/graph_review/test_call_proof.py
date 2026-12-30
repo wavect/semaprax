@@ -58,6 +58,33 @@ class ProofTests(unittest.TestCase):
             )
             self.assertEqual(row["obligations"][-1]["status"], "refuted")
 
+    def test_direct_postcondition_retry_preserves_order_and_query(self):
+        f = self.checked()
+        f["ensures_graph"].append(dict(boolean(False), id="later"))
+        for retry, expected in [
+            (("unknown", None), ["incomplete", "blocked"]),
+            (("unsat", None), ["proved", "refuted"]),
+        ]:
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[
+                    ("sat", ["0"]),
+                    ("unsat", None),
+                    ("unknown", None),
+                    retry,
+                    ("sat", ["0"]),
+                ],
+            ) as solver:
+                row = call_proof.prove(
+                    {"f": f}, "f", reuse_domain=True, retry_ensures=True
+                )
+            self.assertEqual([o["status"] for o in row["obligations"][-2:]], expected)
+            first, second = solver.call_args_list[2:4]
+            self.assertIs(first.args[0], second.args[0])
+            self.assertIs(first.args[1], second.args[1])
+            self.assertEqual(second.kwargs, {"direct_smt": True})
+
     def test_domain_and_core(self):
         f = self.checked()
         f["requires_graph"] = [

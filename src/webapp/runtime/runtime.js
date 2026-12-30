@@ -447,3 +447,73 @@ export function windowTargets(entities, refs, rows) {
   }
   return entities.filter((e) => targets.has(e.path)).map((entity) => ({ entity, ids: targets.get(entity.path) }));
 }
+
+// Validate the full envelope before publishing the route. An arithmetic
+// failure is local to a summary, but a malformed response cannot be trusted.
+export function dashboardData(data, { entities, enums }) {
+  const require = (ok) => { if (!ok) throw new Error("invalid dashboard"); };
+  const keys = (o, names) => require(o && typeof o === "object" && !Array.isArray(o) &&
+    !isJSONNumber(o) && Object.keys(o).length === names.length && names.every((k) => Object.hasOwn(o, k)));
+  const integer = (text, signed = false) => {
+    require(typeof text === "string" && /^(?:0|-?[1-9][0-9]{0,18})$/.test(text));
+    const n = BigInt(text);
+    require(n >= (signed ? -9223372036854775808n : 0n) && n <= 9223372036854775807n);
+    return n;
+  };
+  keys(data, entities.map((e) => e.path));
+  return entities.map((e) => {
+    const tile = data[e.path];
+    if (!e.dashboard) {
+      keys(tile, ["count", "enums"]);
+      const total = integer(tile.count), fields = e.fields.filter((f) => f.type === "enum");
+      keys(tile.enums, fields.map((f) => f.name));
+      for (const f of fields) {
+        const values = enums[f.enum], counts = tile.enums[f.name];
+        keys(counts, values);
+        require(values.reduce((sum, key) => sum + integer(counts[key]), 0n) === total);
+      }
+      return tile;
+    }
+    if (tile?.error === "overflow") {
+      keys(tile, ["error"]);
+      return null;
+    }
+    keys(tile, ["inputs"]);
+    keys(tile.inputs, e.dashboard.inputs.map((i) => i.name));
+    const inputs = Object.create(null);
+    for (const { name, kind } of e.dashboard.inputs) inputs[name] = integer(tile.inputs[name], kind === "sum");
+    if (inputs.count_rows !== undefined) {
+      const subtotals = new Map();
+      for (const { name, kind, field } of e.dashboard.inputs) {
+        if (kind !== "bool" && kind !== "case") continue;
+        const n = (subtotals.get(field) ?? 0n) + inputs[name];
+        require(n <= inputs.count_rows);
+        subtotals.set(field, n);
+      }
+    }
+    return inputs;
+  });
+}
+
+function dashboardTile(h, enums, e, inputs) {
+  const open = h("a", { href: "#/" + e.path }, e.name);
+  if (!e.dashboard) {
+    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, inputs.count),
+      e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
+        h("p", {}, h("strong", {}, f.name)),
+        enums[f.enum].map((c) => h("p", {}, `${c}: ${inputs.enums[f.name][c]}`)))));
+  }
+  try {
+    if (!inputs) throw new Trap("overflow");
+    const summary = e.dashboard.render(inputs);
+    return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
+      h("p", { class: "big" }, summary.value), summary.detail && h("p", {}, summary.detail));
+  } catch {
+    return h("div", { class: "summary" }, h("h3", {}, open), h("p", { role: "status" }, "Summary unavailable"));
+  }
+}
+
+export function dashboardView(h, { app, enums, entities }, tiles) {
+  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(h, enums, e, tiles[i]))));
+}

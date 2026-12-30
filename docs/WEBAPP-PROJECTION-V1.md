@@ -145,6 +145,11 @@ Use trusted parent directories and keep paths and contents stable through
 launch. A successful comparison cannot authenticate the source or tell
 you which code a running process loaded.
 
+For apps without accounts, the optional
+[server-rendered dashboard](WEBAPP-VIEWS-V1.md#render-the-initial-dashboard-on-the-server)
+serves an HTML snapshot from the same aggregate inputs as the browser.
+The static loading page remains the default.
+
 ## Browser asset compression
 
 The Node server negotiates gzip for `app.js`, `runtime.js` and `style.css`

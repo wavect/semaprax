@@ -281,6 +281,32 @@ Before preflight coverage, both passed locally on macOS with the
 Workboard schema from the CLI built at `36a40f168` and the runtime files from `0e25d7286`.
 No external service was deployed.
 
+## Initial dashboard
+
+From the repository root, use a fresh directory and the installed browser
+dependencies. Run each check separately.
+
+```sh
+ROOT="$(mktemp -d)"
+"$SEMAPRAX_BIN" webapp platform-tests/webapp-browser-v1/flags.spx -o "$ROOT/flags"
+"$SEMAPRAX_BIN" webapp examples/webapp/workboard.spx -o "$ROOT/board"
+"$SEMAPRAX_BIN" webapp examples/webapp/tickets.spx -o "$ROOT/tickets"
+"$SEMAPRAX_BIN" webapp examples/webapp/dispatch.spx -o "$ROOT/dispatch"
+cd platform-tests/webapp-browser-v1
+node render-dashboard.mjs "$ROOT/flags" "$ROOT/board" "$ROOT/tickets"
+node render-dispatch.mjs "$ROOT/dispatch"
+SEMAPRAX_FLAGS_ROOT="$ROOT/flags" ./node_modules/.bin/playwright test tests/render-dashboard.spec.mjs tests/dashboard-drift.spec.mjs --workers=1
+```
+
+On the same generated Flags site with three stored rows, the default
+index and dashboard JSON took two GETs and 367 + 40 response body bytes.
+With `--render-dashboard`, the index carried the summary in one GET and
+838 bytes. This counts only the HTML and aggregate response, excluding
+headers, styles, scripts and schema. Timing and other engines were not
+measured. Chromium checked first paint with scripting disabled, reuse
+of the visible node, fresh aggregates after a write, deep links, malformed
+inputs, changed text and both mismatched digests.
+
 ## Session lifetime
 
 From this directory, point `BOARD` at a generated Workboard application

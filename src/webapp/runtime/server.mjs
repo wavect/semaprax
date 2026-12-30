@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "require-projection", "for-migration"]);
+const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -49,6 +49,8 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
+const RENDER_DASHBOARD = optionsSeen.has("render-dashboard");
+if (RENDER_DASHBOARD && ACCOUNT) usage();
 const REQUIRE_CREATE_TICKET = optionsSeen.has("require-create-ticket");
 const REQUIRE_ROW_GUARDS = optionsSeen.has("require-row-guards");
 const SELF_PASSWORD = optionsSeen.has("self-service-password");
@@ -1258,6 +1260,35 @@ function dashboardTile(t, c) {
   }
 }
 
+function dashboardJSON(c) {
+  const tiles = Object.create(null);
+  for (const [path, t] of tables) tiles[path] = dashboardTile(t, c);
+  return JSON.stringify(tiles, (_, v) => typeof v === "bigint" ? String(v) : v);
+}
+
+// The shared view fixes all element and attribute names. Only the local
+// element builder can supply markup. Strings from the app are always text.
+function dashboardPage(template, c) {
+  const escape = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("\r", "&#13;");
+  const markup = new WeakMap();
+  const element = (tag, attrs, ...children) => {
+    const attributes = Object.entries(attrs).map(([k, v]) => ` ${k}="${escape(v)}"`).join("");
+    const body = children.flat(9).filter(v => v != null && v !== false)
+      .map(v => markup.get(v) ?? escape(v)).join("");
+    const node = {};
+    markup.set(node, `<${tag}${attributes}>${body}</${tag}>`);
+    return node;
+  };
+  const payload = dashboardJSON(c);
+  const tiles = rt.dashboardData(rt.parseJSON(payload), S);
+  const view = rt.dashboardView(element, S, tiles);
+  const content = `<main id="main" data-dashboard="${escape(payload)}" data-source="${escape(S.sourceDigest)}" data-projection="${escape(S.projectionDigest)}">${markup.get(view)}</main>`;
+  const html = template.toString("utf8").replace("<title>App</title>", () => `<title>${escape(app.title)}</title>`)
+    .replace('<main id="main"><p>Loading…</p></main>', () => content);
+  return Buffer.from(html);
+}
+
 async function route(req, res, p) {
   // Check deployment preconditions before issuing a CSRF seed,
   // accepting credentials or dispatching an action. Node joins duplicate
@@ -1304,9 +1335,7 @@ async function route(req, res, p) {
   }
   if (p.length === 1 && p[0] === "~dashboard") {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
-    const tiles = Object.create(null);
-    for (const [path, t] of tables) tiles[path] = dashboardTile(t, c);
-    return send(res, 200, JSON.stringify(tiles, (_, v) => typeof v === "bigint" ? String(v) : v));
+    return send(res, 200, dashboardJSON(c));
   }
   if (p.length === 1 && p[0] === "audit" && !tables.has("audit")) {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
@@ -1431,6 +1460,7 @@ async function dispatch(req, res) {
     try { buf = await fs.promises.readFile(path.join(here, name)); }
     catch { return fail(res, 404, "not found"); }
     const headers = {};
+    if (RENDER_DASHBOARD && name === "index.html") buf = dashboardPage(buf, who(req));
     if (compressible.has(name)) {
       headers.vary = "Accept-Encoding";
       const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);

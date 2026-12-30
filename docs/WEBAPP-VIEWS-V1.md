@@ -309,7 +309,7 @@ that tile. Other tiles and navigation remain usable.
 
 ### Dashboard response
 
-The browser reads `GET /api/~dashboard` once after session discovery.
+By default the browser reads `GET /api/~dashboard` once after session discovery.
 The server applies the same session precondition and read policies as
 a collection request. The response has one key for each entity path.
 Every count and sum is a canonical decimal string in the signed 64-bit
@@ -331,6 +331,49 @@ the page and runs the generated summary function on those inputs.
 Malformed counts or missing tiles leave a retry prompt. The route
 transmits no rows or computed columns. Its work still scales with
 the number of stored rows and aggregate inputs.
+
+### Render the initial dashboard on the server
+
+For an application without accounts, pass `--render-dashboard` when
+starting the generated server. Try the [Dispatch example](../examples/webapp/dispatch.spx)
+on a private loopback port with Node.js 22 or later.
+
+```sh
+ROOT="$(mktemp -d)"
+semaprax webapp examples/webapp/dispatch.spx -o "$ROOT/site"
+node "$ROOT/site/server.mjs" --host 127.0.0.1 --port 0 --data "$ROOT/data" --render-dashboard
+```
+
+Open the printed URL, create a shipment and add parcels for it. Reload
+the home page with JavaScript disabled to read the stage totals and
+weight. A checked weight overflow leaves the stage totals visible.
+Navigation, forms and writes require JavaScript. Keep the listener
+private. Anyone with access to this example can edit the data.
+
+- The flag is off by default. It is rejected for account apps, even
+  during setup, and for offline commands. Account dashboards keep their
+  session checks. The eight generated files remain unchanged on disk.
+- Each GET or HEAD for `/` or `/index.html` computes the dashboard from
+  current data. HTML is served with `Cache-Control: no-store`. The same
+  typed summary definitions supply the page and subsequent browser
+  views. Text and attribute values are escaped. The page includes only
+  aggregate inputs and display text from the dashboard, never the rows.
+- The initial dashboard checks the embedded source and projection
+  digests against the loaded schema. Mismatch requires a reload.
+  The browser validates the embedded aggregate data just like an API
+  response. Invalid input shows a retry prompt. Only an exact match
+  reuses the visible DOM. Otherwise the browser rebuilds the view from
+  the checked values. The public digests identify versions and cannot
+  authenticate the page or its data.
+- The browser consumes that snapshot once. Further dashboard visits use
+  the live API. A URL fragment never reaches the server, so a deep link
+  also incurs the initial computation. The browser discards the snapshot
+  on those routes. `--require-projection` still applies to every ordinary
+  API read and write. The initial HTML is public to callers of the site.
+
+This trades [one fewer request for a larger HTML response](../platform-tests/webapp-browser-v1/README.md#initial-dashboard).
+Use the default for workloads dominated by deep links or expensive
+aggregates. The server scans the rows on every document request.
 
 ## Choose table columns
 

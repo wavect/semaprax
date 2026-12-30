@@ -5997,8 +5997,13 @@ server/data authority; they grant no compiler authority. Verification pending.
 
 [Typed webapp views](WEBAPP-VIEWS-V1.md) are classified in
 `webapp/model/views.rs` before building the stored schema.
-`webapp/model/dashboard.rs` binds aggregate inputs. The browser evaluates
-summaries over the rows returned by the authorized collection request.
+`webapp/model/dashboard.rs` binds aggregate inputs. The generated server
+computes those inputs over readable rows. `webapp/runtime/runtime.js`
+validates the envelope and builds the view through a supplied element
+constructor. `app.js` creates DOM nodes. For the optional
+[initial dashboard](WEBAPP-VIEWS-V1.md#render-the-initial-dashboard-on-the-server),
+`server.mjs` escapes text and attributes into HTML for account-free apps.
+`app.js` checks both version pins before using the initial inputs once.
 `webapp/model/actions.rs` classifies named transformations, and
 `webapp/translate.rs` lowers their checked expressions. Only
 `webapp/runtime/server.mjs` applies a named action to persistent data.

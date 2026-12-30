@@ -37,9 +37,10 @@ class SourceMismatch extends Error {}
 // Once advertised, keep guarded actions for this document. A missing
 // header on a later response cannot silently relax the requirement.
 let requireRowGuards = false;
+const validDigest = value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
 async function sourceFetch(url, options = {}) {
   for (const digest of [S.sourceDigest, S.projectionDigest]) {
-    if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new SourceMismatch();
+    if (!validDigest(digest)) throw new SourceMismatch();
   }
   const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest, "x-semaprax-projection": S.projectionDigest };
   // Give each exchange its own deadline. The signal stays attached
@@ -200,14 +201,34 @@ function singleRow(e, key, status, data) {
   return row;
 }
 
-async function loadRoute(target, me, setup, pin, current) {
+// Consume the public server snapshot on the first route only. A hash
+// is invisible to the server, so a deep link must discard its dashboard.
+function takeDashboard(target) {
+  const { dashboard, source, projection } = $main.dataset;
+  if (dashboard === undefined && source === undefined && projection === undefined) return null;
+  delete $main.dataset.dashboard;
+  delete $main.dataset.source;
+  delete $main.dataset.projection;
+  if (ACC || target.kind !== "dashboard") {
+    $main.replaceChildren();
+    return null;
+  }
+  if (source !== S.sourceDigest || projection !== S.projectionDigest ||
+      !validDigest(source) || !validDigest(projection)) throw new SourceMismatch();
+  let data;
+  try { data = rt.parseJSON(dashboard); } catch { throw new Error("invalid dashboard"); }
+  return rt.dashboardData(data, S);
+}
+
+async function loadRoute(target, me, setup, pin, current, initial) {
   const { kind, e, key } = target;
   const rows = Object.create(null), index = Object.create(null);
   if (kind === "dashboard") {
+    if (initial) return { rows, index, tiles: initial };
     const { status, data } = await api("GET", "/api/~dashboard", pin);
     if (!current() || (ACC && status === 401)) return null;
     if (status !== 200) throw new Error("invalid dashboard (" + status + ")");
-    return { rows, index, tiles: dashboardData(data) };
+    return { rows, index, tiles: rt.dashboardData(data, S) };
   }
   if (kind === "sessions") {
     if (!me) return { rows, index }; // Setup is not a signed-in session.
@@ -318,76 +339,6 @@ const cmp = (a, b) => (isErr(a) || isErr(b) ? isErr(a) - isErr(b) : a < b ? -1 :
 const flash = (msg) => { const old = document.getElementById("flash"); if (old) old.remove(); if (msg) $main.prepend(h("div", { class: "flash", id: "flash", role: "alert" }, msg)); };
 
 // ---- views ----
-// Validate the full envelope before publishing the route. An arithmetic
-// failure is local to a summary, but a malformed response cannot be trusted.
-function dashboardData(data) {
-  const require = (ok) => { if (!ok) throw new Error("invalid dashboard"); };
-  const keys = (o, names) => require(o && typeof o === "object" && !Array.isArray(o) &&
-    !rt.isJSONNumber(o) && Object.keys(o).length === names.length && names.every((k) => Object.hasOwn(o, k)));
-  const integer = (text, signed = false) => {
-    require(typeof text === "string" && /^(?:0|-?[1-9][0-9]{0,18})$/.test(text));
-    const n = BigInt(text);
-    require(n >= (signed ? -9223372036854775808n : 0n) && n <= 9223372036854775807n);
-    return n;
-  };
-  keys(data, entities.map((e) => e.path));
-  return entities.map((e) => {
-    const tile = data[e.path];
-    if (!e.dashboard) {
-      keys(tile, ["count", "enums"]);
-      const total = integer(tile.count), fields = e.fields.filter((f) => f.type === "enum");
-      keys(tile.enums, fields.map((f) => f.name));
-      for (const f of fields) {
-        const values = enums[f.enum], counts = tile.enums[f.name];
-        keys(counts, values);
-        require(values.reduce((sum, key) => sum + integer(counts[key]), 0n) === total);
-      }
-      return tile;
-    }
-    if (tile?.error === "overflow") {
-      keys(tile, ["error"]);
-      return null;
-    }
-    keys(tile, ["inputs"]);
-    keys(tile.inputs, e.dashboard.inputs.map((i) => i.name));
-    const inputs = Object.create(null);
-    for (const { name, kind } of e.dashboard.inputs) inputs[name] = integer(tile.inputs[name], kind === "sum");
-    if (inputs.count_rows !== undefined) {
-      const subtotals = new Map();
-      for (const { name, kind, field } of e.dashboard.inputs) {
-        if (kind !== "bool" && kind !== "case") continue;
-        const n = (subtotals.get(field) ?? 0n) + inputs[name];
-        require(n <= inputs.count_rows);
-        subtotals.set(field, n);
-      }
-    }
-    return inputs;
-  });
-}
-
-function dashboardTile(e, inputs) {
-  const open = link("#/" + e.path, e.name);
-  if (!e.dashboard) {
-    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, inputs.count),
-      e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
-        h("p", {}, h("strong", {}, f.name)),
-        enums[f.enum].map((c) => h("p", {}, `${c}: ${inputs.enums[f.name][c]}`)))));
-  }
-  try {
-    if (!inputs) throw new rt.Trap("overflow");
-    const summary = e.dashboard.render(inputs);
-    return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
-      h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
-      h("p", { class: "big" }, summary.value), summary.detail && h("p", {}, summary.detail));
-  } catch {
-    return h("div", { class: "summary" }, h("h3", {}, open), h("p", { role: "status" }, "Summary unavailable"));
-  }
-}
-
-function dashboard(tiles) {
-  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(e, tiles[i]))));
-}
-
 // A view has only the current readable row. Its results can fill text slots
 // and select a predefined emphasis, never supply markup, links or CSS.
 function customView(e, row, href) {
@@ -1486,8 +1437,9 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash;
   const target = destination(hash);
-  let tiles, links, listing, sessions;
+  let tiles, links, listing, sessions, initial;
   try {
+    if (my === 1) initial = takeDashboard(target);
     let setup = false, me = null, pin = null;
     if (ACC) {
       const s = await api("GET", "/api/session");
@@ -1499,7 +1451,7 @@ async function route() {
       setup = s.data?.setup === true && Object.keys(s.data).length === 1;
       if (!setup) me = decode(ents[ACC.entity], s.data);
     }
-    const data = await loadRoute(target, me, setup, pin, current);
+    const data = await loadRoute(target, me, setup, pin, current, initial);
     if (!current()) return;
     if (!data) return signIn();
     if (!sameSession(me, setup, pin)) clearSession();
@@ -1512,7 +1464,7 @@ async function route() {
   const { kind, path, id, key, e } = target;
   drawNav(path || "");
   let view;
-  if (kind === "dashboard") view = dashboard(tiles);
+  if (kind === "dashboard") view = rt.dashboardView(h, S, tiles);
   else if (kind === "sessions" && ME) view = sessionReview(sessions, current);
   else if (kind === "audit" && canAudit()) view = h("div", {}, h("h1", {}, "Audit log"), historyBox("/api/audit", true));
   else if (!e) view = h("p", {}, "Page not found. ", link("#/", "Dashboard"));
@@ -1524,6 +1476,8 @@ async function route() {
     view = kind === "detail" ? detailView(e, row, links, current) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   visible = { current, busy: false };
+  // Keep the already visible public dashboard only on an exact DOM match.
+  if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
 }
 // History traversal can restore an entire document, even though API

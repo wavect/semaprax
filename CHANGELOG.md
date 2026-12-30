@@ -1,3 +1,11 @@
+## Serve a Web dashboard in the first HTML response
+
+- [Dispatch](examples/webapp/dispatch.spx) shows shipment stages and
+  checked parcel weights before browser scripts run. Enable
+  [`--render-dashboard`](docs/WEBAPP-VIEWS-V1.md#render-the-initial-dashboard-on-the-server)
+  for apps without accounts. The browser checks both deployment digests
+  and reuses a matching dashboard without a second request (#3654, #3655).
+
 ## Require a ticket for each Web create
 
 - After upgrading clients, add [`--require-create-ticket`](docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)

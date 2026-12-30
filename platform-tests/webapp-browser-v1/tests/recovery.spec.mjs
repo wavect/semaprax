@@ -234,3 +234,33 @@ test("Tickets deadline during a committed POST body allows review without replay
     published([ticket], ["create"]);
   });
 });
+
+test("Tickets retries a lost create reply with the same ticket", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, review, writes, published }) => {
+    const tickets = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url() === url("api/ticket")) {
+        tickets.push(request.headers()["x-semaprax-create-ticket"]);
+      }
+    });
+    await page.route(url("api/ticket"), async route => {
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(201);
+      expect(await saved.json()).toEqual({ id: 1, ...ticket });
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Create").click();
+    await expect(alert).toContainText("may have been saved");
+    await button("Return to draft").click();
+    await ticketControls(page, false);
+    const response = page.waitForResponse(r => r.request().method() === "POST" && r.url() === url("api/ticket"));
+    await button("Create").click();
+    expect((await response).status()).toBe(409);
+    await expect(review).toBeVisible();
+    expect(tickets).toHaveLength(2);
+    expect(tickets[0]).toMatch(/^[0-9a-f]{112}$/);
+    expect(tickets[1]).toBe(tickets[0]);
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["POST", "/api/ticket"]]);
+    published([ticket], ["create"]);
+  });
+});

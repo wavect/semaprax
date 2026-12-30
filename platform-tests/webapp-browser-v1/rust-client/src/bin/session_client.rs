@@ -314,7 +314,61 @@ macro_rules! transport {
 transport!(web, writer);
 transport!(reader, readonly);
 
+fn ticket_scenario() {
+    use web::{enums::Stage, task};
+
+    let [pin, token]: [String; 2] = serde_json::from_str(&receive().unwrap()).unwrap();
+    assert_eq!(task::CREATE_FOR, ("X-Semaprax-Create-For", "task"));
+    use std::{
+        future::Future,
+        task::{Context, Poll, Waker},
+    };
+    for bad in [
+        "",
+        &token[..111],
+        &"A".repeat(112),
+        &"0".repeat(113),
+        &"g".repeat(112),
+    ] {
+        assert!(matches!(
+            task::create_ticket(bad),
+            Err(Error::InvalidResponse)
+        ));
+    }
+    let ticket = task::create_ticket(&token).unwrap();
+    let fields = task::Fields {
+        title: "Ticketed".into(),
+        points: 3,
+        stage: Stage::Open,
+        review: Stage::Open,
+    };
+    let first = ticket
+        .create(&fields)
+        .unwrap()
+        .send_with(|out| writer(out.with_session(&pin).unwrap()))
+        .unwrap();
+    assert_eq!(first.title, "Ticketed");
+    assert_eq!(first.points, 3);
+    let second = ticket
+        .create(&fields)
+        .unwrap()
+        .send_with_async(async |out| {
+            assert!(out.row.is_none());
+            assert!(out.create_ticket == Some((web::client::CREATE_TICKET_HEADER, token.as_str())));
+            writer(out.with_session(&pin).unwrap())
+        });
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        std::pin::pin!(second).poll(&mut cx),
+        Poll::Ready(Err(SendError::Client(Error::Status(409))))
+    ));
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("ticket") {
+        ticket_scenario();
+        return;
+    }
     check_contract();
     check_password();
     check_outgoing();

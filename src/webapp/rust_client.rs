@@ -630,7 +630,16 @@ pub struct Row {
     out.push_str("}\n");
 }
 
-const WRITE_BEGIN: &str = r#"pub fn create(fields: &Fields) -> Result<client::Request<Row>, client::Error> {
+const WRITE_BEGIN: &str = r#"pub const CREATE_FOR: (&str, &str) = ("X-Semaprax-Create-For", PATH);
+pub fn create_ticket(header: &str) -> Result<client::CreateTicket<Row>, client::Error> {
+    client::CreateTicket::parse(header)
+}
+impl client::CreateTicket<Row> {
+    pub fn create(&self, fields: &Fields) -> Result<client::Guarded<Row>, client::Error> {
+        self.once(PATH, fields)
+    }
+}
+pub fn create(fields: &Fields) -> Result<client::Request<Row>, client::Error> {
     client::create::<Row>(PATH, fields)
 }
 pub fn replace(id: i64, fields: &Fields) -> Result<client::Request<Row>, client::Error> {

@@ -161,6 +161,7 @@ pub(super) fn api(model: &Model) -> String {
         ));
     }
     out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&filter.<bool field>=true|false&filter.<ref field>=positive_i64&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links[?limit=N]; GET /api/audit; GET /api/~dashboard; GET|HEAD /api/~ready; GET /api/~labels?entity=<entity>\n");
+    out.push_str("For one create per draft, send X-Semaprax-Create-For with the entity path segment on GET /api/session/csrf. Forward X-Semaprax-Create-Ticket on POST /api/<entity>/once.\n");
     out.push_str("links: limit=N (canonical decimal 0..25) returns the readable total and first N labels per field\n");
     out.push_str(
         "window: append &labels=page for readable labels of displayed references on this page\n",

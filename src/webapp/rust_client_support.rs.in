@@ -27,6 +27,9 @@ pub struct Request<T> {
 }
 
 pub struct Outgoing<'a> {
+// @writer
+    pub create_ticket: Option<(&'static str, &'a str)>,
+// @common
 // @session     pub session: Option<(&'static str, &'a str)>,
     pub method: &'static str,
     pub path: &'a str,
@@ -42,6 +45,8 @@ impl<'a> Outgoing<'a> {
         IntoIterator::into_iter(pins).chain(self.row)
 // @unpinned
         std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
+// @writer
+            .chain(self.create_ticket)
 // @common
 // @session             .chain(self.session)
     }
@@ -120,6 +125,9 @@ impl<T> Request<T> {
 
     fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
         Outgoing {
+// @writer
+            create_ticket: None,
+// @common
 // @session             session: self.session_header(),
             method: self.method,
             path: &self.path,
@@ -230,36 +238,70 @@ impl<R> Snapshot<R> {
         Guarded {
             request,
             digest: self.digest.clone(),
+            header: "X-Semaprax-If-Row",
         }
+    }
+}
+
+pub const CREATE_TICKET_HEADER: &str = "X-Semaprax-Create-Ticket";
+
+/// One draft. Retain the same ticket when delivery is uncertain.
+pub struct CreateTicket<R> {
+    token: String,
+    marker: PhantomData<R>,
+}
+
+impl<R> CreateTicket<R> {
+    pub(super) fn parse(header: &str) -> Result<Self> {
+        if header.len() != 112 || !header.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(Self { token: header.to_owned(), marker: PhantomData })
+    }
+    pub(super) fn once(&self, path: &str, fields: &impl Serialize) -> Result<Guarded<R>> where R: EntityRow {
+        let mut request = create(path, fields)?;
+        request.path.push_str("/once");
+        Ok(Guarded { request, digest: self.token.clone(), header: CREATE_TICKET_HEADER })
     }
 }
 
 /// The caller must send header() with this write. A stale write is not retried.
 pub struct Guarded<T> {
     request: Request<T>,
+    header: &'static str,
     digest: String,
 }
 
 impl<T> Guarded<T> {
+    fn outgoing(&self) -> Outgoing<'_> {
+        let mut out = self.request.outgoing(None);
+        if self.header == CREATE_TICKET_HEADER {
+            out.create_ticket = Some(self.header());
+        } else {
+            out.row = Some(self.header());
+        }
+        out
+    }
+
     pub fn send_with<E>(
         self,
         send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
-        self.request.finish(send(self.request.outgoing(Some(self.header()))))
+        self.request.finish(send(self.outgoing()))
     }
 
     pub async fn send_with_async<E>(
         self,
         send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
     ) -> Result<T, SendError<E>> {
-        self.request.finish(send(self.request.outgoing(Some(self.header()))).await)
+        self.request.finish(send(self.outgoing()).await)
     }
 
     pub fn source_header(&self) -> (&'static str, &'static str) {
         self.request.source_header()
     }
     pub fn header(&self) -> (&'static str, &str) {
-        ("X-Semaprax-If-Row", &self.digest)
+        (self.header, &self.digest)
     }
     pub fn method(&self) -> &'static str {
         self.request.method()

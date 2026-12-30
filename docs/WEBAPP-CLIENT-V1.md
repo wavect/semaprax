@@ -178,6 +178,7 @@ source and compiler when the contract changes.
 | Browser list | `GET /api/{entity}/window?page=N` | 200, [page, total and rows](WEBAPP-PROJECTION-V2.md#read-a-browser-list-page) | [`window(page, &filters, sort)`](#read-a-sorted-window-from-rust) |
 | Read one | `GET /api/{entity}/{id}` | 200, row | `get(id)` |
 | Create | `POST /api/{entity}` | 201, new row | `create(&fields)` |
+| [Create once per draft](#create-once-from-rust) | `POST /api/{entity}/once` | 201, new row | `ticket.create(&fields)` |
 | Replace | `PUT /api/{entity}/{id}` | 200, updated row | `replace(id, &fields)` |
 | Delete | `DELETE /api/{entity}/{id}` | 204, empty | `delete(id)` |
 | Perform a declared action | `POST /api/{entity}/{id}/actions/{verb}` | 200, updated row | `actions::<verb>::request(id, &input)` |
@@ -658,6 +659,48 @@ fields and positive IDs. Lists require distinct IDs. Detail, replacement
 and action replies must match the requested ID. A successful delete must
 have an empty body. Even a new computed field can make a previous Rust
 client reject a response. Deploy matching schemas and clients together.
+
+## Create once from Rust
+
+A lost reply can leave the client unsure whether the server created a row.
+Request a [single-use ticket](WEBAPP-PROJECTION-V3.md#one-create-per-draft)
+before the first write. The ordinary `task::create` remains available for
+clients using the collection endpoint.
+
+1. Add the header pair `task::CREATE_FOR` to the transport's normal
+   `GET /api/session/csrf` request. Retain the CSRF cookie and token.
+2. Read `client::CREATE_TICKET_HEADER` from that response. Pass the value
+   to `task::create_ticket`. A missing or malformed value is a reason to
+   stop. Never substitute an ordinary create.
+3. Keep the typed ticket with the draft. Send the request with
+   `send_with` or `send_with_async` and forward every header from
+   `out.headers()`. Apply `with_session` first when using a session pin.
+   The ticket is separate from the optional row header.
+
+```rust
+use web::{client, task};
+
+fn prepare(
+    ticket: &client::CreateTicket<task::Row>,
+    fields: &task::Fields,
+) -> Result<client::Guarded<task::Row>, client::Error> {
+    ticket.create(fields)
+}
+```
+
+The client never retries automatically. If you choose to resubmit after an
+uncertain result, reuse the **same ticket**, CSRF seed and session. The
+server checks the ticket again immediately before publication. A used or
+stale ticket yields `Error::Status(409)`. Review current data before
+starting another draft. A 428 means the required header was missing.
+A new ticket is an independent write. The ticket grants no permissions
+and does not recover the response body.
+
+The machine-readable inventory exposes `routes.create_once` and
+`preconditions.create_ticket`. Only writable entities expose builders.
+The [live Rust session test](../platform-tests/webapp-browser-v1/rust-client/src/bin/session_client.rs)
+sent a synchronous create and an asynchronous duplicate with session and
+projection pins. The server returned 201 and 409 respectively.
 
 ## Edit a row from Rust
 

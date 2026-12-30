@@ -112,7 +112,41 @@ try {
   // Reset the shared attempt budget and verify the new credential persisted.
   fixture = await fixture.restart();
   await post(session, { login: email, password }, 401);
-  await login(replacement);
+  const ticketSession = await login(replacement);
+  const issued = await fetchLocal(session + "/csrf", { headers: {
+    cookie: ticketSession.cookie, "X-Semaprax-Projection": projectionDigest,
+    "X-Semaprax-Session": ticketSession.pin, "X-Semaprax-Create-For": "task",
+  } });
+  assert.equal(issued.status, 200);
+  const seed = issued.headers.get("set-cookie").split(";")[0];
+  const createTicket = issued.headers.get("x-semaprax-create-ticket");
+  assert.ok(/^[a-f0-9]{112}$/.test(createTicket), "invalid create ticket");
+  const csrfToken = (await issued.json()).token;
+  const ticketCookie = [ticketSession.cookie, seed].join("; ");
+  child = spawn(binary, ["ticket"], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
+  const ticketExit = once(child, "close");
+  child.stdin.write(JSON.stringify([ticketSession.pin, createTicket]) + "\n");
+  let creates = 0;
+  for await (const line of createInterface({ input: child.stdout })) {
+    let frame;
+    try { frame = JSON.parse(line); } catch { throw new Error("invalid private request frame"); }
+    const [method, path, headers, body] = frame;
+    assert.ok(method === "POST" && path === "/api/task/once", "unexpected ticket request");
+    assert.ok(JSON.stringify(headers) === JSON.stringify([
+      ["X-Semaprax-Source", sourceDigest], ["X-Semaprax-Projection", projectionDigest],
+      ["X-Semaprax-Create-Ticket", createTicket], ["X-Semaprax-Session", ticketSession.pin],
+    ]), "unexpected generated ticket headers");
+    assert.ok(body === JSON.stringify({ title: "Ticketed", points: 3, stage: "Open", review: "Open" }),
+      "unexpected ticket body");
+    const response = await fetchLocal(path, { method, body, headers: {
+      ...Object.fromEntries(headers), cookie: ticketCookie, "x-csrf-token": csrfToken,
+      "content-type": "application/json",
+    } });
+    assert.equal(response.status, creates++ === 0 ? 201 : 409);
+    child.stdin.write(JSON.stringify([response.status, await response.text()]) + "\n");
+  }
+  assert.deepEqual(await ticketExit, [0, null]);
+  assert.equal(creates, 2);
   console.log("authenticated Workboard Rust session clients passed");
 } finally {
   if (child && child.exitCode === null) child.kill();

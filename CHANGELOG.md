@@ -3,6 +3,9 @@
 - [Return to a draft](docs/WEBAPP-PROJECTION-V3.md#one-create-per-draft)
   after a lost reply without creating the same row twice. The generated
   browser retains a single-use ticket for that draft (#3631).
+- [Rust clients](docs/WEBAPP-CLIENT-V1.md#create-once-from-rust) can
+  keep the typed ticket with the draft and send it through synchronous
+  and asynchronous transports (#3632).
 
 ## Contracts on bounded loops
 

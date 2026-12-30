@@ -71,6 +71,13 @@ fn inventory(example: &str, module: &str) -> Value {
     assert!(human.status.success());
     let human = String::from_utf8(human.stdout).unwrap();
     assert!(human.contains("DELETE /api/session/others"));
+    assert!(human.contains("X-Semaprax-Create-Ticket on POST /api/<entity>/once"));
+    let ticket = &doc["preconditions"]["create_ticket"];
+    assert_eq!(ticket["issue"]["header"], "X-Semaprax-Create-For");
+    assert_eq!(ticket["required_on"], json!(["create_once"]));
+    assert_eq!(ticket["header"], "X-Semaprax-Create-Ticket");
+    assert_eq!(ticket["missing"], 428);
+    assert_eq!(ticket["rejected"], 409);
     assert!(human.contains("GET|DELETE /api/session/all (signed in, X-Semaprax-Session required)"));
     assert!(human.contains("POST /api/session/password (--self-service-password"));
     for (name, method, path, status) in [
@@ -81,6 +88,7 @@ fn inventory(example: &str, module: &str) -> Value {
         ("window", "GET", "/api/{entity}/window", 200),
         ("detail", "GET", "/api/{entity}/{id}", 200),
         ("create", "POST", "/api/{entity}", 201),
+        ("create_once", "POST", "/api/{entity}/once", 201),
         ("update", "PUT", "/api/{entity}/{id}", 200),
         ("delete", "DELETE", "/api/{entity}/{id}", 204),
         ("links", "GET", "/api/{entity}/{id}/links", 200),

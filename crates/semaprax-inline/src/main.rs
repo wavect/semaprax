@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--diagnostic-json] < source.rs"
+        "usage: semaprax-inline preview (--rust-api | --bindings | --source) [--module PATH] [--diagnostic-json] < source.rs"
     );
     eprintln!(
         "       semaprax-inline new <fresh-directory> --helper <absolute-path-to-semaprax-inline> [--callbacks | --library]"
@@ -39,11 +39,45 @@ fn main() -> ExitCode {
             create(dest, helper, example)
         }
         [cmd, flag, rest @ ..] if cmd == "preview" => {
-            let json = match rest {
-                [] => false,
-                [option] if option == "--diagnostic-json" => true,
-                _ => return usage(),
-            };
+            let mut json = false;
+            let mut module = None;
+            let mut options = rest.iter();
+            while let Some(option) = options.next() {
+                match option.as_str() {
+                    "--diagnostic-json" if !json => json = true,
+                    "--module" if module.is_none() => {
+                        let Some(path) = options.next() else {
+                            return usage();
+                        };
+                        if path.is_empty() || path.starts_with('-') {
+                            return usage();
+                        }
+                        module = Some(Path::new(path));
+                    }
+                    _ => return usage(),
+                }
+            }
+            if let Some(path) = module {
+                let result = match flag.as_str() {
+                    "--rust-api" => semaprax_inline::write_rust_api_with_module(
+                        io::stdin().lock(),
+                        io::stdout().lock(),
+                        path,
+                    ),
+                    "--source" => semaprax_inline::write_source_with_module(
+                        io::stdin().lock(),
+                        io::stdout().lock(),
+                        path,
+                    ),
+                    "--bindings" => semaprax_inline::write_bindings_with_module(
+                        io::stdin().lock(),
+                        io::stdout().lock(),
+                        path,
+                    ),
+                    _ => return usage(),
+                };
+                return preview_status(result, json);
+            }
             let result = match flag.as_str() {
                 "--rust-api" => {
                     semaprax_inline::write_rust_api(io::stdin().lock(), io::stdout().lock())

@@ -48,7 +48,7 @@ fn tool(name: &str) -> PathBuf {
     path
 }
 
-fn read_declaration(input: impl Read) -> Result<Declaration, String> {
+fn read_declaration(input: impl Read, module: Option<&Path>) -> Result<Declaration, String> {
     let mut rust = String::new();
     input
         .take(MAX_HOST + 1)
@@ -57,7 +57,10 @@ fn read_declaration(input: impl Read) -> Result<Declaration, String> {
     if rust.len() as u64 > MAX_HOST {
         return Err("Rust input exceeds 17 MiB".into());
     }
-    declaration::parse(&rust)
+    match module {
+        None => declaration::parse(&rust),
+        Some(path) => declaration::parse_with_module(&rust, Some(&input::module_source(path)?)),
+    }
 }
 
 fn selections(cmd: &mut Command, decl: &Declaration) {
@@ -137,15 +140,32 @@ impl std::error::Error for PreviewError {}
 /// Only the decoded SEMAPRAX source and selections reach the trusted builder
 /// named by `SEMAPRAX_INLINE_BUILDER`. No Cargo or native tools are needed.
 pub fn preview_rust_api(input: impl Read) -> Result<Vec<u8>, String> {
-    preview(input, Report::Capture)
+    preview(input, Report::Capture, None)
         .map(|(_, report)| report)
         .map_err(|error| PreviewError(error).to_string())
 }
 
 /// As with [preview_rust_api], buffer the entire successful response before
 /// publishing any bytes. Report a write error separately from SDK refusal.
-pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (_, report) = preview(input, Report::Capture).map_err(PreviewError)?;
+pub fn write_rust_api(input: impl Read, output: impl Write) -> Result<(), PreviewError> {
+    render_rust_api(input, output, None)
+}
+
+/// Like [write_rust_api], with an explicit SEMAPRAX file for `source file;`.
+pub fn write_rust_api_with_module(
+    input: impl Read,
+    output: impl Write,
+    path: &Path,
+) -> Result<(), PreviewError> {
+    render_rust_api(input, output, Some(path))
+}
+
+fn render_rust_api(
+    input: impl Read,
+    mut output: impl Write,
+    module: Option<&Path>,
+) -> Result<(), PreviewError> {
+    let (_, report) = preview(input, Report::Capture, module).map_err(PreviewError)?;
     output
         .write_all(&report)
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -154,8 +174,25 @@ pub fn write_rust_api(input: impl Read, mut output: impl Write) -> Result<(), Pr
 /// Write the exact SEMAPRAX source passed to the SDK after it accepts the
 /// selected declarations. This includes private helpers and authored text.
 /// Do not append a newline or copy the configured tool's report to stdout.
-pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input, Report::Discard).map_err(PreviewError)?;
+pub fn write_source(input: impl Read, output: impl Write) -> Result<(), PreviewError> {
+    render_source(input, output, None)
+}
+
+/// Like [write_source], with an explicit SEMAPRAX file for `source file;`.
+pub fn write_source_with_module(
+    input: impl Read,
+    output: impl Write,
+    path: &Path,
+) -> Result<(), PreviewError> {
+    render_source(input, output, Some(path))
+}
+
+fn render_source(
+    input: impl Read,
+    mut output: impl Write,
+    module: Option<&Path>,
+) -> Result<(), PreviewError> {
+    let (decl, _) = preview(input, Report::Discard, module).map_err(PreviewError)?;
     output
         .write_all(decl.source.as_bytes())
         .map_err(|_| PreviewError(PreviewFailure::Write))
@@ -164,8 +201,25 @@ pub fn write_source(input: impl Read, mut output: impl Write) -> Result<(), Prev
 /// Write one bindings record after SDK acceptance. v2 marks closures with a null path.
 /// v3 adds the shared host type. Only this report includes declared Rust paths.
 /// Rust resolves and checks types when building the host, never during preview.
-pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), PreviewError> {
-    let (decl, _) = preview(input, Report::Discard).map_err(PreviewError)?;
+pub fn write_bindings(input: impl Read, output: impl Write) -> Result<(), PreviewError> {
+    render_bindings(input, output, None)
+}
+
+/// Like [write_bindings], with an explicit SEMAPRAX file for `source file;`.
+pub fn write_bindings_with_module(
+    input: impl Read,
+    output: impl Write,
+    path: &Path,
+) -> Result<(), PreviewError> {
+    render_bindings(input, output, Some(path))
+}
+
+fn render_bindings(
+    input: impl Read,
+    mut output: impl Write,
+    module: Option<&Path>,
+) -> Result<(), PreviewError> {
+    let (decl, _) = preview(input, Report::Discard, module).map_err(PreviewError)?;
     let bindings: Vec<_> = decl
         .bindings
         .iter()
@@ -202,8 +256,12 @@ pub fn write_bindings(input: impl Read, mut output: impl Write) -> Result<(), Pr
         .map_err(|_| PreviewError(PreviewFailure::Write))
 }
 
-fn preview(input: impl Read, report: Report) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
-    let decl = read_declaration(input).map_err(PreviewFailure::Input)?;
+fn preview(
+    input: impl Read,
+    report: Report,
+    module: Option<&Path>,
+) -> Result<(Declaration, Vec<u8>), PreviewFailure> {
+    let decl = read_declaration(input, module).map_err(PreviewFailure::Input)?;
     let builder = env::var("SEMAPRAX_INLINE_BUILDER")
         .ok()
         .filter(|s| !s.contains(['\n', '\r']))
@@ -240,6 +298,13 @@ fn preview(input: impl Read, report: Report) -> Result<(Declaration, Vec<u8>), P
             &decl.source,
             decl.host_tokens.as_ref(),
         )));
+    }
+    if let Some(path) = module {
+        if input::module_source(path).map_err(PreviewFailure::Input)? != decl.source {
+            return Err(PreviewFailure::Input(
+                "module changed during preview".into(),
+            ));
+        }
     }
     Ok((decl, output.stdout))
 }
@@ -334,7 +399,7 @@ fn generate(decl: &Declaration, out: &Path, target: &str, file: &str) {
 /// Call once from `build.rs` with the package-relative Rust source path.
 /// A missing tool, invalid selection or rejected program stops Cargo.
 pub fn build(source: &str) {
-    compile(source, false);
+    compile(source, false, None);
 }
 
 /// Call from a dedicated local dependency directly below the application
@@ -342,7 +407,17 @@ pub fn build(source: &str) {
 /// `semaprax_inline.rs` at the dependency's crate root and import its
 /// `semaprax!` macro in the application. Only the dependency compiles FFI.
 pub fn build_adapter(source: &str) {
-    compile(source, true);
+    compile(source, true, None);
+}
+
+/// Build a `source file;` host. Both paths are relative to the application package.
+pub fn build_with_module(source: &str, module: &str) {
+    compile(source, false, Some(module));
+}
+
+/// Like [build_adapter], with an explicit application-relative SEMAPRAX module.
+pub fn build_adapter_with_module(source: &str, module: &str) {
+    compile(source, true, Some(module));
 }
 
 // Keep each pointer type beside its named field. Descriptor order need
@@ -481,7 +556,7 @@ fn owned_exports(module: &str, functions: &[declaration::OwnedFn], root: &str) -
     out
 }
 
-fn compile(source: &str, adapter: bool) {
+fn compile(source: &str, adapter: bool, module: Option<&str>) {
     let relative = Path::new(source);
     let manifest = configured("CARGO_MANIFEST_DIR");
     let (input, path) = input::resolve(&manifest, source, adapter);
@@ -499,10 +574,42 @@ fn compile(source: &str, adapter: bool) {
         target,
         "SPX-INLINE001 cross compilation is unsupported"
     );
-    let decl = read_declaration(fs::File::open(path).unwrap())
+    let module = module.map(|file| {
+        let path = input::module_path(&manifest, file, adapter);
+        println!("cargo:rerun-if-changed={}", text(&path));
+        path
+    });
+    let decl = read_declaration(fs::File::open(path).unwrap(), module.as_deref())
         .unwrap_or_else(|e| panic!("SPX-INLINE002 {e}"));
     let out = configured("OUT_DIR");
-    generate(&decl, &out, &target, text(relative));
+    generate(
+        &decl,
+        &out,
+        &target,
+        text(module.as_deref().unwrap_or(relative)),
+    );
+    let guard = if let Some(path) = module {
+        assert!(
+            input::module_source(&path).is_ok_and(|bytes| bytes == decl.source),
+            "SPX-INLINE004 module changed during SDK generation"
+        );
+        // A stale matcher can still see the same Rust token sequence. Check
+        // the actual file again in the consuming crate, including for a bridge.
+        let bytes = proc_macro2::Literal::byte_string(decl.source.as_bytes());
+        let file = proc_macro2::Literal::string(text(&path));
+        format!(
+            r#"const _: () = {{
+            const EXPECTED: &[::core::primitive::u8] = {bytes};
+            const ACTUAL: &[::core::primitive::u8] = ::core::include_bytes!({file});
+            match ACTUAL {{
+                EXPECTED => (),
+                _ => ::core::panic!("SPX-INLINE004 module changed after SDK generation"),
+            }}
+        }};"#
+        )
+    } else {
+        String::new()
+    };
 
     // Keep the matcher identical across both routes. In the adapter the
     // SDK is included once, in the dependency. $crate resolves there even
@@ -557,7 +664,7 @@ fn compile(source: &str, adapter: bool) {
     let wrapper = format!(
         r#"{before}
 macro_rules! semaprax {{
-    {checks}({pattern}) => {{ {expansion} }};
+    {checks}({pattern}) => {{ {guard} {expansion} }};
     ($($other:tt)*) => {{ compile_error!("SPX-INLINE004 declaration changed after SDK generation"); }};
 }}
 "#,

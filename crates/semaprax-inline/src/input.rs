@@ -67,6 +67,54 @@ pub(super) fn resolve(manifest: &Path, source: &str, adapter: bool) -> (PathBuf,
     (input, path)
 }
 
+/// Only the trusted build script selects a path, never the parsed host.
+pub(super) fn module_path(manifest: &Path, file: &str, adapter: bool) -> PathBuf {
+    let mut path = if adapter {
+        adapter_package(manifest)
+    } else {
+        manifest
+            .canonicalize()
+            .expect("SPX-INLINE001 cannot resolve package")
+    };
+    let relative = Path::new(file);
+    assert!(
+        relative.extension().is_some_and(|ext| ext == "spx")
+            && relative
+                .components()
+                .all(|c| matches!(c, Component::Normal(_))),
+        "SPX-INLINE001 expected a package-relative .spx module"
+    );
+    for part in relative {
+        path.push(part);
+        assert!(
+            path.symlink_metadata().is_ok_and(|m| !m.is_symlink()),
+            "SPX-INLINE001 expected a direct module path without symlinks"
+        );
+    }
+    assert!(path.is_file(), "SPX-INLINE001 expected regular module file");
+    path
+}
+
+pub(super) fn module_source(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    const LIMIT: u64 = 16 << 20;
+    if !path.extension().is_some_and(|ext| ext == "spx")
+        || !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+    {
+        return Err("expected a direct .spx file up to 16 MiB".into());
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(LIMIT + 1).read_to_string(&mut text))
+        .map_err(|_| "cannot read UTF-8 module")?;
+    if text.len() as u64 > LIMIT {
+        return Err("module exceeds 16 MiB".into());
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +148,35 @@ mod tests {
             .map(String::as_str)
             .or_else(|| error.downcast_ref::<&str>().copied());
         assert!(message.is_some_and(|s| s.starts_with("SPX-INLINE001")));
+    }
+
+    #[test]
+    fn shared_module_package_and_adapter_select_the_same_direct_file() {
+        let Package(ref root) = Package::new("shared");
+        let file = root.join("src/api.spx");
+        fs::write(&file, "module test;").unwrap();
+        let adapter = root.join("adapter");
+        for (dir, mode) in [(root, false), (&adapter, true)] {
+            assert_eq!(module_path(dir, "src/api.spx", mode), file);
+            for bad in [
+                "../api.spx",
+                "src/main.rs",
+                "missing.spx",
+                file.to_str().unwrap(),
+            ] {
+                assert!(panic::catch_unwind(|| module_path(dir, bad, mode)).is_err());
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink("src", root.join("linked")).unwrap();
+            symlink("src/api.spx", root.join("link.spx")).unwrap();
+            for bad in ["linked/api.spx", "link.spx"] {
+                assert!(panic::catch_unwind(|| module_path(root, bad, false)).is_err());
+                assert!(panic::catch_unwind(|| module_path(&adapter, bad, true)).is_err());
+            }
+        }
     }
 
     #[test]

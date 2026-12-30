@@ -1,0 +1,9 @@
+[package]
+name = "request-bridge"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[build-dependencies]
+semaprax-inline = { path = "../../../crates/semaprax-inline" }

@@ -64,6 +64,124 @@ class LiveInlineContracts(unittest.TestCase):
         self.assertEqual(failed["args"][2], "true")
         self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
 
+    def test_inline_external_module_receipt_and_refusals(self):
+        compiler, inline, builder = TOOLS
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            host, module, receipt = (
+                root / "host.rs",
+                root / "shared.spx",
+                root / "receipt.json",
+            )
+            host.write_text(
+                'semaprax! { mod math; exports ["math.identity"]; imports []; capabilities []; source file; }\n'
+            )
+            source = (
+                "module inline.math;\n"
+                '@id("math.identity") fn identity(x: i64) -> i64 ensures result == x { x }\n'
+                '@id("math.main") fn main() -> i64 { 0 }\n'
+            )
+            module.write_text(source)
+            base = [
+                sys.executable,
+                "-I",
+                "-B",
+                str(HERE / "verify_contracts.py"),
+                "--compiler",
+                compiler,
+                "--scratch",
+                str(root),
+                "--rust-source",
+                str(host),
+                "--inline",
+                inline,
+                "--builder",
+                builder,
+            ]
+
+            def run(expected, *extra):
+                proc = subprocess.run(
+                    base + list(map(str, extra)),
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    proc.returncode, expected, (proc.stderr, proc.stdout[-900:])
+                )
+                if expected == 2:
+                    self.assertEqual(proc.stdout, b"")
+                    self.assertTrue(proc.stderr)
+                else:
+                    self.assertEqual(proc.stderr, b"")
+                return proc.stdout
+
+            self.assertEqual(
+                json.loads(run(4, "--module", module))["status"], "incomplete"
+            )
+            source = source.replace("i64 { 0 }", "i64 ensures result == 0 { 0 }")
+            module.write_text(source)
+            raw = run(0, "--module", module)
+            report = json.loads(raw)
+            self.assertEqual(report["status"], "proved")
+            self.assertEqual(report["input"]["source"], digest(source.encode()))
+            self.assertEqual(report["input"]["source_kind"], "file")
+            self.assertEqual(report["input"]["rust_source"], digest(host.read_bytes()))
+            receipt.write_bytes(raw)
+            verdict = json.loads(
+                run(0, "--module", module, "--verify", receipt, "--verdict")
+            )
+            self.assertEqual(verdict["full"], digest(raw))
+            original = host.read_bytes()
+            host.write_bytes(original + b"// changed host\n")
+            run(2, "--module", module, "--verify", receipt)
+            host.write_bytes(original)
+            module.write_text(source + "\n// changed\n")
+            run(2, "--module", module, "--verify", receipt)
+            module.write_text(source)
+            link = root / "link.spx"
+            link.symlink_to(module)
+            run(2, "--module", link)
+            run(2, "--module", module, "--module", module)
+            # A different valid inline lowering cannot substitute for the file.
+            host.write_text(
+                "semaprax! { mod math; fn identity(x: i64) -> i64 { x } }\n"
+            )
+            run(2, "--module", module)
+
+    def test_external_module_projection_and_replacement(self):
+        import verify_contracts
+
+        compiler, inline, builder = map(Path, TOOLS)
+        with tempfile.TemporaryDirectory() as work:
+            host, module = Path(work) / "host.rs", Path(work) / "shared.spx"
+            host.write_text("semaprax! { mod math; }")
+            module.write_bytes(b"module math;")
+
+            def inputs():
+                return verify_contracts.inline_inputs(
+                    compiler, [host], inline, builder, module=module
+                )
+
+            with patch.object(
+                verify_contracts, "_inline_preview", return_value=b"other"
+            ):
+                with (
+                    self.assertRaisesRegex(ValueError, "projection mismatch"),
+                    inputs(),
+                ):
+                    self.fail("mismatched preview reached the proof")
+            with patch.object(
+                verify_contracts, "_inline_preview", return_value=module.read_bytes()
+            ):
+                with (
+                    self.assertRaisesRegex(ValueError, "changed during verification"),
+                    inputs(),
+                ):
+                    replacement = module.with_name("replacement.spx")
+                    replacement.write_bytes(module.read_bytes())
+                    replacement.replace(module)
+
     def check_edit(self, name, target, original, replacement):
         compiler, inline, builder = TOOLS
         example = HERE.parents[1] / "examples/calculator-rust/inline-functions" / name

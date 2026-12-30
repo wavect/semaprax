@@ -1321,6 +1321,71 @@ retains its checks, including explicit capability admission, same-thread
 calls, the crossing limit and status propagation. Rust callbacks can have
 effects before a later SEMAPRAX operation fails.
 
+## Share a SEMAPRAX file
+
+Keep a single `.spx` next to the Rust project when another caller already
+uses that source. The [request example](../../examples/request-web/consumer.rs)
+calls the same function as the browser, Swift and Kotlin clients.
+
+In `build.rs`, select both files explicitly. Both paths start at the
+application package root.
+
+```rust
+fn main() {
+    semaprax_inline::build_with_module("src/main.rs", "requests.spx");
+}
+```
+
+In `src/main.rs`, use the marker `source file;` and select stable IDs.
+
+```rust
+include!(concat!(env!("OUT_DIR"), "/semaprax_inline.rs"));
+
+semaprax! {
+    mod requests;
+    exports ["requests.step"];
+    imports [];
+    capabilities [];
+    source file;
+}
+
+fn main() -> Result<(), requests::exports::Error> {
+    let waiting = requests::exports::step(0, 0, 2)?;
+    assert_eq!(requests::exports::step(waiting, 2, 2)?, 10);
+    Ok(())
+}
+```
+
+For `#![forbid(unsafe_code)]`, put the include in a bridge crate and use
+[`build_adapter_with_module`](../../examples/request-web/bridge/build.rs).
+The host imports the bridge macro. Both paths still refer to the parent
+application. For callbacks, list imports and capabilities exactly as in
+[the literal form](#add-a-module) and grant capabilities at runtime.
+
+The build script selects a direct, package-relative UTF-8 `.spx` file up
+to 16 MiB. Parent traversal, symlink components and paths in the macro
+are refused. Cargo watches both files. The helper rechecks the module
+after SDK generation. A compile-time byte comparison in the consumer
+rejects stale generated code even when the Rust tokens are unchanged.
+The generated matcher contains the absolute path and source bytes.
+Use private, stable inputs and rebuild after moving the package.
+The [callback replay](../../scripts/opt3769.sh) changes one byte,
+checks for `SPX-INLINE004` from rustc and checks Cargo's new result.
+
+For preview, supply the file directly to the trusted helper. Use
+`--source` to print the admitted bytes or `--bindings` to inspect grants.
+These options also accept `--diagnostic-json`. Source diagnostics use
+SEMAPRAX positions. A file has no corresponding Rust literal position.
+
+```sh
+semaprax-inline preview --rust-api --module examples/request-web/requests.spx \
+  < examples/request-web/consumer.rs
+```
+
+A missing selection or a file supplied alongside a literal or function
+block is an error. Preview never expands `include_str!` or reads a path
+from Rust tokens. See the [linked example and proof](../../examples/request-web/README.md#call-the-same-reducer-from-rust).
+
 ## Keep unsafe code out of the caller
 
 The [second calculator](../../examples/calculator-rust/inline-safe/src/main.rs)

@@ -1020,6 +1020,15 @@ once, after any guard and arm effects. Failure prevents the binding and
 all subsequent statements. The existing checked SDK handles the lowered
 conditionals and locals. The native ABI and grants are unchanged.
 
+### File-backed Rust declarations
+
+The [Cargo helper](../crates/semaprax-inline/README.md#share-a-semaprax-file)
+accepts `source file;` when the trusted caller supplies one explicit module.
+The marker grants no file access. The helper uses the same standalone
+scalar SDK stdin route, requested exports, imports and capabilities as
+the literal form. The generated matcher checks the module bytes in
+addition to the Rust declaration. The native ABI remains unchanged.
+
 ### Call errors and free exports
 
 The generated admission and call errors, and `ImportError` when present,

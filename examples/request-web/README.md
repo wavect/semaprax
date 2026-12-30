@@ -47,6 +47,43 @@ against temporary data.
 (cd platform-tests/webapp-browser-v1 && SEMAPRAX_TRACKER_ROOT="$ROOT/site" ./node_modules/.bin/playwright test tests/request-tracker.spec.mjs --workers=1)
 ```
 
+## Call the same reducer from Rust
+
+The [Rust client](consumer.rs) imports `requests.step` from
+[requests.spx](requests.spx). Its [bridge](bridge/build.rs) selects
+the file and compiles the native SDK. The client forbids unsafe code.
+With the [local tool environment](../../crates/semaprax-inline/README.md#run-the-example)
+and cached dependencies, run from the repository root.
+
+```sh
+cargo run --offline --locked --manifest-path examples/request-web/Cargo.toml -j 1
+```
+
+The client checks the typed contract error for ticket zero, recovers,
+ignores a late completion, completes ticket 2, refuses reuse after
+cancellation and finishes the maximum ticket. It prints
+`Ticket 2 complete`. The Rust error carries domain
+`semaprax.native-rust-semantics.v1`, class `Contract` and code 1.
+
+Use the [proof environment](#reproduce-the-checks) and absolute paths to
+the inline helper and SDK builder. The module verifier admits pure scalar
+functions. It checks the Rust host's projection without running host code.
+
+```sh
+set -- scripts/graph_review/verify_contracts.py --compiler "$SPX" --scratch "$TMPDIR" \
+  --rust-source examples/request-web/consumer.rs --module examples/request-web/requests.spx \
+  --inline "$SEMAPRAX_INLINE" --builder "$SEMAPRAX_INLINE_BUILDER" --unique-result requests.step
+"$PYTHON" -IB "$@" > "$TMPDIR/rust-request.json"
+"$PYTHON" -IB "$@" --verify "$TMPDIR/rust-request.json" --verdict
+```
+
+In the local arm64 macOS run, all 16 obligations and scalar uniqueness
+agreed with the [Web and mobile verification](../mobile-bindings/README.md#verify-a-shared-web-and-mobile-export).
+Both checks used the same compiler, source and graph digests and revision.
+The full Rust receipt used 2,853 o200k_base tokens and replay returned
+117 (tiktoken 0.12.0). The native call and wrapper checks are separate
+from the proof.
+
 ## What the proof covers
 
 A state is a nonnegative signed word. The high bits hold the largest

@@ -205,6 +205,15 @@ the private helper and generated entry. The full report binds
 extracted module. It records both executable digests in `tools.inline`
 and `tools.builder`. Even a Rust comment edit invalidates a saved receipt.
 
+For a [file-backed host](../../examples/request-web/README.md#call-the-same-reducer-from-rust),
+pass `--module path/to/file.spx` once with `--rust-source`. Select a
+regular file within the 1 MiB review limit. A symlink at the file is
+refused. The checker copies the file into private scratch space, requires
+an exact SDK preview and checks both original files for drift. The full
+report identifies this route with `input.source_kind` set to `file`.
+The original host and module digests both participate in replay. The
+check assumes a trusted local filesystem and stable parent directories.
+
 All three projections carry `scope: inline_semaprax_only`. The proof covers
 the embedded SEMAPRAX functions. It does not check the Rust caller, the
 native bridge, build scripts or the behavior of a linked binary. The

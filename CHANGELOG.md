@@ -1,3 +1,12 @@
+## Share one SEMAPRAX module with a Rust application
+
+- [Cargo and preview](crates/semaprax-inline/README.md#share-a-semaprax-file)
+  accept an explicitly selected `.spx` file. Rust rejects an old matcher
+  after the module changes (#3769, #3770).
+- The [request client](examples/request-web/README.md#call-the-same-reducer-from-rust)
+  shares the Web and mobile reducer. Proof replay checks both the Rust
+  declaration and the selected module (#3771).
+
 ## Check mobile app startup after termination
 
 - The [SwiftUI demo](examples/mobile-bindings/README.md#ios) displayed

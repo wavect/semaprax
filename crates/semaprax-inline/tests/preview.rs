@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod owned_utf8;
+mod shared_module;
 mod state;
 
 use std::io::Write;

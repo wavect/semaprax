@@ -1,6 +1,10 @@
 //! Read a single inline declaration without expanding macros or following modules.
 use proc_macro2::{TokenStream, TokenTree};
-use syn::{bracketed, parse::ParseStream, Ident, Item, LitStr, MacroDelimiter, Token};
+use syn::{
+    bracketed,
+    parse::{ParseStream, Parser},
+    Ident, Item, LitStr, MacroDelimiter, Token,
+};
 
 mod shorthand;
 pub(crate) use shorthand::dispatch::{parse_dispatch, Pattern, Selector};
@@ -96,6 +100,10 @@ fn budget(
 }
 
 pub(super) fn parse(text: &str) -> Result<Declaration, String> {
+    parse_with_module(text, None)
+}
+
+pub(super) fn parse_with_module(text: &str, module: Option<&str>) -> Result<Declaration, String> {
     let syntax = "invalid Rust in inline host";
     budget(text.parse().map_err(|_| syntax)?, 0, 0, &mut 65_536)?;
     let file = syn::parse_file(text).map_err(|_| syntax)?;
@@ -111,7 +119,9 @@ pub(super) fn parse(text: &str) -> Result<Declaration, String> {
     {
         return Err(INVALID.into());
     }
-    let mut declaration: Declaration = item.mac.parse_body().map_err(|_| BODY)?;
+    let mut declaration = (|input: ParseStream<'_>| parse_declaration(input, module))
+        .parse2(item.mac.tokens.clone())
+        .map_err(|_| BODY)?;
     // Only validated closure groups become captures. Their literal tokens
     // are checked in separate matcher arms before use in the connector.
     declaration.pattern = matcher(item.mac.tokens.clone(), &declaration.bindings)?;
@@ -208,65 +218,76 @@ fn selection(input: ParseStream<'_>, key: &str, limit: usize) -> syn::Result<Vec
     Ok(values)
 }
 
-impl syn::parse::Parse for Declaration {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let visibility = if !input.peek(Token![pub]) {
-            ""
-        } else {
-            input.parse::<Token![pub]>()?;
-            if input.peek(syn::token::Paren) {
-                let scope;
-                syn::parenthesized!(scope in input);
-                scope.parse::<Token![crate]>()?;
-                if !scope.is_empty() {
-                    return Err(scope.error(BODY));
-                }
-                "pub(crate) "
-            } else {
-                "pub "
+fn parse_declaration(input: ParseStream<'_>, module: Option<&str>) -> syn::Result<Declaration> {
+    let visibility = if !input.peek(Token![pub]) {
+        ""
+    } else {
+        input.parse::<Token![pub]>()?;
+        if input.peek(syn::token::Paren) {
+            let scope;
+            syn::parenthesized!(scope in input);
+            scope.parse::<Token![crate]>()?;
+            if !scope.is_empty() {
+                return Err(scope.error(BODY));
             }
-        };
-        input.parse::<Token![mod]>()?;
-        let name = input.parse::<Ident>()?.to_string();
-        if !name.is_ascii() || name.starts_with("r#") || name.len() > 128 {
+            "pub(crate) "
+        } else {
+            "pub "
+        }
+    };
+    input.parse::<Token![mod]>()?;
+    let name = input.parse::<Ident>()?.to_string();
+    if !name.is_ascii() || name.starts_with("r#") || name.len() > 128 {
+        return Err(input.error(BODY));
+    }
+    input.parse::<Token![;]>()?;
+    if shorthand::starts_function(input)
+        || input.peek(shorthand::permit)
+        || input.peek(shorthand::owned)
+    {
+        if module.is_some() {
             return Err(input.error(BODY));
         }
-        input.parse::<Token![;]>()?;
-        if shorthand::starts_function(input)
-            || input.peek(shorthand::permit)
-            || input.peek(shorthand::owned)
-        {
-            return shorthand::parse(input, name, visibility);
-        }
-        let exports = selection(input, "exports", 32)?;
-        let imports = selection(input, "imports", 32)?;
-        let capabilities = selection(input, "capabilities", 64)?;
-        if exports.is_empty() || exports.iter().any(|id| imports.contains(id)) {
+        return shorthand::parse(input, name, visibility);
+    }
+    let exports = selection(input, "exports", 32)?;
+    let imports = selection(input, "imports", 32)?;
+    let capabilities = selection(input, "capabilities", 64)?;
+    if exports.is_empty() || exports.iter().any(|id| imports.contains(id)) {
+        return Err(input.error(BODY));
+    }
+    field(input, "source")?;
+    let (source, raw_start) = if input.peek(LitStr) {
+        if module.is_some() {
             return Err(input.error(BODY));
         }
-        field(input, "source")?;
         let token = literal(input)?;
         let source = token.value();
-        input.parse::<Token![;]>()?;
-        if source.len() > 16_777_216 || source.trim().is_empty() {
-            return Err(input.error(BODY));
-        }
-        Ok(Self {
-            owned: None,
-            shorthand: false,
-            host_tokens: None,
-            name,
-            visibility,
-            raw_start: raw_start(&token, &source),
-            source,
-            exports,
-            imports,
-            bindings: Vec::new(),
-            host_type: None,
-            capabilities,
-            pattern: String::new(),
-        })
+        let start = raw_start(&token, &source);
+        (source, start)
+    } else {
+        field(input, "file")?;
+        (module.ok_or_else(|| input.error(BODY))?.to_owned(), None)
+    };
+    input.parse::<Token![;]>()?;
+    if source.len() > 16_777_216 || source.trim().is_empty() {
+        return Err(input.error(BODY));
     }
+    Ok(Declaration {
+        owned: None,
+        shorthand: false,
+        host_tokens: None,
+        name,
+        visibility,
+        raw_start,
+        source,
+        exports,
+        imports,
+        bindings: Vec::new(),
+        host_type: None,
+        capabilities,
+        pattern: String::new(),
+    })
 }
 
 #[cfg(test)]
@@ -285,6 +306,67 @@ mod tests {
         }
         fn main() { println!("{}", TEXT); }
     "##;
+
+    #[test]
+    fn shared_module_exact_source_and_matcher() {
+        let host = HOST.replace(r###"source r#"a "quoted" } $name:tt"#;"###, "source file;");
+        let module = "module math;\r\n\n";
+        let declaration = parse_with_module(&host, Some(module)).unwrap();
+        assert_eq!(declaration.source, module);
+        assert_eq!(declaration.raw_start, None);
+        assert_eq!(declaration.exports, ["math.apply"]);
+        assert!(declaration.pattern.contains("source file"));
+        let replay = parse_with_module(
+            &format!("semaprax! {{ {} }}", declaration.pattern),
+            Some(module),
+        )
+        .unwrap();
+        assert_eq!(replay.pattern, declaration.pattern);
+        assert_eq!(replay.source, module);
+    }
+
+    #[test]
+    fn shared_module_refuses_missing_invalid_or_unexpected_input() {
+        let host = "semaprax! { mod math; exports [\"math.apply\"]; imports []; capabilities []; source file; }";
+        assert_eq!(parse(host).err().as_deref(), Some(BODY));
+        for module in ["", "  \n", &"x".repeat(16_777_217)] {
+            assert_eq!(
+                parse_with_module(host, Some(module)).err().as_deref(),
+                Some(BODY)
+            );
+        }
+        assert_eq!(
+            parse_with_module(HOST, Some("module math;"))
+                .err()
+                .as_deref(),
+            Some(BODY)
+        );
+        assert_eq!(
+            parse_with_module(
+                "semaprax! { mod math; fn f() -> i64 { 1 } }",
+                Some("module math;")
+            )
+            .err()
+            .as_deref(),
+            Some(BODY)
+        );
+        for bad in [
+            "file(\"x.spx\")",
+            "file::path",
+            "file.foo",
+            "\"x.spx\" file",
+        ] {
+            assert_eq!(
+                parse_with_module(
+                    &host.replace("source file", &format!("source {bad}")),
+                    Some("module math;")
+                )
+                .err()
+                .as_deref(),
+                Some(BODY)
+            );
+        }
+    }
 
     #[test]
     fn inline_visibility_is_rust_only_but_matches_the_exact_invocation() {

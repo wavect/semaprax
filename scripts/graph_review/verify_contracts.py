@@ -3,6 +3,8 @@
 import argparse
 from contextlib import contextmanager
 from pathlib import Path
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -108,7 +110,7 @@ def generate(
 MAX_RUST_HOST = 17 << 20
 
 
-def _inline_preview(host, inline, builder):
+def _inline_preview(host, inline, builder, module=None):
     # The helper only parses Rust tokens. It sends its exact lowering to
     # the specified SDK for admission before writing anything on stdout.
     with (
@@ -116,8 +118,13 @@ def _inline_preview(host, inline, builder):
         tempfile.TemporaryFile() as output,
         tempfile.TemporaryFile() as error,
     ):
+        command = [inline, "preview", "--source"]
+        if module is not None:
+            snapshot = Path(work).resolve() / "module.spx"
+            snapshot.write_bytes(module)
+            command.extend(["--module", str(snapshot)])
         preview = subprocess.run(
-            [inline, "preview", "--source"],
+            command,
             cwd=work,
             input=host,
             env={"LC_ALL": "C", "SEMAPRAX_INLINE_BUILDER": str(builder)},
@@ -136,8 +143,33 @@ def _inline_preview(host, inline, builder):
         return source
 
 
+def _read_module(path):
+    # Explicit caller-selected files only. Pin the opened descriptor as well
+    # as the pathname, using no-follow and nonblocking opens where available.
+    before = path.lstat()
+    require(
+        path.suffix == ".spx" and stat.S_ISREG(before.st_mode),
+        "expected a regular non-symlink .spx module",
+    )
+
+    def open_module(name, flags):
+        return os.open(
+            name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
+
+    with open(path, "rb", opener=open_module) as stream:
+        actual = os.fstat(stream.fileno())
+        require(
+            stat.S_ISREG(actual.st_mode) and os.path.samestat(before, actual),
+            "module changed before reading",
+        )
+        data = stream.read(review.MAX_SOURCE + 1)
+    require(0 < len(data) <= review.MAX_SOURCE, "inline module size limit")
+    return data
+
+
 @contextmanager
-def inline_inputs(compiler, hosts, inline, builder):
+def inline_inputs(compiler, hosts, inline, builder, *, module=None):
     """Keep host and tool identities stable through preview and proof."""
     require(inline and builder, "supply --inline and --builder for a Rust source")
     paths = dict(inline=inline, builder=builder)
@@ -153,15 +185,25 @@ def inline_inputs(compiler, hosts, inline, builder):
 
     require(all(p.is_file() for p in hosts), "expected a regular Rust source file")
     watched = (*hosts, compiler, inline, builder)
+    if module is not None:
+        watched += (module,)
     before = list(map(stamp, watched))
     inventory = tools()
     data = [review.read(p, MAX_RUST_HOST) for p in hosts]
+    module_data = _read_module(module) if module is not None else None
     projections = [
-        (_inline_preview(host, inline, builder), review.digest(host)) for host in data
+        (_inline_preview(host, inline, builder, module_data), review.digest(host))
+        for host in data
     ]
+    if module_data is not None:
+        require(
+            all(source == module_data for source, _ in projections),
+            "inline module projection mismatch",
+        )
     yield projections, inventory
     require(
         inventory == tools()
+        and (module is None or _read_module(module) == module_data)
         and all(
             review.read(p, MAX_RUST_HOST) == host
             for p, host in zip(hosts, data, strict=True)
@@ -171,10 +213,12 @@ def inline_inputs(compiler, hosts, inline, builder):
     )
 
 
-def generate_inline(compiler, rust_source, inline, builder, *, unique_result=None):
+def generate_inline(
+    compiler, rust_source, inline, builder, *, unique_result=None, module=None
+):
     """Prove the SDK-admitted module, with a receipt bound to its Rust host."""
     inventory = tool_ids(uniqueness=unique_result is not None)
-    with inline_inputs(compiler, [rust_source], inline, builder) as (
+    with inline_inputs(compiler, [rust_source], inline, builder, module=module) as (
         projections,
         tools,
     ):
@@ -195,6 +239,8 @@ def generate_inline(compiler, rust_source, inline, builder, *, unique_result=Non
             "tool drift",
         )
     result["input"]["rust_source"] = host_digest
+    if module is not None:
+        result["input"]["source_kind"] = "file"
     return dict(result, tools={**inventory, **tools}, scope="inline_semaprax_only")
 
 
@@ -636,6 +682,9 @@ def main():
         help="check the inline SEMAPRAX module in this Rust host",
     )
     parser.add_argument(
+        "--module", type=Path, action="append", help="external inline .spx module"
+    )
+    parser.add_argument(
         "--inline", type=Path, help="absolute semaprax-inline path for --rust-source"
     )
     parser.add_argument(
@@ -708,6 +757,11 @@ def main():
         )
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
+        require(
+            args.module is None
+            or (args.rust_source is not None and len(args.module) == 1),
+            "supply --module once with --rust-source only",
+        )
         if args.rust_source is None:
             require(
                 not (args.inline or args.builder), "inline tools require --rust-source"
@@ -723,6 +777,7 @@ def main():
                 args.inline,
                 args.builder,
                 unique_result=args.unique_result[0] if args.unique_result else None,
+                module=args.module[0] if args.module else None,
             )
         elif args.batch is None:
             result = generate(

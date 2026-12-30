@@ -209,6 +209,13 @@ pure scalar graph for the entire admitted module. Refinement binds each
 original projection to its host before publishing the report. A private
 second body carries only its own SEMAPRAX snapshot.
 
+For a [shared SEMAPRAX file](../crates/semaprax-inline/README.md#share-a-semaprax-file),
+the Cargo helper reads the build script's explicit package-relative module.
+The host supplies a marker with no path. Rust checks the selected bytes
+again in the generated matcher. For proofs, `verify_contracts` passes a
+private snapshot to the preview helper and checks its exact projection.
+The source proof covers neither the build script nor the caller.
+
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
 concrete generic execution identities. `call_terms.py` composes symbolic

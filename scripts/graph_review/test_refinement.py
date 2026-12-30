@@ -125,6 +125,54 @@ class Decisions(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "stale"):
                 r.render(doc, 4096, stale)
 
+    def test_standalone_verdict_keeps_unknown_without_witnesses(self):
+        rows = queries(
+            added_result="sat", lost_input="unknown", changed_return="unknown"
+        )
+        for row in rows:
+            if row["status"] == "sat":
+                row.update(
+                    arguments=["secret-witness"],
+                    value="private-result",
+                    checks={"detail": "private"},
+                )
+        doc = dict(
+            schema="semaprax.contract-refinement.v1",
+            authority="none",
+            profile="pure-bool-i64-calls-bitwise.v1",
+            root="sample.root",
+            signature={},
+            status="breaking",
+            violations=["added_result"],
+            queries=rows,
+            policy=policy(),
+            proofs={"before": {"status": "proved"}, "after": {"status": "proved"}},
+            observations=[{"private": "do-not-project"}],
+        )
+        full = r.render(doc)
+        wire = r.render(doc, verdict=True)
+        expected = dict(
+            schema="semaprax.contract-refinement-verdict.v1",
+            full=r.review.digest(full),
+            authority="none",
+            profile=doc["profile"],
+            root=doc["root"],
+            status="breaking",
+            policy=doc["policy"],
+            violations=["added_result"],
+            proofs={"before": "proved", "after": "proved"},
+            unknown=[row["name"] for row in rows if row["status"] == "unknown"],
+        )
+        self.assertEqual(json.loads(wire), expected)
+        self.assertNotIn("scope", json.loads(wire))
+        for hidden in (b"secret-witness", b"private-result", b"do-not-project"):
+            self.assertNotIn(hidden, wire)
+        self.assertEqual(r.render(doc, len(wire), full, verdict=True), wire)
+        with self.assertRaises(ValueError):
+            r.render(doc, len(wire) - 1, verdict=True)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            r.render(doc, len(wire), full + b" ", verdict=True)
+
     @unittest.skipUnless(importlib.util.find_spec("z3"), "local z3-solver required")
     def test_snapshot_and_tool_drift(self):
         with tempfile.TemporaryDirectory() as name:

@@ -263,3 +263,44 @@ The trusted inputs include the local toolchain, graph translation and
 solver. The command produces read-only review evidence. It issues no
 independently checkable proof certificate and makes no claim about
 production machine code or behavior outside the profile.
+
+## Request only a verdict
+
+Add `--verdict` to any comparison or single-source audit. Both include
+the root, profile, status, authority and SHA-256 digest of the complete
+receipt in `full`. Rust inputs retain `scope: inline_semaprax_only`.
+
+- `semaprax.contract-refinement-verdict.v1` keeps each proof status,
+  policy, violations and the names of all unknown queries. A confirmed
+  break can coexist with an unanswered query. An empty `unknown` list
+  can also mean the proofs blocked comparison. Check `status` first.
+- `semaprax.result-ambiguity-verdict.v1` keeps the proof and query
+  statuses, whether a specific example was proposed and whether a second
+  implementation was requested and proved. A null query means the body
+  proof blocked the search.
+
+The checker still performs all proofs and witness checks. A verdict
+omits examples, source, detailed obligations and observations. Keep the
+original receipt for replay. With `--verify` the full bytes must match
+before projection. A byte budget that cannot hold the verdict gives
+exit 2 and no JSON. Other exits are unchanged.
+
+For the [weakened Rust status example](#review-embedded-semaprax-in-rust),
+replay the same comparison with a smaller response. Expect exit 3.
+
+```sh
+review_inline --rust-before "$original" --rust-after "$CANDIDATE_RS" \
+  --same-return --require-unique --verify "$SCRATCH/comparison.json" \
+  --verdict --max-bytes 512
+```
+
+| Local output for #3652 | Bytes | o200k_base tokens |
+| --- | ---: | ---: |
+| Full receipt | 12,261 | 4,846 |
+| Verified brief with all witnesses | 1,631 | 464 |
+| Verified verdict | 445 | 135 |
+
+Counts include the final newline. Both projections bound the same full
+digest, `36f7a2452c536a03b90b78ee362cba9af3e201ab052882258f82c2c5fead24bc`.
+Token counts can vary with tool digests. These numbers measure response
+size only. Replay still reads the entire receipt.

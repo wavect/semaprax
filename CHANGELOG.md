@@ -1,3 +1,9 @@
+## Shorter review results
+
+- Request [a verdict](scripts/graph_review/REFINEMENT.md#request-only-a-verdict)
+  for a comparison or ambiguity audit with `--verdict`. The output
+  retains unresolved queries and the full receipt digest (#3652).
+
 ## Review contracts directly in Rust files
 
 - [Compare embedded modules](scripts/graph_review/REFINEMENT.md#review-embedded-semaprax-in-rust)

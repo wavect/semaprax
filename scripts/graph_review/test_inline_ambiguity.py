@@ -107,6 +107,43 @@ fn main() {{ std::fs::write({json.dumps(str(marker))}, "executed").unwrap(); }}
             self.assertEqual(brief["scope"], "inline_semaprax_only")
             self.assertEqual(brief["evidence"], digest(raw))
             self.assertEqual(brief["second"], report["second"]["snapshot"]["source"])
+            verdict = json.loads(
+                run(
+                    weak,
+                    3,
+                    *flags,
+                    "--verify",
+                    str(receipt),
+                    "--verdict",
+                    "--max-bytes",
+                    "512",
+                )
+            )
+            self.assertEqual(
+                verdict,
+                {
+                    "schema": "semaprax.result-ambiguity-verdict.v1",
+                    "full": digest(raw),
+                    "authority": "none",
+                    "scope": "inline_semaprax_only",
+                    "profile": report["profile"],
+                    "root": "math.identity",
+                    "status": "ambiguous",
+                    "proposed": True,
+                    "demonstrate": True,
+                    "demonstrated": True,
+                    "proof": "proved",
+                    "query": "sat",
+                },
+            )
+            run(
+                weak + "// host-only edit\n",
+                2,
+                *flags,
+                "--verify",
+                str(receipt),
+                "--verdict",
+            )
             run(weak + "// host-only edit\n", 2, *flags, "--verify", str(receipt))
             run(weak, 2, "--calls")
             run(weak, 2, "--source", str(host))

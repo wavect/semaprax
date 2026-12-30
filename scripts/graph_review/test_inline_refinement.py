@@ -120,6 +120,34 @@ fn main() {{ std::fs::write({json.dumps(str(marker))}, "executed").unwrap(); }}
             self.assertEqual(brief["scope"], "inline_semaprax_only")
             self.assertEqual(brief["profile"], report["profile"])
             self.assertEqual(brief["evidence"], digest(raw))
+            verdict_raw = run(
+                old, new, 3, "--verify", receipt, "--verdict", "--max-bytes", "512"
+            )
+            verdict = json.loads(verdict_raw)
+            self.assertEqual(
+                verdict,
+                {
+                    "schema": "semaprax.contract-refinement-verdict.v1",
+                    "full": digest(raw),
+                    "authority": "none",
+                    "scope": "inline_semaprax_only",
+                    "profile": report["profile"],
+                    "root": "math.apply",
+                    "status": report["status"],
+                    "policy": report["policy"],
+                    "violations": report["violations"],
+                    "proofs": {
+                        side: proof["status"]
+                        for side, proof in report["proofs"].items()
+                    },
+                    "unknown": [
+                        q["name"] for q in report["queries"] if q["status"] == "unknown"
+                    ],
+                },
+            )
+            projected = root / "verdict.json"
+            projected.write_bytes(verdict_raw)
+            run(old, new, 2, "--verify", projected)
             run(old + "// host-only change\n", new, 2, "--verify", receipt)
             run(old, new, 2, "--before", before)
 

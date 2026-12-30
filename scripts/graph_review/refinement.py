@@ -515,17 +515,49 @@ def blockers(proofs):
     return problems
 
 
-def render(report, limit=None, prior=None):
+def decision(report, wire):
+    """Project only a freshly checked result, retaining unresolved queries."""
+    common = {key: report[key] for key in ("authority", "root", "profile", "status")}
+    common["full"] = review.digest(wire)
+    if "scope" in report:
+        common["scope"] = report["scope"]
+    if report["schema"] == "semaprax.result-ambiguity.v1":
+        return dict(
+            schema="semaprax.result-ambiguity-verdict.v1",
+            **common,
+            proof=report["proof"]["status"],
+            query=report["query"]["status"] if report["query"] else None,
+            proposed=report["proposal"] is not None,
+            demonstrate=report["demonstrate"],
+            demonstrated=report["second"] is not None,
+        )
+    return dict(
+        schema="semaprax.contract-refinement-verdict.v1",
+        **common,
+        policy=report["policy"],
+        violations=report["violations"],
+        proofs={key: row["status"] for key, row in report["proofs"].items()},
+        unknown=[q["name"] for q in report["queries"] if q["status"] == "unknown"],
+    )
+
+
+def render(report, limit=None, prior=None, *, verdict=False):
     wire = review.encode(report)
     require(
         len(wire) <= review.MAX_REPORT and (prior is None or prior == wire),
         "oversized or stale refinement receipt",
     )
+    if limit is not None:
+        require(
+            type(limit) is int and 1 <= limit <= review.MAX_REPORT,
+            "invalid byte budget",
+        )
+    if verdict:
+        out = review.encode(decision(report, wire))
+        require(limit is None or len(out) <= limit, "budget cannot hold verdict")
+        return out
     if limit is None:
         return wire
-    require(
-        type(limit) is int and 1 <= limit <= review.MAX_REPORT, "invalid byte budget"
-    )
     scope = {"scope": report["scope"]} if "scope" in report else {}
     if report.get("schema") == "semaprax.result-ambiguity.v1":
         query = report["query"]
@@ -741,9 +773,10 @@ def main(argv=None):
         "--max-bytes",
         type=boundary_delta.budget(review.MAX_REPORT),
         action=boundary_delta.Once,
-        help="emit a bounded brief with complete witnesses",
+        help="bound the brief or verdict in bytes",
     )
     for option, help_text in (
+        ("verdict", "emit only the decision and full receipt digest"),
         (
             "bitwise",
             "include signed word logic and checked shifts in comparisons or audits",
@@ -773,7 +806,7 @@ def main(argv=None):
             require(args.verify.is_absolute(), "absolute receipt path required")
             prior = review.read(args.verify, review.MAX_REPORT)
         report = run_review(args)
-        wire = render(report, args.max_bytes, prior)
+        wire = render(report, args.max_bytes, prior, verdict=args.verdict)
         if args.verify is not None:
             require(
                 review.read(args.verify, review.MAX_REPORT) == prior, "receipt drift"

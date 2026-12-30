@@ -3,7 +3,7 @@ use super::{block, methods, plain, BODY};
 use proc_macro2::{Delimiter, Group, Punct, Spacing, Span, TokenStream, TokenTree};
 use std::fmt::Write as _;
 use syn::{
-    braced,
+    braced, parenthesized,
     parse::{ParseStream, Parser},
     Ident, LitBool, LitInt, Token,
 };
@@ -100,6 +100,7 @@ fn pattern(input: ParseStream<'_>, boolean: &mut Option<bool>) -> syn::Result<Pa
     } else {
         input.parse::<Token![..]>()?;
         if input.is_empty()
+            || input.peek(Token![,])
             || input.peek(Token![|])
             || input.peek(Token![if])
             || input.peek(Token![=>])
@@ -248,15 +249,119 @@ pub(super) fn operand(input: ParseStream<'_>) -> syn::Result<Group> {
     Ok(Group::new(Delimiter::Parenthesis, out))
 }
 
-pub(super) fn membership(tokens: TokenStream) -> syn::Result<Group> {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Group> {
-        let mut name = input.parse::<Ident>()?;
-        if !plain(&name.to_string()) {
+// A row denotes the product of its fields. Two rows intersect exactly
+// when all corresponding fields intersect. An empty field represents _.
+// Compare interval lists directly instead of expanding a Cartesian product.
+fn intersect(left: &[Pattern], right: &[Pattern]) -> bool {
+    left.is_empty()
+        || right.is_empty()
+        || left.iter().any(|a| {
+            right
+                .iter()
+                .any(|b| a.bounds.0 <= b.bounds.1 && b.bounds.0 <= a.bounds.1)
+        })
+}
+
+fn tuple_membership(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+    let selectors;
+    parenthesized!(selectors in input);
+    let mut names = Vec::new();
+    while !selectors.is_empty() {
+        let name = selectors.parse::<Ident>()?;
+        if names.len() == 8 || !plain(&name.to_string()) || names.contains(&name) {
+            return Err(selectors.error(BODY));
+        }
+        names.push(name);
+        if !selectors.is_empty() {
+            selectors.parse::<Token![,]>()?;
+        }
+    }
+    if names.len() < 2 {
+        return Err(input.error(BODY));
+    }
+    input.parse::<Token![,]>()?;
+    let mut kinds = vec![None; names.len()];
+    let mut count = 0;
+    let mut rows: Vec<Vec<Vec<Pattern>>> = Vec::new();
+    loop {
+        let fields;
+        parenthesized!(fields in input);
+        let mut row = Vec::new();
+        for kind in &mut kinds {
+            if !row.is_empty() {
+                fields.parse::<Token![,]>()?;
+            }
+            if fields.peek(Token![_]) {
+                fields.parse::<Token![_]>()?;
+                count += 1;
+                if count > 32 {
+                    return Err(fields.error(BODY));
+                }
+                row.push(Vec::new());
+            } else {
+                row.push(alternatives(&fields, kind, &mut count, &[])?);
+            }
+        }
+        if !fields.is_empty() {
+            fields.parse::<Token![,]>()?;
+        }
+        if !fields.is_empty()
+            || rows
+                .iter()
+                .any(|prior| prior.iter().zip(&row).all(|(a, b)| intersect(a, b)))
+        {
             return Err(input.error(BODY));
         }
-        input.parse::<Token![,]>()?;
-        let cases = alternatives(input, &mut None, &mut 0, &[])?;
-        let tests = comparisons(&mut name, &cases);
+        rows.push(row);
+        if !input.peek(Token![|]) {
+            break;
+        }
+        input.parse::<Token![|]>()?;
+    }
+    // A selector hidden behind wildcards in every row would disappear
+    // before name resolution. Keep every authored input visible to the SDK.
+    if kinds.iter().any(Option::is_none) {
+        return Err(input.error(BODY));
+    }
+
+    let mut tests = TokenStream::new();
+    for row in rows {
+        if !tests.is_empty() {
+            tests.extend(operator("||"));
+        }
+        let mut first = true;
+        for (name, cases) in names.iter_mut().zip(row) {
+            if cases.is_empty() {
+                continue;
+            }
+            if !first {
+                tests.extend(operator("&&"));
+            }
+            first = false;
+            let field = comparisons(name, &cases);
+            if cases.len() > 1 {
+                tests.extend([TokenTree::Group(Group::new(Delimiter::Parenthesis, field))]);
+            } else {
+                tests.extend(field);
+            }
+        }
+    }
+    Ok(tests)
+}
+
+pub(super) fn membership(tokens: TokenStream) -> syn::Result<Group> {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Group> {
+        let tests = if input.peek(syn::token::Paren) {
+            tuple_membership(input)?
+        } else {
+            let mut name = input.parse::<Ident>()?;
+            if !plain(&name.to_string()) {
+                return Err(input.error(BODY));
+            }
+            input.parse::<Token![,]>()?;
+            let cases = alternatives(input, &mut None, &mut 0, &[])?;
+            comparisons(&mut name, &cases)
+        };
         let group = |stream| Group::new(Delimiter::Parenthesis, stream);
         let tests = group(tests);
         if let Some(condition) = guard(input)? {

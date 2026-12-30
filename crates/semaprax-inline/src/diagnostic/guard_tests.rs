@@ -331,3 +331,30 @@ fn operand_match_locations_map_authored_tokens_only() {
         );
     }
 }
+
+#[test]
+fn tuple_membership_preserves_endpoints_and_selector_locations() {
+    let text =
+        "fn f(code:i64, n:i64) -> bool { matches!((code, n), (408 | 500..=599, 0..3) | (409, 0)) }";
+    let host: TokenStream = text.parse().unwrap();
+    let source = "fn f(code:i64, n:i64) -> bool { ((code == 408 || code >= 500 && code <= 599) && n >= 0 && n < 3 || code == 409 && n == 0) }";
+    for (generated, authored) in [
+        ("code == 408", "code, n"),
+        ("599)", "599,"),
+        ("n >=", "n),"),
+        ("3 ||", "3) |"),
+        ("409", "409,"),
+    ] {
+        assert_eq!(
+            expression_location(source, &host, source.find(generated).unwrap()),
+            Some((1, text.find(authored).unwrap() + 1)),
+            "{generated}"
+        );
+    }
+    for injected in ["code >=", "&&", "n <", "code == 409"] {
+        assert_eq!(
+            expression_location(source, &host, source.find(injected).unwrap()),
+            None
+        );
+    }
+}

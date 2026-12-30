@@ -1,3 +1,9 @@
+## Check several inputs in one inline Rust pattern
+
+- [Tuple membership](crates/semaprax-inline/README.md#test-several-values-together)
+  supports ranges, wildcard fields and a lazy guard in expressions and
+  contracts. A linked retry policy matched Rust on 182 inputs (#3736, #3737).
+
 ## Prove loops whose count depends on a previous call
 
 - The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#caller-supplied-loop-counts)

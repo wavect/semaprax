@@ -880,7 +880,7 @@ Boolean comparisons. It never runs a Rust macro. Use a scalar name
 as the first argument. Bind a computed value with `let` first so its
 effects and failures occur once. Write up to 32 disjoint literals or
 ranges of a single type, an optional `if` guard and an optional trailing
-comma. Wildcards and bindings are outside this shorthand. The same
+comma. A scalar pattern cannot be a wildcard or binding. The same
 expression works in `requires` and `ensures` with the usual purity checks.
 
 Use `bash scripts/opt3526.sh --membership-only` for the caller and stale
@@ -891,6 +891,40 @@ and 83 tokens for the explicit comparisons. Both encodings agreed with
 tiktoken 0.12.0. Checked source and Rust API previews matched exactly.
 The [proof replay](../../scripts/graph_review/VERIFY-CONTRACTS.md#membership-in-rust)
 also checks a one-code error at the upper endpoint.
+
+### Test several values together
+
+The [retry example](../../examples/calculator-rust/inline-functions/retry.rs)
+checks a status code and a zero-based attempt number. It allows up to
+three attempts for 408, 429 and 5xx, but only the first for 409.
+
+```rust
+matches!((code, attempt), (408 | 429 | 500..=599, 0..3) | (409, 0) if enabled && 1 / code >= 0)
+```
+
+The division tests guard evaluation. Passing zero skips it. The guard
+runs once after a whole tuple matches. Each field can contain disjoint
+alternatives, including ranges. A wildcard skips that field in one row,
+as in `matches!((code, enabled), (200, _) | (304, true))`. Every
+position needs a concrete pattern somewhere so the SDK checks each
+selector. Alternatives must be disjoint as tuples. For example,
+`(200, _)` overlaps `(200, true)`.
+
+Use two to eight distinct scalar names. Bind calls to locals first.
+Each position has a single type across rows. The limit of 32 counts
+every written literal, range and wildcard. This form also works in
+contracts. It expands to grouped comparisons in place and passes only
+scalars through the bridge.
+
+With the [native tools](#run-the-example) configured, run
+`bash scripts/opt3526.sh --retry-only` for 182 comparisons with Rust
+and the stale matcher check. To compare declarations, run
+`python3 -IB scripts/opt3526_tokens.py "$SEMAPRAX_INLINE" --retry-only`
+with both tiktoken 0.12.0 encodings cached. The full macro used 375
+bytes and 130 tokens against 434 bytes and 142 tokens for explicit
+comparisons on both encodings. The source and Rust API previews matched
+byte for byte. The [proof](../../scripts/graph_review/VERIFY-CONTRACTS.md#retry-policies-in-rust)
+checks the declared policy independently.
 
 ### Match a range
 

@@ -213,6 +213,22 @@ the failure at `(299, true)` by interpreter replay. Only the embedded
 SEMAPRAX is in proof scope. A [separate linked run](../../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
 checked the Rust boundary on ten inputs with both flag values.
 
+### Retry policies in Rust
+
+Use [retry.rs](../../examples/calculator-rust/inline-functions/retry.rs)
+as `--rust-source` with a fresh receipt. Its body matches status and
+attempt together. The postcondition describes the allowed combinations
+using comparisons and no division. All six obligations proved locally,
+including three for the generated entry. The 5,042-byte receipt took
+2,271 o200k_base tokens. Its verified verdict took 106.
+
+[Changing only the last status](test_inline_contracts.py) from 599 to
+598 invalidated the old receipt. Fresh interpreter replay confirmed a
+failure at code 599, attempt 1 with retries enabled. Any attempt from
+zero through two exposes this edit. Proof covers the embedded module.
+The [linked comparison](../../crates/semaprax-inline/README.md#test-several-values-together)
+exercises the caller separately.
+
 ### Arithmetic over a match in Rust
 
 Use [operand.rs](../../examples/calculator-rust/inline-functions/operand.rs)

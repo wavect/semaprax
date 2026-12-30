@@ -576,3 +576,91 @@ fn operand_match_preserves_limits_and_nested_lazy_branches() {
     assert!(parse(&operand("")).is_ok());
     assert_eq!(parse(&operand("32 => 32, ")).err().as_deref(), Some(BODY));
 }
+
+#[test]
+fn tuple_membership_guarded_composition_and_replay() {
+    let host = "semaprax! { mod math; fn f(code: i64, attempt: i64, enabled: bool) -> bool requires (matches!((code, attempt), (408 | 429 | 500..=599, 0..3) | (409, 0) if enabled && 1 / code >= 0)) ensures (result == (enabled && matches!((code, attempt), (408, _) | (409, 0)))) { enabled && matches!((code, attempt), (408 | 429 | 500..=599, 0..3) | (409, 0) if enabled && 1 / code >= 0) } }";
+    let declaration = parse(host).unwrap();
+    let compact: String = declaration.source.split_whitespace().collect();
+    for term in [
+        "code==408",
+        "code==429",
+        "code>=500",
+        "code<=599",
+        "attempt>=0",
+        "attempt<3",
+        "code==409",
+        "attempt==0",
+        "1/code>=0",
+    ] {
+        assert!(compact.contains(term), "{term}: {compact}");
+    }
+    assert!(declaration.pattern.contains("matches"));
+    let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+    assert_eq!(replay.pattern, declaration.pattern);
+    assert_eq!(replay.source, declaration.source);
+}
+
+#[test]
+fn tuple_membership_bool_open_ranges_and_selector_limit() {
+    for (params, expr) in [
+        (
+            "code: i64, active: bool",
+            "matches!((code, active), (..0, true) | (0.., false))",
+        ),
+        (
+            "a:i64,b:i64,c:i64,d:i64,e:i64,f:i64,g:i64,h:i64",
+            "matches!((a, b, c, d, e, f, g, h), (0, 1, 2, 3, 4, 5, 6, 7))",
+        ),
+        (
+            "a:i64,b:i64",
+            "matches!((a, b,), (1..=4, 2..6,) | (3..=4, 6..),)",
+        ),
+    ] {
+        let host = format!("semaprax! {{ mod m; fn test({params}) -> bool {{ {expr} }} }}");
+        let declaration = parse(&host).unwrap();
+        let replay = parse(&format!("semaprax! {{ {} }}", declaration.pattern)).unwrap();
+        assert_eq!(replay.source, declaration.source);
+        assert_eq!(replay.pattern, declaration.pattern);
+    }
+    let alternatives = (0..31)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let host = format!("semaprax! {{ mod m; fn f(a: i64, b: i64) -> bool {{ matches!((a, b), ({alternatives}, 0)) }} }}");
+    assert!(parse(&host).is_ok());
+    let overflow = host.replace(
+        &format!("{alternatives}, 0"),
+        &format!("{alternatives} | 31, 0"),
+    );
+    assert_eq!(parse(&overflow).err().as_deref(), Some(BODY));
+}
+
+#[test]
+fn tuple_membership_rejects_bad_shapes_and_overlaps() {
+    for expr in [
+        "matches!((a,), (0,))",
+        "matches!((a, b), (0, 1, 2))",
+        "matches!((a, b), (0,))",
+        "matches!((a, a), (0, 1))",
+        "matches!((a + 1, b), (0, 1))",
+        "matches!((a, b), (0 | true, 1))",
+        "matches!((a, b), (0, true) | (1, 0))",
+        "matches!((a, b), (1..=4, 2..6) | (3..=4, 5..))",
+        "matches!((a, b), (1 | 3, 2) | (3 | 4, 2))",
+        "matches!((a, b), ((0, 1), 2))",
+        "matches!((a, b), (0, _) | (0, 1))",
+        "matches!((a, b), (_, 0))",
+        "matches!((a, b), (0, 1) | (0, 1))",
+        "matches!((a, b), (0, 1) if check!(a))",
+        "matches!((a, b), (0, 1) if a = 1)",
+        "matches!((a, b), (0 || 1, 2))",
+        "matches!((a, b), (name, 1))",
+    ] {
+        let host = format!("semaprax! {{ mod m; fn f(a: i64, b: i64) -> bool {{ {expr} }} }}");
+        assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{expr}");
+    }
+    let many = "matches!((a,b,c,d,e,f,g,h,i), (0,0,0,0,0,0,0,0,0))";
+    let host = format!("semaprax! {{ mod m; fn f(a:i64,b:i64) -> bool {{ {many} }} }}");
+    assert_eq!(parse(&host).err().as_deref(), Some(BODY));
+}

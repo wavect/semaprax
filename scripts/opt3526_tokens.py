@@ -213,6 +213,13 @@ if membership.count(membership_form) != 1:
     sys.exit("Unexpected membership example.")
 explicit_membership = membership.replace(membership_form, membership_expansion)
 
+retry = block(directory / "retry.rs")
+retry_form = "matches!((code, attempt), (408 | 429 | 500..=599, 0..3) | (409, 0) if enabled && 1 / code >= 0)"
+retry_expansion = "(((code == 408 || code == 429 || code >= 500 && code <= 599) && attempt >= 0 && attempt < 3 || code == 409 && attempt == 0) && (enabled && 1 / code >= 0))"
+if retry.count(retry_form) != 1:
+    sys.exit("Unexpected retry example.")
+explicit_retry = retry.replace(retry_form, retry_expansion)
+
 pairs = [
     ("functions", literal, block(directory / "src/main.rs"), 2, 0),
     ("callback", callback, block(directory / "callback.rs"), 1, 1),
@@ -227,6 +234,7 @@ pairs = [
     ("predicates", conditional_predicates, predicates, 1, 0),
     ("operand", explicit_operand, operand, 1, 0),
     ("membership", explicit_membership, membership, 1, 0),
+    ("retry", explicit_retry, retry, 1, 0),
 ]
 if sys.argv[2:] == ["--private-only"]:
     pairs = [pair for pair in pairs if pair[0] == "private"]
@@ -246,10 +254,12 @@ elif sys.argv[2:] == ["--operand-only"]:
     pairs = [pair for pair in pairs if pair[0] == "operand"]
 elif sys.argv[2:] == ["--membership-only"]:
     pairs = [pair for pair in pairs if pair[0] == "membership"]
+elif sys.argv[2:] == ["--retry-only"]:
+    pairs = [pair for pair in pairs if pair[0] == "retry"]
 elif sys.argv[2:]:
-    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only, --tails-only, --extrema-only, --predicates-only, --operand-only or --membership-only.")
+    sys.exit("Expected a semaprax-inline executable and optional --private-only, --branches-only, --dispatch-only, --ranges-only, --tails-only, --extrema-only, --predicates-only, --operand-only --membership-only or --retry-only.")
 for name, explicit, short, exports, imports in pairs:
-    if name in ("dispatch", "ranges", "extrema", "predicates", "membership", "operand"):
+    if name in ("dispatch", "ranges", "extrema", "predicates", "membership", "operand", "retry"):
         command = [sys.argv[1], "preview", "--source"]
         if subprocess.check_output(command, input=explicit.encode()) != subprocess.check_output(
             command, input=short.encode()
@@ -282,7 +292,7 @@ encodings = [tiktoken.get_encoding(name) for name in ("o200k_base", "cl100k_base
 print("declaration form bytes o200k_base cl100k_base")
 for name, explicit, short, _, _ in pairs:
     labels = ("if", "match") if name in ("dispatch", "ranges", "predicates", "operand") else ("literal", "block")
-    if name == "membership":
+    if name in ("membership", "retry"):
         labels = ("explicit", "matches")
     if name == "extrema":
         labels = ("functions", "methods")

@@ -987,13 +987,23 @@ binding form. The original patterns remain in the Rust matcher. Generated
 control tokens and duplicate selector reads have no Rust source location.
 
 The inline [`matches!` expression](../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
-uses a named scalar and one group of up to 32 disjoint alternatives.
+accepts a named scalar and one group of up to 32 disjoint alternatives.
 It lowers to parenthesized comparisons and a single lazy guard.
-An optional trailing comma is accepted. A computed selector, wildcard,
-binding or arbitrary macro is rejected. No Rust macro resolution takes
+An optional trailing comma is accepted. A computed selector, scalar
+wildcard, binding or arbitrary macro is rejected. No Rust macro resolution takes
 place. The matcher retains the authored tokens. Diagnostics can map
 the first selector read, endpoints and guard to their original spans.
 Repeated reads and generated operators have no independent Rust span.
+
+[Tuple membership](../crates/semaprax-inline/README.md#test-several-values-together)
+accepts two to eight distinct named scalars with matching pattern arity.
+A field is a nonempty group of disjoint alternatives of one type or a
+wildcard. Each position must be constrained somewhere and have consistent
+types. Two rows overlap if their fields intersect in every position.
+Reject overlapping rows and count each literal, range or wildcard toward
+the shared limit of 32. The helper combines fields with lazy conjunction,
+rows with lazy disjunction and applies one optional guard to the group.
+There is no tuple value in the SDK or change to the wire types.
 
 A [whole predicate](../crates/semaprax-inline/README.md#match-cases-in-a-contract)
 in `requires` or `ensures` can match a named scalar. The helper uses

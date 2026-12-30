@@ -57,6 +57,13 @@ class LiveInlineContracts(unittest.TestCase):
         self.assertEqual(failed["args"], ["299", "true"])
         self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
 
+    def test_inline_retry(self):
+        failed = self.check_edit("retry.rs", "math.retry", "500..=599", "500..=598")
+        self.assertEqual(failed["args"][0], "599")
+        self.assertIn(int(failed["args"][1]), range(3))
+        self.assertEqual(failed["args"][2], "true")
+        self.assertEqual(failed["replay"]["mode"], "interpreter_trace")
+
     def check_edit(self, name, target, original, replacement):
         compiler, inline, builder = TOOLS
         example = HERE.parents[1] / "examples/calculator-rust/inline-functions" / name

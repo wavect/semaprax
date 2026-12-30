@@ -655,3 +655,41 @@ directory and another empty directory, in the same offline environment.
 ```sh
 python3 -IB benchmarks/bend2-law-v1/unroll.py --word "$WORD_SCRATCH" --scratch "$EMPTY_SCRATCH"
 ```
+
+## Two scoped iterations on unchanged input
+
+[The second experiment](../benchmarks/bend2-law-v1/unroll.py) copied the
+whole checked iteration into two sibling C scopes. Each copy tests the
+condition before changing the countdown. Both return to the same failure
+epilogue. The source and the step function stayed unchanged. This measured
+a candidate lowering on two exact archived C units. The compiler at the
+recorded source revision still emits one iteration.
+
+| One-step input | Original SEMAPRAX | Two scoped iterations | Bend |
+| --- | ---: | ---: | ---: |
+| Plain | 14.827 ms | 7.023 ms | 12.189 ms |
+| Reachable but untaken fork | 14.661 ms | 7.016 ms | 55.753 ms |
+
+These are medians of six balanced blocks on arm64 macOS, with a warmup
+for each executable. All [42 processes](../benchmarks/bend2-law-v1/evidence/scoped-iterations-v1.json)
+returned 1953391233. SEMAPRAX used the original clang O2 flags and 33,432
+executable bytes in all four cases. Bend used its archived O3 builds at
+71,288 and 71,704 bytes. The two candidate mains each contained an arm64
+`madd` with multiplier 961 and a decrement of two. This explains how the
+optimizer combined two multiplications by 31. No parallel fork ran.
+
+The [separate control harness](../benchmarks/bend2-law-v1/iteration_controls.py)
+instrumented the plain unit, selecting both step branches and checking
+20 cases per shape. Counts 0, 1, 2, 3, 4, 5 and 7 matched an independent
+oracle. Injected subtraction overflow at calls 1, 2 and 4 stopped at the
+failing call, restored call depth, preserved the caller's result sentinel
+and reported the expected arithmetic status. The receipt records the
+branch, case index, status token, result, call count and final call depth.
+
+Supply the original word and reachable-pair archives under the same
+offline runner. The transformation depends on exact authenticated bytes.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/unroll.py --word "$WORD_SCRATCH" \
+  --scratch "$EMPTY_SCRATCH" --duplicate-with-bend "$REACHABLE_PAIR_SCRATCH"
+```

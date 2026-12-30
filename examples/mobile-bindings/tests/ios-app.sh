@@ -41,8 +41,18 @@ screen() {
   [[ -s "$frame/app.png" ]] || exit 1
   mv "$frame/app.png" "$work/frame.png"
 }
+previous_pid=
 launch() {
-  sim launch "$id" "$bundle"
+  local result pid
+  sim launch "$id" "$bundle" > "$work/launch.txt"
+  result=$(cat "$work/launch.txt")
+  [[ "$result" =~ ^dev\.semaprax\.RequestDemo:\ ([0-9]+)$ ]] || return 1
+  pid=${BASH_REMATCH[1]}
+  [[ "$pid" =~ ^[1-9][0-9]{0,9}$ && "$pid" != "$previous_pid" ]] || return 1
+  (( pid <= 2147483647 )) || return 1
+  printf '%s: %s\n' "$bundle" "$pid" | cmp -s - "$work/launch.txt" || return 1
+  echo "$result"
+  previous_pid=$pid
   for ((attempt=0; attempt<12; attempt++)); do
     sleep 1
     screen
@@ -58,8 +68,10 @@ launch
 sim terminate "$id" "$bundle"
 sleep 2
 screen
-if "$work/check" "$work/frame.png"; then
-  echo "demo still visible after termination" >&2
+status=0
+"$work/check" "$work/frame.png" || status=$?
+if [[ "$status" != 1 ]]; then
+  echo "termination screen was not recognized as a non-demo screen" >&2
   exit 1
 fi
 launch

@@ -250,7 +250,9 @@ For a cold launch test, build the same app for arm64 Simulator. Use an
 arm64 Mac with Xcode and the iOS 26.5 runtime. The [test](tests/ios-app.sh)
 rejects a device bundle, creates a new iPhone 16 simulator and targets
 only its UDID. It boots, installs and launches the app, terminates it,
-then launches it again. The test deletes that simulator on exit.
+then launches it again. Each launch must report the demo bundle and a
+positive process ID on one line. The second ID must differ from the
+first. The test deletes that simulator on exit.
 
 ```sh
 xcodebuild -project "$ROOT/ios-app/RequestDemo.xcodeproj" -scheme RequestDemo \
@@ -264,7 +266,9 @@ bash "$MOBILE/tests/ios-app.sh" "$APP"
 [Apple Vision](tests/Screen.swift) checks the rendered label locally on
 each launch. It requires a single centered success with high confidence
 and rejects a recognized failure label. The intervening screen must
-lose the success label. Recognition can fail if the simulator displays
+contain other high-confidence text and lose the success label. A failed
+recognition or unreadable image cannot establish that the label
+disappeared. Recognition can fail if the simulator displays
 an alert or if the installed text recognition model gives a different
 reading. Each screenshot moves from the demo's temporary sandbox to the
 private test directory. Cleanup removes both.
@@ -275,7 +279,10 @@ Run these two tests separately. They put mock tools in a private directory
 and check that a mismatched identity stops the script before installation,
 file transfer or use of an unexpected simulator. The Android test also
 rejects stale, failed, malformed, duplicate and mixed displays as well
-as labels from the wrong package or widget class. The scripts explicitly exit on failed identity checks because
+as labels from the wrong package or widget class. The iOS test rejects
+malformed launch reports, a repeated process ID, an unreadable screen
+or a success still visible after termination. The scripts explicitly
+exit on failed identity checks because
 macOS Bash 3.2 can continue after a false standalone `[[ ... ]]` under
 `set -e`.
 
@@ -418,7 +425,9 @@ The unsigned Xcode Release bundle contained the Swift method and
 generated C symbol. Its executable targeted arm64 iOS 15 with SDK 26.5.
 A separate arm64 Simulator Release build displayed **Ticket 2 complete**
 on iOS 26.5 both before and after termination, with distinct launch PIDs.
-The intervening screen no longer showed that label. The checker rejected
+A repeat with the stricter launch check observed processes 38418 and
+38545. Vision recognized other text on the intervening screen and the
+demo label was absent. The checker rejected
 a device bundle and separate failure, duplicate, mixed and empty inputs.
 
 This example addresses the client use case in

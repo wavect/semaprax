@@ -1,8 +1,10 @@
-## Test the Android app after shrinking
+## Check Android shrinking and iOS relaunch
 
 - The [Android demo](examples/mobile-bindings/README.md#android) has
   a local R8 build. The emulator test checks the exact TextView and
   rejects duplicate or conflicting results on both launches (#3776, #3777).
+- The [iOS demo check](examples/mobile-bindings/README.md#ios) requires
+  two distinct process IDs and a readable screen between launches (#3778).
 
 ## Reuse overlapping native searches
 

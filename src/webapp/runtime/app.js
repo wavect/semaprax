@@ -852,17 +852,19 @@ function reviewMutation(method, committed, rejected = false) {
   const hash = location.hash;
   const { kind, path, id } = destination(hash);
   const target = method === "DELETE" || kind === "new" ? `#/${path}` : `#/${path}/${id}`;
+  const accountEdit = method === "PUT" && ACC && ACC.entity === path;
+  // A lost response can follow a credential change and session revocation.
+  if (kind === "new" || accountEdit)
+    for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
   let draft;
   if (rejected && kind === "new") {
-    for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
     $main.replaceChildren();
   } else if (!committed && kind === "new") {
     // Don't leave a non-idempotent submit under the user's pointer. Let
     // them recover their input before leaving, without holding passwords.
-    for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
     draft = Array.from($main.childNodes);
     $main.replaceChildren();
-  } else if (committed || method === "POST") {
+  } else if (committed || method === "POST" || accountEdit) {
     // A confirmed change or an uncertain action invalidates the old row.
     // A saved account change can also revoke the session that sent it.
     ++seq;
@@ -885,6 +887,8 @@ function reviewMutation(method, committed, rejected = false) {
   const message = rejected ? "Review current data before starting a new change."
     : committed
     ? "Change saved. Do not submit it again. Ask the operator to restart the server to repair its data files."
+    : method === "PUT" && !accountEdit
+    ? "Request failed. Your change may have been saved. Compare changes to keep your draft. Reviewing leaves this page."
     : "Request failed. Your change may have been saved. Check the current data before trying again. Reviewing leaves this page.";
   flash(h("div", {}, message, " ", review, " ", resume));
   review.focus();
@@ -930,12 +934,13 @@ async function mutate(method, url, body, finish, original, create) {
     if (err instanceof SourceMismatch) return requireReload();
     if (!dispatched) return flash("Request failed. No change was sent. Check the connection and try again.");
     reviewMutation(method, false);
+    if (view.current()) original?.interrupted?.();
   } finally { view.busy = false; }
 }
 
 // Comparison alone never changes the draft or its guard. Only an edit
 // form can explicitly accept the reviewed row as a new baseline.
-function compareChanges(e, opened, current, reapply) {
+function compareChanges(e, opened, current, reapply, submitted) {
   const result = h("div", {});
   const active = () => current() && button.isConnected;
   const compare = async () => {
@@ -958,7 +963,10 @@ function compareChanges(e, opened, current, reapply) {
           h("dt", {}, "Latest"), h("dd", {}, rt.encValue(field, latest[name]))));
       }
       result.replaceChildren(...(changes.length ? changes : ["Stored values match again."]));
-      if (reapply && changes.length) result.append(reapply(latest, fields, active));
+      const matches = submitted && rt.rowMatchInput(e, latest) === rt.rowMatchInput(e, submitted);
+      if (submitted) result.prepend(h("p", { role: "status" }, matches
+        ? "Stored values match your submission." : "Stored values differ from your submission."));
+      if (reapply && changes.length) result.append(reapply(latest, fields, active, matches));
     } catch (err) {
       if (!active()) return;
       if (err instanceof SourceMismatch) return requireReload();
@@ -1109,27 +1117,28 @@ function formView(e, row, current, proposal) {
     if (!errors.length && !canW(e, r)) errors.push({ field: "", message: `you are not allowed to save this ${e.name}` });
     return { r, errors };
   };
-  const reapply = (latest, byName, active) => {
+  const reapply = (latest, byName, active, matches) => {
     conflicts.clear();
     const groups = h("div", {}), note = h("div", { class: "err" });
     const apply = h("button", { type: "button", onclick: () => {
       if (!active() || !apply.isConnected || visible.busy) return;
-      const error = merge(latest, byName, groups);
+      // After an exact match, preserve even edits back to the original value.
+      const error = merge(latest, byName, groups, matches ? latest : row);
       if (error) note.textContent = error;
-    } }, "Reapply my edits");
+    } }, matches ? "Continue editing" : "Reapply my edits");
     return h("div", {}, note, groups, apply);
   };
-  const merge = (latest, byName, groups) => {
+  const merge = (latest, byName, groups, baseline) => {
     if (!canW(e, latest)) return "You cannot edit the reviewed row.";
     // The user can keep typing while the comparison is visible.
     const { r, errors } = draft();
     if (errors.length) return "Check your draft before reapplying edits.";
     const merged = Object.create(null), pending = [], ordered = [];
     for (const { name, label } of e.form || e.fields) {
-      const edited = r[name] !== row[name];
-      if (edited && latest[name] !== row[name] && r[name] !== latest[name]) {
+      const edited = r[name] !== baseline[name];
+      if (edited && latest[name] !== baseline[name] && r[name] !== latest[name]) {
         if (!conflicts.has(name))
-          conflicts.set(name, conflictChoice(byName.get(name), label || name, row[name], r[name], latest[name]));
+          conflicts.set(name, conflictChoice(byName.get(name), label || name, baseline[name], r[name], latest[name]));
         const choice = conflicts.get(name);
         ordered.push(choice.group);
         merged[name] = choice.resolve(r[name]);
@@ -1144,6 +1153,7 @@ function formView(e, row, current, proposal) {
     const replacement = formView(e, latest, current, merged);
     if (!replacement) return "Cannot reapply these edits to the reviewed row. Your draft is unchanged.";
     editor.replaceWith(replacement);
+    flash(null);
     replacement.querySelector('[role="status"]').focus();
   };
   const preview = e.view && !isAcc && h("section", { "aria-label": "Draft preview", hidden: true });
@@ -1202,7 +1212,10 @@ function formView(e, row, current, proposal) {
         general.append(compareChanges(e, row, current, reapply));
       } else if (res.data?.errors) show(res.data.errors);
       else show([{ field: "", message: res.data?.error || "request failed (" + res.status + ")" }]);
-    }, row && { entity: e, row }, create).finally(unlock);
+    }, row && {
+      entity: e, row,
+      interrupted: isAcc ? null : () => general.append(compareChanges(e, row, current, reapply, r)),
+    }, create).finally(unlock);
   };
   const form = h("form", { onsubmit: submit, novalidate: true }, fields, general,
     h("div", { class: "bar" }, h("button", { class: "pri", type: "submit" }, row ? "Save" : "Create"), link(row ? `#/${e.path}/${row.id}` : "#/" + e.path, "Cancel")), preview);

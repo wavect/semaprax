@@ -264,3 +264,104 @@ test("Tickets retries a lost create reply with the same ticket", async ({ page }
     published([ticket], ["create"]);
   });
 });
+
+test("Tickets compares a committed edit with its submitted snapshot after a lost reply", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes, published }) => {
+    await button("Create").click();
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    await page.goto(url("#/ticket/1/edit"));
+    const message = page.getByLabel("Message", { exact: true });
+    await expect(message).toHaveValue(ticket.message);
+    await message.fill(edited.message);
+    await page.route(url("api/ticket/1"), async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(200);
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Save").click();
+    await expect(alert).toContainText("Request failed");
+    await expect(message).toHaveValue(edited.message);
+    await message.fill("Changed after submission");
+    const before = requests.length;
+    await button("Compare changes").click();
+    const changes = page.getByRole("region", { name: "Stored changes" });
+    await expect(changes).toContainText("Stored values match your submission.");
+    await expect(changes.getByRole("button", { name: "Reapply my edits", exact: true })).toHaveCount(0);
+    await expect(message).toHaveValue("Changed after submission");
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/1"]]);
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["PUT", "/api/ticket/1"]]);
+    published([edited], ["create", "update"]);
+    await button("Continue editing").click();
+    await expect(button("Review current data")).toHaveCount(0);
+    await expect(message).toHaveValue("Changed after submission");
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/1"]]);
+    await button("Save").click();
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    published([{ ...ticket, message: "Changed after submission" }], ["create", "update", "update"]);
+  });
+});
+
+test("Tickets compares an undelivered edit and retains its row guard", async ({ page }) => {
+  await tickets(page, async ({ url, button, alert, requests, writes, published }) => {
+    await button("Create").click();
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    await page.goto(url("#/ticket/1/edit"));
+    const message = page.getByLabel("Message", { exact: true });
+    await expect(message).toHaveValue(ticket.message);
+    await message.fill(edited.message);
+    let originalGuard;
+    await page.route(url("api/ticket/1"), async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      originalGuard = route.request().headers()["x-semaprax-if-row"];
+      await route.abort("failed");
+    }, { times: 1 });
+    await button("Save").click();
+    await expect(alert).toContainText("Request failed");
+    await expect(message).toHaveValue(edited.message);
+    const before = requests.length;
+    await button("Compare changes").click();
+    const changes = page.getByRole("region", { name: "Stored changes" });
+    await expect(changes).toContainText("Stored values differ from your submission.");
+    await expect(changes).toContainText("Stored values match again.");
+    expect(requests.slice(before)).toEqual([["GET", "/api/ticket/1"]]);
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["PUT", "/api/ticket/1"]]);
+    published([ticket], ["create"]);
+    expect(originalGuard).toMatch(/^[a-f0-9]{64}$/);
+    const response = page.waitForResponse(r => r.url() === url("api/ticket/1") && r.request().method() === "PUT");
+    await button("Save").click();
+    const saved = await response;
+    expect(saved.status()).toBe(200);
+    expect(saved.request().headers()["x-semaprax-if-row"]).toBe(originalGuard);
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    published([edited], ["create", "update"]);
+  });
+});
+
+test("Tickets compares only while the interrupted editor is current", async ({ page }) => {
+  await tickets(page, async ({ url, button, review, writes, published }) => {
+    await button("Create").click();
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    await page.goto(url("#/ticket/1/edit"));
+    const row = url("api/ticket/1");
+    await page.getByLabel("Message", { exact: true }).fill(edited.message);
+    await page.route(row, route => route.abort(), { times: 1 });
+    await button("Save").click();
+    const compare = button("Compare changes");
+    await expect(compare).toBeVisible();
+    const original = await compare.elementHandle();
+    const held = new Promise(resolve => page.route(row, resolve, { times: 1 }));
+    await compare.click();
+    const route = await held;
+    const response = await route.fetch();
+    await review.click();
+    await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    await route.fulfill({ response });
+    await expect.poll(() => original.evaluate(node => node.disabled)).toBe(false);
+    expect(await original.evaluate(node => node.parentElement.textContent)).not.toContain("your submission");
+    await expect(compare).toHaveCount(0);
+    await expect(page).toHaveURL(url("#/ticket/1"));
+    expect(writes()).toEqual([["POST", "/api/ticket"], ["PUT", "/api/ticket/1"]]);
+    published([ticket], ["create"]);
+  });
+});

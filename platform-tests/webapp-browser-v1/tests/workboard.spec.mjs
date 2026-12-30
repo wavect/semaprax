@@ -1013,3 +1013,51 @@ test("Workboard locks a saving draft, restores error focus and ignores a late PU
       { title: "Submitted", points, stage: "Open", review: "Open" }]));
   } finally { await stop(fixture); }
 });
+
+test("clear an own-password draft after an uncertain dispatched save", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_WORKBOARD_ROOT to the workboard.spx projection");
+  const fixture = await start(resolve(root));
+  const url = path => new URL(path, fixture.baseURL).href;
+  const member = url("api/member/1"), csrf = url("api/session/csrf");
+  const writes = [];
+  try {
+    await createTask(page, url, "Estimate", 3);
+    await page.goto(url("#/member/1/edit"));
+    const password = page.getByLabel("password", { exact: true });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(password).toBeVisible();
+    await password.fill("replacement-passphrase");
+    const original = await password.elementHandle();
+    page.on("request", request => {
+      if (request.method() === "PUT" && request.url() === member) writes.push(request);
+    });
+
+    // No mutation is dispatched when CSRF acquisition fails.
+    await page.route(csrf, route => route.abort("failed"), { times: 1 });
+    await save.click();
+    await expect(save).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(password).toHaveValue("replacement-passphrase");
+    expect(writes).toHaveLength(0);
+
+    // The real server commits once; the browser never receives its reply.
+    await page.route(member, async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort("failed");
+    }, { times: 1 });
+    await save.click();
+    const review = page.getByRole("button", { name: "Review current data", exact: true });
+    await expect(review).toBeVisible();
+    await expect(save).toHaveCount(0);
+    await expect(page.locator("form")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Compare changes", exact: true })).toHaveCount(0);
+    expect(await original.evaluate(node => node.value)).toBe("");
+    expect(writes).toHaveLength(1);
+    const session = page.waitForResponse(response => response.url() === url("api/session") && response.request().method() === "GET");
+    await review.click();
+    expect((await session).status()).toBe(401);
+    await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+    expect(writes).toHaveLength(1);
+  } finally { await stop(fixture); }
+});

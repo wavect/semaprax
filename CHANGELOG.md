@@ -1,3 +1,10 @@
+## Recover an interrupted Web edit
+
+- [Compare a submitted edit](docs/WEBAPP-PROJECTION-V3.md#review-a-write-after-an-interrupted-request)
+  with stored values without losing later typing or sending another write.
+  Unconfirmed account updates clear the password and discard the editor
+  before the browser checks the session again (#3639, #3640).
+
 ## Guarded dispatch in inline Rust
 
 - [Group cases and guard them](crates/semaprax-inline/README.md#dispatch-on-a-scalar)

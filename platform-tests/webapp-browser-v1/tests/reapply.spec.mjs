@@ -190,3 +190,56 @@ test("Tickets reapply requires reviewed choices for every conflicting draft valu
     expect(await stored(newer)).toBe(newTag);
   });
 });
+
+test("Interrupted ticket save compares stored values before reviewed reapply", async ({ page }) => {
+  test.skip(!root, "set SEMAPRAX_TICKETS_ROOT to the tickets.spx projection");
+  const fixture = await start(root, {
+    version: 1, rows: { ticket: [{ id: "1", ...initial }] }, next: { ticket: "2" },
+  });
+  const url = path => new URL(path, fixture.baseURL).href;
+  const row = url("api/ticket/1");
+  const button = name => page.getByRole("button", { name, exact: true });
+  const message = page.getByLabel("Message", { exact: true });
+  const urgent = page.getByLabel("Urgent", { exact: true });
+  let writes = 0;
+  page.on("request", req => { if (req.url() === row && req.method() === "PUT") writes++; });
+  try {
+    await page.goto(url("#/ticket/1/edit"));
+    await expect(message).toHaveValue(initial.message);
+    await message.fill(mine);
+    await page.route(row, async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort();
+    }, { times: 1 });
+    await button("Save").click();
+    await expect(button("Compare changes")).toBeVisible();
+    expect(writes).toBe(1);
+
+    const saved = await page.request.get(row);
+    expect((await saved.json()).message).toBe(mine);
+    const csrf = await page.request.get(url("api/session/csrf"));
+    const remote = await page.request.put(row, {
+      headers: { "x-csrf-token": (await csrf.json()).token, [guard]: saved.headers()["x-semaprax-row"] },
+      data: { ...initial, message: mine, urgent: true },
+    });
+    expect(remote.status()).toBe(200);
+
+    await page.route(row, route => route.fulfill({ status: 200, contentType: "application/json", body: "{broken" }), { times: 1 });
+    await button("Compare changes").click();
+    await expect(page.getByText("Could not compare changes.")).toBeVisible();
+    await expect(button("Reapply my edits")).toHaveCount(0);
+    await button("Compare changes").click();
+    await expect(page.getByText("Stored values differ from your submission.")).toBeVisible();
+    await expect(button("Reapply my edits")).toBeVisible();
+    await button("Reapply my edits").click();
+    await expect(message).toHaveValue(mine);
+    await expect(urgent).toBeChecked();
+    expect(writes).toBe(1);
+    await button("Save").click();
+    await expect(page).toHaveURL(/#\/ticket\/1$/);
+    expect(writes).toBe(2);
+    expect(await (await page.request.get(row)).json()).toEqual({ id: 1, ...initial, message: mine, urgent: true });
+  } finally { await stop(fixture); }
+});

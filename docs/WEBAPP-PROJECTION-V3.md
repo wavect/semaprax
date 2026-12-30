@@ -936,6 +936,22 @@ outcomes. It ignores responses belonging to a view you have already left.
   the old write controls. Do not retry. Ask the operator to
   [restart the service](#stop-and-restart) to repair the mirrors.
 
+After an interrupted edit, use **Compare changes** to keep the draft.
+The browser reads the row under the current session and projection. It
+compares stored values with the exact fields sent, even if you have kept
+typing. A match does not establish who wrote the row.
+
+- If the stored row changed and matches the submission, **Continue editing**
+  keeps your current draft and adopts the reviewed row as its baseline.
+- If the stored row changed and differs from the submission, **Reapply my
+  edits** lets you review conflicts with the original row and your draft.
+- If the stored row is unchanged, the original guard still applies.
+
+Comparing alone keeps the original guard. Only **Save** sends another write.
+Account edits are excluded. After an unconfirmed account update, the
+browser clears the password and discards the editor. Review checks the
+session again and may ask you to sign in.
+
 **Review current data** reads the collection after a create or delete
 and the current detail page after an edit or action. Normal session and
 access checks apply. The review uses GET requests only. A row might have

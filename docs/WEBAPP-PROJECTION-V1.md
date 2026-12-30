@@ -229,13 +229,16 @@ the basename or output directory.
   the supplied value to the live row before mutation. DELETE does the same
   after checking access. A mismatch or malformed value returns 412 with no
   row or audit change. The edit form keeps the draft.
-- After a stale PUT on a non-account form, choose **Compare changes** to
+- After a stale PUT or an [interrupted edit](WEBAPP-PROJECTION-V3.md#review-a-write-after-an-interrupted-request)
+  on a non-account form, choose **Compare changes** to
   read just that row with the current source, projection and session headers.
   **Stored changes** shows only stored fields that differ between the row
   you opened and the latest read. Integers stay exact, strings appear in
   quotes and references show their IDs. Comparing leaves your draft and
   original row guard intact. A deployment or session mismatch clears the view.
-- When the comparison shows a change, choose **Reapply my edits** in **Stored
+- If an interrupted submission matches a changed row, **Continue editing**
+  uses that reviewed row as the baseline and keeps subsequent edits.
+  For other changes, choose **Reapply my edits** in **Stored
   changes**. This sends no request. The browser compares each typed field
   in the opened row, your current draft and the reviewed GET response.
   It keeps your edits and takes the reviewed values for fields you left

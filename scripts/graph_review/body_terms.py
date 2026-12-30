@@ -296,6 +296,15 @@ class Lowerer:
             # Their evaluation conditions can still differ (e.g. unused lets).
             if z3.eq(a, b):
                 return z3.BitVecVal(1 if op == "/" else 0, 64), z3.And(safe, valid)
+            # For ±1 only divisors ±1 yield a nonzero quotient. Recognize
+            # literal negation without simplifying arbitrary operand trees.
+            literal = a.arg(0) if z3.is_app_of(a, z3.Z3_OP_BNEG) else a
+            if z3.is_bv_value(literal) and abs(literal.as_signed_long()) == 1:
+                if op == "/":
+                    value = z3.If(b == 1, a, z3.If(b == -1, -a, 0))
+                else:
+                    value = z3.If(z3.Or(b == 1, b == -1), 0, a)
+                return value, z3.And(safe, valid)
             return (a / b if op == "/" else z3.SRem(a, b)), z3.And(safe, valid)
         return {
             "<": lambda: a < b,

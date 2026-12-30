@@ -552,3 +552,32 @@ includes the compiler digest, graph identities and full witness. Token
 counts cover the complete UTF-8 output in cl100k_base then o200k_base.
 The compact verdict omits the witness. This measures SEMAPRAX response
 size only. No competing compiler ran here.
+
+## Recursive answers
+
+The [Rattle review](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md) asked
+whether a contract determines a single result. Apply that question to the
+[tagged countdown](../../../docs/AILANG-THIRTY-SIXTH-REVIEW.md) using
+the [shift version](../../../scripts/graph_review/variant-bit-countdown.spx).
+A single Boolean in the postcondition decides whether Idle may become
+Tick(0). Both versions prove the function and its caller by induction.
+The weaker version permits two answers for Idle. This is a difference
+in the promises a caller can use. The executable body stays identical.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/recursive_answers.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Contract | Source tokens | Full bytes | Full tokens | Verdict bytes | Verdict tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Preserves Idle | 305 | 5,772 | 2,447 / 2,473 | 348 | 108 / 109 |
+| Also allows Tick(0) | 305 | 5,982 | 2,509 / 2,540 | 353 | 115 / 117 |
+
+The [driver](recursive_answers.py) formats both private copies, checks
+the answer pair and verifies each full receipt before counting tokens.
+The [local record](recursive-answer-tokens.json) includes the compiler
+and graph digests and both proposed results. Counts use tiktoken
+0.12.0 with cl100k_base followed by o200k_base. The verdict omits the
+pair and binds the full receipt. This measures local SEMAPRAX report
+size. No competing compiler ran in this experiment.

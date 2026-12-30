@@ -58,8 +58,10 @@ the second answer and leaves the function body unchanged. The solver now
 establishes uniqueness for every signed 64-bit input.
 
 Select one stable function ID with a flat Copy variant result in a single
-acyclic, monomorphic source module. Input and candidate result together
-may use up to 64 scalar slots including tags and all payloads. The checker
+monomorphic source module. For recursion, also select
+[`--variant-induction`](#unique-results-after-induction). The uniqueness
+query admits up to 64 scalar slots across inputs and candidate results,
+including tags and all payloads. The checker
 first verifies the whole module, including nonempty domains. It then asks
 whether any admitted input allows a safely checked answer that differs in
 its constructor or any field of the active constructor. Inactive storage
@@ -75,13 +77,49 @@ The full and compact reports include `uniqueness` with the selected `id`,
 | `unknown` | The extra solver query was inconclusive. Exit 4. |
 | `blocked` | The module proof failed or was incomplete. Its exit status is preserved. |
 
-A separate concrete graph evaluator executes the original body and checks
-the alternative against the same ordered requirements and guarantees.
+For acyclic modules a separate concrete graph evaluator executes the original
+body and checks the alternative against the same ordered requirements and
+guarantees. The witness contains `args`, `actual` and `alternative`.
 It refuses a disagreement. This establishes that a second value satisfies
 the contract for that input. It does not construct another implementation
 or establish a runtime resource bound. The compiler, graph translation,
 concrete evaluator and solver remain trusted. See the [focused tests](test_variant_unique.py)
 and [receipt sizes](../../benchmarks/cross-language-v1/rattle/README.md#tagged-answers).
+
+### Unique results after induction
+
+A proof that every recursive call returns an allowed value can still
+leave a caller with several permitted outcomes. Check the [shift
+countdown](variant-bit-countdown.spx) with both options together.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-bit-countdown.spx" \
+  --variant-induction --unique-result clock.down
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" > "$TMPDIR/clock.json"
+"$PYTHON" -IB "$D/verify_contracts.py" "$@" --verify "$TMPDIR/clock.json" \
+  --verdict --max-bytes 512
+```
+
+The [inductive proof](#induction-over-variant-payloads) must pass for
+every function first. The second query shares one input between two
+fresh results. Both must satisfy every guarantee safely. For example,
+an answer that reaches division by zero cannot count as a second answer.
+
+The original contract determines the tag and any active count.
+In a private copy, change only `Clock::Idle {} => false,` to
+`Clock::Idle {} => true,`. Now input Idle permits Idle and Tick(0).
+Both functions still pass. The combined command exits 3 and the witness
+contains `args` and an unordered pair of `answers`. The
+[concrete checker](variant_unique_replay.py) rechecks each proposal
+against the original clauses without running the recursive body.
+Neither answer is labeled as an observed return.
+
+This option requires a single source file and the induction profile.
+Ordinary bounded expansion cannot establish this result. The
+[regressions](test_recursive_unique.py) include a contract with two
+answers only at the largest signed count. See the [paired
+measurement](../../benchmarks/cross-language-v1/rattle/README.md#recursive-answers).
 
 ## Prove SEMAPRAX inside a Rust file
 

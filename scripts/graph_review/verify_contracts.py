@@ -389,10 +389,11 @@ def _analyze(
         require(
             type(unique_result) is str
             and unique_result in nodes
-            and not (cycles or templates or inline or variant_induction)
+            and not (templates or inline)
+            and (not cycles or variant_induction)
             and profile is not None
             and nodes[unique_result]["return_type_id"] in profile.types,
-            "expected a flat Copy variant result ID in an acyclic monomorphic module",
+            "expected a flat Copy variant result in an acyclic module or explicit variant induction",
         )
     if variant_induction:
         import induct_variants
@@ -467,7 +468,9 @@ def _analyze(
         import variant_unique
 
         limits.update(symbolic_slots=64)
-        decision = variant_unique.check(profile, nodes, unique_result, status)
+        decision = variant_unique.check(
+            profile, nodes, unique_result, status, inductive=variant_induction
+        )
         extra["uniqueness"] = decision
         if status == "proved":
             status = {
@@ -612,7 +615,7 @@ def main():
         "--unique-result",
         metavar="ID",
         action="append",
-        help="require the selected flat Copy variant return to be uniquely specified",
+        help="require one permitted flat Copy variant result (use --variant-induction for recursion)",
     )
     parser.add_argument(
         "--rank-prefix",
@@ -641,11 +644,7 @@ def main():
         )
         require(
             args.unique_result is None
-            or (
-                args.source is not None
-                and len(args.unique_result) == 1
-                and not args.variant_induction
-            ),
+            or (args.source is not None and len(args.unique_result) == 1),
             "supply --unique-result once with --source only",
         )
         tempfile.tempdir = str(args.scratch)

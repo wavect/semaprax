@@ -125,6 +125,46 @@ class BodyTermsTests(unittest.TestCase):
             unsafe = body_terms.lower(function(binary(op, integer(0), bad)))
             self.assertTrue(z3.is_false(z3.simplify(unsafe.body[1])))
 
+    def test_unit_dividends_and_signed_remainders(self):
+        for dividend, n in (
+            (integer(-1), -1),
+            (integer(1), 1),
+            (expr("unary", "i64", op="-", value=integer(1)), -1),
+        ):
+            for op in ("/", "%"):
+                terms = body_terms.lower(function(binary(op, dividend, place("x"))))
+                self.assertTrue(z3.is_app_of(terms.body[0], z3.Z3_OP_ITE))
+                for x in (body_terms.LO, -99, -2, -1, 0, 1, 2, 99, body_terms.HI):
+                    with self.subTest(op=op, n=n, x=x):
+                        ok = eval_term(terms.body[1], terms.args, x)
+                        self.assertEqual(z3.is_true(ok), x != 0)
+                        if x:
+                            q = abs(n) // abs(x) * (-1 if (n < 0) != (x < 0) else 1)
+                            expected = q if op == "/" else n - q * x
+                            actual = eval_term(terms.body[0], terms.args, x)
+                            self.assertEqual(actual.as_signed_long(), expected)
+
+    def test_unit_dividend_retains_both_operand_guards(self):
+        guarded = expr(
+            "block",
+            "i64",
+            statements=[
+                dict(
+                    kind="let",
+                    binding=dict(id="unused", type_id="i64", ownership_mode="value"),
+                    value=binary("+", place("x"), integer(1)),
+                )
+            ],
+            tail=integer(1),
+        )
+        for op in ("/", "%"):
+            for left, right in ((guarded, place("x")), (integer(-1), guarded)):
+                terms = body_terms.lower(function(binary(op, left, right)))
+                self.assertTrue(
+                    z3.is_false(eval_term(terms.body[1], terms.args, body_terms.HI))
+                )
+                self.assertTrue(z3.is_true(eval_term(terms.body[1], terms.args, 2)))
+
     def test_identical_operand_division_and_remainder(self):
         for op, expected in (("/", 1), ("%", 0)):
             same = body_terms.lower(function(binary(op, place("x"), place("x"))))

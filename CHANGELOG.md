@@ -1,3 +1,12 @@
+## Check whether a recursive contract determines the answer
+
+- Combine [variant induction and result uniqueness](scripts/graph_review/VERIFY-CONTRACTS.md#unique-results-after-induction)
+  to check two proposed answers without expanding recursive calls.
+  The [countdown example](benchmarks/cross-language-v1/rattle/README.md#recursive-answers)
+  exposes a weaker guarantee with the same source token count (#3711–#3713).
+- [Signed division proofs](scripts/graph_review/BODY_PROOF.md) use comparisons
+  for dividends of 1 and −1 while retaining all operand checks (#3714).
+
 ## Match cases in inline Rust contracts
 
 - Write [guarded cases](crates/semaprax-inline/README.md#match-cases-in-a-contract)

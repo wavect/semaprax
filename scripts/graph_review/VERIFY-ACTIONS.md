@@ -8,9 +8,31 @@ name makes the promised change.
 
 ## Try it
 
-From the repository root, use an absolute path in `SPX` to a trusted
-compiler with Web action postconditions, an absolute private directory in
-`TMPDIR` and an isolated Python environment in `PYTHON` with
+From the repository root, set `SPX` to the absolute path of a trusted
+compiler with Web action postconditions and `TMPDIR` to an absolute
+private directory. To find the available IDs, use Python 3.11 or later.
+This command works with site packages disabled.
+
+```sh
+python3 -ISB scripts/graph_review/verify_actions.py --compiler "$SPX" \
+  --scratch "$TMPDIR" --source examples/request-web/tracker.spx --list-actions
+```
+
+Look for the function name, inputs, returned fields and ID on each line.
+
+```text
+request_action_finish(state, input_ticket) -> {state}  id "requests.finish"
+```
+
+IDs use JSON quoting. An action marked `add @id` needs a stable identifier
+before verification. Discovery uses the same candidates as `--all-actions`
+and includes actions outside the proof subset. It emits no proof or receipt.
+If the compiler rejects your file, look for a diagnostic such as
+`SPX-P105 at 3:16 — expected type`. The two numbers are the line and
+column in your source. The checker shows a bounded first error and
+keeps unrecognized compiler output private.
+
+For proof, set `PYTHON` to an isolated Python interpreter with
 `z3-solver==5.5.0.0`. The checker installs nothing.
 
 ```sh

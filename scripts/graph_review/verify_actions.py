@@ -3,6 +3,7 @@
 import argparse
 from itertools import product
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,13 +33,34 @@ def tool_ids():
     return tools
 
 
-def compile_web(compiler, data, scratch):
+def refusal(errors):
+    """Retain a single bounded diagnostic, never raw compiler stderr."""
+    errors.seek(0)
+    line = errors.readline(16384).rstrip(b"\r\n").decode("utf-8", "replace")
+    match = re.fullmatch(r"error\[(SPX-[A-Z0-9-]{1,32})\]: (.+)", line)
+    if not match:
+        return "Web graph refused input"
+    code, message = match.groups()
+    location = re.search(r" at snapshot\.spx:([0-9]{1,9}:[0-9]{1,9})$", message)
+    where = ""
+    if location:
+        where = " at " + location[1]
+        message = message[: location.start()]
+    message = message.replace("snapshot.spx", "source")
+    safe = ascii(message)[1:-1]
+    if len(safe) > 768:
+        safe = safe[:765] + "..."
+    return f"{code}{where} — {safe}"
+
+
+def compile_web(compiler, data, scratch, *, evidence=True):
     require(compiler.is_absolute() and compiler.is_file(), "absolute compiler required")
     before = compiler.stat()
-    binary = regression.file_digest(compiler)
+    binary = regression.file_digest(compiler) if evidence else None
     with (
         tempfile.TemporaryDirectory(dir=scratch) as work,
         tempfile.TemporaryFile(dir=scratch) as output,
+        tempfile.TemporaryFile(dir=scratch) as errors,
     ):
         (Path(work) / "snapshot.spx").write_bytes(data)
         proc = subprocess.run(
@@ -47,10 +69,11 @@ def compile_web(compiler, data, scratch):
             env={"LC_ALL": "C"},
             stdin=subprocess.DEVNULL,
             stdout=output,
-            stderr=subprocess.DEVNULL,
+            stderr=errors,
             timeout=60,
         )
-        require(proc.returncode == 0, "Web graph refused input")
+        if proc.returncode != 0:
+            raise ValueError(refusal(errors))
         output.seek(0)
         raw = output.read(review.MAX_GRAPH + 1)
     after = compiler.stat()
@@ -267,6 +290,11 @@ def main():
         action="store_true",
         help="check every named record action or refuse the selection",
     )
+    select.add_argument(
+        "--list-actions",
+        action="store_true",
+        help="list action candidates, fields and IDs without running the solver",
+    )
     output = parser.add_mutually_exclusive_group()
     output.add_argument(
         "--verdict", action="store_true", help="return a bounded JSON summary"
@@ -284,6 +312,17 @@ def main():
             "private absolute scratch required",
         )
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
+        if args.list_actions:
+            require(
+                not (args.verify or args.verdict or args.explain),
+                "listing takes no proof options",
+            )
+            data = review.read(args.source, review.MAX_SOURCE)
+            raw, _ = compile_web(args.compiler, data, args.scratch, evidence=False)
+            wire = action_projection.listing(review.decode(raw), args.max_bytes)
+            require(review.read(args.source, review.MAX_SOURCE) == data, "source drift")
+            sys.stdout.buffer.write(wire)
+            return 0
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
         report = generate(args)
         full = review.encode(report)

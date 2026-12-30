@@ -1,6 +1,7 @@
 """Bind checked Web changes to scalar result places by field identity."""
 
 from copy import deepcopy
+import json
 import re
 
 import call_eval
@@ -116,7 +117,7 @@ def _action_result(node, declarations):
     return fields
 
 
-def project(graph, roots):
+def _declarations(graph):
     require(
         graph["schema"] == "semaprax.webapp.graph.v1"
         and graph["node_schema"] == "semaprax.graph.v10"
@@ -124,22 +125,6 @@ def project(graph, roots):
         and graph["permits"] == []
         and 0 < len(graph["nodes"]) <= 10000,
         "expected a pure Web library",
-    )
-    if roots is None:
-        # Enumerate before applying proof restrictions. In particular a
-        # non-scalar field must block this request, not disappear from it.
-        record_types = {n["type_id"] for n in graph["nodes"] if n["kind"] == "record"}
-        roots = [
-            n["id"]
-            for n in graph["nodes"]
-            if n["kind"] == "function"
-            and "_action_" in n["name"]
-            and n["return_type_id"] in record_types
-        ]
-        require(roots, "no record-returning Web actions found")
-    require(
-        0 < len(roots) <= prove_body.MAX_FUNCTIONS and len(set(roots)) == len(roots),
-        "select distinct actions",
     )
     declarations = {}
     for node in graph["nodes"]:
@@ -152,6 +137,68 @@ def project(graph, roots):
             "duplicate or reserved declaration",
         )
         declarations[key] = node
+    return declarations
+
+
+def _candidates(declarations):
+    records = {}
+    for node in declarations.values():
+        if node["kind"] == "record":
+            key = node["type_id"]
+            require(key not in records, "ambiguous action result record")
+            records[key] = node
+    actions = [
+        n
+        for n in declarations.values()
+        if n["kind"] == "function"
+        and "_action_" in n["name"]
+        and n["return_type_id"] in records
+    ]
+    require(actions, "no record-returning Web actions found")
+    return actions, records
+
+
+def listing(graph, limit):
+    declarations = _declarations(graph)
+    candidates, records = _candidates(declarations)
+    output = bytearray()
+
+    def label(name):
+        return (
+            name if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name) else json.dumps(name)
+        )
+
+    for node in candidates:
+        record = records[node["return_type_id"]]
+        params = ", ".join(label(p["name"]) for p in node["params"])
+        fields = ", ".join(label(declarations[k]["name"]) for k in record["fields"])
+        identity = (
+            "id " + json.dumps(node["id"])
+            if node.get("persistent") is True
+            and node.get("identity_origin") == "explicit"
+            else "add @id"
+        )
+        output.extend(
+            f"{label(node['name'])}({params}) -> {{{fields}}}  {identity}\n".encode()
+        )
+        require(len(output) <= limit, "response limit")
+    return bytes(output)
+
+
+def project(graph, roots):
+    declarations = _declarations(graph)
+    if roots is None:
+        # Enumerate before applying proof restrictions.
+        candidates, _ = _candidates(declarations)
+        roots = [n["id"] for n in candidates]
+    require(
+        0 < len(roots) <= prove_body.MAX_FUNCTIONS and len(set(roots)) == len(roots),
+        "select distinct actions",
+    )
+    require(
+        all(root in declarations for root in roots),
+        "unknown action. Use --list-actions to inspect available actions",
+    )
     fields, selected, pending = {}, {}, list(roots)
     while pending:
         key = pending.pop()

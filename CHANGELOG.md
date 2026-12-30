@@ -1,3 +1,10 @@
+## Find Web actions without a solver
+
+- [List actions](scripts/graph_review/VERIFY-ACTIONS.md#try-it) with
+  `--list-actions`. See parameters, result fields and missing IDs.
+  Compiler errors now include the code and source location when
+  available (#3791, #3792).
+
 ## Check coordinated Web changes
 
 - [Reserve stock](scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together)

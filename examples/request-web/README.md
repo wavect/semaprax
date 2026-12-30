@@ -43,7 +43,9 @@ Cancel. The Finish guarantee catches the wiring error before saving.
 This is an account-free local app. Anyone with access can submit actions
 or delete a row. A new row has its own sequence. The reducer proof applies to
 the scalar source. You can also [check all three action functions](../../scripts/graph_review/VERIFY-ACTIONS.md)
-before launching the app. Use the [same proof environment](#reproduce-the-checks).
+before launching the app. To see the action IDs and fields without a
+solver, replace `--all-actions --explain` with `--list-actions`. For proof,
+use the [same proof environment](#reproduce-the-checks).
 
 ```sh
 "$PYTHON" -IB scripts/graph_review/verify_actions.py --compiler "$SPX" \

@@ -96,6 +96,28 @@ Operators of one level group from the left.
 - `&` before a value or a type is not an operator. It keeps `SPX-P002`; pass the
   name alone.
 
+### A fixed low-word multiplier
+
+For a fixed multiplier of 31, the following expression returns the
+unsigned low word of the mathematical `acc × 31 + n` for any two signed
+`i64` inputs. Use it when writing a small standalone module.
+
+```semaprax
+let mask = 4294967295;
+(acc & mask) * 31 + (n & mask) & mask
+```
+
+The two input masks bound the product and sum by 31 × (2³² − 1) and
+32 × (2³² − 1) respectively. Both fit in `i64`. Replacing either
+operand by its low word preserves the residue, and the final mask
+selects that residue. Masking only the final result would leave a
+checked overflow at `acc = 9223372036854775807`.
+
+This bound depends on the multiplier. For an arbitrary signed factor
+use [`std.num.overflow.wrapping_mul_add_u32`](STANDARD-LIBRARY-V1.md#low-word-multiply-add).
+The [standalone comparison](BEND2-REVIEW.md#fixed-multiplier-source-cost)
+measures the cost of the two spellings.
+
 ## Ordering and magnitude on `i64`
 
 | Name | Persistent identity | Signature | Meaning |

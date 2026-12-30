@@ -212,6 +212,59 @@ class LiveProof(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous builtin identity"):
             impact.checked(review.encode(graph), data, binary, allow_bitwise=True)
 
+    def test_fixed_fixture_word_branch_is_safe_and_modular(self):
+        import body_proof
+        import body_terms
+        import impact
+        import review
+        import z3
+
+        fixtures = CLI.parents[2] / "benchmarks/bend2-law-v1/fixtures/reachable-pair-v1"
+        branches = []
+        for name in ("plain-fixed.spx", "pair-fixed.spx"):
+            lines = (fixtures / name).read_text(encoding="utf-8").splitlines()
+            matches = [line for line in lines if line.startswith("    if rare {")]
+            self.assertEqual(len(matches), 1)
+            self.assertIn("} else {", matches[0])
+            branches.append(
+                matches[0].split("} else {", 1)[1].rsplit("}", 1)[0].strip()
+            )
+        self.assertEqual(branches[0], branches[1])
+        text = (
+            'module words;\n@id("app.main") fn main() -> i64 ensures result == 0 { 0 }\n'
+            '@id("words.branch") fn branch(acc: i64, n: i64) -> i64 '
+            "ensures result >= 0 && result <= 4294967295 { " + branches[0] + " }\n"
+        )
+        proc, report = self.run_cli(text)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(
+            [row["id"] for row in report["rows"]], ["app.main", "words.branch"]
+        )
+        data = text.encode()
+        raw, binary = review.compile_snapshot(Path(SPX), data)
+        self.assertEqual(report["graph"], review.digest(raw))
+        _, nodes, _ = impact.checked(raw, data, binary, allow_bitwise=True)
+        terms = body_terms.lower(nodes["words.branch"], allow_bitwise=True)
+        self.assertEqual(terms.pre, [])
+        acc, n = [z3.Extract(31, 0, arg) for arg in terms.args]
+        expected = z3.ZeroExt(32, acc * z3.BitVecVal(31, 32) + n)
+        mismatch = z3.Or(z3.Not(terms.body[1]), terms.body[0] != expected)
+        self.assertEqual(body_proof._check([mismatch], terms.args), ("unsat", None))
+
+        # A final mask cannot make an earlier checked multiplication safe.
+        unsafe = text.replace("(acc & mask) * 31", "acc * 31")
+        self.assertNotEqual(unsafe, text)
+        data = unsafe.encode()
+        raw, binary = review.compile_snapshot(Path(SPX), data)
+        _, nodes, _ = impact.checked(raw, data, binary, allow_bitwise=True)
+        terms = body_terms.lower(nodes["words.branch"], allow_bitwise=True)
+        safety = z3.substitute(
+            terms.body[1],
+            (terms.args[0], z3.BitVecVal((1 << 63) - 1, 64)),
+            (terms.args[1], z3.BitVecVal(0, 64)),
+        )
+        self.assertTrue(z3.is_false(z3.simplify(safety)))
+
     def test_bitwise_mask_does_not_hide_overflow(self):
         text = source(body="i64_bit_and(x + 1, 0)").replace("app.main", "z.main")
         proc, report = self.run_cli(text)

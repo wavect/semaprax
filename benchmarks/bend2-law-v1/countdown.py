@@ -20,12 +20,27 @@ spec.loader.exec_module(w)
 
 RECEIPT = Path(__file__).resolve().parent / "evidence/word-comparison-v1.json"
 RECEIPT_SHA256 = "89c2fb4c594cdbb6d10d9b3d2064e1e06f12b180067bcae27f87c9449bdef113"
-NEW = ("plain-two.spx", "pair-two.spx")
-CONTROLS = ("plain-word.spx", "pair-word.spx", "plain.bend", "pair.bend")
-ARMS = NEW + CONTROLS
+MATCHED = RECEIPT.with_name("two-step-v1.json")
+MATCHED_SHA256 = "6c0428bc33fd9fece08c40301062c559e9e1977a7188979af762811f558198d2"
+
+
+def fixed_source(src):
+    start = src.index(b'@id("std.num.overflow.wrapping_mul_add_u32")')
+    end = src.index(b'@id("dispatch.step")', start)
+    old = b"wrapping_mul_add_u32(acc, 31, n)"
+    new = b"let mask = 4294967295; (acc & mask) * 31 + (n & mask) & mask"
+    w.require(src.count(old) == 1, "unexpected helper call count")
+    return (src[:start] + src[end:]).replace(old, new)
 
 
 def capture(args):
+    if args.fixed:
+        new = ("plain-fixed.spx", "pair-fixed.spx")
+        baseline = ("plain-two.spx", "pair-two.spx", "plain-two.bend", "pair-two.bend")
+    else:
+        new = ("plain-two.spx", "pair-two.spx")
+        baseline = ("plain-word.spx", "pair-word.spx", "plain.bend", "pair.bend")
+    arms = new + baseline
     root, spx, word, prior = (
         p.resolve(strict=True)
         for p in (args.scratch, args.semaprax, args.word, args.prior)
@@ -54,7 +69,21 @@ def capture(args):
     w.require(tools == receipt["tools"], "compiler mismatch")
     expected = w.oracle()
     w.require(expected.decode() == receipt["expected"], "oracle mismatch")
-    sources = {name: (w.FIXTURES / name).read_bytes() for name in ARMS}
+    if args.fixed:
+        w.require(
+            w.identity(MATCHED)["sha256"] == MATCHED_SHA256, "matched receipt drift"
+        )
+        matched = json.loads(MATCHED.read_bytes())
+        w.require(
+            matched["schema"] == "semaprax.two-step.native.v1"
+            and matched["authority"] is False
+            and all(matched["tools"][key] == value for key, value in tools.items())
+            and matched["bend_revision"] == receipt["bend_revision"]
+            and matched["bendrts"] == receipt["bendrts"],
+            "matched control mismatch",
+        )
+        receipt["arms"] = matched["arms"]
+    sources = {name: (w.FIXTURES / name).read_bytes() for name in arms}
     one = b"""    while remaining > 0 {
         remaining = remaining - 1;
         acc = step(remaining, acc, rare);
@@ -68,16 +97,21 @@ def capture(args):
     }
     if remaining == 1 { step(0, acc, rare) } else { acc }
 """
-    for before, after in zip(CONTROLS[:2], NEW):
+    for before, after in zip(baseline[:2], new):
+        if args.fixed:
+            w.require(
+                fixed_source(sources[before]) == sources[after], "fixed source drift"
+            )
+            continue
         w.require(
             sources[before].count(one) == 1
             and sources[before].replace(one, two) == sources[after],
             "loop edit drift",
         )
     controls = []
-    for i, name in enumerate(CONTROLS):
+    for i, name in enumerate(baseline):
         archive = word if i < 2 else prior
-        index = 2 + i % 2
+        index = i if args.fixed else 2 + i % 2
         record = receipt["arms"][name]
         w.require(
             w.identity(w.FIXTURES / name) == record["source"]
@@ -121,7 +155,9 @@ def capture(args):
         "clang version mismatch",
     )
     result = dict(
-        schema="semaprax.countdown.native.v1",
+        schema="semaprax.fixed-word.native.v1"
+        if args.fixed
+        else "semaprax.countdown.native.v1",
         authority=False,
         tools=tools,
         supplied_semaprax_revision=receipt["supplied_semaprax_revision"],
@@ -136,8 +172,10 @@ def capture(args):
         arms={},
         samples=[],
     )
+    if args.fixed:
+        result["matched_receipt"] = w.identity(MATCHED)
     binaries = []
-    for i, name in enumerate(NEW):
+    for i, name in enumerate(new):
         (root / name).write_bytes(sources[name])
         binary = root / f"arm{i}"
         argv = ["semaprax", "build", name, "--target", "native", "-o", binary.name]
@@ -153,7 +191,7 @@ def capture(args):
         )
         recorded = flags[:-3] + ["<unit.c>", "-o", "<output>"]
         w.require(
-            recorded == receipt["arms"][CONTROLS[i]]["clang_argv"],
+            recorded == receipt["arms"][baseline[i]]["clang_argv"],
             "compiler flags mismatch",
         )
         w.require((root / name).read_bytes() == sources[name], "changed input")
@@ -166,7 +204,7 @@ def capture(args):
             build_stderr_bytes=len(build.stderr),
         )
         binaries.append(binary)
-    for name, (archive, index, record) in zip(CONTROLS, controls):
+    for name, (archive, index, record) in zip(baseline, controls):
         result["arms"][name] = {
             key: record[key]
             for key in (
@@ -179,7 +217,9 @@ def capture(args):
             )
         }
         result["arms"][name]["provenance"] = (
-            "word comparison receipt"
+            "two-step receipt"
+            if args.fixed
+            else "word comparison receipt"
             if name.endswith(".spx")
             else "reachable-pair receipt via word comparison receipt"
         )
@@ -191,10 +231,10 @@ def capture(args):
         elapsed = time.perf_counter_ns() - start
         w.require(
             process.stdout == expected and not process.stderr,
-            f"{ARMS[i]}: incorrect output",
+            f"{arms[i]}: incorrect output",
         )
         result["samples"].append(
-            dict(arm=ARMS[i], block=block, ns=elapsed, stdout=process.stdout.decode())
+            dict(arm=arms[i], block=block, ns=elapsed, stdout=process.stdout.decode())
         )
 
     for i in range(6):
@@ -202,7 +242,7 @@ def capture(args):
     for block, order in enumerate(w.ORDER):
         for i in order:
             sample(i, block)
-    for i, name in enumerate(ARMS):
+    for i, name in enumerate(arms):
         record = result["arms"][name]
         archive, index = (root, i) if i < 2 else controls[i - 2][:2]
         w.require(
@@ -219,7 +259,8 @@ def capture(args):
         )
     w.require(
         tools == {"semaprax": w.identity(spx), "clang": w.identity(clang)}
-        and w.identity(RECEIPT)["sha256"] == RECEIPT_SHA256,
+        and w.identity(RECEIPT)["sha256"] == RECEIPT_SHA256
+        and (not args.fixed or w.identity(MATCHED)["sha256"] == MATCHED_SHA256),
         "tool or receipt drift",
     )
     return result
@@ -227,6 +268,11 @@ def capture(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fixed",
+        action="store_true",
+        help="use two-step controls from --word (SEMAPRAX) and --prior (Bend)",
+    )
     for key in ("scratch", "semaprax", "word", "prior"):
         parser.add_argument("--" + key, type=Path, required=True)
     try:

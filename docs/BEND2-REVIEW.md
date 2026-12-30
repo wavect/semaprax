@@ -578,3 +578,48 @@ in the offline sandbox.
 python3 -IB benchmarks/bend2-law-v1/two_step.py --countdown "$COUNTDOWN_SCRATCH" \
   --scratch "$EMPTY_SCRATCH" --bend "$BEND_CHECKOUT" --bun "$BUN"
 ```
+
+## Fixed multiplier source cost
+
+The [plain](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/plain-fixed.spx)
+and [pair](../benchmarks/bend2-law-v1/fixtures/reachable-pair-v1/pair-fixed.spx)
+sources inline a [checked expression for multiplier 31](NUMERIC-FUNCTIONS-V1.md#a-fixed-low-word-multiplier).
+Every dispatch identity, branch and loop stays intact. The
+[live proof](../scripts/graph_review/test_prove_live.py) compares the
+two extracted branches, binds the wrapper's graph to its proof receipt
+and checks both arithmetic safety and equality with an independent U32
+calculation for all signed inputs. Omitting the accumulator's input
+mask makes a concrete multiplication overflow.
+
+| Complete two-step input | cl100k / o200k tokens | Source bytes | Median ms |
+| --- | ---: | ---: | ---: |
+| SEMAPRAX plain, general helper | 373 / 376 | 1,056 | 6.570 |
+| SEMAPRAX plain, fixed factor | 247 / 247 | 710 | 6.799 |
+| Bend plain | 265 / 264 | 704 | 12.968 |
+| SEMAPRAX untaken branch, general helper | 381 / 384 | 1,100 | 6.578 |
+| SEMAPRAX untaken branch, fixed factor | 255 / 255 | 754 | 6.397 |
+| Bend untaken branch | 263 / 262 | 696 | 52.768 |
+
+The [42 process results](../benchmarks/bend2-law-v1/evidence/fixed-word-v1.json)
+all matched the independent oracle. The previous toolchain and flags,
+one warmup and six balanced blocks per arm apply. All four SEMAPRAX
+binaries had the same SHA-256 digest and size of 33,432 bytes. The
+opposite shifts in plain and branch medians reflect measurement variation.
+Bend used 71,288 and 71,736 executable bytes respectively.
+
+The table counts submitted UTF-8 files with tiktoken 0.12.0
+`encode_ordinary`. SEMAPRAX used fewer tokens but more source bytes.
+Canonical formatting expanded the fixed programs to 738 and 782 bytes,
+or 255 and 264 tokens with either encoder. The formatted pair costs
+one more cl100k token and two more o200k tokens than the Bend pair.
+A second format check passed and the entire graph JSON compared equal
+before and after formatting for each program.
+
+Use the same offline setup with the countdown and matched two-step
+archives. Here `--word` supplies the two-step SEMAPRAX executables
+and `--prior` supplies the two-step Bend executables.
+
+```sh
+python3 -IB benchmarks/bend2-law-v1/countdown.py --fixed --semaprax "$SPX" \
+  --scratch "$EMPTY_SCRATCH" --word "$COUNTDOWN_SCRATCH" --prior "$TWO_STEP_SCRATCH"
+```

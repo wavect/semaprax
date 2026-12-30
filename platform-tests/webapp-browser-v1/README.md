@@ -873,8 +873,8 @@ No browser installation is needed.
 The [session driver](rust-client/sessions.mjs) provides the HTTP transport
 for the [Rust consumer](rust-client/src/bin/session_client.rs). Use
 [`--sessions`](../../docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
-to generate session review. Writers also get account-wide revocation
-and [password changes](../../docs/WEBAPP-CLIENT-V1.md#change-a-password-from-rust).
+to generate session review. Writers can end other sessions or all sessions and request
+[password changes](../../docs/WEBAPP-CLIENT-V1.md#change-a-password-from-rust).
 Password changes require `--self-service-password` on the server. Keep
 both passwords out of transport logs and never retry the POST automatically.
 The driver keeps cookies and supplies CSRF protection. Forward the

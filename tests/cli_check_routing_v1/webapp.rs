@@ -70,6 +70,7 @@ fn inventory(example: &str, module: &str) -> Value {
     let human = webapp(&root, &["app.spx", "--api"]);
     assert!(human.status.success());
     let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.contains("DELETE /api/session/others"));
     assert!(human.contains("GET|DELETE /api/session/all (signed in, X-Semaprax-Session required)"));
     assert!(human.contains("POST /api/session/password (--self-service-password"));
     for (name, method, path, status) in [
@@ -90,6 +91,7 @@ fn inventory(example: &str, module: &str) -> Value {
         ("login", "POST", "/api/session", 200),
         ("logout", "DELETE", "/api/session", 204),
         ("sessions", "GET", "/api/session/all", 200),
+        ("logout_others", "DELETE", "/api/session/others", 204),
         ("logout_all", "DELETE", "/api/session/all", 204),
         ("change_password", "POST", "/api/session/password", 204),
     ] {
@@ -173,11 +175,13 @@ fn inventory(example: &str, module: &str) -> Value {
     assert_eq!(pre["session"]["header"], "X-Semaprax-Session");
     assert_eq!(
         pre["session"]["required_on"],
-        json!(["sessions", "logout_all", "change_password"])
+        json!(["sessions", "logout_all", "logout_others", "change_password"])
     );
-    for name in ["sessions", "logout_all", "change_password"] {
+    for name in ["sessions", "logout_all", "logout_others", "change_password"] {
         assert_eq!(routes[name]["authentication"], "signed_in");
     }
+    assert_eq!(routes["logout_others"]["scope"], "current_account");
+    assert_eq!(routes["logout_others"]["retains_current_session"], true);
     assert_eq!(routes["logout_all"]["scope"], "current_account");
     assert_eq!(
         routes["sessions"]["optional_headers"],
@@ -1430,6 +1434,7 @@ fn webapp_session_management_is_absent_without_accounts() {
         "sessions",
         "logout",
         "logout_all",
+        "logout_others",
         "change_password",
     ] {
         assert!(doc["routes"].get(name).is_none());
@@ -1438,6 +1443,7 @@ fn webapp_session_management_is_absent_without_accounts() {
     let out = webapp(&root, &["app.spx", "--api"]);
     assert!(out.status.success(), "{out:?}");
     let human = String::from_utf8(out.stdout).unwrap();
+    assert!(!human.contains("/api/session/others"));
     assert!(!human.contains("/api/session/all"));
     assert!(!human.contains("/api/session/password"));
     unchanged(&root, source);

@@ -541,24 +541,28 @@ for your account and when this session started and expires. Several
 browsers on one device can have separate sessions. Tabs sharing one
 cookie count once. The count is a snapshot taken when the view loads.
 
-Use **Sign out** to end just this session. Choose **End all sessions**
+Use **Sign out** to end just this session. Choose **End other sessions**
+to keep this browser signed in with the same expiry and revoke every other
+session for the account. Tabs sharing this cookie stay signed in.
+Choose **End all sessions**
 on the review page to sign this account out everywhere, including this
 browser. This works for a read-only member and requires no account edits.
 It leaves other accounts and all passwords unchanged. If someone knows
 your password they can still sign in again. If it may have been disclosed,
 [change it](#change-your-password) or ask an authorized administrator for help.
 
-Both operations below require the signed-in cookie and the matching
+All three operations below require the signed-in cookie and the matching
 [`X-Semaprax-Session` header](#session-changes-in-another-tab) from
 `GET /api/session`. Setup access is insufficient. Use the exact path
-without a query or body. Neither operation sets a cookie.
+without a query or body. None of these operations sets a cookie.
 
 | Request | Successful response |
 | --- | --- |
 | `GET /api/session/all` | 200 with `active`, `issuedAt` and `expiresAt`. Times are Unix milliseconds for the calling session. The response exposes no session IDs or digests. |
+| `DELETE /api/session/others` | 204 with no body. Keeps the requesting session. Requires the CSRF cookie and token. |
 | `DELETE /api/session/all` | 204 with no body. Also requires the [CSRF cookie and token](#sign-in-and-csrf). |
 
-The server revokes the account's sessions in one snapshot, including
+The server revokes the selected sessions in one snapshot, including
 sessions created after the review but before publication. A password
 check already running for that account cannot issue a session across
 the revocation. A sign-in that begins checking credentials afterwards

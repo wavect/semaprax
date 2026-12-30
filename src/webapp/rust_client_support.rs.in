@@ -285,6 +285,7 @@ pub enum Error {
 // @session     InvalidSession,
 // @writer
 // @session     SessionsEnded,
+// @session     OtherSessionsEnded,
 // @session     PasswordChanged,
 // @common
     InvalidId,
@@ -303,6 +304,7 @@ impl fmt::Display for Error {
 // @writer
 // @session             Self::PasswordChanged => f.write_str("password changed and sessions ended; persistence mirror recovery required"),
 // @session             Self::SessionsEnded => f.write_str("sessions ended; restart repairs persistence mirrors"),
+// @session             Self::OtherSessionsEnded => f.write_str("other sessions ended; restart repairs persistence mirrors"),
 // @common
             Self::InvalidId => f.write_str("expected a positive row ID"),
 // @plain

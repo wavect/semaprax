@@ -32,7 +32,7 @@ async function call(method, path, status, { cookie, pin, body, csrf = true } = {
   });
   const text = await response.text();
   assert.equal(response.status, status, method + " " + path);
-  if (path === "session/all") {
+  if (path === "session/all" || path === "session/others") {
     assert.equal(response.headers.get("set-cookie"), null);
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
@@ -40,6 +40,7 @@ async function call(method, path, status, { cookie, pin, body, csrf = true } = {
   return {
     data: text && JSON.parse(text), pin: response.headers.get("x-semaprax-session"),
     cookie: response.headers.get("set-cookie")?.split(";")[0],
+    allow: response.headers.get("allow"),
   };
 }
 
@@ -98,12 +99,24 @@ try {
   await call("DELETE", "session/all?account=1", 404, first);
   await call("DELETE", "session/all", 400, { ...first, body: { id: 1 } });
   await call("POST", "session/all", 405, first);
+  assert.equal((await call("GET", "session/others", 405, first)).allow, "DELETE");
+  await call("DELETE", "session/others", 401, { pin: first.pin });
+  await call("DELETE", "session/others", 401, { cookie: first.cookie });
+  await call("DELETE", "session/others", 401, { cookie: second.cookie, pin: first.pin });
+  await call("DELETE", "session/others", 403, { ...first, csrf: false });
+  await call("DELETE", "session/others?account=1", 404, first);
+  await call("DELETE", "session/others", 400, { ...first, body: { id: 1 } });
   assert.equal(state(), before);
 
   const blocker = join(fixture.dataDir, "state.json.tmp");
   mkdirSync(blocker);
   try {
     await call("DELETE", "session/all", 500, first);
+    assert.equal(state(), before);
+    await count(first, 2);
+    await count(second, 2);
+    await count(admin, 1);
+    await call("DELETE", "session/others", 500, first);
     assert.equal(state(), before);
     await count(first, 2);
     await count(second, 2);
@@ -115,9 +128,17 @@ try {
   await revoked(second);
   await count(admin, 1);
   const fresh = await login(viewer);
+  const other = await login(viewer);
+  await count(fresh, 2);
+  await count(other, 2);
+  await call("DELETE", "session/others", 204, fresh);
+  await count(fresh, 1);
+  await revoked(other);
+  await count(admin, 1);
   fixture = await fixture.restart();
   await revoked(first);
   await revoked(second);
+  await revoked(other);
   await call("GET", "session/all", 401, fresh);
   fresh.pin = await current(fresh.cookie, viewer);
   admin.pin = await current(admin.cookie, owner);

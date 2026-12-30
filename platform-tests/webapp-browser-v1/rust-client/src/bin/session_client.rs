@@ -10,6 +10,8 @@ use web::client::{sessions, Error, SendError};
 
 const ENDED: &[u8] =
     br#"{"error":"sessions ended; restart repairs persistence mirrors","committed":true}"#;
+const OTHERS_ENDED: &[u8] =
+    br#"{"error":"other sessions ended; restart repairs persistence mirrors","committed":true}"#;
 
 fn check_contract() {
     let pin = "a".repeat(64);
@@ -29,6 +31,10 @@ fn check_contract() {
             Err(Error::InvalidSession)
         ));
         assert!(matches!(
+            sessions::end_others(invalid),
+            Err(Error::InvalidSession)
+        ));
+        assert!(matches!(
             reader::client::sessions::review(invalid),
             Err(reader::client::Error::InvalidSession)
         ));
@@ -38,10 +44,16 @@ fn check_contract() {
     let review = sessions::review(&pin).unwrap();
     let read = reader::client::sessions::review(&pin).unwrap();
     let delete = sessions::end_all(&pin).unwrap();
+    let others = sessions::end_others(&pin).unwrap();
+    assert_eq!(others.method(), "DELETE");
+    assert_eq!(others.path(), "/api/session/others");
+    assert_eq!(others.body(), None);
+    assert_eq!(others.expected_status(), 204);
     for header in [
         review.session_header(),
         read.session_header(),
         delete.session_header(),
+        others.session_header(),
     ] {
         assert!(header == Some(("X-Semaprax-Session", pin.as_str())));
     }
@@ -84,6 +96,17 @@ fn check_contract() {
     }
     assert!(matches!(review.decode(503, ENDED), Err(Error::Status(503))));
     assert_eq!(delete.decode(503, ENDED), Err(Error::SessionsEnded));
+    assert_eq!(
+        others.decode(503, OTHERS_ENDED),
+        Err(Error::OtherSessionsEnded)
+    );
+    assert_eq!(delete.decode(503, OTHERS_ENDED), Err(Error::Status(503)));
+    assert_eq!(others.decode(503, ENDED), Err(Error::Status(503)));
+    assert_eq!(others.decode(503, br#"{"error":"mutation committed; persistence mirror recovery required","committed":true}"#), Err(Error::Status(503)));
+    assert_eq!(others.decode(503, br#"{"error":"other sessions ended; restart repairs persistence mirrors","committed":false}"#), Err(Error::Status(503)));
+    assert_eq!(others.decode(503, br#"{"error":"other sessions ended; restart repairs persistence mirrors","committed":true,"extra":0}"#), Err(Error::Status(503)));
+    assert_eq!(others.decode(204, b" "), Err(Error::InvalidResponse));
+    assert_eq!(others.decode(204, b""), Ok(()));
     let reordered =
         br#"{"committed":true,"error":"sessions ended; restart repairs persistence mirrors"}"#;
     assert_eq!(delete.decode(503, reordered), Err(Error::SessionsEnded));
@@ -222,6 +245,7 @@ fn check_password() {
     assert_eq!(request.decode(503, changed), Err(Error::PasswordChanged));
     for body in [
         ENDED,
+        OTHERS_ENDED,
         b"",
         br#"{"committed":true}"#,
         br#"{"error":"other","committed":true}"#,
@@ -329,6 +353,14 @@ fn main() {
     assert_eq!(review.issued_at, read.issued_at);
     assert_eq!(review.expires_at, read.expires_at);
     assert_eq!(review.expires_at - review.issued_at, 28_800_000);
+    sessions::end_others(&live)
+        .unwrap()
+        .send_with(writer)
+        .unwrap();
+    let retained = sessions::review(&live).unwrap().send_with(writer).unwrap();
+    assert_eq!(retained.active, 1);
+    assert_eq!(retained.issued_at, review.issued_at);
+    assert_eq!(retained.expires_at, review.expires_at);
     end(&live).unwrap();
     assert!(matches!(
         sessions::review(&live).unwrap().send_with(writer),

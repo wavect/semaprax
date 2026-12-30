@@ -67,6 +67,7 @@ try {
     ["GET", first.pin, 401], ["DELETE", first.pin, 401],
     ["DELETE", current.pin, 403], // transport deliberately withholds CSRF once
     ["GET", current.pin, 200], ["GET", current.pin, 200],
+    ["DELETE", current.pin, 204, session + "/others"], ["GET", current.pin, 200],
     ["DELETE", current.pin, 204], ["GET", current.pin, 401],
   ];
   child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"], env: {}, timeout: 30000 });
@@ -96,6 +97,7 @@ try {
     assert.equal(response.status, status);
     const text = await response.text();
     assert.ok(!text.includes(password) && !text.includes(replacement), "credential leaked");
+    if (path === session + "/others") assert.equal(await discover(first.cookie, 401), null);
     child.stdin.write(JSON.stringify([response.status, text]) + "\n");
     if (index === sequence.length && active === current) {
       for (const { cookie } of [first, current]) assert.equal(await discover(cookie, 401), null);

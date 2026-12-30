@@ -1,3 +1,9 @@
+## Web account sessions
+
+- [End other sessions](docs/WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions)
+  from the generated browser or Rust writer client. The current cookie
+  keeps its original expiry. Other accounts stay signed in (#3616).
+
 ## Contracts across word helpers
 
 - [Verify a scalar module](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)

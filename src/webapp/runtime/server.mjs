@@ -399,10 +399,10 @@ function loadAuth() {
     if (account && allowed(account)) auth.sess.set(digest, { id, issuedAt });
   }
 }
-function revokeSessions(id) {
+function revokeSessions(id, keep = null) {
   const revoked = [];
   for (const [digest, record] of auth.sess) {
-    if (record.id !== id) continue;
+    if (record.id !== id || digest === keep) continue;
     revoked.push([digest, record]);
     auth.sess.delete(digest);
   }
@@ -555,12 +555,13 @@ async function changePassword(req, res) {
 }
 
 function accountSessions(req, res) {
-  if (req.url !== "/api/session/all") return fail(res, 404, "not found");
+  const others = req.url === "/api/session/others";
+  if (!others && req.url !== "/api/session/all") return fail(res, 404, "not found");
   const c = who(req);
   if (!c?.u || req.headers[sessionHeader] === undefined || !matchesSession(req, c))
     return fail(res, 401, "sign in required");
-  if (req.method !== "GET" && req.method !== "DELETE")
-    return send(res, 405, "", undefined, { allow: "GET, DELETE" });
+  if (req.method !== "DELETE" && (others || req.method !== "GET"))
+    return send(res, 405, "", undefined, { allow: others ? "DELETE" : "GET, DELETE" });
   if (req.method === "DELETE" && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   if (req.headers["transfer-encoding"] !== undefined || (req.headers["content-length"] ?? "0") !== "0")
     return fail(res, 400, "expected no body");
@@ -576,10 +577,11 @@ function accountSessions(req, res) {
     if (SELF_PASSWORD) res.setHeader("X-Semaprax-Password-Change", "1");
     return send(res, 200, JSON.stringify({ active, issuedAt, expiresAt: issuedAt + SESSION_MS }));
   }
-  const restore = revokeSessions(id);
+  const restore = revokeSessions(id, others ? sha(sid(req)) : null);
   try { saveAuth(); } catch (error) {
     if (!error.committed) { restore(); return saveFailure(res); }
     lastRevocation.set(c.u, {});
+    if (others) return send(res, 503, '{"error":"other sessions ended; restart repairs persistence mirrors","committed":true}');
     return send(res, 503, '{"error":"sessions ended; restart repairs persistence mirrors","committed":true}');
   }
   lastRevocation.set(c.u, {});
@@ -1261,7 +1263,7 @@ async function route(req, res, p) {
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
-  if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "all") return accountSessions(req, res);
+  if (ACCOUNT && p.length === 2 && p[0] === "session" && (p[1] === "all" || p[1] === "others")) return accountSessions(req, res);
   if (ACCOUNT && p.length === 1 && p[0] === "session") return session(req, res);
   const c = who(req);
   if (!c) return fail(res, 401, "sign in required");

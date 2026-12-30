@@ -188,6 +188,7 @@ source and compiler when the contract changes.
 | Audit | `GET /api/audit` | 200 | HTTP only |
 | CSRF discovery | `GET /api/session/csrf` | 200 | HTTP only |
 | Session discovery, login, logout in account apps | `GET`, `POST`, `DELETE /api/session` | 200, 200, 204 respectively | HTTP only |
+| End other sessions | `DELETE /api/session/others` | 204, keeps the requesting session and its expiry |
 | [Review or end all sessions](WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions) | `GET` or `DELETE /api/session/all` | 200 with active count and current session times, or 204 on revocation | [Opt in with `--sessions`](#manage-sessions-from-rust) |
 | [Change your password](WEBAPP-PROJECTION-V3.md#change-your-password) | `POST /api/session/password` | 204, empty, all sessions ended | [Writer with `--sessions`](#change-a-password-from-rust) |
 | [Change own password](WEBAPP-PROJECTION-V3.md#change-your-password) with server opt-in | `POST /api/session/password` | 204 ends all sessions for this account | HTTP only |
@@ -793,10 +794,11 @@ Pass the `X-Semaprax-Session` value from `GET /api/session` to
 `web::client::sessions`. All session builders require exactly 64 lowercase hex
 digits or return `Error::InvalidSession` before dispatch.
 
-| Builder | Result | Operation on `/api/session/all` |
+| Builder | Result | Operation |
 | --- | --- | --- |
-| `review(pin: &str)` | `Result<Request<Summary>, Error>` | GET the account's active session count and this session's timestamps |
-| `end_all(pin: &str)` | `Result<Request<()>, Error>` | DELETE all sessions for this account, including this one. Writer clients only |
+| `review(pin: &str)` | `Result<Request<Summary>, Error>` | GET `/api/session/all` for the account's active session count and this session's timestamps |
+| `end_others(pin: &str)` | `Result<Request<()>, Error>` | DELETE `/api/session/others` keeps this session. Writer clients only |
+| `end_all(pin: &str)` | `Result<Request<()>, Error>` | DELETE `/api/session/all` ends all sessions for this account, including this one. Writer clients only |
 
 `Summary` exposes `active`, `issued_at` and `expires_at` as `u64`. The two
 timestamps are Unix milliseconds exactly eight hours apart.
@@ -808,14 +810,18 @@ can obtain that last pair from `Request::session_header()`, which returns
 still owns credentials, cookies and the CSRF token required for DELETE and POST.
 
 An empty 204 confirms revocation. A nonempty 204 gives
-`Error::InvalidResponse`. Only a DELETE 503 with the following server
+`Error::InvalidResponse`. Only a DELETE 503 on `/api/session/all` with the following server
 response gives `Error::SessionsEnded`.
 
 ```json
 {"error":"sessions ended; restart repairs persistence mirrors","committed":true}
 ```
 
-Revocation succeeded in that case. Ask the operator to restart the server
+For `/api/session/others` the same shape with the exact error text
+`other sessions ended; restart repairs persistence mirrors` gives
+`Error::OtherSessionsEnded`. The two responses are route-specific.
+
+In both cases revocation succeeded. Ask the operator to restart the server
 to repair the mirrors. Other 503 replies, including malformed bodies, give
 `Error::Status(503)`. After an uncertain outcome, check the current session
 with a fresh GET. Do not retry DELETE automatically.
@@ -887,7 +893,7 @@ no credentials, performs no I/O and retries nothing.
 3. For account-bound work, obtain `X-Semaprax-Session` from
    `GET /api/session` and echo it on dependent requests, including logout.
    The check rejects stale session state with 401. It grants no access.
-   The header is mandatory on the `sessions`, `logout_all` and `change_password` routes in
+   The header is mandatory on the `sessions`, `logout_all`, `logout_others` and `change_password` routes in
    `preconditions.session.required_on`. On ordinary requests and logout,
    it is optional by default. [Server enforcement](WEBAPP-PROJECTION-V3.md#require-a-session-pin)
    requires it even in setup.

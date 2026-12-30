@@ -1364,9 +1364,46 @@ function sessionReview({ active, issuedAt, expiresAt, passwordChange }, current)
     h("p", {}, "This session started ", time(issuedAt), " and expires ", time(expiresAt), "."),
     h("p", {}, "Use Sign out to end only this session. Ending all sessions signs you out of this account on every device, including this one."),
     h("button", { type: "button", class: "del", onclick: event => {
+      if (current()) void endOtherSessions(event, current);
+    } }, "End other sessions"),
+    h("button", { type: "button", class: "del", onclick: event => {
       if (current()) void signOut(event, true);
     } }, "End all sessions"),
     passwordChange && passwordForm(current));
+}
+
+async function endOtherSessions(event, current) {
+  const button = event.currentTarget, pin = PIN, hash = location.hash;
+  const active = () => current() && pin === PIN && hash === location.hash && button.isConnected;
+  if (changingSession || !ME || !active() || button.disabled ||
+      !confirm("End all other sessions? This session stays signed in.")) return;
+  if (!active()) return;
+  const mine = seq;
+  changingSession = mine;
+  button.disabled = true;
+  let dispatched = false;
+  const unconfirmed = () => sessionNotice("Ending other sessions not confirmed. Check your session before trying again.");
+  try {
+    const res = await api("DELETE", "/api/session/others", pin, undefined, () => {
+      if (!active() || mine !== seq) return false;
+      dispatched = true;
+      return true;
+    });
+    if (!active() || mine !== seq || !res) return;
+    if (res.status === 503 && res.data?.committed === true)
+      return sessionNotice("Other sessions ended. The change was committed. Ask the operator to restart the server to repair persistence mirrors.");
+    if (sessionRejected(res)) return signIn();
+    if (res.status !== 204) return unconfirmed();
+  } catch (err) {
+    if (!active() || mine !== seq) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    if (dispatched) return unconfirmed();
+    return sessionNotice("Cannot reach the server. No request to end other sessions was sent.");
+  } finally {
+    if (changingSession === mine) changingSession = 0;
+    if (active() && mine === seq) button.disabled = false;
+  }
+  if (active() && mine === seq) await route();
 }
 
 async function signOut(event, all = false) {

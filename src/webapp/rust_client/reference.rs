@@ -61,6 +61,7 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
         out.push_str("  client::sessions::review(pin:&str)? -> client::sessions::Summary {active:u64, issued_at:u64, expires_at:u64} (Unix ms)\n");
         if !reads_only {
             out.push_str("  client::sessions::end_all(pin:&str)? -> ()   Error::SessionsEnded means committed with mirror failure\n");
+            out.push_str("  client::sessions::end_others(pin:&str)? -> ()   DELETE /api/session/others keeps this session; Error::OtherSessionsEnded means committed with mirror failure\n");
             out.push_str("  client::sessions::change_password(pin:&str, current_password:&str, new_password:&str)? -> ()   Requires --self-service-password on the server. Success ends all account sessions.\n");
             out.push_str("  Only the exact committed 503 response to POST /api/session/password gives Error::PasswordChanged. Restart to repair mirrors. Do not retry.\n");
         }

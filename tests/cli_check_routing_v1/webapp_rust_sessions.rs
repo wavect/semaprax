@@ -24,6 +24,9 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             "change_password",
             "/api/session/password",
             "PasswordChanged",
+            "end_others",
+            "/api/session/others",
+            "OtherSessionsEnded",
             "--self-service-password",
         ] {
             assert!(
@@ -41,6 +44,9 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 "change_password",
                 "/api/session/password",
                 "PasswordChanged",
+                "end_others",
+                "/api/session/others",
+                "OtherSessionsEnded",
             ] {
                 assert_eq!(out.contains(marker), writer, "{mode} {options:?} {marker}");
             }
@@ -51,6 +57,7 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
                 let (_, sessions) = client.split_once("pub mod sessions {").unwrap();
                 assert!(sessions.contains("pub fn review(pin: &str)"));
                 assert_eq!(sessions.contains("pub fn end_all(pin: &str)"), writer);
+                assert_eq!(sessions.contains("pub fn end_others(pin: &str)"), writer);
                 if writer {
                     let compact = sessions
                         .split_whitespace()
@@ -66,6 +73,7 @@ fn webapp_rust_sessions_are_opt_in_and_follow_the_selected_access_mode() {
             } else {
                 assert!(out.contains("client::sessions::review"));
                 assert_eq!(out.contains("client::sessions::end_all"), writer);
+                assert_eq!(out.contains("client::sessions::end_others"), writer);
                 assert_eq!(out.contains("--self-service-password"), writer);
                 if writer {
                     assert!(out.contains("client::sessions::change_password(pin:&str, current_password:&str, new_password:&str)? -> ()"));

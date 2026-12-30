@@ -68,6 +68,7 @@ pub mod sessions {
     }
 // @writer
     const PASSWORD: &str = "/api/session/password";
+    const OTHERS: &str = "/api/session/others";
 
     fn mutation(pin: &str, method: &'static str, path: &str) -> Result<Request<()>> {
         let mut request = bind(pin, path, |_, body| {
@@ -80,6 +81,10 @@ pub mod sessions {
 
     pub fn end_all(pin: &str) -> Result<Request<()>> {
         mutation(pin, "DELETE", ALL)
+    }
+
+    pub fn end_others(pin: &str) -> Result<Request<()>> {
+        mutation(pin, "DELETE", OTHERS)
     }
 
     /// Requires --self-service-password on the server. Keep the body private.
@@ -113,6 +118,9 @@ pub mod sessions {
         match (method, path, f.committed, f.error.as_str()) {
             ("DELETE", ALL, true, "sessions ended; restart repairs persistence mirrors") => {
                 Some(Error::SessionsEnded)
+            }
+            ("DELETE", OTHERS, true, "other sessions ended; restart repairs persistence mirrors") => {
+                Some(Error::OtherSessionsEnded)
             }
             ("POST", PASSWORD, true, "mutation committed; persistence mirror recovery required") => {
                 Some(Error::PasswordChanged)

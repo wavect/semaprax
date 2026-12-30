@@ -91,6 +91,9 @@ fn routes(accounts: bool) -> Value {
             "authentication":"signed_in","scope":"current_account","enabled_by":"--self-service-password",
             "body":["current_password","new_password"],"revokes":"all_account_sessions",
             "committed_mirror_failure":503});
+        routes["logout_others"] = json!({"method":"DELETE","path":"/api/session/others","status":204,
+            "authentication":"signed_in","scope":"current_account","retains_current_session":true,
+            "committed_mirror_failure":503});
         routes["logout_all"] = json!({"method":"DELETE","path":"/api/session/all","status":204,
             "authentication":"signed_in","scope":"current_account","committed_mirror_failure":503});
     }
@@ -136,7 +139,7 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         json!({
             "header":"X-Semaprax-Session","required":false,"from":"session",
             "except":["csrf","login","session","readiness"],"mismatch":401,
-            "required_on":["sessions","logout_all","change_password"],
+            "required_on":["sessions","logout_all","logout_others","change_password"],
         })
     });
     let mut contract = json!({

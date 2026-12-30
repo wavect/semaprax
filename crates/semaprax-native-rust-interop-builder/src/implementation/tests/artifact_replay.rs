@@ -237,7 +237,7 @@ fn word_calls_preserve_host_crossings_and_reject_operator_substitution() {
 
     let unsupported = SOURCE.replace(
         "host_add(left, right) + right",
-        "i64_shl(host_add(left, right), right)",
+        "i64_min(host_add(left, right), right)",
     );
     let program = crate::parse(&unsupported, Path::new("shift.spx")).unwrap();
     spec.source_revision = Some(domain_digest(
@@ -248,6 +248,65 @@ fn word_calls_preserve_host_crossings_and_reject_operator_substitution() {
         .err()
         .unwrap();
     assert_eq!(errors[0].code, "SPX-B107");
+}
+
+#[test]
+fn word_shifts_preserve_host_crossings_and_reject_mutations() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    let source = SOURCE.replace(
+        "host_add(left, right) + right",
+        "i64_ushr(i64_shr(i64_shl(i64_bit_not(host_add(left, right)), 1), 2), 3)",
+    );
+    let program = crate::parse(&source, Path::new("word-shifts.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let (prepared, crossings) =
+        phase_a::prepare_source_call_plan(&program, render_spec(&spec).as_bytes()).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+    let replay = |c: &str| {
+        replay_generated_exact(
+            &spec,
+            &closure,
+            &prepared.exports,
+            &prepared.imports,
+            &prepared.generated_header,
+            c,
+            &prepared.generated_rust,
+            &prepared.private_ffi_source,
+        )
+    };
+    let c = &prepared.generated_c;
+    replay(c).unwrap();
+    assert_eq!(crossings[0], 2); // One export and one host import.
+
+    // Change the selected guard status within its own statement, rather than
+    // an unrelated runtime status or a different shift in the prelude.
+    let guard = c
+        .split(';')
+        .find(|s| s.contains(">=UINT64_C(64)") && s.contains("UINT32_C(7)"))
+        .expect("shift count guard and status");
+    let changed = c.replacen(guard, &guard.replacen("UINT32_C(7)", "UINT32_C(6)", 1), 1);
+    assert_ne!(changed, *c);
+    assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+
+    // Restrict operator edits to generated result temporaries, not status
+    // packing or any runtime helper. Each mutation preserves valid C text.
+    for (before, after) in [("<<", ">>"), (">>", "<<"), ("~", "!")] {
+        let expression = c
+            .split(';')
+            .find(|s| {
+                (s.contains("int64_t tmp_") || s.contains("uint64_t bits_tmp_"))
+                    && s.contains(before)
+            })
+            .expect("word operation temporary");
+        let changed = c.replacen(expression, &expression.replacen(before, after, 1), 1);
+        assert_ne!(changed, *c);
+        assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+    }
 }
 
 #[test]

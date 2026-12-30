@@ -389,17 +389,17 @@ fn replay_c_expression(
                     if !args_source.is_empty() {
                         args.push(values.pop().ok_or_else(b111)?);
                     }
-                    if let Some(operator) = word_operator(callee) {
-                        if args_source.len() != 2
+                    if word_operator(callee).is_some() {
+                        if args_source.len() != args.len()
                             || *ty != ResolvedType::I64
                             || args_source.iter().any(|arg| arg.ty != ResolvedType::I64)
                         {
                             return Err(b111());
                         }
                         let name = next_temporary(temporary_count);
-                        let (left, right) = (&args[0], &args[1]);
-                        contexts[context]
-                            .push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                        let mut line = String::new();
+                        replay_word(&mut line, &name, callee, &args)?;
+                        contexts[context].push(line);
                         values.push(name);
                     } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(
@@ -536,6 +536,34 @@ fn replay_write_c_arguments(
             .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
     }
     Ok(())
+}
+
+// Reconstruct each intrinsic from its reserved HIR identity, independently
+// of the operator spelling and emission choices in the generator.
+fn replay_word(
+    out: &mut impl std::fmt::Write,
+    name: &str,
+    callee: &str,
+    args: &[String],
+) -> Result<(), Diagnostic> {
+    let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
+    match (callee, args) {
+        ("core.num.i64_bit_not", [a]) => write!(out, "int64_t {name}=~({a});"),
+        ("core.num.i64_bit_and", [a,b]) => write!(out, "int64_t {name}=(({a}) & ({b}));"),
+        ("core.num.i64_bit_or", [a,b]) => write!(out, "int64_t {name}=(({a}) | ({b}));"),
+        ("core.num.i64_bit_xor", [a,b]) => write!(out, "int64_t {name}=(({a}) ^ ({b}));"),
+        ("core.num.i64_shl" | "core.num.i64_shr" | "core.num.i64_ushr", [a,b]) => {
+            write!(out, "if((uint64_t)({b})>=UINT64_C(64))return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(7);").map_err(full)?;
+            write!(out, "uint64_t n_{name}=(uint64_t)({b})&UINT64_C(63);uint64_t bits_{name}=").map_err(full)?;
+            match callee {
+                "core.num.i64_shr" => write!(out, "({a})<0?~((~(uint64_t)({a})) >> n_{name}):((uint64_t)({a}) >> n_{name})"),
+                "core.num.i64_shl" => write!(out, "(uint64_t)({a}) << n_{name}"),
+                _ => write!(out, "(uint64_t)({a}) >> n_{name}"),
+            }.map_err(full)?;
+            write!(out, ";int64_t {name};memcpy(&{name},&bits_{name},sizeof({name}));")
+        }
+        _ => return Err(b111()),
+    }.map_err(full)
 }
 
 fn replay_c_expression_linear_independent(
@@ -868,8 +896,8 @@ fn replay_c_expression_linear_independent(
                     if !source.is_empty() {
                         arguments.push(values.pop().ok_or_else(b111)?);
                     }
-                    if let Some(operator) = word_operator(callee) {
-                        if source.len() != 2
+                    if word_operator(callee).is_some() {
+                        if source.len() != arguments[start..].len()
                             || *ty != ResolvedType::I64
                             || source.iter().any(|arg| arg.ty != ResolvedType::I64)
                         {
@@ -877,9 +905,7 @@ fn replay_c_expression_linear_independent(
                         }
                         let name = format!("tmp_{}", *temporary_count);
                         *temporary_count += 1;
-                        let (left, right) = (&arguments[start], &arguments[start + 1]);
-                        write!(lines, "int64_t {name}=(({left}) {operator} ({right}));")
-                            .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
+                        replay_word(lines, &name, callee, &arguments[start..])?;
                         values.push(name);
                     } else if *ty == ResolvedType::Unit {
                         write!(lines, "status=spxnr1_f_{}(ctx", replay_symbol_hash(callee))
@@ -1134,8 +1160,7 @@ fn replay_c_expression_recursive_reference(
         ResolvedExprKind::Call { callee, args, .. } => {
             let operator = word_operator(callee.as_str());
             if operator.is_some()
-                && (args.len() != 2
-                    || expression.ty != ResolvedType::I64
+                && (expression.ty != ResolvedType::I64
                     || args.iter().any(|arg| arg.ty != ResolvedType::I64))
             {
                 return Err(b111());
@@ -1144,11 +1169,12 @@ fn replay_c_expression_recursive_reference(
                 .iter()
                 .map(|arg| replay_c_expression(arg, imports, temporary_count, lines))
                 .collect::<Result<Vec<_>, _>>()?;
-            if let Some(operator) = operator {
+            if operator.is_some() {
                 let name = format!("tmp_{}", *temporary_count);
                 *temporary_count += 1;
-                let (left, right) = (&args[0], &args[1]);
-                lines.push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                let mut line = String::new();
+                replay_word(&mut line, &name, callee.as_str(), &args)?;
+                lines.push(line);
                 return Ok(name);
             }
             if expression.ty == ResolvedType::Unit {
@@ -1205,7 +1231,7 @@ pub(super) fn replay_c_exact(
     }
     replay.text("};\nstatic spxnr_status_v1 spxnr_adapter(uint32_t code){return (((uint64_t)65535)<<48)|(((uint64_t)4)<<32)|code;}\nstatic spxnr_status_v1 spxnr_validate(const spxnr_context_v1 *ctx){if(!ctx||((uintptr_t)ctx%_Alignof(spxnr_context_v1))!=0)return spxnr_adapter(1);if(ctx->abi_version!=1||ctx->size!=sizeof(*ctx)||ctx->reserved!=0)return spxnr_adapter(1);if(!ctx->imports||((uintptr_t)ctx->imports%_Alignof(spxnr_imports_v1))!=0)return spxnr_adapter(2);if(ctx->imports->abi_version!=1||ctx->imports->size!=sizeof(*ctx->imports))return spxnr_adapter(2);if(memcmp(ctx->capabilities_digest,spxnr_capabilities,32)!=0)return spxnr_adapter(3);if(ctx->call_depth>=32)return spxnr_adapter(7);return 0;}\n");
     if !imports.is_empty() {
-        replay.text("static int spxnr_status_canonical(spxnr_status_v1 status){if(status==0)return 1;uint32_t code=(uint32_t)status;uint8_t class_=(uint8_t)(status>>32);uint8_t retry=(uint8_t)((status>>40)&1);uint8_t reserved=(uint8_t)((status>>41)&0x7f);uint16_t domain=(uint16_t)(status>>48);if(code==0||reserved!=0||domain==0)return 0;if(domain==65533)return retry==0&&((class_==1&&code>=1&&code<=6)||(class_==2&&code>=1&&code<=2));");
+        replay.text("static int spxnr_status_canonical(spxnr_status_v1 status){if(status==0)return 1;uint32_t code=(uint32_t)status;uint8_t class_=(uint8_t)(status>>32);uint8_t retry=(uint8_t)((status>>40)&1);uint8_t reserved=(uint8_t)((status>>41)&0x7f);uint16_t domain=(uint16_t)(status>>48);if(code==0||reserved!=0||domain==0)return 0;if(domain==65533)return retry==0&&((class_==1&&code>=1&&code<=7)||(class_==2&&code>=1&&code<=2));");
     }
     let domains = imports
         .iter()

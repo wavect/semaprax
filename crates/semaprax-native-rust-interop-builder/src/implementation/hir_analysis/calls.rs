@@ -5,6 +5,7 @@ use super::*;
 
 fn valid_word_call(expression: &ResolvedExpr) -> bool {
     let ResolvedExprKind::Call {
+        callee,
         type_arguments,
         instance,
         args,
@@ -17,7 +18,12 @@ fn valid_word_call(expression: &ResolvedExpr) -> bool {
         && expression.ownership == OwnershipMode::Value
         && type_arguments.is_empty()
         && instance.is_none()
-        && args.len() == 2
+        && args.len()
+            == if callee.as_str() == "core.num.i64_bit_not" {
+                1
+            } else {
+                2
+            }
         && args
             .iter()
             .all(|arg| arg.ty == ResolvedType::I64 && arg.ownership == OwnershipMode::Value)

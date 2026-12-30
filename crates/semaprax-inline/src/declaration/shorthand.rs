@@ -182,7 +182,22 @@ fn permitted(tokens: TokenStream) -> bool {
                     Some(TokenTree::Punct(q)) if p.spacing() == Spacing::Joint => Some(q.as_char()),
                     _ => None,
                 };
+                let starts_operand = |token: Option<&TokenTree>| {
+                    token.is_some_and(|t| match t {
+                        TokenTree::Ident(_) | TokenTree::Literal(_) | TokenTree::Group(_) => true,
+                        TokenTree::Punct(q) => matches!(q.as_char(), '-' | '!' | '~'),
+                    })
+                };
                 match (op, next) {
+                    ('<' | '>', Some(c)) if op == c => {
+                        if !operand {
+                            return false;
+                        }
+                        tokens.next(); // The second punctuation was joint. Reject = and further shifts below.
+                        if !starts_operand(tokens.peek()) {
+                            return false;
+                        }
+                    }
                     ('=' | '!' | '<' | '>', Some('=')) => {
                         tokens.next();
                     }
@@ -190,16 +205,16 @@ fn permitted(tokens: TokenStream) -> bool {
                         if matches!((op, next), ('&', Some('&')) | ('|', Some('|'))) {
                             tokens.next();
                         }
-                        if !tokens.peek().is_some_and(|t| match t {
-                            TokenTree::Ident(_) | TokenTree::Literal(_) | TokenTree::Group(_) => {
-                                true
-                            }
-                            TokenTree::Punct(q) => matches!(q.as_char(), '-' | '!'),
-                        }) {
+                        if !starts_operand(tokens.peek()) {
                             return false;
                         }
                     }
-                    ('-', Some('>')) | ('<', Some('<')) | ('>', Some('>')) => return false,
+                    ('-', Some('>')) => return false,
+                    ('~', _) if !operand => {
+                        if !starts_operand(tokens.peek()) {
+                            return false;
+                        }
+                    }
                     ('!', _) if !operand => {}
                     ('+' | '-' | '*' | '/' | '%' | '<' | '>' | ',', _) => {}
                     _ => return false,
@@ -1131,7 +1146,10 @@ mod tests {
 
     #[test]
     fn scalar_bitwise_operators_require_two_operands() {
-        for body in ["x & y", "x | y", "x ^ y", "x & -1", "(x & y) ^ (x | y)"] {
+        for body in ["x & y", "x | y", "x ^ y", "x & -1", "(x & y) ^ (x | y)"]
+            .into_iter()
+            .chain(["x << y", "x >> y", "~x", "x << ~y", "x < y"])
+        {
             let host = format!("semaprax! {{ mod m; fn f(x: i64, y: i64) -> i64 {{ {body} }} }}");
             assert!(parse(&host).is_ok(), "{body}");
         }
@@ -1139,7 +1157,7 @@ mod tests {
         assert!(parse(logical).is_ok());
         for body in [
             "&x", "|x| x", "|| x", "x &", "x |", "x ^", "x & | y", "x &= y", "x |= y", "x ^= y",
-            "x << y", "x >> y", "x $ y",
+            "<< y", "x <<", "x >>", "x <<= y", "x >>= y", "x >>> y", "~", "x ~ y", "x $ y",
         ] {
             let host = format!("semaprax! {{ mod m; fn f(x: i64, y: i64) -> i64 {{ {body} }} }}");
             assert_eq!(parse(&host).err().as_deref(), Some(BODY), "{body}");
@@ -1166,7 +1184,7 @@ mod tests {
             "#[a] x",
             "ffi(x)",
             "r#match",
-            "x << 1",
+            "x << = 1",
             "x -> y",
         ] {
             let host = format!("semaprax! {{ mod m; fn f(x: i64) -> i64 {{ {body} }} }}");

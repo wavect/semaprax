@@ -137,7 +137,9 @@ u64: code bits 0–31, class 32–39, retry bit 40, reserved zero bits 41–47, 
 domain ordinal 48–63. Zero is success. Ordinal 65533 is
 `semaprax.native-rust-semantics.v1`, 65534 is host, and 65535 is adapter;
 selected status domains occupy sorted ordinals 1..N. Semantic codes are neg/add/
-sub/mul/div/rem = 1..6. Contract pre/post codes are 1/2. Results are caller-owned,
+sub/mul/div/rem = 1..6 and invalid shift count = 7. Contract pre/post codes
+are 1/2. Regenerate the C and Rust sides together because an older decoder
+rejects semantic code 7. Results are caller-owned,
 uninitialized, and written only after complete success.
 
 Context `SPXNRCTX1` stores ABI version, size, userdata, imports-table pointer,
@@ -916,13 +918,26 @@ positional arguments.
 
 ### Scalar bitwise expressions
 
-A scalar export can use signed `i64` AND, OR and XOR. The SDK recognizes
-the compiler identities of `i64_bit_and`, `i64_bit_or` and `i64_bit_xor`
-after normal type checking. Both operands run once, left to right.
-A failed operand stops the call. The operator adds no host crossing,
-and calls inside its operands retain their ordinary costs and permissions.
-The C generator and artifact replay each materialize a signed result.
-This support does not extend to shifts or arbitrary numeric intrinsics.
+Scalar exports support the [seven signed word operations](NUMERIC-FUNCTIONS-V1.md#bit-operators).
+The SDK recognizes the reserved compiler identities after type checking.
+Complement takes one argument. Binary operands run once from left to
+right. Each operation adds zero host crossings. Calls in its operands
+retain their costs, permissions and failure order.
+
+Shift counts must be between 0 and 63 inclusive. The bridge checks the
+count after evaluating both operands and returns a nonretryable
+`Semantic` error with code 7 for an invalid count. This represents the
+language's `semaprax.convert.v1` code 1 in the native Rust status domain.
+No result is published on failure. The generated C shifts unsigned words,
+implements sign fill explicitly for `>>` and copies the resulting bits
+into an `int64_t`. Artifact replay reconstructs the guards and operations
+from the HIR identities.
+
+The [inline example](../examples/calculator-rust/inline-functions/shift.rs)
+replaces any of eight bytes and specifies which bits must stay unchanged.
+Use [inline proof verification](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)
+to check the embedded functions. Run `bash scripts/opt3526.sh --shift-only`
+for both that caller and the [failure cases](../examples/calculator-rust/inline-functions/shift-errors.rs).
 
 ### Call errors and free exports
 

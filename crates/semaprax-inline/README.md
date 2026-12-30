@@ -146,10 +146,16 @@ Each call uses the SDK's checked free export with fresh admission.
 
 In [the word example](../../examples/calculator-rust/inline-functions/word.rs),
 `(x | y) ^ y & mask` means `(x | y) ^ (y & mask)`. Use `&&` and `||` for
-short-circuit Boolean operations. The shorthand rejects shifts, Rust
-borrows and compound assignments. Run `bash scripts/opt3526.sh --word-only`
+short-circuit Boolean operations. The shorthand rejects Rust borrows
+and compound assignments. Run `bash scripts/opt3526.sh --word-only`
 to check signed inputs, operand failure order and rejection of an edited
 declaration against the old bridge.
+
+Use `~word` for complement, `word << count` for left shift, `word >> count`
+for sign fill and `i64_ushr(word, count)` for zero fill. Counts outside
+0 through 63 return semantic code 7. The [byte replacement example](../../examples/calculator-rust/inline-functions/shift.rs)
+checks the new byte and preservation of the rest of the word. Run
+`bash scripts/opt3526.sh --shift-only` for that example and operand errors.
 
 An SDK error at a matched body token includes the Rust location and
 the generated SEMAPRAX location. When the token cannot be matched,

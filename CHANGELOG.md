@@ -1,3 +1,10 @@
+## Use checked shifts in Rust
+
+- [Pack a byte from safe Rust](examples/calculator-rust/inline-functions/shift.rs)
+  with `<<`, `>>`, `~` and `i64_ushr` inside `semaprax!`. The native SDK
+  uses semantic code 7 for an invalid shift count. Regenerate both sides
+  of the bridge together (#3643, #3644).
+
 ## Prove packed word operations
 
 - [Verify a byte replacement](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)

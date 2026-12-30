@@ -108,6 +108,10 @@ fn word_operator(id: &str) -> Option<&'static str> {
         "core.num.i64_bit_and" => Some("&"),
         "core.num.i64_bit_or" => Some("|"),
         "core.num.i64_bit_xor" => Some("^"),
+        "core.num.i64_bit_not" => Some("~"),
+        "core.num.i64_shl" => Some("<<"),
+        "core.num.i64_shr" => Some(">>"),
+        "core.num.i64_ushr" => Some(">>>"),
         _ => None,
     }
 }

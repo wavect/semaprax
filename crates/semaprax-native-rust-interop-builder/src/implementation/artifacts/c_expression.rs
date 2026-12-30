@@ -242,6 +242,42 @@ fn note_c_expression_scratch(
     Ok(())
 }
 
+// Operands have already been evaluated in source order. Never shift a
+// signed value or let C evaluate an invalid constant shift, even in dead code.
+fn write_word(
+    out: &mut impl std::fmt::Write,
+    name: &str,
+    operator: &str,
+    args: &[String],
+) -> Result<(), Diagnostic> {
+    let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
+    match (operator, args) {
+        ("~", [a]) => write!(out, "int64_t {name}=~({a});").map_err(full),
+        ("&" | "|" | "^", [a, b]) => {
+            write!(out, "int64_t {name}=(({a}) {operator} ({b}));").map_err(full)
+        }
+        ("<<" | ">>" | ">>>", [a, b]) => {
+            write!(out, "if((uint64_t)({b})>=UINT64_C(64))return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(7);uint64_t n_{name}=(uint64_t)({b})&UINT64_C(63);uint64_t bits_{name}=").map_err(full)?;
+            match operator {
+                "<<" => write!(out, "(uint64_t)({a}) << n_{name}"),
+                ">>>" => write!(out, "(uint64_t)({a}) >> n_{name}"),
+                _ => write!(
+                    out,
+                    "({a})<0?~((~(uint64_t)({a})) >> n_{name}):((uint64_t)({a}) >> n_{name})"
+                ),
+            }
+            .map_err(full)?;
+            // Transfer the exact bits without an out-of-range signed cast.
+            write!(
+                out,
+                ";int64_t {name};memcpy(&{name},&bits_{name},sizeof({name}));"
+            )
+            .map_err(full)
+        }
+        _ => Err(b111()),
+    }
+}
+
 fn write_c_expression_arguments(
     lines: &mut CExpressionLineArena,
     arguments: &[String],
@@ -625,18 +661,14 @@ fn c_expression_linear(
                     }
                     if let Some(operator) = word_operator(callee) {
                         if *ty != ResolvedType::I64
-                            || source.len() != 2
+                            || source.len() != arguments[start..].len()
                             || source.iter().any(|arg| arg.ty != ResolvedType::I64)
-                            || arguments.len() - start != 2
                         {
                             return Err(b111());
                         }
                         let name = format!("tmp_{}", *temporary_count);
                         *temporary_count += 1;
-                        let left = &arguments[start];
-                        let right = &arguments[start + 1];
-                        write!(lines, "int64_t {name}=(({left}) {operator} ({right}));")
-                            .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
+                        write_word(lines, &name, operator, &arguments[start..])?;
                         values.push(name);
                     } else if *ty == ResolvedType::Unit {
                         write!(
@@ -1115,17 +1147,15 @@ fn c_expr_iterative(
                     }
                     if let Some(operator) = word_operator(callee) {
                         if *ty != ResolvedType::I64
-                            || call_args.len() != 2
+                            || call_args.len() != args.len()
                             || call_args.iter().any(|arg| arg.ty != ResolvedType::I64)
-                            || args.len() != 2
                         {
                             return Err(b111());
                         }
                         let name = allocate_temporary(temporary_count, &mut temporary_names);
-                        let left = &args[0];
-                        let right = &args[1];
-                        contexts[context]
-                            .push(format!("int64_t {name}=(({left}) {operator} ({right}));"));
+                        let mut line = String::new();
+                        write_word(&mut line, &name, operator, &args)?;
+                        contexts[context].push(line);
                         results.push(name);
                     } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(

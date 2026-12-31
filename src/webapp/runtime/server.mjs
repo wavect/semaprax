@@ -271,7 +271,7 @@ async function openStore(initialize) {
 }
 // Wait for a valid first account before creating a new database.
 if (SHARED && !INIT) await openStore(false);
-const protection = security({ secure, sharedSecret });
+const protection = security({ secure, sharedSecret, sharedAttempt: store?.attempt });
 let tickets = createTickets({ sharedSecret });
 const ticketHeader = "x-semaprax-create-ticket";
 const { sid, sessionCookie } = protection;

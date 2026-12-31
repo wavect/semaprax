@@ -498,12 +498,15 @@ run the following checks separately against the generated Workboard site.
 ```sh
 node shared-store-controls.mjs "$BOARD"
 node shared-store.mjs "$BOARD"
+node shared-rate.mjs "$BOARD"
 ```
 
 The first checks private paths, atomic publication, rollback and competing
 generations. The second runs two real servers, races creates and guarded
 edits, then kills one process immediately after SQLite commits. It checks
 the ticket, row, audit and session against a surviving and restarted server.
+The third checks concurrent sign-in budgets, expiry, capacity, lock
+contention and restart across the same two-process topology.
 
 [Create tickets](create-ticket.mjs) checks simultaneous POSTs, cookie and
 entity binding, rollback, mirror failure, restart, expiry and capacity.

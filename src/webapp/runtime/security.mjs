@@ -77,7 +77,7 @@ function sharedKey(secret, purpose) {
     .update("semaprax.webapp.shared.v1:" + purpose).digest();
 }
 
-export function security({ now = Date.now, random = crypto.randomBytes, secure = false, sharedSecret } = {}) {
+export function security({ now = Date.now, random = crypto.randomBytes, secure = false, sharedSecret, sharedAttempt } = {}) {
   const secret = sharedSecret === undefined ? random(32) : sharedKey(sharedSecret, "csrf"), buckets = new Map();
   const sidName = secure ? "__Host-sid" : "sid";
   const seedName = secure ? "__Host-csrfSeed" : "csrfSeed";
@@ -101,7 +101,16 @@ export function security({ now = Date.now, random = crypto.randomBytes, secure =
     const expected = current(req);
     return expected !== null && crypto.timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(expected, "hex"));
   }
+  const budgetKey = sharedSecret === undefined ? null : sharedKey(sharedSecret, "rate");
+  const bucket = (kind, value) => crypto.createHmac("sha256", budgetKey)
+    .update(kind).update(String(value)).digest("hex");
   function attempt(address, login) {
+    if (budgetKey) {
+      // Only server-derived values enter this store. Treat an unavailable
+      // or locked store as a denial, never as a new process-local window.
+      try { return sharedAttempt(bucket("ip:", address), bucket("login:", login), now()) === true; }
+      catch { return false; }
+    }
     const time = now(), keys = [["ip:" + address, 20], ["login:" + crypto.createHash("sha256").update(String(login)).digest("hex"), 5]];
     for (const [key, value] of buckets) if (value.until <= time) buckets.delete(key);
     if (buckets.size + keys.filter(([key]) => !buckets.has(key)).length > 4096) return false;

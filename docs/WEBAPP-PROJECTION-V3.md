@@ -294,8 +294,8 @@ is exclusive. A missing, incomplete or incompatible database prevents
 startup. The server verifies all generated assets against the projection
 digest and binds the database to it. Use the same access settings on
 every instance. Shared storage disables unrestricted account setup.
-Non-loopback listeners require direct HTTPS. The sign-in budget remains
-per process. Provide a common rate limit at the deployment boundary.
+Non-loopback listeners require direct HTTPS. All instances share the [sign-in budget](#sign-in-and-csrf).
+A restart preserves active windows.
 
 Each request reads the current generation before access checks and
 rechecks after reading a body or deriving a password. Reads reflect the
@@ -605,10 +605,16 @@ or old passwords. Reconcile changes before rollback.
 
 The generated server accepts at most five sign-in attempts per login and twenty
 per peer IP per sixty-second window, including successes and unknown logins.
-It hashes login names in its process-local budget. It bounds the table to 4096
+The default store hashes login names in its process-local budget. It bounds the table to 4096
 entries and refuses new entries while full instead of evicting active budgets.
-A rate-limited attempt returns 429 with `Retry-After: 60` before scrypt. Restart resets
-budgets; distributed limits and proxy-address inference are outside this profile.
+A rate-limited attempt returns 429 with `Retry-After: 60` before scrypt.
+A restart resets the default budget. With [shared SQLite](#share-a-local-sqlite-database)
+the server uses separate, keyed digests for the socket address and login.
+One short transaction expires old entries, checks both limits and records
+both counters together. It leaves the application generation unchanged.
+If the budget transaction cannot acquire its lock, the request gets 429
+without a local fallback. Protect the host clock and storage. This limit
+does not coordinate traffic across separate databases.
 Only the actual socket peer identifies an IP; forwarded headers have no authority.
 
 HTTP sign-in and password writes share two slots per process for

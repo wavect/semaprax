@@ -408,6 +408,7 @@ export async function openSharedStore(dir, projection, initialize) {
       db.exec("BEGIN IMMEDIATE");
       try {
         db.exec("CREATE TABLE shared_state (id INTEGER PRIMARY KEY CHECK(id=1), projection TEXT NOT NULL, generation INTEGER NOT NULL, text TEXT, secret TEXT NOT NULL); PRAGMA user_version=1;");
+        db.exec("CREATE TABLE shared_attempts (bucket TEXT PRIMARY KEY, until_ms INTEGER NOT NULL, attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 20)) STRICT;");
         db.prepare("INSERT INTO shared_state (id, projection, generation, text, secret) VALUES (1, ?, 0, NULL, ?)")
           .run(projection, randomBytes(32).toString("hex"));
         db.exec("COMMIT");
@@ -428,8 +429,33 @@ export async function openSharedStore(dir, projection, initialize) {
       return { generation: value.generation, text: value.text, secret: value.secret };
     };
     read();
+    // An attempt consumes both budgets or neither. Use a separate table
+    // so a refused sign-in cannot invalidate an unrelated row update.
+    const expire = db.prepare("DELETE FROM shared_attempts WHERE until_ms <= ?");
+    const count = db.prepare("SELECT count(*) AS total FROM shared_attempts");
+    const find = db.prepare("SELECT attempts FROM shared_attempts WHERE bucket = ?");
+    const charge = db.prepare("INSERT INTO shared_attempts VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1");
     return {
       read,
+      attempt(ip, login, now) {
+        if (![ip, login].every(key => typeof key === "string" && /^[0-9a-f]{64}$/.test(key)) ||
+            ip === login || !Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(now + 60000))
+          throw new Error("invalid sign-in budget");
+        checkFiles();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          expire.run(now);
+          const peer = find.get(ip), user = find.get(login);
+          const size = count.get().total + Number(!peer) + Number(!user);
+          const admitted = size <= 4096 && (peer?.attempts ?? 0) < 20 && (user?.attempts ?? 0) < 5;
+          if (admitted) {
+            charge.run(ip, now + 60000);
+            charge.run(login, now + 60000);
+          }
+          db.exec("COMMIT");
+          return admitted;
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      },
       save(generation, text) {
         if (!Number.isSafeInteger(generation) || generation < 0 || generation >= Number.MAX_SAFE_INTEGER || typeof text !== "string")
           throw new Error("invalid shared store update");

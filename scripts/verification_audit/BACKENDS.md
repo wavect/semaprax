@@ -37,3 +37,52 @@ report can describe incomplete execution or an agreed failure with exit 0.
 
 The focused `test_backends.py` suite runs the three real backends when
 `SPX`, `CLANG` and `NODE` are all supplied. Use an SSD `TMPDIR`.
+
+## Replay a proved input on all three targets
+
+Use [the narrow example](../graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+and the full receipt from the installed compiler. Set `SOURCE` to the
+absolute path of that same file. Use absolute paths to a trusted compiler,
+Clang, Node, Python with Z3, and an existing private scratch directory.
+
+```sh
+"$SPX" verify --contracts "$SOURCE" --solver "$PYTHON" --scratch "$TMPDIR" \
+    --exercise --strict-coverage --full > "$TMPDIR/exercise.json"
+"$PYTHON" -IB scripts/verification_audit/exercise_backends.py \
+    --compiler "$SPX" --solver "$PYTHON" --scratch "$TMPDIR" \
+    --source "$SOURCE" --receipt "$TMPDIR/exercise.json" \
+    --function exercise.narrow --case 0 --clang "$CLANG" --node "$NODE" --execute
+```
+
+The example selects the only valid input, `123456789`, from the solver.
+Case indices start at zero within the selected function. Supply a full
+successful standalone scalar receipt and a function whose exercise passed.
+A missing case, unsupported project or changed receipt is refused. The
+command requires `--execute` because the tools and resulting programs run
+with the operator's permissions. Use only trusted inputs on a stable host.
+
+The compiler first regenerates the receipt byte for byte, including its
+original interpreter executions. The tool builds a private entry function
+from the selected identifier, parameter types and scalar literals. When
+there is an existing entry it must have one unambiguous `fn main(`
+declaration. The private copy renames it and the checked graph must retain
+every original node with only that name changed. Ambiguous source text or
+a call that would change target stops the run. The tool checks the generated
+call, including the argument order and the conversion of true to 1 and
+false to 0. It then interprets the wrapper and runs the native and Core
+Wasm builds in sequence. It never writes to the original source.
+
+A `semaprax.exercise-backends.v1` report records the predicted typed value,
+normalized integer, observed results and digests for the proof, input,
+wrapper, graphs, interpreter, tools and available artifacts. A difference
+from the model is a disagreement even when all backends agree with one
+another. Exit 0 requires all three returns to match the model. Exit 1
+reports a disagreement or incomplete run. Check each lane for a refused
+build, missing tool, timeout, trap, malformed response or process failure.
+Exit 2 indicates input, replay or binding refusal. Each external command
+has a deadline. The result covers the selected execution only.
+
+[Focused controls](test_exercise_backends.py) cover the solver input,
+a Boolean result, an edited wrapper, drift, unavailable cases, artifact
+binding and simulated discrepancies. The same toolchain and filesystem
+assumptions as the standalone comparison apply.

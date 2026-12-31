@@ -107,7 +107,11 @@ The `--list-laws` option excludes `--exercise`.
   and output values. Repeat the same options on replay. The full receipt
   binds the compiler, tools, source, graph, proof and executions together.
 
-To check the same witnesses on another backend, use the full row's
+To run one case automatically on the interpreter, native and Core Wasm
+targets, use [the local comparison tool](../verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets).
+It replays the full standalone receipt before selecting the case.
+
+To check the same witnesses manually on another backend, use the full row's
 `parameters`, `return_type` and each case's `args`. Use a private copy
 of the verified source and append the exact forwarding suffix for an instance.
 For an admitted [Web export](../../docs/WASM-SCALAR-EXPORTS-V1.md),

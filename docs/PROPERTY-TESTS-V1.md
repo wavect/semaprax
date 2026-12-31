@@ -343,10 +343,7 @@ This bulk projection is separate from the guided brief format.
 
 ## Text and lists
 
-`borrow str`, `string`, `usize`, `Vec<i64>` and `Vec<bool>` parameters
-(lists owned or borrowed) are generated. For `Vec<string>` only a borrowed parameter is
-generated. Other lists and records outside the [optional input](#optional-inputs)
-profile stay deferred.
+`borrow str`, `string`, `usize`, and vectors of `i64`, `bool`, `i32`, `u8`, `usize`, `char`, `f32` or `f64` are generated. Scalar vectors may be owned or borrowed. For `Vec<string>` only a borrowed parameter is generated. Other lists and records outside the [optional input](#optional-inputs) profile stay deferred.
 
 - The first cases use fixed texts and lists. The texts include the empty text,
   characters of two, three and four bytes, NUL, quotes, a combining character
@@ -357,6 +354,14 @@ profile stay deferred.
 - Later cases draw up to 16 characters from a small alphabet, or up to 16
   integers. In such a function every other sampled `i64` lies in `-2..=18`,
   where an index or a count usually is.
+- The additional scalar vectors begin with an empty vector and singleton scalar
+  boundary values; floating vectors also include negative zero and both signs
+  of the smallest subnormal. Later samples have at most 16 elements. Each
+  element retains its declared width and floating-point bits; the report renders
+  a typed source literal. The byte case uses `vec_of<u8>(...)` because
+  `[255u8]` denotes a byte array. Reduction removes runs and tries zero for retained
+  elements, keeping a candidate only if the same postcondition still fails.
+  These are samples, not exhaustive proofs; nonfinite inputs remain excluded.
 - A boolean list starts with `[]`, `[false]`, `[true]`, `[false, true]`,
   `[true, false]`, `[false, false]` and `[true, true]`. Fixed cases leave the
   parameter stream untouched. Later cases take the next draw modulo 17

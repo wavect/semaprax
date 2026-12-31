@@ -125,6 +125,66 @@ class LiveRecordUnique(unittest.TestCase):
             wrong = SOURCE.replace("{ p.enabled && p.count > 0 }", "{ false }")
             self.assertEqual(run(wrong, 3)[1]["uniqueness"]["status"], "blocked")
 
+    def test_tuple_uniqueness_and_stale_receipt(self):
+        source = """module pairs;
+@id("pairs.reverse") fn reverse(t:(i64,bool))->(bool,i64)
+    ensures result.0 == t.1
+    ensures result.1 == t.0
+{ let (a, b) = t; (b, a) }
+@id("app.main") fn main()->i64 { 0 }
+"""
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            path, receipt = root / "input.spx", root / "receipt.json"
+
+            def run(text, code, *extra):
+                path.write_text(text)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        str(HERE / "verify_contracts.py"),
+                        "--record-contracts",
+                        "--source",
+                        str(path),
+                        "--compiler",
+                        COMPILER,
+                        "--scratch",
+                        str(root),
+                        "--unique-result",
+                        "pairs.reverse",
+                        *map(str, extra),
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    result.returncode, code, (result.stderr, result.stdout[-900:])
+                )
+                return result.stdout, json.loads(
+                    result.stdout
+                ) if result.stdout else None
+
+            raw, exact = run(source, 0)
+            self.assertEqual(exact["uniqueness"]["status"], "unique")
+            receipt.write_bytes(raw)
+            self.assertEqual(run(source, 0, "--verify", receipt)[0], raw)
+            weak = source.replace("    ensures result.1 == t.0\n", "")
+            _, result = run(weak, 3)
+            witness = result["uniqueness"]["witness"]
+            self.assertEqual(result["uniqueness"]["status"], "ambiguous")
+            self.assertEqual(len(witness["answers"]), 2)
+            self.assertNotEqual(witness["answers"][0], witness["answers"][1])
+            self.assertEqual(len(witness["differing_fields"]), 1)
+            self.assertTrue(
+                witness["differing_fields"][0].endswith(".tuple_bool_i64.second")
+            )
+            self.assertEqual(
+                witness["answers"][0]["fields"][0], witness["answers"][1]["fields"][0]
+            )
+            run(weak, 2, "--verify", receipt)
+
 
 if __name__ == "__main__":
     unittest.main()

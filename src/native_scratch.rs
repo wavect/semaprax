@@ -107,6 +107,17 @@ impl Scratch {
         &self.file
     }
 
+    /// Remove only an authenticated empty directory. Never consume a child
+    /// entry that this owner did not create and retain itself.
+    #[cfg(unix)]
+    #[allow(dead_code)] // Only the Unix CLI supervisor owns an empty parent.
+    pub(super) fn remove_empty(self) -> io::Result<()> {
+        self.bind_directory()?;
+        self.inventory(false)?;
+        self.bind_directory()?;
+        fs::remove_dir(&self.directory)
+    }
+
     /// For an absent output, call only after the trusted compiler succeeded.
     /// No executable handle is held while the linker creates its output.
     pub(super) fn seal(&mut self) -> io::Result<()> {

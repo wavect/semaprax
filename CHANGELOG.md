@@ -1,3 +1,16 @@
+## Group imports, replay typed vectors and check tuple guarantees
+
+- [Grouped imports](docs/PROJECT-PROGRAM-V1.md) expand to individual stable
+  identities under the existing formatter and resolver (#3878).
+- [Property tests](docs/PROPERTY-TESTS-V1.md#text-and-lists) now generate
+  owned and borrowed lists of i32, u8, usize, char, f32 and f64 (#3929).
+- Check which fields of a [tuple result](scripts/graph_review/VERIFY-CONTRACTS.md#does-a-record-contract-permit-two-results)
+  a contract leaves open (#3940). The text proof profile now handles
+  computed character byte offsets. Scalar ordinals remain open (#3955).
+- Unix command deadlines share a bounded shutdown allowance across pipe
+  closure and reaping (#3961). Native runs isolate the worker's temporary
+  root and report retained scratch when ownership is uncertain (#3960).
+
 ## Transform optional values with checked callbacks
 
 - [std.option](docs/STANDARD-LIBRARY-V1.md#transform-an-optional-value) adds

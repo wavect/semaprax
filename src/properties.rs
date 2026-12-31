@@ -527,6 +527,7 @@ enum Value {
     List(std::sync::Arc<[i64]>),
     TextList(std::sync::Arc<[String]>),
     BoolList(std::sync::Arc<[bool]>),
+    ScalarList(data::scalar_list::ScalarList),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
     Optional(Box<optional::Sample>),
@@ -550,6 +551,7 @@ impl Value {
             Value::Text(value) => data::render_text(value),
             Value::List(value) => data::render_list(value),
             Value::BoolList(value) => format!("{value:?}"),
+            Value::ScalarList(value) => data::scalar_list::render(value),
             Value::TextList(value) => {
                 serde_json::to_string(value.as_ref()).expect("strings are JSON values")
             }
@@ -1264,6 +1266,7 @@ enum InputKind {
     List,
     TextList,
     BoolList,
+    ScalarList(data::scalar_list::Element),
 }
 
 impl InputKind {
@@ -1309,13 +1312,14 @@ impl InputKind {
             InputKind::List => data::list_lattice_len(),
             InputKind::TextList => sampler::TEXT_LISTS.len(),
             InputKind::BoolList => sampler::BOOL_LISTS.len(),
+            InputKind::ScalarList(k) => data::scalar_list::fixed_len(k),
         }
     }
 }
 
 use data::{checked_int, checked_int32, checked_uint8};
 use sampler::{parameter_stream_seed, splitmix64};
-use scalar_types::{is_admitted_scalar, scalar_type_text};
+use scalar_types::{float_ordered, is_admitted_scalar, scalar_type_text};
 
 /// Deterministic per-kind candidate values. The first cases walk the fixed
 /// boundary lattice; later cases draw from the parameter's splitmix64 stream.
@@ -1325,6 +1329,7 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
         InputKind::List => return data::list_value(state, case_index),
         InputKind::TextList => return Value::TextList(sampler::text_list(state, case_index)),
         InputKind::BoolList => return Value::BoolList(sampler::bool_list(state, case_index)),
+        InputKind::ScalarList(k) => return data::scalar_list::sample(k, state, case_index),
         InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }
@@ -1473,22 +1478,6 @@ fn ordered(op: BinaryOp, less: bool, equal: bool) -> Outcome {
         BinaryOp::Le => less || equal,
         BinaryOp::Gt => !less && !equal,
         BinaryOp::Ge => !less,
-        _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
-    };
-    Outcome::Value(Value::Bool(value))
-}
-
-/// IEEE-754 comparisons exactly as the interpreter evaluates them: unordered
-/// operands compare false everywhere except `!=`.
-fn float_ordered(op: BinaryOp, ordering: Option<std::cmp::Ordering>, equal: bool) -> Outcome {
-    use std::cmp::Ordering;
-    let value = match op {
-        BinaryOp::Eq => equal,
-        BinaryOp::Ne => !equal,
-        BinaryOp::Lt => ordering == Some(Ordering::Less),
-        BinaryOp::Le => matches!(ordering, Some(Ordering::Less) | Some(Ordering::Equal)),
-        BinaryOp::Gt => ordering == Some(Ordering::Greater),
-        BinaryOp::Ge => matches!(ordering, Some(Ordering::Greater) | Some(Ordering::Equal)),
         _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
     };
     Outcome::Value(Value::Bool(value))

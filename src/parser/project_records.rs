@@ -121,15 +121,48 @@ fn imports<'a>(
     tokens: &'a [Token],
     kind: &'static str,
 ) -> impl Iterator<Item = (&'a str, &'a str)> {
-    (0..tokens.len()).filter_map(move |index| {
+    let mut found = Vec::new();
+    for index in 0..tokens.len() {
         if word(tokens, index) != Some("use") || word(tokens, index + 1) != Some(kind) {
-            return None;
+            continue;
         }
-        let id = identity(tokens, index + 2)?;
-        let end =
-            (index + 7..tokens.len()).find(|index| at(tokens, *index, &TokenKind::Semicolon))?;
-        (word(tokens, end - 2) == Some("as")).then_some((word(tokens, end - 1)?, id))
-    })
+        if let Some(id) = identity(tokens, index + 2) {
+            if let Some(end) =
+                (index + 7..tokens.len()).find(|i| at(tokens, *i, &TokenKind::Semicolon))
+            {
+                if word(tokens, end - 2) == Some("as") {
+                    if let Some(alias) = word(tokens, end - 1) {
+                        found.push((alias, id));
+                    }
+                }
+            }
+        } else if word(tokens, index + 2) == Some("from") {
+            let Some(open) = (index + 3..tokens.len()).find(|i| {
+                at(tokens, *i, &TokenKind::LBrace) || at(tokens, *i, &TokenKind::Semicolon)
+            }) else {
+                continue;
+            };
+            if !at(tokens, open, &TokenKind::LBrace) {
+                continue;
+            }
+            let mut item = open + 1;
+            while let Some(TokenKind::String(id)) = tokens.get(item).map(|token| &token.kind) {
+                if word(tokens, item + 1) != Some("as") {
+                    break;
+                }
+                let Some(alias) = word(tokens, item + 2) else {
+                    break;
+                };
+                found.push((alias, id.as_str()));
+                item += 3;
+                if !at(tokens, item, &TokenKind::Comma) {
+                    break;
+                }
+                item += 1;
+            }
+        }
+    }
+    found.into_iter()
 }
 
 /// The name, identity and opening brace of each record without type parameters.

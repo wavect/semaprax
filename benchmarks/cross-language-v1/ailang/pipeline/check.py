@@ -215,6 +215,7 @@ def measure():
         HERE / "provider.spx",
         HERE / "src/tests.spx",
         HERE / "semaprax.toml",
+        HERE / "grouped.spx",
         BUNDLED / "src/app.spx",
         BUNDLED / "src/tests.spx",
         BUNDLED / "semaprax.toml",

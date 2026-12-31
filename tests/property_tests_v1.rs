@@ -519,8 +519,12 @@ fn witness_budgets_admission_and_source_binding() {
         }
     }
     assert_eq!(
-        // `usize` is generated now; a list of another element type is not.
+        // All numeric vectors are sampled. Owned text vectors remain deferred.
         witness_fixture("(x: borrow Vec<u8>) -> bool ensures result { true }", 1)["outcome"],
+        "no_counterexample_observed"
+    );
+    assert_eq!(
+        witness_fixture("(x: own Vec<string>) -> bool ensures result { true }", 1)["outcome"],
         "deferred"
     );
     assert_eq!(

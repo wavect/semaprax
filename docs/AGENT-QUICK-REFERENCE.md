@@ -1459,7 +1459,7 @@ Bundled std.*: 0.1.0; unknown packages/ranges: SPX-J121; separate resolution.
 `[targets] matrix = ["wasm32"]`: native refuses, SPX-J122.
 [Tables](PACKAGE-MANIFEST-V1.md); [frozen v1](PROJECT-MANIFEST-V1.md).
 
-Immediately after `module`: `use function @id("calculator.add") from calculator.core as add;`.
+Immediately after `module`: `use function @id("calculator.add") from calculator.core as add;`. For several same-kind imports from one module, write `use function from calculator.core { "calculator.add" as add, "calculator.sub" as sub };`; `fmt` expands the group to ordinary imports.
 Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Keep aggregates local unless the profile admits them.

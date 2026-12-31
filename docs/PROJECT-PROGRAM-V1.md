@@ -22,6 +22,14 @@ use type @id("shop.row") from shop.core as Row;
 permit { process.args.read, process.stdout.write }
 ```
 
+A same-provider group is an authoring shorthand, for example
+`use function from shop.core { "shop.make" as make, "shop.total" as total };`.
+The kind (`function`, `type`, or `protocol`) applies to every item. Each
+quoted string is the complete persistent ID, each item needs an explicit
+`as` alias, and a final comma is optional. Groups contain 1–64 items and the provider name has at most 256 UTF-8 bytes. The formatter
+expands them into the ordinary one-per-line imports above, retaining comments.
+Identity, alias collisions, visibility and provider checks are unchanged.
+
 ## What stays the same
 
 A Project that the scalar contract links, and each Project with a `profile`,

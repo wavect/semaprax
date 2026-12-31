@@ -1153,14 +1153,14 @@ if string_starts_with(text, "é:") {
 - `string_slice` checks the range first. An invalid range or search
   offset selects `semaprax.text.v1` code 1. Splitting a UTF-8 scalar
   with an otherwise valid range selects code 2.
-- `str_char_at(string_as_str(text), 0usize)` reads one scalar at a literal
-  byte offset. Missing and interior positions select `semaprax.convert.v1`
+- `str_char_at(string_as_str(text), 0usize)` reads one scalar at a byte
+  offset. A computed offset such as `usize_from_i64(at + 1)` is also
+  admitted. A negative conversion fails before the character read. Missing and interior positions select `semaprax.convert.v1`
   code 1. The v69 profile compares characters for equality or inequality.
 
 The verifier checks arguments in source order and follows lazy conditions.
 Only the first executed failure is replayed. A replay must match its
-domain, code, function and contract trace. Dynamic character offsets,
-recursive operations and searches inside expanded callees remain outside
+domain, code, function and contract trace. Scalar ordinals, recursive operations and searches inside expanded callees remain outside
 this profile.
 
 ### Optional text comparisons
@@ -1180,8 +1180,13 @@ prefixes, absence versus empty text, edited evidence and a replay disagreement.
 
 After all selected functions prove, add `--unique-result ID` to
 `--record-contracts`. Select a record with plain `i64` or `bool` fields
-and a scalar result. Use direct projections and scalar expressions in the
-clauses. The implementation body retains the ordinary record profile.
+and a scalar result, or a supported tuple signature. Use direct projections
+and scalar expressions in the clauses. For a tuple result, each of the two
+possible answers has independent fields. The [reverse-pair test](test_record_unique.py)
+shows that a contract specifying only the first field permits two answers.
+The witness includes both ordered answers and the stable IDs of all
+`differing_fields`. Ambiguity describes the contract and can coexist with
+a proved body. The implementation body retains the ordinary record profile.
 
 For example, consider the [classifier](test_record_unique.py) with
 `ensures result == (p.enabled && p.count > 0)`. This has exactly one answer

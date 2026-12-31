@@ -179,3 +179,20 @@ The loader still verifies each subject on each admission attempt. The
 resolver independently checks the requested targets. The scalar attempt
 and joined fallback still load separately. Two observations cannot establish
 a general speedup or a cold disk result (#3882).
+
+## Grouped imports
+
+The [grouped application](grouped.spx) names each stable ID and alias under
+one provider. Formatting this source in a scratch copy of `bundled` produced
+the original application byte for byte. The interpreter returned `262668`.
+Run `python3 -IB check.py --tokens` with the offline tiktoken cache.
+Both cl100k_base and o200k_base gave the following counts.
+
+| Source | Application bytes | Application tokens | Tokens with manifest and test entry |
+| --- | ---: | ---: | ---: |
+| AILANG | 544 | 179 | 179 |
+| SEMAPRAX bundled, explicit | 819 | 253 | 356 |
+| SEMAPRAX bundled, grouped | 722 | 231 | 334 |
+
+Grouping saves 22 authored tokens. The canonical files keep the explicit
+form. AILANG uses fewer tokens in this comparison.

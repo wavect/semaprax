@@ -454,12 +454,11 @@ class Lower:
             require(
                 view["kind"] == "byte_view"
                 and view["operation"] == "core.string.as-str"
-                and not view["place"]["projections"]
-                and offset["kind"] == "usize",
+                and not view["place"]["projections"],
                 "unsupported character access",
             )
             value = self.byte_string(env[view["place"]["root"]].value)
-            index = z3.IntVal(int(offset["value"]))
+            index = self.scalar(offset, env, "usize")
             value = record_utf8.covered(value, self.path, end=index + 1)
             refuse(
                 z3.Or(
@@ -528,6 +527,10 @@ class Lower:
                 require(statement["kind"] == "let", "only immutable bindings admitted")
                 bind(local, statement["binding"], self.expr(statement["value"], local))
             return self.expr(n["tail"], local)
+        if k == "usize":
+            value = int(n["value"])
+            require(0 <= value < 2**64, "unsupported usize literal")
+            return Term("usize", z3.IntVal(value))
         if k == "char" and self.text_choices is not None:
             return Term("char", record_utf8.encode(chr(n["value"])))
         if k == "string":
@@ -569,6 +572,12 @@ class Lower:
             return Term(ty, fields)
         if k == "call":
             args = n["args"]
+            if n["callee"] == "core.num.usize_from_i64":
+                require(len(args) == 1 and self.text_choices is not None,
+                        "unsupported conversion")
+                value = self.scalar(args[0], env, "i64")
+                self.fail_if(z3.And(self.path, value < 0), adapter=("semaprax.convert.v1", 1))
+                return Term("usize", value)
             if n["callee"].startswith("quantifier:"):
                 return range_contracts.expand(self, n, env)
             if n["callee"] in self.nodes:
@@ -1075,7 +1084,8 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         require(helpers <= used, "unverified quantifier helper")
         if unique_result is not None:
             require(
-                nodes[unique_result]["return_type_id"] in SCALARS,
+                nodes[unique_result]["return_type_id"] in SCALARS
+                or tuple_layout(nodes, nodes[unique_result]["return_type_id"]) is not None,
                 "unsupported tuple uniqueness",
             )
             extra["uniqueness"] = record_unique.check(

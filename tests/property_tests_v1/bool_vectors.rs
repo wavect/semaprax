@@ -14,8 +14,12 @@ fn borrowed(items: borrow Vec<bool>) -> i64
 {
     if vec_len<bool>(items) == 0usize { 0 } else { 1 }
 }
-@id("bool_vectors.unsupported")
-fn unsupported(items: borrow Vec<i32>) -> i64
+@id("bool_vectors.signed")
+fn signed(items: borrow Vec<i32>) -> i64
+    ensures result == 0
+{ 0 }
+@id("bool_vectors.unhandled")
+fn unsupported(items: own Vec<string>) -> i64
     ensures result == 0
 { 0 }
 @id("bool_vectors.main") fn main() -> i64 { 0 }
@@ -74,6 +78,7 @@ fn bool_vectors_sample_deterministically_reduce_and_replay() {
         );
         assert_eq!(replay["payload"]["outcome"]["status"]["code"], 2);
     }
+    assert_eq!(function_entry(&report, "signed")["outcome"], "analyzed");
     let unsupported = function_entry(&report, "unsupported");
     assert_eq!(unsupported["outcome"], "deferred");
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))

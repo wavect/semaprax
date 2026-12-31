@@ -71,3 +71,19 @@ fn a_file_knows_the_texts_that_an_imported_function_reads() {
         assert!(imported.views(name).is_empty(), "{name}");
     }
 }
+
+#[test]
+fn grouped_type_imports_supply_each_alias_before_formatting() {
+    let grouped = seen(
+        "module shop.app; use type from shop.stock { \"shop.sale\" as Row, \"shop.day\" as Day };",
+    );
+    let fields: Vec<_> = grouped.words("Row").collect();
+    assert_eq!(fields, [("name", "string"), ("count", "i64")]);
+    assert_eq!(
+        grouped
+            .list("Day", "sales")
+            .map(ToString::to_string)
+            .as_deref(),
+        Some("Vec<Row>")
+    );
+}

@@ -12,14 +12,27 @@ class Replay(call_eval.Evaluator):
     def __init__(self, nodes, node, record, values, answer):
         super().__init__(nodes)
         self.node = node
-        self.answer = self.argument(node["return_type_id"], answer)
+        if isinstance(answer, dict):
+            self.answer = {
+                key: (ty, self.argument(ty, value))
+                for key, (ty, value) in answer.items()
+            }
+        else:
+            self.answer = self.argument(node["return_type_id"], answer)
         self.fields = {}
         for key, value in zip(record["fields"], values, strict=True):
             ty = nodes[key]["type_id"]
             self.fields[key] = (ty, self.argument(ty, value))
 
     def bind(self, env, binding, value):
-        if binding is self.node["params"][0]:
+        if binding is self.node["result"] and isinstance(self.answer, dict):
+            require(
+                value is self.answer and binding["ownership_mode"] == "value",
+                "tuple replay result",
+            )
+            env[binding["id"]] = (binding["type_id"], value)
+            return
+        if binding is self.node["params"][0] and self.fields:
             require(
                 value is self.fields and binding["ownership_mode"] == "value",
                 "record replay parameter",
@@ -38,10 +51,13 @@ class Replay(call_eval.Evaluator):
             require(
                 len(parts) == 1
                 and parts[0]["kind"] == "field"
-                and env[path["root"]][1] is self.fields,
+                and (
+                    env[path["root"]][1] is self.fields
+                    or env[path["root"]][1] is self.answer
+                ),
                 "expected direct record projection",
             )
-            ty, value = self.fields[parts[0]["field"]]
+            ty, value = env[path["root"]][1][parts[0]["field"]]
             require(expected == e["type_id"] == ty, "unexpected projected field type")
             return value
         return super().expr(e, env, expected, depth)
@@ -54,9 +70,12 @@ def check(nodes, node, proved):
     if not proved:
         return row
     param = node["params"][0]
-    inputs = records.Input(nodes, param, [""])
+    inputs = records.proof_input(nodes, node)
     require(
-        all(t in records.SCALARS and not optional for _, t, optional in inputs.fields),
+        isinstance(inputs, records.ScalarInput)
+        or all(
+            t in records.SCALARS and not optional for _, t, optional in inputs.fields
+        ),
         "uniqueness requires plain boolean or signed fields",
     )
     # Keep concrete replay and the symbolic language in lockstep. The body
@@ -82,37 +101,100 @@ def check(nodes, node, proved):
         conditions.append(guard.value)
 
     ty = node["return_type_id"]
-    answers = []
-    for name in ("left_result", "right_result"):
-        answer = z3.Bool(name) if ty == "bool" else z3.Int(name)
-        if ty == "i64":
-            conditions.extend([answer >= records.LO, answer <= records.HI])
+    layout = records.tuple_layout(nodes, ty)
+    require(ty in records.SCALARS or layout is not None, "unsupported tuple result")
+    answers, symbols = [], []
+    for side in ("left_result", "right_result"):
+        fields = layout or [dict(id="scalar", type_id=ty)]
+        terms = {}
+        for field in fields:
+            kind = field["type_id"]
+            name = side + "_" + field["id"]
+            value = z3.Bool(name) if kind == "bool" else z3.Int(name)
+            if kind == "i64":
+                conditions.extend([value >= records.LO, value <= records.HI])
+            terms[field["id"]] = records.Term(kind, value)
+            symbols.append(value)
+        answer = records.Term(ty, terms if layout else terms["scalar"].value)
         answers.append(answer)
         local = dict(env)
-        records.bind(local, node["result"], records.Term(ty, answer))
+        records.bind(local, node["result"], answer)
         for post in node["ensures_graph"]:
             _, faults = lower.segment(post, local, "ensures")
-            # Includes both the predicate's false result and checked
-            # arithmetic failures on the path needed to evaluate it.
             conditions.extend(z3.Not(condition) for condition, _ in faults)
-    conditions.append(answers[0] != answers[1])
-    state, model, _ = records.solve(conditions, [*inputs.symbols, *answers])
+    conditions.append(
+        z3.Or(
+            *[
+                answers[0].value[f["id"]].value != answers[1].value[f["id"]].value
+                for f in layout
+            ]
+        )
+        if layout
+        else answers[0].value != answers[1].value
+    )
+    state, model, _ = records.solve(conditions, [*inputs.symbols, *symbols])
     if state == "unsat":
         return dict(row, status="unique")
     if state != "sat":
         return dict(row, status="unknown")
-
-    values, proposed = model[:-2], model[-2:]
-    require(proposed[0] != proposed[1], "repeated record answer")
+    count = len(inputs.symbols)
+    values, proposed = model[:count], model[count:]
+    width = len(layout) if layout else 1
+    proposed = [proposed[:width], proposed[width:]]
+    rendered = []
     for answer in proposed:
-        worker = Replay(nodes, node, inputs.row, values, answer)
+        if layout:
+            concrete = {
+                field["id"]: (field["type_id"], value)
+                for field, value in zip(layout, answer, strict=True)
+            }
+            shown = dict(
+                tuple=ty,
+                fields=[
+                    dict(id=f["id"], value=v)
+                    for f, v in zip(layout, answer, strict=True)
+                ],
+            )
+        else:
+            concrete, shown = answer[0], answer[0]
+        record = inputs.row if isinstance(inputs, records.Input) else {"fields": []}
+        worker = Replay(
+            nodes,
+            node,
+            record,
+            values if isinstance(inputs, records.Input) else [],
+            concrete,
+        )
+        argument = (
+            worker.fields
+            if isinstance(inputs, records.Input)
+            else worker.argument(param["type_id"], values[0])
+        )
         try:
-            result = worker.call(node["id"], [worker.fields])
+            result = worker.call(node["id"], [argument])
         except call_eval.Fault as exc:
             raise ValueError("record answer failed independent replay") from exc
         require(result == worker.answer, "record replay changed answer")
+        rendered.append(shown)
+    require(rendered[0] != rendered[1], "repeated record answer")
     return dict(
         row,
         status="ambiguous",
-        witness=dict(args=[inputs.literal(values)], answers=proposed),
+        witness=dict(
+            args=[inputs.literal(values)],
+            answers=rendered,
+            **(
+                {
+                    "differing_fields": [
+                        f["id"]
+                        for f, a, b in zip(
+                            layout, proposed[0], proposed[1], strict=True
+                        )
+                        if a != b
+                    ]
+                }
+                if layout
+                else {}
+            ),
+        ),
     )

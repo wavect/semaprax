@@ -202,6 +202,50 @@ class CommandDeadline(unittest.TestCase):
                         process.kill()
                         process.communicate(timeout=5)
 
+    def test_native_interrupted_compiler_retains_unknown_scratch(self):
+        with tempfile.TemporaryDirectory(
+            prefix="deadline-scratch-", dir=TMPDIR
+        ) as work:
+            root = Path(work).resolve()
+            (root / "app.spx").write_text(NESTED)
+            (root / "policy.json").write_text(json.dumps(POLICY))
+            compiler = root / "clang"
+            compiler.write_text(
+                '#!/bin/sh\nprintf x > "$TMPDIR/foreign"\nwhile :; do :; done\n'
+            )
+            compiler.chmod(0o700)
+            environment = dict(
+                os.environ,
+                TMPDIR=str(root),
+                PATH=str(root) + os.pathsep + "/usr/bin:/bin",
+            )
+            out = subprocess.run(
+                [
+                    SPX,
+                    "run",
+                    "app.spx",
+                    "--caps",
+                    CAPS,
+                    "--policy",
+                    "policy.json",
+                    "--native",
+                    "--deadline-ms",
+                    "500",
+                ],
+                input=SECRET,
+                cwd=root,
+                env=environment,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+            self.assertIn(b"deadline exceeded", out.stderr)
+            self.assertIn(b"scratch retained", out.stderr)
+            self.assertNotIn(str(root).encode(), out.stderr)
+            owners = list(root.glob(".semaprax-native-*"))
+            self.assertEqual(len(owners), 1)
+            self.assertEqual((owners[0] / "foreign").read_bytes(), b"x")
+
     def test_buffered_prefix_is_not_released_on_long_nested_loop(self):
         slow = NESTED.replace(
             "{ stdout_append(view) }",

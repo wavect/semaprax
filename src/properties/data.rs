@@ -2,6 +2,7 @@
 //! interpreter, and their reduction to a short failing input.
 
 use super::*;
+pub(super) mod scalar_list;
 use crate::interpreter::property_case::{CaseArgument, CaseOutcome, Cases};
 use crate::interpreter::ArgumentValue;
 use crate::runtime_status::normalize_arithmetic;
@@ -118,6 +119,17 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
             ParamMode::Value | ParamMode::Own | ParamMode::Borrow,
             Type::Named { name, arguments },
         ) if name == "Vec" && arguments.as_slice() == [Type::Bool] => Some(InputKind::BoolList),
+        (
+            ParamMode::Value | ParamMode::Own | ParamMode::Borrow,
+            Type::Named { name, arguments },
+        ) if name == "Vec"
+            && arguments.len() == 1
+            && scalar_list::kind(&arguments[0]).is_some() =>
+        {
+            Some(InputKind::ScalarList(
+                scalar_list::kind(&arguments[0]).unwrap(),
+            ))
+        }
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
         }
@@ -135,7 +147,13 @@ fn takes_data(function: &Function) -> bool {
     function.params.iter().any(|param| {
         matches!(
             input_kind(param),
-            Some(InputKind::Text | InputKind::List | InputKind::TextList | InputKind::BoolList)
+            Some(
+                InputKind::Text
+                    | InputKind::List
+                    | InputKind::TextList
+                    | InputKind::BoolList
+                    | InputKind::ScalarList(_)
+            )
         )
     })
 }
@@ -275,6 +293,7 @@ pub(super) fn argument(value: &Value) -> Option<CaseArgument> {
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
         Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
         Value::BoolList(value) => return Some(CaseArgument::BoolList(value.clone())),
+        Value::ScalarList(value) => return Some(scalar_list::argument(value)),
         Value::Rendered(_) | Value::Optional(_) => return None,
     }))
 }
@@ -490,6 +509,7 @@ impl Value {
             Value::List(list) => list.len(),
             Value::TextList(list) => list.len(),
             Value::BoolList(list) => list.len(),
+            Value::ScalarList(list) => list.words.len(),
             _ => 0,
         }
     }
@@ -512,6 +532,7 @@ impl Value {
                     .map(|(_, item)| *item)
                     .collect(),
             ),
+            Value::ScalarList(list) => Value::ScalarList(scalar_list::without(list, start, count)),
             Value::BoolList(list) => Value::BoolList(
                 list.iter()
                     .enumerate()
@@ -556,6 +577,9 @@ impl Value {
                 let mut items = list.to_vec();
                 items[index] = item;
                 Some(Value::List(items.into()))
+            }
+            Value::ScalarList(list) => {
+                scalar_list::plainer(list, index, step).map(Value::ScalarList)
             }
             Value::BoolList(list) if step == 0 && list[index] => {
                 let mut items = list.to_vec();

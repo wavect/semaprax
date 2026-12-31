@@ -445,8 +445,10 @@ including diagnostics. The smaller language publication limits still
 apply. It releases a completed result only after both pipes close and
 the worker exits. Excess output or abnormal termination fails closed.
 
-Expiry discards both streams, signals the process group, waits for the
-worker and exits 2. In text mode stderr reports `command policy deadline
+Expiry discards both streams and signals the process group once while the
+leader remains unreaped. One 250 ms shutdown allowance covers pipe closure
+and reaping; the supervisor exits 2 even if termination remains unconfirmed.
+The selected failure is not replaced by a later teardown timeout. In text mode stderr reports `command policy deadline
 exceeded`. With interpreter `--json`, stdout carries only this receipt
 for the example limit.
 
@@ -457,9 +459,20 @@ for the example limit.
 Use a trusted executable, compiler, host tools and private scratch parent.
 The tools must remain in the process group. This mechanism cannot contain
 a detached process, reverse a read or interrupt a blocked kernel operation.
-Reaping and writing a settled result to the caller can take additional
-time. Interrupted native compilation or execution can leave private scratch
-for inspection (#3960). Non-Unix hosts refuse the option (#3959).
+If termination is unconfirmed, text output says so and the JSON deadline
+receipt adds `"termination":"unconfirmed"`. A blocked kernel operation or a
+descendant retaining a pipe can outlive that allowance. The supervisor does
+not send a late signal after reaping and does not remove unreconciled worker
+scratch. Interrupted native compilation or execution can leave private scratch
+for inspection (#3960); settled output delivery can take additional time.
+For a supervised native run the parent creates an identity-held private TMPDIR
+for that worker. After confirmed termination it removes that root only when its
+identity is unchanged and it is empty. Any inner compiler scratch, unexpected
+entry, changed identity or unconfirmed worker is retained; the supervisor does
+not authenticate or delete child-created files. Retention adds
+`"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or a fixed
+path-free text warning. This conservative boundary does not yet reclaim
+interrupted compiler artifacts whose ownership has not been handed off. Non-Unix hosts refuse the option (#3959).
 The [focused regression](../scripts/test-command-deadline.py) exercises
 nested grants, publication denial, blocked input, a loop after a buffered
 write and a stalled Wasm host with a child.

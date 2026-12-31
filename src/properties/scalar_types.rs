@@ -60,3 +60,23 @@ fn staged_u32_signatures_never_enter_the_property_sampler() {
     );
     assert_eq!(analyzer.admit(&program.functions[2]), None);
 }
+
+/// IEEE-754 comparisons exactly as the interpreter evaluates them: unordered
+/// operands compare false everywhere except `!=`.
+pub(super) fn float_ordered(
+    op: BinaryOp,
+    ordering: Option<std::cmp::Ordering>,
+    equal: bool,
+) -> Outcome {
+    use std::cmp::Ordering;
+    let value = match op {
+        BinaryOp::Eq => equal,
+        BinaryOp::Ne => !equal,
+        BinaryOp::Lt => ordering == Some(Ordering::Less),
+        BinaryOp::Le => matches!(ordering, Some(Ordering::Less) | Some(Ordering::Equal)),
+        BinaryOp::Gt => ordering == Some(Ordering::Greater),
+        BinaryOp::Ge => matches!(ordering, Some(Ordering::Greater) | Some(Ordering::Equal)),
+        _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
+    };
+    Outcome::Value(Value::Bool(value))
+}

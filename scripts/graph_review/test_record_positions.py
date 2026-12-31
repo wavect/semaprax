@@ -89,6 +89,75 @@ class RecordPositions(unittest.TestCase):
                 3,
             )
 
+            run(
+                """if text == "é:🙂" {
+                    let at = string_find(text, ":", 0);
+                    if at >= 0 && at + 1 < string_len(text) {
+                        str_char_at(string_as_str(text), usize_from_i64(at + 1)) == '🙂'
+                    } else { false }
+                } else { true }""",
+                0,
+            )
+            # Missing and terminal delimiters never evaluate the conversion.
+            for literal in ("", "hello", "end:", "é:", ":"):
+                body = f'''if text == "{literal}" {{
+                    let at = string_find(text, ":", 0);
+                    if at >= 0 && at + 1 < string_len(text) {{
+                        str_char_at(string_as_str(text), usize_from_i64(at + 1)) == 'x'
+                    }} else {{ true }}
+                }} else {{ true }}'''
+                run(body, 0)
+            # The first of repeated delimiters determines the following scalar.
+            for literal, scalar in (("::", ":"), ("a:🙂:", "🙂"), ("a:é", "é")):
+                run(
+                    f'''if text == "{literal}" {{
+                    let at = string_find(text, ":", 0);
+                    if at >= 0 && at + 1 < string_len(text) {{
+                        str_char_at(string_as_str(text), usize_from_i64(at + 1)) == '{scalar}'
+                    }} else {{ false }}
+                }} else {{ true }}''',
+                    0,
+                )
+            run(
+                """if text == "a:\\u{0}" {
+                let at = string_find(text, ":", 0);
+                str_char_at(string_as_str(text), usize_from_i64(at + 1)) == '\\u{0}'
+            } else { true }""",
+                0,
+            )
+            _, split = run(
+                """if text == "é" {
+                str_char_at(string_as_str(text), usize_from_i64(1)) == 'x'
+            } else { true }""",
+                3,
+            )
+            split_row = next(
+                r
+                for r in split["analysis"]["functions"]
+                if r["id"] == "positions.check"
+            )
+            self.assertEqual(
+                split_row["witness"]["replay"]["status"]["domain_id"],
+                "semaprax.convert.v1",
+            )
+            self.assertEqual(split_row["witness"]["replay"]["status"]["code"], 1)
+
+            _, negative = run(
+                """if text == "" {
+                    str_char_at(string_as_str(text), usize_from_i64(-1)) == 'x'
+                } else { true }""",
+                3,
+            )
+            fault = next(
+                r
+                for r in negative["analysis"]["functions"]
+                if r["id"] == "positions.check"
+            )
+            self.assertEqual(
+                fault["witness"]["replay"]["status"]["domain_id"], "semaprax.convert.v1"
+            )
+            self.assertEqual(fault["witness"]["replay"]["status"]["code"], 1)
+
             cases = [
                 (
                     """if text == "é" { str_char_at(string_as_str(text), 1usize) == 'é' } else { true }""",

@@ -32,7 +32,7 @@ def oracle(name, seed):
     return pairs * (pairs + 1)
 
 
-def capture(args, want):
+def capture(args, want, *, env=None):
     # Collect writes, never divide a coalesced read into synthetic timings.
     start = time.monotonic_ns()
     deadline = start + 30_000_000_000
@@ -44,6 +44,7 @@ def capture(args, want):
         bufsize=0,
         start_new_session=True,
         cwd=HERE,
+        env=env,
     )
     out, err = bytearray(), bytearray()
     stamps = []

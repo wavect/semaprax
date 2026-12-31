@@ -5,7 +5,8 @@ print `ready` on first launch. The installed AILANG executable took
 **43–55 ms** on its first observed run of each source. Subsequent
 launches and repeated calls in these programs favored native execution.
 [Issue 3914](https://github.com/wavect/semaprax/issues/3914) tracks the
-first-launch delay. The observations do not identify its cause.
+first-launch delay. A [separate Clang control](LAUNCH.md) reproduced
+the delay before entering main.
 
 See [the longer trial](SUSTAINED.md) for all four AILANG compilation
 settings and the much narrower gap after 64 warm-up calls.

@@ -1,0 +1,161 @@
+{
+  "cases": {
+    "41": {
+      "clang": {
+        "binary": "1476208ca6d8e4a57021ae8057bddbc7f64f2e11cb548b7bb2d42e9ea738f684",
+        "build_ns": 56206875,
+        "samples": [
+          {
+            "exit_ns": 304861833,
+            "first_byte_ns": 304155583,
+            "popen_ns": 1064750
+          },
+          {
+            "exit_ns": 5603209,
+            "first_byte_ns": 5160750,
+            "popen_ns": 2303834
+          },
+          {
+            "exit_ns": 4736916,
+            "first_byte_ns": 4190583,
+            "popen_ns": 1677000
+          }
+        ],
+        "source": "f8682092c43a6ed12de379b86648be5bef265320977093ec89c6bf457f0a87f6"
+      },
+      "native": {
+        "binary": "0d2e2bf7923dff1a08c4fde14f679e2a143850aa5615145c066d624b21998430",
+        "build_ns": 176068584,
+        "samples": [
+          {
+            "exit_ns": 370282333,
+            "first_byte_ns": 369585875,
+            "popen_ns": 874916
+          },
+          {
+            "exit_ns": 5683417,
+            "first_byte_ns": 5251167,
+            "popen_ns": 2298250
+          },
+          {
+            "exit_ns": 4704042,
+            "first_byte_ns": 4166209,
+            "popen_ns": 1667084
+          }
+        ],
+        "source": "7fd42c43fe1078684abfdd7ac69d7a46c0edd719983a75447df41305eb786d24"
+      },
+      "run": {
+        "exit_ns": 22395375,
+        "first_byte_ns": 21233125,
+        "popen_ns": 3888750
+      }
+    },
+    "42": {
+      "clang": {
+        "binary": "db37600b8865f22aa31c7892f3449ffa294f1915bae1d00b203af63a8212fd5e",
+        "build_ns": 47581833,
+        "samples": [
+          {
+            "exit_ns": 291883000,
+            "first_byte_ns": 291461458,
+            "popen_ns": 967792
+          },
+          {
+            "exit_ns": 7479333,
+            "first_byte_ns": 6877000,
+            "popen_ns": 3421042
+          },
+          {
+            "exit_ns": 4790000,
+            "first_byte_ns": 4360750,
+            "popen_ns": 1838292
+          }
+        ],
+        "source": "d6ef6ca9e26e3cdc5e45aa33e63e5bec1e243090897cd85416204535d04e0c65"
+      },
+      "native": {
+        "binary": "7380b5fa64a9dcc25dca2a0d2364f430af1fb365b2539422642589dbc2a53f3e",
+        "build_ns": 138066625,
+        "samples": [
+          {
+            "exit_ns": 309479458,
+            "first_byte_ns": 308789208,
+            "popen_ns": 920125
+          },
+          {
+            "exit_ns": 5929541,
+            "first_byte_ns": 5502958,
+            "popen_ns": 2580291
+          },
+          {
+            "exit_ns": 4941541,
+            "first_byte_ns": 4417250,
+            "popen_ns": 1649750
+          }
+        ],
+        "source": "b8e300ca18520041c99dcebdf50080ca981524dcddf23e9787e83a401ec80a8f"
+      },
+      "run": {
+        "exit_ns": 21697458,
+        "first_byte_ns": 20710542,
+        "popen_ns": 3641500
+      }
+    },
+    "43": {
+      "clang": {
+        "binary": "610835db94e67339145e4468d49cc3522447fd79c62be3945b37b1751cc1fbdc",
+        "build_ns": 53363208,
+        "samples": [
+          {
+            "exit_ns": 309399333,
+            "first_byte_ns": 308725875,
+            "popen_ns": 1040083
+          },
+          {
+            "exit_ns": 6391792,
+            "first_byte_ns": 5909000,
+            "popen_ns": 2693000
+          },
+          {
+            "exit_ns": 4802417,
+            "first_byte_ns": 4358709,
+            "popen_ns": 1886792
+          }
+        ],
+        "source": "02413075ad8e299a8884ac44799a9eca690a23155aecd46ea1e4681c3e195a4e"
+      },
+      "native": {
+        "binary": "e521e1b3c61cb8fcf7a7bd7fc1625cad1304e9c5c1d7cbeed4adddeb24e0787f",
+        "build_ns": 120450042,
+        "samples": [
+          {
+            "exit_ns": 297686916,
+            "first_byte_ns": 296976625,
+            "popen_ns": 901791
+          },
+          {
+            "exit_ns": 5921084,
+            "first_byte_ns": 5468667,
+            "popen_ns": 2499834
+          },
+          {
+            "exit_ns": 4471208,
+            "first_byte_ns": 3950375,
+            "popen_ns": 1689583
+          }
+        ],
+        "source": "115fc9b26327d4ef5875a615facdadc1b9823bbc54eec8fc572330f0805e2e5d"
+      },
+      "run": {
+        "exit_ns": 22159167,
+        "first_byte_ns": 21097167,
+        "popen_ns": 4514458
+      }
+    }
+  },
+  "clang": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+  "compiler": "62673e6b3278ed9e8c5e7a30f7d83de43787163fbc9141bd9fbdfcba66b05d3c",
+  "machine": "arm64",
+  "release": "25.5.0"
+}

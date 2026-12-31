@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "repair-checkout"
+version = "0.1.0"
+
+[modules]
+entry = "checkout.app"
+sources = ["src/age.spx", "src/app.spx", "src/discount.spx", "src/tests.spx"]
+tests = ["checkout.tests"]
+
+[exports]
+web = ["checkout.main"]

@@ -1,0 +1,7 @@
+module checkout.tests;
+
+@id("checkout.tests.main")
+fn main() -> i64
+{
+    0
+}

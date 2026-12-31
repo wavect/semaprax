@@ -1,0 +1,7 @@
+module app
+import std/io (println)
+import age (adult)
+import discount (discounted)
+pure func checkout_flags(age: int, total: int) -> int =
+  (if adult(age) then 1 else 0) + (if discounted(total) then 2 else 0)
+export func main() -> () ! {IO} { println(show(checkout_flags(18, 100))) }

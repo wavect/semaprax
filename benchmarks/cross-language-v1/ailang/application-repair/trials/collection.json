@@ -1,0 +1,14 @@
+{
+  "model": "gpt-6.3-astra",
+  "reasoning_effort": "low",
+  "fork_turns": "none",
+  "replies_per_language": 1,
+  "reply_byte_limit": 4096,
+  "tools_permitted": 0,
+  "retries": 0,
+  "tokenizer_version": "0.12.0",
+  "timing_unit": "nanoseconds since Unix epoch",
+  "timing_scope": "orchestrator clock before constructing the dispatch through observation of the first submitted patch, including dispatch and scheduling, excluding offline evaluation",
+  "ail": {"before_dispatch": 1798707394910857000, "after_reply": 1798707408175543000},
+  "spx": {"before_dispatch": 1798707408215622000, "after_reply": 1798707426236999000}
+}

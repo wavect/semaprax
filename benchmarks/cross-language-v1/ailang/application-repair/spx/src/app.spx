@@ -1,0 +1,15 @@
+module checkout.app;
+use function @id("checkout.adult") from checkout.age as adult;
+use function @id("checkout.discounted") from checkout.discount as discounted;
+
+@id("checkout.result")
+fn checkout_flags(age: i64, total: i64) -> i64
+{
+    if adult(age) { 1 } else { 0 } + if discounted(total) { 2 } else { 0 }
+}
+
+@id("checkout.main")
+fn main() -> i64
+{
+    checkout_flags(18, 100)
+}

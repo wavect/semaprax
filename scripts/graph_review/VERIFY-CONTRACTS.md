@@ -499,10 +499,20 @@ child only. A trusted solver must keep descendants in the group and remove
 its own temporary files. The compiler removes its staged modules and
 refuses to publish a verdict if unexpected files prevent scratch cleanup.
 
-For executables up to 320 MiB, the first identity check also retains their
-bytes in memory until the command ends. Later checks reopen the file and
-compare every byte and EOF. Larger files use streaming SHA-256 each time.
-No compiler bytes or results are cached between invocations.
+For executables up to 320 MiB, a background reader snapshots the compiler
+while the verifier loads its tools. A standalone check holds the bytes in
+memory. A session keeps a temporary file in the worker's private scratch
+directory. On macOS the launcher first asks the filesystem for a copy,
+which can share blocks on APFS. The worker opens it and unlinks it.
+Elsewhere the worker writes the temporary file. Allow up to one executable's worth of additional
+disk space. Only the worker holds that handle. The snapshot is never executed.
+Each live check, including the first, compares the reopened executable byte
+for byte through EOF. Read or write failures stop the check. Larger binaries
+use streaming SHA-256 on every read. No verdict survives the invocation.
+
+See the [startup measurements](../../benchmarks/cross-language-v1/ailang/contract-startup.md)
+for the memory and latency tradeoff and an optional setup step for a trusted
+solver environment.
 
 ## A checked example
 

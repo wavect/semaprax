@@ -1,3 +1,9 @@
+## Reduce memory retained between contract checks
+
+- The [verification session](benchmarks/cross-language-v1/ailang/contract-startup.md)
+  keeps a private scratch copy of the compiler and checks the live executable
+  on every edit. Startup overlaps that copy with solver imports (#3957).
+
 ## Limit a hosted command and its children
 
 - Unix `run --policy` accepts [`--deadline-ms`](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)

@@ -1,55 +1,126 @@
-"""One invocation's immutable compiler bytes for repeated exact comparisons."""
+"""One private compiler snapshot per invocation, never an execution path."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
-import os
+import sys
+import tempfile
+import threading
 
 import review
 from regression import require
 
 
-# Large debug CLI builds exceed the preview session's 256 MiB budget.
-# Keep at most one executable, and stream all other tools as before.
 LIMIT = 320 << 20
 BLOCK = 512 << 10
 
 
 class CompilerReads:
-    def __init__(self, path):
+    def __init__(self, path, scratch, resources):
         self.path = path
-        self.blocks = None
+        self.scratch = scratch
+        self.resources = resources
+        self.blocks = []
+        self.size = None
+        self.backing = None
+        self.staged = False
+        self.reader = None
+        self.failure = None
+
+    def start(self):
+        # Overlap a single sequential read with solver imports. Only this
+        # thread builds the snapshot. All checks wait for it before use.
+        require(
+            self.path.is_absolute() and self.path.is_file(),
+            "absolute executable required",
+        )
+        size = self.path.stat().st_size
+        if not 0 < size <= LIMIT:
+            return
+        self.size = size
+        if self.scratch is not None:
+            # The worker owns this private, unlinked (on Unix) handle. No
+            # path is reopened, mapped as code or handed to a child.
+            staged = self.scratch / "compiler.snapshot"
+            if sys.platform == "darwin" and staged.exists():
+                require(not staged.is_symlink() and staged.is_file(), "invalid snapshot")
+                self.backing = self.resources.enter_context(staged.open("rb"))
+                staged.unlink()
+                self.staged = True
+            else:
+                self.backing = self.resources.enter_context(
+                    tempfile.TemporaryFile(dir=self.scratch)
+                )
+        reader = threading.Thread(target=self._snapshot, name="compiler-identity")
+        reader.start()
+        self.reader = reader
+
+    def _snapshot(self):
+        try:
+            if self.staged:
+                digest = hashlib.file_digest(self.backing, "sha256")
+                require(self.backing.seek(0, 2) == self.size, "snapshot length drift")
+                self.identity = "sha256:" + digest.hexdigest()
+                return
+            digest = hashlib.sha256()
+            with self.path.open("rb") as stream:
+                for offset in range(0, self.size, BLOCK):
+                    requested = min(self.size - offset, BLOCK)
+                    chunk = stream.read(requested)
+                    require(len(chunk) == requested, "short compiler read")
+                    digest.update(chunk)
+                    if self.backing is None:
+                        self.blocks.append(chunk)
+                    else:
+                        require(
+                            self.backing.write(chunk) == requested,
+                            "short snapshot write",
+                        )
+                require(not stream.read(1), "compiler grew during read")
+            if self.backing is not None:
+                self.backing.flush()
+            self.identity = "sha256:" + digest.hexdigest()
+        except BaseException as error:
+            self.failure = error
+
+    def join(self):
+        if self.reader is not None:
+            self.reader.join()
+            self.reader = None
+        if self.failure is not None:
+            raise self.failure
+
+    def expected(self):
+        if self.backing is None:
+            yield from self.blocks
+            return
+        self.backing.seek(0)
+        for offset in range(0, self.size, BLOCK):
+            requested = min(self.size - offset, BLOCK)
+            chunk = self.backing.read(requested)
+            require(len(chunk) == requested, "short snapshot read")
+            yield chunk
+        require(not self.backing.read(1), "snapshot length drift")
 
     def digest(self, path, stream):
-        if path != self.path:
+        if path != self.path or self.size is None:
             return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-        if self.blocks is None:
-            size = os.fstat(stream.fileno()).st_size
-            if not 0 < size <= LIMIT:
-                return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-            digest = hashlib.sha256()
-            blocks = []
-            for offset in range(0, size, BLOCK):
-                requested = min(size - offset, BLOCK)
-                chunk = stream.read(requested)
-                require(len(chunk) == requested, "short compiler read")
-                digest.update(chunk)
-                blocks.append(chunk)
-            require(not stream.read(1), "compiler grew during read")
-            self.blocks = tuple(blocks)
-            self.identity = "sha256:" + digest.hexdigest()
-        else:
-            # Size and timestamps cannot establish identity. Compare through
-            # EOF, including a partial final block, on every subsequent read.
-            for expected in self.blocks:
-                require(stream.read(len(expected)) == expected, "compiler byte drift")
-            require(not stream.read(1), "compiler length drift")
+        # Even the first live identity check must inspect the newly opened
+        # file. The background read never authorizes compiler execution.
+        self.join()
+        for expected in self.expected():
+            require(stream.read(len(expected)) == expected, "compiler byte drift")
+        require(not stream.read(1), "compiler length drift")
         return self.identity
 
 
 @contextmanager
-def checking(compiler):
-    token = review._tool_reads.set(CompilerReads(compiler))
-    try:
-        yield
-    finally:
-        review._tool_reads.reset(token)
+def checking(compiler, *, scratch=None):
+    with ExitStack() as resources:
+        reads = CompilerReads(compiler, scratch, resources)
+        reads.start()
+        resources.callback(reads.join)
+        token = review._tool_reads.set(reads)
+        try:
+            yield
+        finally:
+            review._tool_reads.reset(token)

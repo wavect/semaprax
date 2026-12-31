@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import queue
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -92,6 +93,123 @@ class CompilerSession(unittest.TestCase):
                 process.stdin = None
                 remaining, errors = process.communicate(timeout=10)
                 self.assertEqual((process.returncode, remaining), (0, b""), errors)
+                self.assertEqual(list(scratch.iterdir()), [])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=10)
+
+    def test_idle_deadline_stops_worker_and_removes_scratch(self):
+        with tempfile.TemporaryDirectory(
+            prefix="compiler-session-idle-", dir=TMPDIR
+        ) as work:
+            root = Path(work).resolve()
+            source, scratch = root / "input.spx", root / "scratch"
+            source.write_text(SOURCE)
+            scratch.mkdir()
+            command = [
+                SPX,
+                "verify",
+                "--contracts",
+                str(source),
+                "--solver",
+                PY,
+                "--scratch",
+                str(scratch),
+                "--session",
+                "--full",
+                "--timeout-ms",
+                "3000",
+            ]
+            process = subprocess.Popen(
+                command,
+                cwd=root,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                process.stdin.write(binding(source.read_bytes()))
+                process.stdin.flush()
+                first = line_with_deadline(process.stdout)
+                self.assertEqual(json.loads(first)["status"], "proved")
+                self.assertTrue(
+                    list(scratch.iterdir()),
+                    "worker scratch must exist during the session",
+                )
+                # Leave the input pipe open: the idle deadline, not EOF, stops the worker.
+                process.wait(timeout=10)
+                process.stdin.close()
+                process.stdin = None
+                remaining, errors = process.communicate(timeout=5)
+                self.assertEqual((process.returncode, remaining), (2, b""), errors)
+                self.assertIn(b"deadline", errors.lower())
+                self.assertEqual(list(scratch.iterdir()), [])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=10)
+
+    def test_disposable_compiler_same_size_and_timestamp_drift_is_refused(self):
+        with tempfile.TemporaryDirectory(
+            prefix="compiler-session-binary-", dir=TMPDIR
+        ) as work:
+            root = Path(work).resolve()
+            source, scratch = root / "input.spx", root / "scratch"
+            source.write_text(SOURCE)
+            scratch.mkdir()
+            compiler = root / "compiler"
+            replacement = root / "compiler-changed"
+            shutil.copy2(SPX, compiler)
+            command = [
+                str(compiler),
+                "verify",
+                "--contracts",
+                str(source),
+                "--solver",
+                PY,
+                "--scratch",
+                str(scratch),
+                "--session",
+                "--full",
+                "--timeout-ms",
+                "10000",
+            ]
+            process = subprocess.Popen(
+                command,
+                cwd=root,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                request = binding(source.read_bytes())
+                process.stdin.write(request)
+                process.stdin.flush()
+                self.assertEqual(
+                    json.loads(line_with_deadline(process.stdout))["status"], "proved"
+                )
+                before = compiler.stat()
+                with compiler.open("rb") as stream:
+                    original_hash = hashlib.file_digest(stream, "sha256").digest()
+                shutil.copy2(compiler, replacement)
+                with replacement.open("r+b") as stream:
+                    stream.seek(-1, os.SEEK_END)
+                    byte = stream.read(1)
+                    self.assertEqual(len(byte), 1)
+                    stream.seek(-1, os.SEEK_END)
+                    stream.write(bytes([byte[0] ^ 1]))
+                os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+                self.assertEqual(replacement.stat().st_size, before.st_size)
+                self.assertEqual(replacement.stat().st_mtime_ns, before.st_mtime_ns)
+                with replacement.open("rb") as stream:
+                    self.assertNotEqual(
+                        hashlib.file_digest(stream, "sha256").digest(), original_hash
+                    )
+                # Replace only the disposable path; never write the original SPX.
+                os.replace(replacement, compiler)
+                remaining, errors = process.communicate(input=request, timeout=15)
+                self.assertEqual((process.returncode, remaining), (2, b""), errors)
                 self.assertEqual(list(scratch.iterdir()), [])
             finally:
                 if process.poll() is None:

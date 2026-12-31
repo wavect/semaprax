@@ -195,6 +195,11 @@ For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-
 idle time, response time and worker lifetime. The embedded
 `scripts/graph_review/compiler_session.py` pins the tool inventory and
 checks the submitted source digest before and after each standalone proof.
+`compiler_reads.py` overlaps a bounded compiler snapshot with tool imports.
+On macOS `src/cli/verify/contracts.rs` stages a session copy for the
+worker to open and unlink. Elsewhere the worker creates the scratch handle.
+Every live read checks all
+bytes through EOF, including the first read after joining the worker thread.
 The caller selects the same file and trusted tools for the entire session.
 Earlier receipts confer no authority on later edits.
 

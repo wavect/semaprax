@@ -60,24 +60,70 @@ class Meter:
         return self.peak
 
 
+def reap(process, deadline):
+    """Reap exactly once and return the awaited process's kernel high-water RSS in KiB."""
+    while True:
+        pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+        if pid:
+            process.returncode = os.waitstatus_to_exitcode(status)
+            # Darwin reports bytes; Linux reports KiB.
+            return (
+                (usage.ru_maxrss + 1023) // 1024
+                if sys.platform == "darwin"
+                else usage.ru_maxrss
+            )
+        if time.monotonic() >= deadline:
+            raise ValueError("process deadline exceeded")
+        time.sleep(0.002)
+
+
+def kill_and_reap(process):
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, 9)
+        except ProcessLookupError:
+            pass
+        reap(process, time.monotonic() + 10)
+
+
 def fresh(argv, timeout):
     start = time.monotonic_ns()
+    deadline = time.monotonic() + timeout
     p = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
     )
     meter = Meter(p.pid)
+    output = [bytearray(), bytearray()]
     try:
-        out, err = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, 9)
-        p.communicate()
+        with selectors.DefaultSelector() as selector:
+            for index, pipe in enumerate((p.stdout, p.stderr)):
+                selector.register(pipe, selectors.EVENT_READ, index)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError("verification timed out")
+                for key, _ in selector.select(remaining):
+                    chunk = os.read(key.fileobj.fileno(), 65536)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                    else:
+                        output[key.data].extend(chunk)
+                        if len(output[key.data]) > LIMIT:
+                            raise ValueError("output exceeds limit")
+        highwater = reap(p, deadline)
+        elapsed = time.monotonic_ns() - start
+        return (
+            p.returncode,
+            bytes(output[0]),
+            bytes(output[1]),
+            elapsed,
+            meter.peak,
+            highwater,
+        )
+    finally:
+        kill_and_reap(p)
         meter.finish()
-        raise ValueError("verification timed out")
-    elapsed = time.monotonic_ns() - start
-    peak = meter.finish()
-    if len(out) > LIMIT or len(err) > LIMIT:
-        raise ValueError("output exceeds limit")
-    return p.returncode, out, err, elapsed, peak
 
 
 def line_with_deadline(stream, timeout):
@@ -104,10 +150,11 @@ def line_with_deadline(stream, timeout):
     raise ValueError("session reply exceeds limit")
 
 
-def sample(ns, rss, raw, status):
+def sample(ns, rss, raw, status, highwater=None):
     return {
         "wall_ns": ns,
         "peak_rss_kib_sampled": rss,
+        "leader_peak_rss_kib_wait4": highwater,
         "output_sha256": digest(raw),
         "status": status,
     }
@@ -127,6 +174,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=60)
     args = parser.parse_args()
+    if sys.platform not in ("darwin", "linux") or not hasattr(os, "wait4"):
+        raise ValueError("wait4 RSS accounting unavailable on this platform")
     if not 1 <= args.rounds <= 100 or not 1 <= args.timeout <= 300:
         raise ValueError("invalid rounds or timeout")
     compiler, ailang = (p.resolve(strict=True) for p in (args.compiler, args.ailang))
@@ -232,8 +281,8 @@ def main():
                         reply = line_with_deadline(session.stdout, args.timeout)
                         session_ns = time.monotonic_ns() - start
                         session_peak = session_meter.peak
-                    a_code, a_out, a_err, a_ns, a_rss = runs["ailang"]
-                    s_code, s_out, s_err, s_ns, s_rss = runs["standalone"]
+                    a_code, a_out, a_err, a_ns, a_rss, a_high = runs["ailang"]
+                    s_code, s_out, s_err, s_ns, s_rss, s_high = runs["standalone"]
                     a_report, s_report = json.loads(a_out), json.loads(s_out)
                     a_expected = (
                         "verified" if expected == "proved" else "counterexample"
@@ -296,8 +345,8 @@ def main():
                             "edit": name,
                             "order": order,
                             "source": {"semaprax": digest(spx), "ailang": digest(ail)},
-                            "ailang": sample(a_ns, a_rss, a_out, a_expected),
-                            "standalone": sample(s_ns, s_rss, s_out, expected),
+                            "ailang": sample(a_ns, a_rss, a_out, a_expected, a_high),
+                            "standalone": sample(s_ns, s_rss, s_out, expected, s_high),
                             "session": sample(
                                 session_ns, session_peak, reply, expected
                             ),
@@ -308,17 +357,23 @@ def main():
                         }
                     )
                 session.stdin.close()
-                if (
-                    session.wait(timeout=args.timeout)
-                    or session.stdout.read(1)
-                    or any(work.iterdir())
-                ):
+                # Wait for EOF before reaping so a descendant retaining the pipe
+                # cannot make the leader's process-group identity reusable.
+                deadline = time.monotonic() + args.timeout
+                with selectors.DefaultSelector() as selector:
+                    selector.register(session.stdout, selectors.EVENT_READ)
+                    if not selector.select(max(0, deadline - time.monotonic())):
+                        raise ValueError("session EOF timed out")
+                    if os.read(session.stdout.fileno(), 1):
+                        raise ValueError("unexpected session output")
+                session_high = reap(session, deadline)
+                if session.returncode or any(work.iterdir()):
                     raise ValueError("session EOF or scratch cleanup failed")
+                for item in samples[-len(variants) :]:
+                    item["session"]["leader_peak_rss_kib_wait4"] = session_high
             finally:
                 if session is not None:
-                    if session.poll() is None:
-                        os.killpg(session.pid, 9)
-                        session.wait()
+                    kill_and_reap(session)
                     session_meter.finish()
     if identities != tools() or stderr_path.stat().st_size:
         raise ValueError("tool drift or unexpected session stderr")
@@ -329,7 +384,7 @@ def main():
                 "tools": identities,
                 "solver_inventory_sha256": solver_id,
                 "session_stderr_sha256": digest(stderr_path.read_bytes()),
-                "rss_method": "sampled summed live process tree; session peak is cumulative within each round",
+                "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
                 "samples": samples,
             },
             separators=(",", ":"),

@@ -1,0 +1,3322 @@
+{
+  "before_staging": {
+    "block_experiments": {
+      "2-1": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 16182208,
+              "background_snapshot": 146325834,
+              "graph_including_identity": 22257334,
+              "import_worker": 29721416,
+              "import_z3": 71938875,
+              "inventory_including_imports": 145859834,
+              "live_compiler": 62033916,
+              "other_tool": 8362498,
+              "solver_check": 796416,
+              "solver_library": 38155083
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 268480916,
+            "worker_peak_kib": 103664
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 66685834,
+              "graph_including_identity": 44250000,
+              "interpreter_process": 23183375,
+              "inventory_including_imports": 36030667,
+              "live_compiler": 42657708,
+              "other_tool": 5676422,
+              "replay_including_graph": 63679292,
+              "solver_check": 1164376,
+              "solver_library": 25285417
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 134104375,
+            "worker_peak_kib": 104496
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1926709,
+              "graph_including_identity": 22038750,
+              "inventory_including_imports": 37020167,
+              "live_compiler": 17519417,
+              "other_tool": 5710460,
+              "solver_check": 678916,
+              "solver_library": 26093791
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 70479625,
+            "worker_peak_kib": 104496
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "2-2": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 16287583,
+              "background_snapshot": 135179042,
+              "graph_including_identity": 21211000,
+              "import_worker": 29718708,
+              "import_z3": 69835583,
+              "inventory_including_imports": 143625499,
+              "live_compiler": 53090625,
+              "other_tool": 8283593,
+              "solver_check": 821458,
+              "solver_library": 37958501
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 256286750,
+            "worker_peak_kib": 103680
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 67272250,
+              "graph_including_identity": 43313000,
+              "interpreter_process": 24869875,
+              "inventory_including_imports": 35782125,
+              "live_compiler": 42169415,
+              "other_tool": 5641133,
+              "replay_including_graph": 64373625,
+              "solver_check": 1156210,
+              "solver_library": 25136875
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 134084625,
+            "worker_peak_kib": 104608
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1881500,
+              "graph_including_identity": 21965000,
+              "inventory_including_imports": 35718833,
+              "live_compiler": 16912793,
+              "other_tool": 5565045,
+              "solver_check": 657875,
+              "solver_library": 25237875
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 68389917,
+            "worker_peak_kib": 104608
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "4-1": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 15530625,
+              "background_snapshot": 138607125,
+              "graph_including_identity": 21792125,
+              "import_worker": 28816875,
+              "import_z3": 70146541,
+              "inventory_including_imports": 142764959,
+              "live_compiler": 58045082,
+              "other_tool": 7964502,
+              "solver_check": 794875,
+              "solver_library": 38018875
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 258896084,
+            "worker_peak_kib": 107712
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 69066875,
+              "graph_including_identity": 44510000,
+              "interpreter_process": 24865125,
+              "inventory_including_imports": 35393333,
+              "live_compiler": 44125874,
+              "other_tool": 5307919,
+              "replay_including_graph": 66060542,
+              "solver_check": 1185668,
+              "solver_library": 25203250
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 136271833,
+            "worker_peak_kib": 108464
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1906250,
+              "graph_including_identity": 22496917,
+              "inventory_including_imports": 35524917,
+              "live_compiler": 17785000,
+              "other_tool": 5437674,
+              "solver_check": 671916,
+              "solver_library": 25227750
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 69216208,
+            "worker_peak_kib": 108480
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "4-2": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 16242083,
+              "background_snapshot": 140159708,
+              "graph_including_identity": 21832917,
+              "import_worker": 28914959,
+              "import_z3": 71426833,
+              "inventory_including_imports": 145297499,
+              "live_compiler": 57791416,
+              "other_tool": 8460535,
+              "solver_check": 829000,
+              "solver_library": 38018293
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 261898959,
+            "worker_peak_kib": 107872
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 69793167,
+              "graph_including_identity": 44771667,
+              "interpreter_process": 24699750,
+              "inventory_including_imports": 35997292,
+              "live_compiler": 44824500,
+              "other_tool": 5598921,
+              "replay_including_graph": 66829250,
+              "solver_check": 1154375,
+              "solver_library": 25220750
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 137515583,
+            "worker_peak_kib": 108624
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1949500,
+              "graph_including_identity": 22244750,
+              "inventory_including_imports": 35718333,
+              "live_compiler": 17675875,
+              "other_tool": 5437751,
+              "solver_check": 699874,
+              "solver_library": 25345458
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 69157041,
+            "worker_peak_kib": 108624
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "8-1": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 16170834,
+              "background_snapshot": 132998917,
+              "graph_including_identity": 26508541,
+              "import_worker": 29785166,
+              "import_z3": 72564292,
+              "inventory_including_imports": 146956708,
+              "live_compiler": 63195750,
+              "other_tool": 8387877,
+              "solver_check": 827875,
+              "solver_library": 38130292
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 269720041,
+            "worker_peak_kib": 124176
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 83643958,
+              "graph_including_identity": 55469958,
+              "interpreter_process": 23480542,
+              "inventory_including_imports": 35756666,
+              "live_compiler": 69792790,
+              "other_tool": 5501163,
+              "replay_including_graph": 80692708,
+              "solver_check": 1128000,
+              "solver_library": 25301167
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 161399042,
+            "worker_peak_kib": 124960
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1819000,
+              "graph_including_identity": 27422125,
+              "inventory_including_imports": 35473333,
+              "live_compiler": 27704000,
+              "other_tool": 5468795,
+              "solver_check": 637791,
+              "solver_library": 25133084
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 79039375,
+            "worker_peak_kib": 124960
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "8-2": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 16196250,
+              "background_snapshot": 136629166,
+              "graph_including_identity": 26602792,
+              "import_worker": 29751125,
+              "import_z3": 72612375,
+              "inventory_including_imports": 147403459,
+              "live_compiler": 67834124,
+              "other_tool": 8468802,
+              "solver_check": 790748,
+              "solver_library": 38502624
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 274723417,
+            "worker_peak_kib": 124176
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 85162042,
+              "graph_including_identity": 55081584,
+              "interpreter_process": 24906750,
+              "inventory_including_imports": 35898375,
+              "live_compiler": 69621708,
+              "other_tool": 5636254,
+              "replay_including_graph": 82045792,
+              "solver_check": 1193293,
+              "solver_library": 25279125
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 162612000,
+            "worker_peak_kib": 125104
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1826291,
+              "graph_including_identity": 27442000,
+              "inventory_including_imports": 35589333,
+              "live_compiler": 27770833,
+              "other_tool": 5540624,
+              "solver_check": 612000,
+              "solver_library": 25142042
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 79164750,
+            "worker_peak_kib": 125104
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      }
+    },
+    "profiles": {
+      "default": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 15874250,
+              "background_snapshot": 149515000,
+              "graph_including_identity": 21364667,
+              "import_worker": 29271125,
+              "import_z3": 71494625,
+              "inventory_including_imports": 145150000,
+              "live_compiler": 68512166,
+              "other_tool": 8313300,
+              "solver_check": 792375,
+              "solver_library": 37934167
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 272217375,
+            "worker_peak_kib": 99216
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 68114791,
+              "graph_including_identity": 43822417,
+              "interpreter_process": 25106417,
+              "inventory_including_imports": 35665668,
+              "live_compiler": 41126250,
+              "other_tool": 5709672,
+              "replay_including_graph": 65096375,
+              "solver_check": 1191166,
+              "solver_library": 25053417
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 134109417,
+            "worker_peak_kib": 100032
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1966833,
+              "graph_including_identity": 21716959,
+              "inventory_including_imports": 35407459,
+              "live_compiler": 16358457,
+              "other_tool": 5510293,
+              "solver_check": 673542,
+              "solver_library": 25052083
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 67670500,
+            "worker_peak_kib": 100064
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      },
+      "prepared": {
+        "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+        "samples": [
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "background_snapshot": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 3,
+              "live_compiler": 3,
+              "other_tool": 339,
+              "solver_check": 3,
+              "solver_library": 3
+            },
+            "edit": "bounded",
+            "inclusive_ns": {
+              "analysis_including_replay": 15778917,
+              "background_snapshot": 119589166,
+              "graph_including_identity": 22018959,
+              "import_worker": 29836833,
+              "import_z3": 15432625,
+              "inventory_including_imports": 90539585,
+              "live_compiler": 89168542,
+              "other_tool": 8563167,
+              "solver_check": 785875,
+              "solver_library": 38500917
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 239792750,
+            "worker_peak_kib": 75328
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 2,
+              "interpreter_process": 2,
+              "inventory_including_imports": 2,
+              "live_compiler": 5,
+              "other_tool": 226,
+              "replay_including_graph": 1,
+              "solver_check": 5,
+              "solver_library": 2
+            },
+            "edit": "overflow",
+            "inclusive_ns": {
+              "analysis_including_replay": 66832833,
+              "graph_including_identity": 42082333,
+              "interpreter_process": 24585875,
+              "inventory_including_imports": 35882459,
+              "live_compiler": 40701001,
+              "other_tool": 5570256,
+              "replay_including_graph": 63698875,
+              "solver_check": 1241709,
+              "solver_library": 25356000
+            },
+            "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+            "wall_ns": 132003084,
+            "worker_peak_kib": 76160
+          },
+          {
+            "calls": {
+              "analysis_including_replay": 1,
+              "graph_including_identity": 1,
+              "inventory_including_imports": 2,
+              "live_compiler": 2,
+              "other_tool": 226,
+              "solver_check": 3,
+              "solver_library": 2
+            },
+            "edit": "repaired",
+            "inclusive_ns": {
+              "analysis_including_replay": 1929708,
+              "graph_including_identity": 21566084,
+              "inventory_including_imports": 35407042,
+              "live_compiler": 16430624,
+              "other_tool": 5510869,
+              "solver_check": 677625,
+              "solver_library": 25079625
+            },
+            "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+            "wall_ns": 67383417,
+            "worker_peak_kib": 76160
+          }
+        ],
+        "schema": "semaprax.worker-profile.v1"
+      }
+    },
+    "wall": {
+      "default": {
+        "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+        "samples": [
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 36448,
+              "output_sha256": "sha256:6c102ffb50fff524de223ab8aad3b3d7699872c518fe6bce1b0f3ea42f3c682d",
+              "peak_rss_kib_sampled": 2576,
+              "status": "verified",
+              "wall_ns": 50632083
+            },
+            "edit": "bounded",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94320,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 83040,
+              "status": "proved",
+              "wall_ns": 423784292
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162752,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 151792,
+              "status": "proved",
+              "wall_ns": 271023000
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 37296,
+              "output_sha256": "sha256:4a7ac93b9166784e9be3cf0d1ff6bb2b8e0f0206d2cd4eabe139bcaf8b17f88c",
+              "peak_rss_kib_sampled": 44112,
+              "status": "counterexample",
+              "wall_ns": 72407042
+            },
+            "edit": "overflow",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94320,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 110352,
+              "status": "refuted",
+              "wall_ns": 135766125
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 163616,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 173264,
+              "status": "refuted",
+              "wall_ns": 327860000
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33664,
+              "output_sha256": "sha256:2361125edb73677f21ec8a0c2d716e2432ea71d14ea0f197bbc216226e103cc1",
+              "peak_rss_kib_sampled": 2624,
+              "status": "verified",
+              "wall_ns": 46681625
+            },
+            "edit": "repaired",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94320,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 121216,
+              "status": "proved",
+              "wall_ns": 69854791
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162928,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 151968,
+              "status": "proved",
+              "wall_ns": 269228000
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33696,
+              "output_sha256": "sha256:5e8a1d10ab9c4ca14afee519b7acd009d8034053f3d9091d4ddd06bc3f0e24f3",
+              "peak_rss_kib_sampled": 2144,
+              "status": "verified",
+              "wall_ns": 47029833
+            },
+            "edit": "bounded",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94592,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 103696,
+              "status": "proved",
+              "wall_ns": 331369542
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162624,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 151392,
+              "status": "proved",
+              "wall_ns": 268866042
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33664,
+              "output_sha256": "sha256:137aaadc56feca72cd25bd6a866be4d64f0765763ee32d8d269ea2b2c927ecb6",
+              "peak_rss_kib_sampled": 53456,
+              "status": "counterexample",
+              "wall_ns": 69129000
+            },
+            "edit": "overflow",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94592,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 105136,
+              "status": "refuted",
+              "wall_ns": 140583459
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 163632,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 173520,
+              "status": "refuted",
+              "wall_ns": 340409208
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33568,
+              "output_sha256": "sha256:383ddbf35fd3a80021a1d7b7dea4417741f82ab5c8599e807e8492fa7c7cac9d",
+              "peak_rss_kib_sampled": 2128,
+              "status": "verified",
+              "wall_ns": 46457208
+            },
+            "edit": "repaired",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94592,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 105168,
+              "status": "proved",
+              "wall_ns": 69773667
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162752,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 172448,
+              "status": "proved",
+              "wall_ns": 269924875
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33408,
+              "output_sha256": "sha256:a0e08db3cc2d1b16dc19c39784d0a1950521aff04dfe30aa82a60ab25e10a8e8",
+              "peak_rss_kib_sampled": 2640,
+              "status": "verified",
+              "wall_ns": 45797709
+            },
+            "edit": "bounded",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94272,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 82816,
+              "status": "proved",
+              "wall_ns": 428141417
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162800,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 151568,
+              "status": "proved",
+              "wall_ns": 288472417
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33696,
+              "output_sha256": "sha256:9c458edce9537686a1ff7f618836f5c43e42145519a7fe4ad66d88fc3fcf20ca",
+              "peak_rss_kib_sampled": 35904,
+              "status": "counterexample",
+              "wall_ns": 66801250
+            },
+            "edit": "overflow",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94272,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 111312,
+              "status": "refuted",
+              "wall_ns": 135628750
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 163600,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 175520,
+              "status": "refuted",
+              "wall_ns": 326866875
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33680,
+              "output_sha256": "sha256:849740282468d167ccdac0c92bff2751f9fbf52f68951760db6768c37f1f5ea4",
+              "peak_rss_kib_sampled": 2160,
+              "status": "verified",
+              "wall_ns": 47357917
+            },
+            "edit": "repaired",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 94272,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 111312,
+              "status": "proved",
+              "wall_ns": 69821083
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 162880,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 151904,
+              "status": "proved",
+              "wall_ns": 270757042
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:54bbc89972d082d8a6c855b8a0165f66515096c6de26d562c63971b9cc54bc28",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        ],
+        "schema": "semaprax.contract-session-benchmark.v1",
+        "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "solver_inventory_sha256": "sha256:ec5f733b02846d0bf83e6272df4f8267d1f9150760fe65b76806e5a7854dc715",
+        "tools": {
+          "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+          "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+          "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+        }
+      },
+      "prepared": {
+        "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+        "samples": [
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 36784,
+              "output_sha256": "sha256:54679af65f8f88db7b1d1298ad0178b20806617563744ef442d5862b70178f94",
+              "peak_rss_kib_sampled": 2656,
+              "status": "verified",
+              "wall_ns": 51000042
+            },
+            "edit": "bounded",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71088,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 79248,
+              "status": "proved",
+              "wall_ns": 292629584
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 142208,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 128336,
+              "status": "proved",
+              "wall_ns": 354930208
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 36560,
+              "output_sha256": "sha256:b72269c4b0af43966b55ea781a7445a3ed0377a823d45b788385e96a1da7e746",
+              "peak_rss_kib_sampled": 51952,
+              "status": "counterexample",
+              "wall_ns": 72205416
+            },
+            "edit": "overflow",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71088,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 81744,
+              "status": "refuted",
+              "wall_ns": 134190667
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 144832,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 154512,
+              "status": "refuted",
+              "wall_ns": 270431916
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33952,
+              "output_sha256": "sha256:91cf70929a84b13c286d7de43ffa5a71b8ca242492ecaa449c0fd94d39dd8497",
+              "peak_rss_kib_sampled": 2176,
+              "status": "verified",
+              "wall_ns": 47060500
+            },
+            "edit": "repaired",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 1,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71088,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 81744,
+              "status": "proved",
+              "wall_ns": 69717042
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 144496,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 154176,
+              "status": "proved",
+              "wall_ns": 211098750
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33392,
+              "output_sha256": "sha256:5a26cdb151bc7144eb6ec0f2d139f4effa14ab8aeaf47befed1a89a813a6d384",
+              "peak_rss_kib_sampled": 2128,
+              "status": "verified",
+              "wall_ns": 46415500
+            },
+            "edit": "bounded",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 70336,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 81552,
+              "status": "proved",
+              "wall_ns": 273326417
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 142704,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 152384,
+              "status": "proved",
+              "wall_ns": 209021250
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33840,
+              "output_sha256": "sha256:a9027e05f7779235b45cfe1d8bf4f1d74fc5bb8fb709845526de5cd4af3201de",
+              "peak_rss_kib_sampled": 44768,
+              "status": "counterexample",
+              "wall_ns": 67367791
+            },
+            "edit": "overflow",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 70336,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 81552,
+              "status": "refuted",
+              "wall_ns": 133671708
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 144432,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 168432,
+              "status": "refuted",
+              "wall_ns": 268406458
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33664,
+              "output_sha256": "sha256:1046b7493f8fb55b6ab44e44999f44817e83122ddf1db1b49a1c776630dfe123",
+              "peak_rss_kib_sampled": 2112,
+              "status": "verified",
+              "wall_ns": 47192125
+            },
+            "edit": "repaired",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 2,
+            "session": {
+              "leader_peak_rss_kib_wait4": 70336,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 81552,
+              "status": "proved",
+              "wall_ns": 70290625
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 144192,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 153888,
+              "status": "proved",
+              "wall_ns": 211865875
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33616,
+              "output_sha256": "sha256:9778c09d693303324490a5bfe0dc59fb967db0db03c0bae8eecc8cd2920de148",
+              "peak_rss_kib_sampled": 2592,
+              "status": "verified",
+              "wall_ns": 46836500
+            },
+            "edit": "bounded",
+            "order": [
+              "session",
+              "ailang",
+              "standalone"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71328,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 57120,
+              "status": "proved",
+              "wall_ns": 265648834
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 144064,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 153728,
+              "status": "proved",
+              "wall_ns": 212264500
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 34160,
+              "output_sha256": "sha256:3ab86bc394f18d82dbe2f8caa6584eb4e80806455be513f7b6c6656cea7249c2",
+              "peak_rss_kib_sampled": 40960,
+              "status": "counterexample",
+              "wall_ns": 67174834
+            },
+            "edit": "overflow",
+            "order": [
+              "ailang",
+              "standalone",
+              "session"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71328,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 81760,
+              "status": "refuted",
+              "wall_ns": 133523917
+            },
+            "source": {
+              "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+              "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 143536,
+              "output_sha256": "sha256:ab38eadf7c095255a4fea18e1fcbbeee59d2653df7d61ef5ac3eddca027979ec",
+              "peak_rss_kib_sampled": 157280,
+              "status": "refuted",
+              "wall_ns": 271508834
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          },
+          {
+            "ailang": {
+              "leader_peak_rss_kib_wait4": 33808,
+              "output_sha256": "sha256:3906239cf7c7ec7c00f9d14a84f713a1c0869454c247edd29cc606e49e3629b5",
+              "peak_rss_kib_sampled": 2640,
+              "status": "verified",
+              "wall_ns": 46851666
+            },
+            "edit": "repaired",
+            "order": [
+              "standalone",
+              "session",
+              "ailang"
+            ],
+            "round": 3,
+            "session": {
+              "leader_peak_rss_kib_wait4": 71328,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 81888,
+              "status": "proved",
+              "wall_ns": 69462250
+            },
+            "source": {
+              "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+              "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+            },
+            "standalone": {
+              "leader_peak_rss_kib_wait4": 142512,
+              "output_sha256": "sha256:dfc3ad228940a8f4d5779760dcb95dc33fdda68e42052909dfd358c79e4bdb9a",
+              "peak_rss_kib_sampled": 152192,
+              "status": "proved",
+              "wall_ns": 211522833
+            },
+            "stderr_sha256": {
+              "ailang": "sha256:2aea85240285c29d455821c544b9ef85edc27b2b460ed166bc272136eeb36ec9",
+              "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            }
+          }
+        ],
+        "schema": "semaprax.contract-session-benchmark.v1",
+        "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "solver_inventory_sha256": "sha256:ec5f733b02846d0bf83e6272df4f8267d1f9150760fe65b76806e5a7854dc715",
+        "tools": {
+          "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+          "compiler": "sha256:6e0f2dd4d6a8dbfa00f9c8c85b10277afc6a895f6b42dbbb51fba24c1b8e2cf1",
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+          "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+        }
+      }
+    }
+  },
+  "exploratory": {
+    "again": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 164167680,
+        "ns": {
+          "analysis": 16554167,
+          "compiler": 35072792,
+          "graph": 44809500,
+          "import_z3": 64658125,
+          "library": 26320125,
+          "other_tool": 5708706,
+          "tools": 119814375,
+          "total": 231335083,
+          "worker_import": 44030792
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 165036032,
+        "ns": {
+          "analysis": 57488292,
+          "compiler": 27764459,
+          "graph": 40127625,
+          "library": 27526501,
+          "other_tool": 5974793,
+          "replay_exec": 22999292,
+          "tools": 38783958,
+          "total": 122926333
+        },
+        "receipt": "87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 165036032,
+        "ns": {
+          "analysis": 2152666,
+          "compiler": 10319792,
+          "graph": 17648125,
+          "library": 27572625,
+          "other_tool": 5922921,
+          "tools": 38795458,
+          "total": 64097958
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      }
+    ],
+    "checked": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 143867904,
+        "ns": {
+          "analysis": 16791875,
+          "compiler": 36873708,
+          "graph": 48306541,
+          "import_z3": 2350603417,
+          "library": 30748876,
+          "other_tool": 6674785,
+          "tools": 2419809041,
+          "total": 2541828209,
+          "worker_import": 51535375
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 144801792,
+        "ns": {
+          "analysis": 57975583,
+          "compiler": 24168418,
+          "graph": 37367167,
+          "library": 25028750,
+          "other_tool": 5416753,
+          "replay_exec": 24711542,
+          "tools": 35343291,
+          "total": 117121375
+        },
+        "receipt": "87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 144801792,
+        "ns": {
+          "analysis": 1940625,
+          "compiler": 9712583,
+          "graph": 18589667,
+          "library": 25008333,
+          "other_tool": 5321625,
+          "tools": 35053542,
+          "total": 60797708
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      }
+    ],
+    "initial": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 162988032,
+        "ns": {
+          "analysis": 16516500,
+          "compiler": 86016833,
+          "graph": 109163000,
+          "import_z3": 197890042,
+          "library": 48297833,
+          "other_tool": 13964331,
+          "tools": 306088249,
+          "total": 592379125,
+          "worker_import": 155115542
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 163807232,
+        "ns": {
+          "analysis": 58497959,
+          "compiler": 25359708,
+          "graph": 37838250,
+          "library": 25295833,
+          "other_tool": 5855244,
+          "replay_exec": 24694250,
+          "tools": 36210625,
+          "total": 119020916
+        },
+        "receipt": "87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 163807232,
+        "ns": {
+          "analysis": 1938708,
+          "compiler": 9932208,
+          "graph": 18608791,
+          "library": 25459250,
+          "other_tool": 5521538,
+          "tools": 35823000,
+          "total": 61628542
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      }
+    ],
+    "new": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 165036032,
+        "ns": {
+          "analysis": 15191125,
+          "compiler": 11162333,
+          "graph": 23279042,
+          "import_z3": 66680292,
+          "library": 25493333,
+          "other_tool": 14800332,
+          "tools": 136457251,
+          "total": 231114709,
+          "worker_import": 50553500
+        },
+        "receipt": "64b4a7d850d3667a56b020e776c4f583712a055b2d161b49944ca95134f556b9"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 165920768,
+        "ns": {
+          "analysis": 57014334,
+          "compiler": 24696000,
+          "graph": 36135542,
+          "library": 25026917,
+          "other_tool": 5513459,
+          "replay_exec": 24952417,
+          "tools": 35417833,
+          "total": 116472834
+        },
+        "receipt": "1d68d87d93f4ca192aace85416d61980f2b1ee967009d0caa39b978707f9abcd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 165953536,
+        "ns": {
+          "analysis": 1997375,
+          "compiler": 9824833,
+          "graph": 19047750,
+          "library": 25143791,
+          "other_tool": 5365872,
+          "tools": 35410334,
+          "total": 61696125
+        },
+        "receipt": "64b4a7d850d3667a56b020e776c4f583712a055b2d161b49944ca95134f556b9"
+      }
+    ],
+    "new-prepared": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 145784832,
+        "ns": {
+          "analysis": 15098541,
+          "compiler": 14804458,
+          "graph": 25121083,
+          "import_z3": 13531333,
+          "library": 25653875,
+          "other_tool": 6089545,
+          "tools": 70118542,
+          "total": 160554709,
+          "worker_import": 44779625
+        },
+        "receipt": "64b4a7d850d3667a56b020e776c4f583712a055b2d161b49944ca95134f556b9"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 146636800,
+        "ns": {
+          "analysis": 58451542,
+          "compiler": 24255873,
+          "graph": 37452792,
+          "library": 25028708,
+          "other_tool": 5627834,
+          "replay_exec": 25669751,
+          "tools": 35668208,
+          "total": 118226417
+        },
+        "receipt": "1d68d87d93f4ca192aace85416d61980f2b1ee967009d0caa39b978707f9abcd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 146636800,
+        "ns": {
+          "analysis": 1900958,
+          "compiler": 10049708,
+          "graph": 18683000,
+          "library": 25237207,
+          "other_tool": 5936409,
+          "tools": 36215291,
+          "total": 62142375
+        },
+        "receipt": "64b4a7d850d3667a56b020e776c4f583712a055b2d161b49944ca95134f556b9"
+      }
+    ],
+    "prepared": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 144146432,
+        "ns": {
+          "analysis": 15978917,
+          "compiler": 37587958,
+          "graph": 48805875,
+          "import_z3": 13798167,
+          "library": 27021750,
+          "other_tool": 6074300,
+          "tools": 72200166,
+          "total": 192563750,
+          "worker_import": 49289833
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 144982016,
+        "ns": {
+          "analysis": 55670875,
+          "compiler": 24573876,
+          "graph": 36507875,
+          "library": 25463459,
+          "other_tool": 5492993,
+          "replay_exec": 23545834,
+          "tools": 36007584,
+          "total": 115730500
+        },
+        "receipt": "87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 144982016,
+        "ns": {
+          "analysis": 1993000,
+          "compiler": 9908292,
+          "graph": 18333458,
+          "library": 25449208,
+          "other_tool": 5472124,
+          "tools": 35924624,
+          "total": 61604375
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      }
+    ],
+    "spill": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 71647232,
+        "ns": {
+          "analysis": 15127250,
+          "compiler": 16269999,
+          "graph": 21435625,
+          "import_z3": 16146584,
+          "library": 25242917,
+          "other_tool": 94063791,
+          "tools": 185253250,
+          "total": 286365084,
+          "worker_import": 56102417
+        },
+        "receipt": "551c144eb8049b1474e27aa4ef58cdc3a3be48844a55c06c801b0bfe95d434b8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 72728576,
+        "ns": {
+          "analysis": 65456834,
+          "compiler": 40224584,
+          "graph": 41511167,
+          "library": 25050667,
+          "other_tool": 5417256,
+          "replay_exec": 24411083,
+          "tools": 35436292,
+          "total": 130068708
+        },
+        "receipt": "cb48b99df7ddecdbefe1ef4fd3adbc4abb169b574eec4046d3363831266b7c20"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 72777728,
+        "ns": {
+          "analysis": 1826833,
+          "compiler": 16178166,
+          "graph": 21126584,
+          "library": 25050666,
+          "other_tool": 5385669,
+          "tools": 35238249,
+          "total": 66564375
+        },
+        "receipt": "551c144eb8049b1474e27aa4ef58cdc3a3be48844a55c06c801b0bfe95d434b8"
+      }
+    ],
+    "stream": [
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "bounded",
+        "maxrss": 94388224,
+        "ns": {
+          "analysis": 15762083,
+          "compiler": 52980292,
+          "graph": 40098833,
+          "import_z3": 67670291,
+          "library": 25684501,
+          "other_tool": 6085375,
+          "tools": 122705749,
+          "total": 249582917,
+          "worker_import": 44123834
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 5,
+          "graph": 2,
+          "library": 2,
+          "other_tool": 226,
+          "replay_exec": 2,
+          "tools": 2
+        },
+        "edit": "overflow",
+        "maxrss": 95322112,
+        "ns": {
+          "analysis": 122097917,
+          "compiler": 134158876,
+          "graph": 80548125,
+          "library": 25654292,
+          "other_tool": 6215710,
+          "replay_exec": 25046875,
+          "tools": 37028125,
+          "total": 228119333
+        },
+        "receipt": "87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd"
+      },
+      {
+        "calls": {
+          "analysis": 1,
+          "compiler": 2,
+          "graph": 1,
+          "library": 2,
+          "other_tool": 226,
+          "tools": 2
+        },
+        "edit": "repaired",
+        "maxrss": 95371264,
+        "ns": {
+          "analysis": 2016125,
+          "compiler": 52793292,
+          "graph": 39622458,
+          "library": 25238833,
+          "other_tool": 6356336,
+          "tools": 36723709,
+          "total": 105056958
+        },
+        "receipt": "29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8"
+      }
+    ]
+  },
+  "profiles": {
+    "default": {
+      "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "background_snapshot": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 339,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 15658458,
+            "background_snapshot": 111739417,
+            "graph_including_identity": 21928667,
+            "import_worker": 28948458,
+            "import_z3": 70712500,
+            "inventory_including_imports": 144371166,
+            "live_compiler": 27560584,
+            "other_tool": 8291248,
+            "solver_check": 805748,
+            "solver_library": 38182833
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 231060833,
+          "worker_peak_kib": 99168
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 226,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 86085458,
+            "graph_including_identity": 41578250,
+            "interpreter_process": 44459459,
+            "inventory_including_imports": 35775916,
+            "live_compiler": 41091375,
+            "other_tool": 5392370,
+            "replay_including_graph": 83248209,
+            "solver_check": 1111374,
+            "solver_library": 25489334
+          },
+          "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+          "wall_ns": 151779750,
+          "worker_peak_kib": 99904
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 226,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1965708,
+            "graph_including_identity": 21592750,
+            "inventory_including_imports": 35503541,
+            "live_compiler": 16469376,
+            "other_tool": 5480086,
+            "solver_check": 678583,
+            "solver_library": 25325125
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 67608000,
+          "worker_peak_kib": 99920
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    },
+    "prepared": {
+      "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "background_snapshot": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 339,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 15840708,
+            "background_snapshot": 56485042,
+            "graph_including_identity": 20871958,
+            "import_worker": 29334459,
+            "import_z3": 14935167,
+            "inventory_including_imports": 88895333,
+            "live_compiler": 27716958,
+            "other_tool": 8552335,
+            "solver_check": 790250,
+            "solver_library": 38123543
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 175417709,
+          "worker_peak_kib": 75088
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 226,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 67043958,
+            "graph_including_identity": 43379251,
+            "interpreter_process": 24559334,
+            "inventory_including_imports": 36126416,
+            "live_compiler": 41293832,
+            "other_tool": 5706833,
+            "replay_including_graph": 64102625,
+            "solver_check": 1168209,
+            "solver_library": 25298875
+          },
+          "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+          "wall_ns": 133715458,
+          "worker_peak_kib": 75952
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 226,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1794833,
+            "graph_including_identity": 21635416,
+            "inventory_including_imports": 36152666,
+            "live_compiler": 16457000,
+            "other_tool": 5699455,
+            "solver_check": 632042,
+            "solver_library": 25320001
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 68162166,
+          "worker_peak_kib": 76000
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    },
+    "previous": {
+      "compiler": "sha256:f07adfee47be142cb6d7cbdcc9332ed2488329ae6fc3c1fce8c2208443b754d9",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 339,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 15882334,
+            "graph_including_identity": 20785459,
+            "import_worker": 29143417,
+            "import_z3": 70888625,
+            "inventory_including_imports": 143286707,
+            "live_compiler": 38835584,
+            "other_tool": 8169668,
+            "solver_check": 757874,
+            "solver_library": 37571166
+          },
+          "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+          "wall_ns": 243556792,
+          "worker_peak_kib": 171728
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 226,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 57774958,
+            "graph_including_identity": 36537333,
+            "interpreter_process": 24211001,
+            "inventory_including_imports": 36206375,
+            "live_compiler": 24800043,
+            "other_tool": 5679698,
+            "replay_including_graph": 54758041,
+            "solver_check": 1194249,
+            "solver_library": 25521750
+          },
+          "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+          "wall_ns": 117094459,
+          "worker_peak_kib": 172624
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 226,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1920583,
+            "graph_including_identity": 18968042,
+            "inventory_including_imports": 35572458,
+            "live_compiler": 9730792,
+            "other_tool": 5463203,
+            "solver_check": 682708,
+            "solver_library": 25215291
+          },
+          "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+          "wall_ns": 61791541,
+          "worker_peak_kib": 172656
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    }
+  },
+  "schema": "semaprax.contract-startup.v1",
+  "wall": {
+    "default": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36736,
+            "output_sha256": "sha256:6db72499e947cd2f48d9a2455dd04ebafaaa2ed72fdd2f3ce54ef6ee6241a6cc",
+            "peak_rss_kib_sampled": 35232,
+            "status": "verified",
+            "wall_ns": 101660792
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93392,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 81456,
+            "status": "proved",
+            "wall_ns": 328583541
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162768,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 152480,
+            "status": "proved",
+            "wall_ns": 267632417
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37072,
+            "output_sha256": "sha256:a4cc68aeb1b581cef7e397e36c71025337e60122e6040266b3b9c7dfce9399e4",
+            "peak_rss_kib_sampled": 39136,
+            "status": "counterexample",
+            "wall_ns": 73011958
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93392,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 103792,
+            "status": "refuted",
+            "wall_ns": 133839416
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163648,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 173376,
+            "status": "refuted",
+            "wall_ns": 328856417
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33744,
+            "output_sha256": "sha256:bd9129e7efb8999c10c3d86f35f938603b192f56612ee509d646dd1b48183cfd",
+            "peak_rss_kib_sampled": 2176,
+            "status": "verified",
+            "wall_ns": 48168292
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93392,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 103904,
+            "status": "proved",
+            "wall_ns": 68881000
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162880,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 172592,
+            "status": "proved",
+            "wall_ns": 331546917
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33632,
+            "output_sha256": "sha256:f04c3251ed4bda4e03ab2dba1f876b763c93de1b4988f173d1296edf0b77358e",
+            "peak_rss_kib_sampled": 2176,
+            "status": "verified",
+            "wall_ns": 48771792
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 94400,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 102256,
+            "status": "proved",
+            "wall_ns": 346669625
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162736,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 151952,
+            "status": "proved",
+            "wall_ns": 276979708
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33968,
+            "output_sha256": "sha256:0f2c8ad6864981e29452416744beb9fcd1beca7b62bf92d877c62352e889f023",
+            "peak_rss_kib_sampled": 57664,
+            "status": "counterexample",
+            "wall_ns": 74916875
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 94400,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 103744,
+            "status": "refuted",
+            "wall_ns": 174917667
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163504,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 178256,
+            "status": "refuted",
+            "wall_ns": 331100708
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33344,
+            "output_sha256": "sha256:087daa3f4c85ef624973a426583ff4b8d0c6d357f26143dffb030d1dca840b0a",
+            "peak_rss_kib_sampled": 2128,
+            "status": "verified",
+            "wall_ns": 45478250
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 94400,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 104928,
+            "status": "proved",
+            "wall_ns": 70397000
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162736,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 151392,
+            "status": "proved",
+            "wall_ns": 271413375
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33536,
+            "output_sha256": "sha256:fd2e4ce1464697f343cb8164ec38df332ec60ff485ac3818ebbe02ff7e7d7a1c",
+            "peak_rss_kib_sampled": 2128,
+            "status": "verified",
+            "wall_ns": 46644667
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93248,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 102208,
+            "status": "proved",
+            "wall_ns": 327063958
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162672,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 172304,
+            "status": "proved",
+            "wall_ns": 268812375
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33328,
+            "output_sha256": "sha256:a52f44ad70e5113cb71d33720245ffe4a720e09bb02213dc080363387f9da794",
+            "peak_rss_kib_sampled": 58176,
+            "status": "counterexample",
+            "wall_ns": 67262791
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93248,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 111360,
+            "status": "refuted",
+            "wall_ns": 135833083
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163600,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 173328,
+            "status": "refuted",
+            "wall_ns": 329922166
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33376,
+            "output_sha256": "sha256:060728215a9e11413e23b69a76acaacb203366063ef7dac5ee9e1985228b8cbc",
+            "peak_rss_kib_sampled": 2160,
+            "status": "verified",
+            "wall_ns": 46149625
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93248,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 111360,
+            "status": "proved",
+            "wall_ns": 68360959
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162704,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 169728,
+            "status": "proved",
+            "wall_ns": 288981750
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:aed6c96e2766b63d157bde6715c2b3ce798049aeccef1354890952bcf8f1e092",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:c62117281ddc7ffa0b0e258bcf156476792135126a72b79ac6dbfd0961e71dcb",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    },
+    "prepared": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36816,
+            "output_sha256": "sha256:9dfd7806b965a498a0bd1230b32738a2c864cb08c6d0d97511e5e81f3341ca81",
+            "peak_rss_kib_sampled": 2448,
+            "status": "verified",
+            "wall_ns": 50357417
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 62160,
+            "status": "proved",
+            "wall_ns": 279279958
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 142496,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 152176,
+            "status": "proved",
+            "wall_ns": 374775708
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37680,
+            "output_sha256": "sha256:319cc22c342695716ef64d05aa866784b6e4dacafc74904da28b7002be8bd191",
+            "peak_rss_kib_sampled": 41136,
+            "status": "counterexample",
+            "wall_ns": 72108083
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 81152,
+            "status": "refuted",
+            "wall_ns": 133098541
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143456,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 154992,
+            "status": "refuted",
+            "wall_ns": 291954292
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33456,
+            "output_sha256": "sha256:cfe5238881d751fe045b68bac94386852a3f3b9555d4809244380c2f1fcd5e24",
+            "peak_rss_kib_sampled": 2608,
+            "status": "verified",
+            "wall_ns": 46425334
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 105408,
+            "status": "proved",
+            "wall_ns": 68518917
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 142464,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 152160,
+            "status": "proved",
+            "wall_ns": 215575208
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33808,
+            "output_sha256": "sha256:a81e1c8e185e03bb1ec61f10a94ca05b720675465a269d45750b5ec2f0b42f38",
+            "peak_rss_kib_sampled": 2128,
+            "status": "verified",
+            "wall_ns": 47340250
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 62304,
+            "status": "proved",
+            "wall_ns": 275341333
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143840,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 153536,
+            "status": "proved",
+            "wall_ns": 209178042
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33840,
+            "output_sha256": "sha256:dee04b6e3efe20648abe838dc1a26d665c636a8b67084bc345a38b5ab5f17c77",
+            "peak_rss_kib_sampled": 37232,
+            "status": "counterexample",
+            "wall_ns": 67148458
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 81856,
+            "status": "refuted",
+            "wall_ns": 132174959
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 144896,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 155168,
+            "status": "refuted",
+            "wall_ns": 268930792
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33776,
+            "output_sha256": "sha256:5172083921b5ea599b0cbc5890bad61f2d70319500256af501f45b3938bbceaa",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 46546667
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70112,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 81856,
+            "status": "proved",
+            "wall_ns": 69111583
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 142592,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 152288,
+            "status": "proved",
+            "wall_ns": 216076375
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33728,
+            "output_sha256": "sha256:f9823f87bca062583bd5afe8c25a90178b3003a41d826afba88dff546f44ad76",
+            "peak_rss_kib_sampled": 2160,
+            "status": "verified",
+            "wall_ns": 46389750
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70032,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 56080,
+            "status": "proved",
+            "wall_ns": 271233042
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 144480,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 151280,
+            "status": "proved",
+            "wall_ns": 211643750
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33488,
+            "output_sha256": "sha256:2aaf90545689a17e6da0e0b45ecf255bb762f75668d6c4ec71a98dc85e08052e",
+            "peak_rss_kib_sampled": 46640,
+            "status": "counterexample",
+            "wall_ns": 67126833
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70032,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 81392,
+            "status": "refuted",
+            "wall_ns": 133433875
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143552,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 153760,
+            "status": "refuted",
+            "wall_ns": 275668583
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33744,
+            "output_sha256": "sha256:d44c6ff0e1e3b46e0025349116b99229dc6b9cfed6e4736a2dd1995e914db437",
+            "peak_rss_kib_sampled": 2944,
+            "status": "verified",
+            "wall_ns": 46010250
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 70032,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 86896,
+            "status": "proved",
+            "wall_ns": 68962833
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143888,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 132928,
+            "status": "proved",
+            "wall_ns": 220412125
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:8fca580225ae7269733df0aa6d084f8e1b8d0885c62868e7487368e503f57073",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:c62117281ddc7ffa0b0e258bcf156476792135126a72b79ac6dbfd0961e71dcb",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    },
+    "previous": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37120,
+            "output_sha256": "sha256:de3bb00b021fde52f44b6c5ff49753f366f96570df5893e56d72718a111b1d8e",
+            "peak_rss_kib_sampled": 68656,
+            "status": "verified",
+            "wall_ns": 104640959
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167440,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 156000,
+            "status": "proved",
+            "wall_ns": 296052334
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161584,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 150256,
+            "status": "proved",
+            "wall_ns": 1034008583
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36720,
+            "output_sha256": "sha256:3059dfafcc865535437276b17dc4027da13a922a31d420cda12312b9072d0e09",
+            "peak_rss_kib_sampled": 38864,
+            "status": "counterexample",
+            "wall_ns": 79164417
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167440,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 179952,
+            "status": "refuted",
+            "wall_ns": 122171917
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162496,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 172208,
+            "status": "refuted",
+            "wall_ns": 344049125
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33312,
+            "output_sha256": "sha256:1c3c45715eadafea14181305988556665b6898e56aab616da45708af5efb9a42",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 47458333
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167440,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 179952,
+            "status": "proved",
+            "wall_ns": 65070459
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161584,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 149696,
+            "status": "proved",
+            "wall_ns": 288629458
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33696,
+            "output_sha256": "sha256:d825ca8b56af9b84914ad50da7c7e3f1f359e2a5fd346de44e8a77dd09e9619d",
+            "peak_rss_kib_sampled": 3104,
+            "status": "verified",
+            "wall_ns": 46749291
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167488,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 168848,
+            "status": "proved",
+            "wall_ns": 302114084
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161472,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 171152,
+            "status": "proved",
+            "wall_ns": 287764791
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33600,
+            "output_sha256": "sha256:edbe0ca278a43fd80122ff7be5476123f62f577d8431f2547780ddce213bb7ce",
+            "peak_rss_kib_sampled": 63328,
+            "status": "counterexample",
+            "wall_ns": 67023292
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167488,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 177904,
+            "status": "refuted",
+            "wall_ns": 118777750
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162128,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 183024,
+            "status": "refuted",
+            "wall_ns": 344803750
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33728,
+            "output_sha256": "sha256:114837c1ec3288e627987349432f5aba7cad49746d22ccfb51a2aefcc46bea8d",
+            "peak_rss_kib_sampled": 2528,
+            "status": "verified",
+            "wall_ns": 46310458
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167488,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 178304,
+            "status": "proved",
+            "wall_ns": 62820542
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161408,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 170592,
+            "status": "proved",
+            "wall_ns": 290982292
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33856,
+            "output_sha256": "sha256:ef0d1a1b64af8edc6a7efa2c0fed13bcb2bf7c3ec32b5bbc63651918069e7b36",
+            "peak_rss_kib_sampled": 2176,
+            "status": "verified",
+            "wall_ns": 46340500
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167456,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 176272,
+            "status": "proved",
+            "wall_ns": 298391666
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161280,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 149408,
+            "status": "proved",
+            "wall_ns": 288702750
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33872,
+            "output_sha256": "sha256:f75cc1eb7b4f7e8496e088ea72356618887cdc03023388dcb2c5eb2cbf9f9690",
+            "peak_rss_kib_sampled": 37424,
+            "status": "counterexample",
+            "wall_ns": 68131542
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167456,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 178800,
+            "status": "refuted",
+            "wall_ns": 121680167
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162240,
+            "output_sha256": "sha256:87e3ec1336b3b55b018245400d25d3a78fc0fb00466bf3733f16e852bdc444bd",
+            "peak_rss_kib_sampled": 189616,
+            "status": "refuted",
+            "wall_ns": 343810875
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33584,
+            "output_sha256": "sha256:85b841d0828f3842e5433aa8ebe1e3c7770985115bb91b4d7ed8f99108ac805f",
+            "peak_rss_kib_sampled": 2672,
+            "status": "verified",
+            "wall_ns": 47100458
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 167456,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 180192,
+            "status": "proved",
+            "wall_ns": 64275125
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 161424,
+            "output_sha256": "sha256:29715fb8c56bc97c6bbe2ab8d80fe20b9f6082c9378153d2d8a910d045cdddb8",
+            "peak_rss_kib_sampled": 171120,
+            "status": "proved",
+            "wall_ns": 290631125
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:25444c404785fd34d5d4df099859cbd98fd2a8d3de5b8b020b8b83c4038373cb",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:94ea0e2386b781a905412fa32f759975776d80a79fe731374f5282f27df052aa",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:f07adfee47be142cb6d7cbdcc9332ed2488329ae6fc3c1fce8c2208443b754d9",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    }
+  }
+}

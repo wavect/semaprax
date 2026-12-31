@@ -8,6 +8,9 @@ requires a checked interpreter replay of the overflow in SEMAPRAX.
 Each session response must match a fresh full receipt byte for byte,
 including the source and tool identities.
 
+See [the follow-up measurements](contract-startup.md) for the new session
+storage strategy. The measurements below describe revision `988881a6d2`.
+
 ## Local measurements
 
 Median wall time in milliseconds over three rounds on one Mac.
@@ -39,8 +42,8 @@ repeated verification together. It cannot establish typical editor latency.
 The runner samples the sum of resident memory for a process and its live
 descendants with `ps`, waiting 20 ms between polls. The session records a
 running maximum for the round. Sampling can miss transient peaks and
-double-count shared pages. A session retains a Python process and one
-compiler image up to 320 MiB, and handles at most 32 requests. No verdict
+double-count shared pages. The original session retained a Python process and one
+compiler image up to 320 MiB, and handled at most 32 requests. No verdict
 is reused. See [the editor protocol](../../../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file)
 for deadlines and failure handling.
 

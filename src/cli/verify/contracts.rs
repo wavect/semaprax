@@ -19,6 +19,7 @@ mod session;
 
 const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--session] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
+const SNAPSHOT: &str = "compiler.snapshot";
 
 struct Options<'a> {
     source: &'a Path,
@@ -268,6 +269,22 @@ fn invoke(
     } else {
         None
     };
+    let compiler = std::env::current_exe()?;
+    // On APFS, std::fs::copy can clone the file without writing a full
+    // executable on every editor launch. Only the original is ever run.
+    // The worker unlinks the private copy and checks all live bytes.
+    #[cfg(target_os = "macos")]
+    if options.session {
+        use std::os::unix::fs::PermissionsExt;
+        let size = fs::metadata(&compiler)?.len();
+        if (1..=320 << 20).contains(&size) {
+            let path = work.join(SNAPSHOT);
+            if fs::copy(&compiler, &path)? != size {
+                return Err(io::Error::other("compiler snapshot size drift"));
+            }
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        }
+    }
     let mut command = Command::new(options.solver);
     command
         .env_clear()
@@ -281,7 +298,7 @@ fn invoke(
         } else {
             "compiler_verify.py"
         })
-        .arg(std::env::current_exe()?);
+        .arg(compiler);
     if let Some((source, binding)) = project {
         fs::File::create_new(work.join(ENTRY))?.write_all(source.as_bytes())?;
         writeln!(fs::File::create_new(work.join(BINDING))?, "{binding}")?;
@@ -520,6 +537,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .map(|(name, _)| *name)
         .chain([ENTRY, BINDING].into_iter().filter(|_| locked))
         .chain(options.exercise_seed.map(|_| DRAWS))
+        .chain((cfg!(target_os = "macos") && options.session).then_some(SNAPSHOT))
     {
         match fs::remove_file(work.join(name)) {
             Ok(()) => {}

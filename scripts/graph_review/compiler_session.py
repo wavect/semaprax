@@ -23,9 +23,9 @@ def main():
     if not compiler.is_absolute() or not source.is_absolute():
         raise ValueError("expected absolute paths")
     tempfile.tempdir = str(ROOT)
-    with compiler_reads.checking(compiler):
-        initial_compiler = regression.file_digest(compiler)
+    with compiler_reads.checking(compiler, scratch=ROOT):
         initial_tools = compiler_verify.tools()
+        initial_compiler = regression.file_digest(compiler)
         count = 0
         while True:
             request = sys.stdin.buffer.readline(73)

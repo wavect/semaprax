@@ -32,7 +32,30 @@ struct Bound<'a> {
 
 type Bounds<'a> = BTreeMap<&'a str, Bound<'a>>;
 
+#[path = "effect_rows.rs"]
+mod effect_rows;
+
 pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
+    let protocols = lower_protocols(program)?;
+    let effects = effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut Vec::new())?;
+    Ok(effects.or(protocols))
+}
+
+pub(crate) fn effect_instances(program: &Program) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    if effect_rows::present(program) {
+        let Ok(protocols) = lower_protocols(program) else {
+            return rows;
+        };
+        if effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut rows).is_err() {
+            return Vec::new();
+        }
+        rows.sort_by(|a, b| a["instance_id"].as_str().cmp(&b["instance_id"].as_str()));
+    }
+    rows
+}
+
+fn lower_protocols(program: &Program) -> Result<Option<Program>, Diagnostic> {
     if !program
         .functions
         .iter()
@@ -138,7 +161,7 @@ pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
                 };
             }
             let targets = methods(program, protocol, implementation)?;
-            let protected = |local: &str| {
+            let mut protected = |local: &str| {
                 receivers.contains(local) || targets.values().any(|&target| target == local)
             };
             if concrete
@@ -151,7 +174,7 @@ pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
                 )));
             }
             walk_function(&mut concrete, &mut |value| {
-                if shadows(value, &protected) {
+                if shadows(value, &mut protected) {
                     return Err(error(
                         program,
                         value.span,
@@ -297,7 +320,7 @@ fn bind_call(program: &Program, bounds: &Bounds<'_>, value: &mut Expr) -> Result
     Ok(())
 }
 
-fn shadows(value: &Expr, protected: &dyn Fn(&str) -> bool) -> bool {
+fn shadows(value: &Expr, protected: &mut dyn FnMut(&str) -> bool) -> bool {
     match &value.kind {
         ExprKind::Block { statements, .. } => statements.iter().any(|statement| match statement {
             Statement::Let { name, .. } => protected(name),
@@ -311,7 +334,7 @@ fn shadows(value: &Expr, protected: &dyn Fn(&str) -> bool) -> bool {
         ExprKind::Match { arms, .. } => arms.iter().any(|arm| {
             super::inferred::binders(&arm.pattern)
                 .into_iter()
-                .any(protected)
+                .any(&mut *protected)
         }),
         _ => false,
     }

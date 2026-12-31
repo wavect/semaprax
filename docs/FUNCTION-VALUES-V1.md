@@ -137,3 +137,57 @@ inventory. The released implementation's current classification is HOSTED GREEN.
 snapshots and their generic/loop construction. Owning captures, general iterator
 interfaces and public callable ABI remain unfinished; scalar captures are no
 longer a wholly future feature.
+
+## Static callback effects
+
+When the same helper should accept both a pure function and one that writes
+output, put `callback.` followed by the parameter name in the helper's
+`uses` clause. State the actual effects at the call site.
+
+```semaprax
+module demo.callback;
+permit { process.stdout.write }
+
+@id("demo.apply")
+fn apply(f: fn(i64) -> i64, x: i64) -> i64
+    uses { callback.f }
+{
+    f(x)
+}
+
+@id("demo.next")
+fn next(x: i64) -> i64 { x + 1 }
+
+@id("demo.print")
+fn show(x: i64) -> i64 uses { process.stdout.write } { println("out"); x }
+
+@id("demo.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let log = show;
+    apply(log, apply(next, 1)) - 2
+}
+```
+
+The `next` instance is pure. The `show` instance requires
+`process.stdout.write`. The usual module, entry and host permission checks
+still apply. A symbolic parameter grants no authority. A plain function
+parameter without the marker still accepts only pure values.
+
+Use one callback parameter on an ordinary monomorphic helper, with at most
+eight value parameters total. All other parameters, the return value and
+the callback signature use the scalar types above. Both functions require
+explicit identities. Invoke the parameter directly in the body. An immutable,
+unannotated alias in the outer caller block may name one target before use.
+The name must be unambiguous. Computed targets, forwarding, escaping aliases,
+callback calls in contracts and extra helper effects are outside this profile.
+Invalid rows and unresolved callback arguments produce `SPX-E160`.
+
+Source formatting retains the helper and all aliases. The compiler checks
+the body with a pure parameter even when unused. For each distinct target
+it also checks a private instance with an ordinary direct call, evaluated
+left to right. Erasure removes only a statically resolved name. The program
+may generate at most 64 instances covering at most 1 MiB of helper source.
+The source graph lists `effect_instances` by template, callback, instance
+identity and concrete effects. Markdown and JSON documentation show the same
+instances under the template. The symbolic declaration does not define a
+public callback ABI.

@@ -993,6 +993,15 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
     })
 }
 
+fn symbolic_callback_effect(function: &Function, effect: &str) -> bool {
+    effect.strip_prefix("callback.").is_some_and(|name| {
+        function
+            .params
+            .iter()
+            .any(|param| param.name == name && matches!(param.ty, Type::Function { .. }))
+    })
+}
+
 /// Each module states its own authority, and the entry module states that of
 /// the program: the own modules `reached` permit no more, and what they use of
 /// a dependency needs no more.
@@ -1004,10 +1013,9 @@ fn check_authority(
     for module in modules {
         let program = &module.program;
         for function in program.functions.iter().chain(methods(program)) {
-            let missing = function
-                .effects
-                .iter()
-                .find(|effect| !program.permits.contains(effect));
+            let missing = function.effects.iter().find(|effect| {
+                !symbolic_callback_effect(function, effect) && !program.permits.contains(effect)
+            });
             if let Some(effect) = missing {
                 return Err(vec![Diagnostic::error(
                     "SPX-G172",
@@ -1042,10 +1050,9 @@ fn check_authority(
             .iter()
             .filter(|function| names.contains(&function.name));
         for function in functions.chain(methods(program)) {
-            let missing = function
-                .effects
-                .iter()
-                .find(|effect| !entry.permits.contains(effect));
+            let missing = function.effects.iter().find(|effect| {
+                !symbolic_callback_effect(function, effect) && !entry.permits.contains(effect)
+            });
             if let Some(effect) = missing {
                 return Err(vec![Diagnostic::error(
                     "SPX-G172",

@@ -5,11 +5,12 @@
 //! `semaprax.doc.v1` document. Both are deterministic functions of the
 //! canonical program and its comments, and both carry the graph revision of
 //! [`crate::graph::revision`], so a document can be matched to the exact graph
-//! it describes. The renderer reads declarations, never bodies: identities,
+//! it describes. The renderer reads declarations and checked callback instances, including identities,
 //! signatures, ownership modes, effects, contracts, members, and the leading
 //! comments that describe each declaration.
 
 pub mod contracts;
+mod effect_instances;
 pub mod lookup;
 pub mod overview;
 pub mod project;
@@ -157,10 +158,14 @@ fn placed(program: &Program, placement: &Placement) -> Document {
     for implementation in &program.implementations {
         entries.push(implementation_entry(implementation, placement));
     }
+    let mut effects = effect_instances::by_template(program);
     let written = |function: &&Function| !crate::ast::quantifiers::is_minted(function);
     for function in program.functions.iter().filter(written) {
         let mut entry = function_entry(function, placement, "function");
         entry.facts.extend(follows_facts_for_function(function));
+        if let Some(instances) = effects.remove(&function.stable_id) {
+            push_fact(&mut entry.facts, "Effect instances", instances);
+        }
         entries.push(entry);
     }
     Document {

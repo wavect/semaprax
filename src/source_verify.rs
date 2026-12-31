@@ -106,6 +106,10 @@ pub(crate) use declared_type::copy_record_collection::{
 pub(crate) use declared_type::{missing_ownership_mode, substitute_function_type};
 pub(crate) use diagnostics::is_scalar_source_type;
 
+pub(crate) fn valid_local_name(name: &str) -> bool {
+    diagnostics::source_identifier(name)
+}
+
 /// A bounded template is replaced by private instances before the ordinary
 /// declaration pass. Its authored name still cannot shadow a built-in.
 pub(crate) fn check_bound_name(

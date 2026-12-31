@@ -1,3 +1,9 @@
+## Pass a named effect through a reusable helper
+
+- A [static callback parameter](docs/FUNCTION-VALUES-V1.md#static-callback-effects)
+  carries the selected function's effect set into the caller. Source graphs and
+  declaration documentation identify each concrete instance (#3892).
+
 ## Find a package and rebuild offline
 
 - [Create, search and install a pinned source catalog](docs/PACKAGE-SOURCE-CATALOG-V1.md).

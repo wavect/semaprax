@@ -41,5 +41,11 @@ pub(super) fn attach(program: &Program, mut graph: String) -> String {
             rows.budgeted_join(",")
         ));
     }
+    let effects = crate::parser::protocol_bounds::effect_instances(program);
+    if !effects.is_empty() && graph.pop() == Some('}') {
+        graph.push_str(",\"effect_instances\":");
+        graph.push_str(&serde_json::to_string(&effects).expect("JSON values serialize"));
+        graph.push('}');
+    }
     graph
 }

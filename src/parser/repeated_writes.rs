@@ -347,7 +347,7 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
 
 /// Whether `main` prints and some function writes repeatedly, or, in a
 /// program that spells `println` or `eprintln`, to both channels on one path.
-fn repeats(program: &Program, appended: bool, printed: bool) -> bool {
+pub(super) fn repeats(program: &Program, appended: bool, printed: bool) -> bool {
     let mut functions = BTreeMap::<Callee, &Function>::new();
     for function in &program.functions {
         functions.insert((None, function.name.as_str()), function);

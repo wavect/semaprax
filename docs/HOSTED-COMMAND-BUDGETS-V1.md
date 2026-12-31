@@ -129,6 +129,12 @@ the size of unread stdin, actual operation counts or settlement. For example,
 a declared channel can be ungranted when no positive bound requires it.
 Trying to use that channel during execution still fails.
 
+### Protect input before output
+
+Add an optional [flow policy](COMMAND-FLOW-V1.md) to require a reviewed
+release before a command sends protected input to an output channel.
+The check runs before input acquisition and applies to preview as well.
+
 ### Limit file reads to named directories
 
 Grant `fs.read` and name the directories in a root `files` object. The grant

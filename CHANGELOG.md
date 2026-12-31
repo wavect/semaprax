@@ -1,3 +1,10 @@
+## Check confidential inputs before command execution
+
+- The optional [flow policy](docs/COMMAND-FLOW-V1.md) blocks unreviewed output
+  after a protected read, including indirect calls and branch decisions.
+  The host can also guard file and network commands and model requests.
+  Reviews do not replace ordinary capability checks (#3896).
+
 ## Verify conversions and single-precision calculations
 
 - The [floating-point checker](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)

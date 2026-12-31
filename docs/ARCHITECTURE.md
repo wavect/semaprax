@@ -1436,6 +1436,11 @@ The registry compiler and unpublished toolchain share one compiler library and
 bounded source, Project, and prepared Rust API context routes;
 `options.rs` parses bounded command options, `report_options.rs` parses report/analysis options, and
 `source_execution.rs` owns single-file build, run, and diagnostics.
+For [protected commands](COMMAND-FLOW-V1.md), `hosted_interpreter/flow.rs`
+resolves the selected program and `flow/walk.rs` checks source and sink
+ordering before dispatch. `flow/prompt.rs` checks host-attributed model
+requests before the underlying adapter starts. The host owns the policy,
+destination binding and prompt provenance. Ordinary grants remain independent.
 Its `diagnostic_pages` child recomputes single-source diagnostics and binds
 an ordered, [paged response](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
 to the exact input and filter. It has no persistent state or commit authority.

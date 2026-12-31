@@ -10,6 +10,8 @@ use function @id("std.list.take") from std.list as take;
 use function @id("std.list.drop") from std.list as drop;
 use function @id("std.list.contains") from std.list as contains;
 use function @id("std.list.get_or") from std.list as get_or;
+use function @id("std.list.take_map") from std.list as take_map;
+use function @id("std.list.take_while") from std.list as take_while;
 
 @id("std.list.tests.increment")
 fn increment(value: i64) -> i64
@@ -45,6 +47,11 @@ fn append_flag(total: i64, value: bool) -> i64
 fn main() -> i64
 {
     let numbers = range(-2, 3);
+    let transformed = take_map(numbers, 2usize, increment);
+    let initial = take_while(numbers, even);
+    let bools = classify(range(0, 3), even);
+    let flags = take(bools, 2usize);
+    let bounded = get_or(transformed, 1usize, 7) == 0 && vec_len<i64>(initial) == 1usize && contains(flags, false);
     let prefix = take(numbers, 3usize);
     let suffix = drop(prefix, 1usize);
     let selected = contains(suffix, -1) && get_or(suffix, 1usize, 7) == 0 && get_or(suffix, 2usize, 7) == 7;
@@ -63,5 +70,5 @@ fn main() -> i64
     let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
     let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
     let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
-    if selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+    if bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
 }

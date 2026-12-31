@@ -102,14 +102,14 @@ fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
 }
 
 @id("std.list.take")
-fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+fn take<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
 {
-    let length = vec_len<i64>(values);
+    let length = vec_len<T>(values);
     let limit = if count < length { count } else { length };
-    let mut output = vec_with_capacity<i64>(limit);
+    let mut output = vec_with_capacity<T>(limit);
     let mut index = 0usize;
     while index < limit {
-        output = vec_push<i64>(output, vec_get<i64>(values, index));
+        output = vec_push<T>(output, vec_get<T>(values, index));
         index = index + 1usize;
         index < limit
     }
@@ -117,14 +117,14 @@ fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>
 }
 
 @id("std.list.drop")
-fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+fn drop<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
 {
-    let length = vec_len<i64>(values);
+    let length = vec_len<T>(values);
     let start = if count < length { count } else { length };
-    let mut output = vec_with_capacity<i64>(length - start);
+    let mut output = vec_with_capacity<T>(length - start);
     let mut index = start;
     while index < length {
-        output = vec_push<i64>(output, vec_get<i64>(values, index));
+        output = vec_push<T>(output, vec_get<T>(values, index));
         index = index + 1usize;
         index < length
     }
@@ -132,13 +132,13 @@ fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>
 }
 
 @id("std.list.contains")
-fn contains(values: borrow Vec<i64>, key: i64) -> bool
+fn contains<T>(values: borrow Vec<T>, key: T) -> bool
 {
-    let length = vec_len<i64>(values);
+    let length = vec_len<T>(values);
     let mut found = false;
     let mut index = 0usize;
     while index < length && !found {
-        found = vec_get<i64>(values, index) == key;
+        found = vec_get<T>(values, index) == key;
         index = index + 1usize;
         index < length && !found
     }
@@ -146,7 +146,39 @@ fn contains(values: borrow Vec<i64>, key: i64) -> bool
 }
 
 @id("std.list.get_or")
-fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+fn get_or<T>(values: borrow Vec<T>, index: usize, fallback: T) -> T
 {
-    if index < vec_len<i64>(values) { vec_get<i64>(values, index) } else { fallback }
+    if index < vec_len<T>(values) { vec_get<T>(values, index) } else { fallback }
+}
+
+@id("std.list.take_map")
+fn take_map<T>(values: borrow Vec<T>, count: usize, callback: fn(T) -> T) -> Vec<T>
+{
+    let length = vec_len<T>(values);
+    let limit = if count < length { count } else { length };
+    let mut output = vec_with_capacity<T>(limit);
+    let mut index = 0usize;
+    while index < limit {
+        output = vec_push<T>(output, callback(vec_get<T>(values, index)));
+        index = index + 1usize;
+        index < limit
+    }
+    output
+}
+
+@id("std.list.take_while")
+fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>
+{
+    let length = vec_len<T>(values);
+    let mut output = vec_with_capacity<T>(length);
+    let mut index = 0usize;
+    let mut active = true;
+    while index < length && active {
+        let item = vec_get<T>(values, index);
+        active = predicate(item);
+        let kept = if active { output = vec_push<T>(output, item); true } else { false };
+        index = index + 1usize;
+        index < length && active
+    }
+    output
 }

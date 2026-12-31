@@ -749,7 +749,7 @@ receipt binds the source, compiler, verifier and witness.
 ### Verify list lookup
 
 Run the [lookup example](list-lookup.spx) through the compiler command.
-The example wraps the bundled `std.list.get_or` body in a contract that
+The example wraps the bundled generic `std.list.get_or` body in a contract that
 limits its input to eight elements. The library function itself still
 accepts longer vectors.
 
@@ -757,7 +757,10 @@ accepts longer vectors.
 semaprax verify --contracts scripts/graph_review/list-lookup.spx --solver "$PYTHON" --scratch "$TMPDIR" --full
 ```
 
-The [checker](list_lookup.py) expands a direct call with unchanged
+The [checker](list_lookup.py) binds the concrete i64 instance to the checked
+template, execution identity, parameter types and source revision. Its
+conclusion covers only this instance. A boolean instantiation is outside the
+proof profile. The checker expands a direct call with unchanged
 arguments and proves the wrapper for each length from zero through its
 declared bound. Elements and fallback cover every i64 and the index covers
 every usize. The helper has no clauses of its own. This profile admits
@@ -766,9 +769,9 @@ one wrapper and a constant checked entry. A larger bound, unsupported
 body or solver uncertainty leaves the proof incomplete.
 
 Change the helper's `<` to `<=` in a copy. Reading index zero on an empty
-vector now fails in the body before the wrapper's postcondition. Returning
-zero on a miss instead produces a postcondition failure for a nonzero
-fallback. Both outcomes require interpreter replay. Before accepting
+vector now fails in the body before the wrapper's postcondition. Returning the first
+element on a nonempty miss instead produces a postcondition failure
+when that element differs from the fallback. Both outcomes require interpreter replay. Before accepting
 the trace, the [wrapper checker](list_replay.py) compares capacity, each
 ordered push, the final vector binding and the scalar arguments with the
 witness. The same vector checks apply to sorted-list replay.

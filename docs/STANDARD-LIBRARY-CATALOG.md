@@ -5179,25 +5179,37 @@ fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
 ### `std.list.take`
 
 ```semaprax
-fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+fn take<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
 ```
 
 ### `std.list.drop`
 
 ```semaprax
-fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+fn drop<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
 ```
 
 ### `std.list.contains`
 
 ```semaprax
-fn contains(values: borrow Vec<i64>, key: i64) -> bool
+fn contains<T>(values: borrow Vec<T>, key: T) -> bool
 ```
 
 ### `std.list.get_or`
 
 ```semaprax
-fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+fn get_or<T>(values: borrow Vec<T>, index: usize, fallback: T) -> T
+```
+
+### `std.list.take_map`
+
+```semaprax
+fn take_map<T>(values: borrow Vec<T>, count: usize, callback: fn(T) -> T) -> Vec<T>
+```
+
+### `std.list.take_while`
+
+```semaprax
+fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>
 ```
 
 ## `std.log`

@@ -83,6 +83,91 @@ class ListOperations(unittest.TestCase):
             (root / "probe.mjs").write_text(WASM)
             self.assertEqual(run(NODE, "probe.mjs"), b"42\n")
 
+    def test_generic_copy_vectors_and_refusals(self):
+        app = """module consumer.app;
+use function @id("std.list.take") from std.list as prefix;
+use function @id("std.list.drop") from std.list as suffix;
+use function @id("std.list.contains") from std.list as has;
+use function @id("std.list.get_or") from std.list as at;
+use function @id("std.list.map_to") from std.list as classify;
+@id("consumer.even") fn even(x:i64)->bool { x % 2 == 0 }
+@id("consumer.main") fn main()->i64 {
+    let flags = classify<i64, bool>(vec_of<i64>(0, 1, 0), even);
+    let first = prefix<bool>(flags, 2usize);
+    let rest = suffix(flags, 1usize);
+    let zero = prefix(flags, 0usize);
+    let all = suffix<bool>(flags, 0usize);
+    let beyond = suffix<bool>(flags, 99usize);
+    let bytes = vec_of<u8>(2u8, 3u8, 2u8);
+    let bytes_all = prefix(bytes, 99usize);
+    let bytes_rest = suffix<u8>(bytes, 1usize);
+    let numbers = vec_of<i64>(5, 5, 8);
+    let numbers_part = prefix(numbers, 1usize);
+    if vec_len<bool>(first) == 2usize && at(first, 0usize, false)
+        && !at<bool>(first, 1usize, true) && at(rest, 1usize, false)
+        && vec_len<bool>(zero) == 0usize && vec_len<bool>(all) == 3usize
+        && vec_len<bool>(beyond) == 0usize && has<bool>(flags, true)
+        && has(flags, false) && at(flags, 99usize, true)
+        && vec_len<u8>(bytes_all) == 3usize && at<u8>(bytes_rest, 0usize, 0u8) == 3u8
+        && has(bytes, 2u8) && !has<u8>(bytes, 4u8) && at(bytes, 99usize, 7u8) == 7u8
+        && vec_len<i64>(numbers_part) == 1usize && at(numbers, 2usize, 0) == 8
+    { 42 } else { -1 }
+}
+"""
+        with tempfile.TemporaryDirectory(
+            prefix="generic-list-operations-", dir=TMPDIR
+        ) as work:
+            root = Path(work).resolve()
+            (root / "src").mkdir()
+            (root / "semaprax.toml").write_text(MANIFEST)
+            path = root / "src/app.spx"
+            path.write_text(app)
+            (root / "src/tests.spx").write_text(TESTS)
+
+            def run(*args, success=True):
+                out = subprocess.run(
+                    list(map(str, args)), cwd=root, capture_output=True, timeout=120
+                )
+                if success:
+                    self.assertEqual(out.returncode, 0, (args, out.stdout, out.stderr))
+                else:
+                    self.assertNotEqual(
+                        out.returncode, 0, (args, out.stdout, out.stderr)
+                    )
+                return out
+
+            run(SPX, "fmt", ".")
+            canonical = path.read_text()
+            run(SPX, "check", ".")
+            self.assertEqual(run(SPX, "run", ".").stdout, b"42\n")
+            self.assertEqual(run(SPX, "run", ".", "--native").stdout, b"42\n")
+            run(SPX, "build", ".", "--target", "web", "-o", "site")
+            (root / "probe.mjs").write_text(WASM)
+            self.assertEqual(run(NODE, "probe.mjs").stdout, b"42\n")
+
+            bad_calls = [
+                canonical.replace("has(flags, false)", "has(flags, 1)"),
+                canonical.replace("at(flags, 99usize, true)", "at(flags, 99usize, 1)"),
+                canonical.replace("has(bytes, 2u8)", "has(bytes, true)"),
+            ]
+            for bad in bad_calls:
+                self.assertNotEqual(bad, canonical)
+                path.write_text(bad)
+                run(SPX, "fmt", ".")
+                refused = run(SPX, "check", ".", success=False)
+                self.assertIn(b"SPX-T", refused.stderr)
+            path.write_text("""module consumer.app;
+use function @id("std.list.take") from std.list as prefix;
+@id("consumer.main") fn main()->i64 {
+    let words: Vec<string> = ["a", "b"];
+    let chosen = prefix<string>(words, 1usize);
+    0
+}
+""")
+            run(SPX, "fmt", ".")
+            refused = run(SPX, "check", ".", success=False)
+            self.assertIn(b"SPX-T", refused.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

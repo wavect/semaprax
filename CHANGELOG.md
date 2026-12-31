@@ -1,3 +1,11 @@
+## Transform a list prefix
+
+- [Borrow lists of Copy scalars](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  for slicing, membership and fallback lookup. The i64 lookup proof now
+  checks the concrete generic instance (#3948).
+- Stop at a count with `take_map` or at the first false predicate with
+  `take_while`. Later elements run no callbacks (#3949).
+
 ## Read and slice borrowed lists
 
 - [Take, drop, search and read with a fallback](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)

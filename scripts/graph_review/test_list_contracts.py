@@ -199,7 +199,7 @@ class ListContracts(unittest.TestCase):
             ].strip()
             self.assertIn(helper, library.read_text())
 
-            def verify(text, code):
+            def verify(text, code, engine="list_lookup"):
                 source.write_text(text)
                 out = subprocess.run(
                     [
@@ -219,7 +219,7 @@ class ListContracts(unittest.TestCase):
                 )
                 self.assertEqual(out.returncode, code, (out.stdout[-1000:], out.stderr))
                 data = json.loads(out.stdout)
-                self.assertEqual(data["engine"], "list_lookup")
+                self.assertEqual(data["engine"], engine)
                 return data["analysis"]
 
             good = verify(program, 0)
@@ -228,8 +228,31 @@ class ListContracts(unittest.TestCase):
                 good["functions"][0]["obligations"],
                 [dict(length=i, status="proved") for i in range(9)],
             )
+            self.assertEqual(len(good["instances"]), 1)
+            # Preserve the original monomorphic proof and its zero-on-miss trial.
+            mono = (
+                program.replace("get_or<T>", "get_or")
+                .replace("Vec<T>", "Vec<i64>")
+                .replace("fallback: T) -> T", "fallback: i64) -> i64")
+            )
+            self.assertEqual(verify(mono, 0)["expanded"], ["std.list.get_or"])
+            replay = verify(mono.replace("else { fallback }", "else { 0 }", 1), 3)[
+                "functions"
+            ][0]["obligations"][-1]["replay"]
+            self.assertNotEqual(replay["args"][2], 0)
+            self.assertGreaterEqual(replay["args"][1], len(replay["args"][0]))
+            bools = program.replace("Vec<i64>", "Vec<bool>").replace(
+                "fallback: i64) -> i64", "fallback: bool) -> bool"
+            )
+            # Only the i64 signature selects the bounded lookup engine.
+            unsupported = verify(bools, 4, "record_contracts")
+            self.assertEqual(unsupported["status"], "incomplete")
             for before, after, domain in [
-                ("else { fallback }", "else { 0 }", "semaprax.contract.v1"),
+                (
+                    "else { fallback }",
+                    "else { if values.len() > 0 { values[0] } else { fallback } }",
+                    "semaprax.contract.v1",
+                ),
                 ("index < values", "index <= values", "semaprax.vec.v1"),
                 ("index < values.len()", "index < 0usize", "semaprax.contract.v1"),
             ]:
@@ -243,8 +266,8 @@ class ListContracts(unittest.TestCase):
                 if domain == "semaprax.vec.v1":
                     self.assertEqual(index, len(values))
                     self.assertEqual(replay["failure"]["phase"], "body")
-                elif after == "else { 0 }":
-                    self.assertNotEqual(fallback, 0)
+                elif before == "else { fallback }":
+                    self.assertNotEqual(fallback, values[0])
                     self.assertGreaterEqual(index, len(values))
                 else:
                     self.assertNotEqual(values[index], fallback)
@@ -269,6 +292,14 @@ class ListContracts(unittest.TestCase):
         self.assertEqual(
             (result["status"], result["reason"]), ("incomplete", "solver_unknown")
         )
+
+        for field in ("execution_instance", "source_revision", "body_reference"):
+            graph = review.decode(raw)
+            graph["generic_instance_ownership"][0][field] = "wrong"
+            result = compiler_verify.check(
+                compiler, program.encode(), review.encode(graph), binary, None
+            )
+            self.assertEqual(result["status"], "incomplete", field)
 
     def test_unknown_and_helper_integrity(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -1,7 +1,7 @@
 module proof.selection;
 
 @id("std.list.get_or")
-fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+fn get_or<T>(values: borrow Vec<T>, index: usize, fallback: T) -> T
 {
     if index < values.len() { values[index] } else { fallback }
 }

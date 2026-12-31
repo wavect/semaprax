@@ -9071,7 +9071,7 @@
           "effects": [],
           "ensures": 0,
           "head": [
-            "fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>"
+            "fn take<T>(values: borrow Vec<T>, count: usize) -> Vec<T>"
           ],
           "id": "std.list.take",
           "kind": "function",
@@ -9083,7 +9083,7 @@
           "effects": [],
           "ensures": 0,
           "head": [
-            "fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>"
+            "fn drop<T>(values: borrow Vec<T>, count: usize) -> Vec<T>"
           ],
           "id": "std.list.drop",
           "kind": "function",
@@ -9095,7 +9095,7 @@
           "effects": [],
           "ensures": 0,
           "head": [
-            "fn contains(values: borrow Vec<i64>, key: i64) -> bool"
+            "fn contains<T>(values: borrow Vec<T>, key: T) -> bool"
           ],
           "id": "std.list.contains",
           "kind": "function",
@@ -9107,11 +9107,35 @@
           "effects": [],
           "ensures": 0,
           "head": [
-            "fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64"
+            "fn get_or<T>(values: borrow Vec<T>, index: usize, fallback: T) -> T"
           ],
           "id": "std.list.get_or",
           "kind": "function",
           "name": "get_or",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn take_map<T>(values: borrow Vec<T>, count: usize, callback: fn(T) -> T) -> Vec<T>"
+          ],
+          "id": "std.list.take_map",
+          "kind": "function",
+          "name": "take_map",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>"
+          ],
+          "id": "std.list.take_while",
+          "kind": "function",
+          "name": "take_while",
           "requires": 0
         }
       ],

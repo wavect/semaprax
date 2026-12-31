@@ -50,16 +50,35 @@ checks the imported templates together with their callers. Only the scalar
 entry crosses the Web boundary. Use the [program lock and instance query](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program)
 to replay the resolved sources or inspect concrete callback bindings.
 
-- `take(values, count)` and `drop(values, count)` borrow a `Vec<i64>` and
-  return a new vector with the first `count` elements or the remaining
-  elements, respectively. Counts are `usize` and saturate at the input
-  length. Both preserve order and duplicates.
-- `contains(values, key)` stops at the first equal i64. A missing key
-  returns false. `get_or(values, index, fallback)` returns the i64 at a
-  zero-based `usize` index, or the fallback when the index is outside the
-  vector. The fallback argument is evaluated before the call. Both
-  operations borrow their input. The [lookup proof](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
-  checks the same body through length eight.
+The following operations borrow `Vec<T>` for the duration of a call. They
+accept the [Copy scalar types](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
+The input stays available to the caller. The element type can be inferred
+from the vector or supplied explicitly, for example `take<bool>(flags, 2usize)`.
+The existing i64 calls keep the same names and argument order.
+
+- `take(values, count)` returns a new vector with the first `count` elements.
+  `drop(values, count)` returns the remaining elements. Counts are `usize`
+  and saturate at the input length. Both preserve order and duplicates.
+- `contains(values, key)` uses the element type's checked equality and stops
+  at the first match. A missing key returns false.
+- `get_or(values, index, fallback)` returns the element at a zero-based
+  `usize` index, or the fallback when the index is outside the vector.
+  The fallback argument is evaluated before the call. The [lookup proof](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
+  checks the concrete i64 instance through length eight.
+- `take_map(values, count, callback)` allocates for the smaller of count
+  and length. It calls a pure `fn(T) -> T` once for each selected element
+  from left to right. At zero it never invokes the callback. A failing
+  callback beyond the prefix has no effect on the result. See the
+  [measured comparison with a loop and eager mapping](../benchmarks/cross-language-v1/ailang/warm/PREFIX.md).
+- `take_while(values, predicate)` reserves room for the input length and
+  copies elements in order until the first false result. The stopping
+  element is tested once and omitted. Empty input calls no predicate.
+  Both prefix operations stop on the first failure and discard the private
+  output. A preceding eager `map` still calls its callback for the entire
+  input and can therefore fail outside the requested prefix.
+
+The range and consuming operations work as follows.
+
 - `range(start, end)` produces the ascending i64 values in `[start, end)`.
   Equal or reversed endpoints produce an empty vector. The precondition
   rejects spans above the [Copy vector limit](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)

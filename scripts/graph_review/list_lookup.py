@@ -13,19 +13,52 @@ def need(ok):
     require(ok, "unsupported list lookup")
 
 
+def materialized(graph, template, call, instances):
+    # Check the concrete body and bind it to the sole authored use. Replaying
+    # a counterexample must preserve this instance as well as its template.
+    need(len(instances) == 1 and len(graph.get("generic_instance_ownership", [])) == 1)
+    instance = instances[0]
+    owner = graph["generic_instance_ownership"][0]
+    key = template["id"]
+    integer = dict(kind="primitive", name="i64")
+    types = [
+        dict(kind="nominal", declaration="core.vec", arguments=[integer]),
+        dict(kind="primitive", name="usize"),
+        integer,
+    ]
+    need(
+        template["kind"] == "function_template"
+        and len(template["type_parameters"]) == 1
+        and not template["requires_graph"]
+        and not template["ensures_graph"]
+        and call["template"] == instance["template"] == owner["template"] == key
+        and call["instance"] == instance["instance"] == owner["execution_instance"]
+        and call["type_arguments"] == instance["type_arguments"] == [integer]
+        and instance["id"] == owner["execution_id"] == owner["body_reference"]
+        and owner["source_revision"] == graph["revision"]
+        and not owner["effects"]
+        and owner["type_arguments"] == [dict(index=0, owner=key, type_identity="i64")]
+        and [p["type"] for p in instance["params"]] == types
+        and [p["ownership_mode"] for p in instance["params"]]
+        == ["borrow", "value", "value"]
+        and instance["return_type"] == integer
+        and not instance["requires_graph"]
+        and not instance["ensures_graph"]
+    )
+    return instance
+
+
 def profile(graph, nodes):
     need(
         graph["view"] == {"kind": "module"}
         and not graph["permits"]
         and all(
-            n["kind"] == "function" or n.get("identity_origin") == "compiler_owned"
+            n["kind"] in ("function", "function_template", "function_instance")
+            or n.get("identity_origin") == "compiler_owned"
             for n in graph["nodes"]
         )
         and all(
-            n["kind"] == "function"
-            and not n["effects"]
-            and n["persistent"]
-            and n["identity_origin"] == "explicit"
+            not n["effects"] and n["persistent"] and n["identity_origin"] == "explicit"
             for n in nodes.values()
         )
     )
@@ -35,25 +68,30 @@ def profile(graph, nodes):
     target = selected[0]
     body = target["body"]
     need(
-        body["kind"] == "block"
+        entry["kind"] == target["kind"] == "function"
+        and body["kind"] == "block"
         and not body["statements"]
-        and body["tail"]["kind"] == "call"
-        and body["tail"]["callee"] in nodes
-    )
-    call = body["tail"]
-    helper = nodes[call["callee"]]
-    need(
-        helper is not entry
-        and helper is not target
-        and not helper["requires_graph"]
-        and not helper["ensures_graph"]
+        and target["return_type_id"] == "i64"
+        and [(p["type_id"], p["ownership_mode"]) for p in target["params"]] == SIGNATURE
         and len(target["requires_graph"]) == 1
         and len(target["ensures_graph"]) == 1
     )
-    for n in (target, helper):
+    call = body["tail"]
+    instances = [n for n in graph["nodes"] if n["kind"] == "function_instance"]
+    helper = next(n for n in nodes.values() if n is not target and n is not entry)
+    if call["kind"] == "call_instance":
+        helper = materialized(graph, helper, call, instances)
+    else:
         need(
-            n["return_type_id"] == "i64"
-            and [(p["type_id"], p["ownership_mode"]) for p in n["params"]] == SIGNATURE
+            not instances
+            and call["kind"] == "call"
+            and call["callee"] == helper["id"]
+            and helper["kind"] == "function"
+            and not helper["requires_graph"]
+            and not helper["ensures_graph"]
+            and helper["return_type_id"] == "i64"
+            and [(p["type_id"], p["ownership_mode"]) for p in helper["params"]]
+            == SIGNATURE
         )
     # This profile inlines a single helper, with no reordered or computed arguments.
     need(
@@ -212,13 +250,14 @@ def analyze(compiler, data, binary, graph, declarations):
         raise
     if witness:
         obligations[-1]["replay"] = list_replay.replay(
-            compiler, binary, data, nodes, target, *witness
+            compiler, binary, data, {**nodes, helper["id"]: helper}, target, *witness
         )
     status = "refuted" if witness else "proved"
     return dict(
         report,
         status=status,
-        expanded=[helper["id"]],
+        expanded=[helper.get("template", helper["id"])],
+        instances=[helper["id"]] if "template" in helper else [],
         scope=dict(
             input="borrow Vec<i64>", max_length=limit, index="usize", fallback="i64"
         ),

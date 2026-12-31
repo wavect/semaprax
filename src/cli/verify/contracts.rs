@@ -4,9 +4,11 @@ use super::bundle::MODULES;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full] [--replay <receipt>]";
+const USAGE: &str = "verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -14,21 +16,36 @@ struct Options<'a> {
     solver: &'a Path,
     scratch: &'a Path,
     replay: Option<&'a Path>,
-    full: bool,
+    projection: &'static str,
+    timeout: Duration,
 }
 
 fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut args = args.iter().map(String::as_str);
     let path = |arg: &str| !arg.is_empty() && !arg.starts_with('-');
     let source = Path::new(args.next().filter(|s| path(s))?);
-    let (mut solver, mut scratch, mut replay, mut full) = (None, None, None, false);
+    let (mut solver, mut scratch, mut replay) = (None, None, None);
+    let mut projection = "summary";
+    let mut timeout = None;
     while let Some(flag) = args.next() {
         let slot = match flag {
             "--solver" if solver.is_none() => &mut solver,
             "--scratch" if scratch.is_none() => &mut scratch,
             "--replay" if replay.is_none() => &mut replay,
-            "--full" if !full => {
-                full = true;
+            "--full" | "--explain" if projection == "summary" => {
+                projection = if flag == "--full" { "full" } else { "explain" };
+                continue;
+            }
+            "--timeout-ms" if timeout.is_none() => {
+                let raw = args.next()?;
+                if !raw.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let ms = raw.parse::<u64>().ok()?;
+                if !(1..=300_000).contains(&ms) {
+                    return None;
+                }
+                timeout = Some(Duration::from_millis(ms));
                 continue;
             }
             _ => return None,
@@ -40,7 +57,8 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         solver: solver?,
         scratch: scratch?,
         replay,
-        full,
+        projection,
+        timeout: timeout.unwrap_or(Duration::from_secs(120)),
     })
 }
 
@@ -62,6 +80,62 @@ fn directory(parent: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("no private scratch slot"))
 }
 
+// Wait for EOF on both channels before reaping the leader. On Unix this
+// keeps its process group ID reserved even when a descendant holds a pipe.
+fn collect(child: &mut Child, deadline: Instant) -> io::Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    let (send, receive) = mpsc::channel();
+    let pipes: [Box<dyn Read + Send>; 2] = [
+        Box::new(child.stdout.take().expect("piped verifier stdout")),
+        Box::new(child.stderr.take().expect("piped verifier stderr")),
+    ];
+    for (index, pipe) in pipes.into_iter().enumerate() {
+        let sender = send.clone();
+        let limit = [LIMIT, 64 << 10][index];
+        std::thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            let result = pipe
+                .take(limit + 1)
+                .read_to_end(&mut bytes)
+                .and_then(|len| {
+                    if len as u64 > limit {
+                        Err(io::Error::other("verifier output limit"))
+                    } else {
+                        Ok((index, bytes))
+                    }
+                });
+            let _ = sender.send(result);
+        })?;
+    }
+    drop(send);
+    let mut output = [Vec::new(), Vec::new()];
+    let expired = || io::Error::new(io::ErrorKind::TimedOut, "verifier deadline");
+    for _ in 0..2 {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or_else(expired)?;
+        let (index, data) = receive.recv_timeout(left).map_err(|_| expired())??;
+        output[index] = data;
+    }
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            let [stdout, stderr] = output;
+            return Ok((status, stdout, stderr));
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    Err(expired())
+}
+
+fn stop(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        use rustix::process::{kill_process_group, Pid, Signal};
+        let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
     for (name, contents) in MODULES {
         fs::File::create_new(work.join(name))?.write_all(contents.as_bytes())?;
@@ -76,26 +150,28 @@ fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
         .args(["-I", "-B", "compiler_verify.py"])
         .arg(std::env::current_exe()?)
         .arg(std::path::absolute(options.source)?)
-        .arg(if options.full { "full" } else { "summary" });
+        .arg(options.projection);
     if let Some(path) = options.replay {
         command.arg(std::path::absolute(path)?);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    let deadline = Instant::now() + options.timeout;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
-    let mut output = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .expect("piped verifier")
-        .take(LIMIT + 1)
-        .read_to_end(&mut output);
-    if read.is_err() || output.len() as u64 > LIMIT {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    read?;
+    let (status, output, errors) =
+        collect(&mut child, deadline).inspect_err(|_| stop(&mut child))?;
+    io::stderr().write_all(&errors)?;
     let invalid = || io::Error::other("invalid verifier response");
     if status.code() == Some(2) && output.is_empty() {
         return Ok((2, output));
@@ -104,7 +180,7 @@ fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
         return Err(invalid());
     }
     let value: serde_json::Value = serde_json::from_slice(&output).map_err(|_| invalid())?;
-    let schema = if options.full {
+    let schema = if options.projection == "full" {
         "semaprax.contract-verification.v1"
     } else {
         "semaprax.contract-summary.v1"
@@ -157,8 +233,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("verifier scratch cleanup failed");
         2
     })?;
-    let (code, output) = result.map_err(|_| {
-        eprintln!("contract verification failed to run or returned an invalid response");
+    let (code, output) = result.map_err(|error| {
+        if error.kind() == io::ErrorKind::TimedOut {
+            eprintln!("contract verification exceeded its deadline");
+        } else {
+            eprintln!("contract verification failed to run or returned an invalid response");
+        }
         2
     })?;
     io::stdout().write_all(&output).map_err(|_| 2)?;

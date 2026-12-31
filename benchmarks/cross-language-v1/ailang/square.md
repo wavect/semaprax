@@ -86,3 +86,46 @@ launcher for AILANG and interpreter replay for SEMAPRAX. They exclude
 installation, compilation of the tools and token counting. Build profiles,
 solver versions, output detail and replay guarantees differ. This small
 sample measures the local commands only. Follow-up #3854 tracks latency.
+
+### Compiler identity checks and compact failures
+
+We repeated the comparison for #3854 and #3855 on the same host, with
+the same tool versions, flags and tokenizer. For a second workload,
+remove only the unconstrained function and its annotation in a private
+copy of each source, keeping both filenames. Every reported time below
+starts a fresh process. For each workload the order was A, B, C, C, A,
+B, B, C, A. Operating system caches remained available across repetitions.
+
+| Workload | Tool | Times in ms | Median in ms | Output tokens |
+| --- | --- | --- | ---: | ---: |
+| Overflow | A · AILANG release | 311.4, 81.2, 105.9 | 105.9 | 452 |
+| Overflow | B · SEMAPRAX debug at `9251b939c9` | 13998.3, 919.7, 927.1 | 927.1 | 111 |
+| Overflow | C · SEMAPRAX debug with byte comparison | 540.1, 610.0, 696.0 | 610.0 | 111 |
+| Bounded only | A | 69.8, 52.9, 50.4 | 52.9 | 258 |
+| Bounded only | B | 512.2, 511.5, 498.2 | 511.5 | 102 |
+| Bounded only | C | 448.4, 443.3, 435.0 | 443.3 | 96 |
+
+B's first launch used a fresh filesystem copy and was an outlier. We kept
+it in the table. The new medians fell 34% and 13% respectively. AILANG
+remained faster on both checks. Digest contents can change token counts
+even when the byte length stays fixed.
+
+To include a witness in the summary, append `--explain` to the SEMAPRAX
+command above. One additional overflow run took 654.9 ms. Its 189 output
+tokens included the checked input `Input { count: 3037000500 }`, phase
+`body` and arithmetic status code 3. It had the same receipt digest as
+the 111-token summary. The tools report different details and witnesses.
+
+In a separate instrumented process, importing the verifier took 53.3 ms.
+We ran the new checker twice against the same 277889664-byte executable,
+first with streaming hashes throughout and then with byte comparison.
+The five compiler reads took 105.9, 105.8, 110.4, 107.2 and 106.8 ms with
+hashing. Retaining one immutable copy took 116.1 ms for the initial read
+and hash, then 21.3, 20.6, 20.7 and 20.5 ms to compare through EOF.
+The initial graph snapshot including the first read took 129.4 and
+145.1 ms respectively. Replay including the wrapper graph took 391.9
+and 138.3 ms. Total verifier times excluding imports were 774.5 and
+342.8 ms. These intervals overlap. The full receipts matched byte for
+byte. The improvement costs up to 320 MiB of temporary memory per
+invocation. This profile shares Python imports across checks and cannot
+predict released startup latency.

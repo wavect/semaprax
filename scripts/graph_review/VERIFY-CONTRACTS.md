@@ -46,6 +46,39 @@ incomplete. Exit 2 reports a refusal such as a tool error or stale receipt.
 None of these results certifies runtime resource bounds. Use the individual
 commands below for specialized induction, uniqueness or batch options.
 
+### Find the failing input
+
+Add `--explain` to the summary command, including during replay. It keeps
+the same receipt digest and adds up to eight interpreter-confirmed failures.
+Read `failures_omitted` for the count beyond eight. A failure includes its
+function, phase, clause when applicable, status and any reported index.
+The [square example](../../benchmarks/cross-language-v1/ailang/square.md)
+shows an arithmetic failure in the body at `Input { count: 3037000500 }`.
+
+Treat both `--explain` and `--full` as sensitive. The default summary omits
+arguments. The explanatory view omits an entire argument group if any one
+value exceeds 256 UTF-8 bytes or the group exceeds 2048 bytes. It marks
+that omission with `argument_omitted` or `arguments_omitted`. Structured
+values count as encoded JSON. An empty failure list alone proves nothing.
+Use the verdict and scope. Choose only one of `--explain` and `--full`.
+
+### Limit the verifier process
+
+The default process deadline is two minutes. Use `--timeout-ms 5000`
+for five seconds. The accepted range is 1 through 300000 milliseconds.
+The compiler drains at most 4 MiB of standard output and 64 KiB of standard
+error plus a byte to detect excess on each pipe. A deadline or output limit
+violation exits 2 with no verdict. On Unix the compiler terminates its own
+verifier process group on these failures. Other hosts terminate the direct
+child only. A trusted solver must keep descendants in the group and remove
+its own temporary files. The compiler removes its staged modules and
+refuses to publish a verdict if unexpected files prevent scratch cleanup.
+
+For executables up to 320 MiB, the first identity check also retains their
+bytes in memory until the command ends. Later checks reopen the file and
+compare every byte and EOF. Larger files use streaming SHA-256 each time.
+No compiler bytes or results are cached between invocations.
+
 ## A checked example
 
 In [the example](variant-contract.spx), zero constructs `Choice::None`.

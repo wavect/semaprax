@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 import verify_contracts as verifier
 import regression
 import review
+import compiler_reads
 from regression import require
 
 
@@ -93,8 +94,85 @@ def check(compiler, data, raw, binary, before):
     )
 
 
+def failures(analysis):
+    result = []
+    omitted = 0
+
+    def append(identity, evidence, argument_key, argument, fallback):
+        nonlocal omitted
+        if type(evidence) is not dict:
+            return
+        mode = evidence.get("mode")
+        if mode not in ("interpreter_trace", "interpreter_wrapper") and not (
+            mode is None and evidence.get("interpreter") and evidence.get("trace")
+        ):
+            return
+        if len(result) == 8:
+            omitted += 1
+            return
+        site = evidence.get("failure", {})
+        phase = site.get("phase", evidence.get("phase", fallback.get("phase")))
+        index = site.get("index", evidence.get("index", fallback.get("index")))
+        entry = dict(
+            id=identity,
+            phase=phase,
+            clause=evidence.get("clause"),
+            status=evidence.get("status"),
+        )
+        if index is not None:
+            entry["index"] = index
+        if argument is not None:
+            parts = (
+                argument
+                if argument_key == "arguments" and type(argument) is list
+                else [argument]
+            )
+            sizes = [
+                len(value.encode("utf-8"))
+                if type(value) is str
+                else len(review.encode(value).rstrip(b"\n"))
+                for value in parts
+            ]
+            if all(size <= 256 for size in sizes) and sum(sizes) <= 2048:
+                entry[argument_key] = argument
+            else:
+                entry[argument_key + "_omitted"] = True
+        result.append(entry)
+
+    for row in analysis["functions"] + analysis["templates"]:
+        if row.get("status") != "refuted":
+            continue
+        witness = row.get("witness")
+        if type(witness) is dict:
+            append(
+                row["id"],
+                witness.get("replay"),
+                "argument",
+                witness.get("argument"),
+                {},
+            )
+        if type(row.get("replay")) is dict:
+            replay = row["replay"]
+            append(row["id"], replay, "arguments", replay.get("args"), row)
+        for item in row.get("obligations", []):
+            if item.get("status") == "refuted":
+                replay = item.get("replay")
+                args = (
+                    replay.get("args", item.get("args"))
+                    if type(replay) is dict
+                    else None
+                )
+                append(row["id"], replay, "arguments", args, item)
+    return result, omitted
+
+
 def verify(compiler, source, projection, receipt=None):
-    require(projection in ("full", "summary"), "unknown projection")
+    with compiler_reads.checking(compiler):
+        return _verify(compiler, source, projection, receipt)
+
+
+def _verify(compiler, source, projection, receipt):
+    require(projection in ("full", "summary", "explain"), "unknown projection")
     prior = review.read(receipt, review.MAX_REPORT) if receipt else None
     before = tools()
     data = review.read(source, review.MAX_SOURCE)
@@ -129,7 +207,7 @@ def verify(compiler, source, projection, receipt=None):
             prior == full == review.read(receipt, review.MAX_REPORT),
             "stale or changed receipt",
         )
-    if projection == "summary":
+    if projection in ("summary", "explain"):
         inventory = [
             [row["id"], row["status"], *([row["reason"]] if row.get("reason") else [])]
             for row in analysis["functions"] + analysis["templates"]
@@ -143,6 +221,8 @@ def verify(compiler, source, projection, receipt=None):
         for key in ("scope", "reason"):
             if key in analysis:
                 summary[key] = analysis[key]
+        if projection == "explain":
+            summary["failures"], summary["failures_omitted"] = failures(analysis)
         full = review.encode(summary)
     require(len(full) <= review.MAX_REPORT, "response too large")
     return verifier.prove_body.EXIT[analysis["status"]], full

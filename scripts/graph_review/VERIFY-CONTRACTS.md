@@ -504,7 +504,8 @@ set -- --compiler "$SPX" --scratch "$TMPDIR" --record-contracts
 The [record checker](record_contracts.py) checks each authored function with
 contracts and lists uncontracted functions, including an uncontracted
 `main`, in `scope.excluded`. It accepts compiler module graphs v10, v21 and v22
-and quantified v15 modules with no permits. It requires persistent explicit function and record IDs,
+and quantified v15 modules with no permits. The literal suffix profile
+also accepts a v77 graph with the checked helper described below. It requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Acyclic functions may also return a canonical
@@ -513,7 +514,8 @@ argument is one of these scalars or such a tuple. Use immutable locals, field re
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
-inequality against literal text. Direct calls to contracted unary functions
+inequality against literal text. Acyclic roots can also use [literal searches](#literal-text-searches).
+Direct calls to contracted unary functions
 are supported in bodies. The checker expands those calls in evaluation order.
 It admits scalar-field record constructors. Direct recursion and explicitly ranked
 groups of Copy record functions use the induction profiles below. Other recursive calls, user calls
@@ -820,7 +822,8 @@ when a solver budget is exhausted.
 ### Record inputs and text fields
 
 The input model gives every optional field a separate presence bit.
-Signed comparisons cover the entire 64-bit range. The solver observes a
+Signed comparisons cover the entire 64-bit range. For prefix and equality
+checks without other searches the solver observes a
 string by its UTF-8 byte length and the longest literal prefix it matches,
 including the empty prefix. It admits up to 32 distinct nonempty literals of
 up to 256 bytes per function. All tested prefixes of a given string are
@@ -889,6 +892,43 @@ For each SEMAPRAX root, expansion admits up to eight live functions,
 64 contract events across all explored branches and 512 expression visits
 including calls. The wrapper must preserve the graph of every expanded
 function. A stale dependency cannot reuse an earlier receipt.
+
+### Literal text searches
+
+To check that a filename ending in `.csv` contains that substring, use
+this expression after binding the owned string field to `text`.
+
+```semaprax
+if string_ends_with(string_as_str(text), str".csv") {
+    string_contains(text, ".csv")
+} else {
+    true
+}
+```
+
+The [record regressions](test_record_literals.py) check this implication
+and replay a false version that expects `.jpg`. In a full receipt the
+root reports `text_model` as `utf8_bytes`. Each field has one symbolic
+sequence with one solver character per byte. The checker constrains it
+to valid UTF-8, excluding overlong encodings, surrogates and code points
+above U+10FFFF. Prefixes, suffixes, substrings, equality and byte length
+all observe that same sequence. In three bytes a prefix of `ab` and a
+suffix of `ba` therefore force the value `aba`. No normalization occurs.
+
+The compiler supplies the suffix operation as an ordinary function. The
+checker verifies the checked parameter modes, conversions, length difference,
+nonnegative guard, search operands and equality before modeling a suffix.
+Changing the equality invalidates the proof even if the stable ID stays
+the same. The helper is included in replay checks. The proof assumes
+successful allocation for copies, as indicated by `runtime_limits_proved`
+being false.
+
+Only direct literal searches in acyclic roots are supported. Computed
+patterns, recursive search and searches inside expanded callees remain
+outside the profile. The existing per-function literal and witness limits
+apply. Each query has a one-second timeout and a Z3 resource limit of
+100,000. Unknown solver results remain incomplete. A refutation must
+supply an exact UTF-8 witness and reproduce the failure on the interpreter.
 
 ### Optional text comparisons
 

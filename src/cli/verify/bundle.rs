@@ -67,6 +67,8 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "record_contracts.py",
     "record_induction.py",
     "record_replay.py",
+    "record_suffix.py",
+    "record_utf8.py",
     "record_unique.py",
     "regression.py",
     "review.py",

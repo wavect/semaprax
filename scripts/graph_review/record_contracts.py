@@ -6,6 +6,7 @@ import operator
 
 import prove_body
 import record_replay
+import record_suffix
 import range_contracts
 import regression
 import review
@@ -15,6 +16,7 @@ from regression import require
 # Imported only after prove_body.tool_ids has selected the installed Z3 library.
 import body_proof
 import z3
+import record_utf8
 
 OPTION = {
     f"nominal:11:core.option:1:{len(t)}:{t}": t for t in ("bool", "i64", "string")
@@ -55,6 +57,10 @@ def solve(conditions, symbols, faults=()):
             values.append("true" if z3.is_true(value) else "false")
         elif z3.is_int_value(value) and LO <= value.as_long() <= HI:
             values.append(str(value.as_long()))
+        elif z3.is_string_value(value):
+            # Keep oversized witnesses incomplete. Domain satisfiability
+            # alone requires no concrete reconstruction.
+            values.append(record_utf8.decode(value, MAX_TEXT) if faults else None)
         else:
             return "unknown", None, None
     # Children precede their parents and the left operand precedes the
@@ -84,7 +90,7 @@ def literals(function):
         if isinstance(item, list):
             pending.extend(item)
         elif isinstance(item, dict):
-            if item.get("kind") == "string":
+            if item.get("kind") in ("string", "borrowed_utf8_literal"):
                 literal = item["value"]
                 require(
                     isinstance(literal, str) and len(literal.encode()) <= MAX_TEXT,
@@ -144,10 +150,14 @@ def quoted(choices, index, length):
     return quote_text(witness_text(choices, index, length))
 
 
+TEXT_TYPES = (Text, record_utf8.Field)
+
+
 class Input:
     """Each field has its own payload. An absent option hides that payload."""
 
-    def __init__(self, nodes, param, choices):
+    def __init__(self, nodes, param, choices, *, exact=False):
+        self.exact = exact
         self.choices = choices
         records = [
             n
@@ -185,7 +195,14 @@ class Input:
             if primitive != "bool":
                 self.constraints.extend((value >= LO, value <= HI))
             self.symbols.append(value)
-            if primitive == "string":
+            if primitive == "string" and exact:
+                data = z3.String(f"utf8_{i}")
+                self.symbols.append(data)
+                self.constraints.extend(
+                    (value == z3.Length(data), z3.InRe(data, record_utf8.valid_utf8()))
+                )
+                value = record_utf8.Field(value, data, choices)
+            elif primitive == "string":
                 # Select the longest tested prefix that actually matches.
                 # All longer suffixes are indistinguishable except by length.
                 rank = z3.Int(f"prefix_{i}")
@@ -210,14 +227,19 @@ class Input:
         for name, kind, optional in self.fields:
             present = not optional or next(values) == "true"
             payload = next(values)
-            rank = int(next(values)) if kind == "string" else None
+            extra = next(values) if kind == "string" else None
             if not present:
                 value = "None"
             else:
                 if kind == "string":
                     if not 0 <= int(payload) <= MAX_TEXT:
                         return None
-                    payload = quoted(self.choices, rank, int(payload))
+                    if self.exact:
+                        if extra is None or len(extra.encode()) != int(payload):
+                            return None
+                        payload = quote_text(extra)
+                    else:
+                        payload = quoted(self.choices, int(extra), int(payload))
                 value = f"Some({payload})" if optional else payload
             parts.append(f"{name}: {value}")
         return self.row["name"] + " { " + ", ".join(parts) + " }"
@@ -454,17 +476,54 @@ class Lower:
             if n["callee"].startswith("quantifier:"):
                 return range_contracts.expand(self, n, env)
             if n["callee"] in self.nodes:
+                if len(args) == 2 and n["callee"].endswith(".string_ends_with"):
+                    require(
+                        len(self.stack) == 1
+                        and not any(
+                            op in self.nodes
+                            for op in (
+                                "core.string.from_str",
+                                "core.string.find",
+                                "core.string.len",
+                            )
+                        )
+                        and record_suffix.is_suffix_helper(self.nodes[n["callee"]]),
+                        "unsupported suffix helper",
+                    )
+                    view, pattern = args
+                    require(
+                        view["kind"] == "byte_view"
+                        and view["operation"] == "core.string.as-str"
+                        and not view["place"]["projections"]
+                        and pattern["kind"] == "borrowed_utf8_literal",
+                        "unsupported suffix arguments",
+                    )
+                    text = env[view["place"]["root"]].value
+                    require(
+                        isinstance(text, record_utf8.Field), "unsupported suffix input"
+                    )
+                    self.expanded.add(n["callee"])
+                    return Term("bool", text.ends(pattern["value"]))
                 return self.call(n["callee"], args, env)
+            if n["callee"] == "core.string.contains" and len(args) == 2:
+                text, needle = (self.scalar(arg, env, "string") for arg in args)
+                require(
+                    len(self.stack) == 1 and isinstance(text, record_utf8.Field),
+                    "unsupported text search",
+                )
+                return Term("bool", text.contains(needle))
             if n["callee"] == "core.string.starts_with" and len(args) == 2:
                 text, prefix = (self.scalar(arg, env, "string") for arg in args)
-                require(isinstance(text, Text), "expected a record string")
+                require(isinstance(text, TEXT_TYPES), "expected a record string")
                 return Term("bool", text.starts(prefix))
             require(
                 n["callee"] == "core.string.len" and len(args) == 1, "unsupported call"
             )
             text = self.scalar(args[0], env, "string")
             size = (
-                text.length if isinstance(text, Text) else z3.IntVal(len(text.encode()))
+                text.length
+                if isinstance(text, TEXT_TYPES)
+                else z3.IntVal(len(text.encode()))
             )
             return Term("i64", size)
         if k == "binary":
@@ -479,11 +538,11 @@ class Lower:
             if a.kind == b.kind == "string" and op in ("==", "!="):
                 text, literal = (
                     (a.value, b.value)
-                    if isinstance(a.value, Text)
+                    if isinstance(a.value, TEXT_TYPES)
                     else (b.value, a.value)
                 )
                 require(
-                    isinstance(text, Text) and isinstance(literal, str),
+                    isinstance(text, TEXT_TYPES) and isinstance(literal, str),
                     "compare one field with a text literal",
                 )
                 equal = z3.And(
@@ -679,7 +738,7 @@ def tuple_prediction(nodes, result, evaluate):
     return dict(tuple=result.kind, fields=fields)
 
 
-def proof_input(nodes, node):
+def proof_input(nodes, node, *, exact=False):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     require(
         node["persistent"]
@@ -694,19 +753,28 @@ def proof_input(nodes, node):
     if param["type_id"] in SCALARS:
         inputs = ScalarInput(param["type_id"])
     else:
-        inputs = Input(nodes, param, literals(node))
+        inputs = Input(nodes, param, literals(node), exact=exact)
     return inputs
 
 
 def prove(compiler, binary, data, nodes, node, group=None):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     param = params[0]
-    inputs = proof_input(nodes, node)
+    exact = any(
+        (key == "core.string.contains" and key not in nodes)
+        or (
+            key.endswith(".string_ends_with")
+            and len(nodes.get(key, {}).get("params", [])) == 2
+        )
+        for key in node["calls"]
+    )
+    inputs = proof_input(nodes, node, exact=exact)
     if isinstance(inputs, Input):
         import record_induction
 
         sites = list(record_induction.calls(node["body"]))
         if group or any(site.get("callee") == node["id"] for site in sites):
+            require(not exact, "unsupported recursive text search")
             return record_induction.prove(
                 compiler, binary, data, nodes, node, inputs, sites, group
             )
@@ -732,6 +800,8 @@ def prove(compiler, binary, data, nodes, node, group=None):
         arithmetic_checks=0,
         expanded=sorted(lower.expanded),
     )
+    if exact:
+        row["text_model"] = "utf8_bytes"
     tuple_fields = tuple_layout(nodes, node["return_type_id"])
     if tuple_fields:
         row["tuple_result"] = dict(
@@ -796,6 +866,8 @@ def generate(compiler, source, tool_ids, unique_result=None, record_ranks=None):
         __file__,
         record_induction.__file__,
         record_replay.__file__,
+        record_suffix.__file__,
+        record_utf8.__file__,
         range_contracts.__file__,
         range_contracts.range_shape.__file__,
     ]
@@ -837,6 +909,7 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
             "semaprax.graph.v15",
             "semaprax.graph.v21",
             "semaprax.graph.v22",
+            "semaprax.graph.v77",
         )
         and graph["view"] == {"kind": "module"}
         and not graph["permits"],
@@ -853,6 +926,15 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         "unsupported declaration",
     )
     functions = [n for n in nodes.values() if n["kind"] == "function"]
+    if graph["schema"] == "semaprax.graph.v77":
+        require(
+            any(
+                n["id"].endswith(".string_ends_with")
+                and record_suffix.is_suffix_helper(n)
+                for n in functions
+            ),
+            "unsupported record text graph",
+        )
     helpers = {n["id"] for n in functions if n["id"].startswith("quantifier:")}
     require(
         graph["schema"] != "semaprax.graph.v15" or helpers, "expected quantified graph"

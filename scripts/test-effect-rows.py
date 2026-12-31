@@ -32,6 +32,60 @@ permit { process.stderr.write, process.stdout.write }
     "absolute SPX and TMPDIR required",
 )
 class EffectRows(unittest.TestCase):
+    def test_callable_parameter_shadows_printing_global(self):
+        shadow = SOURCE.replace(
+            '@id("ex.apply")',
+            '@id("ex.shadow") fn f(x:i64)->i64 uses { process.stdout.write } '
+            '{ println("wrong"); x }\n@id("ex.apply")',
+            1,
+        )
+        with tempfile.TemporaryDirectory(prefix="effect-shadow-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            source = root / "shadow.spx"
+            source.write_text(shadow)
+
+            def run(*args, ok=True):
+                out = subprocess.run(
+                    [SPX, *map(str, args)], cwd=root, capture_output=True, timeout=120
+                )
+                self.assertEqual(
+                    out.returncode == 0, ok, (args, out.stdout, out.stderr)
+                )
+                return out
+
+            before = json.loads(run("graph", source).stdout)
+            run("fmt", source)
+            canonical = source.read_bytes()
+            run("fmt", source)
+            self.assertEqual(source.read_bytes(), canonical)
+            self.assertEqual(json.loads(run("graph", source).stdout), before)
+            rows = {
+                r["callback_id"]: r
+                for r in before["effect_instances"]
+                if r["template_id"] == "ex.apply"
+            }
+            self.assertEqual(rows["ex.pure"]["effects"], [])
+            self.assertEqual(rows["ex.emit"]["effects"], ["process.stdout.write"])
+            self.assertEqual(rows["ex.warn"]["effects"], ["process.stderr.write"])
+            for args in (("run", source), ("run", source, "--native")):
+                result = run(*args)
+                self.assertEqual(result.stdout, b"first\nout\n")
+                self.assertEqual(result.stderr, b"err\n")
+            invalid = (
+                shadow.replace("permit {", "permit { process.args.read,", 1)
+                .replace(
+                    '@id("ex.pure")',
+                    '@id("ex.arg") fn arg(x:i64)->i64 uses { process.args.read } '
+                    '{ let n = args_len(); x }\n@id("ex.pure")',
+                    1,
+                )
+                .replace("apply(pure, 1)", "apply(arg, 1)", 1)
+            )
+            source.write_text(invalid)
+            denied = run("check", source, ok=False)
+            self.assertIn(b"SPX-E102", denied.stderr)
+            self.assertIn(b"process.args.read", denied.stderr)
+
     def test_graph_format_docs_and_backends(self):
         with tempfile.TemporaryDirectory(prefix="effect-rows-", dir=TMPDIR) as work:
             root = Path(work).resolve()

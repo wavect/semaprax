@@ -1,3 +1,10 @@
+## Verify literal searches and resolve callback names
+
+- [Verify UTF-8 suffix and containment claims](scripts/graph_review/VERIFY-CONTRACTS.md#literal-text-searches)
+  over record inputs and replay failing examples (#3950).
+- A callback parameter can share a name with a printing function without
+  inheriting that function's output permissions (#3952).
+
 ## Fold with an authorized callback
 
 - [Fold a borrowed list of integers](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)

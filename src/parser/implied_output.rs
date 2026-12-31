@@ -27,7 +27,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::Program;
+use crate::ast::{Program, Type};
 use crate::command_io_ops::{
     STDERR_APPEND_NAME, STDERR_WRITE_EFFECT, STDERR_WRITE_NAME, STDOUT_APPEND_NAME,
     STDOUT_WRITE_EFFECT,
@@ -105,6 +105,16 @@ pub(super) fn declare(program: &mut Program) {
         let contracts = function.requires.iter().chain(&function.ensures);
         for root in contracts.chain(std::iter::once(&function.body)) {
             root.visit_calls(&mut |name, _| {
+                // A callable parameter shadows a same-named global function
+                // throughout this function. Its effect is resolved at the
+                // callback boundary, not from that global declaration.
+                if function
+                    .params
+                    .iter()
+                    .any(|param| param.name == name && matches!(param.ty, Type::Function { .. }))
+                {
+                    return;
+                }
                 // A function of the file with one of the names is its own.
                 if let Some(callee) = index.get(name) {
                     callers[*callee].push(at);

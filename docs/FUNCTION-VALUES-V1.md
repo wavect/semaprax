@@ -179,7 +179,10 @@ borrow vectors of those scalars. The callback receives only scalar values.
 Both functions return scalars, and both require
 explicit identities. Invoke the parameter directly in the body. An immutable,
 unannotated alias in the outer caller block may name one target before use.
-The name must be unambiguous. Computed targets, forwarding, escaping aliases,
+The alias must be unambiguous. A function parameter shadows a top-level
+function of the same name inside the helper. Output inference follows the
+selected callback at each call site.
+Computed targets, forwarding, escaping aliases,
 callback calls in contracts and extra helper effects are outside this profile.
 Invalid rows and unresolved callback arguments produce `SPX-E160`.
 

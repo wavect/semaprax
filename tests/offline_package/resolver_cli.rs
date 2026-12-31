@@ -290,7 +290,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
-        ("semaprax package subject FILE --version X.Y.Z\n", ""),
+        ("semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]\n", ""),
         ("semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]\n", ""),
         ("semaprax verify --fault-targets <file|semaprax.toml>\n", ""),
         ("semaprax verify --contract-source <semaprax.toml>\n", ""),

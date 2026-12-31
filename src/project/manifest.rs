@@ -2,7 +2,7 @@ use super::profile::{
     valid_environment_capabilities, valid_process_capabilities, PROJECT_PROFILE_ENVIRONMENT_IO_V1,
     PROJECT_PROFILE_PROCESS_IO_V1, PROJECT_SCHEMA_V32,
 };
-mod compiler_floor;
+pub(super) mod compiler_floor;
 mod format;
 mod stream;
 mod tables;
@@ -1365,7 +1365,7 @@ impl ProjectManifest {
 /// Validate the complete SemVer 2.0.0 lexical grammar without normalization.
 /// Core and numeric prerelease identifiers reject leading zeroes; build
 /// identifiers intentionally permit them as the standard specifies.
-fn valid_semver(value: &str) -> bool {
+pub(crate) fn valid_semver(value: &str) -> bool {
     if value.is_empty() || value.len() > MAX_VERSION_BYTES || !value.is_ascii() {
         return false;
     }

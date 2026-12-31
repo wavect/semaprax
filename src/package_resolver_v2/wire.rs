@@ -79,6 +79,7 @@ pub(super) fn map_lock_errors(errors: &[Diagnostic], message: &str) -> Diagnosti
 
 pub(super) fn map_lock_error(error: &Diagnostic, message: &str) -> Diagnostic {
     match error.code {
+        "SPX-J147" => error.clone(),
         "SPX-PL606" => limit_error("nested Lock-v3 bound failed"),
         "SPX-PL607" => replay_error(message),
         "SPX-PL603" => authentication_error("nested Lock-v3 authentication failed"),

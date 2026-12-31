@@ -5,22 +5,28 @@ use std::cmp::Ordering;
 use crate::diagnostic::Diagnostic;
 
 pub(super) fn check(required: &str) -> Result<(), Vec<Diagnostic>> {
+    check_minimum_compiler(required, "Project").map_err(|error| vec![error])
+}
+
+pub(crate) fn check_minimum_compiler(required: &str, owner: &str) -> Result<(), Diagnostic> {
     if !super::valid_semver(required) {
-        return Err(super::grammar(
+        return Err(Diagnostic::io(
+            "SPX-J100",
             "[package] minimum-compiler must be canonical SemVer within 128 bytes",
         ));
     }
     let installed = env!("CARGO_PKG_VERSION");
     if !super::valid_semver(installed) {
-        return Err(super::grammar(
+        return Err(Diagnostic::io(
+            "SPX-J100",
             "installed compiler version is not canonical SemVer",
         ));
     }
     if precedence(required, installed) == Ordering::Greater {
-        return Err(vec![Diagnostic::io(
+        return Err(Diagnostic::io(
             "SPX-J147",
-            format!("Project requires SEMAPRAX {required} or newer, running {installed}"),
-        )]);
+            format!("{owner} requires SEMAPRAX {required} or newer, running {installed}"),
+        ));
     }
     Ok(())
 }

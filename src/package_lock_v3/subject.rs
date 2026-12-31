@@ -11,7 +11,7 @@ use super::model::Subject;
 use super::WIRE;
 use super::{
     Coordinate, DependencyRequirement, MAX_CAPABILITIES, MAX_DEPENDENCIES, MAX_SUBJECT_BYTES,
-    REPORT_DOMAIN, SUBJECT_DOMAIN, SUBJECT_SCHEMA,
+    REPORT_DOMAIN, SUBJECT_DOMAIN, SUBJECT_DOMAIN_V4, SUBJECT_SCHEMA, SUBJECT_SCHEMA_V4,
 };
 use crate::digest_hex::budgeted_payload_digest as domain_digest;
 use crate::package_lock::wire::render_wrapper;
@@ -20,11 +20,20 @@ macro_rules! bf {
     ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) };
 }
 
+fn schema_and_domain(declared: bool) -> (&'static str, &'static [u8]) {
+    if declared {
+        (SUBJECT_SCHEMA_V4, SUBJECT_DOMAIN_V4)
+    } else {
+        (SUBJECT_SCHEMA, SUBJECT_DOMAIN)
+    }
+}
+
 pub(super) fn create_subject(
     coordinate: &Coordinate,
     report: &str,
     dependencies: &[DependencyRequirement],
     capabilities: &[String],
+    minimum: Option<&str>,
 ) -> Result<String, Vec<Diagnostic>> {
     let receipt = package_report_v2::verify_envelope(report).map_err(|error| {
         vec![if matches!(error.code, "SPX-P401" | "SPX-P402") {
@@ -42,8 +51,10 @@ pub(super) fn create_subject(
     validate_dependencies(coordinate, dependencies).map_err(|error| vec![error])?;
     validate_capabilities(capabilities).map_err(|error| vec![error])?;
     let (envelope, overflowed) = bounded_output::with_limit(64 * 1024 * 1024, || {
-        let payload = render_subject_payload(coordinate, report, dependencies, capabilities);
-        render_wrapper(SUBJECT_SCHEMA, SUBJECT_DOMAIN, &payload)
+        let (schema, domain) = schema_and_domain(minimum.is_some());
+        let payload =
+            render_subject_payload(coordinate, report, dependencies, capabilities, minimum);
+        render_wrapper(schema, domain, &payload)
     });
     if overflowed {
         return Err(vec![
@@ -59,13 +70,23 @@ pub(super) fn create_subject(
 }
 
 pub(super) fn parse_subject(bytes: &str, work: &mut usize) -> Result<Subject, Diagnostic> {
-    parse_subject_impl(bytes, work, false)
+    // Lock inputs are exactly the selected closure. Catalog inspection must
+    // still authenticate unused versions without imposing their requirements.
+    let (subject, minimum) = parse_subject_impl(bytes, work, false)?;
+    if let Some(required) = minimum {
+        let owner = format!(
+            "Dependency {}@{}",
+            subject.coordinate.package, subject.coordinate.version
+        );
+        crate::project::check_minimum_compiler(&required, &owner)?;
+    }
+    Ok(subject)
 }
 
 pub(super) fn parse_subject_for_resolution(
     bytes: &str,
     work: &mut usize,
-) -> Result<Subject, Diagnostic> {
+) -> Result<(Subject, Option<String>), Diagnostic> {
     parse_subject_impl(bytes, work, true)
 }
 
@@ -73,13 +94,26 @@ fn parse_subject_impl(
     bytes: &str,
     work: &mut usize,
     preserve_report_bound: bool,
-) -> Result<Subject, Diagnostic> {
+) -> Result<(Subject, Option<String>), Diagnostic> {
     if bytes.len() > MAX_SUBJECT_BYTES {
         return Err(WIRE.limit_error("semantic subject exceeds max_subject_bytes"));
     }
-    let payload = WIRE.parse_wrapper(bytes, SUBJECT_SCHEMA, SUBJECT_DOMAIN, "subject")?;
+    let declared = bytes
+        .strip_prefix("{\"schema\":\"")
+        .is_some_and(|s| s.starts_with(SUBJECT_SCHEMA_V4));
+    let (schema, domain) = schema_and_domain(declared);
+    let payload = WIRE.parse_wrapper(bytes, schema, domain, "subject")?;
     let value: Value = serde_json::from_str(payload)
         .map_err(|_| WIRE.wire_error("semantic subject payload is not JSON"))?;
+    let minimum = if declared {
+        let required = WIRE.required_str(&value, "minimum_compiler")?;
+        if !crate::project::valid_semver(required) {
+            return Err(WIRE.wire_error("invalid minimum_compiler in semantic subject"));
+        }
+        Some(required)
+    } else {
+        None
+    };
     let dependency_rows = value["dependencies"]
         .as_array()
         .ok_or_else(|| WIRE.wire_error("dependencies must be array"))?;
@@ -174,21 +208,25 @@ fn parse_subject_impl(
             WIRE.required_str(row, "status")?.to_owned(),
         );
     }
-    let canonical = render_subject_payload(&coordinate, &report, &dependencies, &capabilities);
+    let canonical =
+        render_subject_payload(&coordinate, &report, &dependencies, &capabilities, minimum);
     if canonical != payload {
         return Err(WIRE.wire_error("semantic subject is not canonical"));
     }
-    Ok(Subject {
-        coordinate,
-        digest: domain_digest(SUBJECT_DOMAIN, payload.as_bytes()),
-        bytes: bytes.len(),
-        report_digest: domain_digest(REPORT_DOMAIN, report.as_bytes()),
-        report,
-        revision: receipt.source_revision,
-        targets,
-        dependencies,
-        capabilities,
-    })
+    Ok((
+        Subject {
+            coordinate,
+            digest: domain_digest(domain, payload.as_bytes()),
+            bytes: bytes.len(),
+            report_digest: domain_digest(REPORT_DOMAIN, report.as_bytes()),
+            report,
+            revision: receipt.source_revision,
+            targets,
+            dependencies,
+            capabilities,
+        },
+        minimum.map(str::to_owned),
+    ))
 }
 
 fn render_subject_payload(
@@ -196,8 +234,13 @@ fn render_subject_payload(
     report: &str,
     dependencies: &[DependencyRequirement],
     capabilities: &[String],
+    minimum: Option<&str>,
 ) -> String {
-    bf!("{{\"schema\":{},\"package\":{},\"version\":{},\"report_digest\":{},\"report_bytes\":{},\"report\":{},\"dependencies\":[{}],\"capabilities\":[{}]}}", quote_json(SUBJECT_SCHEMA), quote_json(&coordinate.package), quote_json(&coordinate.version), quote_json(&domain_digest(REPORT_DOMAIN, report.as_bytes())), report.len(), report, dependencies.iter().map(render_requirement).collect::<Vec<_>>().budgeted_join(","), capabilities.iter().map(|v| quote_json(v)).collect::<Vec<_>>().budgeted_join(","))
+    let (schema, _) = schema_and_domain(minimum.is_some());
+    let field = minimum.map_or_else(String::new, |required| {
+        bf!(",\"minimum_compiler\":{}", quote_json(required))
+    });
+    bf!("{{\"schema\":{},\"package\":{},\"version\":{}{},\"report_digest\":{},\"report_bytes\":{},\"report\":{},\"dependencies\":[{}],\"capabilities\":[{}]}}", quote_json(schema), quote_json(&coordinate.package), quote_json(&coordinate.version), field, quote_json(&domain_digest(REPORT_DOMAIN, report.as_bytes())), report.len(), report, dependencies.iter().map(render_requirement).collect::<Vec<_>>().budgeted_join(","), capabilities.iter().map(|v| quote_json(v)).collect::<Vec<_>>().budgeted_join(","))
 }
 
 fn exact_report_bytes(payload: &str) -> Result<&str, Diagnostic> {

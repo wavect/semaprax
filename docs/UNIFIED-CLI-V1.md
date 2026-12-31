@@ -297,7 +297,7 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
-semaprax package subject FILE --version X.Y.Z
+semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]
 semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]
 semaprax package report <file> [--max-bytes N]
 semaprax package lock <subject.json>... [--max-bytes N]
@@ -310,7 +310,11 @@ name from the checked module and uses the caller's exact version. The
 [Report v2](PACKAGE-REPORT-V2.md) includes the canonical source. The
 command supplies empty dependency and capability lists and emits exact
 envelope bytes on stdout without a final newline. Redirect them to a
-fresh file. The command performs no publication or dependency acquisition.
+fresh file. With `--minimum-compiler` the command emits a
+[Subject v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler)
+that carries that explicit SemVer requirement. Use these subjects with
+`semaprax resolve` and Project commands. The command performs no
+publication or dependency acquisition.
 See [import a generic function](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
 for a working example.
 

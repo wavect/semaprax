@@ -6,7 +6,7 @@ The generated package surface remains unpublished and unpromoted.
 
 Audience: package-tool authors and compiler contributors.
 
-Resolver v2 selects Subject-v3 packages from a complete, finite, caller-owned
+Resolver v2 selects Subject-v3 or [v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler) packages from a complete, finite, caller-owned
 offline catalog. Roots and dependencies use the same closed exact/tilde/caret
 range grammar. Search chooses the byte-lowest unresolved identity, then tries
 numeric versions from highest to lowest. Every constraint occurrence is tagged

@@ -90,7 +90,9 @@ mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod program_link;
 pub use program_link::contracts::with_locked_contract_source;
-pub use program_link::evidence::{joined_instances, with_locked_list_law_source, with_program_lock};
+pub use program_link::evidence::{
+    joined_instances, with_locked_list_law_source, with_program_lock,
+};
 pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
 mod public_utf8_api;
 #[cfg(test)]
@@ -452,6 +454,7 @@ pub use interface_artifact_facts::{
     MAX_INTERFACE_ARTIFACT_FACT_INPUT_BYTES,
 };
 use manifest::{capacity, grammar};
+pub(crate) use manifest::{compiler_floor::check_minimum_compiler, valid_semver};
 pub use manifest::{
     DependencyPolicy, ManifestLayout, PackageDependency, PackageDependencySource, ProjectManifest,
     RustDependency, MAX_DEPENDENCIES, MAX_DEPENDENCY_SOURCES, MAX_MANIFEST_BYTES, MAX_MODULE_BYTES,

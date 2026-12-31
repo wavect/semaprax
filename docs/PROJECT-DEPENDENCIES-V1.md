@@ -16,7 +16,7 @@ ambient network access.
 ## SEMAPRAX package closure
 
 `[dependencies]` remains the version-range root set. A build consumes ordinary
-packages only when `[dependency-sources]` names project-relative Subject-v3
+packages only when `[dependency-sources]` names project-relative Subject-v3 or v4
 JSON files:
 
 ```text
@@ -115,6 +115,13 @@ an existing working file.
 mkdir -p vendor
 semaprax package subject identity.spx --version 1.0.0 > vendor/acme-generic.subject.json
 ```
+
+To declare a minimum compiler for consumers, append
+`--minimum-compiler 0.15.0` after the version argument and before
+redirection. This emits [Subject-v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler).
+The source-file command reads no producer manifest. Specify the requirement
+explicitly even when your own project declares one. Without the option,
+the command emits the same Subject-v3 bytes as before.
 
 In `semaprax.toml`, select that exact file and a compatible range.
 
@@ -263,6 +270,7 @@ can perform more operations than one adapter method exposes.
 | `SPX-J100` | A dependency table, exact Rust version, feature, name, order, or path violates the canonical manifest grammar. |
 | `SPX-J101` | A dependency inventory or byte budget exceeds its bound. |
 | `SPX-J121` | A dependency without an ordinary subject is not in the bundled standard-library inventory, or its range excludes the bundled version. |
+| `SPX-J147` | A selected dependency or the project requires a newer compiler. |
 | `SPX-J123` | The held ordinary subject inventory, replay, target resolution, selected closure, or package identity fails closed. |
 
 ## Evidence and nonclaims

@@ -4,18 +4,27 @@
 use super::{cli, report, write_package_resolver_stdout};
 
 pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
-    let [source, flag, version] = args else {
-        eprintln!("usage: semaprax package subject FILE --version X.Y.Z");
-        return Err(2);
+    let usage = || {
+        eprintln!(
+            "usage: semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]"
+        );
+        2u8
+    };
+    let (source, flag, version, minimum) = match args {
+        [source, flag, version] => (source, flag, version, None),
+        [source, flag, version, minimum_flag, minimum] if minimum_flag == "--minimum-compiler" => {
+            (source, flag, version, Some(minimum.as_str()))
+        }
+        _ => return Err(usage()),
     };
     if source.is_empty()
         || source.starts_with('-')
         || flag != "--version"
         || version.is_empty()
         || version.starts_with('-')
+        || minimum.is_some_and(|value| value.is_empty() || value.starts_with('-'))
     {
-        eprintln!("usage: semaprax package subject FILE --version X.Y.Z");
-        return Err(2);
+        return Err(usage());
     }
     let generated = semaprax::package_report_v2::generate(
         std::path::Path::new(source),
@@ -28,8 +37,17 @@ pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
         package: checked.package,
         version: version.clone(),
     };
-    let subject = semaprax::package_lock_v3::create_subject(&coordinate, &generated, &[], &[])
-        .map_err(|errors| report(&errors, false))?;
+    let subject = match minimum {
+        Some(required) => semaprax::package_lock_v3::create_subject_with_minimum_compiler(
+            &coordinate,
+            &generated,
+            &[],
+            &[],
+            required,
+        ),
+        None => semaprax::package_lock_v3::create_subject(&coordinate, &generated, &[], &[]),
+    }
+    .map_err(|errors| report(&errors, false))?;
     semaprax::package_lock_v3::verify_dependency_subject(&subject)
         .map_err(|error| report(&[error], false))?;
     use std::io::Write;

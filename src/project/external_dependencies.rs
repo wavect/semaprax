@@ -1,6 +1,6 @@
 //! Exact project-local SEMAPRAX dependency closure.
 //!
-//! Each manifest row names one local Subject-v3 envelope. We independently
+//! Each manifest row names one local Subject-v3 or v4 envelope. We independently
 //! replay every embedded Report-v2 source, resolve the complete finite set for
 //! every declared target, require every supplied coordinate to be selected,
 //! and then lend only the authenticated source bytes to the ordinary workspace
@@ -98,7 +98,10 @@ pub(super) fn resolve(
             allowed_capabilities: manifest.capabilities().to_vec(),
         };
         let options = ResolutionOptions::default();
-        let evidence = package_resolver_v2::generate(&input, &options).map_err(|_| {
+        let evidence = package_resolver_v2::generate(&input, &options).map_err(|errors| {
+            if errors.iter().any(|error| error.code == "SPX-J147") {
+                return errors;
+            }
             failure(format!(
                 "SEMAPRAX dependencies do not resolve for `{target}`"
             ))

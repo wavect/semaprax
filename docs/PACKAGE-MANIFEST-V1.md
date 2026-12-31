@@ -86,7 +86,7 @@ optional table is omitted when it would be empty.
 | `[capabilities]` | `required` | required for command profiles, forbidden otherwise | Required capabilities. Each command profile fixes the exact list. |
 | `[dependencies]` | one `name = "range"` row per dependency | optional | Dependency requirements. Names are dotted lowercase package identities (`[a-z][a-z0-9._-]*` of at most 128 bytes with non-empty `.`-separated segments, e.g. `examples.meaning`), strictly byte-sorted, matching the resolver package identity; ranges use only `=x.y.z`, `~x.y.z`, or `^x.y.z` with canonical `u32` components, the grammar of [Offline Semantic Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). At most 64 rows. `semaprax resolve` selects them against a content-addressed cache ([Project Dependency Resolution v1](PROJECT-DEPENDENCY-RESOLUTION-V1.md)). |
 | `[dependency-policy]` | `minimum-age-days`, `allow-young` | optional, needs `[dependencies]` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) that `semaprax resolve` applies and Project commands require. `minimum-age-days` is a bare whole number from 1 to 3650, the only value without quotes. `allow-young` is an optional list of `"<package>@<x.y.z>: <reason>"`, byte-sorted by package and version; each reason has 1 to 200 bytes. |
-| `[dependency-sources]` | one `name = "relative.subject.json"` row per supplied package | optional | Exact scalar SEMAPRAX package closure. At most four strictly byte-sorted rows name canonical project-relative Subject-v3 files; roots and every selected transitive package are required. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
+| `[dependency-sources]` | one `name = "relative.subject.json"` row per supplied package | optional | Exact scalar SEMAPRAX package closure. At most four strictly byte-sorted rows name canonical project-relative Subject-v3 or v4 files; roots and every selected transitive package are required. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
 | `[rust-dependencies]` | one `name = ["=x.y.z", "feature", ...]` row per crate | optional | Exact Cargo inputs for the generated scalar Native Rust SDK. At most 32 rows; names, features, and rows are canonical and collision-checked. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
 | `[interfaces]` | one `interface.id = "implementation.id"` row per binding | optional | At most 32 rows, byte-sorted by interface id. The Project is refused (`SPX-J146`) unless each implementation's contract is at least as strong as its interface's. |
 | `[targets]` | `matrix` | optional | Target matrix: a non-empty, strictly byte-sorted subset of `native64` and `wasm32`. Absent means every target is admitted. |
@@ -130,9 +130,9 @@ The compiler checks its own package version when it parses the manifest,
 before reading dependency contents, running the project or writing a
 resolution or build output. `SPX-J147` reports both versions. Invalid
 version text gives `SPX-J100`. The requirement applies to the project
-whose manifest is being read. Subject-v3 dependencies carry no producer
-manifest or minimum compiler declaration. Tracking for direct and
-transitive requirements continues in [#3915](https://github.com/wavect/semaprax/issues/3915).
+whose manifest is being read. A [Subject-v4 declaration](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler)
+sets the minimum for a direct or transitive dependency. A Subject-v3
+dependency carries no declared minimum.
 
 ### Reserved tables and keys
 
@@ -224,7 +224,7 @@ normalization.
 `[dependencies]` has two explicit sources. Compiler-bundled `std.*` packages at
 version `0.1.0` are range-checked and linked from the immutable built-in
 inventory. Ordinary packages require `[dependency-sources]`, whose exact held
-Subject-v3 closure is replayed and resolved for every declared target before
+Subject-v3 or v4 closure is replayed and resolved for every declared target before
 its embedded sources enter the workspace. `[rust-dependencies]` is separate:
 it contributes exact dependencies and deterministic re-exports only to a
 scalar Project's generated Native Rust SDK. Neither route performs implicit

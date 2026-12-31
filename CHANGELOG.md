@@ -2,8 +2,9 @@
 
 - [Set `minimum-compiler`](docs/PACKAGE-MANIFEST-V1.md#minimum-compiler-version)
   in a project's package table. Incompatible commands report the required
-  and running versions before writing outputs. Transitive requirements
-  remain open (#3839, #3915).
+  and running versions before writing outputs. Use `package subject`
+  with `--minimum-compiler` to bind a requirement for direct and
+  transitive consumers (#3839, #3915).
 
 ## Share a generic function between packages
 

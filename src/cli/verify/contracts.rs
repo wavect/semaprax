@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--strict-coverage] [--exercise-limit N]]";
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -20,6 +20,7 @@ struct Options<'a> {
     timeout: Duration,
     list_laws: bool,
     exercise: Option<(u8, bool)>,
+    faults: Option<(&'a Path, bool)>,
     record_ranks: Vec<(&'a str, &'a str)>,
 }
 
@@ -31,6 +32,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut projection = "summary";
     let mut timeout = None;
     let mut list_laws = false;
+    let mut faults = None;
     let (mut exercise, mut strict, mut limit) = (false, false, None);
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
@@ -64,6 +66,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
                 record_ranks.push((function, field));
                 continue;
             }
+            "--faults" if faults.is_none() => &mut faults,
             "--solver" if solver.is_none() => &mut solver,
             "--scratch" if scratch.is_none() => &mut scratch,
             "--replay" if replay.is_none() => &mut replay,
@@ -87,11 +90,16 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         };
         *slot = Some(Path::new(args.next().filter(|s| path(s))?));
     }
-    if (!exercise && (strict || limit.is_some())) || (exercise && list_laws) {
+    if (!exercise && limit.is_some())
+        || (strict && !exercise && faults.is_none())
+        || (exercise && list_laws)
+        || (faults.is_some() && (exercise || list_laws || !record_ranks.is_empty()))
+    {
         return None;
     }
     Some(Options {
         exercise: exercise.then_some((limit.unwrap_or(32), strict)),
+        faults: faults.map(|file| (file, strict)),
         source,
         solver: solver?,
         scratch: scratch?,
@@ -211,6 +219,12 @@ fn invoke(
     if project.is_some() {
         command.arg("--project-binding").arg(work.join(BINDING));
     }
+    if let Some((file, strict)) = options.faults {
+        command.arg("--faults").arg(std::path::absolute(file)?);
+        if strict {
+            command.arg("--strict-coverage");
+        }
+    }
     if let Some((limit, strict)) = options.exercise {
         command.arg("--exercise").arg(limit.to_string());
         if strict {
@@ -254,7 +268,27 @@ fn invoke(
             return Err(invalid());
         }
     }
-    let schema = if let Some((limit, strict)) = options.exercise {
+    let schema = if let Some((_, strict)) = options.faults {
+        let report = &value["faults"];
+        if report["strict"] != strict
+            || !matches!(report["status"].as_str(), Some("passed" | "incomplete"))
+            || !report["trials"]
+                .as_array()
+                .is_some_and(|rows| (1..=32).contains(&rows.len()))
+            || !report["uncovered"].is_array()
+            || (report["status"] == "passed") != (value["status"] == "proved")
+            || (strict
+                && report["status"] == "passed"
+                && report["uncovered"] != serde_json::json!([]))
+        {
+            return Err(invalid());
+        }
+        if options.projection == "full" {
+            "semaprax.contract-fault-report.v1"
+        } else {
+            "semaprax.contract-fault-summary.v1"
+        }
+    } else if let Some((limit, strict)) = options.exercise {
         let report = &value["exercise"];
         if report["engine"] != "interpreter"
             || report["limit"] != limit

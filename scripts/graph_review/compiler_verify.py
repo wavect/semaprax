@@ -8,11 +8,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-import verify_contracts as verifier
-import regression
-import review
-import compiler_reads
-from regression import require
+# Load the bundled modules from this isolated directory before any other path.
+import verify_contracts as verifier  # noqa: E402
+import regression  # noqa: E402
+import review  # noqa: E402
+import compiler_reads  # noqa: E402
+from regression import require  # noqa: E402
 
 
 def tools():
@@ -231,6 +232,7 @@ def verify(
     list_laws=False,
     exercise_limit=None,
     strict_coverage=False,
+    fault_path=None,
 ):
     with compiler_reads.checking(compiler):
         return _verify(
@@ -243,6 +245,7 @@ def verify(
             list_laws,
             exercise_limit,
             strict_coverage,
+            fault_path,
         )
 
 
@@ -256,16 +259,27 @@ def _verify(
     list_laws=False,
     exercise_limit=None,
     strict_coverage=False,
+    fault_path=None,
 ):
     require(projection in ("full", "summary", "explain"), "unknown projection")
     require(
-        not strict_coverage or exercise_limit is not None,
-        "strict coverage requires exercise",
+        not strict_coverage or exercise_limit is not None or fault_path is not None,
+        "strict coverage requires exercise or faults",
     )
     require(
         not list_laws or exercise_limit is None,
         "list laws cannot exercise scalar bodies",
     )
+    fault_bytes = None
+    if fault_path is not None:
+        require(
+            not list_laws and exercise_limit is None and not record_ranks,
+            "faults require ordinary scalar verification",
+        )
+        import fault_manifest
+
+        fault_bytes = review.read(fault_path, fault_manifest.MAX_MANIFEST)
+        fault_manifest.parse(fault_bytes)
     prior = review.read(receipt, review.MAX_REPORT) if receipt else None
     binding_bytes = None
     project = None
@@ -295,6 +309,23 @@ def _verify(
         analysis = analyze(compiler, data, raw, binary, project)
     else:
         analysis = check(compiler, data, raw, binary, before, record_ranks)
+    faults = None
+    if fault_bytes is not None:
+        import contract_faults
+
+        if project is not None:
+            check_project_coverage(project, analysis)
+        faults = contract_faults.analyze(
+            compiler,
+            data,
+            raw,
+            binary,
+            analysis,
+            fault_bytes,
+            strict_coverage,
+            check,
+            before,
+        )
     runtime = None
     if exercise_limit is not None:
         import contract_exercise
@@ -321,6 +352,11 @@ def _verify(
         runtime_limits_proved=False,
         engine=analysis["engine"],
     )
+    if faults is not None:
+        common.update(
+            faults=faults,
+            status="proved" if faults["status"] == "passed" else "incomplete",
+        )
     if runtime is not None:
         common.update(status=contract_exercise.verdict(runtime), exercise=runtime)
     if project is not None:
@@ -330,7 +366,9 @@ def _verify(
     full = review.encode(
         dict(
             **common,
-            schema="semaprax.contract-exercise.v1"
+            schema="semaprax.contract-fault-report.v1"
+            if faults is not None
+            else "semaprax.contract-exercise.v1"
             if runtime is not None
             else "semaprax.list-law-verification.v1"
             if list_laws
@@ -359,7 +397,9 @@ def _verify(
         ]
         summary = dict(
             **common,
-            schema="semaprax.contract-exercise-summary.v1"
+            schema="semaprax.contract-fault-summary.v1"
+            if faults is not None
+            else "semaprax.contract-exercise-summary.v1"
             if runtime is not None
             else "semaprax.list-law-summary.v1"
             if list_laws
@@ -371,6 +411,18 @@ def _verify(
             receipt=review.digest(full),
             functions=inventory,
         )
+        if faults is not None:
+            summary["faults"] = dict(
+                faults,
+                trials=[
+                    {
+                        k: row[k]
+                        for k in ("name", "target", "matched", "status", "reason")
+                        if k in row
+                    }
+                    for row in faults["trials"]
+                ],
+            )
         if runtime is not None:
             summary["exercise"] = contract_exercise.summary(runtime)
         for key in ("scope", "reason"):
@@ -386,6 +438,11 @@ def _verify(
             and binding.resolve().parent == ROOT
             and review.read(binding, review.MAX_REPORT) == binding_bytes,
             "project binding drift",
+        )
+    if fault_bytes is not None:
+        require(
+            review.read(fault_path, fault_manifest.MAX_MANIFEST) == fault_bytes,
+            "fault manifest drift",
         )
     return verifier.prove_body.EXIT[common["status"]], full
 
@@ -403,9 +460,12 @@ if __name__ == "__main__":
         list_laws = False
         exercise_limit = None
         strict_coverage = False
+        fault_path = None
         while extra:
             flag = extra.pop(0)
-            if flag == "--exercise" and exercise_limit is None and extra:
+            if flag == "--faults" and fault_path is None and extra:
+                fault_path = Path(extra.pop(0))
+            elif flag == "--exercise" and exercise_limit is None and extra:
                 exercise_limit = int(extra.pop(0))
             elif flag == "--strict-coverage" and not strict_coverage:
                 strict_coverage = True
@@ -432,6 +492,7 @@ if __name__ == "__main__":
             list_laws=list_laws,
             exercise_limit=exercise_limit,
             strict_coverage=strict_coverage,
+            fault_path=fault_path,
         )
     except (
         OSError,

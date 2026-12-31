@@ -47,6 +47,89 @@ incomplete. Exit 2 reports a refusal such as a tool error or stale receipt.
 None of these results certifies runtime resource bounds. Use the individual
 commands below for specialized induction, uniqueness or batch options.
 
+### Check whether contracts reject known bugs
+
+A correct implementation can pass verification even when its postcondition
+leaves room for an incorrect answer. Use `--faults` to replace one body
+at a time on private copies. For example, save this as `pick.spx`.
+
+```semaprax
+module faults;
+@id("faults.pick") fn pick(x:i64)->i64
+    requires x >= 0
+    ensures result == x
+{ x }
+@id("faults.main") fn main()->i64 ensures result == 0 { 0 }
+```
+
+Save the following as `faults.json`. The two deliberate faults cover both
+functions. The third edit is an equivalent control.
+
+```json
+{
+  "schema": "semaprax.contract-faults.v1",
+  "faults": [
+    {"name":"zero", "target":"faults.pick", "before":"{ x }", "after":"{ 0 }"},
+    {"name":"one", "target":"faults.main", "before":"{ 0 }", "after":"{ 1 }"},
+    {"name":"identity", "target":"faults.pick", "before":"{ x }", "after":"{ x + 0 }",
+     "equivalent":"Adding zero preserves every admitted input."}
+  ]
+}
+```
+
+```sh
+set -- verify --contracts pick.spx --solver "$PYTHON" --scratch "$TMPDIR" \
+    --faults faults.json --strict-coverage
+semaprax "$@" --full > "$TMPDIR/trials.json"
+semaprax "$@" --replay "$TMPDIR/trials.json"
+```
+
+Replace `ensures result == x` with `ensures result >= 0` in the example and
+run a fresh check. Returning zero now survives. The full report includes
+an input where the two results differ and the interpreter receipts for
+both executions. The baseline still proves. The fault check exits 4.
+
+For a locked project, pass `semaprax.toml` as the source. Match the exact
+`source` text from `verify --contract-source semaprax.toml`, including
+whitespace and any disambiguated names. Use the provider's persistent
+declaration ID. Every trial starts from the same checked projection.
+The compiler rechecks the held inputs and the lock before releasing the
+report. Treat projections, manifests and reports as sensitive.
+
+| Trial status | Evidence |
+| --- | --- |
+| `rejected` | A checked interpreter trace reproduces a failed contract. Inspect `root`, `obligation.args` and `obligation.replay` for the caller, input and actual failing clause. |
+| `survived` | The candidate proves and the interpreter confirms different returns for a solver-selected input. |
+| `equivalent` | Both versions prove and no different normal return exists on the modeled input domain. |
+| `invalid` | The compiler refused the edit, it changed another declaration or interface, or it targeted code a contract depends on. |
+| `inconclusive` | The analysis could not decide, execution hit a bound or the failure had no replayed contract clause. |
+
+Expected faults must be rejected. An equivalent control needs a nonempty
+reason and must prove equivalent. Controls earn no fault coverage.
+`--strict-coverage` also requires a rejected fault for every concrete proof
+root, including `main`. Check `faults.uncovered` even in the default mode.
+Any unmet expectation makes the report incomplete. Exit 2 covers malformed
+manifests, nonunique matches, unproved baselines, timeouts and stale evidence.
+A deadline or solver limit cannot count as a rejection.
+
+- Use 1 to 32 uniquely named trials in at most 256 KiB. Start each name
+  with a lowercase ASCII letter and use up to 63 further lowercase letters,
+  digits or underscores. Each replacement fragment and reason is bounded
+  to 8 KiB of UTF-8. Each `before` must occur exactly once in the baseline.
+- The baseline must prove in the acyclic scalar calls profile. Targets
+  must be ordinary pure `i64` or `bool` functions with explicit IDs.
+  Generic instances and protected contract helpers can remain uncovered.
+  The checked edit must preserve the interface, calls and other graph
+  nodes. Checked operations may add failure edges to the target's scalar
+  cleanup plan. Both plans must have no owned slots or finalizers.
+- The summary schema is `semaprax.contract-fault-summary.v1`. Replay
+  requires the full `semaprax.contract-fault-report.v1` and the same
+  inputs, manifest bytes, tools and options. The result covers the
+  declared trials. It cannot establish that the requirements are complete.
+
+See the [focused regression](test_contract_faults.py) for a locked
+provider, a weak guarantee and the rejected edits.
+
 ### Check proofs against the interpreter
 
 A static proof depends on the translation of the program to solver terms.

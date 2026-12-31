@@ -120,7 +120,7 @@ Refusal exits 2. A successful projection alone proves no contracts.
 ### Verify contracts in one source module
 
 ```sh
-semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--strict-coverage] [--exercise-limit N]]
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]
 ```
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
@@ -133,6 +133,12 @@ Use `--explain` to include up to eight replayed failures in the summary.
 These can disclose input values. The verifier process has a 120,000 ms
 deadline by default. Set `--timeout-ms` to an integer from 1 to 300,000.
 A timeout or oversized response exits 2 without publishing a proof.
+
+Use [`--faults MANIFEST`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-whether-contracts-reject-known-bugs)
+to check known incorrect bodies against proved scalar contracts. Works on
+standalone and locked scalar entries. `--strict-coverage` requires a
+rejected fault for every concrete proof root. A surviving fault exits 4.
+Use this mode separately from exercise, list laws and record ranks.
 
 Use [`--exercise`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
 to compare proved scalar results with the interpreter. `--exercise-limit N`

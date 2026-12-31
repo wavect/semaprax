@@ -1,3 +1,11 @@
+## Use signed integers in floating-point package calculations
+
+- [Public scalar Web exports](docs/WASM-SCALAR-EXPORTS-V1.md) now support
+  `f64_from_i64`. Deterministic sampling uses it directly (#3964).
+- A caller without a written `uses` list can inherit effects through a
+  [callback choice](docs/FUNCTION-VALUES-V1.md#static-callback-effects).
+  Errors name the helper and target (#3965).
+
 ## Choose a callback at runtime and check every possible effect
 
 - A [callback binding](docs/FUNCTION-VALUES-V1.md#static-callback-effects)

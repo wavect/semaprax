@@ -161,12 +161,25 @@ class EffectChoices(unittest.TestCase):
             silent = silent.replace("choose(false, 20)", "choose(true, 20)").replace(
                 "b == 22", "b == 21"
             )
-            # This callback edge currently needs explicit authorization in
-            # choose even when the conditional always selects the pure arm.
+            # Without a written uses list, both callback edges participate
+            # in inference, including the target that is never selected.
             source.write_text(silent.replace("uses { process.stdout.write }", ""))
-            missing = run(SPX, "check", source, success=False)
-            self.assertIn(b"SPX-E102", missing.stderr)
-            self.assertIn(b"process.stdout.write", missing.stderr)
+            inferred = json.loads(run(SPX, "graph", source).stdout)
+            self.assertEqual(inferred["effect_instances"], graph["effect_instances"])
+            run(SPX, "fmt", source)
+            self.assertEqual(json.loads(run(SPX, "graph", source).stdout), inferred)
+            self.assertEqual(run(SPX, "run", source).stdout, b"")
+            inferred_both = (
+                SOURCE.replace(" uses { process.stdout.write }", "")
+                .replace("condition(flag)", "flag")
+                .replace("argument(x)", "x")
+            )
+            source.write_text(inferred_both)
+            for args in [(), ("--native",)]:
+                self.assertEqual(
+                    run(SPX, "run", source, *args).stdout, (SECRET + "\n").encode()
+                )
+            self.assertEqual(wasm("inferred-site"), ["0", SECRET + "\n", ""])
             # A missing host grant fails before even the first output,
             # including when neither execution would select the reader.
             hosted = silent.replace("permit {", "permit { process.environment.read,")
@@ -193,6 +206,9 @@ class EffectChoices(unittest.TestCase):
                 denied = run(SPX, "check", source, success=False)
                 self.assertIn(b"SPX-E102", denied.stderr)
                 self.assertIn(b"process.environment.read", denied.stderr)
+                self.assertNotIn(b"_spx_bound_", denied.stderr)
+                if "choose" in signature:
+                    self.assertIn(b"apply(emit)", denied.stderr)
             source.write_text(
                 hosted.replace("permit { process.environment.read,", "permit {")
             )
@@ -208,6 +224,22 @@ class EffectChoices(unittest.TestCase):
                 self.assertIn(b"--allow-env", denied.stderr)
                 granted = run(SPX, "run", source, *args, "--allow-env", "SPX_CHOICE")
                 self.assertEqual(granted.stdout, b"started\n")
+            source.write_text(
+                hosted.replace(
+                    " uses { process.environment.read, process.stdout.write }", ""
+                )
+            )
+            projected = json.loads(run(SPX, "graph", source).stdout)
+            inferred_choices = [
+                c
+                for row in projected["effect_instances"]
+                for c in row.get("choices", [])
+            ]
+            self.assertEqual(
+                inferred_choices[0]["effects"],
+                ["process.environment.read", "process.stdout.write"],
+            )
+            self.assertIn(b"--allow-env", run(SPX, "run", source, success=False).stderr)
             # A later write must not re-evaluate the earlier selector.
             saved = silent.replace(
                 "let chosen = if flag", "let mut copy = flag; let chosen = if copy"

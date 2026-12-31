@@ -133,6 +133,11 @@ pub(super) fn declare(program: &mut Program) {
             });
         }
     }
+    // A callback instance calls its authenticated target directly. Preserve
+    // explicit uses on the caller, including a narrower output set.
+    for (caller, target) in super::protocol_bounds::inferred_calls(program, &index) {
+        callers[target].push(caller);
+    }
     let mut pending: Vec<usize> = (0..functions.len()).collect();
     while let Some(callee) = pending.pop() {
         let from = needs[callee].clone();

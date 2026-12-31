@@ -84,17 +84,7 @@ fn sample_f64(seed: i64, low: f64, high: f64) -> f64
     requires low < high && low - low == 0.0 && high - high == 0.0
     ensures result >= low && result < high
 {
-    // Convert up to 31 bits exactly on the scalar Core Wasm route.
-    let mut digit = next_seed(seed) - 1;
-    let mut place = 1.0;
-    let mut total = 0.0;
-    while digit > 0 {
-        if digit % 2 == 1 { total = total + place; }
-        place = place * 2.0;
-        digit = digit / 2;
-        digit > 0
-    }
-    let fraction = total / 2147483646.0;
+    let fraction = f64_from_i64(next_seed(seed) - 1) / 2147483646.0;
     let sampled = if low < 0.0 && high > 0.0 { low * (1.0 - fraction) + high * fraction } else { low + (high - low) * fraction };
     if sampled >= low && sampled < high { sampled } else { low }
 }

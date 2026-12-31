@@ -8,8 +8,8 @@ Conversions v1 runs on the reference interpreter and native C11 (`run`,
 `run --native`, `build --target native`). The additive
 [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md) supplies exact
 widening and Core Wasm integer conversion/remainder support. Core Wasm also
-lowers the float conversions and `string_from_str`; public Wasm exports refuse
-float conversions (`SPX-W116`).
+lowers the float conversions and `string_from_str`. Public scalar Wasm exports
+admit `f64_from_i64` and refuse the inverse conversion (`SPX-W116`).
 
 ## Objective
 
@@ -190,9 +190,10 @@ is not consumed.
 The reference interpreter and native C11 implement the family; native C
 inlines each numeric conversion and its range checks without a runtime
 helper. Core Wasm lowers them in the aggregate lane with the same checks. Public
-Wasm exports refuse a program that uses a float conversion with `SPX-W116`:
-"`f64_from_i64` is not part of this WebAssembly build". The default web package
-has it, and so have `semaprax run` and `--target native`.
+scalar exports admit `f64_from_i64` in a function body, including a package
+helper reached through an export. The operation has no failure path and
+requires no host import. Public exports still refuse `i64_from_f64` with
+`SPX-W116`. Both operations work in a default standalone Web package.
 
 ## Evidence
 

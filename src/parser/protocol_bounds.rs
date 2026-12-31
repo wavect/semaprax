@@ -37,6 +37,7 @@ mod composed_closures;
 
 #[path = "effect_rows.rs"]
 mod effect_rows;
+pub(super) use effect_rows::inferred_calls;
 
 pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
     let protocols = lower_protocols(program)?;

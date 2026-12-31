@@ -164,6 +164,20 @@ console.log(JSON.stringify([result, text(stdout), text(stderr)]));
                 return json.loads(out.stdout)
 
             self.assertEqual(wasm("success"), ["0", "first\nout\n", "err\n"])
+            implicit = SOURCE.replace(
+                " uses { process.stderr.write, process.stdout.write }", ""
+            )
+            self.assertNotEqual(implicit, SOURCE)
+            source.write_text(implicit)
+            self.assertEqual(
+                json.loads(run("graph", source).stdout)["effect_instances"], rows
+            )
+            run("fmt", source)
+            self.assertIn(
+                "uses { process.stderr.write, process.stdout.write }",
+                source.read_text(),
+            )
+            self.assertEqual(wasm("inferred"), ["0", "first\nout\n", "err\n"])
             failure = SOURCE.replace('println("out"); x', 'println("out"); x / (x - x)')
             source.write_text(failure)
             for args in [("run", source), ("run", source, "--native")]:

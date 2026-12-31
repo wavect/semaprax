@@ -1249,6 +1249,21 @@ pub(super) fn missing_effect_ref(
     } else {
         format!("{uses}, and {}", permit_line(program, effect))
     };
+    let authored = callee
+        .starts_with("_spx_bound_")
+        .then(|| {
+            let functions = program.functions();
+            let instance = functions.iter().find(|f| f.name == callee)?;
+            let (template, target) = instance
+                .stable_id
+                .strip_suffix(']')?
+                .split_once("#callback[")?;
+            let helper = functions.iter().find(|f| f.stable_id == template)?;
+            let callback = functions.iter().find(|f| f.stable_id == target)?;
+            Some(format!("{}({})", helper.name, callback.name))
+        })
+        .flatten();
+    let callee = authored.as_deref().unwrap_or(callee);
     error(
         program,
         "SPX-E102",

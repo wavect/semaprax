@@ -191,6 +191,12 @@ targets, forwarding, escaping aliases, callback calls in contracts and extra
 helper effects are outside this profile.
 Invalid rows and unresolved callback arguments produce `SPX-E160`.
 
+In a single file, a caller that omits its `uses` list inherits the effects of
+the named target or both alternatives. The usual module permissions still
+apply. A written `uses` list on the caller must cover the callback effects.
+A missing permission at the helper call names the helper and target, such
+as `apply(emit)`. Inference cannot supply a missing host grant.
+
 Source formatting retains the helper and all aliases. The compiler checks
 the body with a pure parameter even when unused. For each distinct target
 it also checks a private instance with an ordinary direct call, evaluated

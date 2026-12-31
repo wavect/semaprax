@@ -236,6 +236,37 @@ pub(super) fn lower(
     program: &Program,
     rows: &mut Vec<serde_json::Value>,
 ) -> Result<Option<Program>, Diagnostic> {
+    lower_with_calls(program, rows, |_, _| {})
+}
+
+// Infer only from a complete, validated expansion. In particular a malformed
+// alias or shadowed target cannot seed a partial set of permissions.
+pub(in crate::parser) fn inferred_calls(
+    program: &Program,
+    index: &BTreeMap<&str, usize>,
+) -> BTreeSet<(usize, usize)> {
+    let mut calls = BTreeSet::new();
+    if present(program)
+        && program.functions.iter().any(|f| f.effects.is_empty())
+        && lower_with_calls(program, &mut Vec::new(), |caller, callee| {
+            if let (Some(&from), Some(&to)) = (index.get(caller), index.get(callee)) {
+                if program.functions[from].effects.is_empty() {
+                    calls.insert((from, to));
+                }
+            }
+        })
+        .is_err()
+    {
+        calls.clear();
+    }
+    calls
+}
+
+fn lower_with_calls(
+    program: &Program,
+    rows: &mut Vec<serde_json::Value>,
+    mut notify: impl FnMut(&str, &str),
+) -> Result<Option<Program>, Diagnostic> {
     if !present(program) {
         return Ok(None);
     }
@@ -338,6 +369,7 @@ pub(super) fn lower(
             {
                 return Err(reject());
             }
+            notify(&f.name, &target.name);
             let key = (template.name.as_str(), target.name.as_str());
             if !instances.contains_key(&key) {
                 bytes = bytes

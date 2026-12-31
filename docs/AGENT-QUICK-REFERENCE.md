@@ -216,7 +216,8 @@ Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
 `u8_from_i64`; `char_from_u8` takes any byte value (not code points);
 `char_from_i64` takes `0..=0x10FFFF` except `0xD800..=0xDFFF`, NUL included
 (qualification pending). Out of range: `semaprax.convert.v1` code 1. Every
-engine runs them; public Wasm exports refuse float ones (`SPX-W116`).
+engine runs them. Scalar Wasm exports admit `f64_from_i64` and refuse
+`i64_from_f64` (`SPX-W116`).
 `%` takes i64, i32, u8 and usize; a zero divisor fails, and so does signed
 `MIN % -1`.
 

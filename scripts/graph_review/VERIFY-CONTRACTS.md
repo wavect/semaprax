@@ -217,6 +217,24 @@ scalar with the bound interpreter outcome, even if a different value would
 also satisfy the postcondition. It never executes a refuted or unproved
 function as an exercise root.
 
+With a seed, the compiler uses the [property generator](../../src/properties/sampler.rs)
+to fill a private 256 KiB table. Policy `property-splitmix64-v1` uses each
+function's first available execution slot as its stream index. There are
+32 candidate rows with eight 64-bit draws per row. The first two ordinary
+proposals keep priority, then seeded and ordinary proposals alternate.
+Scalar proposals mix signed words, small positive recursion ranks and,
+for acyclic calls, values near the domain witness. Boolean values use the
+low bit. Record fields and variant tags and payloads follow declaration
+order, cycling through the eight columns for wider variant layouts.
+
+The selectors discard duplicates and check preconditions before execution.
+The regular domain witness remains available if sampling misses a narrow
+domain. A small budget or restrictive precondition can leave no accepted
+`seeded` case. Inspect each case's `origin` in the full receipt. The
+`exercise.seed`, `exercise.sampling` and `exercise.draws` fields bind the
+canonical decimal seed, policy and SHA-256 digest of the table. Passing
+samples give evidence for those executions alone.
+
 For a pure acyclic scalar module, the `calls` engine supports direct calls and concrete `i64` and `bool` substitutions. For a
 generic instance it adds one private forwarding function, checks that
 the original graph nodes match and checks the concrete call target and
@@ -227,6 +245,9 @@ The `--list-laws` option excludes `--exercise`.
 - `--exercise-limit N` permits 1 to 128 interpreter executions in total.
   The default is 32. Each concrete function gets at most 16 cases. Unused
   slots remain available to later functions.
+- Use `--exercise-seed 7` to look for faults between boundaries. Repeat the
+  same seed, limit and proof options on replay. Omit the seed to keep the
+  ordinary boundary and solver selection.
 - Read `analysis.status` for the static verdict in the full receipt. The
   separate `exercise` section names every concrete function, its coverage
   and reasons for any skips, including empty domains and unsupported profiles.

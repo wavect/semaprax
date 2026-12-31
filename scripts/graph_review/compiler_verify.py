@@ -237,6 +237,7 @@ def verify(
     strict_coverage=False,
     fault_path=None,
     variant_induction=False,
+    exercise_seed=None,
 ):
     with compiler_reads.checking(compiler):
         return _verify(
@@ -251,6 +252,7 @@ def verify(
             strict_coverage,
             fault_path,
             variant_induction,
+            exercise_seed,
         )
 
 
@@ -266,7 +268,17 @@ def _verify(
     strict_coverage=False,
     fault_path=None,
     variant_induction=False,
+    exercise_seed=None,
 ):
+    require(
+        exercise_seed is None
+        or (
+            exercise_limit is not None
+            and type(exercise_seed) is int
+            and 0 <= exercise_seed < 1 << 64
+        ),
+        "invalid exercise seed",
+    )
     require(projection in ("full", "summary", "explain"), "unknown projection")
     require(
         not strict_coverage or exercise_limit is not None or fault_path is not None,
@@ -354,9 +366,22 @@ def _verify(
     if exercise_limit is not None:
         import contract_exercise
 
+        import exercise_sampling
+
+        table = exercise_sampling.read(ROOT) if exercise_seed is not None else None
         runtime = contract_exercise.exercise(
-            compiler, data, raw, binary, analysis, exercise_limit, strict_coverage
+            compiler,
+            data,
+            raw,
+            binary,
+            analysis,
+            exercise_limit,
+            strict_coverage,
+            seed=exercise_seed,
+            table=table,
         )
+        if table is not None:
+            require(exercise_sampling.read(ROOT) == table, "property draw drift")
     require(
         before == tools()
         and regression.file_digest(compiler) == binary
@@ -474,6 +499,7 @@ if __name__ == "__main__":
         list_laws = False
         variant_induction = False
         exercise_limit = None
+        exercise_seed = None
         strict_coverage = False
         fault_path = None
         while extra:
@@ -482,6 +508,8 @@ if __name__ == "__main__":
                 fault_path = Path(extra.pop(0))
             elif flag == "--exercise" and exercise_limit is None and extra:
                 exercise_limit = int(extra.pop(0))
+            elif flag == "--exercise-seed" and exercise_seed is None and extra:
+                exercise_seed = int(extra.pop(0))
             elif flag == "--strict-coverage" and not strict_coverage:
                 strict_coverage = True
             elif flag == "--list-laws" and not list_laws:
@@ -508,6 +536,7 @@ if __name__ == "__main__":
             project_binding=binding,
             list_laws=list_laws,
             exercise_limit=exercise_limit,
+            exercise_seed=exercise_seed,
             strict_coverage=strict_coverage,
             fault_path=fault_path,
             variant_induction=variant_induction,

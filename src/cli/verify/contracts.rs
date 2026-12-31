@@ -1,6 +1,8 @@
 //! Run the embedded checker with an explicitly selected, trusted Python/Z3 installation.
 //! The caller owns a private, quiescent scratch parent. No tool is selected by source.
 use super::bundle::MODULES;
+use semaprax::digest_hex::LowerHex;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,7 +10,11 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]";
+#[path = "../../properties/sampler.rs"]
+#[allow(dead_code)]
+mod sampler;
+
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -21,6 +27,7 @@ struct Options<'a> {
     list_laws: bool,
     variant_induction: bool,
     exercise: Option<(u8, bool)>,
+    exercise_seed: Option<u64>,
     faults: Option<(&'a Path, bool)>,
     record_ranks: Vec<(&'a str, &'a str)>,
 }
@@ -36,6 +43,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut variant_induction = false;
     let mut faults = None;
     let (mut exercise, mut strict, mut limit) = (false, false, None);
+    let mut exercise_seed = None;
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
@@ -57,6 +65,17 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
                     return None;
                 }
                 limit = Some(raw.parse::<u8>().ok().filter(|n| (1..=128).contains(n))?);
+                continue;
+            }
+            "--exercise-seed" if exercise_seed.is_none() => {
+                let raw = args.next()?;
+                if raw.is_empty()
+                    || (raw.len() > 1 && raw.starts_with('0'))
+                    || !raw.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return None;
+                }
+                exercise_seed = Some(raw.parse::<u64>().ok()?);
                 continue;
             }
             "--list-laws" if !list_laws && record_ranks.is_empty() => {
@@ -101,7 +120,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
             || faults.is_some()
             || !record_ranks.is_empty()
             || source.ends_with("semaprax.toml")))
-        || (!exercise && limit.is_some())
+        || (!exercise && (limit.is_some() || exercise_seed.is_some()))
         || (strict && !exercise && faults.is_none())
         || (exercise && list_laws)
         || (faults.is_some() && (exercise || list_laws || !record_ranks.is_empty()))
@@ -110,6 +129,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     }
     Some(Options {
         exercise: exercise.then_some((limit.unwrap_or(32), strict)),
+        exercise_seed,
         faults: faults.map(|file| (file, strict)),
         source,
         solver: solver?,
@@ -199,6 +219,7 @@ fn stop(child: &mut Child) {
 
 const ENTRY: &str = "entry.spx";
 const BINDING: &str = "project.json";
+const DRAWS: &str = "exercise-draws.bin";
 
 fn invoke(
     options: &Options<'_>,
@@ -208,6 +229,26 @@ fn invoke(
     for (name, contents) in MODULES {
         fs::File::create_new(work.join(name))?.write_all(contents.as_bytes())?;
     }
+    let draws_digest = if let Some(seed) = options.exercise_seed {
+        // Bound the input independently of source size. A function uses the
+        // stream indexed by its first available execution slot.
+        let mut draws = Vec::with_capacity(128 * 32 * 8 * 8);
+        for slot in 0..128 {
+            let mut states = [0u64; 8];
+            for (column, state) in states.iter_mut().enumerate() {
+                *state = sampler::parameter_stream_seed(seed, slot, column);
+            }
+            for _ in 0..32 {
+                for state in &mut states {
+                    draws.extend_from_slice(&sampler::splitmix64(state).to_le_bytes());
+                }
+            }
+        }
+        fs::File::create_new(work.join(DRAWS))?.write_all(&draws)?;
+        Some(format!("sha256:{:x}", LowerHex(Sha256::digest(&draws))))
+    } else {
+        None
+    };
     let mut command = Command::new(options.solver);
     command
         .env_clear()
@@ -239,6 +280,9 @@ fn invoke(
     }
     if let Some((limit, strict)) = options.exercise {
         command.arg("--exercise").arg(limit.to_string());
+        if let Some(seed) = options.exercise_seed {
+            command.arg("--exercise-seed").arg(seed.to_string());
+        }
         if strict {
             command.arg("--strict-coverage");
         }
@@ -305,7 +349,20 @@ fn invoke(
         }
     } else if let Some((limit, strict)) = options.exercise {
         let report = &value["exercise"];
+        let seeded = match options.exercise_seed {
+            Some(seed) => {
+                report["seed"].as_str() == Some(seed.to_string().as_str())
+                    && report["sampling"] == "property-splitmix64-v1"
+            }
+            None => {
+                report.get("seed").is_none()
+                    && report.get("sampling").is_none()
+                    && report.get("draws").is_none()
+            }
+        };
         if report["engine"] != "interpreter"
+            || !seeded
+            || report.get("draws").and_then(serde_json::Value::as_str) != draws_digest.as_deref()
             || report["limit"] != limit
             || report["strict"] != strict
             || !matches!(
@@ -433,6 +490,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .iter()
         .map(|(name, _)| *name)
         .chain([ENTRY, BINDING].into_iter().filter(|_| locked))
+        .chain(options.exercise_seed.map(|_| DRAWS))
     {
         match fs::remove_file(work.join(name)) {
             Ok(()) => {}

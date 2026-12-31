@@ -61,6 +61,10 @@ case, unsupported project or changed receipt is refused. The
 command requires `--execute` because the tools and resulting programs run
 with the operator's permissions. Use only trusted inputs on a stable host.
 
+For a seeded exercise, specify `--exercise-seed N` when creating the
+receipt. The audit reuses the recorded seed during replay. Choose a case
+whose `origin` is `seeded` to check a generated input on all three targets.
+
 For recursive records, create the full receipt with the same ordered
 `--record-rank FUNCTION_ID FIELD_ID` selections as the proof. For guarded
 variant induction, use `--variant-induction` when creating the receipt.

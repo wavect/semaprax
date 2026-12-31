@@ -7,6 +7,7 @@ import regression
 import review
 import variant_calls
 from regression import require
+from exercise_sampling import scalar, interleave
 
 
 def inventory(graph):
@@ -45,7 +46,30 @@ def _choices(profile, kind):
     return choices
 
 
-def select(nodes, profile, node, row, quota, probes=None):
+def _seed_value(profile, kind, words, iteration, column):
+    if kind in ("i64", "bool"):
+        value = scalar(kind, words[column[0] % 8], iteration)
+        column[0] += 1
+        return value
+    owner, cases = profile.types[kind]
+    tags = list(cases)
+    require(tags, "empty variant layout")
+    tag = tags[words[column[0] % 8] % len(tags)]
+    column[0] += 1
+    selected = None
+    # Consume every case's slots in declaration order, even inactive cases,
+    # matching the profile's fixed flattened layout for following parameters.
+    for case, fields in cases.items():
+        values = {
+            field: _seed_value(profile, field_type, words, iteration, column)
+            for field, field_type in fields.items()
+        }
+        if case == tag:
+            selected = values
+    return dict(variant=owner, case=tag, fields=selected)
+
+
+def select(nodes, profile, node, row, quota, probes=None, *, draws=None):
     if profile is None:
         return [], "unsupported_variant_layout"
     choices = [_choices(profile, p["type_id"]) for p in node["params"]]
@@ -63,6 +87,20 @@ def select(nodes, profile, node, row, quota, probes=None):
     proposals.append((domain, "solver"))
     if probes is not None:
         proposals = [(values, "reduction") for values in probes]
+    elif draws is not None:
+        seeded = []
+        for iteration, words in enumerate(draws):
+            column = [0]
+            seeded.append(
+                (
+                    [
+                        _seed_value(profile, p["type_id"], words, iteration, column)
+                        for p in node["params"]
+                    ],
+                    "seeded",
+                )
+            )
+        proposals = interleave(proposals, seeded)
     seen, cases, reason = set(), [], "no_admitted_cases"
     for args, origin in proposals:
         key = review.encode(args)

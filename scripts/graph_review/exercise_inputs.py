@@ -11,7 +11,7 @@ _I64 = ("0", "1", "-1", str(-(1 << 63)), str((1 << 63) - 1))
 _BOOL = ("false", "true")
 
 
-def select(terms, limit, domain_witness):
+def select(terms, limit, domain_witness, *, draws=None):
     """Return deterministic cases from the proved domain.
 
     This is sample selection, not a proof or an execution receipt. A caller
@@ -117,11 +117,18 @@ def select(terms, limit, domain_witness):
     boundary.extend(itertools.islice(itertools.product(*axes), 32))
     seen = set()
     cases = []
-    for values in boundary:
+    candidates = ((values, "boundary") for values in boundary)
+    if draws is not None:
+        import exercise_sampling
+
+        candidates = exercise_sampling.interleave(
+            candidates, exercise_sampling.arguments(kinds, draws, domain_witness)
+        )
+    for values, origin in candidates:
         if values in seen:
             continue
         seen.add(values)
-        item = case(values, "boundary")
+        item = case(values, origin)
         if item is not None:
             cases.append(item)
             if len(cases) == limit:

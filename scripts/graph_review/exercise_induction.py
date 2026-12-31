@@ -14,6 +14,7 @@ import call_eval
 import prove_calls
 import induction_replay
 import induction_terms
+from exercise_sampling import scalar, interleave
 from regression import require
 
 _I64 = ("0", "1", "-1", str(-(1 << 63)), str((1 << 63) - 1))
@@ -48,7 +49,7 @@ class _WordEvaluator(_Bounded, induction_replay.BitwiseEvaluator):
     pass
 
 
-def select(nodes, node, quota, probes=None):
+def select(nodes, node, quota, probes=None, *, draws=None):
     """Return (concrete cases, reason); a reason is present only with no case.
 
     Cases are unique canonical scalar argument tuples and exact returned values.
@@ -159,8 +160,21 @@ def select(nodes, node, quota, probes=None):
                     candidate[position] = axis[i]
                     boundary.append(tuple(candidate))
         boundary.extend(itertools.islice(itertools.product(*axes), 32))
-        for values in boundary:
-            attempt(values, "boundary")
+        proposals = [(values, "boundary") for values in boundary]
+        if draws is not None:
+            seeded = [
+                (
+                    [
+                        scalar(kind, words[i % 8], iteration)
+                        for i, kind in enumerate(kinds)
+                    ],
+                    "seeded",
+                )
+                for iteration, words in enumerate(draws)
+            ]
+            proposals = interleave(proposals, seeded)
+        for values, origin in proposals:
+            attempt(values, origin)
             if len(cases) == quota:
                 return cases, None
 

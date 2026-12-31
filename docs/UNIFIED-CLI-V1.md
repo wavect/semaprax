@@ -133,7 +133,7 @@ and [coverage by generic instance](../scripts/graph_review/VERIFY-CONTRACTS.md#c
 ### Verify contracts in one source module
 
 ```sh
-semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]
 ```
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
@@ -163,6 +163,12 @@ fault injection. `--exercise-limit N`
 sets a total of 1 through 128 executions, default 32. `--strict-coverage`
 requires coverage of each proved concrete function. A disagreement exits 3.
 Exercise and list laws are separate profiles.
+
+Add `--exercise-seed N` to mix reproducible property samples with boundary
+cases. Use a canonical unsigned decimal integer from 0 to 18446744073709551615
+and repeat it on replay. The full receipt and summary bind the seed as a
+decimal string, sampling policy and digest of the compiler's draws.
+Preconditions, proof scope and execution limits still apply.
 
 Use [`--list-laws`](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-map-and-filter-lengths)
 to check length and capacity for concrete map and filter calls. This option

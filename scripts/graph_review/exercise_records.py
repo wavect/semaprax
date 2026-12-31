@@ -7,9 +7,10 @@ and bind the generated literal to the actual interpreter before using a case.
 import z3
 import record_contracts as records
 import record_induction
+from exercise_sampling import scalar, interleave
 
 
-def select(nodes, node, quota, probes=None):
+def select(nodes, node, quota, probes=None, *, draws=None):
     if type(quota) is not int or not 1 <= quota <= 16:
         raise ValueError("invalid record exercise quota")
     try:
@@ -55,6 +56,18 @@ def select(nodes, node, quota, probes=None):
         proposals.append((witness, "solver"))
         if probes is not None:
             proposals = [(values, "reduction") for values in probes]
+        elif draws is not None:
+            seeded = [
+                (
+                    [
+                        scalar(field["type_id"], words[i % 8], iteration)
+                        for i, field in enumerate(fields)
+                    ],
+                    "seeded",
+                )
+                for iteration, words in enumerate(draws)
+            ]
+            proposals = interleave(proposals, seeded)
         found, seen, limited = [], set(), None
         for values, origin in proposals:
             key = tuple(values)

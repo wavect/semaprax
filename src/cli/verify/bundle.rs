@@ -29,6 +29,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "exercise_inputs.py",
     "exercise_record_run.py",
     "exercise_records.py",
+    "exercise_sampling.py",
     "exercise_variants.py",
     "fault_difference.py",
     "fault_manifest.py",

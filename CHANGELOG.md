@@ -1,3 +1,9 @@
+## Check proved functions with reproducible interior inputs
+
+- [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  accept `--exercise-seed N` to add generated cases to boundary and solver
+  inputs. The interpreter and backend audit replay the same selection (#3932).
+
 ## Replay structured proof cases across backends
 
 - [Compare checked calls](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)

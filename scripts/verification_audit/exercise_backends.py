@@ -88,6 +88,16 @@ def verified(args, work, snapshot, receipt, compiler_digest):
         proof,
         *proof_options(report),
     ]
+    if "seed" in plan:
+        seed = plan["seed"]
+        require(
+            type(seed) is str
+            and re.fullmatch(r"0|[1-9][0-9]{0,19}", seed)
+            and int(seed) < 1 << 64
+            and plan["sampling"] == "property-splitmix64-v1",
+            "invalid exercise seed",
+        )
+        cmd.extend(["--exercise-seed", seed])
     if plan["strict"]:
         cmd.append("--strict-coverage")
     code, data, err = check.run_command(cmd, work, review.MAX_REPORT)

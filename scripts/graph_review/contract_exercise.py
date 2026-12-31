@@ -7,6 +7,7 @@ import subprocess
 import call_inventory
 import call_terms
 import exercise_inputs
+import exercise_sampling
 import prove_calls
 import regression
 import review
@@ -81,7 +82,9 @@ def skip_reason(row, supported):
     return None
 
 
-def exercise(compiler, data, raw, binary, proof, limit, strict):
+def exercise(
+    compiler, data, raw, binary, proof, limit, strict, *, seed=None, table=None
+):
     require(
         type(limit) is int and 1 <= limit <= 128 and type(strict) is bool,
         "invalid exercise options",
@@ -142,16 +145,23 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
             node = nodes[key]
             quota = min(16, (slots + pending - 1) // pending)
             pending -= 1
+            sampling = {}
+            if seed is not None:
+                sampling["draws"] = exercise_sampling.proposals(table, limit - slots)
             if records:
-                selected, reason = exercise_records.select(nodes, node, quota)
+                selected, reason = exercise_records.select(
+                    nodes, node, quota, **sampling
+                )
             elif variants:
                 selected, reason = exercise_variants.select(
-                    nodes, profile, node, row, quota
+                    nodes, profile, node, row, quota, **sampling
                 )
             elif engine == "induction":
                 import exercise_induction
 
-                selected, reason = exercise_induction.select(nodes, node, quota)
+                selected, reason = exercise_induction.select(
+                    nodes, node, quota, **sampling
+                )
             else:
                 terms = call_terms.lower(nodes, key, allow_bitwise=words)
                 (domain,) = [
@@ -159,7 +169,9 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
                     for o in row["obligations"]
                     if o["phase"] == "domain" and o["status"] == "proved"
                 ]
-                selected = exercise_inputs.select(terms, quota, domain["args"])
+                selected = exercise_inputs.select(
+                    terms, quota, domain["args"], **sampling
+                )
             if reason:
                 result["reason"] = reason
                 continue
@@ -268,6 +280,15 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
     )
     return dict(
         engine="interpreter",
+        **(
+            dict(
+                seed=str(seed),
+                sampling=exercise_sampling.POLICY,
+                draws=review.digest(table),
+            )
+            if seed is not None
+            else {}
+        ),
         status=status,
         static_status=proof["status"],
         strict=strict,

@@ -109,7 +109,7 @@ route that owns it, nothing more.
 ### Verify contracts in one source module
 
 ```sh
-semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...]
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--strict-coverage] [--exercise-limit N]]
 ```
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
@@ -122,6 +122,12 @@ Use `--explain` to include up to eight replayed failures in the summary.
 These can disclose input values. The verifier process has a 120,000 ms
 deadline by default. Set `--timeout-ms` to an integer from 1 to 300,000.
 A timeout or oversized response exits 2 without publishing a proof.
+
+Use [`--exercise`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+to compare proved scalar results with the interpreter. `--exercise-limit N`
+sets a total of 1 through 128 executions, default 32. `--strict-coverage`
+requires coverage of each proved concrete function. A disagreement exits 3.
+Exercise and list laws are separate profiles.
 
 Use [`--list-laws`](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-map-and-filter-lengths)
 to check length and capacity for concrete map and filter calls. This option

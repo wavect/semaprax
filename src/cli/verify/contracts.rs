@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...]";
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--strict-coverage] [--exercise-limit N]]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -19,6 +19,7 @@ struct Options<'a> {
     projection: &'static str,
     timeout: Duration,
     list_laws: bool,
+    exercise: Option<(u8, bool)>,
     record_ranks: Vec<(&'a str, &'a str)>,
 }
 
@@ -30,9 +31,26 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut projection = "summary";
     let mut timeout = None;
     let mut list_laws = false;
+    let (mut exercise, mut strict, mut limit) = (false, false, None);
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
+            "--exercise" if !exercise => {
+                exercise = true;
+                continue;
+            }
+            "--strict-coverage" if !strict => {
+                strict = true;
+                continue;
+            }
+            "--exercise-limit" if limit.is_none() => {
+                let raw = args.next()?;
+                if !raw.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                limit = Some(raw.parse::<u8>().ok().filter(|n| (1..=128).contains(n))?);
+                continue;
+            }
             "--list-laws" if !list_laws && record_ranks.is_empty() => {
                 list_laws = true;
                 continue;
@@ -69,7 +87,11 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         };
         *slot = Some(Path::new(args.next().filter(|s| path(s))?));
     }
+    if (!exercise && (strict || limit.is_some())) || (exercise && list_laws) {
+        return None;
+    }
     Some(Options {
+        exercise: exercise.then_some((limit.unwrap_or(32), strict)),
         source,
         solver: solver?,
         scratch: scratch?,
@@ -189,6 +211,12 @@ fn invoke(
     if project.is_some() {
         command.arg("--project-binding").arg(work.join(BINDING));
     }
+    if let Some((limit, strict)) = options.exercise {
+        command.arg("--exercise").arg(limit.to_string());
+        if strict {
+            command.arg("--strict-coverage");
+        }
+    }
     if options.list_laws {
         command.arg("--list-laws");
     }
@@ -226,7 +254,26 @@ fn invoke(
             return Err(invalid());
         }
     }
-    let schema = if options.list_laws {
+    let schema = if let Some((limit, strict)) = options.exercise {
+        let report = &value["exercise"];
+        if report["engine"] != "interpreter"
+            || report["limit"] != limit
+            || report["strict"] != strict
+            || !matches!(
+                report["status"].as_str(),
+                Some("passed" | "partial" | "contradicted")
+            )
+            || (report["status"] == "contradicted" && value["status"] != "refuted")
+            || (strict && report["status"] == "partial" && value["status"] == "proved")
+        {
+            return Err(invalid());
+        }
+        if options.projection == "full" {
+            "semaprax.contract-exercise.v1"
+        } else {
+            "semaprax.contract-exercise-summary.v1"
+        }
+    } else if options.list_laws {
         if value["engine"] != "list_laws" {
             return Err(invalid());
         }

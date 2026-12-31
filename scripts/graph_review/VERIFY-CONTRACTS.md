@@ -47,6 +47,84 @@ incomplete. Exit 2 reports a refusal such as a tool error or stale receipt.
 None of these results certifies runtime resource bounds. Use the individual
 commands below for specialized induction, uniqueness or batch options.
 
+### Check proofs against the interpreter
+
+A static proof depends on the translation of the program to solver terms.
+Use `--exercise` to compare predicted values with actual execution. For example,
+save this module as `narrow.spx`. The only valid argument to `narrow` is
+unlikely to appear in an ordinary boundary sample.
+
+```semaprax
+module exercise;
+@id("exercise.narrow") fn narrow(x: i64) -> i64
+    requires x == 123456789
+    ensures result == x
+{ x }
+@id("exercise.main") fn main() -> i64
+    ensures result == 123456789
+{ narrow(123456789) }
+```
+
+```sh
+set -- verify --contracts narrow.spx --solver "$PYTHON" --scratch "$TMPDIR" --exercise --strict-coverage
+semaprax "$@" --full > "$TMPDIR/exercise.json"
+semaprax "$@" --replay "$TMPDIR/exercise.json"
+semaprax interpret narrow.spx --function exercise.narrow --arg 123456789
+```
+
+The [selector](exercise_inputs.py) checks zero, one, minus one, both signed
+limits, both booleans and combinations of arguments against the actual
+preconditions. It reuses the solver's satisfying domain witness when needed.
+The case above has origin `solver`. The [runtime check](contract_exercise.py)
+substitutes concrete inputs in the lowered body and compares the expected
+scalar with the bound interpreter outcome, even if a different value would
+also satisfy the postcondition. It never executes a refuted or unproved
+function as an exercise root.
+
+Use a pure acyclic scalar module with the `calls` proof engine. The checker
+supports direct calls and concrete `i64` and `bool` substitutions. For a
+generic instance it adds one private forwarding function, checks that
+the original graph nodes match and checks the concrete call target and
+argument order. The full report includes its `wrapper_suffix`. For a locked
+scalar project the same checks run on the verified entry projection.
+The `--list-laws` option excludes `--exercise`.
+
+- `--exercise-limit N` permits 1 to 128 interpreter executions in total.
+  The default is 32. Each concrete function gets at most 16 cases. Unused
+  slots remain available to later functions.
+- Read `analysis.status` for the static verdict in the full receipt. The
+  separate `exercise` section names every concrete function, its coverage
+  and reasons for any skips, including empty domains and unsupported profiles.
+  The summary schema is `semaprax.contract-exercise-summary.v1` and the
+  receipt schema is `semaprax.contract-exercise.v1`.
+- By default a partial sample preserves the static verdict. With
+  `--strict-coverage`, any missed function or interrupted case makes an
+  otherwise successful run incomplete (exit 4). Passing samples add no
+  proof credit. Fuel and depth limits stay distinct from contradictions.
+- A disagreement always exits 3. Both projections include the first
+  `exercise.contradiction`, with the selector, ordered arguments, predicted
+  value, actual outcome and interpreter digest. Reports can disclose input
+  and output values. Repeat the same options on replay. The full receipt
+  binds the compiler, tools, source, graph, proof and executions together.
+
+To check the same witnesses on another backend, use the full row's
+`parameters`, `return_type` and each case's `args`. Use a private copy
+of the verified source and append the exact forwarding suffix for an instance.
+For an admitted [Web export](../../docs/WASM-SCALAR-EXPORTS-V1.md),
+build with `semaprax build narrow.spx --target web --export exercise.narrow -o web-out`.
+Call the generated `runtime.functions["exercise.narrow"](123456789n)`.
+Convert signed decimal inputs to JavaScript `BigInt` and boolean strings by
+comparison with `"true"`. Compare the typed result or normalized failure.
+For native execution, use a separate checked harness whose `main` calls the
+same function with the case literals and returns its signed result, mapping
+booleans to 1 and 0. Check the harness call target and unchanged dependencies,
+build with `semaprax build harness.spx --target native -o probe` and read
+the full printed value. Bound external runs with a deadline. Record crashes,
+traps and tool errors separately. Neither target runs as part of this option.
+
+See the [focused controls](test_contract_exercise.py) for exact replay,
+narrow and empty domains, coverage limits and an injected discrepancy.
+
 ### Verify a locked dependency
 
 To check a consumer and its actual provider bodies, run these commands

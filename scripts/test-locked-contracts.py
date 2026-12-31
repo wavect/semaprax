@@ -122,6 +122,23 @@ class LockedContracts(unittest.TestCase):
             return None, None
         return out.stdout, json.loads(out.stdout)
 
+    def test_exercise_locked_provider(self):
+        with tempfile.TemporaryDirectory(dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            fixture(root)
+            _, result = self.verify(
+                root, 0, "--exercise", "--strict-coverage", "--full"
+            )
+            self.assertEqual(result["project"]["scope"], "scalar_entry")
+            rows = result["exercise"]["functions"]
+            self.assertEqual(
+                {row["id"] for row in rows},
+                {"vendor.math.step", "consumer.main", "first.value", "second.value"},
+            )
+            self.assertTrue(
+                all(row["status"] == "passed" and row["cases"] for row in rows)
+            )
+
     def test_project_receipt_replay_and_refusals(self):
         with tempfile.TemporaryDirectory(
             prefix="locked-contracts-", dir=TMPDIR

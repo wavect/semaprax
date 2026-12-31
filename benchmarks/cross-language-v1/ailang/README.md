@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [collection pipeline](pipeline/README.md) compares `std/list` with
+a separately packaged SEMAPRAX provider and consumer-supplied callbacks.
+
 The [SPX validation bank](model-bank/README.md) scores saved model outputs
 on the structured input task with public and hidden projects.
 

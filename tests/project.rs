@@ -131,6 +131,8 @@ mod flat_owned_record_api;
 mod flat_owned_record_interpreter;
 #[path = "project/frontend_cache.rs"]
 mod frontend_cache;
+#[path = "project/generic_callback_dependency.rs"]
+mod generic_callback_dependency;
 #[path = "project/generic_owned_dependency_runtime.rs"]
 mod generic_owned_dependency_runtime;
 #[path = "project/hole_fill_suggestions.rs"]

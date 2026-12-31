@@ -1,0 +1,50 @@
+module acme.pipeline;
+
+@id("gc.map")
+fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
+{
+    let length = values.len();
+    let mut output = vec_with_capacity<T>(length);
+    let mut index = 0usize;
+    while index < length {
+        output = vec_push<T>(output, callback(values[index]));
+        index += 1;
+        index < length
+    }
+    output
+}
+
+@id("gc.filter")
+fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>
+{
+    let length = values.len();
+    let mut output = vec_with_capacity<T>(length);
+    let mut index = 0usize;
+    while index < length {
+        let item = values[index];
+        let kept = if callback(item) { output = vec_push<T>(output, item); true } else { false };
+        index += 1;
+        index < length
+    }
+    output
+}
+
+@id("gc.fold")
+fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
+{
+    let length = values.len();
+    let mut total = initial;
+    let mut index = 0usize;
+    while index < length {
+        total = callback(total, values[index]);
+        index += 1;
+        index < length
+    }
+    total
+}
+
+@id("acme.pipeline.main")
+fn main() -> i64
+{
+    0
+}

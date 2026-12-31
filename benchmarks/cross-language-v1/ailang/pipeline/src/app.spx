@@ -1,0 +1,44 @@
+module consumer.app;
+use function @id("gc.map") from acme.pipeline as map;
+use function @id("gc.filter") from acme.pipeline as filter;
+use function @id("gc.fold") from acme.pipeline as fold;
+
+@id("consumer.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("consumer.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("consumer.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("consumer.pipeline")
+fn pipeline(n: usize) -> i64
+{
+    let mut values = vec_with_capacity<i64>(n);
+    let mut index = 0usize;
+    while index < n {
+        values = vec_push<i64>(values, i64_from_usize(index));
+        index = index + 1usize;
+        index < n
+    }
+    fold<i64>(filter<i64>(map<i64>(values, increment), even), 0, add)
+}
+
+@id("consumer.main")
+fn main() -> i64
+{
+    let zero = pipeline(0usize);
+    let small = pipeline(7usize);
+    let large = pipeline(1024usize);
+    if zero == 0 && small == 12 && large == 262656 { zero + small + large } else { -1 }
+}

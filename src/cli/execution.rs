@@ -27,6 +27,7 @@ pub(crate) struct CommandPolicy {
     pub(crate) wasm: bool,
     pub(crate) preview: bool,
     pub(crate) journal: Option<CommandJournalFile>,
+    pub(crate) deadline_ms: Option<u64>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -208,6 +209,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut policy = None;
     let mut preview = false;
     let mut journal = None;
+    let mut deadline_ms = None;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
@@ -408,6 +410,19 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 )?);
                 index += 2;
             }
+            "--deadline-ms" if allow_source && deadline_ms.is_none() => {
+                let value = positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?;
+                if value > 300_000 {
+                    eprintln!("run option `--deadline-ms` requires an integer from 1 to 300000");
+                    return Err(2);
+                }
+                deadline_ms = Some(value as u64);
+                index += 2;
+            }
             "--caps" if allow_source && caps.is_none() => {
                 caps = Some(option_value(args, index, command, argument)?.to_owned());
                 index += 2;
@@ -494,12 +509,13 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
     };
     let command_policy = match (policy, caps) {
-        (None, None) if !wasm && !preview && journal.is_none() => None,
+        (None, None) if !wasm && !preview && journal.is_none() && deadline_ms.is_none() => None,
         (Some(path), Some(caps))
             if matches!(input, ExecutionInput::Source(_))
                 && profile.is_none()
                 && managed.is_none()
                 && max_bytes.is_none()
+                && (deadline_ms.is_none() || !(preview || journal.is_some()))
                 && !(wasm && (native || json || max_steps.is_some()))
                 // A replay takes its arguments and its fuel from the file.
                 && match &journal {
@@ -517,6 +533,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 wasm,
                 preview,
                 journal,
+                deadline_ms,
             })
         }
         _ => {

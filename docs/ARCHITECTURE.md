@@ -2854,6 +2854,11 @@ command grants with policy limits and takes one input snapshot. It gates
 transcript release for the interpreter, native executable and Core Wasm.
 Policy preview stops after admission, before reading stdin or opening a
 provider. Its receipt grants no authority.
+On Unix, [a policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+selects `src/cli_driver/source_execution/command_policy/deadline.rs`.
+It runs the ordinary CLI in a dedicated process group, drains both output
+pipes under a shared deadline and withholds output until settlement.
+The worker owns the only policy and program input reads.
 The bundled Node host supplies only the command imports. For compiled
 commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.

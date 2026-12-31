@@ -1,3 +1,9 @@
+## Limit a hosted command and its children
+
+- Unix `run --policy` accepts [`--deadline-ms`](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+  across nested calls, input, compilation and execution. A timeout discards
+  buffered output and stops the worker group (#3821).
+
 ## Compose local functions and verify text lookups
 
 - A closure can [call a named function through a local alias](docs/CLOSURES-V1.md)

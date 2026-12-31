@@ -409,6 +409,55 @@ on stderr. The [CLI regressions](../tests/useful_data/command_policy_cli.rs)
 exercise minimum-only frames, empty writes, nested limits, redaction,
 denial, publication limits and ordinary execution.
 
+## Limit the whole command on Unix
+
+A supervisor can set one wall-clock deadline for a policy run. For example,
+the following gives the echo command five seconds from worker startup
+through the final budget checks and collection of both output streams.
+
+```sh
+fixture=tests/fixtures/command-policy
+printf abc | semaprax run "$fixture/echo.spx" \
+  --caps process.stdin.read,process.stdout.write --policy "$fixture/echo.json" \
+  --deadline-ms 5000
+```
+
+Choose a canonical decimal integer from 1 through 300000. The switch
+requires both policy arguments. It works with the interpreter, `--native`
+or `--wasm`. Preview, recording and replay are separate modes. Keep the
+grant list, operation limits, byte limits and any interpreter fuel limit.
+The deadline grants no additional authority.
+
+The Unix CLI starts one fresh copy of the trusted executable in a new
+process group. The worker receives only PATH and TMPDIR from the
+environment. It reads the policy and source, takes the usual input
+snapshot and applies the ordinary limits across nested calls. Waiting
+for input, preflight, compilation, the program and the Node adapter
+consume the same monotonic time allowance. The language clock cannot
+change that allowance. The supervisor buffers each pipe up to 256 KiB
+including diagnostics. The smaller language publication limits still
+apply. It releases a completed result only after both pipes close and
+the worker exits. Excess output or abnormal termination fails closed.
+
+Expiry discards both streams, signals the process group, waits for the
+worker and exits 2. In text mode stderr reports `command policy deadline
+exceeded`. With interpreter `--json`, stdout carries only this receipt
+for the example limit.
+
+```json
+{"schema":"semaprax.command-deadline.v1","status":"deadline_exceeded","deadline_ms":5000}
+```
+
+Use a trusted executable, compiler, host tools and private scratch parent.
+The tools must remain in the process group. This mechanism cannot contain
+a detached process, reverse a read or interrupt a blocked kernel operation.
+Reaping and writing a settled result to the caller can take additional
+time. Interrupted native compilation or execution can leave private scratch
+for inspection (#3960). Non-Unix hosts refuse the option (#3959).
+The [focused regression](../scripts/test-command-deadline.py) exercises
+nested grants, publication denial, blocked input, a loop after a buffered
+write and a stalled Wasm host with a child.
+
 ## Hosted Rust API
 
 Call `hosted_interpreter::execute_language_command_budgeted` with the checked

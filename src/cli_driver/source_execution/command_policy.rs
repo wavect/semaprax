@@ -16,6 +16,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 
+#[cfg(unix)]
+#[path = "command_policy/deadline.rs"]
+mod deadline;
 #[path = "command_policy/policy_wasm.rs"]
 mod policy_wasm;
 #[path = "command_policy/recording.rs"]
@@ -301,6 +304,12 @@ pub(crate) fn run_with_policy(
     let ExecutionInput::Source(path) = &options.input else {
         return Err(refuse("single source required"));
     };
+    if let Some(_ms) = policy.deadline_ms {
+        #[cfg(unix)]
+        return deadline::run(options, policy, _ms);
+        #[cfg(not(unix))]
+        return Err(refuse("command deadlines require Unix process groups"));
+    }
     let plan = plan(policy)?;
     // A replay takes its arguments, stdin and fuel from the recording, and each
     // passes the checks below like live input.

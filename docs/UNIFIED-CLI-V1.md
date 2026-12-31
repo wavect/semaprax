@@ -117,6 +117,19 @@ The command requires the existing valid lock, validates the projected graph
 and rechecks the held inputs before returning. It runs no solver or backend.
 Refusal exits 2. A successful projection alone proves no contracts.
 
+### Find a body for a fault trial
+
+`semaprax verify --fault-targets FILE` takes one module or the locked
+scalar `semaprax.toml`. The output is `semaprax.fault-targets.v1` with
+`authority` set to `none`, SHA-256 of exact source bytes in `source`, graph
+`revision` and `targets` sorted by declaration ID. Each row gives the explicit
+`id` and UTF-8 byte offsets from `start` inclusive to `end` exclusive for
+the braced body. For a project the offsets cover the contract projection
+and the response also includes the `project` binding. The source limit is
+1 MiB and the response limit is 4 MiB. Refusal exits 2. Discovery alone
+does not establish eligibility for a proof. See [body selection](../scripts/graph_review/VERIFY-CONTRACTS.md#choose-a-body-by-stable-id)
+and [coverage by generic instance](../scripts/graph_review/VERIFY-CONTRACTS.md#challenge-a-generic-implementation).
+
 ### Verify contracts in one source module
 
 ```sh

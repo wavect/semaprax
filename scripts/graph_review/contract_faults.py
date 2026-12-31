@@ -1,5 +1,6 @@
 """Refute known wrong bodies against preserved scalar contracts."""
 
+import call_inventory
 import contract_exercise
 import fault_difference
 import fault_manifest
@@ -28,8 +29,8 @@ def predicate_dependencies(nodes):
     return protected
 
 
-def refutation(proof):
-    for row in proof["functions"]:
+def refutation(functions):
+    for row in functions:
         for obligation in row.get("obligations", []):
             if obligation["status"] != "refuted":
                 continue
@@ -45,9 +46,9 @@ def refutation(proof):
     return None
 
 
-def trial(compiler, source, graph, binary, item, protected, check, tools):
+def trial(compiler, source, graph, binary, item, protected, check, tools, locations):
     target = item["target"]
-    candidate = fault_manifest.edit(source, item)
+    candidate = fault_manifest.edit(source, item, locations)
     output = dict(name=item["name"], target=target, source=review.digest(candidate))
     if "equivalent" in item:
         output["equivalent_reason"] = item["equivalent"]
@@ -62,28 +63,53 @@ def trial(compiler, source, graph, binary, item, protected, check, tools):
     output["graph"] = review.digest(raw)
     altered = review.decode(raw)
     try:
-        fault_manifest.validate(graph, altered, target)
+        instances = fault_manifest.validate(graph, altered, target)
     except ValueError as error:
         return dict(output, status="invalid", reason=str(error))
     proof = check(compiler, candidate, raw, binary, tools)
     output.update(
         proof=review.digest(review.encode(proof)), static_status=proof["status"]
     )
-    if proof["engine"] != "calls" or proof["status"] == "incomplete":
+    if proof["engine"] != "calls":
         return dict(output, status="inconclusive", reason="incomplete_analysis")
-    if proof["status"] == "refuted":
-        failure = refutation(proof)
-        if failure is not None:
-            return dict(output, status="rejected", **failure)
-        # Traps and arithmetic failures cannot count as contract rejections.
-        return dict(output, status="inconclusive", reason="no_replayed_clause")
-    require(proof["status"] == "proved", "unknown candidate status")
-    result = fault_difference.compare(
-        compiler, source, candidate, graph, altered, target
+
+    def classify(identity, status, functions):
+        if status == "incomplete":
+            return dict(status="inconclusive", reason="incomplete_analysis")
+        if status == "refuted":
+            failure = refutation(functions)
+            if failure is not None:
+                return dict(status="rejected", **failure)
+            return dict(status="inconclusive", reason="no_replayed_clause")
+        require(status == "proved", "unknown candidate status")
+        result = fault_difference.compare(
+            compiler, source, candidate, graph, altered, identity, binary
+        )
+        if result["status"] == "different":
+            return dict(status="survived", difference=result)
+        return result
+
+    if not instances:
+        return dict(output, **classify(target, proof["status"], proof["functions"]))
+    # One specialization can fail while another proves. Never credit a
+    # sibling for a failure in a caller or another instantiation.
+    nodes = contract_exercise.inventory(altered)
+    rows = {row["id"]: row for row in proof["functions"]}
+    require(
+        set(rows) == set(nodes) and len(rows) == len(proof["functions"]),
+        "fault instance inventory drift",
     )
-    if result["status"] == "different":
-        return dict(output, status="survived", difference=result)
-    return dict(output, **result)
+    cases = []
+    for key in instances:
+        root = rows[key]
+        item_result = classify(key, root["status"], [root])
+        types = [call_inventory.scalar(t) for t in nodes[key]["type_arguments"]]
+        cases.append(dict(id=key, type_arguments=types, **item_result))
+    kinds = {case["status"] for case in cases}
+    status = cases[0]["status"] if len(kinds) == 1 else "mixed"
+    if status == "equivalent" and proof["status"] != "proved":
+        status = "inconclusive"
+    return dict(output, status=status, instances=cases)
 
 
 def analyze(compiler, source, raw, binary, baseline, manifest, strict, check, tools):
@@ -93,24 +119,37 @@ def analyze(compiler, source, raw, binary, baseline, manifest, strict, check, to
         and not baseline.get("variants"),
         "expected proved scalar calls baseline",
     )
-    items = fault_manifest.parse(manifest)
+    document = fault_manifest.parse(manifest)
     graph = review.decode(raw)
     nodes = contract_exercise.inventory(graph)
     required = {row["id"] for row in baseline["functions"]}
     require(required == set(nodes) and required, "wrong baseline inventory")
+    locations = fault_manifest.spans(compiler, source, graph, document)
     protected = predicate_dependencies(nodes)
+    protected.update(
+        nodes[k]["template"] for k in tuple(protected) if "template" in nodes[k]
+    )
     rows = []
     covered = set()
     passed = True
-    for item in items:
-        row = trial(compiler, source, graph, binary, item, protected, check, tools)
+    for item in document["faults"]:
+        row = trial(
+            compiler, source, graph, binary, item, protected, check, tools, locations
+        )
         rows.append(row)
         control = "equivalent" in item
         row["matched"] = row["status"] == ("equivalent" if control else "rejected")
         if not row["matched"]:
             passed = False
-        elif not control:
-            covered.add(item["target"])
+        if not control:
+            if "instances" in row:
+                covered.update(
+                    case["id"]
+                    for case in row["instances"]
+                    if case["status"] == "rejected"
+                )
+            elif row["matched"]:
+                covered.add(item["target"])
     uncovered = sorted(required - covered)
     return dict(
         manifest=review.digest(manifest),
@@ -119,3 +158,20 @@ def analyze(compiler, source, raw, binary, baseline, manifest, strict, check, to
         status="passed" if passed and not (strict and uncovered) else "incomplete",
         trials=rows,
     )
+
+
+def summary(report):
+    trials = []
+    for row in report["trials"]:
+        compact = {
+            k: row[k]
+            for k in ("name", "target", "matched", "status", "reason")
+            if k in row
+        }
+        if "instances" in row:
+            compact["instances"] = [
+                {key: case[key] for key in ("id", "type_arguments", "status")}
+                for case in row["instances"]
+            ]
+        trials.append(compact)
+    return dict(report, trials=trials)

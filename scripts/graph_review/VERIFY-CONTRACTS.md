@@ -89,8 +89,8 @@ run a fresh check. Returning zero now survives. The full report includes
 an input where the two results differ and the interpreter receipts for
 both executions. The baseline still proves. The fault check exits 4.
 
-For a locked project, pass `semaprax.toml` as the source. Match the exact
-`source` text from `verify --contract-source semaprax.toml`, including
+For a locked project, pass `semaprax.toml` as the source. Select a
+[body by ID](#choose-a-body-by-stable-id) or match the exact `source` text from `verify --contract-source semaprax.toml`, including
 whitespace and any disambiguated names. Use the provider's persistent
 declaration ID. Every trial starts from the same checked projection.
 The compiler rechecks the held inputs and the lock before releasing the
@@ -117,8 +117,8 @@ A deadline or solver limit cannot count as a rejection.
   digits or underscores. Each replacement fragment and reason is bounded
   to 8 KiB of UTF-8. Each `before` must occur exactly once in the baseline.
 - The baseline must prove in the acyclic scalar calls profile. Targets
-  must be ordinary pure `i64` or `bool` functions with explicit IDs.
-  Generic instances and protected contract helpers can remain uncovered.
+  must be pure scalar functions or instantiated templates with explicit
+  IDs. Protected contract helpers remain uncovered.
   The checked edit must preserve the interface, calls and other graph
   nodes. Checked operations may add failure edges to the target's scalar
   cleanup plan. Both plans must have no owned slots or finalizers.
@@ -129,6 +129,59 @@ A deadline or solver limit cannot count as a rejection.
 
 See the [focused regression](test_contract_faults.py) for a locked
 provider, a weak guarantee and the rejected edits.
+
+### Choose a body by stable ID
+
+When two functions have identical bodies, select the target by its
+declaration ID. Get the source digest from the compiler. For a project,
+pass the same `semaprax.toml` to both commands. The digest and byte ranges
+refer to the checked entry projection, which can include provider bodies.
+
+```sh
+semaprax verify --fault-targets pick.spx > "$TMPDIR/targets.json"
+jq '{schema:"semaprax.contract-faults.v1",source:.source,
+     faults:[{name:"zero",target:"faults.pick",body:"{ 0 }"}]}' \
+   "$TMPDIR/targets.json" > "$TMPDIR/body.json"
+semaprax verify --contracts pick.spx --solver "$PYTHON" --scratch "$TMPDIR" \
+    --faults "$TMPDIR/body.json" --full
+```
+
+The `body` field includes both braces. Only the compiler supplies offsets.
+The verifier independently gets the ranges on a private copy, checks the
+source digest and graph revision and compares the complete candidate
+graph. Even a whitespace change in a standalone file invalidates the
+selector. The `before` and `after` form remains available for unique
+fragments. Use exactly one form per trial.
+
+For the [two identical bodies](test_fault_targets.py) the compact UTF-8
+manifest targeting `faults.second` used 196 bytes including the digest.
+Matching from `fn second` through the closing brace in both `before` and
+`after` took 233 bytes. Selecting both declarations took 256 versus 411
+bytes. These counts use names `bad_second` and `bad_first`, replacement
+`{ 0 }`, no JSON spaces or trailing newline, and exclude discovery,
+command and response bytes. They measure manifest size only.
+
+### Challenge a generic implementation
+
+Use the template's stable declaration ID in either manifest form. Each
+[generic trial](test_generic_faults.py) checks exactly the concrete
+`i64` and `bool` substitutions retained by the compiler. The candidate must
+preserve the complete instance inventory, type arguments, ordered contracts,
+effects, call edges and ownership constraints. The verifier checks each
+revision's instance references and binds both full graphs. A helper used
+by a contract stays protected even through a generic call.
+
+Each `trials[].instances` row records the execution ID, ordered type
+arguments and verdict. For example, take a function that promises to
+return the first of three values. A replacement returning the second
+only when all three differ violates the promise for integers. Three
+distinct booleans are impossible. The integer instance is `rejected`
+and the Boolean one is `equivalent`. This yields `mixed` and exit 4.
+Only the integer instance earned coverage. A candidate satisfying a
+weaker contract can instead produce a `survived` row with the distinct
+returns replayed through typed wrappers. A caller failure alone earns
+no credit for an instance. A passing run establishes no result for
+uninstantiated types.
 
 ### Check proofs against the interpreter
 

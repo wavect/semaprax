@@ -7,7 +7,6 @@ import z3
 import body_proof
 import call_terms
 import contract_exercise
-import fault_manifest
 import prove_calls
 import regression
 from regression import require
@@ -40,7 +39,7 @@ def _value(term, args, values):
     return str(number if number < 1 << 63 else number - (1 << 64))
 
 
-def compare(compiler, before, after, original, candidate, target):
+def compare(compiler, before, after, original, candidate, target, binary):
     """Return equivalent, replayed different, or inconclusive.
 
     The caller binds both freshly checked graphs to the same compiler and
@@ -51,7 +50,6 @@ def compare(compiler, before, after, original, candidate, target):
         type(before) is bytes and type(after) is bytes and type(target) is str,
         "invalid comparison input",
     )
-    fault_manifest.validate(original, candidate, target)
     left, right = (
         contract_exercise.inventory(original),
         contract_exercise.inventory(candidate),
@@ -60,7 +58,6 @@ def compare(compiler, before, after, original, candidate, target):
         left.keys() == right.keys() and target in left, "changed callable inventory"
     )
     a, b = left[target], right[target]
-    require("template" not in a and "template" not in b, "expected ordinary target")
     try:
         words = prove_calls.uses_bitwise(left) or prove_calls.uses_bitwise(right)
         x = call_terms.lower(left, target, allow_bitwise=words)
@@ -85,11 +82,19 @@ def compare(compiler, before, after, original, candidate, target):
     observed = []
     with tempfile.TemporaryDirectory(prefix="fault-difference-") as directory:
         work = Path(directory)
-        for source, graph, node in ((before, original, a), (after, candidate, b)):
+        for source, graph, node, nodes in (
+            (before, original, a, left),
+            (after, candidate, b, right),
+        ):
+            revision = graph["revision"]
+            if "template" in node:
+                source, revision, node, _ = contract_exercise.concrete_caller(
+                    compiler, source, binary, nodes, node
+                )
             (work / "probe.spx").write_bytes(source)
             observed.append(
                 regression.evaluate(
-                    compiler, work, source, {"revision": graph["revision"]}, node, args
+                    compiler, work, source, {"revision": revision}, node, args
                 )
             )
     for item, expected in zip(observed, predicted, strict=True):

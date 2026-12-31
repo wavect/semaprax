@@ -412,17 +412,7 @@ def _verify(
             functions=inventory,
         )
         if faults is not None:
-            summary["faults"] = dict(
-                faults,
-                trials=[
-                    {
-                        k: row[k]
-                        for k in ("name", "target", "matched", "status", "reason")
-                        if k in row
-                    }
-                    for row in faults["trials"]
-                ],
-            )
+            summary["faults"] = contract_faults.summary(faults)
         if runtime is not None:
             summary["exercise"] = contract_exercise.summary(runtime)
         for key in ("scope", "reason"):

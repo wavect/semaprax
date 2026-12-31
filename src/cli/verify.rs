@@ -11,6 +11,7 @@
 
 mod bundle;
 pub(crate) mod contracts;
+pub(crate) mod fault_targets;
 
 use std::path::{Path, PathBuf};
 

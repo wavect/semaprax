@@ -370,6 +370,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Doc | CommandId::JsonCodec => {
             cli::json_codec::dispatch(command_id, &args[1..], |errors| report(errors, false))
         }
+        CommandId::Verify if args.get(1).is_some_and(|s| s == "--fault-targets") => {
+            cli::verify::fault_targets::run(&args[2..])
+        }
         CommandId::Verify if args.get(1).is_some_and(|s| s == "--contract-source") => {
             cli::verify::contracts::source(&args[2..])
         }

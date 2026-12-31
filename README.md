@@ -183,6 +183,10 @@ committed, compiler-checked examples.
 
 ## For AI coding agents: inspect meaning, then change it
 
+[Set up Codex or Claude Code in a project](docs/AGENT-PROJECT-SETUP.md)
+with one local command. It checks the compiler version and locates a declaration
+before installing the project skill.
+
 Start with the same program, but ask for the representation a tool can use:
 
 ```sh

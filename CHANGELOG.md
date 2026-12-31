@@ -1,3 +1,9 @@
+## Set up a project for Codex or Claude Code
+
+- [Install and inspect a local skill](docs/AGENT-PROJECT-SETUP.md) with
+  a selected compiler and an exact declaration ID. Removal preserves
+  local edits and unrelated settings (#3891).
+
 ## Verify tuple results
 
 - [Prove tuple projections and destructuring](docs/TUPLES-V1.md#prove-the-order-of-a-result)

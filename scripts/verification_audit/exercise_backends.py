@@ -1,4 +1,4 @@
-"""Opt-in replay of one verified scalar exercise on local trusted backends."""
+"""Opt-in replay of one verified contract exercise on local trusted backends."""
 
 import argparse
 import os
@@ -13,6 +13,33 @@ import backends  # noqa: E402
 from backends import check, regression, require, review  # noqa: E402
 import body_replay  # noqa: E402
 import contract_source  # noqa: E402
+import exercise_record_check  # noqa: E402
+import exercise_variant_check  # noqa: E402
+
+
+def proof_options(report):
+    """Recover only whitelisted switches. Full replay must still reproduce every byte."""
+    if report["engine"] == "variant_induction":
+        return ["--variant-induction"]
+    options = []
+    if report["engine"] == "record_contracts":
+        for row in report["analysis"]["functions"]:
+            require(type(row) is dict, "invalid proof row")
+            induction = row.get("induction", {})
+            require(type(induction) is dict, "invalid induction")
+            fields = induction.get("fields", [])
+            require(type(fields) is list and len(fields) <= 8, "invalid rank fields")
+            for field in fields:
+                require(
+                    len(options) < 3 * 256
+                    and all(
+                        type(k) is str and k and not k.startswith("-") and "\0" not in k
+                        for k in (row["id"], field)
+                    ),
+                    "invalid record rank",
+                )
+                options.extend(["--record-rank", row["id"], field])
+    return options
 
 
 def decision(lanes, expected):
@@ -59,6 +86,7 @@ def verified(args, work, snapshot, receipt, compiler_digest):
         str(plan["limit"]),
         "--replay",
         proof,
+        *proof_options(report),
     ]
     if plan["strict"]:
         cmd.append("--strict-coverage")
@@ -134,6 +162,40 @@ def check_wrapper(before, after, renamed, identity, node, values):
     return helper
 
 
+def checked_case(compiler, source, report, graph, node, case):
+    # First bind the exact helper that produced the exercise observation.
+    # Only then make it the zero-argument target of the ordinary entry wrapper.
+    wrapped = source + case["wrapper_suffix"].encode()
+    require(review.digest(wrapped) == case["wrapper"], "case wrapper changed")
+    raw, _ = review.compile_snapshot(compiler, wrapped, report["compiler"])
+    after = review.decode(raw)
+    selector = case["selector"]
+    (helper,) = [n for n in after["nodes"] if n["id"] == selector]
+    require(
+        graph["entrypoint"] == after["entrypoint"]
+        and graph["permits"] == after["permits"]
+        and review.encode([n for n in after["nodes"] if n["id"] != selector])
+        == review.encode(graph["nodes"])
+        and helper["kind"] == "function"
+        and not helper["params"]
+        and not helper["effects"]
+        and not helper["requires_graph"]
+        and not helper["ensures_graph"]
+        and helper["calls"] == [node["id"]],
+        "case wrapper changed graph or forwarding call",
+    )
+    if report["engine"] == "record_contracts":
+        exercise_record_check.validate(graph, node, helper, case)
+    else:
+        require(
+            report["engine"]
+            in ("variant_induction", "variant_recursion", "variant_calls"),
+            "wrong wrapper profile",
+        )
+        exercise_variant_check.validate(graph, node, helper, case, source)
+    return wrapped, after, helper
+
+
 def wrapper(compiler, source, report, row, case):
     binary = report["compiler"]
     raw, _ = review.compile_snapshot(compiler, source, binary)
@@ -151,6 +213,10 @@ def wrapper(compiler, source, report, row, case):
         and [p["type_id"] for p in node["params"]] == row["parameters"],
         "signature changed",
     )
+    values = case["args"]
+    if "wrapper_suffix" in case:
+        source, graph, node = checked_case(compiler, source, report, graph, node, case)
+        values = []
     renamed = "spxPrior" + review.digest(source)[7:23]
     if graph["entrypoint"] is not None:
         # This is only a candidate edit. Reject ambiguous text, then check every node.
@@ -160,14 +226,14 @@ def wrapper(compiler, source, report, row, case):
         source = source[:start] + renamed.encode() + source[end:]
         if node["id"] == graph["entrypoint"]:
             node = dict(node, name=renamed)
-    wrapped, identity = body_replay.caller(source, node, case["args"])
+    wrapped, identity = body_replay.caller(source, node, values)
     marker = b"fn spxReplay" + review.digest(source)[7:23].encode() + b"("
     suffix = wrapped[len(source) :]
     require(suffix.count(marker) == 1, "invalid entry marker")
     wrapped = source + suffix.replace(marker, b"fn main(")
     raw, _ = review.compile_snapshot(compiler, wrapped, binary)
     after = review.decode(raw)
-    helper = check_wrapper(graph, after, renamed, identity, node, case["args"])
+    helper = check_wrapper(graph, after, renamed, identity, node, values)
     return wrapped, raw, after["revision"], helper
 
 
@@ -180,7 +246,16 @@ def audit(args, work):
         audit=Path(__file__).resolve(),
         **{
             m.__name__: Path(m.__file__).resolve()
-            for m in (backends, check, review, regression, body_replay, contract_source)
+            for m in (
+                backends,
+                check,
+                review,
+                regression,
+                body_replay,
+                contract_source,
+                exercise_record_check,
+                exercise_variant_check,
+            )
         },
     )
     hosts = {"native": args.clang, "wasm": args.node}
@@ -222,11 +297,13 @@ def audit(args, work):
         )
     unchanged()
     expected = case["expected"]
-    normalized = (
-        {"true": "1", "false": "0"}[expected]
-        if row["return_type"] == "bool"
-        else expected
-    )
+    if type(expected) is dict:
+        require(case["exact_variant_match"] is True, "missing exact variant match")
+        normalized = "1"
+    elif row["return_type"] == "bool":
+        normalized = {"true": "1", "false": "0"}[expected]
+    else:
+        normalized = expected
     return dict(
         schema="semaprax.exercise-backends.v1",
         authority="none",
@@ -241,6 +318,12 @@ def audit(args, work):
         function=args.function,
         case=args.case,
         origin=case["origin"],
+        **(
+            {"case_wrapper": case["wrapper"], "case_selector": case["selector"]}
+            if "wrapper" in case
+            else {}
+        ),
+        **({"fields": case["fields"]} if "fields" in case else {}),
         args=case["args"],
         exercise_interpreter=case["interpreter"],
         return_type=row["return_type"],

@@ -1,3 +1,10 @@
+## Replay structured proof cases across backends
+
+- [Compare checked calls](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  on the interpreter, native and Core Wasm for ranked records and Copy
+  variants. Refused builds now include a recovery hint without printing
+  compiler output (#3930, #3933).
+
 ## Check recursive proofs against the interpreter
 
 - [Verify contracts with `--exercise`](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)

@@ -166,6 +166,14 @@ def _execute(lane, compiler, host, work, *, classify):
     if code != 0:
         return {
             "status": "build_refused",
+            "stage": "build",
+            "tool": "compiler_and_clang" if lane == "native" else "compiler",
+            "hint": (
+                "Check the selected --compiler and --clang with the platform SDK. "
+                "On macOS try --clang /usr/bin/clang explicitly."
+                if lane == "native"
+                else "Check Core Wasm support in the selected --compiler. Node runs only after a successful build."
+            ),
             "exit": code,
             "stdout": review.digest(stdout),
             "stderr": review.digest(stderr),

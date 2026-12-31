@@ -56,10 +56,27 @@ Clang, Node, Python with Z3, and an existing private scratch directory.
 
 The example selects the only valid input, `123456789`, from the solver.
 Case indices start at zero within the selected function. Supply a full
-successful scalar receipt and a function whose exercise passed. A missing
+successful exercise receipt and a function whose exercise passed. A missing
 case, unsupported project or changed receipt is refused. The
 command requires `--execute` because the tools and resulting programs run
 with the operator's permissions. Use only trusted inputs on a stable host.
+
+For recursive records, create the full receipt with the same ordered
+`--record-rank FUNCTION_ID FIELD_ID` selections as the proof. For guarded
+variant induction, use `--variant-induction` when creating the receipt.
+The audit recovers those options and requires byte-exact compiler replay.
+For example, use [record-mutual.spx](../graph_review/record-mutual.spx)
+with `--record-rank walk.left walk.remaining --record-rank walk.right walk.remaining`
+and select `--function walk.left --case 1` from a six-case exercise.
+
+Before exposing a private entry, the audit recompiles the selected case
+helper and checks the original graph and sole call. It checks ordered
+field IDs, types and literals for flat integer and Boolean records. For
+Copy variants it rebuilds the exact helper from the graph, including tag
+and active payload comparisons. A variant result keeps its typed expected
+value. Each backend returns 1 for an exact match and 0 for a disagreement.
+The report binds the case helper separately from the executable entry.
+This exercises the compiled comparison, without exporting a variant ABI.
 
 For a locked scalar entry, set `SOURCE` to the absolute path of its
 `semaprax.toml` and create the exercise receipt from that same project.
@@ -91,6 +108,12 @@ reports a disagreement or incomplete run. Check each lane for a refused
 build, missing tool, timeout, trap, malformed response or process failure.
 Exit 2 indicates input, replay or binding refusal. Each external command
 has a deadline. The result covers the selected execution only.
+
+A refused build reports the stage, tool role and a fixed recovery hint.
+Compiler output is represented by digests. The driver never substitutes
+a different tool. On macOS, `--clang /usr/bin/clang` passed the structured
+replay checks. A direct Command Line Tools binary refused those builds on
+the same host. The cause was not isolated.
 
 [Focused controls](test_exercise_backends.py) cover the solver input,
 a Boolean result, an edited wrapper, drift, unavailable cases, artifact

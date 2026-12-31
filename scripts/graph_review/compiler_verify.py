@@ -40,6 +40,14 @@ def check(
         n["id"].startswith("quantifier:") for n in declarations
     )
     require(not variant_induction or not records, "expected Copy variant induction")
+    if not record_ranks and any(
+        op.startswith("core.collection.map.")
+        for node in declarations
+        for op in node.get("calls", [])
+    ):
+        import map_contracts
+
+        return map_contracts.analyze(compiler, data, binary, graph, declarations)
     if (
         records
         and not record_ranks

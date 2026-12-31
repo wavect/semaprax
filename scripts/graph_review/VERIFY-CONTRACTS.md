@@ -36,7 +36,8 @@ with isolated imports. It uses its own executable to obtain the checked
 graph and replay supported counterexamples. There are no downloads.
 The selected Python and Z3 run with your operating system privileges.
 
-The compiler selects the [bounded list profile](#verify-bounded-lists) for
+The compiler selects the [map profile](#verify-map-lookups-and-updates) for
+typed map operations and the [bounded list profile](#verify-bounded-lists) for
 quantified vector results. Other modules with records or quantified clauses
 use the record profile. Remaining modules use the ordinary graph checker. Read
 `scope.excluded` for uncontracted functions outside the record proof.
@@ -705,6 +706,44 @@ A skipped map append violates length. A second filter append can instead
 exhaust capacity. Unrecognized loops, computed callback bindings and solver
 uncertainty yield incomplete results. Other functions, unrelated contracts,
 available memory and execution fuel are outside the claim.
+
+### Verify map lookups and updates
+
+The [grouped lookup example](map-counts.spx) counts two observations. If
+their keys are equal, inserting the second observation must increase the
+count without increasing the number of keys. Run the compiler on this
+example and save a full receipt in a fresh file.
+
+```sh
+set -- verify --contracts scripts/graph_review/map-counts.spx --solver "$PYTHON" --scratch "$TMPDIR"
+semaprax "$@" --full > "$TMPDIR/counts.json"
+semaprax "$@" --replay "$TMPDIR/counts.json"
+```
+
+The [map checker](map_contracts.py) proves each permitted size of the
+borrowed map separately. Its first precondition must be `m.len() <= N`
+for a literal from zero through four. Keys range over every signed 64-bit
+integer in strictly increasing order. Values can repeat. The remaining
+arguments range over signed 64-bit integers. Functions must be pure, have
+explicit identities and postconditions, and return i64, usize or bool.
+
+Local maps have a known capacity up to 65,536 and at most 64 modeled
+insertions per map. Membership, length and fallback lookup use only live
+entries. The fallback expression is evaluated even on a hit. Replacement
+keeps the existing key. For indexed reads over at most eight insertion
+slots, the key's index equals the number of smaller live keys. The checker
+requires the index to be in range on every path reaching that read.
+A possible bounds, capacity or arithmetic failure gives an incomplete
+result. So do unsupported operations, an empty input domain and solver
+uncertainty. The proof assumes successful allocation.
+
+To see a counterexample, change `m.insert(b, n + 1)` to `m.insert(b, 1)`
+on a copy and run the first command on the copy with `--explain`. The two
+input keys and the lookup key must agree. Before reporting a refutation,
+the [replay check](map_replay.py) compares the original function graphs,
+checks each constructed key, value and argument, then requires the exact
+ordered interpreter trace ending at the failed postcondition. The full
+receipt binds the source, compiler, verifier and witness.
 
 ### Verify bounded lists
 

@@ -1,0 +1,48 @@
+module proof.lookup;
+
+@id("counts.get")
+fn lookup(counts: borrow Map<i64, i64>, key: i64) -> i64
+    requires counts.len() <= 4
+    ensures !map_has<i64, i64>(counts, key) || result == counts.get_or(key, 0)
+    ensures map_has<i64, i64>(counts, key) || result == 0
+{
+    counts.get_or(key, 0)
+}
+
+@id("counts.group")
+fn grouped(a: i64, b: i64, key: i64) -> i64
+    ensures result == if a == key && b == key { 2 } else if a == key || b == key { 1 } else { 0 }
+{
+    let mut m = map_new<i64, i64>(2);
+    m.insert(a, 1);
+    let n = m.get_or(b, 0);
+    m.insert(b, n + 1);
+    m.get_or(key, 0)
+}
+
+@id("counts.size")
+fn distinct(a: i64, b: i64) -> usize
+    ensures result == if a == b { 1usize } else { 2usize }
+{
+    let mut m = map_new<i64, i64>(2usize);
+    m.insert(a, 1);
+    m.insert(b, 2);
+    m.len()
+}
+
+@id("counts.minimum")
+fn smallest(a: i64, b: i64) -> i64
+    ensures result == if a < b { a } else { b }
+{
+    let mut m = map_new<i64, i64>(2);
+    m.insert(a, 1);
+    m.insert(b, 2);
+    map_key_at<i64, i64>(m, 0)
+}
+
+@id("counts.main")
+fn main() -> i64
+    ensures result == 0
+{
+    0
+}

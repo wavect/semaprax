@@ -1,3 +1,9 @@
+## Check map contracts
+
+- [Verify signed key lookups and updates](scripts/graph_review/VERIFY-CONTRACTS.md#verify-map-lookups-and-updates)
+  with bounded cardinality, checked indexing and interpreter replay. The
+  grouped count example covers both equal and distinct input keys (#3858).
+
 ## Pass a named effect through a reusable helper
 
 - A [static callback parameter](docs/FUNCTION-VALUES-V1.md#static-callback-effects)

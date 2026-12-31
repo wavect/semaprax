@@ -140,7 +140,7 @@ fn source(subject: VerifiedDependencySubject) -> SemanticWorkspaceSource {
     }
 }
 
-fn dependency_path(subject_digest: &str) -> String {
+pub(super) fn dependency_path(subject_digest: &str) -> String {
     let digest = subject_digest
         .strip_prefix("sha256:")
         .unwrap_or(subject_digest);

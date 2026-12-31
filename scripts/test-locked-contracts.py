@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Opt-in project contract CLI regression; SPX, PY and TMPDIR are absolute."""
 
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -80,18 +81,18 @@ def provider(root, text):
     (root / "vendor/math.json").write_bytes(subject)
 
 
-def fixture(root):
+def fixture(root, app=APP, helper=PROVIDER):
     (root / "src").mkdir()
     (root / "vendor").mkdir()
     for path, text in [
-        ("src/app.spx", APP),
+        ("src/app.spx", app),
         ("src/first.spx", FIRST),
         ("src/second.spx", SECOND),
         ("src/tests.spx", TESTS),
         ("semaprax.toml", MANIFEST),
     ]:
         (root / path).write_text(text)
-    provider(root, PROVIDER)
+    provider(root, helper)
     ok(root, "fmt", ".")
     ok(root, "lock", ".", "--write")
 
@@ -101,6 +102,26 @@ def fixture(root):
     "absolute SPX, PY with z3, and TMPDIR required",
 )
 class LockedContracts(unittest.TestCase):
+    def verify(self, root, code, *extra, diagnostic=None):
+        out = command(
+            root,
+            "verify",
+            "--contracts",
+            "semaprax.toml",
+            "--solver",
+            PY,
+            "--scratch",
+            root,
+            *extra,
+        )
+        self.assertEqual(out.returncode, code, (out.stdout, out.stderr))
+        if code == 2:
+            self.assertEqual(out.stdout, b"")
+            if diagnostic:
+                self.assertIn(diagnostic, out.stderr)
+            return None, None
+        return out.stdout, json.loads(out.stdout)
+
     def test_project_receipt_replay_and_refusals(self):
         with tempfile.TemporaryDirectory(
             prefix="locked-contracts-", dir=TMPDIR
@@ -109,24 +130,7 @@ class LockedContracts(unittest.TestCase):
             fixture(root)
             receipt = root / "receipt.json"
 
-            def verify(code, *extra):
-                out = command(
-                    root,
-                    "verify",
-                    "--contracts",
-                    "semaprax.toml",
-                    "--solver",
-                    PY,
-                    "--scratch",
-                    root,
-                    *extra,
-                )
-                self.assertEqual(out.returncode, code, (out.stdout, out.stderr))
-                if code == 2:
-                    self.assertEqual(out.stdout, b"")
-                    return None, None
-                return out.stdout, json.loads(out.stdout)
-
+            verify = partial(self.verify, root)
             summary_bytes, summary = verify(0)
             self.assertEqual(summary["schema"], "semaprax.project-contract-summary.v1")
             self.assertEqual(summary["status"], "proved")
@@ -289,6 +293,133 @@ class LockedContracts(unittest.TestCase):
                 self.assertEqual(out.stdout, b"")
             else:
                 self.assertEqual(json.loads(out.stdout)["status"], "incomplete")
+
+    def test_generic_instances_proof_and_replayed_failure(self):
+        generic = """module vendor.math;
+@id("vendor.math.choose") fn choose<T>(first:T, second:T)->T
+    ensures result == first
+{ first }
+@id("vendor.math.main") fn main()->i64 ensures result == 0 { 0 }
+"""
+        app = """module consumer.app;
+use function @id("vendor.math.choose") from vendor.math as choose;
+@id("consumer.main") fn main()->i64 ensures result == 41 {
+    let x = choose<i64>(41, 7);
+    let flag = choose<bool>(true, false);
+    if flag { x } else { 0 }
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="locked-generics-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            fixture(root, app, generic)
+            receipt = root / "generic-receipt.json"
+            verify = partial(self.verify, root)
+            full, report = verify(0, "--full")
+            self.assertEqual(report["status"], "proved")
+            project = report["project"]
+            self.assertEqual(project["generic_coverage"], "concrete_instances_only")
+            (subject,) = project["subjects"]
+            self.assertEqual(
+                (subject["name"], subject["version"]), ("vendor.math", "1.0.0")
+            )
+            self.assertEqual(
+                subject["subject_digest"],
+                json.loads((root / "vendor/math.json").read_bytes())["digest"],
+            )
+            declaration = next(
+                d for d in project["declarations"] if d["id"] == "vendor.math.choose"
+            )
+            self.assertEqual(declaration["path"], subject["source"])
+            instances = project["instances"]
+            self.assertEqual(len(instances), 2)
+            self.assertEqual(len({r["instance"] for r in instances}), 2)
+            self.assertEqual(
+                {tuple(r["type_arguments"]) for r in instances}, {("i64",), ("bool",)}
+            )
+            rows = {r["id"]: r for r in report["analysis"]["functions"]}
+            for instance in instances:
+                self.assertEqual(instance["template"], "vendor.math.choose")
+                self.assertEqual(rows[instance["id"]]["status"], "proved")
+                self.assertEqual(
+                    {k: rows[instance["id"]][k] for k in instance}, instance
+                )
+            receipt.write_bytes(full)
+            _, replay = verify(0, "--replay", receipt)
+            self.assertEqual(replay["project"], project)
+
+            # A syntactically valid but incomplete or mismatched receipt is stale.
+            for field in ("partial", "wrong_template"):
+                changed = json.loads(full)
+                bound = changed["project"]["instances"]
+                if field == "partial":
+                    bound.pop()
+                else:
+                    bound[0]["template"] = "vendor.math.other"
+                receipt.write_bytes(
+                    (
+                        json.dumps(changed, sort_keys=True, separators=(",", ":"))
+                        + "\n"
+                    ).encode()
+                )
+                verify(2, "--replay", receipt, diagnostic=b"stale or changed receipt")
+            receipt.write_bytes(full)
+
+            # Keep the same result and change the actual type substitutions.
+            path = root / "src/app.spx"
+            path.write_text(
+                app.replace("choose<bool>(true, false)", "choose<i64>(1, 0) == 1")
+            )
+            ok(root, "fmt", ".")
+            verify(2, diagnostic=b"SPX-J123")
+            ok(root, "lock", ".", "--write")
+            verify(2, "--replay", receipt, diagnostic=b"stale or changed receipt")
+            _, changed_report = verify(0, "--full")
+            (single,) = changed_report["project"]["instances"]
+            self.assertEqual(single["type_arguments"], ["i64"])
+
+            # One unsupported instance must prevent a partially proved entry.
+            path.write_text(
+                app.replace(
+                    "choose<bool>(true, false)",
+                    "choose<usize>(1usize, 0usize) == 1usize",
+                )
+            )
+            ok(root, "fmt", ".")
+            ok(root, "lock", ".", "--write")
+            verify(2, diagnostic=b"SPX-G174")
+
+            path.write_text(app)
+            ok(root, "fmt", ".")
+            ok(root, "lock", ".", "--write")
+            provider(root, generic.replace("{ first }", "{ second }"))
+            verify(2, diagnostic=b"SPX-J123")
+            ok(root, "lock", ".", "--write")
+            bad_bytes, bad = verify(3, "--full")
+            failed = [
+                r
+                for r in bad["analysis"]["functions"]
+                if r.get("template") == "vendor.math.choose"
+                and r["status"] == "refuted"
+            ]
+            self.assertEqual({r["id"] for r in failed}, {r["id"] for r in instances})
+            for row in failed:
+                obligation = next(
+                    o for o in row["obligations"] if o["status"] == "refuted"
+                )
+                a, b = obligation["args"]
+                self.assertNotEqual(a, b)
+                trace = obligation["replay"]
+                self.assertEqual(trace["mode"], "interpreter_wrapper")
+                self.assertEqual(trace["failure"]["function"], row["id"])
+                self.assertEqual(trace["failure"]["phase"], "ensures")
+                self.assertEqual(trace["status"]["code"], 2)
+            receipt.write_bytes(bad_bytes)
+            _, explain = verify(3, "--replay", receipt, "--explain")
+            self.assertTrue(
+                {r["id"] for r in failed}.issubset(
+                    {r["id"] for r in explain["failures"]}
+                )
+            )
 
 
 if __name__ == "__main__":

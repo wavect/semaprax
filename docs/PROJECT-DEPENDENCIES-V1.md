@@ -78,8 +78,13 @@ registry, subprocess, acquisition step, or source rewrite.
 
 Use [contract verification on a locked entry](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-locked-dependency)
 to check a pure scalar caller and its linked helper bodies. The receipt
-lists each covered function by module and persistent ID. Generic dependency
-execution below has a separate scope.
+lists each covered function by module and persistent ID. For generic
+helpers it also lists every checked substitution. The proof covers those
+concrete calls only. To verify the example below, give the identity helper
+`ensures result == value`, declare `ensures result == 42` on both
+`answer` and a `main` returning its value, then regenerate the subject and
+lock. The imported instances appear separately as `i64` and `bool` in
+`project.instances` on the proof receipt.
 
 ## Import a generic function
 

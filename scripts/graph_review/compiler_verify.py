@@ -103,6 +103,39 @@ def check(compiler, data, raw, binary, before, record_ranks=None):
     )
 
 
+def check_project_coverage(project, analysis):
+    """Match the solver's concrete roots to the independently linked entry."""
+    if analysis["status"] == "incomplete":
+        return
+    declarations = [row["id"] for row in project["declarations"]]
+    groups = {}
+    for instance in project["instances"]:
+        groups.setdefault(instance["template"], []).append(instance["id"])
+    functions = analysis["functions"]
+    observed = [
+        {key: row[key] for key in ("id", "template", "instance", "type_arguments")}
+        for row in functions
+        if "template" in row
+    ]
+    ordinary = [row["id"] for row in functions if "template" not in row]
+
+    def by_id(row):
+        return row["id"]
+
+    require(
+        sorted(observed, key=by_id) == sorted(project["instances"], key=by_id)
+        and sorted(ordinary + list(groups)) == sorted(declarations)
+        and [(row["id"], row["instances"]) for row in analysis["templates"]]
+        == [(name, sorted(ids)) for name, ids in sorted(groups.items())],
+        "locked entry proof inventory mismatch",
+    )
+    if analysis["status"] == "proved":
+        require(
+            all(row["status"] == "proved" for row in functions + analysis["templates"]),
+            "partial locked entry proof",
+        )
+
+
 def failures(analysis):
     result = []
     omitted = 0
@@ -235,6 +268,7 @@ def _verify(compiler, source, projection, receipt, record_ranks, project_binding
         engine=analysis["engine"],
     )
     if project is not None:
+        check_project_coverage(project, analysis)
         common["project"] = project
     full = review.encode(
         dict(

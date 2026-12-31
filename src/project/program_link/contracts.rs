@@ -4,6 +4,8 @@ use super::{
 };
 use crate::diagnostic::Diagnostic;
 use crate::digest_hex::sha256_hex;
+use crate::hir::{FunctionExecutionId, ResolvedType};
+use crate::project::external_dependencies;
 use crate::project::{
     authority::HeldFile, verify_project_lock, with_authenticated_project, ProjectSnapshot,
     MAX_PROJECT_LOCK_BYTES, PROJECT_LOCK_FILE,
@@ -42,13 +44,17 @@ fn comparable(program: &crate::hir::ResolvedProgram, revision: &str) -> Result<V
             ))
     });
     for node in nodes.iter_mut() {
-        if node["kind"] != "function"
-            || node["identity_origin"] != "explicit"
-            || node["persistent"] != true
-        {
-            return Err(unsupported());
+        match node["kind"].as_str() {
+            Some("function" | "function_template")
+                if node["identity_origin"] == "explicit" && node["persistent"] == true =>
+            {
+                node["name"] = Value::Null;
+            }
+            // Compare the entire specialization, including its execution key,
+            // concrete contract, body, cleanup and the graph's ownership facts.
+            Some("function_instance") if node["persistent"] == false => {}
+            _ => return Err(unsupported()),
         }
-        node["name"] = Value::Null;
     }
     nodes.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Ok(value)
@@ -61,12 +67,16 @@ fn project_source(snapshot: &ProjectSnapshot) -> Result<(String, Value), Refusal
         || !entry.permits.is_empty()
         || !entry.interfaces.is_empty()
         || !entry.agents.is_empty()
-        || !entry.function_instances.is_empty()
-        || !entry.function_templates.is_empty()
     {
         return Err(unsupported());
     }
-    let ids: BTreeSet<_> = entry.functions.iter().map(|f| f.id.as_str()).collect();
+    let ids: BTreeSet<_> = entry
+        .functions
+        .iter()
+        .map(|f| f.id.as_str())
+        .chain(entry.function_templates.iter().map(|t| t.id.as_str()))
+        .collect();
+    let mut remaining = ids.clone();
     let files: Vec<_> = snapshot
         .sources()
         .iter()
@@ -85,6 +95,9 @@ fn project_source(snapshot: &ProjectSnapshot) -> Result<(String, Value), Refusal
         let mut functions = BTreeSet::new();
         for f in &module.program.functions {
             if ids.contains(f.stable_id.as_str()) {
+                if !remaining.remove(f.stable_id.as_str()) {
+                    return Err(unsupported());
+                }
                 functions.insert(f.name.clone());
                 declarations.push(json!({"id":f.stable_id,"module":module.program.module,"path":layout.parts[i].path,"name":f.name}));
             }
@@ -97,10 +110,15 @@ fn project_source(snapshot: &ProjectSnapshot) -> Result<(String, Value), Refusal
             }
         }
     }
-    if selected.first() != Some(&0) || declarations.len() != ids.len() {
+    if selected.first() != Some(&0) || !remaining.is_empty() {
         return Err(unsupported());
     }
-    let joined = join(&modules, &names, &selected, &used, vec![]);
+    let mut joined = join(&modules, &names, &selected, &used, vec![]);
+    // The scalar linker omits unused generic declarations, even in a
+    // retained module. They carry no concrete proof obligations here.
+    joined
+        .functions
+        .retain(|f| ids.contains(f.stable_id.as_str()));
     let source = crate::format::canonical(&joined);
     let checked = crate::check(&source, "snapshot.spx")?;
     let projection = crate::hir::resolve(&checked)?;
@@ -109,6 +127,80 @@ fn project_source(snapshot: &ProjectSnapshot) -> Result<(String, Value), Refusal
         return Err(unsupported());
     }
     Ok((source, Value::Array(declarations)))
+}
+
+// Read only the coordinate from the exact envelopes the Project loader
+// already authenticated. This avoids running provider compilation again.
+fn subjects(snapshot: &mut ProjectSnapshot) -> Result<Vec<Value>, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct Envelope {
+        digest: String,
+        payload: Coordinate,
+    }
+    #[derive(serde::Deserialize)]
+    struct Coordinate {
+        package: String,
+        version: String,
+    }
+    let rows = snapshot.revision.manifest().dependency_sources();
+    let files = snapshot
+        .held_dependency_sources
+        .get_mut(..rows.len())
+        .ok_or_else(unsupported)?;
+    let mut result = Vec::new();
+    for (row, file) in rows.iter().zip(files) {
+        let bytes = file.retain_exact_utf8(crate::package_lock_v3::MAX_SUBJECT_BYTES)?;
+        let envelope: Envelope = serde_json::from_str(&bytes).map_err(|_| unsupported())?;
+        let Some(digest) = envelope.digest.strip_prefix("sha256:") else {
+            return Err(unsupported());
+        };
+        if row.name() != envelope.payload.package
+            || digest.len() != 64
+            || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(unsupported());
+        }
+        let source = external_dependencies::dependency_path(&envelope.digest);
+        if !snapshot
+            .revision
+            .sources()
+            .iter()
+            .any(|s| s.path() == source)
+        {
+            return Err(unsupported());
+        }
+        result.push(json!({"name":row.name(),"version":envelope.payload.version,
+            "subject_digest":envelope.digest,"source":source,"file_digest":file.input_digest()}));
+    }
+    Ok(result)
+}
+
+fn instances(snapshot: &ProjectSnapshot) -> Result<Vec<Value>, Refusal> {
+    let entry = snapshot.entry_program();
+    let mut selected = BTreeSet::new();
+    let mut rows = Vec::new();
+    for instance in &entry.function_instances {
+        if instance
+            .type_arguments
+            .iter()
+            .any(|ty| !matches!(ty, ResolvedType::I64 | ResolvedType::Bool))
+        {
+            return Err(vec![Diagnostic::io(
+                "SPX-G174",
+                "locked contract instances require i64 or bool substitutions",
+            )]);
+        }
+        selected.insert(&instance.template);
+        rows.push(json!({
+            "id":FunctionExecutionId::Generic(instance.id.clone()).identity_key(),
+            "template":instance.template.as_str(),"instance":instance.id.as_str(),
+            "type_arguments":instance.type_arguments.iter().map(ResolvedType::identity_key).collect::<Vec<_>>(),
+        }));
+    }
+    if selected != entry.function_templates.iter().map(|t| &t.id).collect() {
+        return Err(unsupported());
+    }
+    Ok(rows)
 }
 
 /// Run a read-only operation over the exact scalar entry used for proof.
@@ -124,7 +216,9 @@ pub fn with_locked_contract_source<T>(
             MAX_PROJECT_LOCK_BYTES,
         )?;
         let verified = verify_project_lock(snapshot, &lock.utf8()?)?;
+        let instances = instances(snapshot)?;
         let (source, declarations) = project_source(snapshot)?;
+        let subjects = subjects(snapshot)?;
         let binding = json!({
             "scope":"scalar_entry","entry":snapshot.entry_program().entrypoint.as_str(),
             "name":snapshot.manifest().name(),"version":snapshot.manifest().package_version(),
@@ -133,6 +227,7 @@ pub fn with_locked_contract_source<T>(
             "workspace_graph":snapshot.revision.semantic_graph_digest(),
             "interface":snapshot.scalar_wit_interface_v1()?.wit_digest(),
             "dependency_inputs":snapshot.held_dependency_sources.iter().map(HeldFile::input_digest).collect::<Vec<_>>(),
+            "subjects":subjects,"instances":instances,"generic_coverage":"concrete_instances_only",
             "declarations":declarations,"projection":format!("sha256:{}",sha256_hex(source.as_bytes())),
         });
         lock.recheck()?;

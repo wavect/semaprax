@@ -67,8 +67,26 @@ IDs, source paths, module names and local spellings. Two modules can both
 define `value`. Their callers still refer to distinct IDs. Disconnected
 exports, test modules and provider entry points outside that list have no
 proof here. Every retained function needs an explicit ID and a postcondition.
-The route excludes generic instances, authored aggregate types, host imports,
-effects and joined program locks. The scalar solver limits still apply.
+The route excludes authored aggregate types, host imports, effects and
+joined program locks. The scalar solver limits still apply.
+
+For a generic helper, read `project.instances` and match each `template`
+to its declaration ID. The declaration path identifies the exact
+`project.subjects[].source` for an external package, including its name,
+version and subject digest. Each instance records its ordered `type_arguments`,
+the compiler's `instance` key and the execution `id` used in proof results.
+Only concrete `i64` and `bool` substitutions in the checked entry are
+eligible. The compiler refuses an unsupported substitution even alongside
+a supported one. The verifier compares the solver's complete set of
+functions, templates and instances with the linked entry before reporting
+success. A template's summary covers those instances alone. It establishes
+no theorem for arbitrary types. Unused templates are outside this scope.
+
+For example, the [generic regression](../test-locked-contracts.py) calls
+`choose<i64>(41, 7)` and `choose<bool>(true, false)`. The helper promises
+to return its first argument. Replacing the body with the second argument
+produces a separate failing input for each type. The verifier replays each
+through a checked interpreter wrapper with explicit type arguments.
 
 The compiler verifies the lock, checks the scalar interface and joins the
 held sources into a private module. It compares the checked graphs before

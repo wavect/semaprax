@@ -41,6 +41,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "range_contracts.py",
     "range_shape.py",
     "record_contracts.py",
+    "record_induction.py",
     "record_replay.py",
     "record_unique.py",
     "regression.py",

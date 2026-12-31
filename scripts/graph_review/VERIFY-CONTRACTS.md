@@ -130,9 +130,79 @@ and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
 inequality against literal text. Direct calls to contracted unary functions
 are supported in bodies. The checker expands those calls in evaluation order.
-It admits scalar-field record constructors. Recursive calls, user calls
+It admits scalar-field record constructors. Direct recursion on a Copy
+record uses the induction profile below. Other recursive calls, user calls
 inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
+
+### Prove a recursive countdown on a record
+
+In [record-countdown.spx](record-countdown.spx), each call decrements
+`count` and passes along `enabled`. The contract requires a nonnegative
+count and promises that the answer is the original flag. To check the
+whole signed input domain allowed by that precondition, run the following
+from the repository root with the [solver setup](#use-the-compiler-command).
+
+```sh
+semaprax verify --contracts scripts/graph_review/record-countdown.spx --solver "$PYTHON" --scratch "$TMPDIR" --full
+```
+
+Read `analysis.functions[0].induction`. The checker selects the first
+`i64` field in declaration order and identifies it by field ID. In this
+example `countdown.count` decreases along one recursive edge. The same
+check is available through the Python `--record-contracts` command.
+An uncontracted `main` remains outside the proof.
+
+The input must be a flat record passed by value with only `bool` and
+`i64` fields. The body may contain up to eight direct calls to itself.
+No other calls are allowed in this recursive function or its clauses.
+The checker first proves that the preconditions are safe in order and
+admit at least one input. Every admitted input must have a nonnegative
+rank. At each call the checker covers evaluated arguments, callee
+preconditions and strict descent on the selected path. Only then can it
+use the postconditions of that smaller call for a fresh result. Finally
+it proves the caller's own postconditions, including checked arithmetic.
+
+A failed induction step can reflect a weak contract. The checker expands
+the concrete input separately and requires an exact interpreter status
+and contract trace before reporting a refutation. Replay uses at most
+12 active frames within the record expression and event budgets. A
+nondecreasing rank, unresolved solver query or exceeded replay bound
+leaves the check incomplete. The induction proof has no unrolling bound
+on `count`. It makes no promise about the runtime stack, fuel or elapsed
+time. See the [regression cases](test_record_induction.py).
+
+#### Compare the countdown with AILANG
+
+We ran the same flag-preservation contract in [countdown.ail](../../benchmarks/cross-language-v1/ailang/countdown.ail)
+and [record-countdown.spx](record-countdown.spx) locally on macOS arm64.
+The comparison covers `down` only. It uses AILANG 1.10.0 with Z3 4.12.5
+and the SEMAPRAX debug compiler with z3-solver 5.5.0.0. The solvers
+and proof methods differ. These results concern this contract only.
+
+| Input or edit | AILANG with checked integer model | SEMAPRAX |
+| --- | --- | --- |
+| All nonnegative signed counts | Inconclusive at depths 2 and 6 | Proved by induction on `count` |
+| Count from 0 to 3 | Verified at depth 6 | Proved |
+| Negate the flag at zero | Replayed failure at 0, true | Replayed failure at 0, true |
+| Negate the flag passed to the next call | Replayed failure at 1, false | Replayed failure at 1, true |
+
+Run the following command from the AILANG fixture directory and the
+SEMAPRAX command above from the repository root. Add `--explain` in
+place of `--full` for the compact SEMAPRAX failure report.
+
+```sh
+ailang verify --json --strict --int-model=int64 countdown.ail
+```
+
+For the deeper check, add `@verify(depth: 6)` immediately above
+`export pure func` in a private copy. AILANG reported
+`bounded_unrolling_inconclusive` at both depths. For the bounded control,
+keep depth 6 and add `&& d.count <= 3` to each precondition. For each
+negative control, start with the original files and negate only the
+indicated use of `d.enabled`. Both runtimes confirmed the two defects.
+See [AILANG's verification guide](https://ailang.sunholo.com/docs/guides/contracts)
+for the scope of bounded recursion checks.
 
 ### Prove a finite range over symbolic inputs
 

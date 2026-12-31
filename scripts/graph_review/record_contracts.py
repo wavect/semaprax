@@ -349,6 +349,9 @@ class Lower:
             self.phase == "body" and callee not in self.stack and len(self.stack) < 8,
             "recursive, deep or contract expression call",
         )
+        return self.expand_call(callee, args, env)
+
+    def expand_call(self, callee, args, env):
         target = self.nodes[callee]
         require(
             target["kind"] == "function"
@@ -581,6 +584,14 @@ def prove(compiler, binary, data, nodes, node):
         inputs = ScalarInput(param["type_id"])
     else:
         inputs = Input(nodes, param, literals(node))
+    if isinstance(inputs, Input):
+        import record_induction
+
+        sites = list(record_induction.calls(node["body"]))
+        if any(site.get("callee") == node["id"] for site in sites):
+            return record_induction.prove(
+                compiler, binary, data, nodes, node, inputs, sites
+            )
     lower = Lower(nodes, node)
     env = {param["id"]: inputs.term}
     lower.range_facts.extend(inputs.constraints)
@@ -654,8 +665,11 @@ def prove(compiler, binary, data, nodes, node):
 
 
 def generate(compiler, source, tool_ids, unique_result=None):
+    import record_induction
+
     files = [
         __file__,
+        record_induction.__file__,
         record_replay.__file__,
         range_contracts.__file__,
         range_contracts.range_shape.__file__,

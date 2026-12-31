@@ -185,6 +185,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N]\n",
         ),
         ("semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]\n", ""),
+        ("semaprax doc --diff BEFORE.spx AFTER.spx [--expect-before SHA256] [--max-bytes N]\n", ""),
         ("semaprax doc <file|project> --contracts [--module <source-path>] [--json]\n", ""),
         ("semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]\n", ""),
         ("semaprax check --batch-json\n", ""),

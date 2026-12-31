@@ -1,3 +1,10 @@
+## Compare checked module interfaces
+
+- [`semaprax doc --diff`](docs/DOC-PROJECTION-V1.md#compare-two-standalone-interfaces)
+  compares two standalone modules by stable ID. It reports changed
+  record fields, variant cases, signatures, effects and contracts. It
+  also accepts a baseline digest to detect stale reviews (#3970).
+
 ## Inspect locked source packages offline
 
 - [Package inspection](docs/PACKAGE-SOURCE-CATALOG-V1.md#inspect-installed-packages-offline)

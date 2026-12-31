@@ -1,6 +1,8 @@
 //! `semaprax doc <file|project> [--module <path>] [--json]`: documentation,
 //! rendered from the checked program and bound to its graph revision.
 
+mod diff;
+pub(crate) use diff::diff;
 use std::path::PathBuf;
 
 use semaprax::diagnostic::Diagnostic;

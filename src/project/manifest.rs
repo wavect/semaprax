@@ -2,6 +2,7 @@ use super::profile::{
     valid_environment_capabilities, valid_process_capabilities, PROJECT_PROFILE_ENVIRONMENT_IO_V1,
     PROJECT_PROFILE_PROCESS_IO_V1, PROJECT_SCHEMA_V32,
 };
+mod compiler_floor;
 mod format;
 mod stream;
 mod tables;
@@ -106,6 +107,7 @@ pub struct ProjectManifest {
     layout: ManifestLayout,
     name: String,
     package_version: Option<String>,
+    minimum_compiler: Option<String>,
     profile: ProjectProfile,
     entry: String,
     sources: Vec<String>,
@@ -147,6 +149,7 @@ impl ProjectManifest {
             .copied()
             .ok_or_else(|| grammar("Project manifest is empty"))
             .and_then(|line| parse_string_assignment(line, "schema"))?;
+        let mut minimum_compiler = None;
         let mut layout = ManifestLayout::Frozen;
         let mut dependencies = Vec::new();
         let mut interfaces = Vec::new();
@@ -176,6 +179,7 @@ impl ProjectManifest {
             } else {
                 ManifestLayout::Tables
             };
+            minimum_compiler = parts.minimum_compiler;
             law_sources = parts.law_sources;
             rust_async_exports = parts.rust_async_exports;
             dependencies = parts.dependencies;
@@ -917,6 +921,7 @@ impl ProjectManifest {
             layout,
             name,
             package_version,
+            minimum_compiler,
             profile,
             entry,
             sources,

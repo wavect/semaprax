@@ -79,7 +79,7 @@ optional table is omitted when it would be empty.
 
 | Table | Keys | Presence | Meaning |
 | --- | --- | --- | --- |
-| `[package]` | `name`, `version`, `profile` | required | Package identity. `name` matches `[a-z][a-z0-9-]*` within 64 bytes. `version` is canonical Semantic Versioning text within 128 bytes and is always present. `profile` selects one profile contract from the table below; omitting it selects the scalar contract. |
+| `[package]` | `name`, `version`, `minimum-compiler`, `profile` | required | Package identity. `name` matches `[a-z][a-z0-9-]*` within 64 bytes. `version` is canonical Semantic Versioning text within 128 bytes and is always present. [`minimum-compiler`](#minimum-compiler-version) is optional. `profile` selects one profile contract from the table below; omitting it selects the scalar contract. |
 | `[modules]` | `entry`, `sources`, `tests` | required | Source modules. `entry` and the single `tests` module are bounded module names and must differ. `sources` lists 2 to 16 strictly byte-sorted canonical relative `.spx` paths. |
 | `[exports]` | `web` | required | Exported semantic interfaces: 1 to 32 strictly byte-sorted stable IDs, or an empty list for an `owned-data-api.v1` internal library. For a command profile it contains exactly the command function. |
 | `[command]` | `function`, `input` | required for command profiles, forbidden otherwise | Entry point of a command profile. `input` is required exactly when the profile fixes an input contract. |
@@ -107,6 +107,32 @@ Ordinary
 `semaprax fmt <file>|<dir>|semaprax.toml [--check]` formats only the selected
 source files and never rewrites the manifest. Frozen assignment layouts remain
 strictly canonical.
+
+### Minimum compiler version
+
+Place `minimum-compiler` after the package version and before any profile.
+
+```toml
+[package]
+name = "calculator"
+version = "1.0.0"
+minimum-compiler = "0.15.0"
+```
+
+Table layouts v1 and v2 accept one canonical SemVer 2.0.0 version within
+128 bytes. A release meets the requirement of its prerelease. Numeric
+prerelease identifiers compare numerically, so `rc.11` follows `rc.2`.
+Build metadata survives canonical formatting and has no effect on ordering.
+Omitting the key leaves the manifest bytes unchanged. Frozen whole-file
+layouts have no such key.
+
+The compiler checks its own package version when it parses the manifest,
+before reading dependency contents, running the project or writing a
+resolution or build output. `SPX-J147` reports both versions. Invalid
+version text gives `SPX-J100`. The requirement applies to the project
+whose manifest is being read. Subject-v3 dependencies carry no producer
+manifest or minimum compiler declaration. Tracking for direct and
+transitive requirements continues in [#3915](https://github.com/wavect/semaprax/issues/3915).
 
 ### Reserved tables and keys
 
@@ -258,8 +284,12 @@ reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 | `SPX-J121` | A dependency is not in the bundled standard-library inventory or its range excludes the bundled version. |
 | `SPX-J122` | A CLI build target outside the declared `[targets] matrix`. |
 | `SPX-J123` | An ordinary local SEMAPRAX dependency subject or its complete per-target closure fails replay or resolution. |
+| `SPX-J147` | The project requires a newer SEMAPRAX compiler. |
 
 ## Evidence and nonclaims
+
+`tests/project.rs::minimum_compiler` covers both layouts, admission,
+refusals and unchanged files after a failed command.
 
 `tests/project.rs::package_manifest_v1` pins: the lowering of all thirteen
 profiles against their frozen equivalents, including `is_vN` and the

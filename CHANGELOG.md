@@ -1,3 +1,10 @@
+## Declare the minimum compiler version
+
+- [Set `minimum-compiler`](docs/PACKAGE-MANIFEST-V1.md#minimum-compiler-version)
+  in a project's package table. Incompatible commands report the required
+  and running versions before writing outputs. Transitive requirements
+  remain open (#3839, #3915).
+
 ## Share a generic function between packages
 
 - [Package a source file](docs/PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)

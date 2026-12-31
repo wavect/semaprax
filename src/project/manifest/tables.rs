@@ -214,6 +214,7 @@ pub(super) struct TableParts {
     pub(super) schema: &'static str,
     pub(super) name: String,
     pub(super) version: String,
+    pub(super) minimum_compiler: Option<String>,
     pub(super) profile: ProjectProfile,
     pub(super) entry: String,
     pub(super) sources: Vec<String>,
@@ -311,6 +312,10 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         return Err(grammar(format!(
             "{LABEL} `[package] version` must be canonical Semantic Versioning text of at most {MAX_VERSION_BYTES} bytes"
         )));
+    }
+    let minimum_compiler = package.optional_text("minimum-compiler")?;
+    if let Some(required) = &minimum_compiler {
+        super::compiler_floor::check(required)?;
     }
     let profile = match package.optional_text("profile")? {
         None => ProjectProfile::ScalarV1,
@@ -449,6 +454,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         schema,
         name,
         version,
+        minimum_compiler,
         profile,
         entry,
         sources,
@@ -813,7 +819,7 @@ fn structural_diagnostics(tables: &[Table<'_>], law_layout: bool) -> Vec<Diagnos
 
     for table in tables {
         let admitted: &[&str] = match table.name {
-            "package" => &["name", "version", "profile"],
+            "package" => &["name", "version", "minimum-compiler", "profile"],
             "modules" if law_layout => &["entry", "sources", "law_sources", "tests"],
             "modules" => &["entry", "sources", "tests"],
             "exports" => &["web", "rust_async"],
@@ -1086,6 +1092,9 @@ pub(super) fn render(manifest: &ProjectManifest) -> String {
             .as_deref()
             .expect("the table layout always carries a package version"),
     );
+    if let Some(required) = manifest.minimum_compiler() {
+        package.push_str(&format!("minimum-compiler = \"{required}\"\n"));
+    }
     if let Some(profile) = manifest.profile.name() {
         package.push_str(&format!("profile = \"{profile}\"\n"));
     }
@@ -1202,6 +1211,11 @@ pub(super) fn canonical_mismatch(source: &str, canonical: &str) -> Vec<Diagnosti
 }
 
 impl ProjectManifest {
+    /// Optional minimum SEMAPRAX compiler version on this project.
+    pub fn minimum_compiler(&self) -> Option<&str> {
+        self.minimum_compiler.as_deref()
+    }
+
     /// The schema string of the bytes this manifest was parsed from. The frozen
     /// layouts return the same value as [`Self::schema`]; the table layout
     /// returns `semaprax.manifest.v1` while `schema` returns the lowered

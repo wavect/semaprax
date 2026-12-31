@@ -105,6 +105,62 @@ as module, ID and alias. Rows are in package order. With no selection,
 stable ID. Each gives the ID, kind, name, signature and arrays for
 `effects`, `requires` and `ensures`.
 
+## Check consumers before publishing
+
+Use local Subject-v3 or v4 files for the exact installed release and the
+proposed replacement. Pass the directories of up to eight already locked
+projects. Create an empty, user-owned scratch directory first.
+
+```sh
+mkdir -m 700 impact-scratch
+semaprax package impact old.json proposed.json --scratch impact-scratch storefront checkout
+```
+
+The command prints one `semaprax.package-impact.v1` JSON report. Both
+subjects must authenticate the same package name. The interface section
+compares persistent IDs. It separates a rename from removal and reports
+added effects and changes to ordered requirements and guarantees. A new
+condition can be redundant. A changed condition can be equivalent. The
+report leaves logical implication unknown.
+
+The consumer rows are in argument order. The lock digest is the SHA-256
+of the exact lock file. The report lists each consumer's imports, aliases,
+source locations and retained generic instances from the original build.
+For example, an application that imports a transitive package's function
+under another name can still compile after a provider rename if the ID
+and module stay stable. An import of a removed ID fails the candidate
+check. Use `sites` to locate the references and `diagnostics` for the
+actual compiler refusal. An installed dependency's embedded source uses
+its subject file path and canonical source coordinates.
+
+| Consumer status | Meaning |
+| --- | --- |
+| `accepted` | Replacing the single subject allowed the ordinary lock command to resolve and check the copied project. The proposed lock digest identifies that result. |
+| `refused` | The candidate failed the ordinary project check. Read the diagnostic code and location. A version conflict can prevent checking the application source. |
+| `unaffected` | The verified dependency closure does not contain that package. |
+
+A successful report can include refusals. A stale input, wrong base
+subject or exceeded bound fails the command without a report. A successful
+check says nothing about runtime behavior or whether callers meet changed
+contracts. It grants no publication authority. No network access, package
+installation, test execution or consumer edits are involved.
+
+The comparison keeps all other subjects, version ranges, targets and
+permissions fixed. Each affected project is checked inside its own private
+scratch copy on Linux or Apple hosts. Use a quiescent scratch directory
+without an entry named `impact-unpublished`. Projects that need Rust
+dependencies, law inputs or publication cooldown pins are outside the
+candidate profile. Import sites describe authored syntax. A possibly
+shadowed alias or indirect reference is marked `unknown`. An
+`import_only` entry means no direct call was identified. Instance lists
+are specific to a template and do not assign an inferred instance to
+an ambiguous expression.
+
+The output limit is 1 MiB. Per affected consumer the inventory accepts
+up to 128 source units totaling 16 MiB, 4,096 sites, eight imported generic
+templates with at most 128 instances each, and 128 refusal diagnostics.
+Existing subject, source, resolver and lock limits still apply.
+
 ## Review a package update
 
 Use `package update` to add a root or change one version in a locked

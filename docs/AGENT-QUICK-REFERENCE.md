@@ -1303,7 +1303,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | println(a, b)|SPX-T203|println("{} {}", a, b); one value alone is println(a)|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") with run --allow-env NAME|
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
-| a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
+| largest<bool>(true, false) when body uses a > b|SPX-T208|largest<i64>(1, 2) works; bool has no > operator|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<K, V> with V an Option, a variant with owned payloads or a record of another module|SPX-T274|For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|

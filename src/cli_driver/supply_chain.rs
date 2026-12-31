@@ -62,7 +62,7 @@ pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
 }
 
 pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
-    use semaprax::project::{self, ImageFacetOptions, ProjectSemanticImage};
+    use semaprax::project::ImageFacetOptions;
     let usage = || {
         eprintln!("usage: semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]");
         2u8
@@ -94,7 +94,21 @@ pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
     let options = ImageFacetOptions::new(page_size.unwrap_or(32), 1024 * 1024)
         .map_err(|errors| report(&errors, false))?;
     let manifest = cli::project::resolve_positional(path.into());
-    let bytes = project::with_authenticated_project(&manifest, |snapshot| {
+    let bytes = instance_page(&manifest, template, required, cursor, options)
+        .map_err(|errors| report(&errors, false))?;
+    println!("{bytes}");
+    Ok(())
+}
+
+pub(super) fn instance_page(
+    manifest: &std::path::Path,
+    template: &str,
+    required: Option<&str>,
+    cursor: Option<&str>,
+    options: semaprax::project::ImageFacetOptions,
+) -> Result<String, Vec<semaprax::diagnostic::Diagnostic>> {
+    use semaprax::project::{self, ProjectSemanticImage};
+    project::with_authenticated_project(manifest, |snapshot| {
         // The image includes test roots. A caller requesting an executable
         // instance needs the exact template pair in the entry closure.
         if let Some(id) = required {
@@ -120,7 +134,7 @@ pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
         if !project::ProjectProgram::may_follow(&errors) {
             return Err(errors);
         }
-        project::joined_instances(&manifest, template, required, cursor, options).map_err(
+        project::joined_instances(manifest, template, required, cursor, options).map_err(
             |mut cause| {
                 // Keep the original portability refusal when a replacement
                 // provider also breaks type checking in the joined linker.
@@ -131,9 +145,6 @@ pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
             },
         )
     })
-    .map_err(|errors| report(&errors, false))?;
-    println!("{bytes}");
-    Ok(())
 }
 
 pub(super) fn package_lock(args: &[String]) -> Result<(), u8> {

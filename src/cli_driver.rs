@@ -399,7 +399,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Package => {
             match args.get(1).map(String::as_str) {
-                Some("catalog" | "search" | "install" | "update") => {
+                Some("catalog" | "search" | "install" | "update" | "impact") => {
                     return cli::package::sources(&args[1..])
                 }
                 Some("subject") => return supply_chain::package_subject(&args[2..]),

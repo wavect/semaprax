@@ -28,7 +28,7 @@ pub(super) fn read_bound(
     Ok(data)
 }
 
-fn write(stage: &Path, relative: &str, data: &[u8]) -> Result<(), String> {
+pub(super) fn write(stage: &Path, relative: &str, data: &[u8]) -> Result<(), String> {
     // Paths come only from an admitted Project manifest or a fixed filename.
     let path = stage.join(relative);
     std::fs::create_dir_all(path.parent().ok_or("invalid candidate path")?)

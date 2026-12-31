@@ -16,6 +16,8 @@ mod source_transport;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod impact;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update_policy;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update_selection;
@@ -34,6 +36,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
         {
             source_catalog::Pinned::open(tail).and_then(|c| c.search(query))
         }
+        [verb, tail @ ..] if verb == "impact" => impact::run(tail),
         [verb, tail @ ..] if verb == "update" => update::run(tail),
         [verb, tail @ ..] if verb == "install" => source_install::install(tail),
         _ => Err("expected a search fragment or package arguments".into()),

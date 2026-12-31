@@ -1,3 +1,11 @@
+## Check a proposed package against its consumers
+
+- [Package impact](docs/PACKAGE-SOURCE-CATALOG-V1.md#check-consumers-before-publishing)
+  rechecks a proposed subject against explicit locked projects and reports
+  call sites, retained generic instances and compiler refusals (#3908).
+- Corrected the quick reference and diagnostic help for generic ordering.
+  Integer instances work. Boolean ordering fails with SPX-T208 (#3978).
+
 ## Check proof tools and compiler bytes concurrently
 
 - The contract session overlaps independent identity reads on startup and

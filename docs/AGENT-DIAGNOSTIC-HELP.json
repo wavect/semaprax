@@ -408,8 +408,8 @@
           "wrote": "index + 1 when index: usize"
         },
         {
-          "fix": "No operator on T: write the function per type, max_i64(a, b)",
-          "wrote": "a > b on T in a generic body"
+          "fix": "largest<i64>(1, 2) works; bool has no > operator",
+          "wrote": "largest<bool>(true, false) when body uses a > b"
         }
       ]
     },

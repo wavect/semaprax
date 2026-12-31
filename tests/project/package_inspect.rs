@@ -606,3 +606,216 @@ fn update_respects_publication_cooldown_and_writes_target_pins() {
         original_lock
     );
 }
+
+#[test]
+fn impact_rechecks_transitive_consumers_without_mutation() {
+    let f = Fixture::new();
+    f.subject("vendor.base", BASE, &[]);
+    f.subject("vendor.left", LEFT, &["vendor.base"]);
+    f.subject("vendor.right", RIGHT, &["vendor.base"]);
+    let app = APP
+        .replace(
+            "from vendor.base as identity",
+            "from vendor.base as copy_value",
+        )
+        .replace("identity<i64>(41)", "copy_value<i64>(41)");
+    fs::write(f.0.join("src/app.spx"), app).unwrap();
+    fs::write(f.0.join("src/tests.spx"), TESTS).unwrap();
+    fs::write(f.0.join("semaprax.toml"), MANIFEST).unwrap();
+    f.ok(&["fmt", "."]);
+    f.ok(&["lock", ".", "--write"]);
+    let original_base = fs::read(f.0.join("vendor/vendor.base.json")).unwrap();
+    fs::write(f.0.join("base.json"), &original_base).unwrap();
+    f.version("vendor.base", BASE, &[], "1.0.1");
+    fs::copy(
+        f.0.join("vendor/vendor.base.json"),
+        f.0.join("candidate.json"),
+    )
+    .unwrap();
+    let removed = BASE.replace(
+        "@id(\"vendor.base.identity\") fn identity<T>(value: T) -> T { value }\n",
+        "",
+    );
+    f.version("vendor.base", &removed, &[], "1.0.1");
+    fs::copy(
+        f.0.join("vendor/vendor.base.json"),
+        f.0.join("removed.json"),
+    )
+    .unwrap();
+    fs::write(f.0.join("vendor/vendor.base.json"), &original_base).unwrap();
+
+    let other = f.0.join("unaffected");
+    fs::create_dir(&other).unwrap();
+    fs::create_dir(other.join("src")).unwrap();
+    let manifest = MANIFEST.split("\n[dependencies]").next().unwrap();
+    fs::write(other.join("semaprax.toml"), manifest).unwrap();
+    fs::write(
+        other.join("src/app.spx"),
+        "module consumer.app; @id(\"consumer.main\") fn main() -> i64 { 0 }\n",
+    )
+    .unwrap();
+    fs::write(other.join("src/tests.spx"), TESTS).unwrap();
+    f.ok(&["fmt", "unaffected"]);
+    f.ok(&["lock", "unaffected", "--write"]);
+    fs::create_dir(f.0.join("scratch")).unwrap();
+    let held = [
+        "semaprax.toml",
+        "semaprax.lock",
+        "src/app.spx",
+        "src/tests.spx",
+        "vendor/vendor.base.json",
+        "vendor/vendor.left.json",
+        "vendor/vendor.right.json",
+        "base.json",
+        "candidate.json",
+        "removed.json",
+        "unaffected/semaprax.toml",
+        "unaffected/semaprax.lock",
+        "unaffected/src/app.spx",
+        "unaffected/src/tests.spx",
+    ];
+    let saved: Vec<_> = held
+        .iter()
+        .map(|p| fs::read(f.0.join(p)).unwrap())
+        .collect();
+    let invoke = |candidate: &str| {
+        f.command(&[
+            "package",
+            "impact",
+            "base.json",
+            candidate,
+            "--scratch",
+            "scratch",
+            ".",
+            "unaffected",
+        ])
+    };
+    let exact = invoke("candidate.json");
+    assert!(
+        exact.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exact.stderr)
+    );
+    let report: Value = serde_json::from_slice(&exact.stdout).unwrap();
+    assert_eq!(report["schema"], "semaprax.package-impact.v1");
+    assert_eq!(report["provider"], "vendor.base");
+    assert!(report.get("interface").is_some());
+    let consumers = report["consumers"].as_array().unwrap();
+    assert_eq!(consumers.len(), 2);
+    assert_eq!(consumers[0]["status"], "accepted");
+    assert_eq!(consumers[0]["direct"], false);
+    assert!(consumers[0]["lock_digest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    let sites = consumers[0]["sites"].as_array().unwrap();
+    assert!(sites.iter().any(|site| site["id"] == "vendor.base.identity"
+        && site["alias"] == "copy_value"
+        && site["path"] == "src/app.spx"
+        && site["kind"] == "call"
+        && site["line"].as_u64().unwrap() > 0
+        && site["type_arguments"] == serde_json::json!(["i64"])));
+    assert_eq!(consumers[1]["status"], "unaffected");
+    let template = &consumers[0]["instances"][0];
+    assert_eq!(template["template_id"], "vendor.base.identity");
+    assert_eq!(
+        template["instances"][0]["type_arguments"],
+        serde_json::json!(["i64"])
+    );
+    assert_ne!(
+        consumers[0]["lock_digest"],
+        consumers[0]["candidate_lock_digest"]
+    );
+    assert_eq!(exact.stdout, invoke("candidate.json").stdout);
+    let changed = invoke("removed.json");
+    assert!(
+        changed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&changed.stderr)
+    );
+    let report: Value = serde_json::from_slice(&changed.stdout).unwrap();
+    assert_eq!(report["interface"]["status"], "breaking");
+    assert_eq!(
+        report["interface"]["changes"][0]["reasons"][0],
+        "identity_removed"
+    );
+    let consumers = report["consumers"].as_array().unwrap();
+    assert_eq!(consumers[0]["status"], "refused");
+    assert!(!consumers[0]["diagnostics"].as_array().unwrap().is_empty());
+    assert_eq!(consumers[1]["status"], "unaffected");
+    assert_eq!(fs::read_dir(f.0.join("scratch")).unwrap().count(), 0);
+    let renamed = LEFT
+        .replace("fn step(", "fn renamed(")
+        .replace("x >= 0", "x >= 1");
+    let left = f.0.join("vendor/vendor.left.json");
+    let before = fs::read(&left).unwrap();
+    f.version("vendor.left", &renamed, &["vendor.base"], "1.0.1");
+    fs::copy(&left, f.0.join("renamed.json")).unwrap();
+    fs::write(&left, &before).unwrap();
+    let direct = f.ok(&[
+        "package",
+        "impact",
+        "vendor/vendor.left.json",
+        "renamed.json",
+        "--scratch",
+        "scratch",
+        ".",
+    ]);
+    let changed: Value = serde_json::from_slice(&direct.stdout).unwrap();
+    assert_eq!(changed["consumers"][0]["direct"], true);
+    assert_eq!(changed["consumers"][0]["status"], "accepted");
+    let reasons = changed["interface"]["changes"][0]["reasons"]
+        .as_array()
+        .unwrap();
+    assert!(reasons.iter().any(|reason| reason == "spelling_changed"));
+    assert!(reasons
+        .iter()
+        .any(|reason| reason == "requirements_changed_unknown"));
+    let effect = LEFT.replace("-> i64\n", "-> i64 uses { process.stdout.write }\n");
+    f.version("vendor.left", &effect, &["vendor.base"], "1.0.1");
+    fs::copy(&left, f.0.join("effect.json")).unwrap();
+    fs::write(&left, &before).unwrap();
+    let result = f.ok(&[
+        "package",
+        "impact",
+        "vendor/vendor.left.json",
+        "effect.json",
+        "--scratch",
+        "scratch",
+        ".",
+    ]);
+    let effect: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(effect["interface"]["changes"][0]["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|reason| reason == "effect_added"));
+    assert_eq!(effect["consumers"][0]["status"], "refused");
+    let wrong = f.command(&[
+        "package",
+        "impact",
+        "candidate.json",
+        "removed.json",
+        "--scratch",
+        "scratch",
+        ".",
+    ]);
+    assert!(!wrong.status.success() && wrong.stdout.is_empty());
+    for (path, original) in held.iter().zip(&saved) {
+        assert_eq!(
+            &fs::read(f.0.join(path)).unwrap(),
+            original,
+            "changed input {path}"
+        );
+    }
+    for path in ["semaprax.lock", "src/app.spx", "vendor/vendor.base.json"] {
+        let file = f.0.join(path);
+        let original = fs::read(&file).unwrap();
+        fs::write(&file, [&original[..], b" "].concat()).unwrap();
+        let stale = invoke("candidate.json");
+        assert!(!stale.status.success(), "accepted stale {path}");
+        assert!(stale.stdout.is_empty());
+        fs::write(file, original).unwrap();
+        assert_eq!(fs::read_dir(f.0.join("scratch")).unwrap().count(), 0);
+    }
+}

@@ -250,7 +250,7 @@ pub struct MirrorResponse {
 }
 
 /// Concrete native HTTPS implementation. Construction uses only the supplied
-/// authority's origin/timeout, the pinned WebPKI roots and an explicitly
+/// authority's origin/timeout, pinned WebPKI or explicit private roots and an explicitly
 /// disabled proxy policy. Redirects and retries are both disabled.
 pub struct NativeHttpsMirrorTransport {
     client: reqwest::blocking::Client,
@@ -262,6 +262,30 @@ impl NativeHttpsMirrorTransport {
     pub fn new(authority: &MirrorNetworkAuthority) -> Result<Self, MirrorError> {
         let roots =
             rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        Self::with_roots(authority, roots)
+    }
+
+    /// Use one explicitly supplied DER trust anchor for a private origin.
+    /// No ambient or public roots are mixed into this client. The ordinary
+    /// TLS verifier still checks the certificate chain and server identity.
+    pub fn private_origin(
+        authority: &MirrorNetworkAuthority,
+        ca_der: &[u8],
+    ) -> Result<Self, MirrorError> {
+        if ca_der.is_empty() || ca_der.len() > 65536 {
+            return Err(MirrorError::InvalidRequest);
+        }
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(rustls::pki_types::CertificateDer::from(ca_der))
+            .map_err(|_| MirrorError::InvalidRequest)?;
+        Self::with_roots(authority, roots)
+    }
+
+    fn with_roots(
+        authority: &MirrorNetworkAuthority,
+        roots: rustls::RootCertStore,
+    ) -> Result<Self, MirrorError> {
         let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
             crate::https_client::ring_provider(),
         ))

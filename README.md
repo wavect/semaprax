@@ -519,6 +519,7 @@ reference material, not prerequisites for your first program.
 | --- | --- |
 | `semaprax new <destination>` | Create the built-in starter project in a fresh directory. |
 | `semaprax check <input>` | Check a source file or project. |
+| `semaprax package search` / `semaprax package install` | [Find a pinned source package and create a locked project for offline builds](docs/PACKAGE-SOURCE-CATALOG-V1.md). |
 | `semaprax run <input>` / `semaprax test <project>` | Run a program or its declared project tests. |
 | `semaprax fmt <file> --check` | Check canonical formatting without rewriting the file. |
 | `semaprax graph <input>` | Inspect the semantic graph. |

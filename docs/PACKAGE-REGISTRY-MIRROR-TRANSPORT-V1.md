@@ -26,7 +26,11 @@ requested URL, fit its bound and match its raw SHA-256. The module sends no
 caller-controlled headers, credentials, cookies, proxy selection or redirect
 policy.
 
-The native `NativeHttpsMirrorTransport` uses the pinned WebPKI roots,
+The ordinary `NativeHttpsMirrorTransport::new` uses pinned WebPKI roots.
+The opt-in `private_origin` constructor selects exactly one caller-supplied
+DER anchor (1 to 65536 bytes) in an empty root store. It serves
+[private source catalogs](PACKAGE-SOURCE-CATALOG-V1.md) without changing the
+ordinary client or ambient trust. Both constructors use the same
 HTTPS-only reqwest client, explicit `no_proxy`, the authority timeout for
 connect/read/pool idle bounds, redirect policy `none`, and retry policy `never`.
 It buffers at most the requested bound plus one byte. A redirect/non-success,
@@ -38,15 +42,19 @@ closed `MirrorError` without retaining response bytes or OS error text.
 Acquisition returns `MirrorBytes`: exact digest-bound byte evidence only. It
 cannot install a root, produce a `RegistryUpdateCandidate`, mutate
 `HeldTrustStore`, populate the resolver cache, grant filesystem access, or
-authorize artifact execution. An embedding host must separately supply the
+authorize artifact execution. For Registry-v3 artifacts, an embedding host must separately supply the
 returned metadata and artifacts to the existing Registry Trust v2 verifier and
 Registry Host v2 `Update` flow; their sealed registry, independent root pin,
 fixed trusted time, Lock-v3 replay, manifest bindings and durable `ACTIVE`
 checks remain mandatory. A mirror digest does not replace any signature or lock
 check.
 
-No remote discovery, mutable version selection, availability, credential,
-proxy, hosted, physical-device or production support is claimed. The local
+The [source catalog](PACKAGE-SOURCE-CATALOG-V1.md) separately checks
+an independent operator pin and replays checked source subjects. Acquired
+bytes cannot promote source to a signed Registry-v3 artifact.
+
+No mutable version selection, availability, credential,
+proxy, hosted, physical-device or production support is claimed. The transport unit
 tests use an in-process scripted `MirrorTransport`; they prove the dispatch
 contract but do not establish a real TLS peer, DNS, certificate, Internet, or
 hosted-registry end-to-end result.

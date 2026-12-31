@@ -5087,6 +5087,15 @@ the Registry-v3 signed proof and held-host update APIs; mirror acquisition has
 no root/store/cache/resolver/execution authority and establishes no hosted
 availability. See [Package registry mirror transport v1](PACKAGE-REGISTRY-MIRROR-TRANSPORT-V1.md).
 
+The [source catalog](PACKAGE-SOURCE-CATALOG-V1.md) is a separate CLI
+consumer of byte transport. `src/cli/package/source_transport.rs` acquires
+an operator-pinned source index and named source envelopes. The catalog
+module authenticates each envelope through Subject v3 or v4. The install
+module replays Resolver v2 per target, checks the staged Project and
+verifies the ordinary project lock. Only the private staging module can
+publish that tree. These files supply no signed artifact or registry
+checkpoint and never enter the held trust store.
+
 `trust::registry_v3::verify_mirror_update` separately binds one exact acquired
 metadata-path set back into the existing signed Registry-v3 proof. It retains
 independent root/bridge-checkpoint/time and producer-sealed registry requirements,

@@ -3,8 +3,51 @@
 //! with the same operands, so the receipts, diagnostics, and statuses are the
 //! owning route's own.
 
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod source_catalog;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod source_install;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod source_stage;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod source_transport;
+
+pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
+    #[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]
+    let result: Result<serde_json::Value, String> = Err("requires a native host".into());
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    let result = match args {
+        [verb, tail @ ..] if verb == "catalog" => source_catalog::create(tail),
+        [verb, query, tail @ ..]
+            if verb == "search"
+                && !query.is_empty()
+                && query.len() <= 128
+                && !query.starts_with('-') =>
+        {
+            source_catalog::Pinned::open(tail).and_then(|c| c.search(query))
+        }
+        [verb, tail @ ..] if verb == "install" => source_install::install(tail),
+        _ => Err("expected a search fragment or installation arguments".into()),
+    };
+    let receipt = result.map_err(|message| {
+        eprintln!(
+            "SPX-J126: {}. See semaprax help package",
+            semaprax::diagnostic::terminal_field(&message)
+        );
+        1u8
+    })?;
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{receipt}")
+        .and_then(|()| stdout.flush())
+        .map_err(|_| {
+            eprintln!("cannot report package operation. Check the destination before retrying");
+            1u8
+        })
+}
+
 const USAGE: &str =
-    "package accepts exactly `subject|instances|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|catalog|search|install|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

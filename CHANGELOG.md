@@ -1,3 +1,11 @@
+## Find a package and rebuild offline
+
+- [Create, search and install a pinned source catalog](docs/PACKAGE-SOURCE-CATALOG-V1.md).
+  The compiler verifies the selected source packages, checks the new
+  consumer and replays its lock before exposing the output (#3824).
+- Pin one private CA for a source registry invocation. The catalog pin
+  and explicit network grant remain mandatory (#3943).
+
 ## Set up a project for Codex or Claude Code
 
 - [Install and inspect a local skill](docs/AGENT-PROJECT-SETUP.md) with

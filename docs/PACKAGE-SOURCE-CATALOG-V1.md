@@ -1,0 +1,110 @@
+# Find a source package and build offline
+
+The `package catalog`, `package search` and `package install` commands
+connect a finite set of compiler-checked source packages to a fresh Project.
+The consumer selects an immutable catalog, a trusted time and one exact
+package version. A successful install produces a new project with a
+`semaprax.lock` and vendored source subjects. No tool is installed on PATH.
+
+## Prepare a catalog
+
+In a user-owned directory with no group or world write access, prepare
+`identity.spx` from the [generic example](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function).
+The example below uses the Unix time from the operator's clock.
+
+```sh
+semaprax package subject identity.spx --version 1.0.0 > identity.json
+now=$(date +%s)
+semaprax package catalog --out registry --issued "$now" --expires "$((now + 86400))" identity.json
+```
+
+Record the returned `pin` and distribute it independently to approved
+consumers. A catalog operator can serve the directory as static files at the
+root of one HTTPS origin. A new catalog requires a new pin.
+
+## Find and install
+
+Use the `semaprax.toml` and consumer sources from the same example, in
+a directory called `consumer`. Omit the `[dependency-sources]` table.
+The root dependency range is optional. When present it must admit the
+requested version. Without a declaration the installer adds an exact range.
+
+```sh
+PIN='sha256:REPLACE_WITH_APPROVED_DIGEST'
+now=$(date +%s)
+semaprax package search acme --directory registry --pin "$PIN" --at "$now"
+semaprax package install consumer acme.generic@1.0.0 --out ready \
+  --directory registry --pin "$PIN" --at "$now"
+semaprax lock ready --verify
+semaprax run ready
+semaprax build ready --target web -o ready-web
+```
+
+For a remote operator, replace `--directory registry` with
+`--registry https://packages.example.org` and append `--allow-network`
+to each search or install invocation. Select the origin and pin yourself.
+Never obtain the trusted pin or time from the response being verified.
+For a private HTTPS operator, insert `--ca-der /absolute/path/to/ca.der`
+immediately before `--allow-network`. Obtain this file independently.
+It must contain one DER trust anchor of at most 64 KiB. This invocation
+uses only that root and still verifies the server name and catalog pin.
+Omit the option for the built-in public roots. Neither choice changes
+machine trust. The local directory route refuses both options. Ordinary Project commands
+have no catalog access and work after the operator goes offline.
+
+An install copies the manifest and declared sources into a fresh private
+sibling of the output, adds the selected source closure under `vendor/`,
+checks the resulting Project and writes and verifies its ordinary lock.
+Only then does a no-replace directory rename expose the result. The original
+tree stays untouched. Keep the installation receipt with the independently
+trusted pin for provenance. Its `lock` is the raw SHA-256 of `semaprax.lock`.
+To adopt the result in an existing checkout, review the manifest, vendor
+files and lock together. Unrelated assets and settings stay in the original.
+
+## Bounds and trust
+
+- The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,
+  `expires`, `packages`. Its schema is `semaprax.source-catalog.v1`.
+  The pin is `sha256:` plus the lowercase digest of the exact
+  `index.json` bytes. Times are caller-supplied Unix seconds with
+  `issued <= at < expires` and a maximum seven-day window.
+- At most 64 entries appear in byte order by package and version string.
+  Each entry contains `package`, `version`, `digest`, `bytes`, `requires`
+  and `minimum_compiler`. An object name is its raw digest without the
+  prefix plus `.json`. A package's internal subject digest uses a separate
+  domain. In a consumer, the first 16 hex digits form a directory
+  under `vendor/` and the remaining 48 form the filename stem. This keeps
+  every path segment within the portable limit. Search uses a case-sensitive substring and only inspects the index.
+- Installation verifies exact bytes, [Subject v3 or v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
+  and its embedded report before following any dependency. Only the exact
+  root and versions of reachable dependencies are read. The [resolver](OFFLINE-PACKAGE-RESOLVER-V2.md)
+  checks requirements and capability policy for each declared target.
+  Without a target table it checks native64 and wasm32. The selected
+  coordinates must agree. Each object is bounded at 16 MiB, the index at
+  1 MiB and the subjects together at 64 MiB.
+- The [mirror transport](PACKAGE-REGISTRY-MIRROR-TRANSPORT-V1.md)
+  restricts network requests to the explicit origin. This route imports
+  source only. The operator pin carries no publisher proof, rolling
+  checkpoint, revocation feed or [Registry v3 artifact authority](PACKAGE-REGISTRY-MIRROR-FLOW-V1.md).
+  Offline lock verification says nothing about subsequent revocation.
+- Staging requires Linux or an Apple host. Use ordinary directories without
+  symlinks or parent traversal, a fresh destination outside the consumer
+  and a user-owned destination parent without group or world write access.
+  Exclude concurrent modification. The final rename provides one visibility
+  boundary. A crash can leave a private stage, and stdout failure can occur
+  after publication. Inspect the destination before retrying.
+- This profile accepts a table project with one external root and its
+  resolved closure. It refuses already vendored projects, extra external
+  roots, Rust dependencies, law inputs or a publication cooldown policy.
+  Keep [cooldown checks](DEPENDENCY-COOLDOWN-V1.md) on their existing route.
+  Multi-provider upgrades are tracked in [#3942](https://github.com/wavect/semaprax/issues/3942).
+
+## Focused check
+
+Run `SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-source-registry.py -v`.
+The fixture uses a real source provider and an independent consumer.
+Also set `OPENSSL` to an absolute OpenSSL executable to run
+[the loopback TLS test](../scripts/source_registry_tls.py) with disposable
+certificates. It checks request paths, local and HTTPS lock equality, a
+missing grant, wrong and default roots, a redirect, a changed subject
+and expiry. Public service operation remains [#3825](https://github.com/wavect/semaprax/issues/3825).

@@ -314,12 +314,20 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
+semaprax package catalog --out DIR --issued N --expires N SUBJECT...
+semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
 semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]
 semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]
 semaprax package report <file> [--max-bytes N]
 semaprax package lock <subject.json>... [--max-bytes N]
 semaprax package resolve <subject.json>... --require <package>:<range> [--require ...] --target <native64|wasm32> [--allow-capability <capability>]... [--max-bytes N]
 ```
+
+Use the [source catalog workflow](PACKAGE-SOURCE-CATALOG-V1.md) for a
+fresh consumer. Choose an independent raw index digest and a trusted time
+in Unix seconds. Only the HTTPS form requires and accepts `--allow-network`.
+`install` creates a new locked project. It exposes no package executables.
 
 `package subject` packages one self-contained source file as a verified
 [Subject v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). It derives the package

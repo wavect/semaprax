@@ -68,6 +68,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.io", Test("io_cursors::io_cursors_execute_on_all_three_backends")),
         ("std.io.lines", Test("io_lines::io_lines_execute_on_all_three_backends")),
         ("std.jobs", Test("db_jobs_backend_audit::db_and_jobs_execute_on_all_three_backends")),
+        ("std.list", Test("backend_conformance::list_conformance::list_executes_on_all_three_backends")),
         ("std.log", Test("logging::log_writer_executes_on_all_three_backends")),
         ("std.log.redact", Test("log_redact_backend_audit::log_redact_executes_on_all_three_backends")),
         ("std.mem", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),

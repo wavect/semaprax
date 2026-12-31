@@ -1,0 +1,60 @@
+module std.list;
+
+@id("std.list.map")
+fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
+{
+    let length = vec_len<T>(values);
+    let mut output = vec_with_capacity<T>(length);
+    let mut index = 0usize;
+    while index < length {
+        output = vec_push<T>(output, callback(vec_get<T>(values, index)));
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("std.list.filter")
+fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>
+{
+    let length = vec_len<T>(values);
+    let mut output = vec_with_capacity<T>(length);
+    let mut index = 0usize;
+    while index < length {
+        let item = vec_get<T>(values, index);
+        let kept = if callback(item) { output = vec_push<T>(output, item); true } else { false };
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("std.list.fold")
+fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
+{
+    let length = vec_len<T>(values);
+    let mut total = initial;
+    let mut index = 0usize;
+    while index < length {
+        total = callback(total, vec_get<T>(values, index));
+        index = index + 1usize;
+        index < length
+    }
+    total
+}
+
+@id("std.list.range")
+fn range(start: i64, end: i64) -> Vec<i64>
+    requires start > 9223372036837998591 || end <= start + 16777216
+    ensures vec_len<i64>(result) == if start < end { usize_from_i64(end - start) } else { 0usize }
+{
+    let length = if start < end { usize_from_i64(end - start) } else { 0usize };
+    let mut output = vec_with_capacity<i64>(length);
+    let mut item = start;
+    while item < end {
+        output = vec_push<i64>(output, item);
+        item = item + 1;
+        item < end
+    }
+    output
+}

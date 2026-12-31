@@ -158,6 +158,22 @@ fn infer_arguments(
                     return None;
                 }
                 pending.extend(aa.iter().zip(ba));
+            } else if let (
+                Type::Function {
+                    parameters: a,
+                    result: ar,
+                },
+                Type::Function {
+                    parameters: b,
+                    result: br,
+                },
+            ) = (formal, actual)
+            {
+                if a.len() != b.len() {
+                    return None;
+                }
+                pending.extend(a.iter().zip(b));
+                pending.push((ar, br));
             } else if formal != actual {
                 return None;
             }
@@ -285,7 +301,10 @@ fn evidence(
         ExprKind::Float64(_) => Type::F64,
         ExprKind::Bool(_) => Type::Bool,
         ExprKind::String(_) => Type::String,
-        ExprKind::Var(name) => bindings.get(name)?.ty.clone(),
+        ExprKind::Var(name) => match bindings.get(name) {
+            Some(binding) => binding.ty.clone(),
+            None => super::declared_type::function_value_signature(functions.get(name)?.payload())?,
+        },
         // A field of a named value. A row of a traversal lends its fields under
         // other types and gives no evidence.
         ExprKind::Project { base, field, .. }

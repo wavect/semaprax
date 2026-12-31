@@ -20,7 +20,6 @@ use crate::source_verify::scope::{
 use crate::source_verify::type_table::effective_record_fields;
 use crate::source_verify::IterativeVerifier;
 use std::collections::HashSet;
-
 #[cfg(test)]
 mod enter_before_components;
 #[cfg(test)]
@@ -233,18 +232,19 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if crate::typed_holes::is_hole_name(name) {
                     self.diagnostics.push(self.hole(scope, expression));
                 } else if value.is_none() && !self.recovery.reads_refused(scope, name) {
-                    self.diagnostics.push(hints::with_optional_help(
+                    self.diagnostics.push(super::effectful_callback::explain(
+                        self.frames.last(),
+                        self.functions,
+                        name,
                         error(
                             self.program,
                             "SPX-T202",
                             format!("unknown value `{name}` in `{}`", self.current.name()),
                             expression.span,
                         ),
-                        hints::variant_shorthand_help(name).map(str::to_owned),
                     ));
                 }
-                // Preserve every real binding/ownership check above before
-                // attaching a separate expected-type refusal view to this read.
+                // Check real bindings and ownership before applying recovery.
                 let refused = value.is_some() && self.recovery.reads_value(scope, name, expression);
                 self.values.push(if refused { None } else { value });
             }

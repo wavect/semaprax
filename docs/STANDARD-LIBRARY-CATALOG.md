@@ -5127,6 +5127,36 @@ fn uncertain_reconcile(decision: usize, is_idempotent_handler: bool, attempt: u8
 fn budget_reserve_is_legal(reserved_cost: usize, this_attempt_cost: usize, max_cost: usize) -> bool
 ```
 
+## `std.list`
+
+Package `std/list`, tier `alloc`, status partial. Required project profile: `scalar`. Dependency: `std.list = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.list.map`
+
+```semaprax
+fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
+```
+
+### `std.list.filter`
+
+```semaprax
+fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>
+```
+
+### `std.list.fold`
+
+```semaprax
+fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
+```
+
+### `std.list.range`
+
+```semaprax
+fn range(start: i64, end: i64) -> Vec<i64>
+    requires start > 9223372036837998591 || end <= start + 16777216
+    ensures vec_len<i64>(result) == if start < end { usize_from_i64(end - start) } else { 0usize }
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

@@ -82,6 +82,22 @@ impl Resolver<'_, '_> {
                         return None;
                     }
                     pending.extend(aa.iter().zip(ba));
+                } else if let (
+                    ResolvedType::Function {
+                        parameters: a,
+                        result: ar,
+                    },
+                    ResolvedType::Function {
+                        parameters: b,
+                        result: br,
+                    },
+                ) = (formal, actual)
+                {
+                    if a.len() != b.len() {
+                        return None;
+                    }
+                    pending.extend(a.iter().zip(b));
+                    pending.push((ar, br));
                 } else if formal != actual {
                     return None;
                 }
@@ -138,7 +154,42 @@ impl Resolver<'_, '_> {
             ExprKind::Float64(_) => Some(ResolvedType::F64),
             ExprKind::Bool(_) => Some(ResolvedType::Bool),
             ExprKind::String(_) => Some(ResolvedType::String),
-            ExprKind::Var(name) => Some(bindings.get(name)?.ty.clone()),
+            ExprKind::Var(name) => {
+                if let Some(binding) = bindings.get(name) {
+                    return Some(binding.ty.clone());
+                }
+                let target = self
+                    .source_functions()
+                    .find(|f| f.name() == name.as_str())?;
+                let function = target.payload();
+                if !function.type_parameters.is_empty()
+                    || !function.effects.is_empty()
+                    || function.params.len() > 8
+                    || function
+                        .params
+                        .iter()
+                        .any(|p| p.mode != crate::ast::ParamMode::Value)
+                {
+                    return None;
+                }
+                let parameters = function
+                    .params
+                    .iter()
+                    .map(|p| self.resolve_function_type_ref(target, &p.ty, p.span).ok())
+                    .collect::<Option<Vec<_>>>()?;
+                let result = self
+                    .resolve_function_type_ref(target, &function.return_type, function.span)
+                    .ok()?;
+                if !parameters.iter().all(super::function_value::scalar)
+                    || !super::function_value::scalar(&result)
+                {
+                    return None;
+                }
+                Some(ResolvedType::Function {
+                    parameters,
+                    result: Box::new(result),
+                })
+            }
             ExprKind::Project { base, field, .. }
                 if matches!(base.kind, ExprKind::Var(_) | ExprKind::Project { .. }) =>
             {

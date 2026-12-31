@@ -33,6 +33,12 @@ next depth. An explicitly typed or monomorphic call continues to supply its
 declared result without inspecting its arguments for inference. Ordinary
 checking still visits all arguments, including nested omitted calls there.
 
+A lexical callable binding or an eligible monomorphic, effect-free scalar
+function reference supplies its callable signature. The solver matches each
+parameter and the result structurally, preserving conflicts and requiring a
+complete vector. A lexical binding shadows a function with the same name.
+Ordinary checking still determines callable validity and argument ownership.
+
 A field of a named value supplies its declared type, so `count(team.scores)` is
 `count<i64>(team.scores)` when the field is a `Vec<i64>`. A field of a traversal row
 supplies none, because the row lends some fields under another type.

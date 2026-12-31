@@ -1,0 +1,31 @@
+module std.list.examples;
+use function @id("std.list.map") from std.list as map;
+use function @id("std.list.filter") from std.list as filter;
+use function @id("std.list.fold") from std.list as fold;
+use function @id("std.list.range") from std.list as range;
+
+@id("std.list.examples.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("std.list.examples.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("std.list.examples.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("std.list.examples.main")
+fn main() -> i64
+{
+    let values = map<i64>(range(0, 7), increment);
+    let total = fold<i64>(filter<i64>(values, even), 0, add);
+    if total == 12 { 0 } else { 1 }
+}

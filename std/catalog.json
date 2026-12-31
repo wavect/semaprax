@@ -8984,6 +8984,71 @@
           "effects": [],
           "ensures": 0,
           "head": [
+            "fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>"
+          ],
+          "id": "std.list.map",
+          "kind": "function",
+          "name": "map",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>"
+          ],
+          "id": "std.list.filter",
+          "kind": "function",
+          "name": "filter",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T"
+          ],
+          "id": "std.list.fold",
+          "kind": "function",
+          "name": "fold",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn range(start: i64, end: i64) -> Vec<i64>",
+            "    requires start > 9223372036837998591 || end <= start + 16777216",
+            "    ensures vec_len<i64>(result) == if start < end { usize_from_i64(end - start) } else { 0usize }"
+          ],
+          "id": "std.list.range",
+          "kind": "function",
+          "name": "range",
+          "requires": 1
+        }
+      ],
+      "dependency": "std.list = \"^0.1.0\"",
+      "module": "std.list",
+      "package": "std/list",
+      "required_profile": "scalar",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
             "record Event {",
             "    level: u8,",
             "    sequence: usize,",

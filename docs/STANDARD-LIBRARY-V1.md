@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 51 packages are listed in `std/packages.json`:
-  eleven `core`, twenty-nine `portable`, five `alloc`, three `hosted`, one
+- Status: versioned reference; 55 packages are listed in `std/packages.json`:
+  eleven `core`, thirty `portable`, eight `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -40,6 +40,31 @@ closures already exist. They are not a completed `std.iter` package or a general
 Iterator interface. Linked Agent migration and durable recovery likewise exist
 under their own runtime contracts; running ordinary `std.agent` functions on
 native/Wasm does not execute Agent stages on those backends.
+
+## Integer ranges and list pipelines
+
+Add `std.list = "^0.1.0"` under `[dependencies]` and omit the package
+profile. The [example consumer](../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
+imports the four functions by stable ID. The [joined program](PROJECT-PROGRAM-V1.md)
+checks the imported templates together with their callers. Only the scalar
+entry crosses the Web boundary. Package image and lock commands that require
+the scalar linker cannot yet represent these calls.
+
+- `range(start, end)` produces the ascending i64 values in `[start, end)`.
+  Equal or reversed endpoints produce an empty vector. The precondition
+  rejects spans above the [Copy vector limit](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
+  of 16,777,216 before subtraction or allocation. Short-circuiting avoids
+  adding that limit to a start too close to the largest i64. Successful
+  results check their exact length. Execution still needs sufficient steps
+  and memory.
+- `map` consumes the vector and applies a pure same-type scalar callback
+  once per item in order. `filter` consumes the vector and keeps items whose
+  pure predicate succeeds, preserving order. `fold` consumes the vector
+  and passes the accumulator first, starting with the supplied initial value.
+  Empty inputs invoke no callbacks. The first failure stops the traversal.
+  The generic signatures constrain the callback and ownership. Order and
+  callback counts are behavioral obligations tested by the conformance
+  suite and pipeline, without quantified postconditions.
 
 ## Library architecture
 

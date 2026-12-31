@@ -430,3 +430,5 @@ mod optional;
 mod option_match;
 #[path = "generic_argument_inference/copy_match.rs"]
 mod copy_match;
+#[path = "generic_argument_inference/callbacks.rs"]
+mod callbacks;

@@ -238,6 +238,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &["std.bytes"],
     },
     BundledPackage {
+        name: "std.list",
+        path: "dependencies/std.list/0.1.0/list.spx",
+        source: include_str!("../../std/list/src/list.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.log",
         path: "dependencies/std.log/0.1.0/log.spx",
         source: include_str!("../../std/log/src/log.spx"),

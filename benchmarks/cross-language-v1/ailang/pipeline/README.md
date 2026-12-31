@@ -11,7 +11,39 @@ them with a left fold. Both check each result before returning the sum.
 | 7 | 12 |
 | 1,024 | 262,656 |
 
-## What ran
+## Bundled collection operations
+
+The [bundled consumer](bundled/src/app.spx) now uses the same algorithm
+with four imports from `std.list`. The library is included with the compiler.
+There is no provider to maintain or vendor. All three callback signatures
+contribute to type inference. The application writes the pipeline as
+
+```semaprax
+fold(filter(map(range(0, n), increment), even), 0, add)
+```
+
+The interpreter, native executable and WebAssembly returned **262668**.
+The order probe returned **246**. The first failing callback still selected
+addition overflow. Signed, reversed and extreme ranges passed. Spans of
+16,777,217 and the entire signed interval failed the range precondition
+before allocation. The maximum legal allocation was not exercised.
+The alias probe renamed `map` to `transform` without changing the result.
+
+| Bundled project file | UTF-8 bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Application | 819 | 253 | 253 |
+| Test entry | 78 | 24 | 24 |
+| Manifest | 254 | 79 | 79 |
+| Total | 1,151 | 356 | 356 |
+
+This saves 53 application tokens (17%) and 389 project tokens (52%)
+against the independent-provider project below. The AILANG application
+still uses 74 fewer tokens. Repeated imports (#3878), declaration IDs
+and signature syntax contribute to that difference. These counts exclude
+the libraries shipped with either tool. The current pipeline has one
+element and accumulator type and pure callbacks (#3879, #3880).
+
+## Original dependency comparison
 
 This local macOS arm64 comparison used SEMAPRAX
 [c033ea9e86](https://github.com/wavect/semaprax/commit/c033ea9e86)
@@ -58,16 +90,19 @@ token check needs the two encodings in a local tiktoken cache.
 
 ```sh
 D=benchmarks/cross-language-v1/ailang/pipeline
+python3 -B "$D/check.py" --compiler "$SPX" --bundled --case matched
 python3 -B "$D/check.py" --compiler "$SPX" --case matched
 python3 -B "$D/check.py" --ailang "$AILANG"
 python3 -B "$D/check.py" --tokens
 ```
 
-The other SEMAPRAX case names are `order`, `failure`, `wrong` and
+With `--bundled`, use `alias`, `bounds`, `limit` and `overflow` for the extra
+range and import checks. An inconsistent inferred callback signature gives
+`SPX-T225`. Both versions support `order`, `failure`, `wrong` and
 `effect`. A decimal fold gives 246, so reversing the kept items changes
 the answer. The failure control overflows on input 1 before it can
 divide by zero on input 2. All three engines selected addition overflow.
-A wrong return type was refused with `SPX-T205`. An effectful reference
+With explicit type arguments a wrong return type was refused with `SPX-T205`. An effectful reference
 was refused with `SPX-T202` before it could print (#3875).
 
 The [linked HIR test](../../../../tests/project/generic_callback_dependency.rs)

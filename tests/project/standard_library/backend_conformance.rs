@@ -1,3 +1,6 @@
+#[path = "list_conformance.rs"]
+mod list_conformance;
+
 use std::process::Command;
 
 use semaprax::{codegen, project, wasm};
@@ -41,6 +44,10 @@ fn run_examples_and_conformance_on_compiler_stack(
     assert!(!selected.is_empty());
     let scratch = temporary("lanes");
     for package in selected {
+        if package.module == "std.list" {
+            list_conformance::run_conformance();
+            continue;
+        }
         if package.module == "std.int.decimal" {
             decimal::run_conformance();
             continue;

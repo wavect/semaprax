@@ -34,6 +34,7 @@
     {"directory": "io", "module": "std.io", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "io-lines", "module": "std.io.lines", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "jobs", "module": "std.jobs", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
+    {"directory": "list", "module": "std.list", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "log", "module": "std.log", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "log-redact", "module": "std.log.redact", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "mem", "module": "std.mem", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},

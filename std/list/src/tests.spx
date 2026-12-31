@@ -1,0 +1,35 @@
+module std.list.tests;
+use function @id("std.list.map") from std.list as transform;
+use function @id("std.list.filter") from std.list as filter;
+use function @id("std.list.fold") from std.list as fold;
+use function @id("std.list.range") from std.list as range;
+
+@id("std.list.tests.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("std.list.tests.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("std.list.tests.append_digit")
+fn append_digit(left: i64, right: i64) -> i64
+{
+    left * 10 + right
+}
+
+@id("std.list.tests.main")
+fn main() -> i64
+{
+    let values = transform<i64>(range(0, 7), increment);
+    let ordered = fold<i64>(filter<i64>(values, even), 0, append_digit);
+    let empty = fold<i64>(filter<i64>(transform<i64>(range(2, 2), increment), even), 8, append_digit);
+    let reversed = fold<i64>(range(4, -4), 9, append_digit);
+    let signed = fold<i64>(range(-2, 2), 0, append_digit);
+    let top = fold<i64>(range(9223372036854775806, 9223372036854775807), 0, append_digit);
+    if ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 { 0 } else { 1 }
+}

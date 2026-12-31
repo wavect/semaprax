@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "std-list"
+entry = "std.list.examples"
+sources = ["src/examples.spx", "src/list.spx", "src/tests.spx"]
+web_exports = ["std.list.examples.main"]
+tests = ["std.list.tests"]

@@ -6693,6 +6693,34 @@ fn saturating_abs(value: i64) -> i64
 fn saturating_mul(left: i64, right: i64) -> i64
 ```
 
+## `std.option`
+
+Package `std/option`, tier `core`, status partial. Required project profile: `scalar`. Dependency: `std.option = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.option.map`
+
+```semaprax
+fn map<T, U>(value: Option<T>, callback: fn(T) -> U) -> Option<U>
+```
+
+### `std.option.flat_map`
+
+```semaprax
+fn flat_map<T, U>(value: Option<T>, callback: fn(T) -> Option<U>) -> Option<U>
+```
+
+### `std.option.filter`
+
+```semaprax
+fn filter<T>(value: Option<T>, callback: fn(T) -> bool) -> Option<T>
+```
+
+### `std.option.get_or_else`
+
+```semaprax
+fn get_or_else<T>(value: Option<T>, fallback: T) -> T
+```
+
 ## `std.path`
 
 Package `std/path`, tier `portable`, status partial. Required project profile: `useful-data.v1`. Dependency: `std.path = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

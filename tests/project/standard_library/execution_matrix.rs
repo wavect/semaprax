@@ -76,6 +76,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.net", Test("async_net_backend_audit::async_http_net_execute_on_all_three_backends")),
         ("std.num", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
         ("std.num.overflow", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
+        ("std.option", Test("backend_conformance::option_conformance::option_executes_on_all_three_backends")),
         ("std.path", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.path.normalize", Test("path_normalize::path_normalization_executes_on_all_three_backends")),
         ("std.path.value", Test("typed_paths_execute_on_all_three_backends")),

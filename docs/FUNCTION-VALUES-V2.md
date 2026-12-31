@@ -79,3 +79,31 @@ callback templates omitted from executable reachability. Its focused workspace
 check covers exact replay and comment-only semantic stability; the
 [canonical workspace contract](CANONICAL-SEMANTIC-WORKSPACE-REVISION-V1.md) owns
 that additive projection. It grants no runtime reachability or authority.
+
+## Static Option callbacks
+
+This addition has local evidence in [the callback regression](../scripts/test-option-callbacks.py).
+It is outside the earlier collection release baseline.
+
+The [bundled definitions](../std/option/src/option.spx) are ordinary source.
+Their two-argument templates take an Option by value and a function. Admission
+requires an exact unguarded two-arm match, no extra statements, effects or
+contracts, and distinct bindings. The empty arm returns an empty Option.
+The present arm calls the callback on the payload exactly once and either
+wraps its result, returns its Option result directly, or selects the original
+payload or an empty Option using the predicate. Names and IDs alone never
+authorize this transformation.
+
+A direct call selects one explicitly identified monomorphic pure function
+with one by-value Copy scalar argument. The map result is a Copy scalar,
+flat map returns an Option of a Copy scalar and a predicate returns bool.
+The signature supplies all adapter type arguments. Any written types must
+agree. Captured closures, computed targets and ambiguous or shadowed targets
+are outside this profile. Invalid target selection reports `SPX-T287`.
+
+Each distinct template and target pair produces one ordinary checked
+function in the private program, with an identity of the form
+`template#option[target]`. The limit is 64 pairs and 1 MiB of cumulative
+template source per program. The source graph records the sorted bindings
+under `option_instances` when present. Formatting retains the templates.
+No target gains an indirect Option-return ABI.

@@ -80,6 +80,62 @@ fn member_matches_named(
 pub fn validate(program: &Program) -> Result<(), Diagnostic> {
     validate_source(program)
 }
+/// Include nested declarations when checking identities before template erasure.
+pub(crate) fn visit_declaration_ids(
+    program: &dyn ProgramSource,
+    mut insert: impl FnMut(&str) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    for function in program.function_refs() {
+        insert(&function.payload().stable_id)?;
+    }
+    for declaration in program.types() {
+        insert(&declaration.stable_id)?;
+        match &declaration.kind {
+            TypeDeclarationKind::Record { fields } => {
+                for field in fields {
+                    insert(&field.stable_id)?;
+                }
+            }
+            TypeDeclarationKind::Class { fields, methods } => {
+                for field in fields {
+                    insert(&field.stable_id)?;
+                }
+                for method in methods {
+                    insert(&method.stable_id)?;
+                }
+            }
+            TypeDeclarationKind::Variant { cases } => {
+                for case in cases {
+                    insert(&case.stable_id)?;
+                    for field in &case.fields {
+                        insert(&field.stable_id)?;
+                    }
+                }
+            }
+            TypeDeclarationKind::Resource { lifecycles } => {
+                for lifecycle in lifecycles {
+                    if let Some(id) = &lifecycle.stable_id {
+                        insert(id)?;
+                    }
+                }
+            }
+        }
+    }
+    for interface in program.interfaces() {
+        insert(&interface.stable_id)?;
+        for import in &interface.imports {
+            insert(&import.stable_id)?;
+        }
+    }
+    for protocol in program.protocols() {
+        insert(&protocol.stable_id)?;
+        for method in &protocol.methods {
+            insert(&method.stable_id)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_source(program: &dyn ProgramSource) -> Result<(), Diagnostic> {
     validate_source_with_cells(program, None)
 }
@@ -147,54 +203,7 @@ pub(crate) fn validate_source_with_cells(
             ))
         }
     };
-    for function in program.function_refs() {
-        insert(&function.payload().stable_id)?;
-    }
-    for declaration in program.types() {
-        insert(&declaration.stable_id)?;
-        match &declaration.kind {
-            TypeDeclarationKind::Record { fields } => {
-                for field in fields {
-                    insert(&field.stable_id)?;
-                }
-            }
-            TypeDeclarationKind::Class { fields, methods } => {
-                for field in fields {
-                    insert(&field.stable_id)?;
-                }
-                for method in methods {
-                    insert(&method.stable_id)?;
-                }
-            }
-            TypeDeclarationKind::Variant { cases } => {
-                for case in cases {
-                    insert(&case.stable_id)?;
-                    for field in &case.fields {
-                        insert(&field.stable_id)?;
-                    }
-                }
-            }
-            TypeDeclarationKind::Resource { lifecycles } => {
-                for lifecycle in lifecycles {
-                    if let Some(id) = &lifecycle.stable_id {
-                        insert(id)?;
-                    }
-                }
-            }
-        }
-    }
-    for interface in program.interfaces() {
-        insert(&interface.stable_id)?;
-        for import in &interface.imports {
-            insert(&import.stable_id)?;
-        }
-    }
-    for protocol in program.protocols() {
-        insert(&protocol.stable_id)?;
-        for method in &protocol.methods {
-            insert(&method.stable_id)?;
-        }
-    }
+    visit_declaration_ids(program, &mut insert)?;
     let protocols = program
         .protocols()
         .iter()

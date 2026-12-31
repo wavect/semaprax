@@ -563,7 +563,7 @@ fn every_library_module_is_self_contained_when_vendored() {
         assert!(manifest.contains(&format!("entry = \"{entry}\"")));
         assert!(manifest.contains(&format!("tests = [\"{tests}\"]")));
         std::fs::write(project.join("semaprax.toml"), manifest).unwrap();
-        if package.module == "std.list" {
+        if matches!(package.module.as_str(), "std.list" | "std.option") {
             // Callback templates use the joined program route for both entries.
             use crate::standalone_cli::{cli, stderr, stdout};
             let example = cli(&project, &["run", "."]);

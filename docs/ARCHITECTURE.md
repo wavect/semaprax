@@ -2008,6 +2008,10 @@ frame. It groups otherwise over-depth long boolean runs before constructing
 a left spine. All downstream stages consume ordinary binary expressions.
 The [language contract](RFC-0001.md) defines the limits and split rule.
 
+`src/parser/option_callbacks.rs` recognizes the closed Option adapter bodies,
+selects named pure targets, and specializes private functions before ordinary
+verification and HIR lowering. The graph reuses the same selection logic.
+
 `src/lexer.rs`, `src/parser.rs`, and `src/ast.rs` parse human-readable source.
 `ast/drop_frontier.rs` owns the four inline Program-teardown frontiers, preserving
 all original child scheduling and field destruction. Wider frontiers retain

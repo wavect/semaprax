@@ -244,3 +244,17 @@ literal form.
 
 The editor, the semantic workspace and the Project graph commands still show
 the scalar refusal for such a Project.
+
+## Inspect the joined graph
+
+Run `semaprax graph --joined PROJECT` with a directory or manifest to inspect
+the checked program including its dependency and test modules. The ordinary
+`graph PROJECT` command keeps its workspace behavior. The joined route
+returns a single `semaprax.joined-project-graph.v1` document with `project`,
+`revision`, `scope` set to `all_joined_modules`, `source_authority` and
+`target_execution` both false, and the checked `graph`. For example,
+`graph.option_instances` records the template, callback, concrete types and
+instance for [Option adapters](FUNCTION-VALUES-V2.md#static-option-callbacks).
+The revision belongs to the loaded project. Graph identities grant no
+permission to edit source or execute code. A failed load, graph refusal
+or document larger than 16 MiB produces no partial document.

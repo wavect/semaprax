@@ -1,3 +1,11 @@
+## Transform optional values with checked callbacks
+
+- [std.option](docs/STANDARD-LIBRARY-V1.md#transform-an-optional-value) adds
+  map, flat map, filter and eager fallback. Named callbacks let callers omit
+  type arguments and use `Some(x)` or `None` directly (#3844, #3980).
+- [Inspect the joined graph](docs/PROJECT-PROGRAM-V1.md#inspect-the-joined-graph)
+  to see which callback a project selected, including test modules (#3979).
+
 ## Check a proposed package against its consumers
 
 - [Package impact](docs/PACKAGE-SOURCE-CATALOG-V1.md#check-consumers-before-publishing)

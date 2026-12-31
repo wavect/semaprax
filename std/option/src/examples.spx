@@ -1,0 +1,33 @@
+module std.option.examples;
+use function @id("std.option.map") from std.option as map;
+use function @id("std.option.flat_map") from std.option as flat_map;
+use function @id("std.option.filter") from std.option as filter;
+use function @id("std.option.get_or_else") from std.option as get_or_else;
+
+@id("std.option.examples.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("std.option.examples.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("std.option.examples.keep")
+fn keep(value: i64) -> Option<i64>
+{
+    Option<i64>::Some { value: value }
+}
+
+@id("std.option.examples.main")
+fn main() -> i64
+{
+    let input = Option<i64>::Some { value: 41 };
+    let mapped = map<i64, i64>(input, increment);
+    let kept = filter<i64>(flat_map<i64, i64>(mapped, keep), even);
+    let empty = Option<i64>::None {};
+    if get_or_else<i64>(kept, 0) == 42 && get_or_else<i64>(empty, 7) == 7 { 0 } else { 1 }
+}

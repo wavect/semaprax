@@ -355,6 +355,13 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             graph_batch::run()
         }
         CommandId::Graph => {
+            if let [flag, project] = &args[1..] {
+                if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
+                    let output = cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
+                    println!("{output}");
+                    return Ok(());
+                }
+            }
             let path = cli::graph::parse(&args[1..])?;
             if let Some(output) =
                 cli::graph::project_output(&path).map_err(|errors| report(&errors, false))?

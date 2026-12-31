@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 55 packages are listed in `std/packages.json`:
-  eleven `core`, thirty `portable`, eight `alloc`, three `hosted`, one
+- Status: versioned reference; 56 packages are listed in `std/packages.json`:
+  twelve `core`, thirty `portable`, eight `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -40,6 +40,24 @@ closures already exist. They are not a completed `std.iter` package or a general
 Iterator interface. Linked Agent migration and durable recovery likewise exist
 under their own runtime contracts; running ordinary `std.agent` functions on
 native/Wasm does not execute Agent stages on those backends.
+
+## Transform an optional value
+
+Add `std.option = "^0.1.0"` under `[dependencies]` and omit the profile.
+The [consumer](../benchmarks/cross-language-v1/ailang/option/compact.spx)
+uses the same operations on the interpreter, native and Web targets.
+
+- `map(Some(5), positive)` calls `positive(5)` once and wraps its result.
+  The output payload can differ from the input.
+- `flat_map(value, choose)` uses the returned Option directly.
+- `filter(value, keep)` keeps the payload if the predicate holds.
+- `get_or_else<i64>(value, 7)` uses 7 for an absent value. Both arguments
+  are evaluated in order before the call, including the fallback.
+
+The first three skip their callback on `None` and propagate its failures on
+`Some`. Use a [named, pure callback](FUNCTION-VALUES-V2.md#static-option-callbacks)
+with an explicit identity. Inspect its concrete types with
+`semaprax graph --joined .`.
 
 ## Integer ranges and list pipelines
 

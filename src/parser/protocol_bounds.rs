@@ -39,12 +39,34 @@ mod composed_closures;
 mod effect_rows;
 pub(super) use effect_rows::inferred_calls;
 
+#[path = "option_callbacks.rs"]
+mod option_callbacks;
+pub(super) use option_callbacks::Hints as OptionHints;
+
 pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
+    lower_with_options(program, &mut Vec::new())
+}
+
+pub(crate) fn option_instances(program: &Program) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    if option_callbacks::present(program) && lower_with_options(program, &mut rows).is_ok() {
+        rows.sort_by(|a, b| a["instance_id"].as_str().cmp(&b["instance_id"].as_str()));
+        return rows;
+    }
+    Vec::new()
+}
+
+fn lower_with_options(
+    program: &Program,
+    rows: &mut Vec<serde_json::Value>,
+) -> Result<Option<Program>, Diagnostic> {
     let protocols = lower_protocols(program)?;
     let effects = effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut Vec::new())?;
     let composed =
         composed_closures::lower(effects.as_ref().or(protocols.as_ref()).unwrap_or(program))?;
-    Ok(composed.or(effects).or(protocols))
+    let prior = composed.or(effects).or(protocols);
+    let options = option_callbacks::lower(prior.as_ref().unwrap_or(program), rows)?;
+    Ok(options.or(prior))
 }
 
 pub(crate) fn effect_instances(program: &Program) -> Vec<serde_json::Value> {

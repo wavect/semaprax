@@ -291,6 +291,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.option",
+        path: "dependencies/std.option/0.1.0/option.spx",
+        source: include_str!("../../std/option/src/option.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.path",
         path: "dependencies/std.path/0.1.0/path.spx",
         source: include_str!("../../std/path/src/path.spx"),

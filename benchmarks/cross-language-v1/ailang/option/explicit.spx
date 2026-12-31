@@ -1,0 +1,38 @@
+module consumer.app;
+use function @id("std.option.map") from std.option as map;
+use function @id("std.option.flat_map") from std.option as flat_map;
+use function @id("std.option.filter") from std.option as filter;
+use function @id("std.option.get_or_else") from std.option as get_or_else;
+
+@id("consumer.positive")
+fn positive(x: i64) -> bool
+{
+    x > 0
+}
+
+@id("consumer.choose")
+fn choose(flag: bool) -> Option<i64>
+{
+    if flag { Option<i64>::Some { value: 42 } } else { Option<i64>::None {} }
+}
+
+@id("consumer.keep")
+fn keep(x: i64) -> bool
+{
+    x > 10
+}
+
+@id("consumer.small")
+fn small(x: i64) -> bool
+{
+    x < 10
+}
+
+@id("consumer.main")
+fn main() -> i64
+{
+    let good = get_or_else<i64>(filter<i64>(flat_map<bool, i64>(map<i64, bool>(Option<i64>::Some { value: 5 }, positive), choose), keep), 7);
+    let empty = get_or_else<i64>(filter<i64>(flat_map<bool, i64>(map<i64, bool>(Option<i64>::Some { value: -5 }, positive), choose), keep), 7);
+    let dropped = get_or_else<i64>(filter<i64>(flat_map<bool, i64>(map<i64, bool>(Option<i64>::Some { value: 5 }, positive), choose), small), 9);
+    if good == 42 && empty == 7 && dropped == 9 { 42 } else { -1 }
+}

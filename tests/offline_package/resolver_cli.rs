@@ -231,6 +231,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         ("semaprax graph --batch-json\n", ""),
+        ("semaprax graph --joined PROJECT\n", ""),
         ("semaprax check --verdict-json\n", ""),
         ("semaprax check --triage-json\n", ""),
         ("semaprax check --brief-json\n", ""),

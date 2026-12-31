@@ -11606,6 +11606,69 @@
           "effects": [],
           "ensures": 0,
           "head": [
+            "fn map<T, U>(value: Option<T>, callback: fn(T) -> U) -> Option<U>"
+          ],
+          "id": "std.option.map",
+          "kind": "function",
+          "name": "map",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn flat_map<T, U>(value: Option<T>, callback: fn(T) -> Option<U>) -> Option<U>"
+          ],
+          "id": "std.option.flat_map",
+          "kind": "function",
+          "name": "flat_map",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn filter<T>(value: Option<T>, callback: fn(T) -> bool) -> Option<T>"
+          ],
+          "id": "std.option.filter",
+          "kind": "function",
+          "name": "filter",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn get_or_else<T>(value: Option<T>, fallback: T) -> T"
+          ],
+          "id": "std.option.get_or_else",
+          "kind": "function",
+          "name": "get_or_else",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.option = \"^0.1.0\"",
+      "module": "std.option",
+      "package": "std/option",
+      "required_profile": "scalar",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "core"
+    },
+    {
+      "declarations": [
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
             "fn is_absolute(path: borrow Slice<u8>) -> bool"
           ],
           "id": "std.path.is_absolute",

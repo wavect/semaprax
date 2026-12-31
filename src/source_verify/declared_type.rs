@@ -797,7 +797,7 @@ pub(super) fn function_reaches_any(
     false
 }
 
-pub(super) fn validation_specialize_function(
+pub(crate) fn validation_specialize_function(
     function: &Function,
     arguments: &[Type],
 ) -> Option<Function> {

@@ -3,6 +3,106 @@
 //! module.
 use super::{cli, report, write_package_resolver_stdout};
 
+pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
+    let [source, flag, version] = args else {
+        eprintln!("usage: semaprax package subject FILE --version X.Y.Z");
+        return Err(2);
+    };
+    if source.is_empty()
+        || source.starts_with('-')
+        || flag != "--version"
+        || version.is_empty()
+        || version.starts_with('-')
+    {
+        eprintln!("usage: semaprax package subject FILE --version X.Y.Z");
+        return Err(2);
+    }
+    let generated = semaprax::package_report_v2::generate(
+        std::path::Path::new(source),
+        &semaprax::package_report_v2::PackageReportV2Options::default(),
+    )
+    .map_err(|errors| report(&errors, false))?;
+    let checked = semaprax::package_report_v2::verify_envelope(&generated)
+        .map_err(|error| report(&[error], false))?;
+    let coordinate = semaprax::package_lock_v3::Coordinate {
+        package: checked.package,
+        version: version.clone(),
+    };
+    let subject = semaprax::package_lock_v3::create_subject(&coordinate, &generated, &[], &[])
+        .map_err(|errors| report(&errors, false))?;
+    semaprax::package_lock_v3::verify_dependency_subject(&subject)
+        .map_err(|error| report(&[error], false))?;
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    out.write_all(subject.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|_| {
+            eprintln!("cannot write dependency subject to standard output");
+            1u8
+        })?;
+    Ok(())
+}
+
+pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
+    use semaprax::project::{self, ImageFacetOptions, ProjectSemanticImage};
+    let usage = || {
+        eprintln!("usage: semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]");
+        2u8
+    };
+    let [path, template, rest @ ..] = args else {
+        return Err(usage());
+    };
+    if args.iter().any(String::is_empty) || path.starts_with('-') || template.starts_with('-') {
+        return Err(usage());
+    }
+    let mut required = None;
+    let mut cursor = None;
+    let mut page_size = None;
+    let mut pairs = rest.iter().map(String::as_str);
+    while let Some(flag) = pairs.next() {
+        let value = pairs
+            .next()
+            .filter(|v| !v.starts_with('-'))
+            .ok_or_else(usage)?;
+        match flag {
+            "--require" if required.is_none() => required = Some(value),
+            "--cursor" if cursor.is_none() => cursor = Some(value),
+            "--page-size" if page_size.is_none() && value.bytes().all(|b| b.is_ascii_digit()) => {
+                page_size = Some(value.parse::<usize>().map_err(|_| usage())?);
+            }
+            _ => return Err(usage()),
+        }
+    }
+    let options = ImageFacetOptions::new(page_size.unwrap_or(32), 1024 * 1024)
+        .map_err(|errors| report(&errors, false))?;
+    let manifest = cli::project::resolve_positional(path.into());
+    let bytes = project::with_authenticated_project(&manifest, |snapshot| {
+        // The image includes test roots. A caller requesting an executable
+        // instance needs the exact template pair in the entry closure.
+        if let Some(id) = required {
+            if !snapshot
+                .entry_program()
+                .function_instances
+                .iter()
+                .any(|instance| {
+                    instance.template.as_str() == template && instance.id.as_str() == id
+                })
+            {
+                return Err(vec![semaprax::diagnostic::Diagnostic::io(
+                    "SPX-G227",
+                    "required instance is unavailable in this template's entry program",
+                )]);
+            }
+        }
+        let image =
+            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
+        image.function_instances(image.image_digest(), template, cursor, options)
+    })
+    .map_err(|errors| report(&errors, false))?;
+    println!("{bytes}");
+    Ok(())
+}
+
 pub(super) fn package_lock(args: &[String]) -> Result<(), u8> {
     match cli::package_lock::run(args) {
         Ok(lock) => {

@@ -74,6 +74,90 @@ the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
 
+## Import a generic function
+
+Give a reusable function a persistent identity. Save this provider as
+`identity.spx` outside the consumer's listed modules.
+
+```text
+module acme.generic;
+
+@id("acme.generic.identity")
+fn identity<T>(value: T) -> T
+{
+    value
+}
+
+@id("acme.generic.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+From the consumer directory, create a fresh dependency file. The shell
+opens the redirection target before the compiler runs. Avoid overwriting
+an existing working file.
+
+```sh
+mkdir -p vendor
+semaprax package subject identity.spx --version 1.0.0 > vendor/acme-generic.subject.json
+```
+
+In `semaprax.toml`, select that exact file and a compatible range.
+
+```toml
+[dependencies]
+acme.generic = "^1.0.0"
+
+[dependency-sources]
+acme.generic = "vendor/acme-generic.subject.json"
+```
+
+The consumer imports by provider module and function ID. A local alias
+does not change the provider's identity. This module calls the same
+function at two concrete types.
+
+```text
+module consumer.api;
+use function @id("acme.generic.identity") from acme.generic as identity;
+
+@id("consumer.answer")
+fn answer() -> i64
+{
+    let number = identity<i64>(41);
+    let enabled = identity<bool>(true);
+    if enabled { number + 1 } else { 0 }
+}
+```
+
+Call `consumer.answer` from the application entry point. The
+[complete runnable fixture](../scripts/test-package-subject.py)
+includes the manifest, entry, tests and a scalar Web export.
+Format the consumer, create its lock once and verify it before use.
+
+```sh
+semaprax fmt .
+semaprax lock . --write
+semaprax lock . --verify
+semaprax package instances . acme.generic.identity
+semaprax run .
+```
+
+The imported body must be self-contained and effect-free for this route.
+Parameters are passed by value. Signatures use Copy scalars and direct
+type parameters. A call to a provider-local helper or a caller declaration
+that captures a builtin name prevents a portable import. Each concrete
+call still goes through ordinary type, ownership and target checks.
+
+Report v2 classifies the template as `generic_function` under
+`unproven_exports`. The checked source in Subject v3 supplies the template
+to the Project linker. Project graph v8 tracks its imported identity.
+The [instance list](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md) binds
+the resulting substitutions to the provider path and Project revision.
+Only the monomorphic `consumer.answer` crosses the scalar Web ABI.
+This route does not establish a generic foreign calling convention.
+
 ## Rust crate inputs
 
 `[rust-dependencies]` has at most 32 strictly byte-sorted Cargo package names.

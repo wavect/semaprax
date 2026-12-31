@@ -389,6 +389,11 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             cli::change::run(preview, |errors| report(errors, false))
         }
         CommandId::Package => {
+            match args.get(1).map(String::as_str) {
+                Some("subject") => return supply_chain::package_subject(&args[2..]),
+                Some("instances") => return supply_chain::package_instances(&args[2..]),
+                _ => {}
+            }
             let rewritten = cli::package::long_form(&args[1..])?;
             run(rewritten, host)
         }

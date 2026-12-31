@@ -256,16 +256,38 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
+semaprax package subject FILE --version X.Y.Z
+semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]
 semaprax package report <file> [--max-bytes N]
 semaprax package lock <subject.json>... [--max-bytes N]
 semaprax package resolve <subject.json>... --require <package>:<range> [--require ...] --target <native64|wasm32> [--allow-capability <capability>]... [--max-bytes N]
 ```
 
-`package` is the 1.0 namespace over the offline package routes. Each
-subcommand is rewritten to its long-form command (`package-report`,
-`package-lock`, `package-resolve`) with the same operands and re-enters the
-dispatcher, so stdout, stderr, and status are the owning route's own; the
-grammar, bounds, and diagnostics of [Package Report v1](PACKAGE-REPORT-V1.md),
+`package subject` packages one self-contained source file as a verified
+[Subject v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). It derives the package
+name from the checked module and uses the caller's exact version. The
+[Report v2](PACKAGE-REPORT-V2.md) includes the canonical source. The
+command supplies empty dependency and capability lists and emits exact
+envelope bytes on stdout without a final newline. Redirect them to a
+fresh file. The command performs no publication or dependency acquisition.
+See [import a generic function](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
+for a working example.
+
+`package instances` reads a directory or manifest and emits the existing
+[function instance inventory](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md)
+as one JSON line. The CLI default is 32 rows per page with a 1 MiB ceiling.
+Use a page size from 1 to 128 and pass the previous `next_cursor` with
+the same page size. Selection covers retained instances, including test
+code. Use `--require` with an exact `instance_id` to require membership
+in the linked entry program for that template, independently of the page.
+A missing template or required instance gives `SPX-G227`. An out-of-range
+page size gives `SPX-G228` and a stale cursor gives `SPX-G229`.
+Verify the project lock explicitly when using a pinned deployment.
+
+The original `report`, `lock` and `resolve` subcommands each use their
+long-form command (`package-report`, `package-lock`, `package-resolve`)
+with the same operands and return its stdout, stderr and status. The
+grammar, bounds and diagnostics of [Package Report v1](PACKAGE-REPORT-V1.md),
 [Offline Package Lock v1](OFFLINE-PACKAGE-LOCK-V1.md), and
 [Offline Package Resolver v1](OFFLINE-PACKAGE-RESOLVER-V1.md) are unchanged.
 The usage recovery hint printed after a rejected invocation names the verb

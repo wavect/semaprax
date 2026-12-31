@@ -1,3 +1,11 @@
+## Share a generic function between packages
+
+- [Package a source file](docs/PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
+  with `semaprax package subject`. A second project can import a portable
+  function by stable ID and use it at several scalar types.
+  `semaprax package instances` lists the checked substitutions and can
+  require an exact instance in the entry program (#3815, #3870, #3871).
+
 ## Prove alternating helpers and upgrade shared Web apps
 
 - [Choose rank fields](scripts/graph_review/VERIFY-CONTRACTS.md#choose-rank-fields-for-a-recursive-group)

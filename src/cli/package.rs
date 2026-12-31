@@ -4,7 +4,7 @@
 //! owning route's own.
 
 const USAGE: &str =
-    "package accepts exactly `report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

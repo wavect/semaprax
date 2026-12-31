@@ -22,6 +22,7 @@ def replay(
     stack,
     events,
     dependencies,
+    adapter=None,
     index=None,
     tuple_fields=None,
 ):
@@ -141,6 +142,28 @@ def replay(
     expected = regression.POST
     if phase == "requires":
         expected = dict(regression.POST, status=dict(regression.POST["status"], code=1))
+    if adapter is not None:
+        require(
+            overflow is None
+            and adapter
+            in (
+                ("semaprax.text.v1", 1),
+                ("semaprax.text.v1", 2),
+                ("semaprax.convert.v1", 1),
+            ),
+            "unrecognized text status",
+        )
+        domain, code = adapter
+        expected = {
+            "kind": "failed",
+            "status": {
+                "schema": "semaprax.status.v1",
+                "domain_id": domain,
+                "code": code,
+                "class": "adapter",
+                "retryable": False,
+            },
+        }
     if overflow is not None:
         require(overflow in (1, 2, 3), "unrecognized arithmetic status")
         expected = {

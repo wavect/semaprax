@@ -259,6 +259,7 @@ class Fault:
     overflow: int | None
     prior: tuple
     step: range_contracts.Step | None
+    adapter: tuple | None = None
 
     def trace(self, model):
         events = []
@@ -285,13 +286,17 @@ class Fault:
                     "invalid failing index",
                 )
                 extra["index"] = index.as_long()
+        if self.adapter:
+            extra["adapter"] = self.adapter
         if self.clause is not None:
             events.append(
                 dict(
                     function=self.stack[-1],
                     phase=self.phase,
                     clause=self.clause,
-                    outcome="aborted" if self.overflow or self.step else "failed",
+                    outcome="aborted"
+                    if self.overflow or self.adapter or self.step
+                    else "failed",
                 )
             )
         return dict(
@@ -327,6 +332,7 @@ class Lower:
         self.remaining = 512
         self.step = None
         self.range_facts = []
+        self.text_choices = None
         self.path = z3.BoolVal(True)
         self.faults = []
 
@@ -338,9 +344,15 @@ class Lower:
         finally:
             self.path = previous
 
-    def fail_if(self, condition, overflow=None):
+    def fail_if(self, condition, overflow=None, *, adapter=None):
         fault = Fault(
-            self.stack, self.phase, self.clause, overflow, tuple(self.events), self.step
+            self.stack,
+            self.phase,
+            self.clause,
+            overflow,
+            tuple(self.events),
+            self.step,
+            adapter,
         )
         self.faults.append((condition, fault))
 
@@ -417,6 +429,88 @@ class Lower:
         require(item.kind == ty, "unexpected scalar type")
         return item.value
 
+    def byte_string(self, value):
+        require(
+            self.text_choices is not None
+            and len(self.stack) == 1
+            and self.step is None,
+            "unsupported nested text operation",
+        )
+        return record_utf8.under_guard(
+            record_utf8.field(value, self.text_choices), self.path
+        )
+
+    def text_operation(self, key, args, env):
+        def read(index):
+            return self.byte_string(self.scalar(args[index], env, "string"))
+
+        def refuse(condition, domain, code):
+            self.fail_if(
+                z3.simplify(z3.And(self.path, condition)), adapter=(domain, code)
+            )
+
+        if key == "core.str.char-at" and len(args) == 2:
+            view, offset = args
+            require(
+                view["kind"] == "byte_view"
+                and view["operation"] == "core.string.as-str"
+                and not view["place"]["projections"]
+                and offset["kind"] == "usize",
+                "unsupported character access",
+            )
+            value = self.byte_string(env[view["place"]["root"]].value)
+            index = z3.IntVal(int(offset["value"]))
+            value = record_utf8.covered(value, self.path, end=index + 1)
+            refuse(
+                z3.Or(
+                    index < 0,
+                    index >= value.length,
+                    z3.Not(record_utf8.boundary(value, index)),
+                ),
+                "semaprax.convert.v1",
+                1,
+            )
+            return Term("char", record_utf8.character(value, index))
+
+        require(args, "unsupported text operation")
+        text = read(0)
+        if key == "core.string.concat" and len(args) == 2:
+            return Term(
+                "string", record_utf8.join(text, read(1), self.path, self.range_facts)
+            )
+        if key == "core.string.find" and len(args) == 3:
+            needle = read(1)
+            start = self.scalar(args[2], env, "i64")
+            text = record_utf8.covered(text, self.path, search=(needle.data, start))
+            refuse(z3.Or(start < 0, start > text.length), "semaprax.text.v1", 1)
+            return Term("i64", z3.IndexOf(text.data, needle.data, start))
+        if key == "core.string.slice" and len(args) == 3:
+            start = self.scalar(args[1], env, "i64")
+            end = self.scalar(args[2], env, "i64")
+            text = record_utf8.covered(text, self.path, end=end)
+            refuse(
+                z3.Or(start < 0, start > end, end > text.length), "semaprax.text.v1", 1
+            )
+            refuse(
+                z3.Not(
+                    z3.And(
+                        record_utf8.boundary(text, start),
+                        record_utf8.boundary(text, end),
+                    )
+                ),
+                "semaprax.text.v1",
+                2,
+            )
+            return Term(
+                "string",
+                record_utf8.Field(
+                    end - start,
+                    z3.SubString(text.data, start, end - start),
+                    self.text_choices,
+                ),
+            )
+        raise ValueError("unsupported text operation")
+
     def lower(self, n, env):
         k, ty = n["kind"], n["type_id"]
         if k == "place":
@@ -434,6 +528,8 @@ class Lower:
                 require(statement["kind"] == "let", "only immutable bindings admitted")
                 bind(local, statement["binding"], self.expr(statement["value"], local))
             return self.expr(n["tail"], local)
+        if k == "char" and self.text_choices is not None:
+            return Term("char", record_utf8.encode(chr(n["value"])))
         if k == "string":
             return Term("string", n["value"])
         if k == "bool":
@@ -512,6 +608,8 @@ class Lower:
                     "unsupported text search",
                 )
                 return Term("bool", text.contains(needle))
+            if n["callee"] in record_utf8.OPERATIONS:
+                return self.text_operation(n["callee"], args, env)
             if n["callee"] == "core.string.starts_with" and len(args) == 2:
                 text, prefix = (self.scalar(arg, env, "string") for arg in args)
                 require(isinstance(text, TEXT_TYPES), "expected a record string")
@@ -535,7 +633,12 @@ class Lower:
                 right = self.branch(take, n["right"], env, "bool")
                 return Term("bool", (z3.And if op == "&&" else z3.Or)(a.value, right))
             b = self.expr(n["right"], env)
+            if a.kind == b.kind == "char" and op in ("==", "!="):
+                return Term("bool", COMPARE[op](a.value, b.value))
             if a.kind == b.kind == "string" and op in ("==", "!="):
+                if self.text_choices is not None and len(self.stack) == 1:
+                    left, right = self.byte_string(a.value), self.byte_string(b.value)
+                    return Term("bool", COMPARE[op](left.data, right.data))
                 text, literal = (
                     (a.value, b.value)
                     if isinstance(a.value, TEXT_TYPES)
@@ -760,14 +863,7 @@ def proof_input(nodes, node, *, exact=False):
 def prove(compiler, binary, data, nodes, node, group=None):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     param = params[0]
-    exact = any(
-        (key == "core.string.contains" and key not in nodes)
-        or (
-            key.endswith(".string_ends_with")
-            and len(nodes.get(key, {}).get("params", [])) == 2
-        )
-        for key in node["calls"]
-    )
+    exact = record_utf8.needs_bytes(node, nodes)
     inputs = proof_input(nodes, node, exact=exact)
     if isinstance(inputs, Input):
         import record_induction
@@ -779,6 +875,9 @@ def prove(compiler, binary, data, nodes, node, group=None):
                 compiler, binary, data, nodes, node, inputs, sites, group
             )
     lower = Lower(nodes, node)
+    if exact:
+        require(isinstance(inputs, Input), "unsupported scalar text operation")
+        lower.text_choices = inputs.choices
     env = {param["id"]: inputs.term}
     lower.range_facts.extend(inputs.constraints)
     guards = []
@@ -909,6 +1008,7 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
             "semaprax.graph.v15",
             "semaprax.graph.v21",
             "semaprax.graph.v22",
+            "semaprax.graph.v69",
             "semaprax.graph.v77",
         )
         and graph["view"] == {"kind": "module"}
@@ -926,6 +1026,11 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         "unsupported declaration",
     )
     functions = [n for n in nodes.values() if n["kind"] == "function"]
+    if graph["schema"] == "semaprax.graph.v69":
+        require(
+            any("core.str.char-at" in n["calls"] for n in functions),
+            "unsupported character graph",
+        )
     if graph["schema"] == "semaprax.graph.v77":
         require(
             any(

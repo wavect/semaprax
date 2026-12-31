@@ -1,3 +1,10 @@
+## Prove computed text and checked positions
+
+- [Compare constructed UTF-8 strings](scripts/graph_review/VERIFY-CONTRACTS.md#computed-text-and-byte-positions)
+  by exact bytes and check that concatenation respects the length limit (#3953).
+- Verify search offsets, slices and literal-offset character reads. Replay
+  the first invalid range or split scalar in the interpreter (#3954).
+
 ## Verify literal searches and resolve callback names
 
 - [Verify UTF-8 suffix and containment claims](scripts/graph_review/VERIFY-CONTRACTS.md#literal-text-searches)

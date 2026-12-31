@@ -505,7 +505,8 @@ The [record checker](record_contracts.py) checks each authored function with
 contracts and lists uncontracted functions, including an uncontracted
 `main`, in `scope.excluded`. It accepts compiler module graphs v10, v21 and v22
 and quantified v15 modules with no permits. The literal suffix profile
-also accepts a v77 graph with the checked helper described below. It requires persistent explicit function and record IDs,
+also accepts a v77 graph with the checked helper described below. Character
+access uses a v69 graph. The checker requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Acyclic functions may also return a canonical
@@ -923,12 +924,58 @@ the same. The helper is included in replay checks. The proof assumes
 successful allocation for copies, as indicated by `runtime_limits_proved`
 being false.
 
-Only direct literal searches in acyclic roots are supported. Computed
-patterns, recursive search and searches inside expanded callees remain
+Containment and suffix checks accept direct literal patterns in acyclic
+roots. Computed patterns for these operations, recursive search and
+searches inside expanded callees remain
 outside the profile. The existing per-function literal and witness limits
 apply. Each query has a one-second timeout and a Z3 resource limit of
 100,000. Unknown solver results remain incomplete. A refutation must
 supply an exact UTF-8 witness and reproduce the failure on the interpreter.
+
+### Computed text and byte positions
+
+The same UTF-8 model compares computed strings by their complete bytes.
+It preserves NUL and distinguishes a precomposed `é` from `e` followed by
+U+0301. In a direct acyclic record body, guard a join with a bound on the
+input. For example, `string_len(text) <= 16777214` leaves room for the two
+bytes prepended by `string_concat("é", text)`. The call consumes `text`.
+The [concatenation checks](test_record_concat.py) exercise a guard on an
+optional payload and replay wrong equal-length results.
+
+The checker must prove the [16 MiB join limit](../../docs/TEXT-TOOLKIT-V1.md#longest-text)
+before constructing a symbolic result. A separate integer check drops
+sequence-dependent assumptions and considers the current path, including
+earlier guards. An insufficient bound or an inconclusive check leaves the
+proof incomplete. The 256-byte witness limit never restricts the admitted
+input domain. Allocation, total live memory and smaller target-specific
+limits are outside this result.
+
+The [position checks](test_record_positions.py) use the first matching
+byte offset as a slice endpoint. For a known prefix, an earlier complete
+hit remains the first hit in the full text. A miss in the prefix still
+requires checking the rest of the text.
+
+```semaprax
+if string_starts_with(text, "é:") {
+    let at = string_find(text, ":", 0);
+    if at >= 0 { string_slice(text, 0, at) == "é" } else { false }
+} else { true }
+```
+
+- `string_find` returns −1 for a miss. An empty needle at a valid byte
+  offset matches there, even inside a scalar.
+- `string_slice` checks the range first. An invalid range or search
+  offset selects `semaprax.text.v1` code 1. Splitting a UTF-8 scalar
+  with an otherwise valid range selects code 2.
+- `str_char_at(string_as_str(text), 0usize)` reads one scalar at a literal
+  byte offset. Missing and interior positions select `semaprax.convert.v1`
+  code 1. The v69 profile compares characters for equality or inequality.
+
+The verifier checks arguments in source order and follows lazy conditions.
+Only the first executed failure is replayed. A replay must match its
+domain, code, function and contract trace. Dynamic character offsets,
+recursive operations and searches inside expanded callees remain outside
+this profile.
 
 ### Optional text comparisons
 

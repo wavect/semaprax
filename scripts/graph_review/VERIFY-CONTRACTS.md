@@ -300,6 +300,9 @@ a supported one. The verifier compares the solver's complete set of
 functions, templates and instances with the linked entry before reporting
 success. A template's summary covers those instances alone. It establishes
 no theorem for arbitrary types. Unused templates are outside this scope.
+To prove a selected provider template without a concrete caller, use
+[the equality-partition checker](TEMPLATES.md#prove-an-unused-template-in-a-locked-package)
+with the same manifest, package name and declaration ID.
 
 For example, the [generic regression](../test-locked-contracts.py) calls
 `choose<i64>(41, 7)` and `choose<bool>(true, false)`. The helper promises

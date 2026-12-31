@@ -81,7 +81,7 @@ def provider(root, text):
     (root / "vendor/math.json").write_bytes(subject)
 
 
-def fixture(root, app=APP, helper=PROVIDER):
+def fixture(root, app=APP, helper=PROVIDER, manifest=MANIFEST):
     (root / "src").mkdir()
     (root / "vendor").mkdir()
     for path, text in [
@@ -89,7 +89,7 @@ def fixture(root, app=APP, helper=PROVIDER):
         ("src/first.spx", FIRST),
         ("src/second.spx", SECOND),
         ("src/tests.spx", TESTS),
-        ("semaprax.toml", MANIFEST),
+        ("semaprax.toml", manifest),
     ]:
         (root / path).write_text(text)
     provider(root, helper)

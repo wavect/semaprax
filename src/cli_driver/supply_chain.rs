@@ -98,6 +98,21 @@ pub(super) fn package_instances(args: &[String]) -> Result<(), u8> {
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         image.function_instances(image.image_digest(), template, cursor, options)
     })
+    .or_else(|errors| {
+        if !project::ProjectProgram::may_follow(&errors) {
+            return Err(errors);
+        }
+        project::joined_instances(&manifest, template, required, cursor, options).map_err(
+            |mut cause| {
+                // Keep the original portability refusal when a replacement
+                // provider also breaks type checking in the joined linker.
+                if cause.is_empty() || cause.iter().any(|d| d.code.starts_with("SPX-T")) {
+                    cause.extend(errors);
+                }
+                cause
+            },
+        )
+    })
     .map_err(|errors| report(&errors, false))?;
     println!("{bytes}");
     Ok(())

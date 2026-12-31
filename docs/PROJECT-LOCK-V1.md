@@ -15,6 +15,10 @@ Rendering uses only the authenticated snapshot. Verification re-renders and
 compares exact bytes, so source, manifest, or compiler drift fails closed.
 Commands are explicit; `check` never writes or verifies the lock implicitly.
 
+[Program Lock v1](PROJECT-PROGRAM-V1.md#program-lock-v1) covers applications
+that require the joined linker. It has a separate schema and the same
+explicit print, write and verify commands.
+
 ## Commands
 
 ```text

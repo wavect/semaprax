@@ -30,9 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{
-    load_snapshot_building, ProjectHostAccess, ProjectManifest, ProjectProfile, TEST_CASE_PREFIX,
-};
+use super::{ProjectHostAccess, ProjectManifest, ProjectProfile, TEST_CASE_PREFIX};
 use crate::ast::{Function, ModuleUse, ModuleUseKind, ParamMode, Program, Span, Type};
 use crate::ast::{TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
@@ -40,7 +38,9 @@ use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+pub(super) mod evidence;
 mod exports;
+mod inventory;
 mod names;
 mod testing;
 mod unreached;
@@ -85,6 +85,7 @@ struct Layout {
 }
 
 struct Part {
+    module: String,
     path: String,
     /// The bytes and the line breaks before the module.
     bytes: usize,
@@ -340,37 +341,40 @@ impl Layout {
 /// checked their paths and their canonical text; the program is verified from
 /// the bytes read here.
 fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
-    let mut held = None;
-    let loaded = load_snapshot_building(
+    with_held_program(manifest_path, |_, program| Ok(program))
+}
+
+struct Inputs {
+    manifest: ProjectManifest,
+    sources: Vec<SemanticWorkspaceSource>,
+}
+
+fn with_held_program<T>(
+    manifest_path: &Path,
+    operation: impl FnOnce(&mut super::ProjectSnapshot<Inputs>, ProjectProgram) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    let (snapshot, ()) = super::snapshot_building::load_snapshot_building_with_controls(
         manifest_path,
         ProjectHostAccess::Generic,
-        |manifest, sources| {
-            held = Some((manifest, sources));
-            Err::<(Arc<super::ProjectRevision>, ()), Vec<Diagnostic>>(Vec::new())
+        |manifest, mut sources, _| {
+            if manifest.project_profile() != ProjectProfile::ScalarV1
+                || !manifest.law_sources().is_empty()
+                || !manifest.rust_async_exports().is_empty()
+            {
+                return Err(Refusal::new());
+            }
+            // The modules of `std.*` are in the compiler, those of other packages in
+            // the files that the manifest lists.
+            super::standard_dependencies::extend_sources(&manifest, &mut sources)?;
+            Ok::<_, Refusal>((Arc::new(Inputs { manifest, sources }), ()))
         },
-    );
-    if let Err(errors) = loaded {
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-    }
-    let Some((manifest, mut sources)) = held else {
-        return Err(Refusal::new());
-    };
-    if manifest.project_profile() != ProjectProfile::ScalarV1
-        || !manifest.law_sources().is_empty()
-        || !manifest.rust_async_exports().is_empty()
-    {
-        return Err(Refusal::new());
-    }
-    // The modules of `std.*` are in the compiler, those of other packages in
-    // the files that the manifest lists.
-    super::standard_dependencies::extend_sources(&manifest, &mut sources)?;
-    let root = std::fs::canonicalize(manifest_path)
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
-    link_sources(&manifest, &sources, root)
+    )?;
+    super::with_snapshot_operation(snapshot, |held| {
+        let inputs = &held.revision;
+        let program = link_sources(&inputs.manifest, &inputs.sources, held.root.clone())?;
+        held.recheck()?;
+        operation(held, program)
+    })
 }
 
 fn link_sources(
@@ -553,6 +557,7 @@ fn parse<'a>(
             })
             .collect();
         layout.parts.push(Part {
+            module: program.module.clone(),
             path: source.path.clone(),
             bytes,
             lines,

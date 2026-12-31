@@ -89,6 +89,7 @@ mod project_lock;
 mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod program_link;
+pub use program_link::evidence::{joined_instances, with_program_lock};
 pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
 mod public_utf8_api;
 #[cfg(test)]
@@ -744,9 +745,9 @@ impl ProjectSource {
 }
 
 /// An invocation-local authenticated project snapshot.
-pub struct ProjectSnapshot {
+pub struct ProjectSnapshot<R = ProjectRevision> {
     root: PathBuf,
-    revision: Arc<ProjectRevision>,
+    revision: Arc<R>,
     host_policy: Option<host_policy::SelectedStrictLaw>,
     declared_inputs: Vec<DeclaredPathSelection>,
     held_manifest: HeldFile,
@@ -1289,7 +1290,10 @@ impl ProjectSnapshot {
         self.recheck()
             .map_err(|drift| self.publication_uncertainty(drift))
     }
+}
 
+// Both linkers retain the same file identities and publication checks.
+impl<R> ProjectSnapshot<R> {
     fn publication_uncertainty(&self, mut drift: Vec<Diagnostic>) -> Vec<Diagnostic> {
         let Some(subject) = self.published_subject else {
             return drift;
@@ -1351,9 +1355,9 @@ pub(crate) fn require_host_law_workspace_admission(
     host_policy::require_workspace_admission(root, permit)
 }
 
-fn with_snapshot_operation<T>(
-    mut snapshot: ProjectSnapshot,
-    operation: impl FnOnce(&mut ProjectSnapshot) -> Result<T, Vec<Diagnostic>>,
+fn with_snapshot_operation<T, R>(
+    mut snapshot: ProjectSnapshot<R>,
+    operation: impl FnOnce(&mut ProjectSnapshot<R>) -> Result<T, Vec<Diagnostic>>,
 ) -> Result<T, Vec<Diagnostic>> {
     let result = operation(&mut snapshot);
     let recheck = snapshot

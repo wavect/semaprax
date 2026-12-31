@@ -59,8 +59,9 @@ three ordinary generic functions by stable ID and passes its own named
 functions. The [Project program linker](../../../../docs/PROJECT-PROGRAM-V1.md)
 checks the joined program. The callbacks and owned vectors stay inside
 it. The Web page exports the main entry. This exercise does not expose
-a callable foreign ABI. The scalar lock and image routes still reject
-these imports with `SPX-G172` (#3872, #3873).
+a callable foreign ABI. That revision rejected lock and
+instance commands with `SPX-G172`. The [joined program commands](../../../../docs/PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program)
+now cover both consumers (#3872, #3873).
 
 ## Source cost
 

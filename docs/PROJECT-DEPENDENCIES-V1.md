@@ -158,6 +158,11 @@ the resulting substitutions to the provider path and Project revision.
 Only the monomorphic `consumer.answer` crosses the scalar Web ABI.
 This route does not establish a generic foreign calling convention.
 
+For imports with internal owned vectors and scalar callbacks, see
+[lock and inspect a joined program](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program).
+The same commands select the program evidence schemas after the scalar
+linker declines the wider signature.
+
 ## Rust crate inputs
 
 `[rust-dependencies]` has at most 32 strictly byte-sorted Cargo package names.

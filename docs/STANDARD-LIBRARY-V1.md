@@ -47,8 +47,8 @@ Add `std.list = "^0.1.0"` under `[dependencies]` and omit the package
 profile. The [example consumer](../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
 imports the four functions by stable ID. The [joined program](PROJECT-PROGRAM-V1.md)
 checks the imported templates together with their callers. Only the scalar
-entry crosses the Web boundary. Package image and lock commands that require
-the scalar linker cannot yet represent these calls.
+entry crosses the Web boundary. Use the [program lock and instance query](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program)
+to replay the resolved sources or inspect concrete callback bindings.
 
 - `range(start, end)` produces the ascending i64 values in `[start, end)`.
   Equal or reversed endpoints produce an empty vector. The precondition

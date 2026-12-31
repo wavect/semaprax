@@ -22,6 +22,10 @@ pub(super) struct HeldFile {
 }
 
 impl HeldFile {
+    pub(super) fn input_digest(&self) -> String {
+        crate::digest_hex::encode_prefixed_bytes("sha256:", &self.expected_sha256)
+    }
+
     pub(super) fn open(path: PathBuf, limit: usize) -> Result<Self, Vec<Diagnostic>> {
         let before = std::fs::symlink_metadata(&path).map_err(|error| {
             authentication(format!("cannot inspect {}: {error}", path.display()))

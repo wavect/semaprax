@@ -59,6 +59,38 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, ProjectLockCliError> {
             Mode::Contracts(mode) => Ok(Outcome::Text(contracts_mode(snapshot, *mode)?)),
         }
     })
+    .or_else(|errors| {
+        if !matches!(mode, Mode::Print | Mode::Write | Mode::Verify)
+            || !project::ProjectProgram::may_follow(&errors)
+        {
+            return Err(errors);
+        }
+        project::with_program_lock(
+            &manifest,
+            matches!(mode, Mode::Write),
+            |path, name, lock, digest| {
+                let verb = match mode {
+                    Mode::Print => return Ok(Outcome::Text(lock.to_owned())),
+                    Mode::Write => {
+                        write_lock(path, lock)?;
+                        "wrote"
+                    }
+                    Mode::Verify => {
+                        let submitted = read_lock(path, MAX_PROJECT_LOCK_BYTES)?;
+                        if submitted != lock {
+                            return Err(program_mismatch(&submitted, lock));
+                        }
+                        "verified"
+                    }
+                    _ => unreachable!("only lock modes enter the program linker"),
+                };
+                Ok(Outcome::Text(format!(
+                    "{verb} {PROJECT_LOCK_FILE} for {name} ({digest})\n"
+                )))
+            },
+        )
+        .map_err(|cause| if cause.is_empty() { errors } else { cause })
+    })
     .map_err(|errors| {
         ProjectLockCliError::Domain(super::manifest_hint::hint_missing_manifest(
             errors, &manifest,
@@ -68,6 +100,37 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, ProjectLockCliError> {
         Outcome::Text(text) => Ok(text),
         Outcome::Breaking(report) => Err(ProjectLockCliError::Breaking(report)),
     }
+}
+
+fn program_mismatch(submitted: &str, expected: &str) -> Vec<Diagnostic> {
+    let foreign = || {
+        vec![Diagnostic::io(
+            "SPX-J124",
+            "expected a semaprax.program-lock.v1 JSON object",
+        )]
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(submitted) else {
+        return foreign();
+    };
+    let expected: serde_json::Value =
+        serde_json::from_str(expected).expect("rendered lock is JSON");
+    if value["schema"] != expected["schema"] || !value["payload"].is_object() {
+        return foreign();
+    }
+    let mut fields = expected["payload"]
+        .as_object()
+        .expect("lock payload")
+        .iter()
+        .filter(|(key, item)| value["payload"].get(key.as_str()) != Some(*item))
+        .map(|(key, _)| key.as_str())
+        .collect::<Vec<_>>();
+    if fields.is_empty() {
+        fields.push("envelope");
+    }
+    vec![Diagnostic::io(
+        "SPX-J123",
+        format!("joined program lock differs in {}", fields.join(", ")),
+    )]
 }
 
 enum Outcome {

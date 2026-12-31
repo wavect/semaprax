@@ -79,6 +79,81 @@ duplicates, reach the subsequent checks in their original order.
   which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
   the `permit`. `file_read_text` works.
 
+## Lock and inspect a joined program
+
+In the [bundled pipeline](../benchmarks/cross-language-v1/ailang/pipeline/bundled),
+run these commands from the directory containing `semaprax.toml`.
+
+```sh
+semaprax lock . --write
+semaprax lock . --verify
+semaprax package instances . std.list.map --page-size 1
+```
+
+The same commands work with an independent provider. Use the template's
+persistent ID, such as `gc.map`, even when the import has a local alias.
+Projects admitted by the scalar linker retain the original
+[Project Lock](PROJECT-LOCK-V1.md) and [image](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md)
+wire formats. Only ordinary scalar-profile linker refusals `SPX-G172` and
+`SPX-G174` allow the joined linker to try. All source, type, effect and
+ownership checks still apply.
+
+### Program Lock v1
+
+`lock .` prints the exact bytes that `--write` stages beside the manifest
+as `semaprax.lock`. The envelope has schema `semaprax.program-lock.v1`,
+a canonical JSON payload, its byte length and a SHA-256 digest framed by
+the schema and a zero byte, then the little-endian u64 length. The 1 MiB
+file limit and staged writer are shared with Project Lock v1.
+
+- The payload binds the compiler version, the exact held manifest, all
+  consumer and resolved source bytes, package coordinates, verified
+  Subject-v3 digests, exact subject files and required policy pins. This
+  includes the selected bundled sources. Paths are relative to the project.
+- It binds the entry program and the whole checked program containing
+  the test roots separately. Both graph digests include checked calls,
+  concrete generic instances, callback references and cleanup. The report
+  also identifies permits, manifest capabilities, Web exports, test main,
+  cases and laws.
+- `--verify` repeats resolution and checking and compares exact bytes.
+  A stale payload or modified envelope gives `SPX-J123`. An unreadable,
+  malformed JSON or foreign-schema lock gives `SPX-J124`. Invalid inputs
+  can fail earlier with their own diagnostic. Held paths and files are
+  rechecked before the operation and on return. Drift after a successful
+  publication gives `SPX-J103`.
+- Verification is explicit. The lock grants no capabilities and makes no
+  claim about execution, interface compatibility or proof. The separate
+  contract lock, interface and comparison commands keep their own scopes.
+
+### Program Instances v1
+
+`semaprax.program-instances.v1` identifies the template's source module,
+path and line. Its `lock_digest` is recomputed from held inputs even when
+there is no lock file. Each row gives the derived instance ID, ordered
+type identity keys, effects and separate `entry` and `test` flags.
+Entry roots include main and Web exports. Test roots include test main,
+cases and laws. These flags describe structural reachability. An untaken
+branch may contribute a call.
+
+`callback_targets` groups exact bindings by root and call context. Each
+binding pairs a zero-based argument position with a persistent target ID.
+The traversal follows directly named functions, immutable local aliases
+and forwarded callback parameters. Computed or unresolved callable flow,
+closures and unsupported intrinsic calls can give `SPX-G227`. A reachable
+function with a compatible type alone supplies no evidence of a binding.
+`--require` checks the exact template and instance in the entry closure.
+A test-only instance fails that check.
+
+Results are sorted by instance ID. Use `--cursor` with the returned
+`next_cursor`, the same template and the same page size. Cursors bind
+the offset and lock digest. Stale or mismatched cursors give `SPX-G229`.
+Page size is 1 to 128, default 32, with a 1 MiB CLI report ceiling.
+Each traversal allows up to 4,096 states and 131,072 visited expressions.
+The inventory supplies no image handles or execution authority.
+
+Focused regressions live in [generic callback dependencies](../tests/project/generic_callback_dependency.rs)
+and [joined instances](../tests/project/joined_instances.rs).
+
 ## Tests
 
 `semaprax test` runs the `main` of the test module and each `test_` case and

@@ -892,6 +892,50 @@ lengths. An empty domain, an unsupported profile and solver uncertainty
 each return `incomplete` with a separate reason, including `solver_unknown`
 when a solver budget is exhausted.
 
+### Verify a list of UTF-8 names
+
+The [manifest example](../../benchmarks/cross-language-v1/ailang/manifest_names.spx)
+accepts every name and promises that each starts with `pkg-`. Find the
+first bad name with the same trusted solver and private directory as above.
+
+```sh
+semaprax verify --contracts benchmarks/cross-language-v1/ailang/manifest_names.spx --solver "$PYTHON" --scratch "$TMPDIR" --explain
+```
+
+Exit 3 reports the list and the zero-based index. An empty list passes
+`forall` and fails `exists`. Exhausting an existential search gives an
+outer clause failure without an invented element index. A bad read in a
+predicate records the vector fault and the iteration that attempted it.
+The [replay check](list_replay.py) authenticates capacity, every ordered
+push, the original checked functions, the trace and the selected status.
+
+The [text-list checker](text_list_contracts.py) admits one pure, explicitly
+identified function with a borrowed `Vec<string>` parameter, a boolean
+expression body and a postcondition. The first requirement must bound
+`names.len()` by a literal at most eight. Each permitted length gets
+symbolic elements. Later requirements restrict the domain. The optional
+entry point follows the same constant rule as the integer list checker.
+Direct `forall` and `exists` clauses can use element syntax or a literal
+`usize` start through the list length, exclusive. Terms include list length,
+checked index reads, equality, literal prefixes, short-circuit booleans and
+portable index arithmetic. The same guards protect reads in the body.
+For example, the right side of
+`names.len() > 0usize && str_starts_with(vec_str_at(names, 0usize), str"pkg-")`
+only runs on nonempty lists. Remove the guard and an empty input
+demonstrates a body failure before any postcondition. The trace retains
+the preceding requirements and the failure has no clause ID.
+
+The solver represents each literal exactly. Each other word belongs to its
+longest matching literal prefix, with the empty prefix as fallback. Eight
+distinct fresh continuations outside longer matching prefixes suffice to
+preserve every equality and inequality in one input. These representatives
+are valid UTF-8 and can be replayed directly. Input words have no additional
+proof length cap. The profile admits 32 distinct nonempty literals of at
+most 255 bytes each, leaving one byte for a fresh continuation. It does
+not infer byte lengths or model general substring search. Unsupported
+operations, excluded domains with no admissible input, budget exhaustion
+and solver uncertainty yield `incomplete`. See the [focused regressions](test_text_list_contracts.py).
+
 ### Record inputs and text fields
 
 The input model gives every optional field a separate presence bit.

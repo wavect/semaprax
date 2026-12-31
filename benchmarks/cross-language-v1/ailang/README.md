@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [manifest contract](manifest_names.md) checks whether every name
+in a bounded list has the required prefix and records the first failure.
+
 The [application timings](warm/README.md) separate first launch and repeated
 work for Unicode text, record validation and list aggregation.
 

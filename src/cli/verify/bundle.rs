@@ -76,6 +76,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "scalar_matches.py",
     "scalar_unique.py",
     "strength.py",
+    "text_list_contracts.py",
     "variant_calls.py",
     "variant_terms.py",
     "variant_unique.py",

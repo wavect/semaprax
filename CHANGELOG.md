@@ -1,3 +1,11 @@
+## Verify quantified contracts over UTF-8 names
+
+- [Check a text list](scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-list-of-utf-8-names)
+  with `forall` or `exists` over at most eight entries. The interpreter
+  replays counterexamples and reports the first failing iteration (#3904).
+- Guards and preconditions protect text-list reads in the body. Removing a
+  required guard exposes a replayed body fault before postconditions (#3966).
+
 ## Use signed integers in floating-point package calculations
 
 - [Public scalar Web exports](docs/WASM-SCALAR-EXPORTS-V1.md) now support

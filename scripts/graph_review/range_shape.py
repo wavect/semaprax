@@ -4,7 +4,12 @@ import re
 from regression import require
 
 
-def inspect_loop(nodes, callee, phase, *, lists=False):
+def inspect_loop(nodes, callee, phase, *, lists=False, text_lists=False):
+    vector = (
+        "nominal:8:core.vec:1:6:string" if text_lists else "nominal:8:core.vec:1:3:i64"
+    )
+    lists = lists or text_lists
+
     def need(ok):
         require(ok, "unsupported range helper")
 
@@ -102,7 +107,7 @@ def inspect_loop(nodes, callee, phase, *, lists=False):
                     )
                     or (
                         lists
-                        and p.get("type_id") == "nominal:8:core.vec:1:3:i64"
+                        and p.get("type_id") == vector
                         and p.get("ownership_mode") == "borrow"
                     )
                 )

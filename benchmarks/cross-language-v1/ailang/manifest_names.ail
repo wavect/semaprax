@@ -1,0 +1,15 @@
+module manifest_names
+import std/list (all, length)
+import std/string (startsWith)
+
+-- Every element must start with pkg-, but this body accepts every list.
+export pure func valid(names: [string]) -> bool
+  requires { length(names) <= 8 }
+  ensures { all(\name. startsWith(name, "pkg-"), names) }
+{ true }
+
+-- Same input and implementation with a valid, deliberately simple contract.
+export pure func control(names: [string]) -> bool
+  requires { length(names) <= 8 }
+  ensures { result == true }
+{ true }

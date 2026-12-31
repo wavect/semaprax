@@ -8,6 +8,7 @@ import review
 from regression import require
 
 
+TEXT_VECTOR = "nominal:8:core.vec:1:6:string"
 VECTOR = "nominal:8:core.vec:1:3:i64"
 
 
@@ -125,16 +126,79 @@ def _check_vector(vector, values):
     place(vector["tail"], previous)
 
 
-def replay(compiler, binary, data, nodes, target, values, failure, events, lookup=None):
+def check_text_vector(expr, values):
+    """Match the exact push chain, including order, capacity and UTF-8 bytes."""
+
+    def check(value, kind, ty, ownership, keys):
+        require(
+            type(value) is dict
+            and set(value) == {"kind", "id", "type_id", "ownership_mode", *keys}
+            and type(value["id"]) is str
+            and value["id"]
+            and value["kind"] == kind
+            and value["type_id"] == ty
+            and value["ownership_mode"] == ownership,
+            "invalid text vector expression",
+        )
+
+    def arguments(call, callee, count):
+        check(call, "call", TEXT_VECTOR, "own", {"callee", "args"})
+        require(
+            call["callee"] == callee
+            and type(call["args"]) is list
+            and len(call["args"]) == count,
+            "invalid text vector constructor",
+        )
+        return call["args"]
+
+    for word in reversed(values):
+        expr, literal = arguments(expr, "core.vec.push", 2)
+        check(literal, "string", "string", "own", {"value", "display"})
+        require(
+            literal["value"] == word and type(literal["display"]) is str,
+            "wrong text vector element",
+        )
+    (size,) = arguments(expr, "core.vec.with-capacity", 1)
+    check(size, "usize", "usize", "value", {"value"})
+    require(size["value"] == str(len(values)), "wrong text vector capacity")
+
+
+def replay(
+    compiler,
+    binary,
+    data,
+    nodes,
+    target,
+    values,
+    failure,
+    events,
+    lookup=None,
+    *,
+    text=False,
+):
     require(regression.file_digest(compiler) == binary, "compiler changed")
     name = target["name"]
     require(name.isascii() and name.isidentifier(), "unsupported list target name")
-    require(
-        len(values) <= 8
-        and all(type(x) is int and -(1 << 63) <= x < (1 << 63) for x in values),
-        "invalid list argument",
-    )
-    literal = "[" + ", ".join(map(str, values)) + "]"
+    require(type(values) is list and len(values) <= 8, "invalid list argument")
+    vector_type = TEXT_VECTOR if text else VECTOR
+    if text:
+        from map_replay import _text
+
+        require(
+            lookup is None and target["return_type_id"] == "bool",
+            "invalid text list replay",
+        )
+        # A vec_of literal renumbers compiler-generated temporaries in
+        # existential helpers. Explicit pushes preserve the original graph.
+        literal = f"vec_with_capacity<string>({len(values)}usize)"
+        for word in values:
+            literal = f"vec_push<string>({literal}, {_text(word)})"
+    else:
+        require(
+            all(type(x) is int and -(1 << 63) <= x < (1 << 63) for x in values),
+            "invalid list argument",
+        )
+        literal = "[" + ", ".join(map(str, values)) + "]"
     if lookup is not None:
         index, fallback = lookup
         require(
@@ -147,9 +211,11 @@ def replay(compiler, binary, data, nodes, target, values, failure, events, looku
         literal += f", {index}usize, {fallback}"
     suffix = review.digest(data + literal.encode())[7:23]
     selector = "proof.list.replay." + suffix
+    setup = f"let replayNames = {literal}; " if text else ""
+    argument = "replayNames" if text else literal
     wrapper = (
         data
-        + f'\n@id("{selector}") fn spxListReplay{suffix}() -> i64 {{ let ignored = {name}({literal}); 0 }}\n'.encode()
+        + f'\n@id("{selector}") fn spxListReplay{suffix}() -> i64 {{ {setup}let ignored = {name}({argument}); 0 }}\n'.encode()
     )
     require(len(wrapper) <= review.MAX_SOURCE, "wrapper too large")
     wire, found = review.compile_snapshot(compiler, wrapper)
@@ -178,25 +244,31 @@ def replay(compiler, binary, data, nodes, target, values, failure, events, looku
         ),
         "list wrapper changed proof inputs",
     )
-    block = indexed[selector]["body"]["statements"][0]["value"]
-    require(
-        block["kind"] == "block" and len(block["statements"]) == 1,
-        "invalid list argument binding",
-    )
-    binding = block["statements"][0]
-    vector = binding["value"]
-    call = block["tail"]
-    check_vector(vector, values)
+    statements = indexed[selector]["body"]["statements"]
+    if text:
+        require(len(statements) == 2, "invalid text list argument binding")
+        binding = statements[0]
+        call = statements[1]["value"]
+        check_text_vector(binding["value"], values)
+    else:
+        block = statements[0]["value"]
+        require(
+            block["kind"] == "block" and len(block["statements"]) == 1,
+            "invalid list argument binding",
+        )
+        binding = block["statements"][0]
+        call = block["tail"]
+        check_vector(binding["value"], values)
     require(
         binding["kind"] == "let"
-        and binding["binding"]["type_id"] == VECTOR
+        and binding["binding"]["type_id"] == vector_type
         and binding["binding"]["ownership_mode"] == "own"
         and call["kind"] == "call"
         and call["args"][0]["place"]
         == dict(root=binding["binding"]["id"], projections=[])
         and call["callee"] == target["id"]
         and len(call["args"]) == (3 if lookup is not None else 1)
-        and call["args"][0]["type_id"] == target["params"][0]["type_id"] == VECTOR
+        and call["args"][0]["type_id"] == target["params"][0]["type_id"] == vector_type
         and call["args"][0]["kind"] == "place"
         and call["args"][0]["ownership_mode"] == "own",
         "invalid list wrapper call",

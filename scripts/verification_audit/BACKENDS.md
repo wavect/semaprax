@@ -84,6 +84,12 @@ value. Each backend returns 1 for an exact match and 0 for a disagreement.
 The report binds the case helper separately from the executable entry.
 This exercises the compiled comparison, without exporting a variant ABI.
 
+For tuple results, the audit reconstructs the helper from the original
+source, typed inputs and ordered result fields. It verifies one staged
+call, the binding used by every projection and the exact comparison order.
+Each target returns 1 only when all fields match. The report retains the
+tuple prediction. This checks one selected case through a scalar entry.
+
 For record modules with text fields, use Node with `--permission` support
 (tested with Node 24). The [text runner](wasm_text_runner.mjs) uses
 `instantiateBytes` from the trusted compiler's generated `semaprax.js`.

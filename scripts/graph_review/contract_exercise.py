@@ -100,6 +100,7 @@ def exercise(
         import exercise_records
         import exercise_record_scalar
         import exercise_record_run
+        import exercise_tuple
 
         nodes = {n["id"]: n for n in graph["nodes"]}
         roots = {
@@ -198,7 +199,11 @@ def exercise(
 
             def observe(case):
                 try:
-                    if records and not record_scalar:
+                    if records and node["return_type_id"] not in ("bool", "i64"):
+                        observed = exercise_tuple.run(
+                            compiler, work, data, binary, graph, node, case
+                        )
+                    elif records and not record_scalar:
                         observed = exercise_record_run.run(
                             compiler, work, data, binary, graph, node, case
                         )
@@ -227,6 +232,7 @@ def exercise(
                     "wrapper",
                     "wrapper_suffix",
                     "exact_variant_match",
+                    "exact_tuple_match",
                     "boolean_result",
                 ):
                     if field in observed:
@@ -332,7 +338,10 @@ def _agrees(record):
     actual = record["actual"]
     return actual["kind"] == "returned" and record.get(
         "exact_variant_match",
-        record.get("boolean_result", actual.get("value")) == record["expected"],
+        record.get(
+            "exact_tuple_match",
+            record.get("boolean_result", actual.get("value")) == record["expected"],
+        ),
     )
 
 

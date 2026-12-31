@@ -23,6 +23,7 @@ def replay(
     events,
     dependencies,
     index=None,
+    tuple_fields=None,
 ):
     require(
         isinstance(compiler, Path) and compiler.is_absolute(),
@@ -42,9 +43,19 @@ def replay(
         "invalid target name",
     )
     require(
-        node["return_type_id"] in ("i64", "bool") and len(node["params"]) == 1,
+        (
+            node["return_type_id"] in ("i64", "bool")
+            if tuple_fields is None
+            else type(tuple_fields) is list and 2 <= len(tuple_fields) <= 4
+        )
+        and len(node["params"]) == 1,
         "invalid target signature",
     )
+    original = None
+    if tuple_fields is not None:
+        raw, found = review.compile_snapshot(compiler, data)
+        require(found == binary, "compiler changed")
+        original = review.decode(raw)
     suffix = review.digest(data + argument.encode())[7:23]
     selector = f"proof.record.replay.{suffix}"
     wrapper = (
@@ -72,6 +83,10 @@ def replay(
         "wrapper changed helper",
     )
     helper = helper[0]
+    if tuple_fields is not None:
+        _check_tuple_wrapper(
+            original, graph, node, helper, selector, argument, tuple_fields
+        )
     require(
         helper["params"] == [] and helper["return_type_id"] == "i64", "invalid wrapper"
     )
@@ -194,3 +209,234 @@ def replay(
             trace=review.digest(trace),
             wrapper=review.digest(wrapper),
         )
+
+
+def _check_tuple_wrapper(
+    original, wrapped, node, helper, selector, argument, tuple_fields
+):
+    """Authenticate the entire original graph, tuple layout and literal call."""
+
+    def inventory(graph):
+        require(
+            type(graph) is dict and type(graph.get("nodes")) is list, "invalid graph"
+        )
+        result = {}
+        for item in graph["nodes"]:
+            require(
+                type(item) is dict
+                and type(item.get("id")) is str
+                and item["id"]
+                and item["id"] not in result,
+                "invalid graph identity",
+            )
+            result[item["id"]] = item
+        return result
+
+    old, new = inventory(original), inventory(wrapped)
+    require(
+        selector not in old
+        and set(new) == set(old) | {selector}
+        and all(
+            review.encode(value) == review.encode(new[key])
+            for key, value in old.items()
+        )
+        and node["id"] in old
+        and review.encode(old[node["id"]]) == review.encode(node),
+        "wrapper changed original declarations",
+    )
+    records = [
+        item
+        for item in old.values()
+        if item.get("kind") == "record"
+        and item.get("type_id") == node["return_type_id"]
+    ]
+    require(len(records) == 1, "invalid tuple result record")
+    result_record = records[0]
+    ids = result_record.get("fields")
+    require(
+        type(ids) is list
+        and 2 <= len(ids) <= 4
+        and len(set(ids)) == len(ids)
+        and len(tuple_fields) == len(ids),
+        "invalid tuple fields",
+    )
+    for index, (identity, field) in enumerate(zip(ids, tuple_fields, strict=True)):
+        require(
+            type(identity) is str
+            and identity in old
+            and type(field) is dict
+            and review.encode(field) == review.encode(old[identity])
+            and field.get("kind") == "field"
+            and field.get("owner") == result_record["id"]
+            and type(field.get("index")) is int
+            and field["index"] == index
+            and field.get("type_id") in ("i64", "bool")
+            and field.get("name") == ("first", "second", "third", "fourth")[index],
+            "invalid tuple result layout",
+        )
+    require(
+        result_record.get("persistent") is True
+        and result_record.get("identity_origin") == "explicit"
+        and not result_record.get("invariants"),
+        "invalid tuple record",
+    )
+    require(
+        helper.get("kind") == "function"
+        and helper.get("id") == selector
+        and helper.get("identity_origin") == "explicit"
+        and helper.get("persistent") is True
+        and helper.get("params") == []
+        and helper.get("return_type_id") == "i64"
+        and helper.get("effects") == []
+        and helper.get("requires_graph") == []
+        and helper.get("ensures_graph") == [],
+        "invalid wrapper signature",
+    )
+    body = helper.get("body")
+    require(
+        type(body) is dict
+        and body.get("kind") == "block"
+        and body.get("type_id") == "i64"
+        and body.get("ownership_mode") == "value"
+        and type(body.get("statements")) is list
+        and len(body["statements"]) == 1,
+        "invalid wrapper body",
+    )
+    tail = body.get("tail")
+    require(
+        type(tail) is dict
+        and tail.get("kind") == "int"
+        and tail.get("type_id") == "i64"
+        and tail.get("ownership_mode") == "value"
+        and tail.get("value") == "0",
+        "invalid wrapper tail",
+    )
+    statement = body["statements"][0]
+    require(
+        type(statement) is dict
+        and set(statement) == {"kind", "binding", "value"}
+        and statement["kind"] == "let"
+        and type(statement["binding"]) is dict
+        and statement["binding"].get("name") == "ignored"
+        and statement["binding"].get("type_id") == node["return_type_id"]
+        and statement["binding"].get("ownership_mode") == "value",
+        "invalid wrapper binding",
+    )
+    call = statement["value"]
+    require(
+        type(call) is dict
+        and call.get("kind") == "call"
+        and call.get("callee") == node["id"]
+        and call.get("type_id") == node["return_type_id"]
+        and call.get("ownership_mode") == "value"
+        and type(call.get("args")) is list
+        and len(call["args"]) == 1,
+        "invalid wrapper call",
+    )
+    param = node["params"][0]
+    require(
+        type(param) is dict and param.get("ownership_mode") == "value",
+        "invalid tuple input",
+    )
+
+    def literal(value, ty):
+        require(
+            type(value) is dict
+            and value.get("type_id") == ty
+            and value.get("ownership_mode") == "value",
+            "invalid literal type",
+        )
+        if ty == "bool":
+            require(
+                value.get("kind") == "bool" and type(value.get("value")) is bool,
+                "invalid boolean literal",
+            )
+            return "true" if value["value"] else "false"
+        require(ty == "i64", "unsupported literal type")
+        if value.get("kind") == "unary":
+            require(value.get("op") == "-", "invalid negative literal")
+            inner = value.get("value")
+            require(
+                type(inner) is dict and inner.get("kind") == "int",
+                "invalid negative literal",
+            )
+            text = "-" + str(inner.get("value"))
+        else:
+            require(
+                value.get("kind") == "int" and type(value.get("value")) is str,
+                "invalid integer literal",
+            )
+            text = value["value"]
+        try:
+            number = int(text)
+        except ValueError as error:
+            raise ValueError("invalid integer literal") from error
+        require(
+            str(number) == text and -(1 << 63) <= number < (1 << 63),
+            "invalid integer literal",
+        )
+        return text
+
+    value = call["args"][0]
+    if param["type_id"] in ("i64", "bool"):
+        text = literal(value, param["type_id"])
+    else:
+        records = [
+            item
+            for item in old.values()
+            if item.get("kind") == "record" and item.get("type_id") == param["type_id"]
+        ]
+        require(
+            len(records) == 1
+            and type(value) is dict
+            and value.get("kind") == "construct_record"
+            and value.get("record") == records[0]["id"]
+            and value.get("type_id") == param["type_id"]
+            and value.get("ownership_mode") == "value",
+            "invalid record argument",
+        )
+        record = records[0]
+        fields = record.get("fields")
+        initializers = value.get("fields")
+        require(
+            record.get("identity_origin") == "explicit"
+            and record.get("persistent") is True
+            and not record.get("invariants")
+            and type(record.get("name")) is str
+            and record["name"].isascii()
+            and record["name"].isidentifier()
+            and type(fields) is list
+            and 1 <= len(fields) <= 8
+            and len(set(fields)) == len(fields)
+            and type(initializers) is list
+            and len(initializers) == len(fields),
+            "invalid record argument layout",
+        )
+        parts = []
+        for index, (identity, init) in enumerate(
+            zip(fields, initializers, strict=True)
+        ):
+            require(
+                identity in old
+                and type(init) is dict
+                and set(init) == {"field", "value"}
+                and init["field"] == identity,
+                "invalid argument field",
+            )
+            field = old[identity]
+            require(
+                field.get("kind") == "field"
+                and field.get("owner") == record["id"]
+                and type(field.get("index")) is int
+                and field["index"] == index
+                and field.get("type_id") in ("i64", "bool")
+                and type(field.get("name")) is str
+                and field["name"].isascii()
+                and field["name"].isidentifier(),
+                "invalid argument field layout",
+            )
+            parts.append(
+                field["name"] + ": " + literal(init["value"], field["type_id"])
+            )
+        text = record["name"] + " { " + ", ".join(parts) + " }"
+    require(argument == text, "wrapper argument differs")

@@ -159,6 +159,9 @@ scalar countdowns, flat records and flat Copy variants. Acyclic records
 can carry `i64`, `bool`, `string` and an `Option` of any of these types.
 The runtime witness limit is 256 UTF-8 bytes per text field. Scalar roots
 in the same module also receive their own coverage rows.
+A pure unary function taking an `i64`, a `bool` or a flat tuple of these
+types can [return a tuple](TUPLES-V1.md#prove-the-order-of-a-result).
+The receipt includes each field ID and its expected value in order.
 For a recursive Copy variant module, `--variant-induction` selects the same
 guarded induction engine as the graph checker. Repeat that option on replay.
 It applies to standalone modules and excludes list laws, record ranks and

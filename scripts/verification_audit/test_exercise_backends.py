@@ -516,6 +516,130 @@ class LiveExerciseBackends(unittest.TestCase):
                     denied = audit(function, indexes[0])
                     self.assertEqual((denied.returncode, denied.stdout), (2, b""))
 
+    def test_tuple_exercise_backend_agreement_and_tamper(self):
+        source_text = """module pairs;
+@id("pairs.reverse") fn reverse(t:(i64,bool))->(bool,i64)
+    requires t.0 == -17 && t.1
+    ensures result.0 == t.1
+    ensures result.1 == t.0
+{ let (a, b) = t; (b, a) }
+@id("app.main") fn main()->i64 { 0 }
+"""
+        with tempfile.TemporaryDirectory(prefix="tuple-backends-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            source, receipt = root / "input.spx", root / "full.json"
+            source.write_text(source_text)
+            proof = subprocess.run(
+                [
+                    SPX,
+                    "verify",
+                    "--contracts",
+                    str(source),
+                    "--solver",
+                    PY,
+                    "--scratch",
+                    str(root),
+                    "--exercise",
+                    "--exercise-limit",
+                    "1",
+                    "--strict-coverage",
+                    "--full",
+                ],
+                cwd=root,
+                capture_output=True,
+                timeout=120,
+            )
+            self.assertEqual(proof.returncode, 0, (proof.stdout, proof.stderr))
+            original = proof.stdout
+            report = json.loads(original)
+            row = next(
+                r for r in report["exercise"]["functions"] if r["id"] == "pairs.reverse"
+            )
+            case = row["cases"][0]
+            self.assertIs(case["exact_tuple_match"], True)
+            self.assertEqual(set(case["expected"]), {"tuple", "fields"})
+            self.assertEqual(
+                [x["value"] for x in case["expected"]["fields"]], ["true", "-17"]
+            )
+            self.assertTrue(
+                all(
+                    set(field) == {"id", "value"}
+                    for field in case["expected"]["fields"]
+                )
+            )
+            receipt.write_bytes(original)
+
+            def audit():
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-IB",
+                        str(HERE / "exercise_backends.py"),
+                        "--compiler",
+                        SPX,
+                        "--source",
+                        str(source),
+                        "--scratch",
+                        str(root),
+                        "--clang",
+                        CLANG,
+                        "--node",
+                        NODE,
+                        "--solver",
+                        PY,
+                        "--receipt",
+                        str(receipt),
+                        "--function",
+                        "pairs.reverse",
+                        "--case",
+                        "0",
+                        "--execute",
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+
+            out = audit()
+            self.assertEqual(out.returncode, 0, (out.stdout, out.stderr))
+            result = json.loads(out.stdout)
+            self.assertEqual(result["status"], "agreed_return")
+            self.assertEqual(result["expected"], case["expected"])
+            self.assertEqual(set(result["lanes"]), {"interpreter", "native", "wasm"})
+            for name, lane in result["lanes"].items():
+                self.assertEqual(lane["outcome"], {"returned": "1"})
+                if name != "interpreter":
+                    self.assertTrue(lane["artifact"].startswith("sha256:"))
+
+            changed = json.loads(original)
+            selected = next(
+                r
+                for r in changed["exercise"]["functions"]
+                if r["id"] == "pairs.reverse"
+            )
+            selected["cases"][0]["expected"]["fields"].reverse()
+            receipt.write_text(
+                json.dumps(changed, sort_keys=True, separators=(",", ":")) + "\n"
+            )
+            denied = audit()
+            self.assertEqual((denied.returncode, denied.stdout), (2, b""))
+            changed = json.loads(original)
+            selected = next(
+                r
+                for r in changed["exercise"]["functions"]
+                if r["id"] == "pairs.reverse"
+            )
+            wrapper = selected["cases"][0]["wrapper_suffix"]
+            selected["cases"][0]["wrapper_suffix"] = wrapper.replace(
+                "reverse(", "forged(", 1
+            )
+            self.assertNotEqual(selected["cases"][0]["wrapper_suffix"], wrapper)
+            receipt.write_text(
+                json.dumps(changed, sort_keys=True, separators=(",", ":")) + "\n"
+            )
+            denied = audit()
+            self.assertEqual((denied.returncode, denied.stdout), (2, b""))
+
 
 if __name__ == "__main__":
     unittest.main()

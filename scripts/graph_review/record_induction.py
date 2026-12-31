@@ -260,6 +260,7 @@ class Induction(records.Lower):
 def check_member(node, inputs, sites, members):
     require(
         isinstance(inputs, records.Input)
+        and node["return_type_id"] in records.SCALARS
         and node["params"][0]["ownership_mode"] == "value"
         and all(
             t in records.SCALARS and not optional for _, t, optional in inputs.fields

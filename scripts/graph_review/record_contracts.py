@@ -117,7 +117,9 @@ class Text:
 
 
 def witness_text(choices, index, length):
-    require(0 <= index < len(choices) and 0 <= length <= MAX_TEXT, "unsupported solver text")
+    require(
+        0 <= index < len(choices) and 0 <= length <= MAX_TEXT, "unsupported solver text"
+    )
     prefix = choices[index]
     extra = length - len(prefix.encode())
     require(extra >= 0, "impossible prefix length")
@@ -501,6 +503,26 @@ class Lower:
                 "unsupported binary operation",
             )
             return Term("bool", COMPARE[op](a.value, b.value))
+        if k == "if" and (layout := tuple_layout(self.nodes, ty)):
+            # Lower each arm as a whole once. The path guard controls all of
+            # its faults and contract events before merging individual fields.
+            test = self.scalar(n["condition"], env, "bool")
+            decision = z3.simplify(test)
+            if z3.is_true(decision) or z3.is_false(decision):
+                return self.expr(n["then" if z3.is_true(decision) else "else"], env)
+            left = self.branch(test, n["then"], env, ty)
+            right = self.branch(z3.Not(test), n["else"], env, ty)
+            result = {}
+            for field in layout:
+                key = field["id"]
+                require(
+                    left[key].kind == right[key].kind == field["type_id"],
+                    "tuple branch mismatch",
+                )
+                result[key] = Term(
+                    field["type_id"], z3.If(test, left[key].value, right[key].value)
+                )
+            return Term(ty, result)
         if k == "if" and ty in SCALARS:
             test = self.scalar(n["condition"], env, "bool")
             return Term(
@@ -574,13 +596,95 @@ class Lower:
         )
 
 
+def tuple_layout(nodes, ty):
+    """Recognize the canonical Tuple v1 record, including the ordinal field IDs."""
+    if ty in SCALARS:
+        return None
+    rows = [r for r in nodes.values() if r["kind"] == "record" and r["type_id"] == ty]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    if (
+        not row["persistent"]
+        or row["identity_origin"] != "explicit"
+        or row.get("invariants")
+        or not 2 <= len(row["fields"]) <= 4
+    ):
+        return None
+    fields = [nodes[f] for f in row["fields"]]
+    for i, (field, name) in enumerate(
+        zip(fields, ("first", "second", "third", "fourth"))
+    ):
+        if (
+            field["kind"] != "field"
+            or field["type_id"] not in SCALARS
+            or field["owner"] != row["id"]
+            or type(field["index"]) is not int
+            or field["index"] != i
+            or field["name"] != name
+            or field["id"] != row["id"] + "." + name
+            or not field["persistent"]
+            or field["identity_origin"] != "explicit"
+        ):
+            return None
+    kinds = [f["type_id"] for f in fields]
+    if (
+        row["name"] != "Tuple" + "".join(k.capitalize() for k in kinds)
+        or not row["id"].endswith(".tuple_" + "_".join(kinds))
+        or ty != f"nominal:{len(row['id'].encode())}:{row['id']}:0:"
+    ):
+        return None
+    return fields
+
+
+def supported_signature(nodes, node):
+    if len(node["params"]) != 1:
+        return False
+    if node["return_type_id"] in SCALARS:
+        return True
+    param = node["params"][0]
+    return (
+        node["result"]["ownership_mode"] == param["ownership_mode"] == "value"
+        and tuple_layout(nodes, node["return_type_id"]) is not None
+        and (
+            param["type_id"] in SCALARS
+            or tuple_layout(nodes, param["type_id"]) is not None
+        )
+    )
+
+
+def tuple_prediction(nodes, result, evaluate):
+    layout = tuple_layout(nodes, result.kind)
+    require(
+        layout and set(result.value) == {f["id"] for f in layout},
+        "tuple result layout changed",
+    )
+    fields = []
+    for field in layout:
+        item = result.value[field["id"]]
+        require(item.kind == field["type_id"], "tuple element type changed")
+        value = evaluate(item.value)
+        if item.kind == "bool":
+            require(
+                z3.is_true(value) or z3.is_false(value), "nonconcrete tuple boolean"
+            )
+            text = "true" if z3.is_true(value) else "false"
+        else:
+            require(
+                z3.is_int_value(value) and LO <= value.as_long() <= HI,
+                "nonconcrete tuple integer",
+            )
+            text = str(value.as_long())
+        fields.append(dict(id=field["id"], value=text))
+    return dict(tuple=result.kind, fields=fields)
+
+
 def proof_input(nodes, node):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     require(
         node["persistent"]
         and node["identity_origin"] == "explicit"
-        and len(params) == 1
-        and node["return_type_id"] in SCALARS
+        and supported_signature(nodes, node)
         and not node["effects"]
         and len(pre) <= body_proof.MAX_CLAUSES
         and 0 < len(post) <= body_proof.MAX_CLAUSES,
@@ -628,6 +732,12 @@ def prove(compiler, binary, data, nodes, node, group=None):
         arithmetic_checks=0,
         expanded=sorted(lower.expanded),
     )
+    tuple_fields = tuple_layout(nodes, node["return_type_id"])
+    if tuple_fields:
+        row["tuple_result"] = dict(
+            type_id=node["return_type_id"],
+            fields=[dict(id=f["id"], type_id=f["type_id"]) for f in tuple_fields],
+        )
     domain = list(inputs.constraints)
 
     def check(faults):
@@ -651,6 +761,7 @@ def prove(compiler, binary, data, nodes, node, group=None):
             node,
             argument,
             dependencies=[nodes[key] for key in row["expanded"]],
+            **(dict(tuple_fields=tuple_fields) if tuple_fields else {}),
             **failure,
         )
         return dict(
@@ -776,6 +887,10 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         used = {key for row in rows for key in row["expanded"]}
         require(helpers <= used, "unverified quantifier helper")
         if unique_result is not None:
+            require(
+                nodes[unique_result]["return_type_id"] in SCALARS,
+                "unsupported tuple uniqueness",
+            )
             extra["uniqueness"] = record_unique.check(
                 nodes, nodes[unique_result], all(r["status"] == "proved" for r in rows)
             )

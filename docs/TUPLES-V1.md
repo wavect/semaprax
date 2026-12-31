@@ -176,6 +176,38 @@ if _if2 && kind == 1 { let x: i64 = _if4; x } else { if !_if2 { 7 } else { 8 } }
 - A pattern inside a pattern is one for the value that the case holds
   (`PATTERN-SUGAR-V1.md`).
 
+## Prove the order of a result
+
+Save this as `reverse.spx` to check a pair whose elements change positions.
+
+```spx
+module pairs;
+@id("pairs.reverse")
+fn reverse(t: (i64, bool)) -> (bool, i64)
+    ensures result.0 == t.1
+    ensures result.1 == t.0
+{
+    let (a, b) = t;
+    (b, a)
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+```
+
+With the [local solver](../scripts/graph_review/VERIFY-CONTRACTS.md#use-the-compiler-command)
+configured, run
+
+```sh
+semaprax verify --contracts reverse.spx --solver "$PYTHON" --scratch "$TMPDIR" --exercise --strict-coverage --full
+```
+
+The proof checks both projections for all admitted inputs. The exercise
+runs concrete examples separately. This profile covers pure unary functions
+in standalone modules with a scalar or tuple input and a tuple result.
+Use two to four `i64` or `bool` elements. The tuple must have its canonical
+record and field identities. Recursive tuple results, owned elements and
+result uniqueness checks fall outside this proof profile.
+
 ## Outside this profile
 
 Nested tuples, a tuple inside a `Vec` of a tuple, `Result`, `Bytes` and other element

@@ -309,6 +309,14 @@ Recursive record exercises keep the existing integer and boolean profile.
 Unary scalar helpers in a record module use the record prover's own model
 and execute directly with the original function ID.
 
+For a [tuple result](../../docs/TUPLES-V1.md#prove-the-order-of-a-result),
+`tuple_result` records the type and ordered field identities in the proof.
+Each exercise case has an `expected.tuple` type ID and `expected.fields`
+in declaration order. The helper calls the function once and compares
+the projections to their predicted values. Read `exact_tuple_match` for
+the outcome. The [regression](test_tuple_contracts.py) swaps two integers
+and reverses two failing operations to check first-fault selection.
+
 Each structured variant argument names its type, active case and field IDs.
 For a variant result the checked helper matches the predicted case and
 compares every active payload value. Its scalar result is 1 on an exact
@@ -497,7 +505,9 @@ contracts and lists uncontracted functions, including an uncontracted
 and quantified v15 modules with no permits. It requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
-per selected function. Use immutable locals, field reads, direct record
+per selected function. Acyclic functions may also return a canonical
+two- through four-field tuple of `bool` and `i64` when their single
+argument is one of these scalars or such a tuple. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or

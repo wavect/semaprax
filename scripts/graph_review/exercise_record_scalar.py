@@ -70,6 +70,11 @@ def select(nodes, node, quota, probes=None, *, draws=None):
             if not all(boolean(c, constant) for c in domain):
                 return None
             require(all(boolean(c, constant) for c in safe), "proved model failed")
+            if body.kind not in records.SCALARS:
+                expected = records.tuple_prediction(
+                    nodes, body, lambda field: value_of(field, constant)
+                )
+                return dict(args=[text], expected=expected, origin=origin)
             result = value_of(body.value, constant)
             if z3.is_true(result):
                 expected = "true"

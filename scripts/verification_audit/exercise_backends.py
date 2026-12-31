@@ -14,6 +14,7 @@ from backends import check, regression, require, review  # noqa: E402
 import body_replay  # noqa: E402
 import contract_source  # noqa: E402
 import exercise_record_check  # noqa: E402
+import exercise_tuple_check  # noqa: E402
 import exercise_variant_check  # noqa: E402
 
 
@@ -195,7 +196,10 @@ def checked_case(compiler, source, report, graph, node, case):
         "case wrapper changed graph or forwarding call",
     )
     if report["engine"] == "record_contracts":
-        exercise_record_check.validate(graph, node, helper, case)
+        if type(case["expected"]) is dict and "tuple" in case["expected"]:
+            exercise_tuple_check.validate(graph, node, helper, case, source)
+        else:
+            exercise_record_check.validate(graph, node, helper, case)
     else:
         require(
             report["engine"]
@@ -265,6 +269,7 @@ def audit(args, work):
                 body_replay,
                 contract_source,
                 exercise_record_check,
+                exercise_tuple_check,
                 exercise_variant_check,
             )
         },
@@ -316,7 +321,13 @@ def audit(args, work):
     unchanged()
     expected = case["expected"]
     if type(expected) is dict:
-        require(case["exact_variant_match"] is True, "missing exact variant match")
+        if report["engine"] == "record_contracts":
+            require(
+                "tuple" in expected and case["exact_tuple_match"] is True,
+                "missing exact tuple match",
+            )
+        else:
+            require(case["exact_variant_match"] is True, "missing exact variant match")
         normalized = "1"
     elif row["return_type"] == "bool":
         normalized = {"true": "1", "false": "0"}[expected]

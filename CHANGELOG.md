@@ -1,3 +1,12 @@
+## Verify tuple results
+
+- [Prove tuple projections and destructuring](docs/TUPLES-V1.md#prove-the-order-of-a-result)
+  for two through four integer or boolean fields. The interpreter replays
+  swapped results and the first arithmetic fault (#3898).
+- [Replay a tuple case](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  through a single call and ordered comparisons on the interpreter, native
+  and Core Wasm targets (#3938).
+
 ## Exercise optional fields and mixed modules
 
 - [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)

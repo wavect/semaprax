@@ -1,0 +1,252 @@
+"""Independently check a tuple exercise against its authenticated graph."""
+
+import re
+from backends import require, review
+
+
+def validate(graph, node, helper, case, source):
+    try:
+        return _validate(graph, node, helper, case, source)
+    except (KeyError, IndexError, TypeError, AttributeError, UnicodeError) as error:
+        raise ValueError("invalid tuple exercise wrapper") from error
+
+
+def _validate(graph, node, helper, case, source):
+    require(
+        type(source) is bytes and type(graph) is dict and type(graph["nodes"]) is list,
+        "invalid tuple exercise",
+    )
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    require(
+        len(nodes) == len(graph["nodes"])
+        and node["id"] in nodes
+        and review.encode(nodes[node["id"]]) == review.encode(node)
+        and node["kind"] == "function"
+        and node["persistent"] is True
+        and node["identity_origin"] == "explicit"
+        and node["effects"] == []
+        and len(node["params"]) == 1,
+        "invalid tuple target",
+    )
+
+    def layout(ty):
+        matches = [
+            n
+            for n in nodes.values()
+            if n.get("kind") == "record" and n.get("type_id") == ty
+        ]
+        require(len(matches) == 1, "invalid tuple record")
+        record = matches[0]
+        require(
+            record.get("persistent") is True
+            and record.get("identity_origin") == "explicit"
+            and not record.get("invariants")
+            and type(record["fields"]) is list
+            and 2 <= len(record["fields"]) <= 4
+            and len(set(record["fields"])) == len(record["fields"]),
+            "invalid tuple layout",
+        )
+        fields = []
+        for i, key in enumerate(record["fields"]):
+            field = nodes[key]
+            require(
+                field["kind"] == "field"
+                and field["owner"] == record["id"]
+                and type(field["index"]) is int
+                and field["index"] == i
+                and field["type_id"] in ("i64", "bool")
+                and field["persistent"] is True
+                and field["identity_origin"] == "explicit"
+                and field["name"] == ("first", "second", "third", "fourth")[i]
+                and field["id"] == record["id"] + "." + field["name"],
+                "invalid tuple field",
+            )
+            fields.append(field)
+        kinds = [field["type_id"] for field in fields]
+        require(
+            record["name"] == "Tuple" + "".join(k.capitalize() for k in kinds)
+            and record["id"].endswith(".tuple_" + "_".join(kinds))
+            and ty == f"nominal:{len(record['id'].encode())}:{record['id']}:0:",
+            "invalid tuple name",
+        )
+        return record, fields
+
+    def literal(ty, text):
+        require(type(text) is str, "invalid scalar")
+        if ty == "bool":
+            require(text in ("true", "false"), "invalid boolean")
+        else:
+            require(
+                ty == "i64"
+                and re.fullmatch(r"0|-?[1-9][0-9]{0,18}", text)
+                and -(1 << 63) <= int(text) < (1 << 63),
+                "invalid integer",
+            )
+        return text
+
+    def fields_for(fields, values):
+        require(
+            type(values) is list and len(values) == len(fields), "invalid field values"
+        )
+        for field, value in zip(fields, values, strict=True):
+            require(
+                type(value) is dict
+                and set(value) == {"id", "value"}
+                and value["id"] == field["id"],
+                "invalid field identity",
+            )
+            literal(field["type_id"], value["value"])
+
+    _, output = layout(node["return_type_id"])
+    expected = case["expected"]
+    require(
+        type(expected) is dict
+        and set(expected) == {"tuple", "fields"}
+        and expected["tuple"] == node["return_type_id"],
+        "invalid tuple expectation",
+    )
+    fields_for(output, expected["fields"])
+    require(type(case["args"]) is list and len(case["args"]) == 1, "invalid input")
+    param = node["params"][0]
+    require(param["ownership_mode"] == "value", "invalid input ownership")
+    if param["type_id"] in ("i64", "bool"):
+        source_arg = literal(param["type_id"], case["args"][0])
+        input_record, input_fields = None, None
+    else:
+        input_record, input_fields = layout(param["type_id"])
+        fields_for(input_fields, case["fields"])
+        source_arg = (
+            input_record["name"]
+            + " { "
+            + ", ".join(
+                f"{f['name']}: {v['value']}"
+                for f, v in zip(input_fields, case["fields"], strict=True)
+            )
+            + " }"
+        )
+        require(
+            case["args"][0] == source_arg and len(source_arg.encode()) <= 4096,
+            "tuple literal mismatch",
+        )
+    require(
+        node["name"].isascii() and node["name"].isidentifier(),
+        "invalid target spelling",
+    )
+    guards = " && ".join(
+        f"spxTuple.{f['name']} == {v['value']}"
+        for f, v in zip(output, expected["fields"], strict=True)
+    )
+    seed_case = {k: case[k] for k in ("args", "expected", "origin")}
+    if "fields" in case:
+        seed_case["fields"] = case["fields"]
+    suffix_id = review.digest(source + review.encode(seed_case))[7:23]
+    selector = f"proof.tuple.exercise.{suffix_id}"
+    suffix = (
+        f'\n@id("{selector}") fn spxTupleExercise{suffix_id}() -> i64 '
+        f"{{ let spxTuple = {node['name']}({source_arg}); if {guards} {{ 1 }} else {{ 0 }} }}\n"
+    )
+    require(
+        case["selector"] == selector
+        and case["wrapper_suffix"] == suffix
+        and case["wrapper"] == review.digest(source + suffix.encode()),
+        "tuple suffix drift",
+    )
+    require(
+        helper["id"] == selector
+        and helper["name"] == f"spxTupleExercise{suffix_id}"
+        and helper["kind"] == "function"
+        and helper["persistent"] is True
+        and helper["identity_origin"] == "explicit"
+        and helper["params"] == []
+        and helper["return_type_id"] == "i64"
+        and helper["effects"] == []
+        and helper["requires_graph"] == []
+        and helper["ensures_graph"] == []
+        and helper["calls"] == [node["id"]],
+        "invalid tuple helper",
+    )
+
+    def expr(value, kind, ty):
+        require(
+            type(value) is dict
+            and value.get("kind") == kind
+            and value.get("type_id") == ty
+            and value.get("ownership_mode") == "value"
+            and type(value.get("id")) is str,
+            "invalid helper expression",
+        )
+        return value
+
+    def scalar_expr(value, ty, text):
+        if ty == "bool":
+            value = expr(value, "bool", ty)
+            require(
+                type(value["value"]) is bool and value["value"] == (text == "true"),
+                "boolean drift",
+            )
+        else:
+            if value.get("kind") == "unary":
+                value = expr(value, "unary", ty)
+                require(value["op"] == "-", "invalid sign")
+                value = expr(value["value"], "int", ty)
+                actual = "-" + str(value["value"])
+            else:
+                value = expr(value, "int", ty)
+                actual = value["value"]
+            require(type(value["value"]) is str and actual == text, "integer drift")
+
+    body = expr(helper["body"], "block", "i64")
+    require(len(body["statements"]) == 1, "invalid staging")
+    statement = body["statements"][0]
+    require(
+        statement["kind"] == "let"
+        and not statement.get("mutable", False)
+        and statement["binding"]["name"] == "spxTuple"
+        and statement["binding"]["type_id"] == node["return_type_id"],
+        "invalid binding",
+    )
+    binding = statement["binding"]["id"]
+    call = expr(statement["value"], "call", node["return_type_id"])
+    require(call["callee"] == node["id"] and len(call["args"]) == 1, "wrong call")
+    argument = call["args"][0]
+    if input_fields is None:
+        scalar_expr(argument, param["type_id"], source_arg)
+    else:
+        argument = expr(argument, "construct_record", param["type_id"])
+        require(
+            argument["record"] == input_record["id"]
+            and len(argument["fields"]) == len(input_fields),
+            "wrong input record",
+        )
+        for item, field, value in zip(
+            argument["fields"], input_fields, case["fields"], strict=True
+        ):
+            require(item["field"] == field["id"], "wrong input field")
+            scalar_expr(item["value"], field["type_id"], value["value"])
+    choice = expr(body["tail"], "if", "i64")
+    for branch, text in ((choice["then"], "1"), (choice["else"], "0")):
+        branch = expr(branch, "block", "i64")
+        require(branch["statements"] == [], "unexpected branch statements")
+        scalar_expr(branch["tail"], "i64", text)
+    pending, comparisons = [choice["condition"]], []
+    while pending:
+        item = pending.pop()
+        if item.get("kind") == "binary" and item.get("op") == "&&":
+            expr(item, "binary", "bool")
+            pending.extend((item["right"], item["left"]))
+        else:
+            comparisons.append(item)
+    require(len(comparisons) == len(output), "wrong guard count")
+    for item, field, value in zip(comparisons, output, expected["fields"], strict=True):
+        item = expr(item, "binary", "bool")
+        require(item["op"] == "==", "wrong guard")
+        place = expr(item["left"], "place", field["type_id"])
+        require(
+            place["place"]
+            == {
+                "root": binding,
+                "projections": [{"kind": "field", "field": field["id"]}],
+            },
+            "wrong guarded field",
+        )
+        scalar_expr(item["right"], field["type_id"], value["value"])

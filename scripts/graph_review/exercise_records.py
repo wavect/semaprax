@@ -99,18 +99,21 @@ def select(nodes, node, quota, probes=None, *, draws=None):
                 records.bind(env, node["result"], result)
                 for clause in node["ensures_graph"]:
                     evaluator.evaluate(clause, env, "ensures")
-                value = z3.simplify(result.value)
-                if z3.is_true(value):
-                    expected = "true"
-                elif z3.is_false(value):
-                    expected = "false"
-                elif (
-                    z3.is_int_value(value)
-                    and records.LO <= value.as_long() <= records.HI
-                ):
-                    expected = str(value.as_long())
+                if result.kind not in records.SCALARS:
+                    expected = records.tuple_prediction(nodes, result, z3.simplify)
                 else:
-                    return found, "nonconcrete_result"
+                    value = z3.simplify(result.value)
+                    if z3.is_true(value):
+                        expected = "true"
+                    elif z3.is_false(value):
+                        expected = "false"
+                    elif (
+                        z3.is_int_value(value)
+                        and records.LO <= value.as_long() <= records.HI
+                    ):
+                        expected = str(value.as_long())
+                    else:
+                        return found, "nonconcrete_result"
             except record_induction.Incomplete as error:
                 if str(error) == "recursive_replay_limit":
                     limited = (

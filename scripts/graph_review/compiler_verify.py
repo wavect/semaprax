@@ -52,6 +52,10 @@ def check(
         import list_contracts
 
         return list_contracts.analyze(compiler, data, binary, graph, declarations)
+    if records:
+        import record_contracts
+
+        index = {n["id"]: n for n in nodes}
     unsupported = {}
     for node in declarations:
         key = node["id"]
@@ -64,9 +68,7 @@ def check(
                 unsupported[key] = "missing_postcondition"
         elif node["identity_origin"] != "explicit" or not node["persistent"]:
             unsupported[key] = "missing_explicit_id"
-        elif records and (
-            len(node["params"]) != 1 or node["return_type_id"] not in ("bool", "i64")
-        ):
+        elif records and not record_contracts.supported_signature(index, node):
             unsupported[key] = "unsupported_record_signature"
     require(
         not record_ranks
@@ -79,8 +81,6 @@ def check(
     if not unsupported and declarations:
         try:
             if records:
-                import record_contracts
-
                 if record_ranks:
                     return record_contracts.analyze(
                         compiler, data, raw, binary, before, record_ranks=record_ranks

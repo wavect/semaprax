@@ -323,6 +323,7 @@ const SCHEMA_V26: &str = "semaprax.finite-source-overlay-page.v26";
 const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
 const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
+const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -338,6 +339,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V27
                 | SCHEMA_V28
                 | SCHEMA_V29
+                | SCHEMA_V30
         )
     )
 }
@@ -446,6 +448,7 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V27
                 | SCHEMA_V28
                 | SCHEMA_V29
+                | SCHEMA_V30
         )
     )
 }
@@ -579,6 +582,46 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     framed.push(0);
     framed.extend_from_slice(trailer);
     expand_digest_trailer(&framed, length)
+}
+
+// V30 moves reference ordinals to a per-marker wrapping delta column.
+fn expand_ordinals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v30 ordinal column";
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let skeleton = &raw[..split];
+    require!(!skeleton.contains(&0), "v30 skeleton");
+    let count = skeleton.iter().filter(|&&b| matches!(b, 2..=4)).count();
+    require!(count > 0, "v30 references");
+    let size = count
+        .checked_mul(2)
+        .and_then(|n| raw.len().checked_add(n))
+        .ok_or(INVALID)?;
+    require!(size <= length, "v30 reconstructed length");
+    let end = count
+        .checked_mul(2)
+        .and_then(|n| split.checked_add(1)?.checked_add(n))
+        .ok_or(INVALID)?;
+    require!(end <= raw.len(), "v30 ordinal column");
+    let mut previous = [0u16; 3];
+    let mut cursor = split + 1;
+    let mut result = Vec::with_capacity(size);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in skeleton {
+        result.push(byte);
+        if matches!(byte, 2..=4) {
+            let index = usize::from(byte - 2);
+            let delta = u16::from_le_bytes([raw[cursor], raw[cursor + 1]]);
+            cursor += 2;
+            let value = previous[index].wrapping_add(delta);
+            previous[index] = value;
+            for shift in [12, 8, 4, 0] {
+                result.push(HEX[usize::from((value >> shift) & 15)]);
+            }
+        }
+    }
+    result.push(11);
+    result.extend_from_slice(&raw[end..]);
+    Ok(result)
 }
 
 // V29 delta-encodes each decimal column independently by width and delimiter.
@@ -797,6 +840,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
                 | SCHEMA_V27
                 | SCHEMA_V28
                 | SCHEMA_V29
+                | SCHEMA_V30
         )
     ) {
         decode_base92(encoded)?
@@ -818,13 +862,22 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V27 || page["schema"] == SCHEMA_V28 || page["schema"] == SCHEMA_V29
+    if page["schema"] == SCHEMA_V27
+        || page["schema"] == SCHEMA_V28
+        || page["schema"] == SCHEMA_V29
+        || page["schema"] == SCHEMA_V30
     {
         raw.truncate(decoder.total_out() as usize);
-        if page["schema"] == SCHEMA_V29 {
+        if page["schema"] == SCHEMA_V30 {
+            raw = expand_ordinals(&raw, length)?;
+        }
+        if page["schema"] == SCHEMA_V29 || page["schema"] == SCHEMA_V30 {
             raw = expand_deltas(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V28 || page["schema"] == SCHEMA_V29 {
+        if page["schema"] == SCHEMA_V28
+            || page["schema"] == SCHEMA_V29
+            || page["schema"] == SCHEMA_V30
+        {
             raw = expand_decimals(&raw, length)?;
         }
         let frame = expand_paths(&raw, length)?;

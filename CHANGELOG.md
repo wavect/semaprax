@@ -1,3 +1,18 @@
+## Keep source history within the existing page limit
+
+- Source custody retries dense V29 compression in a fixed order (#3973).
+  V30 packs repeated reference indices separately. Both readers restore
+  the V29 frame before applying the existing checks. Page and expanded
+  size limits are unchanged (#3974).
+
+## Review one dependency update before publishing a candidate
+
+- [`package update`](docs/PACKAGE-SOURCE-CATALOG-V1.md#review-a-package-update)
+  adds or updates an exact root in a locked project, preserves other
+  direct roots and checks all targets and any publication cooldown.
+  Approval binds the proposed change to the original files and writes
+  a new project directory (#3942).
+
 ## Compare checked module interfaces
 
 - [`semaprax doc --diff`](docs/DOC-PROJECTION-V1.md#compare-two-standalone-interfaces)

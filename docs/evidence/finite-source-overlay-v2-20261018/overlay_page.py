@@ -5,7 +5,7 @@ SOURCE_CAP = 9753094
 POLICY_PATH = 'docs/evidence/finite-source-overlay-v2-20261018/policy.json'
 PAGE_PATH = 'docs/evidence/finite-source-overlay-v2-20261018/page.json'
 POLICY_LENGTH=214095
-POLICY_SHA256='83cff32a08a5482853b2da17444da7da660c7b4f6513a8977ebdb99abb6221ef'
+POLICY_SHA256='4e407f9ccd93f4b94426b7873695ce579fe4784cec46953619c0fdade20cc787'
 EXTENSION_PATH = 'docs/evidence/fmt-local-441-20261018/extension.json'
 EXTENSION_LENGTH = 262076
 EXTENSION_SHA256 = '2af7299253e5cfb027186ba4fc151011a937214ff381c9267bfc11ef7d0003b6'
@@ -373,9 +373,9 @@ def _read_fixed_source_windows(path, length):
 def _load_fixed_codecs():
  from pathlib import Path
  path=Path(__file__).with_name('overlay_page_codecs.py')
- length=98980
+ length=100991
  raw=_read_fixed_source(path,length)
- assert len(raw)==length and hashlib.sha256(raw).hexdigest()=='a49be6404753285efd52976dad25de359f7ce38dc5805d0871727fc851d34d25', 'codec fixed bytes'
+ assert len(raw)==length and hashlib.sha256(raw).hexdigest()=='af2a29ed909b172021f7eb4a815e8b8941483b32082029563bf7d69244196e13', 'codec fixed bytes'
  exec(compile(raw,str(path),'exec'),globals())
 _load_fixed_codecs()
 del _load_fixed_codecs

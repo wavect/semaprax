@@ -23,7 +23,7 @@ pub(super) fn digest(data: &[u8]) -> String {
     )
 }
 
-fn is_pin(pin: &str) -> bool {
+pub(super) fn is_pin(pin: &str) -> bool {
     pin.strip_prefix("sha256:").is_some_and(|s| {
         s.len() == 64
             && s.bytes()

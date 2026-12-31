@@ -13,6 +13,12 @@ mod source_install;
 mod source_stage;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_transport;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod update;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod update_policy;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod update_selection;
 
 pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
     #[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]
@@ -28,8 +34,9 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
         {
             source_catalog::Pinned::open(tail).and_then(|c| c.search(query))
         }
+        [verb, tail @ ..] if verb == "update" => update::run(tail),
         [verb, tail @ ..] if verb == "install" => source_install::install(tail),
-        _ => Err("expected a search fragment or installation arguments".into()),
+        _ => Err("expected a search fragment or package arguments".into()),
     };
     let receipt = result.map_err(|message| {
         eprintln!(
@@ -49,7 +56,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
 }
 
 const USAGE: &str =
-    "package accepts exactly `subject|instances|inspect|catalog|search|install|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|inspect|catalog|search|install|update|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-fn errors(diagnostics: Vec<Diagnostic>) -> String {
+pub(super) fn errors(diagnostics: Vec<Diagnostic>) -> String {
     diagnostics.first().map_or_else(
         || "project verification failed".into(),
         |d| format!("{}: {}", d.code, d.message),
@@ -47,7 +47,7 @@ fn manifest(root: &Path, name: &str, version: &str) -> Result<ProjectManifest, S
     }
 }
 
-fn selected(
+pub(super) fn selected(
     manifest: &ProjectManifest,
     subjects: &BTreeMap<(String, String), String>,
 ) -> Result<BTreeMap<String, String>, String> {
@@ -154,12 +154,17 @@ pub(super) fn install(args: &[String]) -> Result<Value, String> {
         installed.push(json!({"package":package,"version":version,"sha256":hash}));
     }
     write_tree(stage.path(), &root, &consumer, &sources)?;
+    let lock = lock_stage(stage.path())?;
+    let receipt = json!({"schema":"semaprax.source-install.v1","pin":catalog.pin,"at":catalog.at,"packages":installed,"lock":digest(&lock)});
+    stage.publish()?;
+    Ok(receipt)
+}
+
+pub(super) fn lock_stage(root: &Path) -> Result<Vec<u8>, String> {
     use super::super::project_lock::{self, ProjectLockCliError};
     for mode in ["--write", "--verify"] {
         project_lock::run(&[
-            stage
-                .path()
-                .join("semaprax.toml")
+            root.join("semaprax.toml")
                 .to_str()
                 .ok_or("invalid project path")?
                 .to_owned(),
@@ -170,8 +175,6 @@ pub(super) fn install(args: &[String]) -> Result<Value, String> {
             ProjectLockCliError::Usage(s) | ProjectLockCliError::Breaking(s) => s,
         })?;
     }
-    let lock = read_input(stage.path(), PROJECT_LOCK_FILE, MAX_PROJECT_LOCK_BYTES)?;
-    let receipt = json!({"schema":"semaprax.source-install.v1","pin":catalog.pin,"at":catalog.at,"packages":installed,"lock":digest(&lock)});
-    stage.publish()?;
-    Ok(receipt)
+    let lock = read_input(root, PROJECT_LOCK_FILE, MAX_PROJECT_LOCK_BYTES)?;
+    Ok(lock)
 }

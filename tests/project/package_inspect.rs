@@ -255,3 +255,354 @@ fn inspect_locked_diamond_and_provider_contracts() {
     assert!(stale.stdout.is_empty());
     assert_ne!(fs::read(&path).unwrap(), lock);
 }
+
+#[test]
+fn update_locked_diamond_requires_review_and_refuses_conflicts() {
+    fn subject(
+        f: &Fixture,
+        output: &str,
+        package: &str,
+        version: &str,
+        source: &str,
+        deps: &[(&str, &str)],
+    ) {
+        let source_path = f.0.join(format!("{output}.spx"));
+        fs::write(&source_path, source).unwrap();
+        let report =
+            package_report_v2::generate(&source_path, &PackageReportV2Options::default()).unwrap();
+        let requirements: Vec<_> = deps
+            .iter()
+            .map(|(name, range)| DependencyRequirement {
+                package: (*name).to_owned(),
+                range: (*range).to_owned(),
+            })
+            .collect();
+        let envelope = package_lock_v3::create_subject(
+            &Coordinate {
+                package: package.to_owned(),
+                version: version.to_owned(),
+            },
+            &report,
+            &requirements,
+            &[],
+        )
+        .unwrap();
+        fs::write(f.0.join(output), envelope).unwrap();
+    }
+
+    let f = Fixture::new();
+    f.subject("vendor.base", BASE, &[]);
+    f.subject("vendor.left", LEFT, &["vendor.base"]);
+    f.subject("vendor.right", RIGHT, &["vendor.base"]);
+    fs::write(f.0.join("src/app.spx"), APP).unwrap();
+    fs::write(f.0.join("src/tests.spx"), TESTS).unwrap();
+    fs::write(f.0.join("semaprax.toml"), MANIFEST).unwrap();
+    f.ok(&["fmt", "."]);
+    f.ok(&["lock", ".", "--write"]);
+    let project = f.0.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(project.join("src")).unwrap();
+    fs::create_dir(project.join("vendor")).unwrap();
+    let files = [
+        "semaprax.toml",
+        "semaprax.lock",
+        "src/app.spx",
+        "src/tests.spx",
+        "vendor/vendor.base.json",
+        "vendor/vendor.left.json",
+        "vendor/vendor.right.json",
+    ];
+    for path in files {
+        fs::copy(f.0.join(path), project.join(path)).unwrap();
+    }
+    let original: Vec<_> = files
+        .iter()
+        .map(|path| fs::read(project.join(path)).unwrap())
+        .collect();
+    subject(
+        &f,
+        "left11.json",
+        "vendor.left",
+        "1.1.0",
+        LEFT,
+        &[("vendor.base", "^1.0.0")],
+    );
+    subject(
+        &f,
+        "left12.json",
+        "vendor.left",
+        "1.2.0",
+        LEFT,
+        &[("vendor.base", "^2.0.0")],
+    );
+    subject(&f, "base2.json", "vendor.base", "2.0.0", BASE, &[]);
+    let catalog: Value = serde_json::from_slice(
+        &f.ok(&[
+            "package",
+            "catalog",
+            "--out",
+            "catalog",
+            "--issued",
+            "1000",
+            "--expires",
+            "2000",
+            "vendor/vendor.base.json",
+            "vendor/vendor.left.json",
+            "vendor/vendor.right.json",
+            "left11.json",
+            "left12.json",
+            "base2.json",
+        ])
+        .stdout,
+    )
+    .unwrap();
+    let pin = catalog["pin"].as_str().unwrap();
+    let args = [
+        "package",
+        "update",
+        "project",
+        "vendor.left@1.1.0",
+        "--out",
+        "candidate",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1500",
+    ];
+    let plan: Value = serde_json::from_slice(&f.ok(&args).stdout).unwrap();
+    let review = plan["review"].as_str().unwrap();
+    assert!(review.starts_with("sha256:"));
+    assert_eq!(plan["published"], false);
+    assert_eq!(plan["before"][1]["version"], "1.0.0");
+    assert_eq!(plan["after"][1]["version"], "1.1.0");
+    for i in [0, 2] {
+        assert_eq!(plan["before"][i], plan["after"][i]);
+    }
+    assert!(!f.0.join("candidate").exists());
+    let stale = f.command(&[
+        "package",
+        "update",
+        "project",
+        "vendor.left@1.1.0",
+        "--out",
+        "candidate",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1500",
+        "--approve",
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    ]);
+    assert!(!stale.status.success());
+    assert!(stale.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("update review differs"));
+    assert!(!f.0.join("candidate").exists());
+    let conflict = f.command(&[
+        "package",
+        "update",
+        "project",
+        "vendor.left@1.2.0",
+        "--out",
+        "conflict",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1500",
+    ]);
+    assert!(!conflict.status.success());
+    assert!(conflict.stdout.is_empty());
+    assert!(!f.0.join("conflict").exists());
+    f.ok(&[
+        "package",
+        "update",
+        "project",
+        "vendor.left@1.1.0",
+        "--out",
+        "candidate",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1500",
+        "--approve",
+        review,
+    ]);
+    for (path, old) in files.iter().zip(&original) {
+        assert_eq!(
+            &fs::read(project.join(path)).unwrap(),
+            old,
+            "original changed: {path}"
+        );
+    }
+    for index in [2, 3, 4, 6] {
+        assert_eq!(
+            fs::read(f.0.join("candidate").join(files[index])).unwrap(),
+            original[index],
+            "unrelated input changed: {}",
+            files[index]
+        );
+    }
+    fs::remove_dir_all(f.0.join("catalog")).unwrap();
+    f.ok(&["lock", "candidate", "--verify"]);
+    assert_eq!(f.ok(&["run", "candidate"]).stdout, b"42\n");
+}
+
+#[test]
+fn update_respects_publication_cooldown_and_writes_target_pins() {
+    use semaprax::package_registry::wire::render_registry_document;
+    use semaprax::package_registry::{PublicationStatus, PublishedEntry, RegistrySignature};
+
+    let f = Fixture::new();
+    f.subject("vendor.right", RIGHT, &[]);
+    let subject = fs::read_to_string(f.0.join("vendor/vendor.right.json")).unwrap();
+    let entry = PublishedEntry {
+        package: "vendor.right".into(),
+        version: "1.0.0".into(),
+        content_digest: semaprax::audit_capsule::sha256_digest(subject.as_bytes()),
+        api_digest: semaprax::audit_capsule::sha256_digest(b"api"),
+        license: "Apache-2.0".into(),
+        provenance_digest: None,
+        signature: RegistrySignature {
+            algorithm: "ed25519".into(),
+            identity: "signer".into(),
+            signature: "unverified".into(),
+        },
+        status: PublicationStatus::Active,
+        subject_bytes: subject,
+    };
+    fs::write(
+        f.0.join("registry.json"),
+        render_registry_document(&[entry]),
+    )
+    .unwrap();
+    let index = f.ok(&[
+        "registry",
+        "index",
+        "registry.json",
+        "--published",
+        "vendor.right@1.0.0=2026-01-01",
+    ]);
+    fs::write(f.0.join("index.json"), index.stdout).unwrap();
+    let catalog: Value = serde_json::from_slice(
+        &f.ok(&[
+            "package",
+            "catalog",
+            "--out",
+            "catalog",
+            "--issued",
+            "1767312000",
+            "--expires",
+            "1767916800",
+            "vendor/vendor.right.json",
+        ])
+        .stdout,
+    )
+    .unwrap();
+    let pin = catalog["pin"].as_str().unwrap();
+    let project = f.0.join("policy-project");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(project.join("src")).unwrap();
+    let manifest = format!(
+        "{}\n[dependencies]\nstd.list = \"^0.1.0\"\n\n[dependency-policy]\nminimum-age-days = 7\n",
+        MANIFEST.split("\n[dependencies]").next().unwrap()
+    );
+    fs::write(project.join("semaprax.toml"), manifest).unwrap();
+    fs::write(
+        project.join("src/app.spx"),
+        "module consumer.app; @id(\"consumer.main\") fn main() -> i64 { 0 }\n",
+    )
+    .unwrap();
+    fs::write(project.join("src/tests.spx"), TESTS).unwrap();
+    f.ok(&["fmt", "policy-project"]);
+    f.ok(&["lock", "policy-project", "--write"]);
+    let original_lock = fs::read(project.join("semaprax.lock")).unwrap();
+    let young = f.command(&[
+        "package",
+        "update",
+        "policy-project",
+        "vendor.right@1.0.0",
+        "--out",
+        "young",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1767744000",
+        "--index",
+        "index.json",
+    ]);
+    assert!(!young.status.success());
+    assert!(
+        String::from_utf8_lossy(&young.stderr).contains("SPX-J129"),
+        "{}",
+        String::from_utf8_lossy(&young.stderr)
+    );
+    assert!(young.stdout.is_empty());
+    assert!(!f.0.join("young").exists());
+    assert_eq!(
+        fs::read(project.join("semaprax.lock")).unwrap(),
+        original_lock
+    );
+    let args = [
+        "package",
+        "update",
+        "policy-project",
+        "vendor.right@1.0.0",
+        "--out",
+        "mature",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1767830400",
+        "--index",
+        "index.json",
+    ];
+    let plan: Value = serde_json::from_slice(&f.ok(&args).stdout).unwrap();
+    let approval = plan["review"].as_str().unwrap();
+    assert!(!f.0.join("mature").exists());
+    f.ok(&[
+        "package",
+        "update",
+        "policy-project",
+        "vendor.right@1.0.0",
+        "--out",
+        "mature",
+        "--directory",
+        "catalog",
+        "--pin",
+        pin,
+        "--at",
+        "1767830400",
+        "--index",
+        "index.json",
+        "--approve",
+        approval,
+    ]);
+    for target in ["native64", "wasm32"] {
+        let resolution =
+            f.0.join("mature")
+                .join(format!("semaprax.resolution-{target}.json"));
+        assert!(resolution.is_file(), "missing {}", resolution.display());
+        let value: Value = serde_json::from_slice(&fs::read(resolution).unwrap()).unwrap();
+        assert_eq!(
+            value["schema"],
+            "semaprax.dependency-cooldown-resolution.v1"
+        );
+    }
+    f.ok(&["lock", "mature", "--verify"]);
+    f.ok(&["check", "mature"]);
+    assert_eq!(
+        fs::read(project.join("semaprax.lock")).unwrap(),
+        original_lock
+    );
+}

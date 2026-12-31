@@ -195,10 +195,10 @@ pub fn with_locked_list_law_source<T>(
 }
 
 /// Inspect only the exact, still-held joined lock and its declared subjects.
-pub(crate) fn inspect_packages(
+pub(in crate::project) fn with_locked_packages<T>(
     manifest: &Path,
-    provider: Option<&str>,
-) -> Result<Value, Vec<Diagnostic>> {
+    operation: impl FnOnce(crate::project::package_inspect::View<'_>) -> Result<T, Vec<Diagnostic>>,
+) -> Result<T, Vec<Diagnostic>> {
     with_held_program(manifest, |held, project| {
         let mut lock = crate::project::authority::HeldFile::open(
             held.root.join(PROJECT_LOCK_FILE),
@@ -217,13 +217,14 @@ pub(crate) fn inspect_packages(
             .sources
             .iter()
             .map(|s| (s.path.as_str(), s.source.as_str()));
-        let result = crate::project::package_inspect::report(
-            &inputs.manifest,
-            sources,
-            &held.installed,
-            &proof.digest,
-            provider,
-        );
+        lock.recheck()?;
+        let result = operation(crate::project::package_inspect::View {
+            manifest: &inputs.manifest,
+            sources: sources.collect(),
+            installed: &held.installed,
+            lock_digest: &proof.digest,
+            inputs: crate::project::package_inspect::input_digests(held, &lock)?,
+        });
         lock.recheck()?;
         held.recheck()?;
         result

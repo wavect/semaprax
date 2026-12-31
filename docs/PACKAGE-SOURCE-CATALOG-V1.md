@@ -105,6 +105,61 @@ as module, ID and alias. Rows are in package order. With no selection,
 stable ID. Each gives the ID, kind, name, signature and arrays for
 `effects`, `requires` and `ensures`.
 
+## Review a package update
+
+Use `package update` to add a root or change one version in a locked
+project. Choose a fresh destination outside the project. Set `PIN` to
+the trusted digest of the new catalog and `AT` to the review time in Unix
+seconds. For example, to add a provider to `ready`, issue the following
+command with a catalog containing the selected version.
+
+```sh
+semaprax package update ready acme.math@1.1.0 --out candidate \
+  --directory math-catalog --pin "$PIN" --at "$AT"
+```
+
+Read the returned `before` and `after` rows, especially changes in
+requirements, capabilities and targets. This first invocation prepares a
+private candidate, verifies its lock and discards it. It leaves no
+`candidate` directory. After review, set `REVIEW` to the returned
+`review` digest. Repeat the same selection, destination, catalog and time.
+
+```sh
+semaprax package update ready acme.math@1.1.0 --out candidate \
+  --directory math-catalog --pin "$PIN" --at "$AT" --approve "$REVIEW"
+semaprax lock candidate --verify
+semaprax package inspect candidate --provider acme.math
+```
+
+Each invocation selects one exact root. Repeat from the approved candidate
+with a different catalog pin to add another independently sourced package.
+Keep each receipt. The other direct roots stay at their locked versions.
+The selected root keeps an existing non-exact range, which must admit the
+requested version. An explicit selection replaces an exact pin. New roots
+get exact pins. The resolver can change shared transitive versions only
+when every requirement agrees. Different bytes for the same coordinate
+are refused. Unchanged packages retain their paths and bytes.
+
+A project with a [publication cooldown](DEPENDENCY-COOLDOWN-V1.md) also
+requires `--index FILE` after the catalog arguments and before any
+`--approve`. Supply a trusted publication index covering all selected
+external packages. The UTC date of `--at` cannot precede an existing
+decision. The compiler checks the policy for each target, including
+exceptions, and writes new resolution pins only in the candidate.
+
+The `semaprax.source-update.v1` review digest covers the compact JSON
+plan before `review` and `published` are added. It binds the old input
+digests including the current semantic lock, both paths, the catalog pin,
+time, requested coordinate, both inventories and the proposed manifest,
+policy pin and lock digests. Run approval only with a digest you reviewed.
+Each invocation independently verifies the current tree and candidate.
+A missing or stale lock, an incompatible target, a different review or
+an existing destination prevents publication. A successful approval
+returns `published: true`. The output is a fresh source project with the
+declared application files, canonical manifest, selected package files,
+policy pins when applicable and new lock. Extra assets, settings and the
+original lock remain in the original directory.
+
 ## Bounds and trust
 
 - The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,
@@ -137,11 +192,12 @@ stable ID. Each gives the ID, kind, name, signature and arrays for
   Exclude concurrent modification. The final rename provides one visibility
   boundary. A crash can leave a private stage, and stdout failure can occur
   after publication. Inspect the destination before retrying.
-- This profile accepts a table project with one external root and its
-  resolved closure. It refuses already vendored projects, extra external
-  roots, Rust dependencies, law inputs or a publication cooldown policy.
-  Keep [cooldown checks](DEPENDENCY-COOLDOWN-V1.md) on their existing route.
-  Multi-provider upgrades are tracked in [#3942](https://github.com/wavect/semaprax/issues/3942).
+- `install` starts with one external root in a clean table project.
+  `update` uses an existing locked table project and supports multiple
+  roots within the four-package resolver limit. Both routes exclude Rust
+  dependencies and law inputs. Each catalog can be a local directory or
+  an explicitly authorized HTTPS origin. Apply the same trust and staging
+  requirements to each update.
 
 ## Focused check
 

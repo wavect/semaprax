@@ -834,7 +834,7 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
-        | SCHEMA_V29 => decode_base92(payload).unwrap(),
+        | SCHEMA_V29 | SCHEMA_V30 => decode_base92(payload).unwrap(),
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
@@ -842,7 +842,7 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     compressed.push(0);
     let damaged = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
-        | SCHEMA_V29 => encode_base92(&compressed),
+        | SCHEMA_V29 | SCHEMA_V30 => encode_base92(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -1369,6 +1369,80 @@ fn v29_rejects_noncanonical_deltas_and_bad_frames() {
     ] {
         assert!(
             expand_deltas(invalid, V21_OUTPUT_CAP).is_err(),
+            "{invalid:?}"
+        );
+    }
+}
+
+#[test]
+fn v30_expands_reference_deltas_per_marker_and_preserves_tail() {
+    // Each marker has its own predictor. 0xffff + 2 wraps to 1;
+    // 1 + 0xffff and 0x8000 + 0x8000 both wrap to zero.
+    let packed = b"{\x02,\x03,\x04,\x02,\x03,\x04}\x0b\xff\xff\x01\x00\x00\x80\x02\x00\xff\xff\x00\x80\xf6\x01\0\x02\x03\x04\x0b\xff\0";
+    let expected = b"{\x02ffff,\x030001,\x048000,\x020001,\x030000,\x040000}\x0b\xf6\x01\0\x02\x03\x04\x0b\xff\0";
+    assert_eq!(
+        expand_ordinals(packed, expected.len()).unwrap(),
+        expected.as_slice()
+    );
+    assert!(expand_ordinals(packed, expected.len() - 1).is_err());
+    assert!(expand_ordinals(packed, packed.len() - 1).is_err());
+}
+
+#[test]
+fn v30_roundtrips_and_authenticates_the_logical_page() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    let (logical, framed) = v24_fixture();
+    let name = URL_SAFE_NO_PAD.encode([255; 32]);
+    let path = "src/path.rs";
+    let logical = String::from_utf8(logical)
+        .unwrap()
+        .replacen(
+            '{',
+            &format!(
+                "{{\"counts\":[123],\"file\":\"{name}.txt\",\"inputs\":[\"{path}\",\"{path}\"],"
+            ),
+            1,
+        )
+        .into_bytes();
+    let end = framed.iter().position(|&b| b == 0).unwrap();
+    let mut packed =
+        format!("{{\"counts\":[\x05],\"file\":\"\x03.txt\",\"inputs\":[\"{path}\",\x04],")
+            .into_bytes();
+    packed.extend_from_slice(&framed[1..end]);
+    let column = packed.len();
+    packed.extend_from_slice(b"\x0b\x02\x00\x00\x00\xf6\x01");
+    packed.extend_from_slice(&framed[end..]);
+    let make = |bytes: &[u8]| {
+        let mut page = v24_envelope(&logical, bytes);
+        page["schema"] = SCHEMA_V30.into();
+        page
+    };
+    let page = make(&packed);
+    assert!(is_successor20(&page));
+    assert_eq!(canonical(&decoded20(&page).unwrap().0), logical);
+    let restored = expand_ordinals(&packed, logical.len()).unwrap();
+    let mut older = v24_envelope(&logical, &restored);
+    older["schema"] = SCHEMA_V29.into();
+    assert_eq!(canonical(&decoded20(&older).unwrap().0), logical);
+    assert!(decoded20(&make(&restored)).is_err());
+    let mut corrupt = packed.clone();
+    corrupt[column + 1] = 3;
+    assert!(decoded20(&make(&corrupt)).is_err());
+}
+
+#[test]
+fn v30_rejects_missing_reference_column_and_early_nul() {
+    for invalid in [
+        &b"abc\x0b\0"[..],           // no reference
+        b"\x02",                     // no delimiter
+        b"\x02\0\x0b\0\0",           // NUL in frame
+        b"\x02\x0b",                 // missing u16
+        b"\x02\x0b\x01",             // truncated u16
+        b"\x02\x03\x0b\x00\x00\x00", // missing second u16
+    ] {
+        assert!(
+            expand_ordinals(invalid, V21_OUTPUT_CAP).is_err(),
             "{invalid:?}"
         );
     }

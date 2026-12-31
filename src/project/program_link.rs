@@ -40,7 +40,6 @@ use crate::semantic_workspace::SemanticWorkspaceSource;
 
 pub(super) mod contracts;
 pub(super) mod evidence;
-pub(super) use evidence::inspect_packages;
 mod exports;
 mod inventory;
 mod names;

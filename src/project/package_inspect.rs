@@ -13,6 +13,68 @@ use std::path::Path;
 /// Inspect the current lock and its verified, installed external subjects.
 /// A caller receives no file handles, publication rights or proof of contracts.
 pub fn inspect_packages(manifest: &Path, provider: Option<&str>) -> Result<Value, Vec<Diagnostic>> {
+    with_locked(manifest, |view| report(view, provider))
+}
+
+pub(super) struct View<'a> {
+    pub manifest: &'a ProjectManifest,
+    pub sources: BTreeMap<&'a str, &'a str>,
+    pub installed: &'a [external_dependencies::Installed],
+    pub lock_digest: &'a str,
+    pub inputs: BTreeMap<String, String>,
+}
+
+/// Run a read-only operation with the verified manifest and raw SHA-256
+/// digests of the exact declared files, policy pins and lock. The Project
+/// owns all handles until the final recheck. Publish only after success.
+pub fn with_locked_package_inputs<T>(
+    manifest: &Path,
+    operation: impl Fn(&ProjectManifest, &BTreeMap<String, String>) -> T,
+) -> Result<T, Vec<Diagnostic>> {
+    with_locked(manifest, |view| Ok(operation(view.manifest, &view.inputs)))
+}
+
+pub(super) fn input_digests<R>(
+    snapshot: &super::ProjectSnapshot<R>,
+    lock: &HeldFile,
+) -> Result<BTreeMap<String, String>, Vec<Diagnostic>> {
+    let mut inputs = BTreeMap::new();
+    let files = std::iter::once(&snapshot.held_manifest)
+        .chain(&snapshot.held_sources)
+        .chain(&snapshot.held_dependency_sources);
+    let mismatch = || {
+        vec![Diagnostic::io(
+            "SPX-J102",
+            "package input identity mismatch",
+        )]
+    };
+    for (declared, file) in snapshot.declared_inputs.iter().zip(files) {
+        if declared.identity != file.identity {
+            return Err(mismatch());
+        }
+        let relative = declared
+            .canonical_path
+            .strip_prefix(&snapshot.root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or_else(mismatch)?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        inputs.insert(relative, file.input_digest());
+    }
+    if inputs.len() != snapshot.declared_inputs.len()
+        || inputs
+            .insert(PROJECT_LOCK_FILE.to_owned(), lock.input_digest())
+            .is_some()
+    {
+        return Err(mismatch());
+    }
+    Ok(inputs)
+}
+
+fn with_locked<T>(
+    manifest: &Path,
+    operation: impl Fn(View<'_>) -> Result<T, Vec<Diagnostic>>,
+) -> Result<T, Vec<Diagnostic>> {
     with_authenticated_project(manifest, |snapshot| {
         snapshot.check()?;
         let mut lock = HeldFile::open(
@@ -20,40 +82,45 @@ pub fn inspect_packages(manifest: &Path, provider: Option<&str>) -> Result<Value
             MAX_PROJECT_LOCK_BYTES,
         )?;
         let verified = verify_project_lock(snapshot, &lock.utf8()?)?;
-        let sources = snapshot.sources().iter().map(|s| (s.path(), s.source()));
-        let result = report(
-            snapshot.manifest(),
-            sources,
-            &snapshot.installed,
-            verified.digest(),
-            provider,
-        );
+        snapshot.recheck()?;
+        lock.recheck()?;
+        let result = operation(View {
+            manifest: snapshot.manifest(),
+            sources: snapshot
+                .sources()
+                .iter()
+                .map(|s| (s.path(), s.source()))
+                .collect(),
+            installed: &snapshot.installed,
+            lock_digest: verified.digest(),
+            inputs: input_digests(snapshot, &lock)?,
+        });
         lock.recheck()?;
         result
     })
     .or_else(|errors| {
         if ProjectProgram::may_follow(&errors) {
-            program_link::inspect_packages(manifest, provider)
+            program_link::evidence::with_locked_packages(manifest, operation)
         } else {
             Err(errors)
         }
     })
 }
 
-pub(super) fn report<'a>(
-    manifest: &ProjectManifest,
-    sources: impl Iterator<Item = (&'a str, &'a str)>,
-    installed: &[external_dependencies::Installed],
-    lock_digest: &str,
-    provider: Option<&str>,
-) -> Result<Value, Vec<Diagnostic>> {
+fn report(view: View<'_>, provider: Option<&str>) -> Result<Value, Vec<Diagnostic>> {
+    let View {
+        manifest,
+        sources,
+        installed,
+        lock_digest,
+        ..
+    } = view;
     let missing = || {
         vec![Diagnostic::io(
             "SPX-J102",
             "package inspection source inventory changed",
         )]
     };
-    let sources: BTreeMap<_, _> = sources.collect();
     let own = manifest
         .sources()
         .iter()

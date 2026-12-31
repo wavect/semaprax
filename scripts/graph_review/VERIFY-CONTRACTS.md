@@ -908,28 +908,47 @@ requirement. Use `--full` for the bound source, graph, compiler, solver
 and interpreter evidence.
 
 The [float checker](float_contracts.py) admits one pure, explicitly
-identified leaf with one to four `f64` parameters, an `f64` or `bool`
-result and one to eight guarantees. It accepts up to eight requirements
-and the optional constant checked entry used by list proofs.
-[Expressions](float_terms.py) include literals, parameters, the result,
-arithmetic (`+`, `-`, `*`, `/`), comparisons, boolean combinations and
-conditionals without statements. Every admitted operation is total,
-including division by floating zero. Each expression has a 512-node and
-80-level budget. Each query has a one-second and one-million-unit limit.
-Solver uncertainty, unsupported operations and empty domains are incomplete.
+identified leaf with one to four parameters, up to eight requirements,
+one to eight guarantees and an optional constant checked entry. A binary64
+function may use `f64` and signed `i64` parameters and return either type
+or `bool`. A binary32 function uses `f32` parameters and returns `f32` or
+`bool`. Mixing floating widths is incomplete.
 
-The receipt identifies IEEE 754 binary64, gradual underflow and rounding
-to nearest with ties to even after each arithmetic operation. The domain
-includes signed zeros, subnormals, infinities and NaN. Ordered comparisons
-with NaN are false. NaN differs from itself. The two zeros compare equal
-but division observes their signs. Use `requires x == x` to exclude NaN
-when proving a clamp that assumes ordered input.
+[Expressions](float_terms.py) include literals, parameters, the result,
+floating arithmetic (`+`, `-`, `*`, `/`), comparisons, boolean combinations
+and conditionals without statements. The binary64 checker also models
+[exact functions](../../docs/NUMERIC-FUNCTIONS-V1.md#exact-functions-on-f64)
+for square root, floor, ceiling, truncation and absolute value. Integers
+support literals, comparisons and conversions. General integer arithmetic
+stays outside this profile.
+
+The receipt identifies the IEEE 754 width, gradual underflow and rounding
+to nearest with ties to even after each arithmetic operation. For example,
+`(x + 1.0f32) - x` returns zero at `16777216.0f32`. The domain includes
+signed zeros, subnormals, infinities and NaN. Ordered comparisons with NaN
+are false. NaN differs from itself. The two zeros compare equal but division
+observes their signs. Use `requires x == x` to exclude NaN when proving a
+clamp that assumes ordered input.
+
+`f64_from_i64` rounds to the nearest representable value with ties to even.
+`i64_from_f64` checks the interval [−2⁶³, 2⁶³) before truncation toward
+zero. A round trip of 2⁵³ + 1 loses a unit. The largest signed input rounds
+up to 2⁶³ and fails on conversion back. The checker models operand order,
+lazy boolean evaluation, selected branches and every preceding clause.
+An executed conversion failure can occur in a requirement, the body or a
+guarantee. The selected `semaprax.convert.v1` code is 1 for range and 2 for
+NaN. A false requirement excludes the input from subsequent obligations.
+
+Each expression has a 512-node and 80-level budget. Each query has a
+one-second and one-million-unit limit. Solver uncertainty, unsupported
+operations and empty domains are incomplete.
 
 [Replay](float_replay.py) checks the wrapper graph against the original
-declarations and reconstructs each argument from its 16 hexadecimal bits.
-For a finite value the decimal literal must compile back to the exact bits.
-Infinities use signed division by zero. The marker `nan` denotes a class,
-constructed by zero divided by zero. NaN sign and payload are unspecified.
+declarations. Floating witnesses use eight or sixteen hexadecimal digits,
+and integers use signed decimal text. For a finite value the decimal literal
+must compile back to the exact bits. Infinities use signed division by
+zero. The marker `nan` denotes a class, constructed by zero divided by zero.
+NaN sign and payload are unspecified.
 The interpreter must reproduce every preceding clause and the selected
 failure. The proof assumes the compiler graph and IEEE operations. It
 does not certify native or Wasm lowering, resource limits or approximate

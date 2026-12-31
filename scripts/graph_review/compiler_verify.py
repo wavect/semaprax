@@ -44,7 +44,9 @@ def check(
         not record_ranks
         and not variant_induction
         and any(
-            any(p.get("type_id") == "f64" for p in n.get("params", []))
+            any(p.get("type_id") in ("f32", "f64") for p in n.get("params", []))
+            or "core.num.f64_from_i64" in n.get("calls", [])
+            or "core.num.i64_from_f64" in n.get("calls", [])
             for n in declarations
         )
     ):

@@ -1,3 +1,11 @@
+## Verify conversions and single-precision calculations
+
+- The [floating-point checker](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)
+  models signed integer conversions, reports the first executed conversion
+  failure and respects lazy guards (#3967).
+- Binary32 arithmetic rounds after each operation. Binary64 proofs also
+  cover square root, floor, ceiling, truncation and absolute value (#3968).
+
 ## Check floating-point guarantees after rounding
 
 - [Verify binary64 contracts](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)

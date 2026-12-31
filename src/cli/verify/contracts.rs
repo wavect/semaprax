@@ -305,6 +305,38 @@ fn invoke(
     Ok((code, output))
 }
 
+/// Release the projection only after the project and lock rechecks succeed.
+pub(crate) fn source(args: &[String]) -> Result<(), u8> {
+    let usage = || {
+        eprintln!("verify --contract-source <semaprax.toml>");
+        2
+    };
+    let [path] = args else { return Err(usage()) };
+    let manifest = Path::new(path);
+    if path.starts_with('-') || manifest.file_name().is_none_or(|s| s != "semaprax.toml") {
+        return Err(usage());
+    }
+    let mut output = semaprax::project::with_locked_contract_source(manifest, |source, project| {
+        serde_json::to_vec(&serde_json::json!({
+            "schema": "semaprax.contract-source.v1", "authority": "none",
+            "source": source, "project": project,
+        }))
+    })
+    .map_err(|errors| {
+        for error in errors {
+            eprintln!("{}: {}", error.code, error.message);
+        }
+        2
+    })?
+    .map_err(|_| 2)?;
+    output.push(b'\n');
+    if output.len() as u64 > LIMIT {
+        eprintln!("contract source exceeds output limit");
+        return Err(2);
+    }
+    io::stdout().write_all(&output).map_err(|_| 2)
+}
+
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let Some(options) = parse(args) else {
         eprintln!("{USAGE}");

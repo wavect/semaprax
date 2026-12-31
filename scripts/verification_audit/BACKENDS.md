@@ -56,10 +56,20 @@ Clang, Node, Python with Z3, and an existing private scratch directory.
 
 The example selects the only valid input, `123456789`, from the solver.
 Case indices start at zero within the selected function. Supply a full
-successful standalone scalar receipt and a function whose exercise passed.
-A missing case, unsupported project or changed receipt is refused. The
+successful scalar receipt and a function whose exercise passed. A missing
+case, unsupported project or changed receipt is refused. The
 command requires `--execute` because the tools and resulting programs run
 with the operator's permissions. Use only trusted inputs on a stable host.
+
+For a locked scalar entry, set `SOURCE` to the absolute path of its
+`semaprax.toml` and create the exercise receipt from that same project.
+Choose `--function` from `project.instances[].id` for a concrete generic
+execution, or use an ordinary function ID. The output includes the full
+project binding. The tool replays the exact receipt against the project
+before selecting a case, then checks the authenticated source projection
+and project binding before and after the runs. It assumes a trusted, stable
+workspace. Report and tool output can disclose source and witness values on
+stdout. This workflow grants no ambient network authority.
 
 The compiler first regenerates the receipt byte for byte, including its
 original interpreter executions. The tool builds a private entry function

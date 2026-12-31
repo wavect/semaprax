@@ -187,6 +187,17 @@ rechecks held inputs before releasing the result. Keep the workspace
 quiescent while running the command. These checks detect observed drift
 and grant no write or execution authority.
 
+`semaprax verify --contract-source semaprax.toml` emits an authenticated
+`semaprax.contract-source.v1` projection with `schema`, `authority` set to
+`none`, `project` and `source`. It establishes no proof. Its source and project
+binding are disclosed on stdout, so use a trusted workspace and handle the
+output accordingly. The projection grants no ambient network authority.
+For a full exercise receipt, the [backend replay](../verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+accepts an absolute manifest path as `--source` and a concrete execution ID
+from `project.instances` or an ordinary function ID. It replays the exact
+receipt before case selection and checks projection and project binding
+before and after execution.
+
 The [focused regression](../test-locked-contracts.py) builds a local
 provider and consumer. Run it with absolute `SPX`, `PY` and `TMPDIR` paths.
 

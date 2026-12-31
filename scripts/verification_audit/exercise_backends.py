@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backends  # noqa: E402
 from backends import check, regression, require, review  # noqa: E402
 import body_replay  # noqa: E402
+import contract_source  # noqa: E402
 
 
 def decision(lanes, expected):
@@ -24,15 +25,14 @@ def decision(lanes, expected):
     return backends.decision(lanes)
 
 
-def verified(args, work, source, receipt, compiler_digest):
+def verified(args, work, snapshot, receipt, compiler_digest):
     report = review.decode(receipt, review.MAX_REPORT)
     require(
         report["schema"] == "semaprax.contract-exercise.v1"
-        and report["source"] == review.digest(source)
-        and report["compiler"] == compiler_digest
-        and "project" not in report,
-        "expected matching standalone receipt",
+        and report["compiler"] == compiler_digest,
+        "expected matching exercise receipt",
     )
+    snapshot.verify(report)
     plan = report["exercise"]
     require(
         type(plan["limit"]) is int
@@ -42,13 +42,13 @@ def verified(args, work, source, receipt, compiler_digest):
     )
     probe = work / "probe.spx"
     proof = work / "proof.json"
-    probe.write_bytes(source)
+    probe.write_bytes(snapshot.source)
     proof.write_bytes(receipt)
     cmd = [
         args.compiler,
         "verify",
         "--contracts",
-        probe,
+        args.source if snapshot.binding is not None else probe,
         "--solver",
         args.solver,
         "--scratch",
@@ -172,7 +172,6 @@ def wrapper(compiler, source, report, row, case):
 
 
 def audit(args, work):
-    source = review.read(args.source, review.MAX_SOURCE)
     receipt = review.read(args.receipt, review.MAX_REPORT)
     paths = dict(
         compiler=args.compiler,
@@ -181,23 +180,26 @@ def audit(args, work):
         audit=Path(__file__).resolve(),
         **{
             m.__name__: Path(m.__file__).resolve()
-            for m in (backends, check, review, regression, body_replay)
+            for m in (backends, check, review, regression, body_replay, contract_source)
         },
     )
     hosts = {"native": args.clang, "wasm": args.node}
     paths.update({k: v for k, v in hosts.items() if v.is_file()})
     tools = {k: regression.file_digest(v) for k, v in paths.items()}
     probe = work / "probe.spx"
-    report, row, case = verified(args, work, source, receipt, tools["compiler"])
-    wrapped, raw, revision, helper = wrapper(args.compiler, source, report, row, case)
+    snapshot = contract_source.read(args.compiler, args.source, work)
+    report, row, case = verified(args, work, snapshot, receipt, tools["compiler"])
+    wrapped, raw, revision, helper = wrapper(
+        args.compiler, snapshot.source, report, row, case
+    )
     probe.write_bytes(wrapped)
 
     def unchanged():
         require(
-            review.read(args.source, review.MAX_SOURCE) == source
-            and review.read(args.receipt, review.MAX_REPORT) == receipt
+            review.read(args.receipt, review.MAX_REPORT) == receipt
             and review.read(probe, review.MAX_SOURCE) == wrapped
-            and all(regression.file_digest(p) == tools[k] for k, p in paths.items()),
+            and all(regression.file_digest(p) == tools[k] for k, p in paths.items())
+            and contract_source.read(args.compiler, args.source, work) == snapshot,
             "source, receipt, wrapper or tool drift",
         )
 
@@ -244,6 +246,7 @@ def audit(args, work):
         return_type=row["return_type"],
         expected=expected,
         normalized=normalized,
+        **({"project": snapshot.project} if snapshot.binding is not None else {}),
     )
 
 

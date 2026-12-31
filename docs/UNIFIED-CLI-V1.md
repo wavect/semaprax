@@ -106,6 +106,17 @@ not introduce a new evidence format. Evidence capsules still carry no
 authority ([AGENTS.md](https://github.com/wavect/semaprax/blob/main/AGENTS.md)); a passing `verify` is proof data for the
 route that owns it, nothing more.
 
+### Inspect the locked contract source
+
+`semaprax verify --contract-source semaprax.toml` prints the checked scalar
+entry as a `semaprax.contract-source.v1` JSON object with `authority` set to
+`none`. Its `project` binding is the one used by locked scalar proofs.
+The `source` field discloses the projected application and provider code.
+It is intended for local tools such as [backend replay](../scripts/verification_audit/BACKENDS.md).
+The command requires the existing valid lock, validates the projected graph
+and rechecks the held inputs before returning. It runs no solver or backend.
+Refusal exits 2. A successful projection alone proves no contracts.
+
 ### Verify contracts in one source module
 
 ```sh

@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [application timings](warm/README.md) separate first launch and repeated
+work for Unicode text, record validation and list aggregation.
+
 The [collection pipeline](pipeline/README.md) compares `std/list` with
 a separately packaged SEMAPRAX provider and consumer-supplied callbacks.
 

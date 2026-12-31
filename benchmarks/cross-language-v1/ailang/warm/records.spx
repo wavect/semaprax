@@ -1,0 +1,43 @@
+module records;
+
+@id("records.row")
+record Row {
+    @id("records.row.quantity") quantity: i64,
+    @id("records.row.price") price: i64,
+    @id("records.row.enabled") enabled: bool,
+}
+
+@id("records.validate")
+fn validate(row: Row) -> i64 {
+    if row.enabled && row.quantity >= 1 && row.quantity <= 100 && row.price >= 20 {
+        row.quantity * row.price
+    } else {
+        0
+    }
+}
+
+@id("records.validate_rows")
+fn validate_rows(seed: i64) -> i64 {
+    let mut i = 0;
+    let mut total = 0;
+    while i < 8192 + seed {
+        let row = Row { quantity: i % 113, price: i % 547, enabled: i % 5 != 0 };
+        total = total + validate(row);
+        i = i + 1;
+        0
+    }
+    total
+}
+
+@id("records.main")
+fn main() -> i64 {
+    println("ready");
+    println("{}", validate_rows(0));
+    println("{}", validate_rows(1));
+    println("{}", validate_rows(2));
+    println("{}", validate_rows(3));
+    println("{}", validate_rows(4));
+    println("{}", validate_rows(5));
+    println("{}", validate_rows(6));
+    0
+}

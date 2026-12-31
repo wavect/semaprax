@@ -1,0 +1,20 @@
+module lists
+import std/io (println)
+import std/list (range, map, filter, foldl)
+
+pure func increment(x: int) -> int = x + 1
+pure func even(x: int) -> bool = x % 2 == 0
+pure func add(acc: int, x: int) -> int = acc + x
+pure func pipeline(seed: int) -> int =
+  foldl(add, 0, filter(even, map(increment, range(0, 4096 + seed))))
+
+export func main() -> () ! {IO} {
+  println("ready");
+  println(show(pipeline(0)));
+  println(show(pipeline(1)));
+  println(show(pipeline(2)));
+  println(show(pipeline(3)));
+  println(show(pipeline(4)));
+  println(show(pipeline(5)));
+  println(show(pipeline(6)))
+}

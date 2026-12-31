@@ -1,0 +1,20 @@
+module scan
+import std/io (println)
+import std/string (foldChars, repeat)
+
+pure func countField(acc: int, c: string) -> int =
+  if c == "|" || c == "\n" then acc + 1 else acc
+
+pure func scanRows(seed: int) -> int =
+  foldChars(countField, 0, repeat("aé|日🙂|z\n", 4096 + seed))
+
+export func main() -> () ! {IO} {
+  println("ready");
+  println(show(scanRows(0)));
+  println(show(scanRows(1)));
+  println(show(scanRows(2)));
+  println(show(scanRows(3)));
+  println(show(scanRows(4)));
+  println(show(scanRows(5)));
+  println(show(scanRows(6)))
+}

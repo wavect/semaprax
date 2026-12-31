@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import compiler_reads  # noqa: E402
 import compiler_verify  # noqa: E402
-import regression  # noqa: E402
 import review  # noqa: E402
 
 REQUEST = re.compile(rb"sha256:[0-9a-f]{64}\n\Z")
@@ -24,8 +23,7 @@ def main():
         raise ValueError("expected absolute paths")
     tempfile.tempdir = str(ROOT)
     with compiler_reads.checking(compiler, scratch=ROOT):
-        initial_tools = compiler_verify.tools()
-        initial_compiler = regression.file_digest(compiler)
+        initial_tools, initial_compiler = compiler_verify.checked_identities(compiler)
         count = 0
         while True:
             request = sys.stdin.buffer.readline(73)

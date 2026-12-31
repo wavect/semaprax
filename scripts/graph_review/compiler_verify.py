@@ -1,6 +1,8 @@
 """Private entry point for the embedded semaprax verify --contracts command."""
 
+import contextvars
 import importlib.metadata
+import threading
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +16,32 @@ import regression  # noqa: E402
 import review  # noqa: E402
 import compiler_reads  # noqa: E402
 from regression import require  # noqa: E402
+
+
+def checked_identities(compiler):
+    """Join independent inventory and live executable reads before use."""
+    # The reader must inherit CompilerReads. Opening a separate scope or
+    # hashing outside the context would miss comparison with the snapshot.
+    result = []
+    errors = []
+
+    def read():
+        try:
+            result.append(regression.file_digest(compiler))
+        except BaseException as error:
+            errors.append(error)
+
+    reader = threading.Thread(
+        target=contextvars.copy_context().run, args=(read,), name="live-compiler"
+    )
+    reader.start()
+    try:
+        current = tools()
+    finally:
+        reader.join()
+    if errors:
+        raise errors[0]
+    return current, result[0]
 
 
 def tools():
@@ -433,9 +461,14 @@ def _verify(
         )
         if table is not None:
             require(exercise_sampling.read(ROOT) == table, "property draw drift")
+    after, live = (
+        checked_identities(compiler)
+        if pinned_tools is not None
+        else (tools(), regression.file_digest(compiler))
+    )
     require(
-        before == tools()
-        and regression.file_digest(compiler) == binary
+        before == after
+        and live == binary
         and review.read(source, review.MAX_SOURCE) == data,
         "source or tool drift",
     )

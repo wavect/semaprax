@@ -1,3 +1,10 @@
+## Check proof tools and compiler bytes concurrently
+
+- The contract session overlaps independent identity reads on startup and
+  after each proof. Each reply still requires a complete comparison of the
+  live executable and a fresh tool inventory. See the [square measurements](benchmarks/cross-language-v1/ailang/contract-overlap.md)
+  for latency and peak memory (#3957).
+
 ## Keep source history within the existing page limit
 
 - Source custody retries dense V29 compression in a fixed order (#3973).

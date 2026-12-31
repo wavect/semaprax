@@ -510,7 +510,15 @@ Each live check, including the first, compares the reopened executable byte
 for byte through EOF. Read or write failures stop the check. Larger binaries
 use streaming SHA-256 on every read. No verdict survives the invocation.
 
-See the [startup measurements](../../benchmarks/cross-language-v1/ailang/contract-startup.md)
+In a session, the initial and final live compiler reads overlap independent
+tool inventory work. The reader inherits the active comparison scope and
+joins before the worker accepts a request or sends a response. The
+separate live check immediately before each graph still runs in order.
+On macOS the worker hashes the staged copy in blocks up to 2 MiB,
+requiring its full expected length and immediate EOF.
+
+See the [overlapping checks](../../benchmarks/cross-language-v1/ailang/contract-overlap.md)
+and [earlier startup measurements](../../benchmarks/cross-language-v1/ailang/contract-startup.md)
 for the memory and latency tradeoff and an optional setup step for a trusted
 solver environment.
 

@@ -92,7 +92,9 @@ def profile(root, work, compiler, sources):
         patch.object(builtins, "__import__", observe),
         compiler_reads.checking(compiler, **options),
     ):
-        if disk:
+        if hasattr(compiler_verify, "checked_identities"):
+            tools, identity = compiler_verify.checked_identities(compiler)
+        elif disk:
             tools = compiler_verify.tools()
             identity = regression.file_digest(compiler)
         else:

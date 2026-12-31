@@ -42,7 +42,9 @@ class CompilerReads:
             # path is reopened, mapped as code or handed to a child.
             staged = self.scratch / "compiler.snapshot"
             if sys.platform == "darwin" and staged.exists():
-                require(not staged.is_symlink() and staged.is_file(), "invalid snapshot")
+                require(
+                    not staged.is_symlink() and staged.is_file(), "invalid snapshot"
+                )
                 self.backing = self.resources.enter_context(staged.open("rb"))
                 staged.unlink()
                 self.staged = True
@@ -57,8 +59,17 @@ class CompilerReads:
     def _snapshot(self):
         try:
             if self.staged:
-                digest = hashlib.file_digest(self.backing, "sha256")
-                require(self.backing.seek(0, 2) == self.size, "snapshot length drift")
+                # Fewer handoffs to Python while the main thread imports Z3.
+                # Hash only the bytes read, including the final partial block.
+                digest = hashlib.sha256()
+                buffer = memoryview(bytearray(min(self.size, 2 << 20)))
+                remaining = self.size
+                while remaining:
+                    count = self.backing.readinto(buffer[:remaining])
+                    require(count, "snapshot length drift")
+                    digest.update(buffer[:count])
+                    remaining -= count
+                require(not self.backing.read(1), "snapshot length drift")
                 self.identity = "sha256:" + digest.hexdigest()
                 return
             digest = hashlib.sha256()

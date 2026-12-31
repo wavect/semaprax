@@ -63,6 +63,34 @@ class CompilerIdentity(unittest.TestCase):
             self.assertIsNone(review._tool_reads.get())
             self.assertEqual(list(Path(work).iterdir()), [exe])
 
+    def test_inventory_joins_before_return_and_rejects_replaced_bytes(self):
+        import compiler_verify
+        import threading
+
+        with tempfile.TemporaryDirectory() as work:
+            exe = Path(work) / "compiler"
+            original = b"abc" * (1 << 20) + b"tail"
+            exe.write_bytes(original)
+            if sys.platform == "darwin":
+                (Path(work) / "compiler.snapshot").write_bytes(original)
+            with compiler_reads.checking(exe, scratch=Path(work)):
+                expected = review.digest(original)
+                with patch.object(compiler_verify, "tools", return_value={"a": 1}):
+                    self.assertEqual(
+                        compiler_verify.checked_identities(exe), ({"a": 1}, expected)
+                    )
+                    exe.write_bytes(original[:-1] + b"!")
+                    with self.assertRaisesRegex(ValueError, "compiler byte drift"):
+                        compiler_verify.checked_identities(exe)
+                with patch.object(
+                    compiler_verify, "tools", side_effect=ValueError("tool failure")
+                ):
+                    with self.assertRaisesRegex(ValueError, "tool failure"):
+                        compiler_verify.checked_identities(exe)
+                self.assertFalse(
+                    any(t.name == "live-compiler" for t in threading.enumerate())
+                )
+
     def test_exact_bytes_and_scope(self):
         with tempfile.TemporaryDirectory() as work:
             exe = Path(work) / "compiler"

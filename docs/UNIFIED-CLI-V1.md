@@ -133,7 +133,7 @@ and [coverage by generic instance](../scripts/graph_review/VERIFY-CONTRACTS.md#c
 ### Verify contracts in one source module
 
 ```sh
-semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]
 ```
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
@@ -154,7 +154,12 @@ rejected fault for every concrete proof root. A surviving fault exits 4.
 Use this mode separately from exercise, list laws and record ranks.
 
 Use [`--exercise`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
-to compare proved scalar results with the interpreter. `--exercise-limit N`
+to compare predictions with the interpreter. Supported inputs include
+scalar countdowns, flat integer and boolean records, and flat Copy variants.
+For a recursive Copy variant module, `--variant-induction` selects the same
+guarded induction engine as the graph checker. Repeat that option on replay.
+It applies to standalone modules and excludes list laws, record ranks and
+fault injection. `--exercise-limit N`
 sets a total of 1 through 128 executions, default 32. `--strict-coverage`
 requires coverage of each proved concrete function. A disagreement exits 3.
 Exercise and list laws are separate profiles.

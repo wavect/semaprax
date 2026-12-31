@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tempfile
+import subprocess
 
 import call_inventory
 import call_terms
@@ -69,6 +70,8 @@ def concrete_caller(compiler, data, binary, nodes, node):
 
 def skip_reason(row, supported):
     if row["status"] != "proved":
+        if row.get("reason") in ("empty_domain", "solver_unknown"):
+            return row["reason"]
         for obligation in row.get("obligations", []):
             if obligation.get("reason") in ("empty domain", "solver unknown"):
                 return obligation["reason"].replace(" ", "_")
@@ -84,15 +87,42 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
         "invalid exercise options",
     )
     graph = review.decode(raw)
-    supported = proof["engine"] == "calls" and not proof.get("variants")
-    nodes = inventory(graph) if supported else {}
+    engine = proof["engine"]
     functions = proof["functions"]
+    profile = None
+    records = engine == "record_contracts" and "scope" in proof
+    variants = engine in ("variant_calls", "variant_recursion", "variant_induction")
+    scalar = engine in ("calls", "induction") and not proof.get("variants")
+    if records:
+        import exercise_records
+        import exercise_record_run
+
+        nodes = {n["id"]: n for n in graph["nodes"]}
+        roots = {
+            n["id"]
+            for n in graph["nodes"]
+            if n["kind"] == "function"
+            and not n["id"].startswith("quantifier:")
+            and (n["requires_graph"] or n["ensures_graph"])
+        }
+        require(len(nodes) == len(graph["nodes"]), "duplicate record declaration")
+    elif variants:
+        import exercise_variants
+
+        nodes, profile = exercise_variants.inventory(graph)
+        roots = set(nodes)
+    elif scalar:
+        nodes = inventory(graph)
+        roots = set(nodes)
+    else:
+        nodes = {}
+    supported = records or variants or scalar
     if supported:
         require(
-            set(nodes) == {r["id"] for r in functions} and len(nodes) == len(functions),
+            roots == {r["id"] for r in functions} and len(roots) == len(functions),
             "exercise inventory mismatch",
         )
-    words = prove_calls.uses_bitwise(nodes)
+    words = scalar and prove_calls.uses_bitwise(nodes)
     rows = []
     slots = limit
     pending = sum(row["status"] == "proved" for row in functions)
@@ -112,13 +142,27 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
             node = nodes[key]
             quota = min(16, (slots + pending - 1) // pending)
             pending -= 1
-            terms = call_terms.lower(nodes, key, allow_bitwise=words)
-            (domain,) = [
-                o
-                for o in row["obligations"]
-                if o["phase"] == "domain" and o["status"] == "proved"
-            ]
-            selected = exercise_inputs.select(terms, quota, domain["args"])
+            if records:
+                selected, reason = exercise_records.select(nodes, node, quota)
+            elif variants:
+                selected, reason = exercise_variants.select(
+                    nodes, profile, node, row, quota
+                )
+            elif engine == "induction":
+                import exercise_induction
+
+                selected, reason = exercise_induction.select(nodes, node, quota)
+            else:
+                terms = call_terms.lower(nodes, key, allow_bitwise=words)
+                (domain,) = [
+                    o
+                    for o in row["obligations"]
+                    if o["phase"] == "domain" and o["status"] == "proved"
+                ]
+                selected = exercise_inputs.select(terms, quota, domain["args"])
+            if reason:
+                result["reason"] = reason
+                continue
             require(0 < len(selected) <= quota, "invalid exercise selection")
             source, revision, target = data, graph["revision"], node
             if "template" in node:
@@ -132,27 +176,88 @@ def exercise(compiler, data, raw, binary, proof, limit, strict):
                 parameters=[p["type_id"] for p in node["params"]],
                 status="passed",
             )
-            (work / "probe.spx").write_bytes(source)
-            for case in selected:
-                observed = regression.evaluate(
-                    compiler, work, source, {"revision": revision}, target, case["args"]
+            if scalar:
+                (work / "probe.spx").write_bytes(source)
+
+            def observe(case):
+                try:
+                    if records:
+                        observed = exercise_record_run.run(
+                            compiler, work, data, binary, graph, node, case
+                        )
+                    elif variants:
+                        observed = exercise_variants.run(
+                            compiler, work, data, binary, graph, profile, node, case
+                        )
+                    else:
+                        observed = regression.evaluate(
+                            compiler,
+                            work,
+                            source,
+                            {"revision": revision},
+                            target,
+                            case["args"],
+                        )
+                except subprocess.TimeoutExpired:
+                    return dict(case, actual=dict(kind="timeout"))
+                record = dict(
+                    case,
+                    actual=observed["outcome"],
+                    interpreter=observed["interpreter"],
                 )
-                slots -= 1
-                outcome = observed["outcome"]
-                record = dict(case, actual=outcome, interpreter=observed["interpreter"])
-                result["cases"].append(record)
-                if outcome["kind"] in ("fuel_exhausted", "call_depth_exceeded"):
-                    result.update(status="partial", reason=outcome["kind"])
-                    continue
-                if (
-                    outcome["kind"] != "returned"
-                    or outcome["value"] != case["expected"]
+                for field in (
+                    "selector",
+                    "wrapper",
+                    "wrapper_suffix",
+                    "exact_variant_match",
+                    "boolean_result",
                 ):
-                    result.update(status="contradicted", reason="runtime_disagreement")
-                    mismatch = dict(id=key, selector=target["id"], **record)
-                    if "wrapper_suffix" in result:
-                        mismatch["wrapper_suffix"] = result["wrapper_suffix"]
-                    break
+                    if field in observed:
+                        record[field] = observed[field]
+                return record
+
+            for case in selected:
+                slots -= 1
+                record = observe(case)
+                result["cases"].append(record)
+                kind = record["actual"]["kind"]
+                if kind in ("fuel_exhausted", "call_depth_exceeded", "timeout"):
+                    result.update(status="partial", reason=kind)
+                    if kind == "timeout":
+                        break
+                    continue
+                if _agrees(record):
+                    continue
+                result.update(status="contradicted", reason="runtime_disagreement")
+                mismatch = dict(
+                    record, id=key, selector=record.get("selector", target["id"])
+                )
+                if "wrapper_suffix" in result:
+                    mismatch["wrapper_suffix"] = result["wrapper_suffix"]
+                if kind == "returned" and (
+                    records or variants or engine == "induction"
+                ):
+
+                    def smaller(probes, available):
+                        if records:
+                            return exercise_records.select(
+                                nodes, node, available, probes
+                            )[0]
+                        if variants:
+                            return exercise_variants.select(
+                                nodes, profile, node, row, available, probes
+                            )[0]
+                        return exercise_induction.select(
+                            nodes, node, available, probes
+                        )[0]
+
+                    before = len(result["cases"])
+                    budget = min(slots, 16 - before)
+                    mismatch["reduction"] = _reduce(
+                        record, result["cases"], smaller, observe, budget
+                    )
+                    slots -= len(result["cases"]) - before
+                break
     passed = sum(row["status"] == "passed" for row in rows)
     status = (
         "contradicted"
@@ -195,3 +300,77 @@ def summary(report):
             for row in report["functions"]
         ],
     )
+
+
+def _agrees(record):
+    actual = record["actual"]
+    return actual["kind"] == "returned" and record.get(
+        "exact_variant_match",
+        record.get("boolean_result", actual.get("value")) == record["expected"],
+    )
+
+
+def _simplifications(values):
+    # Keep variant tags and every declaration identity fixed.
+    for index, value in enumerate(values):
+        if type(value) is dict:
+            fields = value["fields"]
+            for candidate in _simplifications(list(fields.values())):
+                replacement = dict(
+                    value, fields=dict(zip(fields, candidate, strict=True))
+                )
+                yield values[:index] + [replacement] + values[index + 1 :]
+        else:
+            if value in ("false", "0"):
+                continue
+            if value == "true":
+                smaller = ["false"]
+            else:
+                number = int(value)
+                sign = 1 if number > 0 else -1
+                smaller = [
+                    str(n * sign)
+                    for n in (0, 1, abs(number) // 2, abs(number) - 1)
+                    if n < abs(number)
+                ]
+            for replacement in smaller:
+                yield values[:index] + [replacement] + values[index + 1 :]
+
+
+def _reduce(original, cases, select, observe, budget):
+    """Retry smaller inputs within the original function and execution limits."""
+    best = original
+
+    def primitives(case):
+        return (
+            [f["value"] for f in case["fields"]] if "fields" in case else case["args"]
+        )
+
+    seen = {review.encode(primitives(r)) for r in cases}
+    initial = len(cases)
+    stop = "case_limit"
+    while len(cases) - initial < budget:
+        values = primitives(best)
+        remaining = budget - (len(cases) - initial)
+        proposals = select(
+            (p for p in _simplifications(values) if review.encode(p) not in seen),
+            remaining,
+        )
+        require(len(proposals) <= remaining, "reduction exceeds execution budget")
+        for proposal in proposals:
+            key = review.encode(primitives(proposal))
+            if key in seen:
+                continue
+            seen.add(key)
+            observed = observe(proposal)
+            cases.append(observed)
+            kind = observed["actual"]["kind"]
+            if kind == "timeout":
+                return dict(stop=kind, probes=len(cases) - initial, reduced=best)
+            if kind == "returned" and not _agrees(observed):
+                best = observed
+                break
+        else:
+            stop = "bounded_pass"
+            break
+    return dict(stop=stop, probes=len(cases) - initial, reduced=best)

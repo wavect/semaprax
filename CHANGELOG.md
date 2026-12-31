@@ -1,3 +1,11 @@
+## Check recursive proofs against the interpreter
+
+- [Verify contracts with `--exercise`](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  now compares concrete predictions for scalar countdowns, ranked record
+  helpers and Copy variants. `--variant-induction` selects guarded variant
+  induction. Disagreements retain both the first input and a bounded
+  attempt to reduce it (#3911).
+
 ## Map and fold across scalar types
 
 - [`std.list.map_to` and `std.list.fold_into`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)

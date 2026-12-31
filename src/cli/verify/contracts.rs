@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]";
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -19,6 +19,7 @@ struct Options<'a> {
     projection: &'static str,
     timeout: Duration,
     list_laws: bool,
+    variant_induction: bool,
     exercise: Option<(u8, bool)>,
     faults: Option<(&'a Path, bool)>,
     record_ranks: Vec<(&'a str, &'a str)>,
@@ -32,11 +33,16 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut projection = "summary";
     let mut timeout = None;
     let mut list_laws = false;
+    let mut variant_induction = false;
     let mut faults = None;
     let (mut exercise, mut strict, mut limit) = (false, false, None);
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
+            "--variant-induction" if !variant_induction => {
+                variant_induction = true;
+                continue;
+            }
             "--exercise" if !exercise => {
                 exercise = true;
                 continue;
@@ -90,7 +96,12 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         };
         *slot = Some(Path::new(args.next().filter(|s| path(s))?));
     }
-    if (!exercise && limit.is_some())
+    if (variant_induction
+        && (list_laws
+            || faults.is_some()
+            || !record_ranks.is_empty()
+            || source.ends_with("semaprax.toml")))
+        || (!exercise && limit.is_some())
         || (strict && !exercise && faults.is_none())
         || (exercise && list_laws)
         || (faults.is_some() && (exercise || list_laws || !record_ranks.is_empty()))
@@ -107,6 +118,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         projection,
         timeout: timeout.unwrap_or(Duration::from_secs(120)),
         list_laws,
+        variant_induction,
         record_ranks,
     })
 }
@@ -230,6 +242,9 @@ fn invoke(
         if strict {
             command.arg("--strict-coverage");
         }
+    }
+    if options.variant_induction {
+        command.arg("--variant-induction");
     }
     if options.list_laws {
         command.arg("--list-laws");

@@ -29,7 +29,9 @@ def tools():
     return result
 
 
-def check(compiler, data, raw, binary, before, record_ranks=None):
+def check(
+    compiler, data, raw, binary, before, record_ranks=None, *, variant_induction=False
+):
     graph = review.decode(raw)
     nodes = graph["nodes"]
     declarations = [n for n in nodes if n["kind"] in ("function", "function_template")]
@@ -37,6 +39,7 @@ def check(compiler, data, raw, binary, before, record_ranks=None):
     records = any(n["kind"] == "record" for n in nodes) or any(
         n["id"].startswith("quantifier:") for n in declarations
     )
+    require(not variant_induction or not records, "expected Copy variant induction")
     if (
         records
         and not record_ranks
@@ -83,7 +86,7 @@ def check(compiler, data, raw, binary, before, record_ranks=None):
                         compiler, data, raw, binary, before, record_ranks=record_ranks
                     )
                 return record_contracts.analyze(compiler, data, raw, binary, before)
-            return verifier._analyze(compiler, data, raw, binary, False)
+            return verifier._analyze(compiler, data, raw, binary, variant_induction)
         except ValueError as error:
             # Admission failures yield an inventory. Never retry a failed
             # analysis through a weaker checker or mask a bad replay.
@@ -233,6 +236,7 @@ def verify(
     exercise_limit=None,
     strict_coverage=False,
     fault_path=None,
+    variant_induction=False,
 ):
     with compiler_reads.checking(compiler):
         return _verify(
@@ -246,6 +250,7 @@ def verify(
             exercise_limit,
             strict_coverage,
             fault_path,
+            variant_induction,
         )
 
 
@@ -260,6 +265,7 @@ def _verify(
     exercise_limit=None,
     strict_coverage=False,
     fault_path=None,
+    variant_induction=False,
 ):
     require(projection in ("full", "summary", "explain"), "unknown projection")
     require(
@@ -269,6 +275,16 @@ def _verify(
     require(
         not list_laws or exercise_limit is None,
         "list laws cannot exercise scalar bodies",
+    )
+    require(
+        not variant_induction
+        or (
+            not record_ranks
+            and not list_laws
+            and project_binding is None
+            and fault_path is None
+        ),
+        "invalid variant induction options",
     )
     fault_bytes = None
     if fault_path is not None:
@@ -308,7 +324,15 @@ def _verify(
 
         analysis = analyze(compiler, data, raw, binary, project)
     else:
-        analysis = check(compiler, data, raw, binary, before, record_ranks)
+        analysis = check(
+            compiler,
+            data,
+            raw,
+            binary,
+            before,
+            record_ranks,
+            variant_induction=variant_induction,
+        )
     faults = None
     if fault_bytes is not None:
         import contract_faults
@@ -448,6 +472,7 @@ if __name__ == "__main__":
         ranks = []
         binding = None
         list_laws = False
+        variant_induction = False
         exercise_limit = None
         strict_coverage = False
         fault_path = None
@@ -461,6 +486,8 @@ if __name__ == "__main__":
                 strict_coverage = True
             elif flag == "--list-laws" and not list_laws:
                 list_laws = True
+            elif flag == "--variant-induction" and not variant_induction:
+                variant_induction = True
             elif flag == "--record-rank":
                 require(len(extra) >= 2, "missing rank identity")
                 ranks.append((extra.pop(0), extra.pop(0)))
@@ -483,6 +510,7 @@ if __name__ == "__main__":
             exercise_limit=exercise_limit,
             strict_coverage=strict_coverage,
             fault_path=fault_path,
+            variant_induction=variant_induction,
         )
     except (
         OSError,

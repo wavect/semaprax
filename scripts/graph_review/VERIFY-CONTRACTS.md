@@ -217,8 +217,7 @@ scalar with the bound interpreter outcome, even if a different value would
 also satisfy the postcondition. It never executes a refuted or unproved
 function as an exercise root.
 
-Use a pure acyclic scalar module with the `calls` proof engine. The checker
-supports direct calls and concrete `i64` and `bool` substitutions. For a
+For a pure acyclic scalar module, the `calls` engine supports direct calls and concrete `i64` and `bool` substitutions. For a
 generic instance it adds one private forwarding function, checks that
 the original graph nodes match and checks the concrete call target and
 argument order. The full report includes its `wrapper_suffix`. For a locked
@@ -243,7 +242,52 @@ The `--list-laws` option excludes `--exercise`.
   and output values. Repeat the same options on replay. The full receipt
   binds the compiler, tools, source, graph, proof and executions together.
 
-To run one case automatically on the interpreter, native and Core Wasm
+For recursive functions the exercise checker executes the checked graph
+with concrete inputs to predict each result. A recursive summary can allow
+several results and cannot supply that prediction. The sign and field
+boundaries, satisfiable domain and guarded recursive edges guide selection.
+Unadmitted inputs do not reach the interpreter. An input outside the
+model's evaluation bound may be skipped during selection. If no model
+case can run, inspect `depth_limit`, `fuel_limit`, `empty_domain`,
+`solver_unknown` or the unsupported profile reason. A timed-out case
+marks coverage partial. The outer CLI deadline can still refuse the command.
+
+Run these examples from the repository root with the same trusted tools.
+
+```sh
+dir=scripts/graph_review
+set -- verify --contracts "$dir/record-mutual.spx" --solver "$PYTHON" --scratch "$TMPDIR" \
+  --record-rank walk.left walk.remaining --record-rank walk.right walk.remaining \
+  --exercise --exercise-limit 6 --strict-coverage
+semaprax "$@" --full > "$TMPDIR/walk.json"
+semaprax "$@" --replay "$TMPDIR/walk.json"
+semaprax verify --contracts "$dir/variant-induction.spx" --solver "$PYTHON" \
+  --scratch "$TMPDIR" --variant-induction --exercise --strict-coverage
+```
+
+The last example should exit 4. The proof covers the countdown at 64,
+but the exercise model allows eight active calls per variant function.
+The [focused regression](test_recursive_exercise.py) also checks a
+three-step call, which fits. The explicit `--variant-induction` option
+selects guarded induction on standalone Copy variants. Omit it for
+the ordinary bounded variant call profile.
+
+Each flat record case lists its `i64` and `bool` field IDs in declaration
+order. A checked helper passes the exact record to the selected function.
+Each structured variant argument names its type, active case and field IDs.
+For a variant result the checked helper matches the predicted case and
+compares every active payload value. Its scalar result is 1 on an exact
+match and 0 otherwise. Read `exact_variant_match` for the decision.
+The per-case `wrapper_suffix` and digest bind the helper to the input.
+
+For a returned-value disagreement in these profiles, `contradiction`
+retains the original observation. Its `reduction` tries smaller admitted
+numbers and false in place of true, keeping variant tags fixed. The same
+per-function and total execution limits apply. Read `reduced` for the
+smallest disagreement found in that pass. This bounded search gives no
+global minimality guarantee.
+
+To run a supported scalar case automatically on the interpreter, native and Core Wasm
 targets, use [the local comparison tool](../verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets).
 It replays the full standalone receipt before selecting the case.
 

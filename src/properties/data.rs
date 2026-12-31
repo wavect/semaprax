@@ -114,6 +114,10 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
         {
             Some(InputKind::TextList)
         }
+        (
+            ParamMode::Value | ParamMode::Own | ParamMode::Borrow,
+            Type::Named { name, arguments },
+        ) if name == "Vec" && arguments.as_slice() == [Type::Bool] => Some(InputKind::BoolList),
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
         }
@@ -131,7 +135,7 @@ fn takes_data(function: &Function) -> bool {
     function.params.iter().any(|param| {
         matches!(
             input_kind(param),
-            Some(InputKind::Text | InputKind::List | InputKind::TextList)
+            Some(InputKind::Text | InputKind::List | InputKind::TextList | InputKind::BoolList)
         )
     })
 }
@@ -270,6 +274,7 @@ pub(super) fn argument(value: &Value) -> Option<CaseArgument> {
         Value::Text(value) => ArgumentValue::BorrowedStr(value.to_string()),
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
         Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
+        Value::BoolList(value) => return Some(CaseArgument::BoolList(value.clone())),
         Value::Rendered(_) | Value::Optional(_) => return None,
     }))
 }
@@ -484,6 +489,7 @@ impl Value {
             Value::Text(text) => text.chars().count(),
             Value::List(list) => list.len(),
             Value::TextList(list) => list.len(),
+            Value::BoolList(list) => list.len(),
             _ => 0,
         }
     }
@@ -500,6 +506,13 @@ impl Value {
                     .into(),
             ),
             Value::List(list) => Value::List(
+                list.iter()
+                    .enumerate()
+                    .filter(|(index, _)| kept(*index))
+                    .map(|(_, item)| *item)
+                    .collect(),
+            ),
+            Value::BoolList(list) => Value::BoolList(
                 list.iter()
                     .enumerate()
                     .filter(|(index, _)| kept(*index))
@@ -543,6 +556,11 @@ impl Value {
                 let mut items = list.to_vec();
                 items[index] = item;
                 Some(Value::List(items.into()))
+            }
+            Value::BoolList(list) if step == 0 && list[index] => {
+                let mut items = list.to_vec();
+                items[index] = false;
+                Some(Value::BoolList(items.into()))
             }
             Value::TextList(list) if step == 0 && !list[index].is_empty() => {
                 let mut items = list.to_vec();

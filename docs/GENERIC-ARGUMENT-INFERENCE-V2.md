@@ -28,7 +28,10 @@ and explicitly typed record and variant constructors. The extension also uses
 unary and binary expression types, equal conditional branch result types, and
 declared ordinary function result types with complete authored generic vectors
 and exact substitution. Empty statement blocks expose their tail type. Nested
-calls whose own generic vectors are omitted do not yet supply evidence. Evidence
+collection calls can supply their inferred results to an enclosing call.
+An explicitly typed `vec_push<T>(values, item)` supplies `Vec<T>` when
+both arguments are present. Argument checking still enforces the element
+type and consumes the original owner exactly once. Evidence
 traversal permits at most 4,096 visited evidence expressions across a call and
 128 levels including each argument root. First-over-bound evidence rejects
 with SPX-T225. It never executes expressions, performs ownership moves,
@@ -56,7 +59,9 @@ remains bound to its own exact source; an explicit source root cannot authentica
 an inferred-source revision merely because their instance closures agree.
 
 Conflicting, missing, partial, surplus or unsupported inference remains a stable
-SPX-T225 rejection. Generic-caller omission remains outside this version because
+SPX-T225 rejection. The call hint shows the template parameters in declaration
+order, including every slot when the caller supplied a partial list.
+Generic-caller omission remains outside this version because
 template cycle and forwarding prechecks must derive the same symbolic evidence
 before that can be admitted. Return-context inference, constraints, overloads,
 generic methods, intrinsic inference, field projections, scoped block bindings

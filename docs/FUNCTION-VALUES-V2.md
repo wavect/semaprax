@@ -13,7 +13,11 @@ callback profile.
 
 ## Scoped callable signature
 
-The existing private, single-parameter compiler collection profile may receive
+[Generic Iterator Operations v1](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures)
+also admits two independently substituted Copy scalar parameters for
+collection helpers such as `std.list.map_to` and `std.list.fold_into`.
+
+The original private, single-parameter compiler collection profile may receive
 value parameters of type `fn(T) -> T`, `fn(T) -> bool`, or another signature of
 zero through eight scalar leaves. Each leaf is an existing Copy scalar or the
 same declaration's sole type parameter. The function must otherwise satisfy the

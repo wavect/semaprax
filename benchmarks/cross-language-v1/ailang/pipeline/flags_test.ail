@@ -1,0 +1,6 @@
+module flags_test
+import std/list (length)
+
+property "short list" {
+  forall(xs: [bool]) => length(xs) < 3
+}

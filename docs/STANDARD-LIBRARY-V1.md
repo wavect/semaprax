@@ -74,6 +74,13 @@ to replay the resolved sources or inspect concrete callback bindings.
   The generic signatures constrain the callback and ownership. Order and
   callback counts are behavioral obligations tested by the conformance
   suite and pipeline, without quantified postconditions.
+- Use `map_to<T, U>` when the result type changes and `fold_into<T, A>`
+  when the accumulator has its own type. Both consume the input and follow
+  the same order, empty-input and failure rules. With `even(i64) -> bool`
+  and `count_true(i64, bool) -> i64`, the expression
+  `fold_into(map_to(range(0, 5), even), 0, count_true)` returns 3.
+  The explicit type lists are `map_to<i64, bool>` and `fold_into<bool, i64>`.
+  Both type positions use the [Copy scalar profile](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
 
 ## Library architecture
 

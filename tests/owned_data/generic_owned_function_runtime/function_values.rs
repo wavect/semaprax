@@ -302,3 +302,25 @@ fn inferred_nested_callback_pipeline_matches_all_backends() {
     assert_ne!(source, failing);
     collections::run_source(&failing, 1);
 }
+
+#[test]
+fn mixed_callback_failures_release_input_and_partial_output() {
+    let source = format!(
+        r#"{}
+@id("test.even") fn even(x:i64)->bool {{ x % 2 == 0 }}
+@id("test.count") fn count(total:i64, yes:bool)->i64 {{ if yes {{ total + 1 }} else {{ total }} }}
+@id("app.main") fn main()->i64 {{
+    fold_into(map_to(range(0, 5), even), 0, count)
+}}
+"#,
+        include_str!("../../../std/list/src/list.spx")
+    );
+    collections::run_source_value(&source, 3);
+    for failing in [
+        source.replace("->bool {", "->bool requires x != 3 {"),
+        source.replace("->i64 { if yes", "->i64 requires total < 2 { if yes"),
+    ] {
+        assert_ne!(source, failing);
+        collections::run_source(&failing, 1);
+    }
+}

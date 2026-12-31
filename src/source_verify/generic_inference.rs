@@ -194,10 +194,10 @@ fn infer_arguments(
 }
 
 /// The result of an operation of the language, where the call alone decides it: a
-/// length, a typed vector allocation, a typed element read, or a scalar.
+/// length, a typed vector allocation or push, a typed element read, or a scalar.
 pub(crate) fn operation_result(name: &str, type_arguments: &[Type], arity: usize) -> Option<Type> {
     use crate::vec_ops::VecOp;
-    if let (Some(op @ (VecOp::Len | VecOp::Get | VecOp::WithCapacity)), [element]) =
+    if let (Some(op @ (VecOp::Len | VecOp::Get | VecOp::WithCapacity | VecOp::Push)), [element]) =
         (crate::vec_ops::by_name(name), type_arguments)
     {
         return (arity == op.arity()).then(|| op.ast_return_type(element));

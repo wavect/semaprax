@@ -4,6 +4,8 @@ use function @id("std.list.filter") from std.list as filter;
 use function @id("std.list.fold") from std.list as fold;
 use function @id("std.list.range") from std.list as range;
 use function @id("std.list.fold_range") from std.list as fold_range;
+use function @id("std.list.map_to") from std.list as classify;
+use function @id("std.list.fold_into") from std.list as accumulate;
 
 @id("std.list.examples.increment")
 fn increment(value: i64) -> i64
@@ -23,11 +25,26 @@ fn add(left: i64, right: i64) -> i64
     left + right
 }
 
+@id("std.list.examples.count_true")
+fn count_true(total: i64, value: bool) -> i64
+{
+    if value { total + 1 } else { total }
+}
+
+@id("std.list.examples.append_flag")
+fn append_flag(total: i64, value: bool) -> i64
+{
+    total * 10 + if value { 1 } else { 0 }
+}
+
 @id("std.list.examples.main")
 fn main() -> i64
 {
     let values = map<i64>(range(0, 7), increment);
     let total = fold<i64>(filter<i64>(values, even), 0, add);
     let direct = fold_range(0, 7, 0, add);
-    if total == 12 && direct == 21 { 0 } else { 1 }
+    let count = accumulate(classify(range(0, 7), even), 0, count_true);
+    let ordered_flags = accumulate<bool, i64>(classify<i64, bool>(range(0, 3), even), 2, append_flag);
+    let empty_count = accumulate<bool, i64>(classify<i64, bool>(range(1, 1), even), 5, count_true);
+    if total == 12 && direct == 21 && count == 4 && ordered_flags == 2101 && empty_count == 5 { 0 } else { 1 }
 }

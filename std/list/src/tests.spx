@@ -4,6 +4,8 @@ use function @id("std.list.filter") from std.list as filter;
 use function @id("std.list.fold") from std.list as fold;
 use function @id("std.list.range") from std.list as range;
 use function @id("std.list.fold_range") from std.list as fold_range;
+use function @id("std.list.map_to") from std.list as classify;
+use function @id("std.list.fold_into") from std.list as accumulate;
 
 @id("std.list.tests.increment")
 fn increment(value: i64) -> i64
@@ -23,6 +25,18 @@ fn append_digit(left: i64, right: i64) -> i64
     left * 10 + right
 }
 
+@id("std.list.tests.count_true")
+fn count_true(total: i64, value: bool) -> i64
+{
+    if value { total + 1 } else { total }
+}
+
+@id("std.list.tests.append_flag")
+fn append_flag(total: i64, value: bool) -> i64
+{
+    total * 10 + if value { 1 } else { 0 }
+}
+
 @id("std.list.tests.main")
 fn main() -> i64
 {
@@ -37,5 +51,9 @@ fn main() -> i64
     let direct_signed = fold_range(-2, 2, 0, append_digit);
     let direct_order = fold_range(1, 4, 3, append_digit);
     let direct_top = fold_range(9223372036854775806, 9223372036854775807, 0, append_digit);
-    if ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 { 0 } else { 1 }
+    let explicit_count = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 10, count_true);
+    let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
+    let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
+    let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
+    if ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
 }

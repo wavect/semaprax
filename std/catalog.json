@@ -9041,6 +9041,30 @@
           "kind": "function",
           "name": "fold_range",
           "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn map_to<T, U>(values: own Vec<T>, callback: fn(T) -> U) -> Vec<U>"
+          ],
+          "id": "std.list.map_to",
+          "kind": "function",
+          "name": "map_to",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A"
+          ],
+          "id": "std.list.fold_into",
+          "kind": "function",
+          "name": "fold_into",
+          "requires": 0
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

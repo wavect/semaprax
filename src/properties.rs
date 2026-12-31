@@ -526,23 +526,17 @@ enum Value {
     Text(std::sync::Arc<str>),
     List(std::sync::Arc<[i64]>),
     TextList(std::sync::Arc<[String]>),
+    BoolList(std::sync::Arc<[bool]>),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
     Optional(Box<optional::Sample>),
 }
 
 impl Value {
-    /// Canonical report rendering per widened type:
-    ///
-    /// - `i64` as bare decimal (legacy convention);
-    /// - suffixed widths with their explicit `i32`/`u8` suffixes;
-    /// - `char` through the canonical escape projection;
-    /// - floats as their exact big-endian IEEE-754 bit pattern, the same
-    ///   convention the interpreter's envelopes use, so `-0.0`, infinities,
-    ///   and NaN results stay distinguishable without relying on any
-    ///   platform's decimal formatting;
-    /// - text as the JSON string that `interpret --arg` takes, and a list as
-    ///   its literal. A text list uses compact JSON for witness replay only.
+    /// Reports use decimal i64, suffixed narrow integers and escaped characters.
+    /// Big-endian IEEE-754 bits preserve signed zero, infinities and NaNs.
+    /// Text uses JSON quoting. Boolean and integer lists render as literals.
+    /// Text lists use compact JSON for witness replay.
     fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
@@ -555,6 +549,7 @@ impl Value {
             Value::Bool(value) => value.to_string(),
             Value::Text(value) => data::render_text(value),
             Value::List(value) => data::render_list(value),
+            Value::BoolList(value) => format!("{value:?}"),
             Value::TextList(value) => {
                 serde_json::to_string(value.as_ref()).expect("strings are JSON values")
             }
@@ -1268,6 +1263,7 @@ enum InputKind {
     Text,
     List,
     TextList,
+    BoolList,
 }
 
 impl InputKind {
@@ -1312,6 +1308,7 @@ impl InputKind {
             InputKind::Text => data::text_lattice_len(),
             InputKind::List => data::list_lattice_len(),
             InputKind::TextList => sampler::TEXT_LISTS.len(),
+            InputKind::BoolList => sampler::BOOL_LISTS.len(),
         }
     }
 }
@@ -1327,6 +1324,7 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
         InputKind::Text => return data::text_value(state, case_index),
         InputKind::List => return data::list_value(state, case_index),
         InputKind::TextList => return Value::TextList(sampler::text_list(state, case_index)),
+        InputKind::BoolList => return Value::BoolList(sampler::bool_list(state, case_index)),
         InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }

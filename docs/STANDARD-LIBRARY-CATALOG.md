@@ -5164,6 +5164,18 @@ fn fold_range(start: i64, end: i64, initial: i64, callback: fn(i64, i64) -> i64)
     requires start > 9223372036837998591 || end <= start + 16777216
 ```
 
+### `std.list.map_to`
+
+```semaprax
+fn map_to<T, U>(values: own Vec<T>, callback: fn(T) -> U) -> Vec<U>
+```
+
+### `std.list.fold_into`
+
+```semaprax
+fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

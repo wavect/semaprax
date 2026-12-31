@@ -124,3 +124,55 @@ fn callback_inference_observes_shadowing_and_rejects_bad_signatures() {
         assert!(!errors.is_empty(), "{call}");
     }
 }
+
+fn mixed_pipeline(body: &str) -> String {
+    format!(
+        r#"{}
+{HELPERS}
+@id("test.count") fn count(total:i64, yes:bool)->i64 {{ if yes {{total + 1}} else {{total}} }}
+@id("test.main") fn main()->i64 {{ {body} }}
+"#,
+        include_str!("../../../std/list/src/list.spx")
+    )
+}
+
+#[test]
+fn mixed_callbacks_infer_both_vectors_from_a_push() {
+    let body = "fold_into(map_to(vec_push<i64>(vec_with_capacity<i64>(1usize),8),even),0,count)";
+    let explicit = body
+        .replace("map_to(", "map_to<i64,bool>(")
+        .replace("fold_into(", "fold_into<bool,i64>(");
+    let inferred = checked(&mixed_pipeline(body));
+    let explicit = checked(&mixed_pipeline(&explicit));
+    assert_eq!(inferred.function_instances, explicit.function_instances);
+    for bad in [
+        body.replace(",8)", ",true)"),
+        body.replace(",8)", ")"),
+        body.replace(",even)", ",wrong)"),
+        body.replace(",count)", ",even)"),
+        "let v = vec_with_capacity<i64>(1usize); let x = map_to(vec_push<i64>(v,8), even); i64_from_usize(vec_len<i64>(v))".to_owned(),
+    ] {
+        let errors = semaprax::check(&mixed_pipeline(&bad), "bad-push.spx").unwrap_err();
+        assert!(!errors.is_empty(), "{bad}");
+    }
+}
+
+#[test]
+fn mixed_callbacks_show_every_type_parameter_in_declaration_order() {
+    for call in [
+        "map_to(range(0,2), wrong)",
+        "map_to<i64>(range(0,2), even)",
+        "map_to<i64,bool,u8>(range(0,2), even)",
+    ] {
+        let body = format!("let out = {call}; i64_from_usize(vec_len<bool>(out))");
+        let errors = semaprax::check(&mixed_pipeline(&body), "bad-arity.spx").unwrap_err();
+        let hint = errors
+            .iter()
+            .find(|e| e.code == "SPX-T225")
+            .and_then(|e| e.help.as_deref())
+            .unwrap_or_else(|| panic!("{call}: {errors:?}"));
+        assert!(hint.contains("map_to<T, U>(…)"), "{hint}");
+        assert!(!hint.contains("map_to<i64>(…)"), "{hint}");
+        assert_eq!(hint.contains("inference"), !call.contains('<'));
+    }
+}

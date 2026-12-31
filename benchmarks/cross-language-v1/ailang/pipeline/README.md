@@ -40,8 +40,23 @@ This saves 53 application tokens (17%) and 389 project tokens (52%)
 against the independent-provider project below. The AILANG application
 still uses 74 fewer tokens. Repeated imports (#3878), declaration IDs
 and signature syntax contribute to that difference. These counts exclude
-the libraries shipped with either tool. The current pipeline has one
-element and accumulator type and pure callbacks (#3879, #3880).
+the libraries shipped with either tool. The measured pipeline used one
+element and accumulator type. Effectful callbacks remain open (#3880).
+
+## Different element and accumulator types
+
+Run the following from the repository root with an absolute compiler path.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/ailang/pipeline/heterogeneous.py --compiler "$SPX"
+```
+
+The consumer imports `map_to` as `convert_items` and `fold_into` as
+`reduce_items`. It converts four integers to booleans and folds the results
+into the integer 1010 to expose order changes. It also checks the count,
+an empty input, failure on the fourth element, incompatible signatures
+and partial or surplus type lists. These are conformance checks outside
+the token comparison above (#3879, #3920).
 
 ## Original dependency comparison
 
@@ -109,3 +124,28 @@ was refused with `SPX-T202` before it could print (#3875).
 The [linked HIR test](../../../../tests/project/generic_callback_dependency.rs)
 checks the concrete template and target identities, compatible signatures,
 empty effects, graph replay and rejection of a modified target.
+
+## Reduce a boolean list counterexample
+
+Both [flags.spx](flags.spx) and [flags_test.ail](flags_test.ail) deliberately
+claim that every list has fewer than three elements. From this directory,
+use an absolute SEMAPRAX compiler path.
+
+```sh
+"$SPX" properties flags.spx --seed 7 --max-cases 64
+ailang test --seed 7 flags_test.ail
+```
+
+With seed 7, AILANG 1.10.0 (819838b) reported `[true, true, false]`
+on its first case, reproduced twice. Its test command exited 1 as expected.
+SEMAPRAX tried seven fixed inputs first and found a failure on case eight.
+The bulk report returned `[false, false, false]`. Use `--strict` to make
+the SEMAPRAX command exit 1 on an observed failure.
+
+Both witnesses have the shortest failing length. SEMAPRAX also tries
+replacing each true value with false while keeping the failed clause.
+The tools have different generators, so equal seeds do not imply identical
+starting lists. This comparison measures a single reported example and
+gives no general speed or coverage ranking. The [focused tests](../../../../tests/property_tests_v1/bool_vectors.rs)
+check the reduction budget, ownership modes, deterministic output and
+source replay (#3923).

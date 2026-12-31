@@ -12,10 +12,11 @@ const CASE_STEPS: usize = 20_000;
 /// Bytes of owned text one case may build.
 const CASE_TEXT_BYTES: u64 = 1024 * 1024;
 
-/// Generated inputs only. Text lists have no public argument or checkpoint spelling.
+/// Generated inputs only. These lists have no public argument or checkpoint spelling.
 pub(crate) enum CaseArgument {
     Ordinary(ArgumentValue),
     TextList(Arc<[String]>),
+    BoolList(Arc<[bool]>),
 }
 
 impl Evaluator<'_> {
@@ -31,6 +32,23 @@ impl Evaluator<'_> {
         // strings). Check all roots and materializations before copying.
         let mut bytes = 0u64;
         for (param, (_, argument)) in entry.params.iter().zip(arguments) {
+            if let CaseArgument::BoolList(items) = argument {
+                if !matches!(
+                    param.ownership,
+                    hir::OwnershipMode::Own | hir::OwnershipMode::Borrow
+                ) || !crate::vec_ops::resolved_vec_matches(&param.ty, &ResolvedType::Bool)
+                {
+                    return Err(Flow::Guard("argument/parameter binding mismatch"));
+                }
+                if items.len() > 16 {
+                    return Err(Flow::Guard("property bool list exceeds element limit"));
+                }
+                self.charge()?;
+                for _ in items.iter() {
+                    self.charge()?;
+                }
+                continue;
+            }
             let CaseArgument::TextList(items) = argument else {
                 continue;
             };
@@ -54,7 +72,7 @@ impl Evaluator<'_> {
         }
         let ordinary = arguments.iter().filter_map(|(_, argument)| match argument {
             CaseArgument::Ordinary(value) => Some(value),
-            CaseArgument::TextList(_) => None,
+            CaseArgument::TextList(_) | CaseArgument::BoolList(_) => None,
         });
         Self::check_entry_roots(ordinary, bytes)?;
         let mut values = Vec::with_capacity(arguments.len());
@@ -67,6 +85,12 @@ impl Evaluator<'_> {
                         .iter()
                         .map(|text| string_operations::joined_text(&[text]).map(Value::String))
                         .collect::<Result<_, _>>()?,
+                    capacity: items.len(),
+                    generation: items.len() as u64,
+                })),
+                CaseArgument::BoolList(items) => Value::Vec(Arc::new(owned_vec::OwnedVecValue {
+                    element: ResolvedType::Bool,
+                    values: items.iter().copied().map(Value::Bool).collect(),
                     capacity: items.len(),
                     generation: items.len() as u64,
                 })),

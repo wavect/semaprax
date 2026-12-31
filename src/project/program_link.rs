@@ -309,6 +309,42 @@ impl Layout {
         Some((part.path.clone(), moved))
     }
 
+    /// One provider may have several local aliases. Recover only the spelling
+    /// at this call, while the span still addresses the joined source and the
+    /// module's checked name map is available.
+    fn locate_calls(&self, mut errors: Vec<Diagnostic>, names: &[Names]) -> Vec<Diagnostic> {
+        for error in &mut errors {
+            if error.code != "SPX-T225" {
+                continue;
+            }
+            let Some(span) = error.span.filter(|span| span.line > 0) else {
+                continue;
+            };
+            let Some(call) = self.text.get(span.start..span.end) else {
+                continue;
+            };
+            let Some((word, _)) = call.split_once(['<', '(']) else {
+                continue;
+            };
+            let local = word.trim();
+            let module = self.parts.partition_point(|part| part.lines < span.line);
+            let Some(joined) = names
+                .get(module.saturating_sub(1))
+                .and_then(|n| n.values.get(local))
+            else {
+                continue;
+            };
+            error.message = error
+                .message
+                .replace(&format!("`{joined}`"), &format!("`{local}`"))
+                .into();
+            if let Some(help) = &mut error.help {
+                *help = help.replace(&format!("`{joined}<"), &format!("`{local}<"));
+            }
+        }
+        self.locate(errors)
+    }
+
     fn locate(&self, errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
         errors
             .into_iter()
@@ -432,12 +468,12 @@ fn link_sources(
         |diagnostics: &[Diagnostic]| diagnostics.iter().any(|item| item.severity.is_error());
     let analysis = crate::verify::analyze(&whole);
     if failed(&analysis.diagnostics) {
-        return Err(layout.locate(analysis.diagnostics));
+        return Err(layout.locate_calls(analysis.diagnostics, &names));
     }
     let checked = analysis.resolved.ok_or_else(Refusal::new)?;
     let selected = crate::verify::verify(&program);
     if failed(&selected) {
-        return Err(layout.locate(selected));
+        return Err(layout.locate_calls(selected, &names));
     }
     Ok(ProjectProgram {
         name: manifest.name().to_owned(),

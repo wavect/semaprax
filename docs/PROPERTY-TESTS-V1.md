@@ -343,8 +343,8 @@ This bulk projection is separate from the guided brief format.
 
 ## Text and lists
 
-`borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
-borrowed) are generated. For `Vec<string>` only a borrowed parameter is
+`borrow str`, `string`, `usize`, `Vec<i64>` and `Vec<bool>` parameters
+(lists owned or borrowed) are generated. For `Vec<string>` only a borrowed parameter is
 generated. Other lists and records outside the [optional input](#optional-inputs)
 profile stay deferred.
 
@@ -357,6 +357,14 @@ profile stay deferred.
 - Later cases draw up to 16 characters from a small alphabet, or up to 16
   integers. In such a function every other sampled `i64` lies in `-2..=18`,
   where an index or a count usually is.
+- A boolean list starts with `[]`, `[false]`, `[true]`, `[false, true]`,
+  `[true, false]`, `[false, false]` and `[true, true]`. Fixed cases leave the
+  parameter stream untouched. Later cases take the next draw modulo 17
+  for length, then the low bit of each subsequent draw for one element.
+  Building a list costs one step plus one per element. A witness such as
+  `[false, true]` can be replayed as a typed source literal with
+  `let flags: Vec<bool> = [false, true];` followed by the reported call.
+  The generated argument remains private to property evaluation.
 - A borrowed text list starts with twelve fixed cases in order. These cover
   the empty list, one empty string, ASCII, multibyte Unicode, an embedded
   NUL, duplicates, a relative path followed by a parent path, an absolute

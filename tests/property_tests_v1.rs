@@ -1292,3 +1292,6 @@ mod laws;
 mod measures;
 #[path = "property_tests_v1/mutations.rs"]
 mod mutations;
+
+#[path = "property_tests_v1/bool_vectors.rs"]
+mod bool_vectors;

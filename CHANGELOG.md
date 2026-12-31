@@ -1,3 +1,13 @@
+## Map and fold across scalar types
+
+- [`std.list.map_to` and `std.list.fold_into`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  let a callback change element type or use a different accumulator.
+  Inference now accepts typed `vec_push` results. A failed generic call
+  shows the local import alias and every type parameter in declaration
+  order (#3879, #3920, #3921, #3926).
+- [Property tests](docs/PROPERTY-TESTS-V1.md#text-and-lists) generate,
+  reduce and replay owned and borrowed boolean vectors (#3923).
+
 ## Fold an integer range directly
 
 - [`std.list.fold_range`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)

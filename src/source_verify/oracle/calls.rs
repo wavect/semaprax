@@ -1010,7 +1010,7 @@ pub(super) fn oracle_call(
                     ),
                     expr.span,
                 )
-                .with_help(hints::generic_call_help(name)),
+                .with_help(hints::generic_call_help(name, &target.payload().type_parameters, type_arguments.len())),
             );
             return None;
         }

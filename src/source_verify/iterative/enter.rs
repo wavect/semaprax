@@ -886,7 +886,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 "SPX-T225",
                                 format!("generic function `{name}` expects {} explicit type arguments, received {}", target.payload().type_parameters.len(), type_arguments.len()),
                                 expression.span,
-                            ).with_help(hints::generic_call_help(name)));
+                            ).with_help(hints::generic_call_help(name, &target.payload().type_parameters, type_arguments.len())));
                             return None;
                         }
                         if !generic_function_arguments_are_admitted(target.payload(), type_arguments, self.types)

@@ -38,6 +38,7 @@ use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+pub(super) mod contracts;
 pub(super) mod evidence;
 mod exports;
 mod inventory;

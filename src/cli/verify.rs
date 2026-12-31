@@ -1,6 +1,6 @@
 //! `semaprax verify`: one entry to every independent evidence verifier.
 //!
-//! The separate opt-in `--contracts` route checks one source module.
+//! The separate opt-in `--contracts` route checks a source module or locked scalar entry.
 //! For evidence replay, the last operand is always the capsule to replay. Its `schema` selects the
 //! verifier; the preceding operands are that verifier's subject and change,
 //! exactly as the long-form `verify-*` routes take them. The front adds no

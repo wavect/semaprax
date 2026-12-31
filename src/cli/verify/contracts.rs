@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...";
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -148,7 +148,14 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
+const ENTRY: &str = "entry.spx";
+const BINDING: &str = "project.json";
+
+fn invoke(
+    options: &Options<'_>,
+    work: &Path,
+    project: Option<(&str, &serde_json::Value)>,
+) -> io::Result<(u8, Vec<u8>)> {
     for (name, contents) in MODULES {
         fs::File::create_new(work.join(name))?.write_all(contents.as_bytes())?;
     }
@@ -160,11 +167,20 @@ fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
         .env("TEMP", work)
         .env("TMP", work)
         .args(["-I", "-B", "compiler_verify.py"])
-        .arg(std::env::current_exe()?)
-        .arg(std::path::absolute(options.source)?)
-        .arg(options.projection);
+        .arg(std::env::current_exe()?);
+    if let Some((source, binding)) = project {
+        fs::File::create_new(work.join(ENTRY))?.write_all(source.as_bytes())?;
+        writeln!(fs::File::create_new(work.join(BINDING))?, "{binding}")?;
+        command.arg(work.join(ENTRY));
+    } else {
+        command.arg(std::path::absolute(options.source)?);
+    }
+    command.arg(options.projection);
     if let Some(path) = options.replay {
         command.arg(std::path::absolute(path)?);
+    }
+    if project.is_some() {
+        command.arg("--project-binding").arg(work.join(BINDING));
     }
     for (function, field) in &options.record_ranks {
         command.args(["--record-rank", *function, *field]);
@@ -195,10 +211,16 @@ fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
         return Err(invalid());
     }
     let value: serde_json::Value = serde_json::from_slice(&output).map_err(|_| invalid())?;
-    let schema = if options.projection == "full" {
-        "semaprax.contract-verification.v1"
-    } else {
-        "semaprax.contract-summary.v1"
+    if let Some((_, binding)) = project {
+        if &value["project"] != binding {
+            return Err(invalid());
+        }
+    }
+    let schema = match (project.is_some(), options.projection == "full") {
+        (true, true) => "semaprax.project-contract-verification.v1",
+        (true, false) => "semaprax.project-contract-summary.v1",
+        (false, true) => "semaprax.contract-verification.v1",
+        (false, false) => "semaprax.contract-summary.v1",
     };
     if value["schema"] != schema
         || value["authority"] != "none"
@@ -234,10 +256,30 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             eprintln!("cannot create private workspace in --scratch");
             2
         })?;
-    let result = invoke(&options, &work);
+    let locked = options
+        .source
+        .file_name()
+        .is_some_and(|s| s == "semaprax.toml");
+    let result = if locked {
+        semaprax::project::with_locked_contract_source(options.source, |source, binding| {
+            invoke(&options, &work, Some((source, binding)))
+        })
+        .unwrap_or_else(|errors| {
+            for error in errors {
+                eprintln!("{}: {}", error.code, error.message);
+            }
+            Ok((2, Vec::new()))
+        })
+    } else {
+        invoke(&options, &work, None)
+    };
     // Only remove the known bundle leaves. Never recursively delete an
     // unexpected entry, including one created by an incorrect solver.
-    for (name, _) in MODULES {
+    for name in MODULES
+        .iter()
+        .map(|(name, _)| *name)
+        .chain([ENTRY, BINDING].into_iter().filter(|_| locked))
+    {
         match fs::remove_file(work.join(name)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}

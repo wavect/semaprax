@@ -74,6 +74,13 @@ the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
 
+## Verify calls to a locked provider
+
+Use [contract verification on a locked entry](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-locked-dependency)
+to check a pure scalar caller and its linked helper bodies. The receipt
+lists each covered function by module and persistent ID. Generic dependency
+execution below has a separate scope.
+
 ## Import a generic function
 
 Give a reusable function a persistent identity. Save this provider as

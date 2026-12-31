@@ -175,16 +175,44 @@ def failures(analysis):
     return result, omitted
 
 
-def verify(compiler, source, projection, receipt=None, *, record_ranks=None):
+def verify(
+    compiler,
+    source,
+    projection,
+    receipt=None,
+    *,
+    record_ranks=None,
+    project_binding=None,
+):
     with compiler_reads.checking(compiler):
-        return _verify(compiler, source, projection, receipt, record_ranks)
+        return _verify(
+            compiler, source, projection, receipt, record_ranks, project_binding
+        )
 
 
-def _verify(compiler, source, projection, receipt, record_ranks):
+def _verify(compiler, source, projection, receipt, record_ranks, project_binding):
     require(projection in ("full", "summary", "explain"), "unknown projection")
     prior = review.read(receipt, review.MAX_REPORT) if receipt else None
+    binding_bytes = None
+    project = None
+    if project_binding is not None:
+        binding = Path(project_binding)
+        require(
+            not binding.is_symlink() and binding.resolve().parent == ROOT,
+            "project binding must be a direct private workspace file",
+        )
+        binding_bytes = review.read(binding, review.MAX_REPORT)
+        project = review.decode(binding_bytes, review.MAX_REPORT)
+        require(
+            type(project) is dict and review.encode(project) == binding_bytes,
+            "expected canonical project binding",
+        )
     before = tools()
     data = review.read(source, review.MAX_SOURCE)
+    if project is not None:
+        require(
+            project.get("projection") == review.digest(data), "wrong project source"
+        )
     raw, binary = review.compile_snapshot(compiler, data)
     analysis = check(compiler, data, raw, binary, before, record_ranks)
     require(
@@ -193,16 +221,29 @@ def _verify(compiler, source, projection, receipt, record_ranks):
         and review.read(source, review.MAX_SOURCE) == data,
         "source or tool drift",
     )
+    if binding_bytes is not None:
+        require(
+            not binding.is_symlink()
+            and binding.resolve().parent == ROOT
+            and review.read(binding, review.MAX_REPORT) == binding_bytes,
+            "project binding drift",
+        )
     common = dict(
         status=analysis["status"],
         authority="none",
         runtime_limits_proved=False,
         engine=analysis["engine"],
     )
+    if project is not None:
+        common["project"] = project
     full = review.encode(
         dict(
             **common,
-            schema="semaprax.contract-verification.v1",
+            schema=(
+                "semaprax.project-contract-verification.v1"
+                if project is not None
+                else "semaprax.contract-verification.v1"
+            ),
             source=review.digest(data),
             graph=review.digest(raw),
             compiler=binary,
@@ -223,7 +264,11 @@ def _verify(compiler, source, projection, receipt, record_ranks):
         ]
         summary = dict(
             **common,
-            schema="semaprax.contract-summary.v1",
+            schema=(
+                "semaprax.project-contract-summary.v1"
+                if project is not None
+                else "semaprax.contract-summary.v1"
+            ),
             receipt=review.digest(full),
             functions=inventory,
         )
@@ -234,6 +279,13 @@ def _verify(compiler, source, projection, receipt, record_ranks):
             summary["failures"], summary["failures_omitted"] = failures(analysis)
         full = review.encode(summary)
     require(len(full) <= review.MAX_REPORT, "response too large")
+    if binding_bytes is not None:
+        require(
+            not binding.is_symlink()
+            and binding.resolve().parent == ROOT
+            and review.read(binding, review.MAX_REPORT) == binding_bytes,
+            "project binding drift",
+        )
     return verifier.prove_body.EXIT[analysis["status"]], full
 
 
@@ -242,13 +294,23 @@ if __name__ == "__main__":
         # The CLI supplied this private directory. No ambient scratch search.
         tempfile.tempdir = str(ROOT)
         compiler, source, projection, *extra = sys.argv[1:]
-        receipt = Path(extra.pop(0)) if extra and extra[0] != "--record-rank" else None
-        require(len(extra) % 3 == 0, "missing rank identity")
+        receipt = (
+            Path(extra.pop(0)) if extra and not extra[0].startswith("--") else None
+        )
         ranks = []
-        for i in range(0, len(extra), 3):
-            flag, key, field = extra[i : i + 3]
-            require(flag == "--record-rank", "unexpected verifier option")
-            ranks.append((key, field))
+        binding = None
+        while extra:
+            flag = extra.pop(0)
+            if flag == "--record-rank":
+                require(len(extra) >= 2, "missing rank identity")
+                ranks.append((extra.pop(0), extra.pop(0)))
+            elif flag == "--project-binding":
+                require(
+                    binding is None and extra, "missing or duplicate project binding"
+                )
+                binding = Path(extra.pop(0))
+            else:
+                raise ValueError("unexpected verifier option")
         require(len(set(ranks)) == len(ranks), "duplicate record rank")
         code, wire = verify(
             Path(compiler),
@@ -256,6 +318,7 @@ if __name__ == "__main__":
             projection,
             receipt,
             record_ranks=ranks or None,
+            project_binding=binding,
         )
     except (
         OSError,

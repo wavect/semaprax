@@ -291,7 +291,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
         ("semaprax package subject FILE --version X.Y.Z\n", ""),
         ("semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]\n", ""),
-        ("semaprax verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...\n", ""),
+        ("semaprax verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...\n", ""),
         ("semaprax webapp <file> --verify-site <dir> [--title text]\n", ""),
         ("semaprax webapp --new <fresh-directory>\n", ""),
         ("semaprax webapp <file> --graph\n", ""),

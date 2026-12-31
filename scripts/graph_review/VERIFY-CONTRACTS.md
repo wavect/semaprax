@@ -46,6 +46,49 @@ incomplete. Exit 2 reports a refusal such as a tool error or stale receipt.
 None of these results certifies runtime resource bounds. Use the individual
 commands below for specialized induction, uniqueness or batch options.
 
+### Verify a locked dependency
+
+To check a consumer and its actual provider bodies, run these commands
+from the project root. Use the same trusted solver and private scratch
+directory as above. Inspect the [dependency subjects](../../docs/PROJECT-DEPENDENCIES-V1.md)
+and existing lock first. Create the [project lock](../../docs/PROJECT-LOCK-V1.md)
+with `semaprax lock . --write` only when accepting the selected versions
+and implementations.
+
+```sh
+set -- verify --contracts semaprax.toml --solver "$PYTHON" --scratch "$TMPDIR"
+semaprax "$@" --full > "$TMPDIR/entry.json"
+semaprax "$@" --replay "$TMPDIR/entry.json" --explain
+```
+
+The `project.scope` value `scalar_entry` covers the functions retained by
+the scalar entry linker. Check `project.declarations` for their persistent
+IDs, source paths, module names and local spellings. Two modules can both
+define `value`. Their callers still refer to distinct IDs. Disconnected
+exports, test modules and provider entry points outside that list have no
+proof here. Every retained function needs an explicit ID and a postcondition.
+The route excludes generic instances, authored aggregate types, host imports,
+effects and joined program locks. The scalar solver limits still apply.
+
+The compiler verifies the lock, checks the scalar interface and joins the
+held sources into a private module. It compares the checked graphs before
+running the solver. It allows display names and declaration order to change
+and accounts for the standalone compiler's built-in Option and Result
+declarations. Calls, contracts, operands and cleanup order must agree.
+The verifier checks the actual callee body and replays supported failures
+through the interpreter on that same linked module.
+
+Full reports use `semaprax.project-contract-verification.v1` and summaries
+use `semaprax.project-contract-summary.v1`. Both bind the project revision,
+lock digest, manifest, interface, workspace graph, dependency inputs and
+exact private source. A stale lock or receipt fails with exit 2. The compiler
+rechecks held inputs before releasing the result. Keep the workspace
+quiescent while running the command. These checks detect observed drift
+and grant no write or execution authority.
+
+The [focused regression](../test-locked-contracts.py) builds a local
+provider and consumer. Run it with absolute `SPX`, `PY` and `TMPDIR` paths.
+
 ### Find the failing input
 
 Add `--explain` to the summary command, including during replay. It keeps

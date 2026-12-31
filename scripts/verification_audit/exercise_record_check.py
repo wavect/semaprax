@@ -3,6 +3,108 @@
 from backends import require, review
 
 
+OPTIONS = {
+    f"nominal:11:core.option:1:{len(kind)}:{kind}": kind
+    for kind in ("i64", "bool", "string")
+}
+
+
+def literal_value(ty, witness):
+    if ty in OPTIONS:
+        require(
+            type(witness) is dict
+            and witness.get("case") in ("core.option.none", "core.option.some"),
+            "invalid option field",
+        )
+        if witness["case"] == "core.option.none":
+            require(set(witness) == {"case"}, "invalid none field")
+            return "None"
+        require(set(witness) == {"case", "value"}, "invalid some field")
+        return "Some(" + literal_value(OPTIONS[ty], witness["value"]) + ")"
+    if ty == "string":
+        require(
+            type(witness) is dict
+            and set(witness) == {"text"}
+            and type(witness["text"]) is str
+            and len(witness["text"].encode("utf-8")) <= 256,
+            "invalid text field",
+        )
+        return (
+            '"'
+            + "".join(
+                c if c.isprintable() and c not in ('"', "\\") else f"\\u{{{ord(c):x}}}"
+                for c in witness["text"]
+            )
+            + '"'
+        )
+    require(type(witness) is str, "invalid scalar field")
+    if ty == "bool":
+        require(witness in ("true", "false"), "invalid boolean field")
+    else:
+        require(ty == "i64" and len(witness) <= 20, "invalid integer field")
+        try:
+            number = int(witness)
+        except ValueError as error:
+            raise ValueError("invalid integer field") from error
+        require(
+            str(number) == witness and -(1 << 63) <= number < (1 << 63),
+            "invalid integer field",
+        )
+    return witness
+
+
+def check_value(expr, value, ty, witness):
+    if ty in OPTIONS:
+        inner = OPTIONS[ty]
+        ownership = "own" if inner == "string" else "value"
+        value = expr(
+            value, "construct_variant", ty, ownership, {"variant", "case", "fields"}
+        )
+        require(
+            value["variant"] == "core.option"
+            and value["case"] == witness["case"]
+            and type(value["fields"]) is list,
+            "wrong option value",
+        )
+        if witness["case"] == "core.option.none":
+            require(value["fields"] == [], "unexpected none payload")
+        else:
+            require(len(value["fields"]) == 1, "invalid some payload")
+            field = value["fields"][0]
+            require(
+                type(field) is dict
+                and set(field) == {"field", "value"}
+                and field["field"] == "core.option.some.value",
+                "wrong some payload",
+            )
+            check_value(expr, field["value"], inner, witness["value"])
+    elif ty == "string":
+        value = expr(value, "string", "string", "own", {"value", "display"})
+        require(
+            value["value"] == witness["text"] and type(value["display"]) is str,
+            "wrong text value",
+        )
+    elif ty == "bool":
+        value = expr(value, "bool", "bool", "value", {"value"})
+        require(
+            type(value["value"]) is bool and value["value"] == (witness == "true"),
+            "wrong boolean value",
+        )
+    else:
+        require(type(value) is dict, "invalid integer expression")
+        if value.get("kind") == "unary":
+            value = expr(value, "unary", "i64", "value", {"op", "value"})
+            require(value["op"] == "-", "invalid negative operator")
+            value = expr(value["value"], "int", "i64", "value", {"value"})
+            actual = "-" + str(value["value"])
+        else:
+            value = expr(value, "int", "i64", "value", {"value"})
+            actual = value["value"]
+        require(
+            type(value["value"]) is str and actual == witness, "wrong integer value"
+        )
+
+
 def validate(graph, node, helper, case):
     try:
         return _validate(graph, node, helper, case)
@@ -44,7 +146,7 @@ def _validate(graph, node, helper, case):
     )
     param = node["params"][0]
     require(
-        type(param) is dict and param.get("ownership_mode") == "value",
+        type(param) is dict and param.get("ownership_mode") in ("value", "own"),
         "invalid record parameter",
     )
     records = [
@@ -86,8 +188,7 @@ def _validate(graph, node, helper, case):
             and identity in nodes
             and type(value) is dict
             and set(value) == {"id", "value"}
-            and value["id"] == identity
-            and type(value["value"]) is str,
+            and value["id"] == identity,
             "invalid record field",
         )
         decl = nodes[identity]
@@ -96,30 +197,23 @@ def _validate(graph, node, helper, case):
             and decl.get("owner") == record["id"]
             and type(decl.get("index")) is int
             and decl["index"] == index
-            and decl.get("type_id") in ("i64", "bool")
+            and decl.get("type_id") in ("i64", "bool", "string", *OPTIONS)
             and type(decl.get("name")) is str
             and decl["name"].isascii()
             and decl["name"].isidentifier(),
             "invalid field declaration",
         )
-        text = value["value"]
-        if decl["type_id"] == "bool":
-            require(text in ("true", "false"), "invalid boolean field")
-        else:
-            require(len(text) <= 20, "invalid integer field")
-            try:
-                integer = int(text)
-            except ValueError as error:
-                raise ValueError("invalid integer field") from error
-            require(
-                str(integer) == text and -(1 << 63) <= integer < (1 << 63),
-                "invalid integer field",
-            )
-        rows.append((decl, text))
+        text = literal_value(decl["type_id"], value["value"])
+        rows.append((decl, value["value"], text))
+    owned = any(OPTIONS.get(d["type_id"], d["type_id"]) == "string" for d, _, _ in rows)
+    require(
+        param["ownership_mode"] == ("own" if owned else "value"),
+        "wrong record ownership",
+    )
     literal = (
         record["name"]
         + " { "
-        + ", ".join(f"{decl['name']}: {text}" for decl, text in rows)
+        + ", ".join(f"{decl['name']}: {text}" for decl, _, text in rows)
         + " }"
     )
     require(
@@ -174,7 +268,7 @@ def _validate(graph, node, helper, case):
         call["args"][0],
         "construct_record",
         record["type_id"],
-        "value",
+        param["ownership_mode"],
         {"record", "fields"},
     )
     require(
@@ -183,30 +277,11 @@ def _validate(graph, node, helper, case):
         and len(argument["fields"]) == len(rows),
         "invalid wrapper record",
     )
-    for field, (decl, text) in zip(argument["fields"], rows, strict=True):
+    for field, (decl, witness, _) in zip(argument["fields"], rows, strict=True):
         require(
             type(field) is dict
             and set(field) == {"field", "value"}
             and field["field"] == decl["id"],
             "wrong wrapper field",
         )
-        value = field["value"]
-        if decl["type_id"] == "bool":
-            value = expr(value, "bool", "bool", "value", {"value"})
-            require(
-                type(value["value"]) is bool and value["value"] == (text == "true"),
-                "wrong boolean value",
-            )
-        else:
-            require(type(value) is dict, "invalid integer expression")
-            if value.get("kind") == "unary":
-                value = expr(value, "unary", "i64", "value", {"op", "value"})
-                require(value["op"] == "-", "invalid negative operator")
-                value = expr(value["value"], "int", "i64", "value", {"value"})
-                actual = "-" + str(value["value"])
-            else:
-                value = expr(value, "int", "i64", "value", {"value"})
-                actual = value["value"]
-            require(
-                type(value["value"]) is str and actual == text, "wrong integer value"
-            )
+        check_value(expr, field["value"], decl["type_id"], witness)

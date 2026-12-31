@@ -293,8 +293,22 @@ three-step call, which fits. The explicit `--variant-induction` option
 selects guarded induction on standalone Copy variants. Omit it for
 the ordinary bounded variant call profile.
 
-Each flat record case lists its `i64` and `bool` field IDs in declaration
-order. A checked helper passes the exact record to the selected function.
+Each flat record case lists field IDs and values in declaration order.
+Acyclic records admit `i64`, `bool`, `string` and their individual `Option`
+forms. The checked helper passes the record once, by ownership when it
+contains text. It checks each constructor, payload ID and decoded literal.
+A record with `None` and one with `Some("")` get different cases. For
+example, `{"case":"core.option.some","value":{"text":"é🙂"}}` carries
+six UTF-8 bytes. The [exercise tests](test_record_exercise.py) also cover
+an embedded NUL, quote and backslash.
+
+Text witnesses allow 256 bytes per field and the complete generated
+record literal allows 4096 bytes. A domain requiring longer text yields
+`unsupported_text_bound` even if static analysis proved the function.
+Recursive record exercises keep the existing integer and boolean profile.
+Unary scalar helpers in a record module use the record prover's own model
+and execute directly with the original function ID.
+
 Each structured variant argument names its type, active case and field IDs.
 For a variant result the checked helper matches the predicted case and
 compares every active payload value. Its scalar result is 1 on an exact
@@ -303,12 +317,12 @@ The per-case `wrapper_suffix` and digest bind the helper to the input.
 
 For a returned-value disagreement in these profiles, `contradiction`
 retains the original observation. Its `reduction` tries smaller admitted
-numbers and false in place of true, keeping variant tags fixed. The same
-per-function and total execution limits apply. Read `reduced` for the
+numbers, shorter text and false in place of true, keeping variant tags fixed.
+The same per-function and total execution limits apply. Read `reduced` for the
 smallest disagreement found in that pass. This bounded search gives no
 global minimality guarantee.
 
-To run a supported scalar case automatically on the interpreter, native and Core Wasm
+To run a supported case automatically on the interpreter, native and Core Wasm
 targets, use [the local comparison tool](../verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets).
 It replays the full standalone receipt before selecting the case.
 

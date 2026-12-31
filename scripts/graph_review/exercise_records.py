@@ -7,6 +7,7 @@ and bind the generated literal to the actual interpreter before using a case.
 import z3
 import record_contracts as records
 import record_induction
+import exercise_record_values
 from exercise_sampling import scalar, interleave
 
 
@@ -19,7 +20,9 @@ def select(nodes, node, quota, probes=None, *, draws=None):
             return [], "unsupported_record"
         fields = [nodes[key] for key in inputs.row["fields"]]
         if any(f["type_id"] not in ("i64", "bool") for f in fields):
-            return [], "unsupported_record_fields"
+            return exercise_record_values.select(
+                nodes, node, inputs, quota, probes, draws
+            )
         if len(inputs.symbols) != len(fields):
             return [], "unsupported_record_fields"
         lower = records.Lower(nodes, node)

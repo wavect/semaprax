@@ -253,6 +253,7 @@ def audit(args, work):
         compiler=args.compiler,
         solver=args.solver,
         runner=backends.RUNNER,
+        text_runner=backends.TEXT_RUNNER,
         audit=Path(__file__).resolve(),
         **{
             m.__name__: Path(m.__file__).resolve()
@@ -276,6 +277,11 @@ def audit(args, work):
     report, row, case = verified(args, work, snapshot, receipt, tools["compiler"])
     wrapped, raw, revision, helper = wrapper(
         args.compiler, snapshot.source, report, row, case
+    )
+    text_runtime = report["engine"] == "record_contracts" and any(
+        item["kind"] == "field"
+        and item["type_id"] in ("string", "nominal:11:core.option:1:6:string")
+        for item in review.decode(raw)["nodes"]
     )
     probe.write_bytes(wrapped)
 
@@ -301,7 +307,9 @@ def audit(args, work):
     for lane, host in hosts.items():
         unchanged()
         lanes[lane] = (
-            backends.execute_sample(lane, args.compiler, host, work)
+            backends.execute_sample(
+                lane, args.compiler, host, work, text_runtime=text_runtime
+            )
             if lane in tools
             else dict(status="tool_unavailable")
         )

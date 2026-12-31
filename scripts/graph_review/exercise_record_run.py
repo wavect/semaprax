@@ -3,10 +3,96 @@
 from pathlib import Path
 import tempfile
 
+from record_contracts import MAX_TEXT, OPTION
 import regression
 import review
 
 require = regression.require
+
+
+def _literal(ty, value):
+    """Render only checked data. The graph below must decode to these exact values."""
+    if ty in OPTION:
+        require(type(value) is dict, "invalid option witness")
+        if value == {"case": "core.option.none"}:
+            return "None"
+        require(
+            set(value) == {"case", "value"} and value["case"] == "core.option.some",
+            "invalid some witness",
+        )
+        return "Some(" + _literal(OPTION[ty], value["value"]) + ")"
+    if ty == "string":
+        require(
+            type(value) is dict
+            and set(value) == {"text"}
+            and type(value["text"]) is str
+            and len(value["text"].encode()) <= MAX_TEXT,
+            "invalid text witness",
+        )
+        return (
+            '"'
+            + "".join(
+                c if c.isprintable() and c not in ('"', "\\") else f"\\u{{{ord(c):x}}}"
+                for c in value["text"]
+            )
+            + '"'
+        )
+    require(type(value) is str and len(value) <= 20, "invalid scalar field")
+    if ty == "bool":
+        require(value in ("true", "false"), "invalid boolean field")
+    else:
+        require(
+            ty == "i64"
+            and str(int(value)) == value
+            and -(1 << 63) <= int(value) < (1 << 63),
+            "invalid integer field",
+        )
+    return value
+
+
+def _check_field(expr, ty, value):
+    kind = OPTION.get(ty, ty)
+    require(
+        type(expr) is dict
+        and expr["type_id"] == ty
+        and expr["ownership_mode"] == ("own" if kind == "string" else "value"),
+        "field type or ownership differs",
+    )
+    if ty in OPTION:
+        require(
+            expr["kind"] == "construct_variant"
+            and expr["variant"] == "core.option"
+            and expr["case"] == value["case"]
+            and type(expr["fields"]) is list,
+            "option constructor differs",
+        )
+        if value["case"] == "core.option.none":
+            require(expr["fields"] == [], "unexpected None payload")
+        else:
+            (field,) = expr["fields"]
+            require(field["field"] == "core.option.some.value", "wrong Some field")
+            _check_field(field["value"], kind, value["value"])
+    elif ty == "string":
+        require(
+            expr["kind"] == "string" and expr["value"] == value["text"],
+            "wrapper text differs",
+        )
+    elif ty == "bool":
+        require(
+            expr["kind"] == "bool" and expr["value"] is (value == "true"),
+            "wrapper boolean differs",
+        )
+    else:
+        if expr["kind"] == "unary":
+            require(expr["op"] == "-" and value.startswith("-"), "wrong integer sign")
+            expr, value = expr["value"], value[1:]
+        require(
+            expr["kind"] == "int"
+            and expr["type_id"] == "i64"
+            and expr["ownership_mode"] == "value"
+            and expr["value"] == value,
+            "wrapper integer differs",
+        )
 
 
 def run(compiler, work, data, binary, graph, node, case):
@@ -71,7 +157,7 @@ def run(compiler, work, data, binary, graph, node, case):
     )
     param = node["params"][0]
     require(
-        type(param) is dict and param.get("ownership_mode") == "value",
+        type(param) is dict and param.get("ownership_mode") in ("value", "own"),
         "invalid record parameter",
     )
     records = [
@@ -105,7 +191,6 @@ def run(compiler, work, data, binary, graph, node, case):
             type(field) is dict
             and set(field) == {"id", "value"}
             and field["id"] == field_id
-            and type(field["value"]) is str
             and field_id in indexed,
             "invalid field witness",
         )
@@ -114,30 +199,28 @@ def run(compiler, work, data, binary, graph, node, case):
             decl.get("kind") == "field"
             and decl.get("owner") == record["id"]
             and decl.get("index") == i
-            and decl.get("type_id") in ("i64", "bool")
+            and decl.get("type_id") in ("i64", "bool", "string", *OPTION)
             and type(decl.get("name")) is str
             and decl["name"].isascii()
             and decl["name"].isidentifier(),
             "invalid field declaration",
         )
-        text = field["value"]
-        if decl["type_id"] == "bool":
-            require(text in ("true", "false"), "invalid boolean field")
-        else:
-            try:
-                value = int(text)
-            except ValueError as error:
-                raise ValueError("invalid integer field") from error
-            require(
-                str(value) == text and -(1 << 63) <= value < (1 << 63),
-                "invalid integer field",
-            )
-        rows.append((decl, text))
+        rows.append((decl, field["value"]))
+    owned = any(
+        OPTION.get(decl["type_id"], decl["type_id"]) == "string" for decl, _ in rows
+    )
+    require(
+        param["ownership_mode"] == ("own" if owned else "value"),
+        "wrong record ownership",
+    )
     require(len(set(record["fields"])) == len(rows), "duplicate field identity")
     literal = (
         record_name
         + " { "
-        + ", ".join(f"{decl['name']}: {value}" for decl, value in rows)
+        + ", ".join(
+            f"{decl['name']}: {_literal(decl['type_id'], value)}"
+            for decl, value in rows
+        )
         + " }"
     )
     require(
@@ -216,6 +299,7 @@ def run(compiler, work, data, binary, graph, node, case):
         type(argument) is dict
         and argument.get("kind") == "construct_record"
         and argument.get("record") == record["id"]
+        and argument.get("ownership_mode") == param["ownership_mode"]
         and argument.get("type_id") == record["type_id"]
         and type(argument.get("fields")) is list
         and len(argument["fields"]) == len(rows),
@@ -228,26 +312,7 @@ def run(compiler, work, data, binary, graph, node, case):
             and type(field.get("value")) is dict,
             "wrapper field differs",
         )
-        value = field["value"]
-        if decl["type_id"] == "bool":
-            require(
-                value.get("kind") == "bool"
-                and type(value.get("value")) is bool
-                and value["value"] == (text == "true"),
-                "wrapper boolean differs",
-            )
-        else:
-            if value.get("kind") == "unary" and value.get("op") == "-":
-                inner = value.get("value")
-                require(
-                    type(inner) is dict and inner.get("kind") == "int",
-                    "invalid negative field",
-                )
-                actual = "-" + str(inner.get("value"))
-            else:
-                require(value.get("kind") == "int", "invalid integer field")
-                actual = value.get("value")
-            require(actual == text, "wrapper integer differs")
+        _check_field(field["value"], decl["type_id"], text)
     with tempfile.TemporaryDirectory(prefix="record-exercise-", dir=work) as directory:
         root = Path(directory)
         (root / "probe.spx").write_bytes(wrapper)

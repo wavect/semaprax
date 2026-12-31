@@ -155,7 +155,10 @@ Use this mode separately from exercise, list laws and record ranks.
 
 Use [`--exercise`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
 to compare predictions with the interpreter. Supported inputs include
-scalar countdowns, flat integer and boolean records, and flat Copy variants.
+scalar countdowns, flat records and flat Copy variants. Acyclic records
+can carry `i64`, `bool`, `string` and an `Option` of any of these types.
+The runtime witness limit is 256 UTF-8 bytes per text field. Scalar roots
+in the same module also receive their own coverage rows.
 For a recursive Copy variant module, `--variant-induction` selects the same
 guarded induction engine as the graph checker. Repeat that option on replay.
 It applies to standalone modules and excludes list laws, record ranks and

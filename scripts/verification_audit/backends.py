@@ -14,6 +14,7 @@ import check  # noqa: E402
 from check import regression, require, review  # noqa: E402
 
 RUNNER = HERE.parents[1] / "proofs/rattle-list/wasm_runner.mjs"
+TEXT_RUNNER = HERE / "wasm_text_runner.mjs"
 LANES = ("interpreter", "native", "wasm")
 ENTRY = "app.main"
 
@@ -111,7 +112,7 @@ def execute(lane, compiler, host, work):
     return _execute(lane, compiler, host, work, classify=False)
 
 
-def execute_sample(lane, compiler, host, work):
+def execute_sample(lane, compiler, host, work, *, text_runtime=False):
     """Build and execute one trusted probe, classifying non-observations.
 
     Callers bind and recheck source and tool identities as in audit(). Artifact
@@ -121,12 +122,14 @@ def execute_sample(lane, compiler, host, work):
     compiler, host, work = Path(compiler), Path(host), Path(work)
     if not all(p.is_file() and os.access(p, os.X_OK) for p in (compiler, host)):
         return {"status": "tool_unavailable"}
-    if lane == "wasm" and not RUNNER.is_file():
+    if lane == "wasm" and not (TEXT_RUNNER if text_runtime else RUNNER).is_file():
         return {"status": "tool_unavailable"}
-    return _execute(lane, compiler, host, work, classify=True)
+    return _execute(
+        lane, compiler, host, work, classify=True, text_runtime=text_runtime
+    )
 
 
-def _execute(lane, compiler, host, work, *, classify):
+def _execute(lane, compiler, host, work, *, classify, text_runtime=False):
     artifact = work / ("app" if lane == "native" else "pkg/app.wasm")
     env = {"LC_ALL": "C", "TMPDIR": str(work), "PATH": "/usr/bin:/bin"}
     if lane == "native":
@@ -191,13 +194,38 @@ def _execute(lane, compiler, host, work, *, classify):
         if lane == "native"
         else [host, "--disable-wasm-trap-handler", RUNNER, artifact, "1"]
     )
+    binding = {"artifact": before}
+    if lane == "wasm" and text_runtime:
+        runtime = artifact.with_name("semaprax.js")
+        require(
+            runtime.is_file()
+            and not runtime.is_symlink()
+            and runtime.resolve().is_relative_to(work.resolve())
+            and 0 < runtime.stat().st_size <= 1 << 20,
+            "invalid Web runtime",
+        )
+        loader = review.read(runtime, 1 << 20)
+        marker = f'const SPX_WASM_SHA256 = "{before[7:]}";'.encode()
+        require(loader.count(marker) == 1, "Web runtime module mismatch")
+        binding["runtime"] = review.digest(loader)
+        args = [
+            host,
+            "--disable-wasm-trap-handler",
+            "--permission",
+            *[f"--allow-fs-read={path}" for path in (TEXT_RUNNER, artifact, runtime)],
+            TEXT_RUNNER,
+            artifact,
+            before,
+            runtime,
+            binding["runtime"],
+        ]
     try:
         try:
             rc, out, err = check.run_command(args, work, regression.LIMIT)
         except subprocess.TimeoutExpired:
             if not classify:
                 raise
-            return {"status": "timeout", "artifact": before}
+            return {"status": "timeout", **binding}
         except ValueError as error:
             if not classify:
                 raise
@@ -205,12 +233,12 @@ def _execute(lane, compiler, host, work, *, classify):
                 "status": "timeout"
                 if str(error) == "compiler timeout"
                 else "malformed",
-                "artifact": before,
+                **binding,
             }
         except OSError:
             if not classify:
                 raise
-            return {"status": "process_failure", "artifact": before}
+            return {"status": "process_failure", **binding}
         try:
             outcome = (native if lane == "native" else wasm)(rc, out, err)
         except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
@@ -219,19 +247,28 @@ def _execute(lane, compiler, host, work, *, classify):
             if lane == "wasm" and rc == 0 and not err:
                 try:
                     row = check.parse_json(out.decode("utf8"))
-                    if type(row) is dict and row.get("status") in (
-                        "trap",
-                        "call_depth_exceeded",
-                    ):
-                        return {"status": "trap", "artifact": before}
+                    if type(row) is dict and row.get("status") == "unadmitted_imports":
+                        return {"status": "unadmitted_imports", **binding}
+                    if type(row) is dict and row.get("status") == "call_depth_exceeded":
+                        return {"status": "call_depth_exceeded", **binding}
+                    if type(row) is dict and row.get("status") == "trap":
+                        return {"status": "trap", **binding}
                 except (ValueError, TypeError, UnicodeError, RecursionError):
                     pass
             return {
                 "status": "process_failure" if rc != 0 else "malformed",
-                "artifact": before,
+                **binding,
             }
-        return {"status": "observed", "artifact": before, "outcome": outcome}
+        return {"status": "observed", **binding, "outcome": outcome}
     finally:
+        if "runtime" in binding:
+            require(
+                runtime.is_file()
+                and not runtime.is_symlink()
+                and runtime.resolve().is_relative_to(work.resolve())
+                and review.read(runtime, 1 << 20) == loader,
+                "Web runtime drift",
+            )
         require(
             artifact.is_file()
             and not artifact.is_symlink()

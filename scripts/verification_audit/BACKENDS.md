@@ -75,12 +75,29 @@ and select `--function walk.left --case 1` from a six-case exercise.
 
 Before exposing a private entry, the audit recompiles the selected case
 helper and checks the original graph and sole call. It checks ordered
-field IDs, types and literals for flat integer and Boolean records. For
+field IDs, ownership modes, types and literals for flat records. For
+optional fields it checks the exact constructor and payload ID, and for
+text it checks the decoded string including any embedded NUL. For
 Copy variants it rebuilds the exact helper from the graph, including tag
 and active payload comparisons. A variant result keeps its typed expected
 value. Each backend returns 1 for an exact match and 0 for a disagreement.
 The report binds the case helper separately from the executable entry.
 This exercises the compiled comparison, without exporting a variant ABI.
+
+For record modules with text fields, use Node with `--permission` support
+(tested with Node 24). The [text runner](wasm_text_runner.mjs) uses
+`instantiateBytes` from the trusted compiler's generated `semaprax.js`.
+The driver binds the module and loader digests, restricts Node file reads
+to the runner and these two files, and checks for drift before releasing
+the observation. The runner checks the actual bytes and rejects imports
+outside its scalar, byte and string list before loading any generated
+code. The loader also checks its embedded module digest. The audit
+records the loader digest in `lanes.wasm.runtime`. A status of
+`unadmitted_imports` means the execution was incomplete.
+
+This requires a trusted compiler, generated runtime and local tools. The
+Node permission flags do not make untrusted JavaScript safe to run. The
+separate scalar benchmark runner keeps its original import restrictions.
 
 For a locked scalar entry, set `SOURCE` to the absolute path of its
 `semaprax.toml` and create the exercise receipt from that same project.

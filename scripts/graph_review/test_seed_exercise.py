@@ -196,16 +196,35 @@ class SeedExercise(unittest.TestCase):
             ]:
                 run(SOURCE, 2, *options)
 
-            _, skipped = run(RECORD, 4, *flags)
+            # Optional text now exercises both constructors. A domain whose
+            # first possible text exceeds the witness cap must still fail strict.
+            _, admitted = run(RECORD, 0, *flags)
+            row = next(
+                r
+                for r in admitted["exercise"]["functions"]
+                if r["id"] == "textproof.check"
+            )
+            self.assertEqual(row["status"], "passed")
+            self.assertEqual(
+                {c["fields"][0]["value"]["case"] for c in row["cases"]},
+                {"core.option.none", "core.option.some"},
+            )
+            over_limit = """module plain;
+@id("plain.row") record Row { @id("plain.text") value: string, }
+@id("plain.size") fn size(d: own Row) -> i64
+  requires string_len(d.value) == 257
+  ensures result == 257
+{ match own d { Row { value } => string_len(value), } }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+            _, skipped = run(over_limit, 4, *flags)
             self.assertEqual(skipped["analysis"]["status"], "proved")
             self.assertEqual(skipped["exercise"]["status"], "partial")
             row = next(
-                r
-                for r in skipped["exercise"]["functions"]
-                if r["id"] == "textproof.check"
+                r for r in skipped["exercise"]["functions"] if r["id"] == "plain.size"
             )
             self.assertEqual(row["status"], "skipped")
-            self.assertEqual(row["reason"], "unsupported_record_fields")
+            self.assertEqual(row["reason"], "unsupported_text_bound")
             self.assertEqual(row["cases"], [])
 
 

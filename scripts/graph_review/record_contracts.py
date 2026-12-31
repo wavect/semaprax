@@ -116,7 +116,8 @@ class Text:
         )
 
 
-def quoted(choices, index, length):
+def witness_text(choices, index, length):
+    require(0 <= index < len(choices) and 0 <= length <= MAX_TEXT, "unsupported solver text")
     prefix = choices[index]
     extra = length - len(prefix.encode())
     require(extra >= 0, "impossible prefix length")
@@ -127,12 +128,18 @@ def quoted(choices, index, length):
         for c in map(chr, range(65, 123))
         if not any(p.startswith(prefix + c) for p in choices)
     )
-    value = prefix + pad * extra
+    return prefix + pad * extra
 
+
+def quote_text(value):
     def escape(c):
         return c if c.isprintable() and c not in ('"', "\\") else f"\\u{{{ord(c):x}}}"
 
     return '"' + "".join(map(escape, value)) + '"'
+
+
+def quoted(choices, index, length):
+    return quote_text(witness_text(choices, index, length))
 
 
 class Input:

@@ -101,6 +101,8 @@ class Decision(unittest.TestCase):
     def test_incomplete_execution_preserves_artifact(self):
         for result, status in [
             ((0, b'{"status":"trap"}\n', b""), "trap"),
+            ((0, b'{"status":"call_depth_exceeded"}\n', b""), "call_depth_exceeded"),
+            ((0, b'{"status":"unadmitted_imports"}\n', b""), "unadmitted_imports"),
             ((2, b"", b"error"), "process_failure"),
             ((0, b"x", b""), "malformed"),
             (ValueError("compiler timeout"), "timeout"),
@@ -228,6 +230,133 @@ class LiveExerciseBackends(unittest.TestCase):
             source.write_text(SOURCE + "\n")
             denied = audit("exercise.narrow", 0)
             self.assertEqual((denied.returncode, denied.stdout), (2, b""))
+
+    def test_text_loader_binding_and_import_refusal(self):
+        # A valid module importing env.send. No import may be linked and no
+        # loader code may run, even though its embedded module ID is correct.
+        data = b"\0asm\1\0\0\0\1\4\1\x60\0\0\2\x0c\1\3env\4send\0\0"
+        digest = backends.review.digest(data)
+        with tempfile.TemporaryDirectory(dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            package = root / "pkg"
+            package.mkdir()
+            (package / "app.wasm").write_bytes(data)
+            runtime = package / "semaprax.js"
+            runtime.write_text(
+                f'const SPX_WASM_SHA256 = "{digest[7:]}"; throw Error("unexpected import");'
+            )
+            run = backends.check.run_command
+
+            def reject_import(args, *rest, **kwargs):
+                if str(args[0]) == SPX:
+                    return 0, b"", b""
+                return run(args, *rest, **kwargs)
+
+            with patch.object(backends.check, "run_command", side_effect=reject_import):
+                result = backends.execute_sample(
+                    "wasm", SPX, NODE, root, text_runtime=True
+                )
+            self.assertEqual(result["status"], "unadmitted_imports")
+            self.assertEqual(
+                result["runtime"], backends.review.digest(runtime.read_bytes())
+            )
+
+            def drift(args, *rest, **kwargs):
+                if str(args[0]) == SPX:
+                    return 0, b"", b""
+                runtime.write_text("changed")
+                code, raw, err = run(args, *rest, **kwargs)
+                self.assertEqual(
+                    (code, json.loads(raw), err),
+                    (0, dict(status="artifact_drift"), b""),
+                )
+                return code, raw, err
+
+            with patch.object(backends.check, "run_command", side_effect=drift):
+                with self.assertRaisesRegex(ValueError, "Web runtime drift"):
+                    backends.execute_sample("wasm", SPX, NODE, root, text_runtime=True)
+
+    def test_owned_optional_text(self):
+        sys.path.insert(0, str(HERE.parent / "graph_review"))
+        try:
+            from test_record_exercise import SOURCE as optional_source
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory(prefix="owned-text-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            source, receipt = root / "input.spx", root / "proof.json"
+            source.write_text(optional_source)
+            proof = subprocess.run(
+                [
+                    SPX,
+                    "verify",
+                    "--contracts",
+                    str(source),
+                    "--solver",
+                    PY,
+                    "--scratch",
+                    str(root),
+                    "--exercise",
+                    "--exercise-limit",
+                    "5",
+                    "--strict-coverage",
+                    "--full",
+                ],
+                cwd=root,
+                capture_output=True,
+                timeout=120,
+            )
+            self.assertEqual(proof.returncode, 0, proof.stderr)
+            receipt.write_bytes(proof.stdout)
+            (row,) = json.loads(proof.stdout)["exercise"]["functions"]
+            for expected in ["6", "3"]:
+                i = next(
+                    i for i, c in enumerate(row["cases"]) if c["expected"] == expected
+                )
+                out = subprocess.run(
+                    [
+                        sys.executable,
+                        "-IB",
+                        str(HERE / "exercise_backends.py"),
+                        "--compiler",
+                        SPX,
+                        "--solver",
+                        PY,
+                        "--scratch",
+                        str(root),
+                        "--source",
+                        str(source),
+                        "--receipt",
+                        str(receipt),
+                        "--function",
+                        row["id"],
+                        "--case",
+                        str(i),
+                        "--clang",
+                        CLANG,
+                        "--node",
+                        NODE,
+                        "--execute",
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(out.returncode, 0, (out.stdout, out.stderr))
+                data = json.loads(out.stdout)
+                self.assertEqual(data["fields"], row["cases"][i]["fields"])
+                self.assertRegex(
+                    data["lanes"]["wasm"]["runtime"], r"^sha256:[0-9a-f]{64}$"
+                )
+                self.assertEqual(
+                    data["tools"]["text_runner"],
+                    backends.review.digest(backends.TEXT_RUNNER.read_bytes()),
+                )
+                self.assertEqual(data["status"], "agreed_return")
+                for lane in ("interpreter", "native", "wasm"):
+                    self.assertEqual(
+                        data["lanes"][lane]["outcome"], {"returned": expected}
+                    )
 
     def test_structured_recursive_exercises_and_tampering(self):
         graph = HERE.parent / "graph_review"

@@ -1,3 +1,13 @@
+## Exercise optional fields and mixed modules
+
+- [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  now distinguish absent, empty and multibyte text in flat records. Scalar
+  helpers in the same module also run against their proved contracts
+  (#3931, #3936).
+- [Backend audits](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  use the generated Web runtime for text records and report unsupported
+  imports separately from malformed responses (#3937).
+
 ## Check proved functions with reproducible interior inputs
 
 - [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)

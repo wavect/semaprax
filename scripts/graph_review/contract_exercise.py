@@ -98,6 +98,7 @@ def exercise(
     scalar = engine in ("calls", "induction") and not proof.get("variants")
     if records:
         import exercise_records
+        import exercise_record_scalar
         import exercise_record_run
 
         nodes = {n["id"]: n for n in graph["nodes"]}
@@ -148,8 +149,12 @@ def exercise(
             sampling = {}
             if seed is not None:
                 sampling["draws"] = exercise_sampling.proposals(table, limit - slots)
+            record_scalar = records and node["params"][0]["type_id"] in ("bool", "i64")
             if records:
-                selected, reason = exercise_records.select(
+                record_selector = (
+                    exercise_record_scalar if record_scalar else exercise_records
+                )
+                selected, reason = record_selector.select(
                     nodes, node, quota, **sampling
                 )
             elif variants:
@@ -188,12 +193,12 @@ def exercise(
                 parameters=[p["type_id"] for p in node["params"]],
                 status="passed",
             )
-            if scalar:
+            if scalar or record_scalar:
                 (work / "probe.spx").write_bytes(source)
 
             def observe(case):
                 try:
-                    if records:
+                    if records and not record_scalar:
                         observed = exercise_record_run.run(
                             compiler, work, data, binary, graph, node, case
                         )
@@ -252,7 +257,7 @@ def exercise(
 
                     def smaller(probes, available):
                         if records:
-                            return exercise_records.select(
+                            return record_selector.select(
                                 nodes, node, available, probes
                             )[0]
                         if variants:
@@ -335,6 +340,22 @@ def _simplifications(values):
     # Keep variant tags and every declaration identity fixed.
     for index, value in enumerate(values):
         if type(value) is dict:
+            if "text" in value:
+                text = value["text"]
+                if text:
+                    for part in ("", text[: len(text) // 2], text[:-1]):
+                        yield values[:index] + [dict(text=part)] + values[index + 1 :]
+                continue
+            if value.get("case") == "core.option.none":
+                continue
+            if value.get("case") == "core.option.some":
+                for (payload,) in _simplifications([value["value"]]):
+                    yield (
+                        values[:index]
+                        + [dict(value, value=payload)]
+                        + values[index + 1 :]
+                    )
+                continue
             fields = value["fields"]
             for candidate in _simplifications(list(fields.values())):
                 replacement = dict(

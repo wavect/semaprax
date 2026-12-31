@@ -198,6 +198,14 @@ checks the submitted source digest before and after each standalone proof.
 The caller selects the same file and trusted tools for the entire session.
 Earlier receipts confer no authority on later edits.
 
+For [map verification](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-map-lookups-and-updates),
+`map_contracts.py` enumerates the permitted input sizes and `map_terms.py`
+checks the builtin identities and models live entries. `map_replay.py`
+authenticates reconstructed arguments and the original declarations.
+String parameters select the opt-in internal strings trace in
+`src/interpreter/contract_trace.rs`. Both trace profiles use the resolved
+evaluator and require explicit entry and callee identities.
+
 [Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
 body proofs for one stable declaration. `refinement_terms.py` separates
 the permitted answer from the computed return. `refinement_queries.py`
@@ -2783,6 +2791,11 @@ entry thunks and eight scalar cells; `wasm/closure.rs` uses environment-aware
 table adapters and caller-owned aggregate frame slots. Copies and returned
 closures preserve snapshots without transferring any owning payload. See
 [the closure contract](CLOSURES-V1.md) for bounds and release regression evidence.
+
+Before capture analysis, `src/parser/composed_closures.rs` resolves direct
+calls through unambiguous immutable aliases to named scalar functions.
+The declaration stays in the checked body. The source projection keeps
+the alias and the graph records the resolved target.
 
 The [generic construction extension](CLOSURES-V2.md) uses
 `src/hir/closure/materialize.rs` to substitute scoped types and rebuild private

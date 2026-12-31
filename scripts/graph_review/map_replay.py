@@ -7,7 +7,7 @@ import regression
 import review
 from regression import require
 
-from map_terms import MAP as _MAP
+from map_terms import MAP as _MAP, TEXT_MAP as _STRING_MAP
 
 
 def _integer(value):
@@ -15,7 +15,39 @@ def _integer(value):
     return str(value)
 
 
+def _text(value):
+    require(type(value) is str, "invalid string")
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("invalid UTF-8 string") from error
+    require(len(encoded) <= 256, "string witness too long")
+    return (
+        '"'
+        + "".join(
+            c if c.isprintable() and c not in ('"', "\\") else f"\\u{{{ord(c):x}}}"
+            for c in value
+        )
+        + '"'
+    )
+
+
+def _source(value, ty):
+    return _text(value) if ty == "string" else _integer(value)
+
+
 def _literal(expr, value):
+    if type(value) is str:
+        _text(value)
+        require(
+            type(expr) is dict
+            and expr.get("type_id") == "string"
+            and expr.get("ownership_mode") == "own"
+            and expr.get("kind") == "string"
+            and expr.get("value") == value,
+            "string argument changed",
+        )
+        return
     require(
         type(expr) is dict
         and expr.get("type_id") == "i64"
@@ -60,7 +92,6 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
         "invalid replay target",
     )
     require(type(arguments) is list and len(arguments) <= 8, "invalid arguments")
-    args = [_integer(value) for value in arguments]
     if pairs is not None:
         require(
             type(pairs) is list
@@ -68,31 +99,49 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
             and all(type(pair) is list and len(pair) == 2 for pair in pairs),
             "invalid map witness",
         )
-        for key, value in pairs:
-            _integer(key)
-            _integer(value)
-        require(
-            all(pairs[i][0] < pairs[i + 1][0] for i in range(len(pairs) - 1)),
-            "map keys are not sorted and distinct",
-        )
     params = node["params"]
-    require(len(params) == len(args) + (pairs is not None), "wrong argument count")
+    require(len(params) == len(arguments) + (pairs is not None), "wrong argument count")
     if pairs is not None:
         require(
-            params[0]["type_id"] == _MAP and params[0]["ownership_mode"] == "borrow",
+            params[0]["type_id"] in (_MAP, _STRING_MAP)
+            and params[0]["ownership_mode"] == "borrow",
             "unsupported map parameter",
         )
     require(
         all(
-            p["type_id"] == "i64" and p["ownership_mode"] == "value"
+            (p["type_id"], p["ownership_mode"]) in (("i64", "value"), ("string", "own"))
             for p in params[(pairs is not None) :]
         ),
         "unsupported scalar parameter",
     )
+    args = [
+        _source(value, param["type_id"])
+        for value, param in zip(arguments, params[(pairs is not None) :], strict=True)
+    ]
     setup = ""
     if pairs is not None:
-        setup = f"let mut spxMap = map_new<i64, i64>({len(pairs)}usize); "
-        setup += "".join(f"spxMap.insert({k}, {v}); " for k, v in pairs)
+        key_type = "string" if params[0]["type_id"] == _STRING_MAP else "i64"
+        for key, value in pairs:
+            _source(key, key_type)
+            _integer(value)
+        keys = [
+            key.encode("utf-8") if key_type == "string" else key for key, _ in pairs
+        ]
+        require(
+            all(keys[i] < keys[i + 1] for i in range(len(keys) - 1)),
+            "map keys are not sorted and distinct",
+        )
+        if key_type == "string":
+            setup = f"let mut spxMap = map_new({len(pairs)}usize); "
+            setup += "".join(
+                f"spxMap = map_set(spxMap, {_text(k)}, {_integer(v)}); "
+                for k, v in pairs
+            )
+        else:
+            setup = f"let mut spxMap = map_new<i64, i64>({len(pairs)}usize); "
+            setup += "".join(
+                f"spxMap.insert({_integer(k)}, {_integer(v)}); " for k, v in pairs
+            )
         args.insert(0, "spxMap")
     identity = review.digest(
         data + review.encode([target, pairs, arguments, phase, index])
@@ -148,9 +197,12 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
         require(
             first["kind"] == "let"
             and first.get("mutable") is True
-            and first["binding"]["type_id"] == _MAP
+            and first["binding"]["type_id"] == params[0]["type_id"]
             and init["kind"] == "call"
-            and init["callee"] == "core.collection.map.new.v2"
+            and init["callee"]
+            == (
+                "core.map.new" if key_type == "string" else "core.collection.map.new.v2"
+            )
             and len(init["args"]) == 1
             and init["args"][0]["kind"] == "usize"
             and init["args"][0]["value"] == str(len(pairs)),
@@ -163,9 +215,16 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
                 statement["kind"] == "assign"
                 and statement["target"]["id"] == root
                 and call["kind"] == "call"
-                and call["callee"] == "core.collection.map.set.v2"
+                and call["callee"]
+                == (
+                    "core.map.set"
+                    if key_type == "string"
+                    else "core.collection.map.set.v2"
+                )
                 and len(call["args"]) == 3
                 and call["args"][0]["kind"] == "place"
+                and call["args"][0]["type_id"] == params[0]["type_id"]
+                and call["args"][0]["ownership_mode"] == "own"
                 and call["args"][0]["place"] == dict(root=root, projections=[]),
                 "invalid map insertion",
             )
@@ -183,13 +242,19 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
     if pairs is not None:
         require(
             call["args"][0]["kind"] == "place"
-            and call["args"][0]["type_id"] == _MAP
+            and call["args"][0]["type_id"] == params[0]["type_id"]
             and call["args"][0]["place"] == dict(root=root, projections=[]),
             "wrong map argument",
         )
     for expr, value in zip(call["args"][(pairs is not None) :], arguments, strict=True):
         _literal(expr, value)
     _literal(body["tail"], 0)
+    strings = any(p["type_id"] == "string" for p in params)
+    schema = (
+        "semaprax.contract-trace.internal-strings.v1"
+        if strings
+        else "semaprax.contract-trace.v1"
+    )
     with tempfile.TemporaryDirectory(prefix="map-witness-") as directory:
         work = Path(directory)
         probe = work / "probe.spx"
@@ -198,7 +263,7 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
             work,
             [
                 compiler,
-                "interpret",
+                "interpret-strings" if strings else "interpret",
                 "probe.spx",
                 "--function",
                 selector,
@@ -216,7 +281,7 @@ def replay(compiler, binary, data, nodes, target, pairs, arguments, phase, index
         type(trace) is dict
         and set(trace)
         == {"schema", "source", "revision", "function", "dropped", "events", "outcome"}
-        and trace["schema"] == "semaprax.contract-trace.v1"
+        and trace["schema"] == schema
         and trace["function"] == selector
         and trace["revision"] == graph["revision"]
         and type(trace["dropped"]) is int

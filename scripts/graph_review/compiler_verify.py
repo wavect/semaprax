@@ -55,7 +55,7 @@ def check(
 
         return list_lookup.analyze(compiler, data, binary, graph, declarations)
     if not record_ranks and any(
-        op.startswith("core.collection.map.")
+        op.startswith(("core.collection.map.", "core.map."))
         for node in declarations
         for op in node.get("calls", [])
     ):

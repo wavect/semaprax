@@ -180,8 +180,8 @@ semaprax interpret <file> --function <stable-id> --contract-trace [--max-bytes N
 ```
 
 This separate route selects a checked zero-argument `i64` function in the
-legacy resolved evaluator. It takes no `--arg` values. It cannot be combined
-with `interpret-strings`. It bounds the source snapshot and its final recheck
+legacy resolved evaluator. It takes no `--arg` values. The separate [internal strings trace](INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+uses a distinct schema. The ordinary trace bounds the source snapshot and its final recheck
 at 1 MiB. The selector may occupy at most 512 bytes. The evaluator's existing
 fuel, depth, failure selection and left-to-right rules still apply.
 

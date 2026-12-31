@@ -1,3 +1,13 @@
+## Compose local functions and verify text lookups
+
+- A closure can [call a named function through a local alias](docs/CLOSURES-V1.md)
+  and keep a snapshot of scalar state (#3817).
+- [Prove UTF-8 map lookups and replacements](scripts/graph_review/VERIFY-CONTRACTS.md#verify-utf-8-map-keys)
+  and replay failures with the exact input map (#3946).
+- Trace checked calls with internal string arguments using
+  [`interpret-strings --contract-trace`](docs/INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+  (#3958).
+
 ## Recheck contracts during editing
 
 - [Verify successive edits](scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file)

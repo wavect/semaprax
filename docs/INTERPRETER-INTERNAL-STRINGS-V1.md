@@ -35,6 +35,23 @@ internal owned-String helpers, including prepared evaluation, as required by
 This does not add a public owned-String export boundary. In particular, ordinary interpretation still
 rejects an internal String-signature callee with `SPX-F102`.
 
+## Contract trace
+
+```sh
+semaprax interpret-strings app.spx --function app.main --contract-trace
+```
+
+This opt-in trace selects one explicitly identified, pure, zero-argument
+i64 entry. It accepts internal String signatures, including a helper that
+looks up a String key in a borrowed map. It requires the same stable
+identities, snapshot recheck, event order, fuel, depth, output bounds and
+failure handling as the [ordinary contract trace](INTERPRETER-V1.md#optional-contract-trace).
+No `--arg` is admitted. The schema is
+`semaprax.contract-trace.internal-strings.v1`. Its source digest uses the
+ordinary interpretation domain. The [focused check](../scripts/test-map-text-call.py)
+covers successful lookup, ordinary trace refusal and a failed postcondition.
+This route does not establish a bound on total heap use.
+
 ## Admission and evaluation
 
 The selected external function retains the existing explicit-ID,

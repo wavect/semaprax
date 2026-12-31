@@ -32,13 +32,18 @@ struct Bound<'a> {
 
 type Bounds<'a> = BTreeMap<&'a str, Bound<'a>>;
 
+#[path = "composed_closures.rs"]
+mod composed_closures;
+
 #[path = "effect_rows.rs"]
 mod effect_rows;
 
 pub(crate) fn lower(program: &Program) -> Result<Option<Program>, Diagnostic> {
     let protocols = lower_protocols(program)?;
     let effects = effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut Vec::new())?;
-    Ok(effects.or(protocols))
+    let composed =
+        composed_closures::lower(effects.as_ref().or(protocols.as_ref()).unwrap_or(program))?;
+    Ok(composed.or(effects).or(protocols))
 }
 
 pub(crate) fn effect_instances(program: &Program) -> Vec<serde_json::Value> {

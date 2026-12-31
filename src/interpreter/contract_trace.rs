@@ -74,6 +74,29 @@ pub fn run(
     function: &str,
     options: &super::InterpreterOptions,
 ) -> Result<(String, bool), Vec<crate::diagnostic::Diagnostic>> {
+    run_profile(path, function, options, super::SourceProfile::Legacy)
+}
+
+/// Trace a scalar entry with explicitly selected internal String signatures.
+pub fn run_internal_strings(
+    path: &std::path::Path,
+    function: &str,
+    options: &super::InterpreterOptions,
+) -> Result<(String, bool), Vec<crate::diagnostic::Diagnostic>> {
+    run_profile(
+        path,
+        function,
+        options,
+        super::SourceProfile::InternalStrings,
+    )
+}
+
+fn run_profile(
+    path: &std::path::Path,
+    function: &str,
+    options: &super::InterpreterOptions,
+    profile: super::SourceProfile,
+) -> Result<(String, bool), Vec<crate::diagnostic::Diagnostic>> {
     super::InterpreterOptions::new(options.max_bytes, options.max_steps)
         .map_err(|error| vec![error])?;
     if function.len() > 512 {
@@ -92,6 +115,7 @@ pub fn run(
         options.max_steps,
         4096,
         options.max_bytes.saturating_sub(4096),
+        profile,
     )?;
     crate::patch::validate_source_unchanged_bounded(&canonical, &snapshot, 1024 * 1024)?;
     let returned = matches!(
@@ -113,7 +137,11 @@ pub fn run(
         }
         _ => return Err(vec![super::guard_error("contract trace execution refused")]),
     };
-    let report = serde_json::json!({"schema":"semaprax.contract-trace.v1", "revision":revision,
+    let schema = match profile {
+        super::SourceProfile::Legacy => "semaprax.contract-trace.v1",
+        super::SourceProfile::InternalStrings => "semaprax.contract-trace.internal-strings.v1",
+    };
+    let report = serde_json::json!({"schema":schema, "revision":revision,
         "source":super::source_digest(snapshot.source()), "function":function,
         "outcome":outcome, "events":trace.events, "dropped":trace.dropped});
     let envelope = report.to_string();
@@ -147,6 +175,7 @@ module trace.test;
             10000,
             32,
             65536,
+            super::super::SourceProfile::Legacy,
         )
         .unwrap();
         assert_eq!(pass.events.len(), 3);
@@ -157,6 +186,7 @@ module trace.test;
             10000,
             32,
             65536,
+            super::super::SourceProfile::Legacy,
         )
         .unwrap();
         assert_eq!(failure.events.len(), 1);
@@ -169,6 +199,7 @@ module trace.test;
             10000,
             1,
             65536,
+            super::super::SourceProfile::Legacy,
         )
         .unwrap();
         assert_eq!(truncated.events.len(), 1);
@@ -179,6 +210,7 @@ module trace.test;
             1,
             32,
             65536,
+            super::super::SourceProfile::Legacy,
         )
         .unwrap();
         assert!(matches!(

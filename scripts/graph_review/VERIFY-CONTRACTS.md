@@ -791,6 +791,26 @@ checks each constructed key, value and argument, then requires the exact
 ordered interpreter trace ending at the failed postcondition. The full
 receipt binds the source, compiler, verifier and witness.
 
+### Verify UTF-8 map keys
+
+Run the same command with [map-text.spx](map-text.spx). Its borrowed
+`Map<string, i64>` starts with `requires map_len(counts) <= 2`. The same
+zero through four limit applies. A String argument ranges over valid UTF-8.
+The solver represents each byte by a distinct ordered character. It treats
+the empty string and a zero byte as different keys. It also distinguishes
+precomposed text from the same letter followed by a combining mark.
+
+The string-keyed operations use their own compiler identities. Local maps
+admit capacities through 1,048,576, with the same limits on insertion
+slots and indexed reads as above. The checker models `map_new`, `map_set`,
+`map_has`, `map_len`, `map_get_or`, `map_key_at` and `map_value_at`.
+A replacement at capacity must preserve the key count. The receipt records
+the key order and the 256-byte limit per string in a replayed witness.
+That limit never narrows the proof domain. A larger witness leaves the
+check incomplete. A target with a String parameter uses the
+[internal strings trace](../../docs/INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace).
+The [regression](test_map_text.py) checks altered keys and values.
+
 ### Verify list lookup
 
 Run the [lookup example](list-lookup.spx) through the compiler command.

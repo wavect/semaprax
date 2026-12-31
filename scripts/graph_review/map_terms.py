@@ -1,12 +1,14 @@
-"""Bounded symbolic terms for checked i64-to-i64 map expressions."""
+"""Bounded symbolic terms for checked i64 and string-keyed map expressions."""
 
 from dataclasses import dataclass
 import operator
 
 import z3
+import record_utf8
 from regression import require
 
 MAP = "nominal:22:core.collection.map.v2:2:3:i643:i64"
+TEXT_MAP = "map:string:i64:v1"
 LO, HI = -(1 << 63), (1 << 63) - 1
 MAX_USIZE = (1 << 64) - 1
 MAX_PAIRS = 64
@@ -18,6 +20,7 @@ class Table:
     pairs: list
     capacity: int | None
     present: tuple | None = None
+    text: bool = False
 
     def flags(self):
         return (
@@ -49,15 +52,20 @@ def term(expr, env, safety, path):
         need(z3.is_bool(value))
         return value
 
+    def string(value):
+        need(z3.is_string(value))
+        return value
+
     def table(value):
         need(
             isinstance(value, Table)
             and type(value.pairs) is list
             and len(value.pairs) <= MAX_PAIRS
+            and type(value.text) is bool
             and (
                 value.capacity is None
                 or type(value.capacity) is int
-                and 0 <= value.capacity <= 65536
+                and 0 <= value.capacity <= (1048576 if value.text else 65536)
             )
         )
         flags = value.flags()
@@ -66,7 +74,8 @@ def term(expr, env, safety, path):
             need(
                 type(pair) is tuple
                 and len(pair) == 2
-                and all(z3.is_int(v) for v in pair)
+                and (z3.is_string(pair[0]) if value.text else z3.is_int(pair[0]))
+                and z3.is_int(pair[1])
             )
         return value
 
@@ -106,8 +115,11 @@ def term(expr, env, safety, path):
             node.get("type_id"),
             node.get("ownership_mode"),
         )
-        need(ty in ("i64", "usize", "bool", MAP))
-        need(ownership in (("own", "borrow") if ty == MAP else ("value",)))
+        need(ty in ("i64", "usize", "bool", "string", MAP, TEXT_MAP))
+        need(
+            ownership
+            in (("own", "borrow") if ty in (MAP, TEXT_MAP, "string") else ("value",))
+        )
 
         def sub(child, branch=guard):
             return lower(child, scope, branch, depth + 1)
@@ -127,6 +139,9 @@ def term(expr, env, safety, path):
                 and (LO <= value <= HI if ty == "i64" else 0 <= value <= MAX_USIZE)
             )
             return z3.IntVal(value)
+        if kind == "string":
+            need(ty == "string" and type(node.get("value")) is str)
+            return record_utf8.encode(node["value"])
         if kind == "bool":
             need(ty == "bool" and type(node.get("value")) is bool)
             return z3.BoolVal(node["value"])
@@ -141,7 +156,9 @@ def term(expr, env, safety, path):
             value = scope[place["root"]]
             return (
                 table(value)
-                if ty == MAP
+                if ty in (MAP, TEXT_MAP) and table(value).text == (ty == TEXT_MAP)
+                else string(value)
+                if ty == "string"
                 else boolean(value)
                 if ty == "bool"
                 else integer(value)
@@ -250,6 +267,9 @@ def term(expr, env, safety, path):
             if operand == "bool":
                 need(op in ("==", "!="))
                 left, right = boolean(left), boolean(right)
+            elif operand == "string":
+                need(op in ("==", "!="))
+                left, right = string(left), string(right)
             else:
                 need(operand in ("i64", "usize"))
                 left, right = integer(left), integer(right)
@@ -272,26 +292,42 @@ def term(expr, env, safety, path):
                 "core.collection.map.get_or.v2": ([MAP, "i64", "i64"], "i64"),
                 "core.collection.map.key_at.v2": ([MAP, "usize"], "i64"),
                 "core.collection.map.value_at.v2": ([MAP, "usize"], "i64"),
+                "core.map.new": (["usize"], TEXT_MAP),
+                "core.map.set": ([TEXT_MAP, "string", "i64"], TEXT_MAP),
+                "core.map.len": ([TEXT_MAP], "usize"),
+                "core.map.has": ([TEXT_MAP, "string"], "bool"),
+                "core.map.get_or": ([TEXT_MAP, "string", "i64"], "i64"),
+                "core.map.key_at": ([TEXT_MAP, "usize"], "string"),
+                "core.map.value_at": ([TEXT_MAP, "usize"], "i64"),
             }
             need(signatures.get(name) == ([a.get("type_id") for a in args], ty))
             values = [sub(arg) for arg in args]
-            if name.endswith(".new.v2"):
+            textual = name.startswith("core.map.")
+            if name in ("core.collection.map.new.v2", "core.map.new"):
                 capacity = z3.simplify(integer(values[0]))
                 need(z3.is_int_value(capacity))
                 number = capacity.as_long()
-                need(0 <= number <= 65536)
-                return Table([], number)
+                need(0 <= number <= (1048576 if textual else 65536))
+                return Table([], number, text=textual)
             source = table(values[0])
-            if name.endswith(".len.v2"):
+            need(source.text == textual)
+            if name in ("core.collection.map.len.v2", "core.map.len"):
                 return length(source)
-            key = integer(values[1])
-            if name.endswith((".key_at.v2", ".value_at.v2")):
+            indexed = name in (
+                "core.collection.map.key_at.v2",
+                "core.collection.map.value_at.v2",
+                "core.map.key_at",
+                "core.map.value_at",
+            )
+            key = integer(values[1]) if indexed or not textual else string(values[1])
+            if indexed:
                 # The index is the number of present, strictly smaller keys.
                 # Ignore inactive insertion slots left by replacements.
                 need(len(source.pairs) <= 8)
                 safe(guard, z3.And(key >= 0, key < length(source)))
                 entries = list(zip(source.pairs, source.flags(), strict=True))
-                item = z3.IntVal(0)
+                is_key = name in ("core.collection.map.key_at.v2", "core.map.key_at")
+                item = record_utf8.encode("") if textual and is_key else z3.IntVal(0)
                 for (candidate, value), present in entries:
                     rank = z3.Sum(
                         *[
@@ -299,12 +335,12 @@ def term(expr, env, safety, path):
                             for (other, _), active in entries
                         ]
                     )
-                    selected = candidate if name.endswith(".key_at.v2") else value
+                    selected = candidate if is_key else value
                     item = z3.If(z3.And(present, key == rank), selected, item)
                 return item
-            if name.endswith(".has.v2"):
+            if name in ("core.collection.map.has.v2", "core.map.has"):
                 return has(source, key)
-            if name.endswith(".get_or.v2"):
+            if name in ("core.collection.map.get_or.v2", "core.map.get_or"):
                 return lookup(source, key, integer(values[2]))
             need(source.capacity is not None and len(source.pairs) < MAX_PAIRS)
             value = integer(values[2])
@@ -318,6 +354,7 @@ def term(expr, env, safety, path):
                 pairs + [(key, value)],
                 source.capacity,
                 tuple(source.flags()) + (z3.Not(found),),
+                text=textual,
             )
         need(False)
 

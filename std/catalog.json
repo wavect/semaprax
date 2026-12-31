@@ -9065,6 +9065,54 @@
           "kind": "function",
           "name": "fold_into",
           "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>"
+          ],
+          "id": "std.list.take",
+          "kind": "function",
+          "name": "take",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>"
+          ],
+          "id": "std.list.drop",
+          "kind": "function",
+          "name": "drop",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn contains(values: borrow Vec<i64>, key: i64) -> bool"
+          ],
+          "id": "std.list.contains",
+          "kind": "function",
+          "name": "contains",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64"
+          ],
+          "id": "std.list.get_or",
+          "kind": "function",
+          "name": "get_or",
+          "requires": 0
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

@@ -1,0 +1,22 @@
+module proof.selection;
+
+@id("std.list.get_or")
+fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+{
+    if index < values.len() { values[index] } else { fallback }
+}
+
+@id("proof.read")
+fn read(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+    requires values.len() <= 8
+    ensures result == if index < values.len() { values[index] } else { fallback }
+{
+    get_or(values, index, fallback)
+}
+
+@id("main")
+fn main() -> i64
+    ensures result == 0
+{
+    0
+}

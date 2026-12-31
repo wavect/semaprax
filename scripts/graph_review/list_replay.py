@@ -8,7 +8,124 @@ import review
 from regression import require
 
 
-def replay(compiler, binary, data, nodes, target, values, failure, events):
+VECTOR = "nominal:8:core.vec:1:3:i64"
+
+
+def integer(value, expected):
+    def checked(node, kind, fields):
+        require(
+            type(node) is dict
+            and set(node) == {"id", "type_id", "ownership_mode", "kind", *fields}
+            and type(node["id"]) is str
+            and node["id"]
+            and node["type_id"] == "i64"
+            and node["kind"] == kind
+            and node["ownership_mode"] == "value",
+            "invalid list integer",
+        )
+
+    if type(value) is dict and value.get("kind") == "unary":
+        checked(value, "unary", {"op", "value"})
+        require(value["op"] == "-" and -(1 << 63) < expected < 0, "invalid list sign")
+        expected = -expected
+        value = value["value"]
+    require(expected >= 0 or expected == -(1 << 63), "noncanonical list sign")
+    checked(value, "int", {"value"})
+    require(value["value"] == str(expected), "wrong list integer")
+
+
+def check_vector(vector, values):
+    """Authenticate the entire compiler-emitted vector constructor chain."""
+    try:
+        return _check_vector(vector, values)
+    except (KeyError, IndexError, TypeError, AttributeError) as error:
+        raise ValueError("invalid list constructor") from error
+
+
+def _check_vector(vector, values):
+    def need(ok):
+        require(ok, "invalid list constructor")
+
+    def expr(value, kind, ty, ownership, fields):
+        need(
+            type(value) is dict
+            and set(value) == {"id", "kind", "type_id", "ownership_mode", *fields}
+            and type(value["id"]) is str
+            and bool(value["id"])
+            and value["kind"] == kind
+            and value["type_id"] == ty
+            and value["ownership_mode"] == ownership
+        )
+        return value
+
+    def place(value, identity):
+        value = expr(value, "place", VECTOR, "own", {"place"})
+        need(value["place"] == {"root": identity, "projections": []})
+
+    need(
+        type(values) is list
+        and len(values) <= 8
+        and all(
+            type(value) is int and -(1 << 63) <= value < (1 << 63) for value in values
+        )
+    )
+    vector = expr(
+        vector,
+        "vec_constructor",
+        VECTOR,
+        "own",
+        {"element", "count", "statements", "tail"},
+    )
+    need(
+        vector["element"] == {"kind": "primitive", "name": "i64"}
+        and type(vector["count"]) is int
+        and vector["count"] == len(values)
+        and type(vector["statements"]) is list
+        and len(vector["statements"]) == len(values) + 1
+    )
+    previous, seen, number = None, set(), 0
+    for index, statement in enumerate(vector["statements"]):
+        need(
+            type(statement) is dict
+            and set(statement) == {"kind", "binding", "value"}
+            and statement["kind"] == "let"
+            and type(statement["binding"]) is dict
+        )
+        binding = statement["binding"]
+        need(
+            set(binding) == {"id", "name", "type_id", "ownership_mode"}
+            and type(binding["id"]) is str
+            and binding["id"]
+            and binding["id"] not in seen
+            and binding["type_id"] == VECTOR
+            and binding["ownership_mode"] == "own"
+            and type(binding["name"]) is str
+            and binding["name"].startswith("_if")
+        )
+        digits = binding["name"][3:]
+        need(
+            digits.isascii()
+            and digits.isdigit()
+            and not digits.startswith("0")
+            and int(digits) > number
+        )
+        number = int(digits)
+        seen.add(binding["id"])
+        call = expr(statement["value"], "call", VECTOR, "own", {"callee", "args"})
+        need(type(call["args"]) is list)
+        if index == 0:
+            need(call["callee"] == "core.vec.with-capacity" and len(call["args"]) == 1)
+            count = expr(call["args"][0], "usize", "usize", "value", {"value"})
+            need(count["value"] == str(len(values)))
+        else:
+            need(call["callee"] == "core.vec.push" and len(call["args"]) == 2)
+            place(call["args"][0], previous)
+            integer(call["args"][1], values[index - 1])
+        previous = binding["id"]
+    place(vector["tail"], previous)
+
+
+def replay(compiler, binary, data, nodes, target, values, failure, events, lookup=None):
     require(regression.file_digest(compiler) == binary, "compiler changed")
     name = target["name"]
     require(name.isascii() and name.isidentifier(), "unsupported list target name")
@@ -18,6 +135,16 @@ def replay(compiler, binary, data, nodes, target, values, failure, events):
         "invalid list argument",
     )
     literal = "[" + ", ".join(map(str, values)) + "]"
+    if lookup is not None:
+        index, fallback = lookup
+        require(
+            type(index) is int
+            and 0 <= index < 1 << 64
+            and type(fallback) is int
+            and -(1 << 63) <= fallback < 1 << 63,
+            "invalid list lookup inputs",
+        )
+        literal += f", {index}usize, {fallback}"
     suffix = review.digest(data + literal.encode())[7:23]
     selector = "proof.list.replay." + suffix
     wrapper = (
@@ -59,17 +186,31 @@ def replay(compiler, binary, data, nodes, target, values, failure, events):
     binding = block["statements"][0]
     vector = binding["value"]
     call = block["tail"]
+    check_vector(vector, values)
     require(
-        vector["kind"] == "vec_constructor"
-        and vector["count"] == len(values)
+        binding["kind"] == "let"
+        and binding["binding"]["type_id"] == VECTOR
+        and binding["binding"]["ownership_mode"] == "own"
         and call["kind"] == "call"
         and call["args"][0]["place"]
         == dict(root=binding["binding"]["id"], projections=[])
         and call["callee"] == target["id"]
-        and len(call["args"]) == 1
-        and call["args"][0]["type_id"] == target["params"][0]["type_id"],
+        and len(call["args"]) == (3 if lookup is not None else 1)
+        and call["args"][0]["type_id"] == target["params"][0]["type_id"] == VECTOR
+        and call["args"][0]["kind"] == "place"
+        and call["args"][0]["ownership_mode"] == "own",
         "invalid list wrapper call",
     )
+    if lookup is not None:
+        position, default = call["args"][1:]
+        require(
+            position["kind"] == "usize"
+            and position["type_id"] == "usize"
+            and position["ownership_mode"] == "value"
+            and position["value"] == str(index),
+            "wrong list lookup index",
+        )
+        integer(default, fallback)
     with tempfile.TemporaryDirectory(prefix="list-witness-") as directory:
         work = Path(directory)
         probe = work / "probe.spx"
@@ -106,7 +247,7 @@ def replay(compiler, binary, data, nodes, target, values, failure, events):
     )
     return dict(
         mode="interpreter_trace",
-        args=[values],
+        args=[values, *lookup] if lookup is not None else [values],
         failure=failure,
         clause=failure["clause"],
         status=failure["status"],

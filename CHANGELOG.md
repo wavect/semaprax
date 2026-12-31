@@ -1,3 +1,11 @@
+## Read and slice borrowed lists
+
+- [Take, drop, search and read with a fallback](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  on i64 vectors. [Verify the fallback](scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
+  for every index on lists up to eight elements long (#3899).
+- Check every vector element and owner transition before accepting a
+  replayed list counterexample (#3947).
+
 ## Check map contracts
 
 - [Verify signed key lookups and updates](scripts/graph_review/VERIFY-CONTRACTS.md#verify-map-lookups-and-updates)

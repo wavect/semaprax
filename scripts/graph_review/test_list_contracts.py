@@ -180,6 +180,96 @@ class ListContracts(unittest.TestCase):
                 ["passed", "failed"],
             )
 
+    def test_lookup_helper_and_replayed_failures(self):
+        here = Path(__file__).resolve().parent
+        program = (here / "list-lookup.spx").read_text()
+        with tempfile.TemporaryDirectory(prefix="list-lookup-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            source = root / "lookup.spx"
+            # The proof covers the same helper shipped to the consumer.
+            library = root / "standard.spx"
+            library.write_bytes(
+                (here.parents[1] / "std/list/src/list.spx").read_bytes()
+            )
+            subprocess.run([SPX, "fmt", str(library)], check=True, cwd=root, timeout=60)
+            helper = program[
+                program.index('@id("std.list.get_or")') : program.index(
+                    '@id("proof.read")'
+                )
+            ].strip()
+            self.assertIn(helper, library.read_text())
+
+            def verify(text, code):
+                source.write_text(text)
+                out = subprocess.run(
+                    [
+                        SPX,
+                        "verify",
+                        "--contracts",
+                        str(source),
+                        "--solver",
+                        PY,
+                        "--scratch",
+                        str(root),
+                        "--full",
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(out.returncode, code, (out.stdout[-1000:], out.stderr))
+                data = json.loads(out.stdout)
+                self.assertEqual(data["engine"], "list_lookup")
+                return data["analysis"]
+
+            good = verify(program, 0)
+            self.assertEqual(good["expanded"], ["std.list.get_or"])
+            self.assertEqual(
+                good["functions"][0]["obligations"],
+                [dict(length=i, status="proved") for i in range(9)],
+            )
+            for before, after, domain in [
+                ("else { fallback }", "else { 0 }", "semaprax.contract.v1"),
+                ("index < values", "index <= values", "semaprax.vec.v1"),
+                ("index < values.len()", "index < 0usize", "semaprax.contract.v1"),
+            ]:
+                bad = verify(program.replace(before, after, 1), 3)
+                failure = bad["functions"][0]["obligations"][-1]
+                replay = failure["replay"]
+                self.assertEqual(replay["mode"], "interpreter_trace")
+                self.assertEqual(replay["status"]["domain_id"], domain)
+                values, index, fallback = replay["args"]
+                self.assertEqual(len(values), failure["length"])
+                if domain == "semaprax.vec.v1":
+                    self.assertEqual(index, len(values))
+                    self.assertEqual(replay["failure"]["phase"], "body")
+                elif after == "else { 0 }":
+                    self.assertNotEqual(fallback, 0)
+                    self.assertGreaterEqual(index, len(values))
+                else:
+                    self.assertNotEqual(values[index], fallback)
+            self.assertEqual(
+                verify(program.replace("<= 8", "<= 9"), 4)["status"], "incomplete"
+            )
+
+        sys.path.insert(0, str(here))
+        self.addCleanup(sys.path.pop, 0)
+        import compiler_verify
+        import list_lookup
+        import review
+
+        compiler = Path(SPX)
+        raw, binary = review.compile_snapshot(compiler, program.encode())
+        with patch.object(
+            list_lookup.z3.Solver, "check", return_value=list_lookup.z3.unknown
+        ):
+            result = compiler_verify.check(
+                compiler, program.encode(), raw, binary, None
+            )
+        self.assertEqual(
+            (result["status"], result["reason"]), ("incomplete", "solver_unknown")
+        )
+
     def test_unknown_and_helper_integrity(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         self.addCleanup(sys.path.pop, 0)
@@ -206,6 +296,105 @@ class ListContracts(unittest.TestCase):
             helper = next(n for n in graph["nodes"] if n.get("name") == name)
             helper["body"]["statements"].pop()
             self.assertEqual(check(review.encode(graph))["status"], "incomplete")
+
+
+class VectorWitnessShape(unittest.TestCase):
+    def test_exact_constructor_elements_and_binding_chain(self):
+        import copy
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        self.addCleanup(sys.path.pop, 0)
+        import list_replay
+
+        vector_type = list_replay.VECTOR
+
+        def expr(identity, kind, ty, ownership="value", **fields):
+            return dict(
+                id=identity, kind=kind, type_id=ty, ownership_mode=ownership, **fields
+            )
+
+        def constructor(values):
+            def place(identity, root):
+                return expr(
+                    identity,
+                    "place",
+                    vector_type,
+                    "own",
+                    place=dict(root=root, projections=[]),
+                )
+
+            def item(index, value):
+                if value < 0 and value != -(1 << 63):
+                    return expr(
+                        f"item{index}",
+                        "unary",
+                        "i64",
+                        op="-",
+                        value=expr(f"inner{index}", "int", "i64", value=str(-value)),
+                    )
+                return expr(f"item{index}", "int", "i64", value=str(value))
+
+            statements = []
+            for i in range(len(values) + 1):
+                args = (
+                    [expr("capacity", "usize", "usize", value=str(len(values)))]
+                    if i == 0
+                    else [place(f"prior{i}", f"v{i - 1}"), item(i, values[i - 1])]
+                )
+                statements.append(
+                    dict(
+                        kind="let",
+                        binding=dict(
+                            id=f"v{i}",
+                            name=f"_if{i + 1}",
+                            type_id=vector_type,
+                            ownership_mode="own",
+                        ),
+                        value=expr(
+                            f"call{i}",
+                            "call",
+                            vector_type,
+                            "own",
+                            callee="core.vec.with-capacity"
+                            if i == 0
+                            else "core.vec.push",
+                            args=args,
+                        ),
+                    )
+                )
+            return expr(
+                "vector",
+                "vec_constructor",
+                vector_type,
+                "own",
+                element=dict(kind="primitive", name="i64"),
+                count=len(values),
+                statements=statements,
+                tail=place("tail", f"v{len(values)}"),
+            )
+
+        for values in ([], [0], [-(1 << 63), -1, 2, 2, (1 << 63) - 1]):
+            list_replay.check_vector(constructor(values), values)
+        values = [-1, 2, 2]
+        good = constructor(values)
+        mutations = [
+            lambda v: v["statements"][1]["value"]["args"][1].update(op="!"),
+            lambda v: v["statements"][2]["value"]["args"][1].update(value="3"),
+            lambda v: v["statements"][2]["value"]["args"][0]["place"].update(root="v0"),
+            lambda v: v["statements"][0]["value"]["args"][0].update(value="4"),
+            lambda v: v["statements"][1]["binding"].update(ownership_mode="value"),
+            lambda v: v["statements"][1]["value"].update(callee="core.vec.get"),
+            lambda v: v["tail"]["place"].update(root="v2"),
+            lambda v: v.update(element=dict(kind="primitive", name="bool")),
+            lambda v: v["statements"][2]["value"]["args"][1].update(type_id="usize"),
+        ]
+        for mutate in mutations:
+            bad = copy.deepcopy(good)
+            mutate(bad)
+            with self.subTest(mutation=mutate), self.assertRaises(ValueError):
+                list_replay.check_vector(bad, values)
+        with self.assertRaises(ValueError):
+            list_replay.check_vector(good, [2, -1, 2])
 
 
 if __name__ == "__main__":

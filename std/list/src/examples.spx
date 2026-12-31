@@ -6,6 +6,10 @@ use function @id("std.list.range") from std.list as range;
 use function @id("std.list.fold_range") from std.list as fold_range;
 use function @id("std.list.map_to") from std.list as classify;
 use function @id("std.list.fold_into") from std.list as accumulate;
+use function @id("std.list.take") from std.list as take;
+use function @id("std.list.drop") from std.list as drop;
+use function @id("std.list.contains") from std.list as contains;
+use function @id("std.list.get_or") from std.list as get_or;
 
 @id("std.list.examples.increment")
 fn increment(value: i64) -> i64
@@ -40,11 +44,15 @@ fn append_flag(total: i64, value: bool) -> i64
 @id("std.list.examples.main")
 fn main() -> i64
 {
+    let numbers = range(-2, 3);
+    let prefix = take(numbers, 3usize);
+    let suffix = drop(prefix, 1usize);
+    let selected = contains(suffix, -1) && get_or(suffix, 1usize, 7) == 0 && get_or(suffix, 2usize, 7) == 7;
     let values = map<i64>(range(0, 7), increment);
     let total = fold<i64>(filter<i64>(values, even), 0, add);
     let direct = fold_range(0, 7, 0, add);
     let count = accumulate(classify(range(0, 7), even), 0, count_true);
     let ordered_flags = accumulate<bool, i64>(classify<i64, bool>(range(0, 3), even), 2, append_flag);
     let empty_count = accumulate<bool, i64>(classify<i64, bool>(range(1, 1), even), 5, count_true);
-    if total == 12 && direct == 21 && count == 4 && ordered_flags == 2101 && empty_count == 5 { 0 } else { 1 }
+    if selected && total == 12 && direct == 21 && count == 4 && ordered_flags == 2101 && empty_count == 5 { 0 } else { 1 }
 }

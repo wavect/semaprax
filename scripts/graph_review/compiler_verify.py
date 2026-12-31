@@ -40,6 +40,20 @@ def check(
         n["id"].startswith("quantifier:") for n in declarations
     )
     require(not variant_induction or not records, "expected Copy variant induction")
+    if (
+        not record_ranks
+        and not variant_induction
+        and any(
+            n.get("return_type_id") == "i64"
+            and n.get("ensures_graph")
+            and [p.get("type_id") for p in n.get("params", [])]
+            == ["nominal:8:core.vec:1:3:i64", "usize", "i64"]
+            for n in declarations
+        )
+    ):
+        import list_lookup
+
+        return list_lookup.analyze(compiler, data, binary, graph, declarations)
     if not record_ranks and any(
         op.startswith("core.collection.map.")
         for node in declarations

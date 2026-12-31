@@ -52,6 +52,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "list_law_replay.py",
     "list_law_shape.py",
     "list_laws.py",
+    "list_lookup.py",
     "list_replay.py",
     "map_contracts.py",
     "map_replay.py",

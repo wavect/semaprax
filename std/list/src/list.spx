@@ -100,3 +100,53 @@ fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
     }
     total
 }
+
+@id("std.list.take")
+fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+{
+    let length = vec_len<i64>(values);
+    let limit = if count < length { count } else { length };
+    let mut output = vec_with_capacity<i64>(limit);
+    let mut index = 0usize;
+    while index < limit {
+        output = vec_push<i64>(output, vec_get<i64>(values, index));
+        index = index + 1usize;
+        index < limit
+    }
+    output
+}
+
+@id("std.list.drop")
+fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+{
+    let length = vec_len<i64>(values);
+    let start = if count < length { count } else { length };
+    let mut output = vec_with_capacity<i64>(length - start);
+    let mut index = start;
+    while index < length {
+        output = vec_push<i64>(output, vec_get<i64>(values, index));
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("std.list.contains")
+fn contains(values: borrow Vec<i64>, key: i64) -> bool
+{
+    let length = vec_len<i64>(values);
+    let mut found = false;
+    let mut index = 0usize;
+    while index < length && !found {
+        found = vec_get<i64>(values, index) == key;
+        index = index + 1usize;
+        index < length && !found
+    }
+    found
+}
+
+@id("std.list.get_or")
+fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+{
+    if index < vec_len<i64>(values) { vec_get<i64>(values, index) } else { fallback }
+}

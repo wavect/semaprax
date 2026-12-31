@@ -50,6 +50,16 @@ checks the imported templates together with their callers. Only the scalar
 entry crosses the Web boundary. Use the [program lock and instance query](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program)
 to replay the resolved sources or inspect concrete callback bindings.
 
+- `take(values, count)` and `drop(values, count)` borrow a `Vec<i64>` and
+  return a new vector with the first `count` elements or the remaining
+  elements, respectively. Counts are `usize` and saturate at the input
+  length. Both preserve order and duplicates.
+- `contains(values, key)` stops at the first equal i64. A missing key
+  returns false. `get_or(values, index, fallback)` returns the i64 at a
+  zero-based `usize` index, or the fallback when the index is outside the
+  vector. The fallback argument is evaluated before the call. Both
+  operations borrow their input. The [lookup proof](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
+  checks the same body through length eight.
 - `range(start, end)` produces the ascending i64 values in `[start, end)`.
   Equal or reversed endpoints produce an empty vector. The precondition
   rejects spans above the [Copy vector limit](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)

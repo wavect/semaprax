@@ -5176,6 +5176,30 @@ fn map_to<T, U>(values: own Vec<T>, callback: fn(T) -> U) -> Vec<U>
 fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
 ```
 
+### `std.list.take`
+
+```semaprax
+fn take(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+```
+
+### `std.list.drop`
+
+```semaprax
+fn drop(values: borrow Vec<i64>, count: usize) -> Vec<i64>
+```
+
+### `std.list.contains`
+
+```semaprax
+fn contains(values: borrow Vec<i64>, key: i64) -> bool
+```
+
+### `std.list.get_or`
+
+```semaprax
+fn get_or(values: borrow Vec<i64>, index: usize, fallback: i64) -> i64
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

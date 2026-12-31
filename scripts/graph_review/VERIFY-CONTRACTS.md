@@ -38,7 +38,8 @@ The selected Python and Z3 run with your operating system privileges.
 
 The compiler selects the [map profile](#verify-map-lookups-and-updates) for
 typed map operations and the [bounded list profile](#verify-bounded-lists) for
-quantified vector results. Other modules with records or quantified clauses
+quantified vector results. [Fallback lookup](#verify-list-lookup) has its own
+scalar-result profile. Other modules with records or quantified clauses
 use the record profile. Remaining modules use the ordinary graph checker. Read
 `scope.excluded` for uncontracted functions outside the record proof.
 Each summary row names a function, its status and any reported reason.
@@ -744,6 +745,33 @@ the [replay check](map_replay.py) compares the original function graphs,
 checks each constructed key, value and argument, then requires the exact
 ordered interpreter trace ending at the failed postcondition. The full
 receipt binds the source, compiler, verifier and witness.
+
+### Verify list lookup
+
+Run the [lookup example](list-lookup.spx) through the compiler command.
+The example wraps the bundled `std.list.get_or` body in a contract that
+limits its input to eight elements. The library function itself still
+accepts longer vectors.
+
+```sh
+semaprax verify --contracts scripts/graph_review/list-lookup.spx --solver "$PYTHON" --scratch "$TMPDIR" --full
+```
+
+The [checker](list_lookup.py) expands a direct call with unchanged
+arguments and proves the wrapper for each length from zero through its
+declared bound. Elements and fallback cover every i64 and the index covers
+every usize. The helper has no clauses of its own. This profile admits
+comparisons, conditional reads, length and indexing in a pure helper,
+one wrapper and a constant checked entry. A larger bound, unsupported
+body or solver uncertainty leaves the proof incomplete.
+
+Change the helper's `<` to `<=` in a copy. Reading index zero on an empty
+vector now fails in the body before the wrapper's postcondition. Returning
+zero on a miss instead produces a postcondition failure for a nonzero
+fallback. Both outcomes require interpreter replay. Before accepting
+the trace, the [wrapper checker](list_replay.py) compares capacity, each
+ordered push, the final vector binding and the scalar arguments with the
+witness. The same vector checks apply to sorted-list replay.
 
 ### Verify bounded lists
 

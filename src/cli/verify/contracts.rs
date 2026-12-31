@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...";
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -18,6 +18,7 @@ struct Options<'a> {
     replay: Option<&'a Path>,
     projection: &'static str,
     timeout: Duration,
+    list_laws: bool,
     record_ranks: Vec<(&'a str, &'a str)>,
 }
 
@@ -28,10 +29,15 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let (mut solver, mut scratch, mut replay) = (None, None, None);
     let mut projection = "summary";
     let mut timeout = None;
+    let mut list_laws = false;
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
-            "--record-rank" => {
+            "--list-laws" if !list_laws && record_ranks.is_empty() => {
+                list_laws = true;
+                continue;
+            }
+            "--record-rank" if !list_laws => {
                 let function = args.next().filter(|s| path(s))?;
                 let field = args.next().filter(|s| path(s))?;
                 if record_ranks.len() >= 32 * 8 || record_ranks.contains(&(function, field)) {
@@ -70,6 +76,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         replay,
         projection,
         timeout: timeout.unwrap_or(Duration::from_secs(120)),
+        list_laws,
         record_ranks,
     })
 }
@@ -182,6 +189,9 @@ fn invoke(
     if project.is_some() {
         command.arg("--project-binding").arg(work.join(BINDING));
     }
+    if options.list_laws {
+        command.arg("--list-laws");
+    }
     for (function, field) in &options.record_ranks {
         command.args(["--record-rank", *function, *field]);
     }
@@ -216,11 +226,22 @@ fn invoke(
             return Err(invalid());
         }
     }
-    let schema = match (project.is_some(), options.projection == "full") {
-        (true, true) => "semaprax.project-contract-verification.v1",
-        (true, false) => "semaprax.project-contract-summary.v1",
-        (false, true) => "semaprax.contract-verification.v1",
-        (false, false) => "semaprax.contract-summary.v1",
+    let schema = if options.list_laws {
+        if value["engine"] != "list_laws" {
+            return Err(invalid());
+        }
+        if options.projection == "full" {
+            "semaprax.list-law-verification.v1"
+        } else {
+            "semaprax.list-law-summary.v1"
+        }
+    } else {
+        match (project.is_some(), options.projection == "full") {
+            (true, true) => "semaprax.project-contract-verification.v1",
+            (true, false) => "semaprax.project-contract-summary.v1",
+            (false, true) => "semaprax.contract-verification.v1",
+            (false, false) => "semaprax.contract-summary.v1",
+        }
     };
     if value["schema"] != schema
         || value["authority"] != "none"
@@ -261,9 +282,14 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .file_name()
         .is_some_and(|s| s == "semaprax.toml");
     let result = if locked {
-        semaprax::project::with_locked_contract_source(options.source, |source, binding| {
+        let operation = |source: &str, binding: &serde_json::Value| {
             invoke(&options, &work, Some((source, binding)))
-        })
+        };
+        if options.list_laws {
+            semaprax::project::with_locked_list_law_source(options.source, operation)
+        } else {
+            semaprax::project::with_locked_contract_source(options.source, operation)
+        }
         .unwrap_or_else(|errors| {
             for error in errors {
                 eprintln!("{}: {}", error.code, error.message);

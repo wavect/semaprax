@@ -333,6 +333,58 @@ identity function can use `requires 0 <= x && x <= 32` and
 The scalar profile excludes nested ranges, list iteration and uniqueness
 checks on quantified clauses. See the [focused controls](test_range_contracts.py).
 
+### Prove map and filter lengths
+
+Use `--list-laws` on a checked module with concrete `std.list.map<i64>` or
+`std.list.filter<i64>` calls, or pass the manifest of a locked joined program.
+The [focused test](test_list_laws.py) exercises both forms. To try the
+[bundled pipeline](../../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
+from the repository root, copy it into a fresh private directory and generate
+a lock for that copy. Use the trusted Python interpreter above and absolute paths.
+
+```sh
+demo=$(mktemp -d "$TMPDIR/list-laws.XXXXXXXX")
+cp -R benchmarks/cross-language-v1/ailang/pipeline/bundled "$demo/app"
+"$SPX" lock "$demo/app" --write
+set -- verify --contracts "$demo/app/semaprax.toml" --list-laws --solver "$PYTHON" --scratch "$demo"
+"$SPX" "$@" --full > "$demo/laws.json"
+"$SPX" "$@" --replay "$demo/laws.json"
+```
+
+For a manifest the checker requires a current [joined program lock](../../docs/PROJECT-PROGRAM-V1.md#program-instances-v1).
+It checks the entry graph against its canonical single-module projection
+and matches map and filter instances and callback targets against the
+joined entry inventory. Test-only targets stay outside the proof. Source,
+lock, dependency and tool changes invalidate the old receipt. To use one
+checked source file, pass its path in place of the manifest.
+
+The [loop checker](list_law_shape.py) reads each concrete instance in the
+compiler graph. It verifies the allocation from the input length, the input
+read at the current position, the callback argument, each append, the
+increment and the returned owner. Every call must supply a direct reference
+to a pure, supported scalar body. The report binds each callback and loop
+to their graph digests and lists the source call sites.
+
+For every admitted scalar vector length `n` from zero through 16,777,216,
+[the induction](list_law_induction.py) tracks the current position `i` and
+the number of elements written. At entry both are zero. After processing
+`i` elements, map has written exactly `i` and filter has written at most
+`i`. Each iteration starts with `i < n`, so the read and an append fit,
+and `n - i` decreases. At exit `i == n`. The argument covers either
+filter decision on each iteration, including repeated values.
+
+The summary schema is `semaprax.list-law-summary.v1`. The full receipt uses
+`semaprax.list-law-verification.v1`. Proof covers the reported laws on normal
+callback returns and assumes allocation succeeds. The callback safety check
+uses the entire signed input domain independently of any one caller. A
+callback that can overflow appears in `scope.callbacks_with_faults` with
+a singleton interpreter replay in the full row. A wrong append count needs
+a concrete interpreter witness before the checker reports a refutation.
+A skipped map append violates length. A second filter append can instead
+exhaust capacity. Unrecognized loops, computed callback bindings and solver
+uncertainty yield incomplete results. Other functions, unrelated contracts,
+available memory and execution fuel are outside the claim.
+
 ### Verify bounded lists
 
 Save the following as `lists.spx` and use the compiler command above with

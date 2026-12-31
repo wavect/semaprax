@@ -33,6 +33,15 @@ next depth. An explicitly typed or monomorphic call continues to supply its
 declared result without inspecting its arguments for inference. Ordinary
 checking still visits all arguments, including nested omitted calls there.
 
+A typed vector constructor supplies its vector type. For example,
+`map(vec_of<i64>(1, 2), increment)` and
+`map(vec_with_capacity<i64>(0usize), increment)` both infer `map<i64>`
+for an `i64` increment function. The evidence walk authenticates the
+constructor expansion and charges one node for its allocation and one
+per push in addition to the constructor. Ordinary checking still visits
+the items in source order. The allocation or an item can fail before the
+callback runs.
+
 A lexical callable binding or an eligible monomorphic, effect-free scalar
 function reference supplies its callable signature. The solver matches each
 parameter and the result structurally, preserving conflicts and requiring a

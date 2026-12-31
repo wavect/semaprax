@@ -194,10 +194,10 @@ fn infer_arguments(
 }
 
 /// The result of an operation of the language, where the call alone decides it: a
-/// length, an element of a vector whose type the call spells, or a scalar.
+/// length, a typed vector allocation, a typed element read, or a scalar.
 pub(crate) fn operation_result(name: &str, type_arguments: &[Type], arity: usize) -> Option<Type> {
     use crate::vec_ops::VecOp;
-    if let (Some(op @ (VecOp::Len | VecOp::Get)), [element]) =
+    if let (Some(op @ (VecOp::Len | VecOp::Get | VecOp::WithCapacity)), [element]) =
         (crate::vec_ops::by_name(name), type_arguments)
     {
         return (arity == op.arity()).then(|| op.ast_return_type(element));
@@ -301,6 +301,17 @@ fn evidence(
         ExprKind::Float64(_) => Type::F64,
         ExprKind::Bool(_) => Type::Bool,
         ExprKind::String(_) => Type::String,
+        // The parser preserves explicit vec_of<T> as a checked expansion
+        // marker. Its element type supplies evidence, not ownership or item
+        // validity; ordinary checking still visits the complete expansion.
+        ExprKind::VecConstructor { count, .. } => {
+            let steps = usize::try_from(*count).ok()?.checked_add(1)?;
+            budget.nodes = budget.nodes.checked_add(steps)?;
+            if budget.nodes > MAX_EVIDENCE_NODES {
+                return None;
+            }
+            crate::ast::vec_constructor::return_type(expression)?
+        }
         ExprKind::Var(name) => match bindings.get(name) {
             Some(binding) => binding.ty.clone(),
             None => super::declared_type::function_value_signature(functions.get(name)?.payload())?,

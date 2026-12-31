@@ -228,14 +228,29 @@ def verify(
     *,
     record_ranks=None,
     project_binding=None,
+    list_laws=False,
 ):
     with compiler_reads.checking(compiler):
         return _verify(
-            compiler, source, projection, receipt, record_ranks, project_binding
+            compiler,
+            source,
+            projection,
+            receipt,
+            record_ranks,
+            project_binding,
+            list_laws,
         )
 
 
-def _verify(compiler, source, projection, receipt, record_ranks, project_binding):
+def _verify(
+    compiler,
+    source,
+    projection,
+    receipt,
+    record_ranks,
+    project_binding,
+    list_laws=False,
+):
     require(projection in ("full", "summary", "explain"), "unknown projection")
     prior = review.read(receipt, review.MAX_REPORT) if receipt else None
     binding_bytes = None
@@ -259,7 +274,13 @@ def _verify(compiler, source, projection, receipt, record_ranks, project_binding
             project.get("projection") == review.digest(data), "wrong project source"
         )
     raw, binary = review.compile_snapshot(compiler, data)
-    analysis = check(compiler, data, raw, binary, before, record_ranks)
+    if list_laws:
+        require(not record_ranks, "list laws cannot take a record rank")
+        from list_laws import analyze
+
+        analysis = analyze(compiler, data, raw, binary, project)
+    else:
+        analysis = check(compiler, data, raw, binary, before, record_ranks)
     require(
         before == tools()
         and regression.file_digest(compiler) == binary
@@ -280,12 +301,15 @@ def _verify(compiler, source, projection, receipt, record_ranks, project_binding
         engine=analysis["engine"],
     )
     if project is not None:
-        check_project_coverage(project, analysis)
+        if not list_laws:
+            check_project_coverage(project, analysis)
         common["project"] = project
     full = review.encode(
         dict(
             **common,
-            schema=(
+            schema="semaprax.list-law-verification.v1"
+            if list_laws
+            else (
                 "semaprax.project-contract-verification.v1"
                 if project is not None
                 else "semaprax.contract-verification.v1"
@@ -310,7 +334,9 @@ def _verify(compiler, source, projection, receipt, record_ranks, project_binding
         ]
         summary = dict(
             **common,
-            schema=(
+            schema="semaprax.list-law-summary.v1"
+            if list_laws
+            else (
                 "semaprax.project-contract-summary.v1"
                 if project is not None
                 else "semaprax.contract-summary.v1"
@@ -345,9 +371,12 @@ if __name__ == "__main__":
         )
         ranks = []
         binding = None
+        list_laws = False
         while extra:
             flag = extra.pop(0)
-            if flag == "--record-rank":
+            if flag == "--list-laws" and not list_laws:
+                list_laws = True
+            elif flag == "--record-rank":
                 require(len(extra) >= 2, "missing rank identity")
                 ranks.append((extra.pop(0), extra.pop(0)))
             elif flag == "--project-binding":
@@ -365,6 +394,7 @@ if __name__ == "__main__":
             receipt,
             record_ranks=ranks or None,
             project_binding=binding,
+            list_laws=list_laws,
         )
     except (
         OSError,

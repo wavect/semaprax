@@ -284,6 +284,13 @@ impl Resolver<'_, '_> {
                     == self.evidence_type(caller, else_branch, bindings, remaining, depth + 1)?)
                 .then_some(then_branch)
             }
+            ExprKind::VecConstructor { count, .. } => {
+                let steps = usize::try_from(*count).ok()?.checked_add(1)?;
+                *remaining = remaining.checked_sub(steps)?;
+                let vector = crate::ast::vec_constructor::return_type(expression)?;
+                self.resolve_call_type_argument(caller, &vector, expression.span)
+                    .ok()
+            }
             ExprKind::Call { .. } => {
                 self.evidence_call_result(caller, expression, bindings, remaining, depth + 1)
             }

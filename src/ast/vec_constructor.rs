@@ -151,7 +151,7 @@ pub(crate) fn type_backing_bytes(root: &Type) -> Option<usize> {
     Some(total)
 }
 
-/// Capacity inference only; normal source and HIR authentication still apply.
+/// Static type evidence only. Normal source and HIR checks still apply.
 pub(crate) fn return_type(expression: &Expr) -> Option<Type> {
     let constructor = inspect(expression).ok()?;
     Some(Type::Named {

@@ -125,6 +125,17 @@ file limit and staged writer are shared with Project Lock v1.
   claim about execution, interface compatibility or proof. The separate
   contract lock, interface and comparison commands keep their own scopes.
 
+### Verify list calls in a locked entry
+
+`semaprax verify --contracts semaprax.toml --list-laws` takes the
+[solver and scratch options](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-map-and-filter-lengths).
+It regenerates the joined lock and requires byte equality. The host retains
+the lock and program inputs through verification and replay. It compares
+the canonical entry projection with the checked entry graph and provides
+the exact entry map and filter bindings to the solver. A test-only binding
+can invalidate a stale lock but receives no entry proof. The result covers
+the selected list laws and does not attest to unrelated program behavior.
+
 ### Program Instances v1
 
 `semaprax.program-instances.v1` identifies the template's source module,

@@ -74,3 +74,53 @@ fn callback_evidence_refuses_conflicts_and_shadowing() {
         );
     }
 }
+
+#[test]
+fn callback_vec_literals_and_nested_inference_match_explicit_vectors() {
+    let inferred_source = source(
+        "let first = map(vec_of<i64>(0, 1, 2), increment); \
+         let again = filter(map(vec_of<i64>(2, 2, 0), increment), even); \
+         let empty = map(vec_with_capacity<i64>(0usize), increment); \
+         i64_from_usize(vec_len<i64>(first)) + i64_from_usize(vec_len<i64>(again)) + i64_from_usize(vec_len<i64>(empty))",
+    );
+    let explicit_source = inferred_source
+        .replace("map(vec_of", "map<i64>(vec_of")
+        .replace("map(vec_with_capacity", "map<i64>(vec_with_capacity")
+        .replace("filter(map<i64>", "filter<i64>(map<i64>");
+    assert_ne!(inferred_source, explicit_source);
+    let inferred = checked(&inferred_source);
+    let explicit = checked(&explicit_source);
+    assert_eq!(inferred.function_instances, explicit.function_instances);
+    let directory = crate::temp_dir::TempDir::new("inferred-callback-literals");
+    let path = directory.join("main.spx");
+    for input in [&inferred_source, &explicit_source] {
+        std::fs::write(&path, input).unwrap();
+        let result = semaprax::interpreter::interpret(
+            &path,
+            "acme.pipeline.main",
+            &[],
+            &semaprax::interpreter::InterpreterOptions::default(),
+        )
+        .unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+        assert!(result.returned, "{}", result.envelope);
+        assert_eq!(envelope["payload"]["outcome"]["value"], "3");
+    }
+}
+
+#[test]
+fn callback_inference_observes_shadowing_and_rejects_bad_signatures() {
+    let shadowed = source(
+        "let increment = alternate; let output = map(vec_of<i64>(0, 1, 2), increment); i64_from_usize(vec_len<i64>(output))",
+    ).replace(HELPERS, &format!("{HELPERS}\n@id(\"test.alternate\") fn alternate(x:i64)->i64 {{ x }}"));
+    checked(&shadowed);
+    for call in [
+        "let output = map(vec_of<i64>(true), increment); i64_from_usize(vec_len<i64>(output))",
+        "let output = map<bool>(vec_of<i64>(0, 1, 2), increment); i64_from_usize(vec_len<i64>(output))",
+        "let output = map(vec_of<i64>(0, 1, 2), wrong); i64_from_usize(vec_len<i64>(output))",
+        "let increment = 1; let output = map(vec_of<i64>(0, 1, 2), increment); i64_from_usize(vec_len<i64>(output))",
+    ] {
+        let errors = semaprax::check(&source(call), "bad-callback-literal.spx").unwrap_err();
+        assert!(!errors.is_empty(), "{call}");
+    }
+}

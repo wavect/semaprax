@@ -90,7 +90,7 @@ mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod program_link;
 pub use program_link::contracts::with_locked_contract_source;
-pub use program_link::evidence::{joined_instances, with_program_lock};
+pub use program_link::evidence::{joined_instances, with_locked_list_law_source, with_program_lock};
 pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
 mod public_utf8_api;
 #[cfg(test)]

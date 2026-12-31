@@ -120,6 +120,68 @@ pub fn with_program_lock<T>(
     })
 }
 
+/// Supply only the joined entry to the list checker. Keep test roots in the
+/// authenticated lock, outside the proof coverage and callback inventory.
+pub fn with_locked_list_law_source<T>(
+    manifest: &Path,
+    operation: impl FnOnce(&str, &Value) -> T,
+) -> Result<T, Refusal> {
+    with_held_program(manifest, |held, project| {
+        let mut lock = crate::project::authority::HeldFile::open(
+            held.root.join(PROJECT_LOCK_FILE),
+            MAX_PROJECT_LOCK_BYTES,
+        )?;
+        let proof = Evidence::build(held, &project)?;
+        if lock.utf8()? != proof.lock {
+            return Err(error(
+                "SPX-J124",
+                "list laws require the current joined program lock",
+            ));
+        }
+        let source = crate::format::canonical(project.program());
+        let checked = crate::check(&source, "snapshot.spx")?;
+        let projected = hir::resolve(&checked)?;
+        let revision = crate::graph::revision(&checked);
+        if closure(&proof.entry, &revision)? != closure(&projected, &revision)? {
+            return Err(error(
+                "SPX-G174",
+                "list-law projection changed the joined entry",
+            ));
+        }
+        let mut rows = inventory::inventory(&project, &proof.entry)?;
+        rows.retain(|row| {
+            row["entry"] == true
+                && matches!(
+                    row["template_id"].as_str(),
+                    Some("std.list.map" | "std.list.filter")
+                )
+        });
+        for row in &mut rows {
+            row["callback_targets"]
+                .as_array_mut()
+                .ok_or_else(|| error("SPX-G227", "missing callback inventory"))?
+                .retain(|target| target["root"] == "entry");
+        }
+        let binding = json!({
+            "scope":"list_law_calls", "name":project.name(), "lock":proof.digest,
+            "entry":proof.entry.entrypoint.as_str(),"instances":rows,
+            "projection":format!("sha256:{}",sha256_hex(source.as_bytes())),
+        });
+        lock.recheck()?;
+        held.recheck()?;
+        let result = operation(&source, &binding);
+        lock.recheck()?;
+        Ok(result)
+    })
+    .map_err(|errors| {
+        if errors.is_empty() {
+            error("SPX-G174", "list laws require a joined program")
+        } else {
+            errors
+        }
+    })
+}
+
 /// Inspect the joined program's entry and test roots. Cursors carry no
 /// authority and cannot be reused across templates, page sizes or revisions.
 pub fn joined_instances(

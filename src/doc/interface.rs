@@ -11,13 +11,23 @@ type Inventory = BTreeMap<String, Value>;
 /// filtered by the documentation projection, never by source-span heuristics.
 fn inventory(program: &crate::ast::Program) -> Result<Inventory, &'static str> {
     if !program.agents.is_empty()
-        || !program.interfaces.is_empty()
         || !program.session_protocols.is_empty()
-        || !program.implementations.is_empty()
         || !program.module_uses.is_empty()
-        || !program.protocols.is_empty()
     {
         return Err("unsupported_module");
+    }
+    if program.protocols.iter().any(|protocol| {
+        !protocol.explicit_id || protocol.methods.iter().any(|method| !method.explicit_id)
+    }) || program
+        .implementations
+        .iter()
+        .any(|binding| !binding.explicit_id)
+        || program.types.iter().any(|item| {
+            matches!(item.kind, crate::ast::TypeDeclarationKind::Resource { .. })
+                && !item.explicit_id
+        })
+    {
+        return Err("unsupported_boundary_identity");
     }
     for f in program.functions.iter().filter(|f| f.explicit_id) {
         if f.is_law()
@@ -34,7 +44,16 @@ fn inventory(program: &crate::ast::Program) -> Result<Inventory, &'static str> {
     let mut result = BTreeMap::new();
     let document = super::document(program, &crate::lexer::Comments::default());
     for entry in document.entries.into_iter().filter(|e| e.persistent) {
-        if !matches!(entry.kind, "function" | "record" | "variant") {
+        if !matches!(
+            entry.kind,
+            "function"
+                | "record"
+                | "variant"
+                | "resource"
+                | "interface"
+                | "protocol"
+                | "implementation"
+        ) {
             return Err("unsupported_declaration");
         }
         let values = |label: &str| -> Vec<String> {
@@ -82,6 +101,49 @@ fn inventory(program: &crate::ast::Program) -> Result<Inventory, &'static str> {
         });
         if entry.id.is_empty() || result.insert(entry.id, item).is_some() {
             return Err("ambiguous_identity");
+        }
+    }
+    // Import ownership, failure and transfer are boundary facts in their own
+    // right. Do not rely on the display-only member header, which omits them.
+    for interface in &program.interfaces {
+        if !interface.explicit_id
+            || interface
+                .imports
+                .iter()
+                .any(|import| !import.explicit_id || import.index_selected)
+        {
+            return Err("unsupported_interface_identity");
+        }
+        for import in &interface.imports {
+            let parameters: Vec<String> = import
+                .params
+                .iter()
+                .map(|p| format!("{}:{}:{}", p.name, p.mode.text(), p.ty))
+                .collect();
+            let failure = match &import.failure {
+                crate::ast::ImportFailure::Infallible => "infallible".to_owned(),
+                crate::ast::ImportFailure::Status { domain_id } => format!("status:{domain_id}"),
+            };
+            let owner = match &import.result {
+                crate::ast::ImportResult::BorrowedStr { owner } => Some(owner),
+                _ => None,
+            };
+            let signature = json!({
+                "native_rust": import.native_rust, "rust_path": import.rust_path,
+                "selected_signature": import.selected_signature,
+                "result": import.result.to_string(), "borrow_owner": owner,
+                "consumes": import.consumes,
+            })
+            .to_string();
+            let item = json!({"kind":"host_import", "name":import.name, "signature":signature,
+                "parameters":parameters, "result":import.result.to_string(), "effects":import.effects,
+                "requires":[], "ensures":[], "invariants":[], "generics":[], "members":[],
+                "failure":failure, "transfer":import.consumes, "interface":interface.stable_id});
+            if import.stable_id.is_empty()
+                || result.insert(import.stable_id.clone(), item).is_some()
+            {
+                return Err("ambiguous_identity");
+            }
         }
     }
     Ok(result)

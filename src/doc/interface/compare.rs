@@ -83,6 +83,9 @@ fn classify(left: &Value, right: &Value) -> (Verdict, Vec<&'static str>) {
         ("parameters", "parameters_changed"),
         ("result", "result_changed"),
         ("members", "members_changed"),
+        ("failure", "failure_changed"),
+        ("transfer", "transfer_changed"),
+        ("interface", "interface_changed"),
     ] {
         if left[field] != right[field] {
             reasons.push(reason);

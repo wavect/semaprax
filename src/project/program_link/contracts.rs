@@ -180,14 +180,19 @@ fn instances(snapshot: &ProjectSnapshot) -> Result<Vec<Value>, Refusal> {
     let mut selected = BTreeSet::new();
     let mut rows = Vec::new();
     for instance in &entry.function_instances {
-        if instance
-            .type_arguments
-            .iter()
-            .any(|ty| !matches!(ty, ResolvedType::I64 | ResolvedType::Bool))
-        {
+        if instance.type_arguments.iter().any(|ty| {
+            !matches!(
+                ty,
+                ResolvedType::I64
+                    | ResolvedType::I32
+                    | ResolvedType::U8
+                    | ResolvedType::Usize
+                    | ResolvedType::Bool
+            )
+        }) {
             return Err(vec![Diagnostic::io(
                 "SPX-G174",
-                "locked contract instances require i64 or bool substitutions",
+                "locked contract instances require checked integer or bool substitutions",
             )]);
         }
         selected.insert(&instance.template);

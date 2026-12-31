@@ -155,7 +155,11 @@ def reduced(wire, prior, source, root, info, node):
 
 def evaluate(compiler, work, source, info, node, arguments):
     cmd = [compiler, "interpret", "probe.spx", "--function", node["id"]]
-    for value in arguments:
+    wire_arguments = [
+        v + p["type_id"] if p["type_id"] in ("i32", "u8") else v
+        for p, v in zip(node["params"], arguments, strict=True)
+    ]
+    for value in wire_arguments:
         cmd.extend(["--arg", value])
     code, data = run(work, cmd)
     require(code in (0, 1) and data.endswith(b"\n"), "interpreter refused input")
@@ -172,7 +176,7 @@ def evaluate(compiler, work, source, info, node, arguments):
     body = envelope["payload"]
     expected = [
         dict(index=i, name=p["name"], type=p["type_id"], value=v)
-        for i, (p, v) in enumerate(zip(node["params"], arguments, strict=True))
+        for i, (p, v) in enumerate(zip(node["params"], wire_arguments, strict=True))
     ]
     require(
         body["source"]["revision"] == info["revision"]

@@ -200,7 +200,9 @@ impl Analyzer<'_> {
     ) -> (String, Value) {
         let param = &function.params[position];
         if let Some(shape) = self.calling.as_ref().and_then(|c| c.optional.as_ref()) {
-            return (param.name.clone(), shape.sample(stream, case_index));
+            if position == shape.position() {
+                return (param.name.clone(), shape.sample(stream, case_index));
+            }
         }
         let kind = input_kind(param).expect("admitted property parameter");
         let sampled = case_index.checked_sub(kind.lattice_len());
@@ -429,9 +431,22 @@ impl<'a> Analyzer<'a> {
     }
 
     fn interpret(&mut self, function: &Function, env: &Environment) -> Case {
-        let expanded;
-        let env = if let [(_, Value::Optional(sample))] = env.as_slice() {
-            expanded = sample.arguments();
+        let mut expanded;
+        let env = if env
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Optional(_)))
+        {
+            expanded = env
+                .iter()
+                .find_map(|(_, value)| match value {
+                    Value::Optional(sample) => Some(sample.arguments()),
+                    _ => None,
+                })
+                .expect("optional input exists");
+            expanded.extend(env.iter().filter_map(|(name, value)| match value {
+                Value::Optional(_) => None,
+                value => Some((name.clone(), value.clone())),
+            }));
             &expanded
         } else {
             env

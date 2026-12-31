@@ -46,6 +46,7 @@ def _checked_graph(
             "semaprax.graph.v14",
             "semaprax.graph.v15",
             "semaprax.graph.v16",
+            "semaprax.graph.v17",
             "semaprax.graph.v34",
         ),
         "unsupported graph schema",
@@ -210,7 +211,11 @@ def replay(
         probe = work / "probe.spx"
         probe.write_bytes(source)
         first = None
-        if not generic and not structured:
+        if (
+            not generic
+            and not structured
+            and all(p["type_id"] != "usize" for p in node["params"])
+        ):
             first = regression.evaluate(
                 compiler,
                 work,

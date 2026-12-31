@@ -99,8 +99,10 @@ def needs_bytes(node, nodes):
                     return True
             if item.get("kind") == "call":
                 key = item["callee"]
-                if (key in OPERATIONS and key not in nodes) or (
-                    key.endswith(".string_ends_with") and len(item["args"]) == 2
+                if (
+                    key.endswith(".string_scalar_at")
+                    or (key in OPERATIONS and key not in nodes)
+                    or (key.endswith(".string_ends_with") and len(item["args"]) == 2)
                 ):
                     return True
             pending.extend(item.values())

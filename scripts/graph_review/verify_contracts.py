@@ -415,6 +415,7 @@ def _analyze(
 ):
     import induction
     import body_proof
+    import body_terms
     import variant_calls
 
     graph = review.decode(raw)
@@ -460,9 +461,25 @@ def _analyze(
         source=review.digest(data),
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
-    builtins = call_eval.BITWISE if word_profile else frozenset()
+    builtins = (call_eval.BITWISE if word_profile else frozenset()) | frozenset(
+        body_terms.INTEGER_CASTS
+    )
     bitwise = word_profile and prove_calls.uses_bitwise(nodes)
     cycles = recursive(nodes, builtins=builtins)
+    extended = any(
+        item.get("type_id") in ("i32", "u8", "usize")
+        for node in nodes.values()
+        for item in [*node["params"], node["result"]]
+    ) or any(
+        key in body_terms.INTEGER_CASTS
+        for node in nodes.values()
+        for key in node.get("calls", [])
+    )
+    if extended:
+        require(
+            not (cycles or variants or inline or unique_result is not None),
+            "integer widths require acyclic scalar contracts",
+        )
     if rank_prefix is not None:
         require(
             type(rank_prefix) is int

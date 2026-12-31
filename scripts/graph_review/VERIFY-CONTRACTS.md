@@ -237,7 +237,13 @@ domain. A small budget or restrictive precondition can leave no accepted
 canonical decimal seed, policy and SHA-256 digest of the table. Passing
 samples give evidence for those executions alone.
 
-For a pure acyclic scalar module, the `calls` engine supports direct calls and concrete `i64` and `bool` substitutions. For a
+For a pure acyclic scalar module, the `calls` engine supports direct calls
+and concrete `i64`, `i32`, `u8`, `usize` and `bool` substitutions. The
+[width regression](test_integer_width_contracts.py) checks signed 32-bit,
+unsigned 8-bit and unsigned 64-bit index arithmetic. Conversions between
+`i64` and `usize` or `u8` check representability. Widening from `i32` to
+`i64` preserves the sign. This extended profile excludes recursion, variants,
+inline expansion and uniqueness analysis. For a
 generic instance it adds one private forwarding function, checks that
 the original graph nodes match and checks the concrete call target and
 argument order. The full report includes its `wrapper_suffix`. For a locked
@@ -383,7 +389,7 @@ to its declaration ID. The declaration path identifies the exact
 `project.subjects[].source` for an external package, including its name,
 version and subject digest. Each instance records its ordered `type_arguments`,
 the compiler's `instance` key and the execution `id` used in proof results.
-Only concrete `i64` and `bool` substitutions in the checked entry are
+Only concrete `i64`, `i32`, `u8`, `usize` and `bool` substitutions in the checked entry are
 eligible. The compiler refuses an unsupported substitution even alongside
 a supported one. The verifier compares the solver's complete set of
 functions, templates and instances with the linked entry before reporting
@@ -1160,7 +1166,16 @@ if string_starts_with(text, "é:") {
 
 The verifier checks arguments in source order and follows lazy conditions.
 Only the first executed failure is replayed. A replay must match its
-domain, code, function and contract trace. Scalar ordinals, recursive operations and searches inside expanded callees remain outside
+domain, code, function and contract trace.
+
+`string_scalar_at(string_as_str(text), n)` instead numbers Unicode scalars
+from zero. The [position regression](test_record_positions.py) checks
+multibyte characters, embedded NUL, missing ordinals and a wrong result.
+For a direct read from a bound string, the verifier compares the complete
+generated helper graph with a fresh compiler probe. The current path must
+fix the text to a concrete UTF-8 value of at most 256 bytes. The ordinal may
+be symbolic. A negative or missing index gives −1. Unresolved symbolic text,
+recursive operations and searches inside expanded callees remain outside
 this profile.
 
 ### Optional text comparisons

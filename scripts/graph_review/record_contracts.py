@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import operator
+import re
 
 import prove_body
 import record_replay
@@ -573,13 +574,38 @@ class Lower:
         if k == "call":
             args = n["args"]
             if n["callee"] == "core.num.usize_from_i64":
-                require(len(args) == 1 and self.text_choices is not None,
-                        "unsupported conversion")
+                require(
+                    len(args) == 1 and self.text_choices is not None,
+                    "unsupported conversion",
+                )
                 value = self.scalar(args[0], env, "i64")
-                self.fail_if(z3.And(self.path, value < 0), adapter=("semaprax.convert.v1", 1))
+                self.fail_if(
+                    z3.And(self.path, value < 0), adapter=("semaprax.convert.v1", 1)
+                )
                 return Term("usize", value)
             if n["callee"].startswith("quantifier:"):
                 return range_contracts.expand(self, n, env)
+            if n["callee"] in getattr(self.nodes, "ordinal_helpers", frozenset()):
+                require(
+                    len(args) == 2 and len(self.stack) == 1 and self.step is None,
+                    "unsupported ordinal call",
+                )
+                view = args[0]
+                require(
+                    view["kind"] == "byte_view"
+                    and view["operation"] == "core.string.as-str"
+                    and not view["place"]["projections"],
+                    "unsupported ordinal input",
+                )
+                text = self.byte_string(env[view["place"]["root"]].value)
+                ordinal = self.scalar(args[1], env, "i64")
+                decoded = record_utf8.decode(text.data, MAX_TEXT)
+                require(decoded is not None, "unsupported symbolic ordinal text")
+                result = z3.IntVal(-1)
+                for index, character in reversed(list(enumerate(decoded))):
+                    result = z3.If(ordinal == index, ord(character), result)
+                self.expanded.add(n["callee"])
+                return Term("i64", result)
             if n["callee"] in self.nodes:
                 if len(args) == 2 and n["callee"].endswith(".string_ends_with"):
                     require(
@@ -1004,6 +1030,48 @@ def generate(compiler, source, tool_ids, unique_result=None, record_ranks=None):
     return report
 
 
+class OrdinalNodes(dict):
+    ordinal_helpers = frozenset()
+
+
+def authenticate_ordinals(compiler, binary, data, nodes):
+    helpers = [
+        node
+        for node in nodes.values()
+        if node.get("kind") == "function" and node.get("name") == "string_scalar_at"
+    ]
+    if not helpers:
+        return nodes
+    match = re.match(rb"\s*module\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;", data)
+    require(match is not None and len(helpers) == 1, "unsupported ordinal helper")
+    module = match.group(1).decode("ascii")
+    # Include the owned match and borrowed view to request the same
+    # compiler loan-plan schema. Compare the entire helper including its plan.
+    reference = (
+        f"module {module};\n"
+        '@id("proof.ordinal.doc") record Doc { @id("proof.ordinal.text") text: string, }\n'
+        '@id("proof.ordinal.reference") fn probe(d: own Doc)->i64 '
+        "{ match own d { Doc { text } => string_scalar_at(string_as_str(text), 0), } }\n"
+        '@id("app.main") fn main()->i64 { 0 }\n'
+    ).encode()
+    wire, found = review.compile_snapshot(compiler, reference, expected_compiler=binary)
+    graph = review.decode(wire)
+    expected = [
+        n
+        for n in graph["nodes"]
+        if n.get("kind") == "function" and n.get("name") == "string_scalar_at"
+    ]
+    require(
+        found == binary
+        and len(expected) == 1
+        and review.encode(expected[0]) == review.encode(helpers[0]),
+        "unsupported ordinal helper identity or body",
+    )
+    result = OrdinalNodes(nodes)
+    result.ordinal_helpers = frozenset([helpers[0]["id"]])
+    return result
+
+
 def analyze(compiler, data, raw, binary, before, unique_result=None, record_ranks=None):
     """Use one checked snapshot for both profile selection and verification."""
     if unique_result is not None:
@@ -1034,6 +1102,7 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         ),
         "unsupported declaration",
     )
+    nodes = authenticate_ordinals(compiler, binary, data, nodes)
     functions = [n for n in nodes.values() if n["kind"] == "function"]
     if graph["schema"] == "semaprax.graph.v69":
         require(
@@ -1085,7 +1154,8 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         if unique_result is not None:
             require(
                 nodes[unique_result]["return_type_id"] in SCALARS
-                or tuple_layout(nodes, nodes[unique_result]["return_type_id"]) is not None,
+                or tuple_layout(nodes, nodes[unique_result]["return_type_id"])
+                is not None,
                 "unsupported tuple uniqueness",
             )
             extra["uniqueness"] = record_unique.check(

@@ -19,16 +19,31 @@ def caller(source, node, args):
             require(arg in ("true", "false"), "boolean argument")
         else:
             require(
-                p["type_id"] == "i64"
+                p["type_id"] in ("i64", "i32", "u8", "usize")
                 and str(int(arg)) == arg
-                and -(1 << 63) <= int(arg) < (1 << 63),
+                and {"i64": -(1 << 63), "i32": -(1 << 31), "u8": 0, "usize": 0}[
+                    p["type_id"]
+                ]
+                <= int(arg)
+                <= {
+                    "i64": (1 << 63) - 1,
+                    "i32": (1 << 31) - 1,
+                    "u8": 255,
+                    "usize": (1 << 64) - 1,
+                }[p["type_id"]],
                 "integer argument",
             )
     name = node["name"]
     require(name.isidentifier() and name.isascii(), "unsupported callable spelling")
-    call = f"{name}({', '.join(args)})"
+    rendered = [
+        arg + param["type_id"] if param["type_id"] in ("i32", "u8", "usize") else arg
+        for param, arg in zip(node["params"], args, strict=True)
+    ]
+    call = f"{name}({', '.join(rendered)})"
     if node["return_type_id"] == "bool":
         call = "if " + call + " { 1 } else { 0 }"
+    elif node["return_type_id"] in ("i32", "u8", "usize"):
+        call = "if " + call + " == 0" + node["return_type_id"] + " { 0 } else { 1 }"
     suffix = review.digest(source)[7:23]
     identity = f"proof.replay.{suffix}"
     addition = f'\n@id("{identity}") fn spxReplay{suffix}() -> i64 {{ {call} }}\n'
@@ -85,17 +100,25 @@ def replay(compiler, source, revision, binary, node, item, *, allow_bitwise=Fals
         work = Path(directory)
         probe = work / "probe.spx"
         probe.write_bytes(source)
-        first = regression.evaluate(
-            compiler, work, source, {"revision": revision}, node, args
-        )
-        outcome = first["outcome"]
+        if any(param["type_id"] == "usize" for param in node["params"]):
+            import call_eval
+
+            first = None
+            outcome = call_eval.evaluate({node["id"]: node}, node["id"], args)[
+                "outcome"
+            ]
+        else:
+            first = regression.evaluate(
+                compiler, work, source, {"revision": revision}, node, args
+            )
+            outcome = first["outcome"]
         if item["reason"] == "postcondition":
             require(
                 item["phase"] == "ensures"
                 and review.encode(outcome) == review.encode(regression.POST),
                 "postcondition witness did not reproduce",
             )
-        elif allow_bitwise and item["reason"] == "conversion":
+        elif item["reason"] == "conversion":
             require(
                 review.encode(outcome)
                 == review.encode(
@@ -159,7 +182,7 @@ def replay(compiler, source, revision, binary, node, item, *, allow_bitwise=Fals
             outcome,
         )
         return dict(
-            interpreter=first["interpreter"],
+            **({"interpreter": first["interpreter"]} if first else {}),
             trace=review.digest(wire),
             clause=clause,
             wrapper=review.digest(wrapped),

@@ -63,6 +63,32 @@ changes separately and review any difference before restoring the originals.
 Empty parent directories may remain. Removal is a sequence of file operations
 and can be interrupted. It works even when the program no longer checks.
 
+## Check discovery in local clients
+
+On macOS, supply absolute paths to both installed executables, a checked
+compiler and an existing scratch directory.
+
+```sh
+python3 -IB scripts/test-client-discovery.py --compiler "$SPX" --scratch "$TMPDIR" \
+  --codex "$(command -v codex)" --claude "$(command -v claude)"
+```
+
+The probe uses temporary client homes and a test project. The sandbox
+blocks network access. No model prompt is submitted. The local run on
+31 December 2026 found no `semaprax` entry before setup or after cleanup.
+Both clients discovered the project skill. With a conflicting personal
+copy, Codex listed both enabled scopes, repository first. Inventory order
+alone cannot establish which one a model would use. Claude Code listed
+only the personal marker. Its inventory reports scope and description.
+The probe recorded the absolute file it installed in each temporary project.
+
+- codex-cli 0.180.0-alpha.5.1 used the test project containing
+  `/Volumes/Extreme SSD/Semaprax/tmp/handover-1226/codex/r60/dec28/proof255.MJ1HzIPJ/skill-inventory-voi0ykld/project/.agents/skills/semaprax/SKILL.md`.
+- 2.1.358 (Claude Code) used the test project containing
+  `/Volumes/Extreme SSD/Semaprax/tmp/handover-1226/codex/r60/dec28/proof255.MJ1HzIPJ/skill-inventory-jvr21qg5/project/.claude/skills/semaprax/SKILL.md`.
+
+The temporary directories were removed. The results apply to these builds only.
+
 ## Reproduce the local measurements
 
 From the checkout, set `TMPDIR` to an existing scratch directory and run

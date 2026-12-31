@@ -1,3 +1,15 @@
+## Check interface changes and more contract inputs
+
+- Compare [host and protocol boundaries](docs/DOC-PROJECTION-V1.md) by
+  stable identity, including failure domains, finalizers and bindings (#3971).
+- Generate [property cases](docs/PROPERTY-TESTS-V1.md) for pairs and
+  nested records alongside scalar arguments (#3928).
+- Check `i32`, `u8` and `usize` in acyclic scalar and locked generic
+  proofs (#3893). Check Unicode scalar ordinals on paths that fix the text
+  to a bounded value (#3955).
+- Reproduce local [project skill discovery](docs/AGENT-PROJECT-SETUP.md#check-discovery-in-local-clients)
+  with the Codex and Claude Code inventories (#3941).
+
 ## Group imports, replay typed vectors and check tuple guarantees
 
 - [Grouped imports](docs/PROJECT-PROGRAM-V1.md) expand to individual stable

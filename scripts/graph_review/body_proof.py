@@ -74,9 +74,15 @@ def _solve(conditions, args, *, direct_smt=False):
         value = model.eval(arg, model_completion=True)
         if z3.is_bool(arg):
             values.append("true" if z3.is_true(value) else "false")
-        elif z3.is_bv(arg) and arg.size() == 64 and z3.is_bv_value(value):
+        elif z3.is_bv(arg) and arg.size() in (8, 32, 64) and z3.is_bv_value(value):
             n = value.as_long()
-            values.append(str(n if n < 2**63 else n - 2**64))
+            values.append(
+                str(
+                    n
+                    if str(arg).endswith("u") or n < 2 ** (arg.size() - 1)
+                    else n - 2 ** arg.size()
+                )
+            )
         else:
             return "unknown", None
     return "sat", values

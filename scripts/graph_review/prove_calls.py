@@ -127,9 +127,21 @@ def generate(compiler, source):
     require(review.read(source, review.MAX_SOURCE) == data, "source drift")
     return dict(
         schema="semaprax.call-proof.v1",
-        profile="pure-bool-i64-bitwise-concrete.v1"
-        if bitwise
-        else "pure-bool-i64-concrete.v1",
+        profile=(
+            "pure-fixed-width-bitwise-concrete.v1"
+            if bitwise
+            else "pure-fixed-width-concrete.v1"
+        )
+        if any(
+            p.get("type_id") in ("i32", "u8", "usize")
+            for node in nodes.values()
+            for p in [*node.get("params", []), node.get("result", {})]
+        )
+        else (
+            "pure-bool-i64-bitwise-concrete.v1"
+            if bitwise
+            else "pure-bool-i64-concrete.v1"
+        ),
         authority="none",
         status=status,
         functions=rows,
@@ -203,6 +215,7 @@ def solve_calls(
                 )
             )
             - (call_eval.BITWISE if allow_bitwise else set())
+            - set(__import__("body_terms").INTEGER_CASTS)
         )
         if "template" in node:
             row.update(

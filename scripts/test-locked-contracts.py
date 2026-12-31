@@ -394,16 +394,26 @@ use function @id("vendor.math.choose") from vendor.math as choose;
             (single,) = changed_report["project"]["instances"]
             self.assertEqual(single["type_arguments"], ["i64"])
 
-            # One unsupported instance must prevent a partially proved entry.
+            # Mixed signed and unsigned instances are checked independently.
             path.write_text(
                 app.replace(
                     "choose<bool>(true, false)",
-                    "choose<usize>(1usize, 0usize) == 1usize",
+                    "choose<usize>(1usize, 0usize) == 1usize && "
+                    "choose<i32>(1i32, 0i32) == 1i32 && "
+                    "choose<u8>(255u8, 0u8) == 255u8",
                 )
             )
             ok(root, "fmt", ".")
             ok(root, "lock", ".", "--write")
-            verify(2, diagnostic=b"SPX-G174")
+            _, mixed = verify(0, "--full")
+            self.assertEqual(
+                {tuple(row["type_arguments"]) for row in mixed["project"]["instances"]},
+                {("i64",), ("usize",), ("i32",), ("u8",)},
+            )
+            self.assertTrue(
+                all(row["status"] == "proved" for row in mixed["analysis"]["functions"])
+            )
+            verify(2, "--replay", receipt, diagnostic=b"stale or changed receipt")
 
             path.write_text(app)
             ok(root, "fmt", ".")
@@ -430,6 +440,37 @@ use function @id("vendor.math.choose") from vendor.math as choose;
                 self.assertEqual(trace["failure"]["function"], row["id"])
                 self.assertEqual(trace["failure"]["phase"], "ensures")
                 self.assertEqual(trace["status"]["code"], 2)
+            # Reproduce the same bad generic body for the unsigned instance.
+            path.write_text(
+                app.replace(
+                    "choose<bool>(true, false)",
+                    "choose<usize>(1usize, 0usize) == 1usize && "
+                    "choose<i32>(1i32, 0i32) == 1i32 && "
+                    "choose<u8>(255u8, 0u8) == 255u8",
+                )
+            )
+            ok(root, "fmt", ".")
+            ok(root, "lock", ".", "--write")
+            _, unsigned = verify(3, "--full")
+            failed_unsigned = [
+                row
+                for row in unsigned["analysis"]["functions"]
+                if row.get("template") == "vendor.math.choose"
+                and row["status"] == "refuted"
+            ]
+            self.assertEqual(
+                {tuple(row["type_arguments"]) for row in failed_unsigned},
+                {("i64",), ("usize",), ("i32",), ("u8",)},
+            )
+            for row in failed_unsigned:
+                obligation = next(
+                    item for item in row["obligations"] if item["status"] == "refuted"
+                )
+                self.assertEqual(obligation["replay"]["mode"], "interpreter_wrapper")
+                self.assertEqual(obligation["replay"]["status"]["code"], 2)
+            path.write_text(app)
+            ok(root, "fmt", ".")
+            ok(root, "lock", ".", "--write")
             receipt.write_bytes(bad_bytes)
             _, explain = verify(3, "--replay", receipt, "--explain")
             self.assertTrue(

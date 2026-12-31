@@ -196,12 +196,15 @@ then says which name to change.
 
 ### Optional inputs
 
-A pure monomorphic function with no `requires` and a primitive Copy scalar
-result can take one `Option<i64>`, `Option<bool>` or `Option<string>`, or
-one flat, non-generic record with one to eight fields. Record fields may be
-`i64`, `bool`, `string` or an `Option` of one of these. Inputs containing text
-use `own`. Pass other inputs by value. Record invariants, nested
-records, other field types, multiple inputs, laws and carrier results remain
+A pure monomorphic function with a primitive Copy scalar result can take one
+`Option<i64>`, `Option<bool>` or `Option<string>`, or one non-generic record
+whose leaves are those types or `i64`, `bool` or `string`. Nested records and
+scalar tuple records are admitted within four record levels, sixteen total
+record/leaf nodes and eight leaves. Inputs containing text use `own`; pass
+other inputs by value. A false original precondition filters the case.
+One such aggregate may be combined with up to seven ordinary Copy scalar
+parameters, subject to sixteen generated scalar slots. Record invariants, other
+field types, multiple aggregate inputs, laws and carrier results remain
 outside this profile.
 
 A single option, directly or as the only record field, starts with `None`.

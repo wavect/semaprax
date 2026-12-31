@@ -392,7 +392,7 @@ pub(super) fn search<'a>(
         // This is one original parameter, irrespective of how many scalar
         // slots the checked caller uses to construct it.
         let product = shape.boolean_product();
-        let param = &f.params[0];
+        let param = &f.params[shape.position()];
         let mut cases = options.max_cases;
         result["mode"] = json!("sample");
         if let Some((size, at)) = &product {
@@ -407,19 +407,25 @@ pub(super) fn search<'a>(
                 result["mode"] = json!("product");
             }
         }
-        let mut stream = parameter_stream_seed(options.seed, index, 0);
+        let mut streams: Vec<_> = (0..f.params.len())
+            .map(|position| parameter_stream_seed(options.seed, index, position))
+            .collect();
         let mut observation = json!({"outcome":"no_counterexample_observed"});
         for i in 0..cases {
-            let input = match &product {
+            let env = match &product {
                 Some((size, at)) => {
                     // For a smaller budget spread distinct ranks across both
                     // endpoints. One case takes rank zero. A full pass uses i.
                     let rank = i * (size - 1) / (cases - 1).max(1);
-                    (param.name.clone(), at(rank))
+                    vec![(param.name.clone(), at(rank))]
                 }
-                None => a.input(f, 0, &mut stream, i),
+                None => streams
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(position, stream)| a.input(f, position, stream, i))
+                    .collect(),
             };
-            if let Some(detail) = counts.observe(a, f, vec![input], cap) {
+            if let Some(detail) = counts.observe(a, f, env, cap) {
                 observation = detail;
                 break;
             }

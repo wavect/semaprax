@@ -12,6 +12,14 @@ import re
 import z3
 
 LO, HI = -(1 << 63), (1 << 63) - 1
+INTEGER_CASTS = {
+    "core.num.usize_from_i64": ("i64", "usize"),
+    "core.num.i64_from_usize": ("usize", "i64"),
+    "core.num.u8_from_i64": ("i64", "u8"),
+    "core.num.i64_from_u8": ("u8", "i64"),
+    "core.num.usize_from_u8": ("u8", "usize"),
+    "core.num.i64_from_i32": ("i32", "i64"),
+}
 
 
 def require(condition, message):
@@ -42,7 +50,7 @@ class Terms:
 
 
 class Lowerer:
-    value_types = ("i64", "bool")
+    value_types = ("i64", "i32", "u8", "usize", "bool")
     select = staticmethod(z3.If)
 
     def __init__(self, *, allow_bitwise=False):
@@ -182,6 +190,32 @@ class Lowerer:
             n = int(v)
             require(LO <= n <= HI, "integer out of range")
             return z3.BitVecVal(n, 64), ok
+        if k in ("uint8", "usize"):
+            value = e.get("value")
+            width = 8 if k == "uint8" else 64
+            require(
+                expected == ("u8" if k == "uint8" else "usize")
+                and (
+                    (type(value) is int and k == "uint8")
+                    or (
+                        type(value) is str
+                        and k == "usize"
+                        and re.fullmatch(r"0|[1-9][0-9]*", value)
+                    )
+                )
+                and 0 <= int(value) < (1 << width),
+                "invalid unsigned literal",
+            )
+            return z3.BitVecVal(int(value), width), ok
+        if k == "int32":
+            value = e.get("value")
+            require(
+                expected == "i32"
+                and type(value) is int
+                and -(1 << 31) <= value < (1 << 31),
+                "invalid i32",
+            )
+            return z3.BitVecVal(value, 32), ok
         if k == "bool":
             require(
                 expected == "bool" and type(e.get("value")) is bool, "invalid boolean"
@@ -201,12 +235,13 @@ class Lowerer:
         if k == "unary":
             op = e.get("op")
             require(
-                (op == "-" and expected == "i64") or (op == "!" and expected == "bool"),
+                (op == "-" and expected in ("i64", "i32"))
+                or (op == "!" and expected == "bool"),
                 "invalid unary",
             )
             a, sa = sub(e["value"], expected)
             return (
-                (-a, z3.And(sa, a != z3.BitVecVal(LO, 64)))
+                (-a, z3.And(sa, a != z3.BitVecVal(-(1 << (a.size() - 1)), a.size())))
                 if op == "-"
                 else (z3.Not(a), sa)
             )
@@ -236,13 +271,31 @@ class Lowerer:
                 self.binding(b, scope, v)
             v, s = sub(e["tail"], expected, scope)
             return v, z3.And(safe, s)
+        if k == "call" and e.get("callee") in INTEGER_CASTS:
+            src, dst = INTEGER_CASTS[e["callee"]]
+            require(
+                expected == dst and type(e.get("args")) is list and len(e["args"]) == 1,
+                "invalid integer conversion",
+            )
+            value, safe = sub(e["args"][0], src)
+            if src == "i64" and dst == "usize":
+                return value, z3.And(safe, value >= 0)
+            if src == "usize" and dst == "i64":
+                return value, z3.And(safe, z3.ULE(value, (1 << 63) - 1))
+            if src == "i64" and dst == "u8":
+                return z3.Extract(7, 0, value), z3.And(safe, value >= 0, value <= 255)
+            return (
+                z3.SignExt(32, value) if src == "i32" else z3.ZeroExt(56, value)
+            ), safe
         if k == "call" and self.allow_bitwise:
             return self.bitwise(e, expected, sub)
         require(k == "binary", "unsupported expression")
         op = e.get("op")
         if op in ("+", "-", "*", "/", "%"):
-            require(expected == "i64", "invalid arithmetic type")
-            t = "i64"
+            require(
+                expected in ("i64", "i32", "u8", "usize"), "invalid arithmetic type"
+            )
+            t = expected
         elif op in ("&&", "||"):
             require(expected == "bool", "invalid logical type")
             t = "bool"
@@ -252,7 +305,8 @@ class Lowerer:
             )
             t = e["left"].get("type_id")
             require(
-                t in ("i64", "bool") and (t == "i64" or op in ("==", "!=")),
+                t in ("i64", "i32", "u8", "usize", "bool")
+                and (t != "bool" or op in ("==", "!=")),
                 "invalid comparison type",
             )
         else:
@@ -265,6 +319,41 @@ class Lowerer:
                 z3.And(sa, z3.Implies(a if op == "&&" else z3.Not(a), sb)),
             )
         safe = z3.And(sa, sb)
+        if t in ("u8", "usize"):
+            if op in ("+", "-", "*"):
+                width = a.size()
+                wa, wb = z3.ZeroExt(width, a), z3.ZeroExt(width, b)
+                wide = {
+                    "+": lambda: wa + wb,
+                    "-": lambda: wa - wb,
+                    "*": lambda: wa * wb,
+                }[op]()
+                value = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b}[
+                    op
+                ]()
+                return value, z3.And(safe, wide == z3.ZeroExt(width, value))
+            if op in ("/", "%"):
+                return (z3.UDiv(a, b) if op == "/" else z3.URem(a, b)), z3.And(
+                    safe, b != 0
+                )
+            if op in ("<", "<=", ">", ">="):
+                return {"<": z3.ULT, "<=": z3.ULE, ">": z3.UGT, ">=": z3.UGE}[op](
+                    a, b
+                ), safe
+        if t == "i32" and op in ("+", "-", "*"):
+            wide_a, wide_b = z3.SignExt(32, a), z3.SignExt(32, b)
+            wide = {
+                "+": lambda: wide_a + wide_b,
+                "-": lambda: wide_a - wide_b,
+                "*": lambda: wide_a * wide_b,
+            }[op]()
+            value = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b}[op]()
+            return value, z3.And(safe, wide == z3.SignExt(32, value))
+        if t == "i32" and op in ("/", "%"):
+            valid = z3.And(
+                b != 0, z3.Not(z3.And(a == z3.BitVecVal(-(1 << 31), 32), b == -1))
+            )
+            return (a / b if op == "/" else z3.SRem(a, b)), z3.And(safe, valid)
         if self.allow_bitwise and self.ranges and op in ("+", "-", "*"):
             bounded = self.bounded_arithmetic(op, a, b)
             if bounded is not None:
@@ -332,12 +421,16 @@ def lower(node, *, allow_bitwise=False):
         worker, env, args = Lowerer(allow_bitwise=allow_bitwise), {}, []
         for p in node["params"]:
             require(
-                type(p) is dict and p.get("type_id") in ("i64", "bool"),
+                type(p) is dict
+                and p.get("type_id") in ("i64", "i32", "u8", "usize", "bool"),
                 "invalid parameter",
             )
             value = (
-                z3.BitVec(f"x{len(args)}", 64)
-                if p["type_id"] == "i64"
+                z3.BitVec(
+                    f"x{len(args)}{'u' if p['type_id'] in ('u8', 'usize') else ''}",
+                    {"i32": 32, "i64": 64, "u8": 8, "usize": 64}[p["type_id"]],
+                )
+                if p["type_id"] in ("i64", "i32", "u8", "usize")
                 else z3.Bool(f"x{len(args)}")
             )
             worker.binding(p, env, value)
@@ -347,7 +440,7 @@ def lower(node, *, allow_bitwise=False):
             type(result) is dict
             and result.get("id") == node.get("result_id")
             and result.get("type_id") == node.get("return_type_id")
-            and result.get("type_id") in ("i64", "bool"),
+            and result.get("type_id") in ("i64", "i32", "u8", "usize", "bool"),
             "invalid result",
         )
 

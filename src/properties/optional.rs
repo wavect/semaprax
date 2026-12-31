@@ -10,9 +10,100 @@ const MAX_FIELDS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
-    record: Option<Arc<str>>,
     fields: Arc<[Field]>,
+    tree: Option<Arc<Tree>>,
     prefix: &'static str,
+    position: usize,
+    extras: Vec<(usize, String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tree {
+    Leaf(usize),
+    Record {
+        name: String,
+        fields: Vec<(String, Tree)>,
+        tuple: bool,
+    },
+}
+
+impl Tree {
+    fn render(&self, values: &[String], authored: bool) -> String {
+        match self {
+            Self::Leaf(index) => values[*index].clone(),
+            Self::Record {
+                name,
+                fields,
+                tuple,
+            } => {
+                if authored && *tuple {
+                    return format!(
+                        "({})",
+                        fields
+                            .iter()
+                            .map(|(_, value)| value.render(values, true))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+                let members = fields
+                    .iter()
+                    .map(|(field, value)| format!("{field}: {}", value.render(values, authored)))
+                    .collect::<Vec<_>>();
+                format!("{name} {{ {} }}", members.join(", "))
+            }
+        }
+    }
+}
+
+fn record_tree(
+    program: &Program,
+    name: &str,
+    fields: &mut Vec<Field>,
+    stack: &mut Vec<String>,
+    nodes: &mut usize,
+) -> Option<Tree> {
+    *nodes = nodes.checked_add(1)?;
+    if *nodes > 16 || stack.len() >= 4 || stack.iter().any(|entry| entry == name) {
+        return None;
+    }
+    let item = program.types.iter().find(|item| item.name == name)?;
+    if !item.type_parameters.is_empty() || !item.invariants().is_empty() {
+        return None;
+    }
+    let TypeDeclarationKind::Record { fields: members } = &item.kind else {
+        return None;
+    };
+    if members.is_empty() {
+        return None;
+    }
+    stack.push(name.to_owned());
+    let mut children = Vec::new();
+    for member in members {
+        let child = if let Some(field) = Field::select(&member.name, &member.ty) {
+            *nodes = nodes.checked_add(1)?;
+            if *nodes > 16 || fields.len() == MAX_FIELDS {
+                return None;
+            }
+            let index = fields.len();
+            fields.push(field);
+            Tree::Leaf(index)
+        } else if let Type::Named { name, arguments } = &member.ty {
+            if !arguments.is_empty() {
+                return None;
+            }
+            record_tree(program, name, fields, stack, nodes)?
+        } else {
+            return None;
+        };
+        children.push((member.name.clone(), child));
+    }
+    stack.pop();
+    Some(Tree::Record {
+        name: name.to_owned(),
+        fields: children,
+        tuple: item.span.start == item.span.end && name.starts_with("Tuple"),
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,13 +164,33 @@ pub(super) struct Sample {
 
 impl Shape {
     pub(super) fn select(program: &Program, f: &Function) -> Option<Self> {
-        let [param] = f.params.as_slice() else {
+        let mut aggregates = f
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| matches!(param.ty, Type::Named { .. }));
+        let (position, param) = aggregates.next()?;
+        if aggregates.next().is_some() || f.params.len() > 8 {
             return None;
-        };
+        }
+        let extras: Vec<_> = f
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != position)
+            .map(|(index, param)| {
+                (param.mode == ParamMode::Value && is_admitted_scalar(&param.ty)).then(|| {
+                    (
+                        index,
+                        param.name.clone(),
+                        scalar_type_text(&param.ty).to_owned(),
+                    )
+                })
+            })
+            .collect::<Option<_>>()?;
         if f.is_law()
             || !f.type_parameters.is_empty()
             || !f.effects.is_empty()
-            || !f.requires.is_empty()
             || !is_admitted_scalar(&f.return_type)
         {
             return None;
@@ -87,24 +198,12 @@ impl Shape {
         let Type::Named { name, arguments } = &param.ty else {
             return None;
         };
-        let (record, fields) = if arguments.is_empty() {
-            let item = program.types.iter().find(|t| t.name == *name)?;
-            if !item.type_parameters.is_empty() || !item.invariants().is_empty() {
-                return None;
-            }
-            let TypeDeclarationKind::Record { fields } = &item.kind else {
-                return None;
-            };
-            if !(1..=MAX_FIELDS).contains(&fields.len()) {
-                return None;
-            }
-            let fields = fields
-                .iter()
-                .map(|field| Field::select(&field.name, &field.ty))
-                .collect::<Option<Vec<_>>>()?;
-            (Some(Arc::from(name.as_str())), fields)
+        let (fields, tree) = if arguments.is_empty() {
+            let mut fields = Vec::new();
+            let tree = record_tree(program, name, &mut fields, &mut Vec::new(), &mut 0)?;
+            (fields, Some(Arc::new(tree)))
         } else {
-            (None, vec![Field::select("", &param.ty)?])
+            (vec![Field::select("", &param.ty)?], None)
         };
         let mode = if fields.iter().any(|field| field.kind == InputKind::Text) {
             ParamMode::Own
@@ -113,35 +212,45 @@ impl Shape {
         };
         // The helper calls f by its source name. Its parameters and locals
         // must never hide that name, even if it looks compiler-generated.
-        let prefix = if f.name.starts_with("spx_") {
+        let prefix = if f.name.starts_with("spx_")
+            || extras.iter().any(|(_, name, _)| name.starts_with("spx_"))
+        {
             "input_"
         } else {
             "spx_"
         };
+        if fields.len() + fields.iter().filter(|field| field.optional).count() + extras.len() > 16
+            || extras.iter().any(|(_, name, _)| {
+                name.starts_with(prefix) || name == &f.name || name == "semaprax_property_result"
+            })
+        {
+            return None;
+        }
         (param.mode == mode).then(|| Self {
             prefix,
-            record,
+            position,
+            extras,
             fields: fields.into(),
+            tree,
         })
     }
 
     fn construct(&self, values: impl IntoIterator<Item = String>) -> String {
-        let mut values = values.into_iter();
-        match &self.record {
-            Some(name) => {
-                let entries = self
-                    .fields
-                    .iter()
-                    .zip(values)
-                    .map(|(field, value)| format!("{}: {value}", field.name))
-                    .collect::<Vec<_>>();
-                format!("{name} {{ {} }}", entries.join(", "))
-            }
-            None => values.next().expect("single option"),
+        let values: Vec<String> = values.into_iter().collect();
+        match &self.tree {
+            Some(tree) => tree.render(&values, false),
+            None => values.into_iter().next().expect("single option"),
         }
     }
 
+    pub(super) fn position(&self) -> usize {
+        self.position
+    }
+
     fn single_option(&self) -> Option<&Field> {
+        if !self.extras.is_empty() {
+            return None;
+        }
         match self.fields.as_ref() {
             [field] if field.optional => Some(field),
             _ => None,
@@ -188,16 +297,34 @@ impl Shape {
             ));
             local
         }));
-        format!("\n@id(\"{id}\")\nfn {helper}({}) -> i64 {{\n{bindings}    let semaprax_property_result = {name}({input});\n    0\n}}\n", params.join(", "))
+        params.extend(
+            self.extras
+                .iter()
+                .map(|(_, name, ty)| format!("{name}: {ty}")),
+        );
+        let mut args = self
+            .extras
+            .iter()
+            .map(|(index, name, _)| (*index, name.clone()))
+            .collect::<Vec<_>>();
+        args.push((self.position, input));
+        args.sort_by_key(|(index, _)| *index);
+        let args = args
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("\n@id(\"{id}\")\nfn {helper}({}) -> i64 {{\n{bindings}    let semaprax_property_result = {name}({args});\n    0\n}}\n", params.join(", "))
     }
 
     /// One digit per field. Presence and value are a single ternary digit
     /// so None has no duplicate representations. At most 3^8 rows.
     pub(super) fn boolean_product(&self) -> Option<(usize, impl Fn(usize) -> Value + '_)> {
-        if self
-            .fields
-            .iter()
-            .any(|field| field.kind != InputKind::Bool)
+        if !self.extras.is_empty()
+            || self
+                .fields
+                .iter()
+                .any(|field| field.kind != InputKind::Bool)
         {
             return None;
         }
@@ -278,28 +405,52 @@ impl Shape {
 }
 
 impl Sample {
+    pub(super) fn components(&self) -> usize {
+        self.values.len()
+    }
+
+    pub(super) fn without(&self, index: usize) -> Option<Value> {
+        if !self.shape.fields[index].optional || self.values[index].is_none() {
+            return None;
+        }
+        let mut next = self.clone();
+        next.values[index] = None;
+        Some(Value::Optional(Box::new(next)))
+    }
+
+    pub(super) fn smaller(&self, index: usize, bit: u32) -> Option<Value> {
+        let value = witness::smaller(self.values[index].as_ref()?, bit)?;
+        let mut next = self.clone();
+        next.values[index] = Some(value);
+        Some(Value::Optional(Box::new(next)))
+    }
+
     pub(super) fn render(&self) -> String {
-        self.shape.construct(
-            self.shape
-                .fields
-                .iter()
-                .zip(&self.values)
-                .map(|(field, value)| {
-                    let Some(value) = value else {
-                        return "None".to_owned();
-                    };
-                    // Use a source literal even for NUL, which JSON escapes differently.
-                    let text = match value {
-                        Value::Text(text) => format::canonical_string(text),
-                        value => value.render(),
-                    };
-                    if field.optional {
-                        format!("Some({text})")
-                    } else {
-                        text
-                    }
-                }),
-        )
+        let values = self
+            .shape
+            .fields
+            .iter()
+            .zip(&self.values)
+            .map(|(field, value)| {
+                let Some(value) = value else {
+                    return "None".to_owned();
+                };
+                // Use a source literal even for NUL, which JSON escapes differently.
+                let text = match value {
+                    Value::Text(text) => format::canonical_string(text),
+                    value => value.render(),
+                };
+                if field.optional {
+                    format!("Some({text})")
+                } else {
+                    text
+                }
+            })
+            .collect::<Vec<_>>();
+        match &self.shape.tree {
+            Some(tree) => tree.render(&values, true),
+            None => values.into_iter().next().expect("single option"),
+        }
     }
 
     pub(super) fn arguments(&self) -> Environment {

@@ -10,7 +10,14 @@ class Lowerer(body_terms.Lowerer):
     max_active = 1
 
     def argument(self, i, t):
-        return z3.BitVec(f"x{i}", 64) if t == "i64" else z3.Bool(f"x{i}")
+        return (
+            z3.BitVec(
+                f"x{i}{'u' if t in ('u8', 'usize') else ''}",
+                {"i64": 64, "i32": 32, "u8": 8, "usize": 64}[t],
+            )
+            if t in ("i64", "i32", "u8", "usize")
+            else z3.Bool(f"x{i}")
+        )
 
     def __init__(self, nodes, *, allow_bitwise=False):
         super().__init__(allow_bitwise=allow_bitwise)
@@ -25,6 +32,11 @@ class Lowerer(body_terms.Lowerer):
 
     def expr(self, e, env, expected, depth=0):
         if type(e) is not dict or e.get("kind") != "call":
+            return super().expr(e, env, expected, depth)
+        if (
+            e.get("callee") in body_terms.INTEGER_CASTS
+            and e.get("callee") not in self.nodes
+        ):
             return super().expr(e, env, expected, depth)
         if self.allow_bitwise and e.get("callee") not in self.nodes:
             # The inventory validated the builtin. The scalar lowerer

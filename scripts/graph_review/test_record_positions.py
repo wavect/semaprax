@@ -142,6 +142,27 @@ class RecordPositions(unittest.TestCase):
             )
             self.assertEqual(split_row["witness"]["replay"]["status"]["code"], 1)
 
+            # Ordinals count Unicode scalars, not UTF-8 bytes.
+            ordinal = """if text == "é🙂\\u{0}" {
+                string_scalar_at(string_as_str(text), -1) == -1 &&
+                string_scalar_at(string_as_str(text), 0) == 233 &&
+                string_scalar_at(string_as_str(text), 1) == 128578 &&
+                string_scalar_at(string_as_str(text), 2) == 0 &&
+                string_scalar_at(string_as_str(text), 3) == -1
+            } else { true }"""
+            run(ordinal, 0)
+            _, ordinal_failure = run(ordinal.replace("== 128578", "== 128579"), 3)
+            row = next(
+                r
+                for r in ordinal_failure["analysis"]["functions"]
+                if r["id"] == "positions.check"
+            )
+            self.assertEqual(row["witness"]["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(
+                row["witness"]["replay"]["status"]["domain_id"], "semaprax.contract.v1"
+            )
+            self.assertEqual(row["witness"]["replay"]["status"]["code"], 2)
+
             _, negative = run(
                 """if text == "" {
                     str_char_at(string_as_str(text), usize_from_i64(-1)) == 'x'

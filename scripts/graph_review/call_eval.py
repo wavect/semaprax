@@ -136,8 +136,14 @@ class Evaluator:
 
     @staticmethod
     def typed(value, t):
+        limits = {
+            "i64": (LO, HI),
+            "i32": (-(1 << 31), (1 << 31) - 1),
+            "u8": (0, 255),
+            "usize": (0, (1 << 64) - 1),
+        }
         return (t == "bool" and type(value) is bool) or (
-            t == "i64" and type(value) is int and LO <= value <= HI
+            t in limits and type(value) is int and limits[t][0] <= value <= limits[t][1]
         )
 
     def expr(self, e, env, expected, depth=0):
@@ -167,6 +173,28 @@ class Evaluator:
             if not LO <= n <= HI:
                 raise ValueError("integer range")
             return n
+        if k in ("uint8", "usize"):
+            value = e.get("value")
+            if (
+                k == "usize"
+                and type(value) is str
+                and re.fullmatch(r"0|[1-9][0-9]*", value)
+            ):
+                value = int(value)
+            if expected != ("u8" if k == "uint8" else "usize") or not self.typed(
+                value, expected
+            ):
+                raise ValueError("invalid unsigned integer")
+            return value
+        if k == "int32":
+            value = e.get("value")
+            if (
+                expected != "i32"
+                or type(value) is not int
+                or not -(1 << 31) <= value < (1 << 31)
+            ):
+                raise ValueError("invalid i32")
+            return value
         if k == "bool":
             if expected != "bool" or type(e.get("value")) is not bool:
                 raise ValueError("invalid boolean")
@@ -181,7 +209,17 @@ class Evaluator:
                 raise ValueError("invalid place")
             return env[p["root"]][1]
         if k == "call":
+            from body_terms import INTEGER_CASTS
+
             callee = e["callee"]
+            if callee in INTEGER_CASTS:
+                source, result = INTEGER_CASTS[callee]
+                if callee in self.nodes or expected != result or len(e["args"]) != 1:
+                    raise ValueError("invalid integer conversion")
+                value = sub(e["args"][0], source)
+                if not self.typed(value, result):
+                    self.fault("convert", 1)
+                return value
             node = self.nodes[callee]
             if (
                 node["return_type_id"] != expected
@@ -203,12 +241,12 @@ class Evaluator:
                 self.sites.pop()
         if k == "unary":
             op = e["op"]
-            if (op, expected) not in (("-", "i64"), ("!", "bool")):
+            if (op, expected) not in (("-", "i64"), ("-", "i32"), ("!", "bool")):
                 raise ValueError("invalid unary")
             a = sub(e["value"], expected)
             if op == "!":
                 return not a
-            if a == LO:
+            if a == (LO if expected == "i64" else -(1 << 31)):
                 self.fault("arithmetic", 8)
             return -a
         if k == "if":
@@ -229,13 +267,20 @@ class Evaluator:
         if k != "binary":
             raise ValueError("unsupported expression")
         op = e["op"]
-        if op in ("+", "-", "*", "/", "%") and expected == "i64":
-            t = "i64"
+        if op in ("+", "-", "*", "/", "%") and expected in (
+            "i64",
+            "i32",
+            "u8",
+            "usize",
+        ):
+            t = expected
         elif op in ("&&", "||") and expected == "bool":
             t = "bool"
         elif op in ("<", "<=", ">", ">=", "==", "!=") and expected == "bool":
             t = e["left"]["type_id"]
-            if t not in ("i64", "bool") or (t == "bool" and op not in ("==", "!=")):
+            if t not in ("i64", "i32", "u8", "usize", "bool") or (
+                t == "bool" and op not in ("==", "!=")
+            ):
                 raise ValueError("invalid comparison")
         else:
             raise ValueError("invalid operator")
@@ -249,13 +294,23 @@ class Evaluator:
             return b
         if op in ("+", "-", "*"):
             n = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b}[op]()
-            if not LO <= n <= HI:
+            lo, hi = {
+                "i64": (LO, HI),
+                "i32": (-(1 << 31), (1 << 31) - 1),
+                "u8": (0, 255),
+                "usize": (0, (1 << 64) - 1),
+            }[t]
+            if not lo <= n <= hi:
                 self.fault("arithmetic", {"+": 1, "-": 2, "*": 3}[op])
             return n
         if op in ("/", "%"):
             if b == 0:
                 self.fault("arithmetic", 4 if op == "/" else 6)
-            if a == LO and b == -1:
+            if (
+                t in ("i64", "i32")
+                and a == (LO if t == "i64" else -(1 << 31))
+                and b == -1
+            ):
                 self.fault("arithmetic", 5 if op == "/" else 7)
             q = abs(a) // abs(b) * (-1 if (a < 0) != (b < 0) else 1)
             return q if op == "/" else a - q * b
@@ -272,13 +327,10 @@ class Evaluator:
         if type(arg) is str:
             if t == "bool" and arg in ("true", "false"):
                 return arg == "true"
-            if (
-                t == "i64"
-                and len(arg) <= 20
-                and re.fullmatch(r"0|-?[1-9][0-9]*", arg)
-                and LO <= int(arg) <= HI
-            ):
-                return int(arg)
+            if len(arg) <= 20 and re.fullmatch(r"0|-?[1-9][0-9]*", arg):
+                value = int(arg)
+                if self.typed(value, t):
+                    return value
         raise ValueError("invalid argument")
 
 

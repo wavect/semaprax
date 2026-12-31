@@ -80,10 +80,16 @@ its reasons, verdict and both interface descriptions. A missing declaration
 is null. These findings do not grant publication authority or establish
 consumer compatibility, binary compatibility or behavioral equivalence.
 
-The supported standalone profile covers functions, records and variants.
-The comparison refuses imported modules, protocols, implementations,
-agents, host interfaces, persistent classes, resources, laws, resumable
-or session functions and quantified function contracts. Each source
+The supported standalone profile covers functions, records, variants,
+resources, explicit host interfaces, protocols and explicit protocol
+implementations. Host imports are also compared by persistent ID: their
+parameter ownership, result, failure domain, transfer, effects and source
+binding are boundary facts. Resource finalizers and ordered protocol methods
+and bindings are compared structurally. A change does not establish semantic
+or ABI compatibility. Index-selected Rust imports require prepared evidence and
+remain unavailable on this standalone route. Imported modules, agents,
+persistent classes, laws, resumable or session functions and quantified
+function contracts remain unavailable. Each source
 is limited to 1 MiB. A completed comparison exits zero even for breaking
 changes. Unavailability exits one. Invalid arguments or a report above
 the byte budget exit two with empty stdout. The budget counts the final

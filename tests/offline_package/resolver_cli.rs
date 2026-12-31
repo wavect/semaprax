@@ -294,6 +294,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]\n", ""),
+        ("semaprax package inspect PROJECT [--provider PACKAGE] [--json] [--max-bytes N]\n", ""),
         ("semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]\n", ""),
         ("semaprax verify --fault-targets <file|semaprax.toml>\n", ""),
         ("semaprax verify --contract-source <semaprax.toml>\n", ""),

@@ -159,6 +159,7 @@ Format the consumer, create its lock once and verify it before use.
 semaprax fmt .
 semaprax lock . --write
 semaprax lock . --verify
+semaprax package inspect . --provider acme.generic
 semaprax package instances . acme.generic.identity
 semaprax run .
 ```

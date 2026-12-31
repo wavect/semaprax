@@ -398,6 +398,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             match args.get(1).map(String::as_str) {
                 Some("catalog" | "search" | "install") => return cli::package::sources(&args[1..]),
                 Some("subject") => return supply_chain::package_subject(&args[2..]),
+                Some("inspect") => return cli::package::inspect(&args[2..]),
                 Some("instances") => return supply_chain::package_instances(&args[2..]),
                 _ => {}
             }

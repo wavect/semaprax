@@ -182,7 +182,8 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         declared_inputs.push(selection);
     }
     let pins = external_dependencies::pin::verify(&root, &manifest, &dependency_inputs);
-    let dependency_sources = external_dependencies::resolve(&manifest, dependency_inputs)?;
+    let (dependency_sources, installed) =
+        external_dependencies::resolve(&manifest, dependency_inputs)?;
     // The pins of a dependency policy are held after the subjects.
     for (selection, pin) in pins? {
         declared_inputs.push(selection);
@@ -224,6 +225,7 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         held_manifest,
         held_sources,
         held_dependency_sources,
+        installed,
         held_directories,
         published_subject: None,
         request_invalidation: None,

@@ -61,6 +61,50 @@ trusted pin for provenance. Its `lock` is the raw SHA-256 of `semaprax.lock`.
 To adopt the result in an existing checkout, review the manifest, vendor
 files and lock together. Unrelated assets and settings stay in the original.
 
+## Inspect installed packages offline
+
+Run these commands from the parent of the installed project.
+
+```sh
+semaprax package inspect ready
+semaprax package inspect ready --provider acme.generic --json --max-bytes 8192
+```
+
+The first command lists external packages, direct and transitive, with
+versions, required targets, declared capabilities and local import aliases.
+Follow each `requires` edge to the named row. Two roots can refer to the
+same dependency. The report lists that package once and preserves both
+edges. Compiler-bundled modules do not appear in this external inventory.
+
+Use the package name for `--provider`, even when the consumer calls a
+function by an alias. The selected provider adds original stable IDs,
+source signatures, effects and contracts, including generic declarations.
+These are the authored declarations with explicit identities that the
+linker indexes. A specific import can have additional type requirements.
+The report makes no claim that a contract was proved or that a generic
+function has an executable instance. Use [package instances](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
+for concrete uses.
+
+Both formats verify the current Project or joined program lock against
+the held inputs. A missing provider, changed subject or stale lock fails
+before any report is printed. The command never contacts a registry or
+searches a cache. It leaves the project unchanged. The output budget
+includes the final newline and defaults to 65,536 bytes. Choose a limit
+from 1 through 1,048,576 bytes. An oversized report fails with `SPX-J126`
+and empty stdout.
+
+### JSON fields
+
+`semaprax.package-inspect.v1` contains `project`, `lock_digest`, `packages`,
+`provider` and `exports`. The digest comes from the semantic lock envelope.
+Each package row gives its name, exact version, subject digest, direct
+status, direct range or null, required package names and their ranges,
+required targets, reported target availability, capabilities and imports
+as module, ID and alias. Rows are in package order. With no selection,
+`provider` is null and `exports` is empty. Selected exports are ordered by
+stable ID. Each gives the ID, kind, name, signature and arrays for
+`effects`, `requires` and `ensures`.
+
 ## Bounds and trust
 
 - The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,

@@ -49,10 +49,22 @@ impl Evidence {
             return Err(error("SPX-J102", "joined program input inventory changed"));
         }
         let (files, pin_files) = held.held_dependency_sources.split_at_mut(count);
-        for (row, file) in manifest.dependency_sources().iter().zip(files) {
-            let text = file.retain_exact_utf8(crate::package_lock_v3::MAX_SUBJECT_BYTES)?;
-            let verified =
-                crate::package_lock_v3::verify_dependency_subject(&text).map_err(|e| vec![e])?;
+        if held.installed.len() != count {
+            return Err(error(
+                "SPX-J102",
+                "joined program subject inventory changed",
+            ));
+        }
+        for ((row, file), verified) in manifest
+            .dependency_sources()
+            .iter()
+            .zip(files)
+            .zip(&held.installed)
+        {
+            if verified.coordinate.package != row.name() {
+                return Err(error("SPX-J102", "joined program subject order changed"));
+            }
+            file.recheck()?;
             subjects.push(json!({
                 "name": verified.coordinate.package, "version":verified.coordinate.version,
                 "path":row.path(), "file_digest":file.input_digest(), "subject_digest":verified.subject_digest,
@@ -176,6 +188,49 @@ pub fn with_locked_list_law_source<T>(
     .map_err(|errors| {
         if errors.is_empty() {
             error("SPX-G174", "list laws require a joined program")
+        } else {
+            errors
+        }
+    })
+}
+
+/// Inspect only the exact, still-held joined lock and its declared subjects.
+pub(crate) fn inspect_packages(
+    manifest: &Path,
+    provider: Option<&str>,
+) -> Result<Value, Vec<Diagnostic>> {
+    with_held_program(manifest, |held, project| {
+        let mut lock = crate::project::authority::HeldFile::open(
+            held.root.join(PROJECT_LOCK_FILE),
+            MAX_PROJECT_LOCK_BYTES,
+        )?;
+        let proof = Evidence::build(held, &project)?;
+        if lock.utf8()? != proof.lock {
+            return Err(error(
+                "SPX-J124",
+                "package inspection requires the current joined program lock",
+            ));
+        }
+        held.recheck()?;
+        let inputs = &held.revision;
+        let sources = inputs
+            .sources
+            .iter()
+            .map(|s| (s.path.as_str(), s.source.as_str()));
+        let result = crate::project::package_inspect::report(
+            &inputs.manifest,
+            sources,
+            &held.installed,
+            &proof.digest,
+            provider,
+        );
+        lock.recheck()?;
+        held.recheck()?;
+        result
+    })
+    .map_err(|errors| {
+        if errors.is_empty() {
+            error("SPX-G174", "package inspection requires a joined program")
         } else {
             errors
         }

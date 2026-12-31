@@ -5,6 +5,8 @@
 
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_catalog;
+mod inspect;
+pub(crate) use inspect::inspect;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_install;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
@@ -47,7 +49,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
 }
 
 const USAGE: &str =
-    "package accepts exactly `subject|instances|catalog|search|install|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|inspect|catalog|search|install|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

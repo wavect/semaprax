@@ -149,3 +149,33 @@ starting lists. This comparison measures a single reported example and
 gives no general speed or coverage ranking. The [focused tests](../../../../tests/property_tests_v1/bool_vectors.rs)
 check the reduction budget, ownership modes, deterministic output and
 source replay (#3923).
+
+## Inspect a locked pipeline
+
+[locked.py](locked.py) uses the external provider and checks that two
+compilers print identical lock verification and first `gc.map` instance
+pages. It also checks the provider view and refuses a different in-range
+version under the old lock and a corrupted subject. On macOS, set
+`TMPDIR` to a private scratch directory and run
+`python3 -IB locked.py /absolute/before /absolute/after` from this directory.
+
+Local observations on Apple silicon with unoptimized development binaries
+and one build job are below. The baseline was a0a8c639f8. The second
+compiler reused the coordinate that the same invocation verified while
+resolving the project. Each measurement used a new process. The order was
+baseline, new, new, baseline on the same files. No system cache was flushed.
+The first observation for each compiler follows fixture preparation.
+Peak RSS is the larger of each pair from macOS `time -l`.
+
+| Command | Baseline first / repeat (ms) | New first / repeat (ms) | Baseline / new peak RSS (bytes) |
+| --- | ---: | ---: | ---: |
+| lock --verify | 1590.68 / 1506.67 | 1463.01 / 1419.85 | 73318400 / 72990720 |
+| package instances | 1560.83 / 1562.48 | 1491.97 / 1399.09 | 73482240 / 73138176 |
+
+The joined evidence builder made one direct subject replay per external
+package in the baseline and now makes zero. These counts follow from the
+loop in [evidence.rs](../../../../src/project/program_link/evidence.rs).
+The loader still verifies each subject on each admission attempt. The
+resolver independently checks the requested targets. The scalar attempt
+and joined fallback still load separately. Two observations cannot establish
+a general speedup or a cold disk result (#3882).

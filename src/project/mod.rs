@@ -81,6 +81,8 @@ mod nested_owned_record;
 mod next_construct_query;
 mod npm;
 mod oci;
+mod package_inspect;
+pub use package_inspect::inspect_packages;
 mod prepared_interpreter;
 mod process;
 mod profile;
@@ -757,6 +759,7 @@ pub struct ProjectSnapshot<R = ProjectRevision> {
     held_manifest: HeldFile,
     held_sources: Vec<HeldFile>,
     held_dependency_sources: Vec<HeldFile>,
+    installed: Vec<external_dependencies::Installed>,
     held_directories: Vec<HeldDirectory>,
     published_subject: Option<&'static str>,
     request_invalidation: Option<Vec<Diagnostic>>,

@@ -1,3 +1,10 @@
+## Inspect locked source packages offline
+
+- [Package inspection](docs/PACKAGE-SOURCE-CATALOG-V1.md#inspect-installed-packages-offline)
+  shows the installed dependency graph and the selected provider’s
+  signatures, effects and contracts (#3944). Joined lock and instance
+  commands reuse coordinates verified during the same invocation (#3882).
+
 ## Check confidential inputs before command execution
 
 - The optional [flow policy](docs/COMMAND-FLOW-V1.md) blocks unreviewed output

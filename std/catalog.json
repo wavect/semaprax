@@ -12907,6 +12907,77 @@
           "kind": "function",
           "name": "sample_below",
           "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn range_supported(low: i64, high: i64) -> bool"
+          ],
+          "id": "std.random.range_supported",
+          "kind": "function",
+          "name": "range_supported",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn range_state(seed: i64, low: i64, high: i64, attempts: i64) -> i64",
+            "    requires seed >= 1 && seed <= 2147483646",
+            "    requires attempts >= 1 && attempts <= 64",
+            "    ensures result >= -2147483646 && result <= 2147483646"
+          ],
+          "id": "std.random.range_state",
+          "kind": "function",
+          "name": "range_state",
+          "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn range_value(state: i64, low: i64, high: i64) -> i64",
+            "    requires range_supported(low, high)",
+            "    requires state >= 1 && state <= 2147483646",
+            "    requires state - 1 < 2147483646 - 2147483646 % (high - low + 1)",
+            "    ensures result >= low && result <= high"
+          ],
+          "id": "std.random.range_value",
+          "kind": "function",
+          "name": "range_value",
+          "requires": 3
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_bool(seed: i64) -> bool",
+            "    requires seed >= 1 && seed <= 2147483646"
+          ],
+          "id": "std.random.sample_bool",
+          "kind": "function",
+          "name": "sample_bool",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn sample_f64(seed: i64, low: f64, high: f64) -> f64",
+            "    requires seed >= 1 && seed <= 2147483646",
+            "    requires low < high && low - low == 0.0 && high - high == 0.0",
+            "    ensures result >= low && result < high"
+          ],
+          "id": "std.random.sample_f64",
+          "kind": "function",
+          "name": "sample_f64",
+          "requires": 2
         }
       ],
       "dependency": "std.random = \"^0.1.0\"",

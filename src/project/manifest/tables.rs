@@ -13,6 +13,7 @@
 //! differing line, so agents get a byte-precise fix instead of a shape error.
 
 mod interfaces;
+mod locations;
 mod policy;
 mod profiles;
 use super::{
@@ -247,58 +248,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
     if lines.last() != Some(&"") {
         return Err(grammar(format!("{LABEL} must end with one terminal LF")));
     }
-    let mut tables: Vec<Table<'_>> = Vec::new();
-    for line in &lines[1..lines.len() - 1] {
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            if !valid_table_name(name) {
-                return Err(grammar(format!(
-                    "{LABEL} table names are lowercase [a-z][a-z-]*; found `[{name}]`"
-                )));
-            }
-            if tables.iter().any(|table| table.name == name) {
-                return Err(grammar(format!("{LABEL} table `[{name}]` appears twice")));
-            }
-            if PACKAGE_MANIFEST_RESERVED_TABLES.contains(&name) {
-                return Err(unadmitted(format!(
-                    "table `[{name}]` is reserved for an additive {LABEL} revision and is not admitted by this toolchain"
-                )));
-            }
-            if !PACKAGE_MANIFEST_TABLES.contains(&name) {
-                return Err(unadmitted(format!(
-                    "{LABEL} does not admit table `[{name}]`; admitted tables are {}",
-                    PACKAGE_MANIFEST_TABLES
-                        .iter()
-                        .map(|table| format!("`[{table}]`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )));
-            }
-            tables.push(Table {
-                name,
-                entries: Vec::new(),
-            });
-            continue;
-        }
-        let Some(table) = tables.last_mut() else {
-            return Err(grammar(format!(
-                "{LABEL} admits only `schema` before the first table; found `{line}`"
-            )));
-        };
-        let (key, value) = parse_assignment(line, table.name)?;
-        if table.entries.iter().any(|(existing, _)| *existing == key) {
-            return Err(grammar(format!(
-                "{LABEL} key `{key}` appears twice in `[{}]`",
-                table.name
-            )));
-        }
-        table.entries.push((key, value));
-    }
+    let tables = locations::scan(lines)?;
 
     let structural = structural_diagnostics(&tables, law_layout);
     if !structural.is_empty() {
@@ -373,7 +323,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
 
     let dependencies = match optional_table(&tables, "dependencies") {
         None => Vec::new(),
-        Some(dependencies) => parse_dependencies(dependencies)?,
+        Some(dependencies) => parse_dependencies(dependencies, lines)?,
     };
 
     let dependency_policy = optional_table(&tables, policy::TABLE)
@@ -875,32 +825,17 @@ fn table_list<'a>(tables: &'a [Table<'a>], table: &str, key: &str) -> Option<&'a
     }
 }
 
-fn parse_dependencies(table: TableReader<'_>) -> Result<Vec<PackageDependency>, Vec<Diagnostic>> {
+fn parse_dependencies(
+    table: TableReader<'_>,
+    lines: &[&str],
+) -> Result<Vec<PackageDependency>, Vec<Diagnostic>> {
     if table.entries.len() > MAX_DEPENDENCIES {
         return Err(capacity("dependencies", MAX_DEPENDENCIES));
     }
     let mut dependencies = Vec::with_capacity(table.entries.len());
     for (name, value) in table.entries {
-        if !valid_dependency_identity(name) {
-            return Err(grammar(format!(
-                "{LABEL} dependency names are dotted lowercase package identities [a-z][a-z0-9._-]* of 1..=128 bytes with non-empty segments; found `{name}`"
-            )));
-        }
-        let Value::Text(range) = value else {
-            return Err(grammar(format!(
-                "{LABEL} dependency `{name}` must be one range string such as \"^1.2.0\""
-            )));
-        };
-        if range.len() > MAX_RANGE_BYTES {
-            return Err(grammar(format!(
-                "{LABEL} dependency `{name}` range exceeds {MAX_RANGE_BYTES} bytes"
-            )));
-        }
-        package_range::parse_range(&range, dependency_range_error).map_err(|error| {
-            vec![error.with_help(format!(
-                "dependency `{name}` admits only `=x.y.z`, `~x.y.z`, or `^x.y.z` with canonical u32 components"
-            ))]
-        })?;
+        let range = parse_dependency(name, value)
+            .map_err(|errors| locations::dependency(lines, name, errors))?;
         dependencies.push(PackageDependency {
             name: name.to_owned(),
             range,
@@ -915,6 +850,30 @@ fn parse_dependencies(table: TableReader<'_>) -> Result<Vec<PackageDependency>, 
         )));
     }
     Ok(dependencies)
+}
+
+fn parse_dependency(name: &str, value: Value) -> Result<String, Vec<Diagnostic>> {
+    if !valid_dependency_identity(name) {
+        return Err(grammar(format!(
+                "{LABEL} dependency names are dotted lowercase package identities [a-z][a-z0-9._-]* of 1..=128 bytes with non-empty segments; found `{name}`"
+            )));
+    }
+    let Value::Text(range) = value else {
+        return Err(grammar(format!(
+            "{LABEL} dependency `{name}` must be one range string such as \"^1.2.0\""
+        )));
+    };
+    if range.len() > MAX_RANGE_BYTES {
+        return Err(grammar(format!(
+            "{LABEL} dependency `{name}` range exceeds {MAX_RANGE_BYTES} bytes"
+        )));
+    }
+    package_range::parse_range(&range, dependency_range_error).map_err(|error| {
+            vec![error.with_help(format!(
+                "dependency `{name}` admits only `=x.y.z`, `~x.y.z`, or `^x.y.z` with canonical u32 components"
+            ))]
+        })?;
+    Ok(range)
 }
 
 fn dependency_range_error(message: String) -> Diagnostic {
@@ -1404,8 +1363,18 @@ fn optional_table<'a>(tables: &[Table<'a>], name: &'static str) -> Option<TableR
 
 fn parse_assignment<'a>(line: &'a str, table: &str) -> Result<(&'a str, Value), Vec<Diagnostic>> {
     let Some((key, value)) = line.split_once(" = ") else {
+        // Preserve the established hint for a one-word comment. Never
+        // echo a malformed assignment, quoted value or path.
+        let suffix = if line
+            .strip_prefix("# ")
+            .is_some_and(|word| word.len() <= 32 && word.bytes().all(|b| b.is_ascii_lowercase()))
+        {
+            format!("; found `{line}`")
+        } else {
+            String::new()
+        };
         return Err(grammar(format!(
-            "{LABEL} expected `key = value` in `[{table}]`; found `{line}`"
+            "{LABEL} expected `key = value` in `[{table}]`{suffix}"
         )));
     };
     // `.` is admitted so a `[dependencies]` key can be a dotted package
@@ -1416,8 +1385,15 @@ fn parse_assignment<'a>(line: &'a str, table: &str) -> Result<(&'a str, Value), 
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_' | b'.')
         })
     {
-        let message =
-            format!("{LABEL} keys are lowercase [a-z0-9._-]+; found `{key}` in `[{table}]`");
+        let public = key.len() <= 130
+            && key.bytes().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_' | b'"' | b'\'')
+            });
+        let message = if public {
+            format!("{LABEL} keys are lowercase [a-z0-9._-]+; found `{key}` in `[{table}]`")
+        } else {
+            format!("{LABEL} keys are lowercase [a-z0-9._-]+ in `[{table}]`")
+        };
         if table == "dependencies"
             && ((key.starts_with('\"') && key.ends_with('\"'))
                 || (key.starts_with('\'') && key.ends_with('\'')))

@@ -6,6 +6,9 @@ use crate::diagnostic::Diagnostic;
 use crate::source_verify::is_scalar_source_type as scalar;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "effect_choices.rs"]
+mod choices;
+
 fn marker(f: &Function) -> Option<&str> {
     f.effects.iter().find_map(|e| e.strip_prefix("callback."))
 }
@@ -261,6 +264,7 @@ pub(super) fn lower(
     let mut lowered = program.clone();
     let mut instances = BTreeMap::<(&str, &str), Function>::new();
     let mut bytes = 0usize;
+    let mut choices = choices::Choices::default();
     for f in &mut lowered.functions {
         if let Some((_, slot)) = templates.get(f.name.as_str()) {
             validate_body(program, f, *slot)?;
@@ -282,6 +286,16 @@ pub(super) fn lower(
         }
         let mut locals = Locals::collect(f)?;
         let caller_is_template = templates.contains_key(f.name.as_str());
+        if !caller_is_template && f.explicit_id && f.type_parameters.is_empty() {
+            choices.expand(
+                program,
+                f,
+                &mut locals,
+                &functions,
+                &templates,
+                &mut private,
+            )?;
+        }
         walk(&mut f.body, &mut |e| {
             let ExprKind::Call {
                 name,
@@ -354,6 +368,7 @@ pub(super) fn lower(
         })?;
         locals.finish(program, f)?;
     }
+    choices.annotate(rows);
     let prints = instances.values().any(|f| {
         f.effects
             .iter()

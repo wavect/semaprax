@@ -7425,6 +7425,47 @@ fn sample_below(seed: i64, upper: i64) -> i64
     ensures result >= 0 && result < upper
 ```
 
+### `std.random.range_supported`
+
+```semaprax
+fn range_supported(low: i64, high: i64) -> bool
+```
+
+### `std.random.range_state`
+
+```semaprax
+fn range_state(seed: i64, low: i64, high: i64, attempts: i64) -> i64
+    requires seed >= 1 && seed <= 2147483646
+    requires attempts >= 1 && attempts <= 64
+    ensures result >= -2147483646 && result <= 2147483646
+```
+
+### `std.random.range_value`
+
+```semaprax
+fn range_value(state: i64, low: i64, high: i64) -> i64
+    requires range_supported(low, high)
+    requires state >= 1 && state <= 2147483646
+    requires state - 1 < 2147483646 - 2147483646 % (high - low + 1)
+    ensures result >= low && result <= high
+```
+
+### `std.random.sample_bool`
+
+```semaprax
+fn sample_bool(seed: i64) -> bool
+    requires seed >= 1 && seed <= 2147483646
+```
+
+### `std.random.sample_f64`
+
+```semaprax
+fn sample_f64(seed: i64, low: f64, high: f64) -> f64
+    requires seed >= 1 && seed <= 2147483646
+    requires low < high && low - low == 0.0 && high - high == 0.0
+    ensures result >= low && result < high
+```
+
 ## `std.test`
 
 Package `std/test`, tier `test`, status partial. Required project profile: `scalar`. Dependency: `std.test = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

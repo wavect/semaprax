@@ -1,3 +1,14 @@
+## Choose a callback at runtime and check every possible effect
+
+- A [callback binding](docs/FUNCTION-VALUES-V1.md#static-callback-effects)
+  can select between two named functions once and invoke the chosen one
+  through a helper. Graph and documentation show the effect union (#3945).
+- [Manifest errors](docs/PACKAGE-MANIFEST-V1.md#diagnostics) locate invalid
+  assignments and duplicate keys, including the first declaration (#3935).
+- [Deterministic sampling](std/random/README.md) supports inclusive integers,
+  booleans and half-open floating-point intervals. Bounded rejection draws
+  preserve the last state for retries (#3963).
+
 ## Reduce memory retained between contract checks
 
 - The [verification session](benchmarks/cross-language-v1/ailang/contract-startup.md)

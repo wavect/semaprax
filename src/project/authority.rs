@@ -164,36 +164,46 @@ impl DeclaredPathSelection {
         let parents = parent_paths
             .into_iter()
             .map(HeldDirectory::open)
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|errors| {
+                if subject=="manifest" {
+                    authentication("cannot inspect declared Project v1 manifest semaprax.toml parent directory")
+                } else { errors }
+            })?;
+        let label = if subject == "manifest" {
+            Path::new(super::MANIFEST_FILE)
+        } else {
+            declared_path.as_path()
+        };
         let metadata = std::fs::symlink_metadata(&declared_path).map_err(|error| {
             authentication(format!(
                 "cannot inspect declared Project v1 {subject} {}: {error}",
-                declared_path.display()
+                label.display()
             ))
         })?;
         if !plain_regular(&metadata) || !single_link(&declared_path, &metadata) {
             return Err(authentication(format!(
                 "declared Project v1 {subject} {} must select one regular non-link file",
-                declared_path.display()
+                label.display()
             )));
         }
         let identity = Handle::from_path(&declared_path).map_err(|error| {
             authentication(format!(
                 "cannot identify declared Project v1 {subject} {}: {error}",
-                declared_path.display()
+                label.display()
             ))
         })?;
         let canonical_path = std::fs::canonicalize(&declared_path).map_err(|error| {
             authentication(format!(
                 "cannot canonicalize Project v1 {subject} {}: {error}",
-                declared_path.display()
+                label.display()
             ))
         })?;
         #[cfg(not(windows))]
         if canonical_path != declared_path {
             return Err(authentication(format!(
                 "Project v1 {subject} path {} is not canonically spelled",
-                path.display()
+                label.display()
             )));
         }
         Ok(Self {

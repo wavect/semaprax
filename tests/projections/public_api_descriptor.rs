@@ -593,6 +593,7 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/project/manifest/stream.rs"),
         concat!(
             include_str!("../../src/project/manifest/tables.rs"),
+            include_str!("../../src/project/manifest/tables/locations.rs"),
             include_str!("../../src/project/manifest/tables/interfaces.rs")
         ),
         include_str!("../../src/project/manifest/tables/policy.rs"),

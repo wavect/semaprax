@@ -99,7 +99,7 @@ interpreter and native C11. Core Wasm is listed for every module except
 | `std.path.value` | `owned-data-api.v1` | 16 | Owned `Path` value: validation, join, parent. |
 | `std.pattern` | `owned-data-api.v1` | 13 | Match text against a pattern. |
 | `std.process` | `process-io.v1` | 29 | `Argv` and `Output` records and `run` for subprocesses. |
-| `std.random` | none (`scalar`) | 4 | Deterministic seeded generator with `next_seed`, [`advance`](../../docs/STANDARD-LIBRARY-V1.md#skipping-steps) and `sample_below`. |
+| `std.random` | none (`scalar`) | 9 | Deterministic [range, boolean and floating-point sampling](../../std/random/README.md) with [logarithmic advancement](../../docs/STANDARD-LIBRARY-V1.md#skipping-steps). |
 | `std.test` | none (`scalar`) | 10 | Assertion helpers: `equal_i64`, `equal_bool`, failure bit sets. |
 | `std.test.bytes` | `useful-data.v2` | 8 | Byte assertions and snapshot comparison. |
 | `std.text` | `useful-text-consumer.v1` | 5 | Byte length, `contains`, `equals`, `is_empty`, `starts_with` over borrowed text. |

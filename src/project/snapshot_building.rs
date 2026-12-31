@@ -44,7 +44,14 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         .cloned()
         .map(HeldDirectory::open)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut held_manifest = HeldFile::open(manifest_path.clone(), MAX_MANIFEST_BYTES)?;
+    let mut held_manifest =
+        HeldFile::open(manifest_path.clone(), MAX_MANIFEST_BYTES).map_err(|errors| {
+            if errors.iter().all(|e| e.code == "SPX-J102") {
+                authentication("cannot authenticate the selected semaprax.toml")
+            } else {
+                errors
+            }
+        })?;
     if held_manifest.identity != manifest_selection.identity {
         return Err(authentication("Project v1 manifest selection changed while opening").into());
     }

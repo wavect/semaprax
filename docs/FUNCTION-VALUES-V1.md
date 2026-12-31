@@ -179,11 +179,16 @@ borrow vectors of those scalars. The callback receives only scalar values.
 Both functions return scalars, and both require
 explicit identities. Invoke the parameter directly in the body. An immutable,
 unannotated alias in the outer caller block may name one target before use.
-The alias must be unambiguous. A function parameter shadows a top-level
-function of the same name inside the helper. Output inference follows the
-selected callback at each call site.
-Computed targets, forwarding, escaping aliases,
-callback calls in contracts and extra helper effects are outside this profile.
+An ordinary caller with an explicit identity may also bind an immutable choice
+between two direct named candidates, for example
+`let chosen = if flag { next } else { show }; apply(chosen, x)`.
+The condition is evaluated once at the binding. Each use selects the matching
+instance using that saved boolean. The callback cannot escape or be forwarded.
+The caller needs the union of both candidates' effects, and the ordinary
+module, entry and host permission checks still apply. A function parameter
+shadows a top-level function of the same name inside the helper. Other computed
+targets, forwarding, escaping aliases, callback calls in contracts and extra
+helper effects are outside this profile.
 Invalid rows and unresolved callback arguments produce `SPX-E160`.
 
 Source formatting retains the helper and all aliases. The compiler checks
@@ -191,7 +196,14 @@ the body with a pure parameter even when unused. For each distinct target
 it also checks a private instance with an ordinary direct call, evaluated
 left to right. Erasure removes only a statically resolved name. The program
 may generate at most 64 instances covering at most 1 MiB of helper source.
+A choice copies the call subtree into two arms. The compiler counts the
+expressions in each subtree before copying, including earlier expansions,
+and sums their source span lengths. It refuses more than 16,384 copied
+expressions or 1 MiB in cumulative span lengths with `SPX-E160`.
+
 The source graph lists `effect_instances` by template, callback, instance
-identity and concrete effects. Markdown and JSON documentation show the same
-instances under the template. The symbolic declaration does not define a
+identity and concrete effects. For a choice, its then-candidate row also carries
+an optional `choices` array recording the caller identity, binding, both callback
+identities and their sorted effect union. Markdown and JSON documentation show
+the instances and the explicit choice under the template. The symbolic declaration does not define a
 public callback ABI.

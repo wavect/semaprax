@@ -276,6 +276,15 @@ reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 
 ## Diagnostics
 
+For table headers, malformed assignments and dependency ranges, `check`
+points to the line in the selected `semaprax.toml`. With `--json`, start
+and end are UTF-8 byte offsets, and line and column start at one.
+A duplicate table or key points to the second declaration and includes
+the first as a related location. A malformed assignment does not echo
+its value. Canonical layout hints for parsed manifests retain their
+first-difference preview. An unavailable manifest reports `SPX-J102`
+before parsing. See the [focused checks](../scripts/test-manifest-locations.py).
+
 | Code | Meaning |
 | --- | --- |
 | `SPX-J100` | Manifest grammar: missing or mistyped required key, foreign profile facts, dependency or target grammar, or non-canonical bytes (with a first-differing-line `help`). |

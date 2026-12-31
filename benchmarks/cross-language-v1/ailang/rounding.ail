@@ -1,0 +1,6 @@
+module rounding
+
+export pure func increment(x: float) -> float
+  requires { x == 9007199254740992.0 }
+  ensures { result > x }
+{ x + 1.0 }

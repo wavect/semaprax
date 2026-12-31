@@ -892,6 +892,49 @@ lengths. An empty domain, an unsupported profile and solver uncertainty
 each return `incomplete` with a separate reason, including `solver_unknown`
 when a solver budget is exhausted.
 
+### Verify binary64 contracts
+
+Run the [increment example](../../benchmarks/cross-language-v1/ailang/rounding.spx)
+with the trusted solver and private scratch directory above.
+
+```sh
+semaprax verify --contracts benchmarks/cross-language-v1/ailang/rounding.spx --solver "$PYTHON" --scratch "$TMPDIR" --explain
+```
+
+At 2⁵³ adding one rounds back to the input. The guarantee
+`result > x` fails with the argument `4340000000000000`. Change the
+guarantee to `result == x` to prove the rounding result under the same
+requirement. Use `--full` for the bound source, graph, compiler, solver
+and interpreter evidence.
+
+The [float checker](float_contracts.py) admits one pure, explicitly
+identified leaf with one to four `f64` parameters, an `f64` or `bool`
+result and one to eight guarantees. It accepts up to eight requirements
+and the optional constant checked entry used by list proofs.
+[Expressions](float_terms.py) include literals, parameters, the result,
+arithmetic (`+`, `-`, `*`, `/`), comparisons, boolean combinations and
+conditionals without statements. Every admitted operation is total,
+including division by floating zero. Each expression has a 512-node and
+80-level budget. Each query has a one-second and one-million-unit limit.
+Solver uncertainty, unsupported operations and empty domains are incomplete.
+
+The receipt identifies IEEE 754 binary64, gradual underflow and rounding
+to nearest with ties to even after each arithmetic operation. The domain
+includes signed zeros, subnormals, infinities and NaN. Ordered comparisons
+with NaN are false. NaN differs from itself. The two zeros compare equal
+but division observes their signs. Use `requires x == x` to exclude NaN
+when proving a clamp that assumes ordered input.
+
+[Replay](float_replay.py) checks the wrapper graph against the original
+declarations and reconstructs each argument from its 16 hexadecimal bits.
+For a finite value the decimal literal must compile back to the exact bits.
+Infinities use signed division by zero. The marker `nan` denotes a class,
+constructed by zero divided by zero. NaN sign and payload are unspecified.
+The interpreter must reproduce every preceding clause and the selected
+failure. The proof assumes the compiler graph and IEEE operations. It
+does not certify native or Wasm lowering, resource limits or approximate
+math functions. See the [focused regressions](test_float_contracts.py).
+
 ### Verify a list of UTF-8 names
 
 The [manifest example](../../benchmarks/cross-language-v1/ailang/manifest_names.spx)

@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [rounding example](rounding.md) compares a real-number proof with
+the machine result when adding one to 2⁵³.
+
 The [manifest contract](manifest_names.md) checks whether every name
 in a bounded list has the required prefix and records the first failure.
 

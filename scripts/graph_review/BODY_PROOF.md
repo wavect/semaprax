@@ -6,6 +6,9 @@ a trusted reference to check whether the specification changed as well.
 This is opt-in local analysis. Compiler admission and backend code
 generation are unchanged.
 
+For binary64 arithmetic, use the separate
+[compiler contract checker](VERIFY-CONTRACTS.md#verify-binary64-contracts).
+
 ## Run
 
 Use the trusted project checkout and a private Python environment with

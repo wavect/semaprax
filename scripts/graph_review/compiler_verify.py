@@ -44,6 +44,17 @@ def check(
         not record_ranks
         and not variant_induction
         and any(
+            any(p.get("type_id") == "f64" for p in n.get("params", []))
+            for n in declarations
+        )
+    ):
+        import float_contracts
+
+        return float_contracts.analyze(compiler, data, binary, graph, declarations)
+    if (
+        not record_ranks
+        and not variant_induction
+        and any(
             n.get("return_type_id") == "bool"
             and [p.get("type_id") for p in n.get("params", [])]
             == ["nominal:8:core.vec:1:6:string"]

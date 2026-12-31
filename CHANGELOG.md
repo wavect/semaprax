@@ -1,3 +1,9 @@
+## Check floating-point guarantees after rounding
+
+- [Verify binary64 contracts](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)
+  with IEEE arithmetic and checked interpreter replay. Witnesses preserve
+  signed zeros and subnormals. NaNs are represented by class (#3895).
+
 ## Verify quantified contracts over UTF-8 names
 
 - [Check a text list](scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-list-of-utf-8-names)

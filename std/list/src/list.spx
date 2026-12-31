@@ -58,3 +58,17 @@ fn range(start: i64, end: i64) -> Vec<i64>
     }
     output
 }
+
+@id("std.list.fold_range")
+fn fold_range(start: i64, end: i64, initial: i64, callback: fn(i64, i64) -> i64) -> i64
+    requires start > 9223372036837998591 || end <= start + 16777216
+{
+    let mut total = initial;
+    let mut item = start;
+    while item < end {
+        total = callback(total, item);
+        item = item + 1;
+        item < end
+    }
+    total
+}

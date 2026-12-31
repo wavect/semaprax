@@ -57,6 +57,15 @@ to replay the resolved sources or inspect concrete callback bindings.
   adding that limit to a start too close to the largest i64. Successful
   results check their exact length. Execution still needs sufficient steps
   and memory.
+- `fold_range(start, end, initial, callback)` visits the same ascending
+  i64 interval with the same span limit. The callback takes the current
+  i64 accumulator and the next i64 item. Empty or reversed ranges return
+  `initial`. The traversal allocates no vector and stops at the first
+  failure. For example, `fold_range(1, 4, 0, append_digit)` returns 123
+  when `append_digit(total, item)` computes `total * 10 + item`.
+  Use this operation explicitly for a single-pass reduction. An eager
+  `map` may fail on its second element before `filter` sees its first,
+  so combining those callbacks can change the selected failure.
 - `map` consumes the vector and applies a pure same-type scalar callback
   once per item in order. `filter` consumes the vector and keeps items whose
   pure predicate succeeds, preserving order. `fold` consumes the vector

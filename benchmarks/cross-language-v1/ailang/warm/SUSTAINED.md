@@ -13,8 +13,8 @@ and [AILANG v1.10.0](https://github.com/sunholo-data/ailang/tree/819838b64e6dfe2
 The [raw timings](sustained-macos.json) include every process and the
 [separate compiler logs](compile-traces-macos.json) cover every AILANG mode.
 The benchmark uses a hand-written eager SEMAPRAX list pipeline.
-[Issue 3917](https://github.com/wavect/semaprax/issues/3917) tracks
-measuring the bundled package and comparing allocations.
+The [follow-up measurement](RANGES.md) compares the bundled package,
+a direct range fold and a handwritten loop.
 
 ## Observations
 

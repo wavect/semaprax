@@ -9028,6 +9028,19 @@
           "kind": "function",
           "name": "range",
           "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn fold_range(start: i64, end: i64, initial: i64, callback: fn(i64, i64) -> i64) -> i64",
+            "    requires start > 9223372036837998591 || end <= start + 16777216"
+          ],
+          "id": "std.list.fold_range",
+          "kind": "function",
+          "name": "fold_range",
+          "requires": 1
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

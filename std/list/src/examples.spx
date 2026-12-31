@@ -3,6 +3,7 @@ use function @id("std.list.map") from std.list as map;
 use function @id("std.list.filter") from std.list as filter;
 use function @id("std.list.fold") from std.list as fold;
 use function @id("std.list.range") from std.list as range;
+use function @id("std.list.fold_range") from std.list as fold_range;
 
 @id("std.list.examples.increment")
 fn increment(value: i64) -> i64
@@ -27,5 +28,6 @@ fn main() -> i64
 {
     let values = map<i64>(range(0, 7), increment);
     let total = fold<i64>(filter<i64>(values, even), 0, add);
-    if total == 12 { 0 } else { 1 }
+    let direct = fold_range(0, 7, 0, add);
+    if total == 12 && direct == 21 { 0 } else { 1 }
 }

@@ -1,3 +1,10 @@
+## Fold an integer range directly
+
+- [`std.list.fold_range`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  applies a checked callback in ascending order without constructing an
+  intermediate vector. Existing eager pipelines keep their evaluation
+  order (#3917, #3919).
+
 ## Declare the minimum compiler version
 
 - [Set `minimum-compiler`](docs/PACKAGE-MANIFEST-V1.md#minimum-compiler-version)

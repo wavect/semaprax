@@ -5157,6 +5157,13 @@ fn range(start: i64, end: i64) -> Vec<i64>
     ensures vec_len<i64>(result) == if start < end { usize_from_i64(end - start) } else { 0usize }
 ```
 
+### `std.list.fold_range`
+
+```semaprax
+fn fold_range(start: i64, end: i64, initial: i64, callback: fn(i64, i64) -> i64) -> i64
+    requires start > 9223372036837998591 || end <= start + 16777216
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

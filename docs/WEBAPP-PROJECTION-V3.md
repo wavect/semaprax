@@ -260,10 +260,72 @@ The server sends a same-origin content security policy, disables framing
 and referrers, and sets one year of HSTS. Plan for continued HTTPS on
 this hostname before enabling HSTS.
 
-HTTPS does not add authentication to an app without accounts. The server
-still has one local writer, process-local rate limits and operator-managed
+HTTPS does not add authentication to an app without accounts. By default the server
+has one local writer, process-local rate limits and operator-managed
 backups. It provides no certificate automation, distributed coordination
 or uptime guarantee. See the [local verification](../platform-tests/webapp-browser-v1/README.md#direct-https).
+
+## Share a local SQLite database
+
+Use `--shared-sqlite` to run multiple copies of the same generated site
+on one host. Use a recent Node 24 with [node:sqlite](https://nodejs.org/api/sqlite.html),
+a local POSIX filesystem with working SQLite locks, and a private directory
+owned by the service user. Give the service user exclusive control of the
+directory, its children and the path to it. Keep it outside the generated
+site. Do not mount it over a network filesystem or replace files while a
+process has the database open. The server checks paths and permissions
+but cannot guard against a hostile directory owner racing those checks.
+
+For Workboard, create an empty directory and initialize one account
+offline using [the first account JSON](#initialize-the-first-account-offline).
+Use the same generated site for the two serving commands. Run each in a
+separate terminal. This example uses loopback HTTP for local testing.
+
+```sh
+mkdir -m 700 /srv/workboard/shared
+node server.mjs --shared-sqlite --data /srv/workboard/shared --init-account < /run/secrets/first-account.json
+node server.mjs --shared-sqlite --data /srv/workboard/shared --require-create-ticket --require-row-guards --require-session-pin --port 8081
+node server.mjs --shared-sqlite --data /srv/workboard/shared --require-create-ticket --require-row-guards --require-session-pin --port 8082
+```
+
+For an app without accounts, use `--init-shared` in place of
+`--init-account` and omit stdin and `--require-session-pin`. Initialization
+is exclusive. A missing, incomplete or incompatible database prevents
+startup. The server verifies all generated assets against the projection
+digest and binds the database to it. Use the same access settings on
+every instance. Shared storage disables unrestricted account setup.
+Non-loopback listeners require direct HTTPS. The sign-in budget remains
+per process. Provide a common rate limit at the deployment boundary.
+
+Each request reads the current generation before access checks and
+rechecks after reading a body or deriving a password. Reads reflect the
+generation selected at that point. Each write takes a short SQLite
+[immediate transaction](https://www.sqlite.org/lang_transaction.html),
+checks the expected generation, and commits rows, cursors, passwords,
+sessions, history and spent tickets together. A conflicting generation
+returns 409. An already stale row guard returns 412. A competing write to
+another table can also cause a conflict. Reload and review before retrying.
+A busy database has a 250 ms lock timeout. A failed refresh returns 503.
+The readiness endpoint reports the last storage result without querying
+SQLite. A write failure can return 500. Check the original ticket or read
+back the affected state after an uncertain result.
+
+In this mode, the application derives separate keys for CSRF,
+session pins and tickets under one private database secret. The same
+binding works on every instance and across restarts. Session revocation
+takes effect on the next checked request. The 15-minute ticket lifetime
+uses the host clock. A rollback below the saved clock watermark prevents
+new ticket use until the clock recovers. Keep a reliable system clock.
+After a lost reply use [Check submission](#check-a-submission-without-resending-it)
+with the original cookies and ticket. A competing ticketed write can
+receive a ticket rejection even when an unrelated update won.
+
+This profile rewrites one application snapshot per commit. Keep the
+dataset and audit history small. Protect `shared.sqlite` and its journal
+as credentials. The file snapshot backup, restore and migration commands
+below apply only to the default store. There is no automatic conversion,
+cross-host replication or in-place projection upgrade in this profile.
+See the [two-process and crash checks](../platform-tests/webapp-browser-v1/shared-store.mjs).
 
 ## Require row guards
 
@@ -569,7 +631,7 @@ scrypt.
 JSON `{token}`. Every API mutation, including sign-in and sign-out, requires that
 cookie and `X-CSRF-Token`. The HMAC token binds the random seed to the current
 session token; signing in invalidates a pre-login token. Sign-in also returns the
-new token in `X-CSRF-Token`. A server restart invalidates CSRF tokens; clients
+new token in `X-CSRF-Token`. A default-store restart invalidates CSRF tokens. Clients
 refresh them through the GET route. The generated UI and self-test obtain a fresh
 token before each mutation. Unauthenticated entity requests retain their 401.
 Routes that require an existing session check identity before CSRF, so anonymous
@@ -714,9 +776,9 @@ Tabs share cookies. A fresh CSRF token alone can match a new login while
 an earlier tab still shows the previous account. A successful
 `GET /api/session` therefore returns `X-Semaprax-Session` with the account
 or setup response. Its value is 64 lowercase hexadecimal characters derived
-by the server from a process-local secret and the session ID or setup state.
+by the server from a process or shared-store secret and the session ID or setup state.
 The value changes on a new login, including a second login to the same
-account, and on server restart. It cannot authenticate a request, grant
+account, and on restart with the default store. It cannot authenticate a request, grant
 permission or replace the CSRF token.
 
 The generated client requires that response header in apps with accounts.
@@ -1137,6 +1199,8 @@ The generated browser always pins the projection and uses the same
 ticket check on the existing collection POST. By default, existing clients
 can still create without tickets on the collection path.
 
+With the default file store, the following limits apply. See the [shared store](#share-a-local-sqlite-database) for restart behavior.
+
 - A ticket is valid for 15 minutes on its issuing process and only for
   the same entity, CSRF seed and session. Signing in again, losing the
   cookie or restarting invalidates it. Issuance grants no permission.
@@ -1175,7 +1239,7 @@ no new seed or ticket.
 - `200 {"committed":false}` means no commit was visible at that instant.
   A request in flight could still succeed. Keep the same ticket if you
   choose to submit again.
-- A missing ticket receives 428. An invalid binding, expiry or restart
+- A missing ticket receives 428. An invalid binding, expiry or default-store restart
   yields 409 after the usual access and pin checks. Any refusal or
   unreadable reply leaves the outcome unknown. Review current data
   before starting a new draft.

@@ -492,6 +492,19 @@ for the browser cases.
 SEMAPRAX_WORKBOARD_ROOT="$BOARD" ./node_modules/.bin/playwright test tests/password-change.spec.mjs --workers=1
 ```
 
+On a local POSIX filesystem with Node 24 and a private temporary directory,
+run the following checks separately against the generated Workboard site.
+
+```sh
+node shared-store-controls.mjs "$BOARD"
+node shared-store.mjs "$BOARD"
+```
+
+The first checks private paths, atomic publication, rollback and competing
+generations. The second runs two real servers, races creates and guarded
+edits, then kills one process immediately after SQLite commits. It checks
+the ticket, row, audit and session against a surviving and restarted server.
+
 [Create tickets](create-ticket.mjs) checks simultaneous POSTs, cookie and
 entity binding, rollback, mirror failure, restart, expiry and capacity.
 The strict case enables [required tickets](../../docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)

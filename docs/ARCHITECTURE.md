@@ -4857,6 +4857,13 @@ writer and leaves crash recovery under explicit operator control. The self-test
 parent creates a private Node IPC channel for graceful child shutdown, including
 on Windows; forced termination still retains the writer claim.
 
+The opt-in [shared SQLite store](WEBAPP-PROJECTION-V3.md#share-a-local-sqlite-database)
+uses `state.mjs` to hold one projection-bound generation in a private local
+database. `server.mjs` rechecks the generation after asynchronous work and
+publishes rows, audit, credentials, sessions and spent tickets together.
+`security.mjs` derives separate CSRF and ticket keys from the shared secret.
+Only the operator can select and initialize the store.
+
 For [offline Web migrations](WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory),
 `server.mjs` binds a session-free backup to the old account identity.
 `state.mjs` reconstructs historical storage descriptors and runs the new

@@ -71,8 +71,14 @@ function readCookie(req, name) {
   return value && /^[0-9a-f]{64}$/.test(value) ? value : "";
 }
 
-export function security({ now = Date.now, random = crypto.randomBytes, secure = false } = {}) {
-  const secret = random(32), buckets = new Map();
+function sharedKey(secret, purpose) {
+  if (typeof secret !== "string" || !/^[0-9a-fA-F]{64}$/.test(secret)) throw new Error("invalid shared secret");
+  return crypto.createHmac("sha256", Buffer.from(secret, "hex"))
+    .update("semaprax.webapp.shared.v1:" + purpose).digest();
+}
+
+export function security({ now = Date.now, random = crypto.randomBytes, secure = false, sharedSecret } = {}) {
+  const secret = sharedSecret === undefined ? random(32) : sharedKey(sharedSecret, "csrf"), buckets = new Map();
   const sidName = secure ? "__Host-sid" : "sid";
   const seedName = secure ? "__Host-csrfSeed" : "csrfSeed";
   const attributes = "; HttpOnly; SameSite=Strict; Path=/" + (secure ? "; Secure" : "");
@@ -107,14 +113,30 @@ export function security({ now = Date.now, random = crypto.randomBytes, secure =
 }
 
 // A ticket is a precondition, never authorization. Bind the random nonce
-// to this server lifetime, the entity and the ordinary validated CSRF token
+// to the process or shared store, the entity and the validated CSRF token
 // (which already binds the seed and session cookies). No issuance storage.
-export function createTickets({ clock = () => performance.now(), capacity = 65536 } = {}) {
-  const key = crypto.randomBytes(32), spent = new Map(), lifetime = 900000;
+export function createTickets({ clock, capacity = 65536, sharedSecret } = {}) {
+  const shared = sharedSecret !== undefined;
+  clock ??= shared ? Date.now : () => performance.now();
+  const key = shared ? sharedKey(sharedSecret, "create-ticket") : crypto.randomBytes(32);
+  const spent = new Map(), lifetime = 900000;
+  let watermark = 0;
+  if (shared && (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 65536)) throw new Error("invalid ticket capacity");
+  function time() {
+    const reading = clock();
+    if (!shared) return reading;
+    if (typeof reading !== "number") return null;
+    const now = Math.floor(reading);
+    if (!Number.isSafeInteger(now) || now < watermark || now > Number.MAX_SAFE_INTEGER - lifetime) return null;
+    watermark = now;
+    return now;
+  }
   const tag = (entity, csrf, prefix) => crypto.createHmac("sha256", key)
     .update(JSON.stringify(["semaprax.webapp.create.v1", entity, csrf, prefix])).digest();
   const issue = (entity, csrf) => {
-    const prefix = Math.floor(clock()).toString(16).padStart(16, "0") + crypto.randomBytes(16).toString("hex");
+    const now = time();
+    if (now === null) throw new Error("ticket clock rollback");
+    const prefix = Math.floor(now).toString(16).padStart(16, "0") + crypto.randomBytes(16).toString("hex");
     return prefix + tag(entity, csrf, prefix).toString("hex");
   };
   // null means unknown. A missing map entry is meaningful only after
@@ -123,13 +145,16 @@ export function createTickets({ clock = () => performance.now(), capacity = 6553
     if (!csrf || typeof ticket !== "string" || !/^[0-9a-f]{112}$/.test(ticket)) return null;
     const prefix = ticket.slice(0, 48);
     if (!crypto.timingSafeEqual(Buffer.from(ticket.slice(48), "hex"), tag(entity, csrf, prefix))) return null;
-    const age = clock() - parseInt(prefix.slice(0, 16), 16);
+    const now = time();
+    if (now === null) return null;
+    const age = now - parseInt(prefix.slice(0, 16), 16);
     return age >= 0 && age < lifetime ? spent.has(ticket) : null;
   }
   const valid = (ticket, entity, csrf) => committed(ticket, entity, csrf) === false;
   function consume(ticket, entity, csrf) {
     if (!valid(ticket, entity, csrf)) return "rejected";
-    const now = clock();
+    const now = time();
+    if (now === null) return "rejected";
     // Commit order is monotonic. Keep entries for the full lifetime
     // after commit, even if a later commit used an older ticket.
     for (const [id, until] of spent) {
@@ -140,5 +165,31 @@ export function createTickets({ clock = () => performance.now(), capacity = 6553
     spent.set(ticket, now + lifetime);
     return () => spent.delete(ticket);
   }
-  return { issue, valid, consume, committed };
+  if (!shared) return { issue, valid, consume, committed };
+  function snapshot() {
+    if (time() === null) throw new Error("ticket clock rollback");
+    return { schema: "semaprax.webapp.spent-tickets.v1", watermark, spent: [...spent] };
+  }
+  function restore(data) {
+    if (spent.size || watermark !== 0 || !data || typeof data !== "object" || Array.isArray(data) ||
+        Object.keys(data).sort().join(",") !== "schema,spent,watermark" ||
+        data.schema !== "semaprax.webapp.spent-tickets.v1" || !Number.isSafeInteger(data.watermark) ||
+        data.watermark < 0 || data.watermark > Number.MAX_SAFE_INTEGER - lifetime ||
+        !Array.isArray(data.spent) || data.spent.length > capacity) throw new Error("invalid ticket snapshot");
+    const entries = new Map();
+    let last = 0;
+    for (const row of data.spent) {
+      if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" ||
+          !/^[0-9a-f]{112}$/.test(row[0]) || !Number.isSafeInteger(row[1]) ||
+          row[1] < last || row[1] > data.watermark + lifetime ||
+          !Number.isSafeInteger(parseInt(row[0].slice(0, 16), 16)) ||
+          parseInt(row[0].slice(0, 16), 16) > data.watermark ||
+          row[1] < parseInt(row[0].slice(0, 16), 16) + lifetime || entries.has(row[0])) throw new Error("invalid ticket snapshot");
+      entries.set(row[0], row[1]);
+      last = row[1];
+    }
+    watermark = data.watermark;
+    for (const [id, until] of entries) spent.set(id, until);
+  }
+  return { issue, valid, consume, committed, snapshot, restore };
 }

@@ -24,17 +24,17 @@ import { fileURLToPath } from "node:url";
 import * as S from "./schema.js";
 import * as rt from "./runtime.js";
 import { acceptOrigin, security, createTickets, hashPw, verifyPassword, preparePassword } from "./security.mjs";
-import { loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
+import { openSharedStore, sharedTables, loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
 const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -63,7 +63,11 @@ const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
 if ((SELF_PASSWORD || REQUIRE_SESSION_PIN || CLEAR_ON_HIDE) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
-const INIT = optionsSeen.has("init-account");
+const SHARED = optionsSeen.has("shared-sqlite");
+const EMPTY = optionsSeen.has("init-shared");
+const INIT = optionsSeen.has("init-account") || EMPTY;
+if (EMPTY && (!SHARED || ACCOUNT || optionsSeen.size !== 3)) usage();
+if (SHARED && (!optionsSeen.has("data") || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 // Only the trusted old app knows which table and login the password
 // records belong to. Bind that identity to the session-free backup.
@@ -126,16 +130,16 @@ if (optionsSeen.has("backup-to") || optionsSeen.has("for-migration")) {
   if (prepare) console.log("migration_sha256=" + migrationDigest(digest));
   process.exit(0);
 }
-if (INIT && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== 2 || process.stdin.isTTY)) usage();
+if (INIT && !EMPTY && (!ACCOUNT || !optionsSeen.has("data") || optionsSeen.size !== (SHARED ? 3 : 2) || process.stdin.isTTY)) usage();
 if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
 if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
-if (SETUP) {
+if (SETUP || (SHARED && !INIT && !secure)) {
   // Never resolve a name for the unrestricted listener.
   if (opt.host === "localhost") opt.host = "127.0.0.1";
   if (opt.host !== "127.0.0.1" && opt.host !== "::1") {
-    console.error("--setup requires a loopback host (127.0.0.1, ::1 or localhost)");
+    console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" : "shared HTTP requires a loopback host");
     usage();
   }
   if (!/^[0-9]+$/.test(opt.port) || Number(opt.port) > 65535) usage();
@@ -200,8 +204,11 @@ function pinAssets() {
   return { hex, files };
 }
 let pinned;
-if (optionsSeen.has("pin-assets")) {
-  try { pinned = pinAssets(); }
+if (optionsSeen.has("pin-assets") || SHARED) {
+  try {
+    const checked = pinAssets();
+    if (optionsSeen.has("pin-assets")) pinned = checked;
+  }
   catch {
     console.error("asset projection mismatch; verify and redeploy the complete site");
     process.exit(2);
@@ -246,34 +253,55 @@ let origin = tlsOrigin;
 // Retain the byte limit on every listener. Header-count truncation could
 // otherwise hide a duplicate origin or a late deployment precondition.
 if (server) server.maxHeadersCount = 0;
-const protection = security({ secure });
-const tickets = createTickets();
-const ticketHeader = "x-semaprax-create-ticket";
-const { sid, sessionCookie } = protection;
-fs.mkdirSync(path.resolve(opt.data), { recursive: true, ...(INIT && { mode: 0o700 }) });
-const dir = fs.realpathSync(path.resolve(opt.data)), dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
-// One exclusive claim over the canonical directory. A crash leaves a conservative
-// stale claim: the operator may remove it only after confirming its PID is dead.
-const lockDir = path.join(dir, ".writer-lock"), lockOwner = path.join(lockDir, "owner.json");
-const lockToken = crypto.randomBytes(16).toString("hex");
-try { fs.mkdirSync(lockDir); }
-catch (e) { throw new Error(`data directory already has a writer claim (${lockOwner}); after a crash confirm that the recorded PID is dead before removing .writer-lock: ${e.message}`); }
-fs.writeFileSync(lockOwner, JSON.stringify({ pid: process.pid, token: lockToken }), { flag: "wx", mode: 0o600 });
-process.on("exit", () => {
-  try { if (JSON.parse(fs.readFileSync(lockOwner, "utf8")).token === lockToken) { fs.unlinkSync(lockOwner); fs.rmdirSync(lockDir); } } catch { /* retain an uncertain claim */ }
-});
-// Diagnose interrupted saves before changing any mirror. lstat also sees
-// dangling links. Never infer publication from a leftover stage.
+const dataPath = path.resolve(opt.data);
+if (!SHARED) fs.mkdirSync(dataPath, { recursive: true, ...(INIT && { mode: 0o700 }) });
+const dir = SHARED ? dataPath : fs.realpathSync(dataPath);
+const dbFile = path.join(dir, "db.json"), authFile = path.join(dir, "auth.json"), auditFile = path.join(dir, "audit.jsonl");
 const stateFile = path.join(dir, "state.json");
-for (const file of [stateFile, dbFile, authFile, auditFile]) {
-  if (fs.lstatSync(file + ".tmp", { throwIfNoEntry: false })) {
-    console.error(`unfinished storage stage: ${path.basename(file)}.tmp; preserve the data directory and move the stage aside before restarting`);
+let store, sharedSecret, generation = 0;
+async function openStore(initialize) {
+  try {
+    store = await openSharedStore(dir, S.projectionDigest, initialize);
+    sharedSecret = store.read().secret;
+    process.on("exit", () => store.close());
+  } catch {
+    console.error("shared storage unavailable; check the private directory, initialization and projection");
     process.exit(1);
   }
 }
-if (INIT && fs.readdirSync(dir).some(name => name !== ".writer-lock")) {
-  console.error("account initialization requires an empty data directory");
-  process.exit(1);
+// Wait for a valid first account before creating a new database.
+if (SHARED && !INIT) await openStore(false);
+const protection = security({ secure, sharedSecret });
+let tickets = createTickets({ sharedSecret });
+const ticketHeader = "x-semaprax-create-ticket";
+const { sid, sessionCookie } = protection;
+if (!SHARED) {
+  // One exclusive claim over the canonical directory. A crash leaves a conservative
+  // stale claim: the operator may remove it only after confirming its PID is dead.
+  const lockDir = path.join(dir, ".writer-lock"), lockOwner = path.join(lockDir, "owner.json");
+  const lockToken = crypto.randomBytes(16).toString("hex");
+  try { fs.mkdirSync(lockDir); }
+  catch (e) { throw new Error(`data directory already has a writer claim (${lockOwner}); after a crash confirm that the recorded PID is dead before removing .writer-lock: ${e.message}`); }
+  fs.writeFileSync(lockOwner, JSON.stringify({ pid: process.pid, token: lockToken }), { flag: "wx", mode: 0o600 });
+  process.on("exit", () => {
+    try { if (JSON.parse(fs.readFileSync(lockOwner, "utf8")).token === lockToken) { fs.unlinkSync(lockOwner); fs.rmdirSync(lockDir); } } catch { /* retain an uncertain claim */ }
+  });
+  if (fs.lstatSync(path.join(dir, "shared.sqlite"), { throwIfNoEntry: false })) {
+    console.error("shared data directory requires --shared-sqlite");
+    process.exit(1);
+  }
+  // Diagnose interrupted saves before changing any mirror. lstat also sees
+  // dangling links. Never infer publication from a leftover stage.
+  for (const file of [stateFile, dbFile, authFile, auditFile]) {
+    if (fs.lstatSync(file + ".tmp", { throwIfNoEntry: false })) {
+      console.error(`unfinished storage stage: ${path.basename(file)}.tmp; preserve the data directory and move the stage aside before restarting`);
+      process.exit(1);
+    }
+  }
+  if (INIT && fs.readdirSync(dir).some(name => name !== ".writer-lock")) {
+    console.error("account initialization requires an empty data directory");
+    process.exit(1);
+  }
 }
 // Offline initialization may be waiting for stdin. It has no listener to drain.
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, INIT ? () => process.exit(1) : shutdown);
@@ -419,7 +447,7 @@ function writeAtomic(file, text, directory = dir) {
 
 // state.json is the publication boundary, including all required audit facts.
 // Legacy files remain readable mirrors; a restart repairs them from this snapshot.
-if (fs.existsSync(stateFile)) {
+if (!SHARED && fs.existsSync(stateFile)) {
   const state = JSON.parse(decodeStorage(fs.readFileSync(stateFile)));
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every((v) => typeof v === "string")) throw new Error("corrupt state snapshot");
   writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth); writeAtomic(auditFile, state.audit);
@@ -457,9 +485,9 @@ function activeSession(session, now) {
   return Number.isSafeInteger(session?.issuedAt) && session.issuedAt >= 0 &&
     session.issuedAt <= now && now - session.issuedAt < SESSION_MS;
 }
-function loadAuth() {
-  if (!fs.existsSync(authFile)) return;
-  const o = JSON.parse(decodeStorage(fs.readFileSync(authFile)));
+function loadAuth(text) {
+  if (text === undefined && !fs.existsSync(authFile)) return;
+  const o = JSON.parse(text ?? decodeStorage(fs.readFileSync(authFile)));
   if (o.version !== undefined && o.version !== 1 && o.version !== 2) throw new Error("unsupported auth version");
   for (const [k, v] of Object.entries(o.passwords || {})) auth.pw.set(k, v);
   if (!accT || o.version !== 2) return;
@@ -490,9 +518,9 @@ function authText() {
 const saveAuth = () => persistState();
 // audit.jsonl: ordered audit mirror; state.json binds it to the row/auth publication.
 const log = []; let seq = 1;
-function loadAudit() {
-  if (!fs.existsSync(auditFile)) return;
-  const text = decodeStorage(fs.readFileSync(auditFile));
+function loadAudit(bytes) {
+  if (bytes === undefined && !fs.existsSync(auditFile)) return;
+  const text = bytes ?? decodeStorage(fs.readFileSync(auditFile));
   if (text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n"); // a torn last line stays unparsed
   for (const line of text.split("\n")) {
     let o; try { o = rt.parseJSON(line); } catch { continue; }
@@ -501,8 +529,35 @@ function loadAudit() {
     seq = Math.max(seq, Number(num(o.seq)) + 1);
   }
 }
-load(); loadAuth(); loadAudit();
-let setupOpen = SETUP && auth.pw.size === 0;
+// Capture an authoritative generation before authorization and after
+// every asynchronous request step. No database lock spans a body or KDF.
+function refreshShared() {
+  const value = store.read();
+  if (value.secret !== sharedSecret || value.generation < generation) throw new Error("shared store changed");
+  if (value.generation === generation) return;
+  const state = JSON.parse(value.text);
+  const staged = sharedTables(state, entities, enums, ACCOUNT, databaseText);
+  const pool = createTickets({ sharedSecret });
+  pool.restore(state.tickets);
+  for (const [key, table] of staged) Object.assign(tables.get(key), { rows: table.rows, next: table.next });
+  auth.pw.clear(); auth.sess.clear();
+  log.length = 0; seq = 1;
+  loadAuth(state.auth);
+  loadAudit(state.audit);
+  tickets = pool;
+  generation = value.generation;
+}
+function currentStore(res) {
+  if (!store) return true;
+  try { refreshShared(); storageReady = true; return true; }
+  catch { storageReady = false; fail(res, 503, "shared storage unavailable"); return false; }
+}
+if (!SHARED) { load(); loadAuth(); loadAudit(); }
+else if (!INIT) {
+  try { refreshShared(); }
+  catch { console.error("invalid shared application state"); process.exit(1); }
+}
+let setupOpen = !SHARED && SETUP && auth.pw.size === 0;
 // Only startup validation or a complete publication establishes readiness.
 // A probe itself never reads storage, issues a cookie or refreshes a session.
 let storageReady = true;
@@ -554,8 +609,10 @@ function who(req) {
   return null;
 }
 // A request precondition, never a credential. Only the server sees the
-// HttpOnly cookie. A restart invalidates old views without revoking logins.
-const sessionSecret = crypto.randomBytes(32);
+// HttpOnly cookie. Only shared stores preserve view pins across restarts.
+const sessionSecret = sharedSecret
+  ? crypto.createHmac("sha256", Buffer.from(sharedSecret, "hex")).update("semaprax.webapp.shared.v1:session").digest()
+  : crypto.randomBytes(32);
 const sessionHeader = "x-semaprax-session";
 const binding = (req, c) => crypto.createHmac("sha256", sessionSecret)
   .update("semaprax.webapp.session.v1\0")
@@ -576,10 +633,12 @@ const canAudit = (c) => c.free || !accT.ent.canWrite || pass(accT.ent.canWrite, 
 const passwordBusy = res => send(res, 503, '{"error":"password service busy"}', undefined, { "retry-after": "1" });
 // Storage exceptions can include absolute paths and host details. Only
 // the publication outcome belongs in the response.
-const saveFailure = res => fail(res, 500, "could not persist");
-const sessionSaveFailure = (res, committed) => committed
+const saveFailure = (res, error) => error?.conflict
+  ? fail(res, 409, "Application data changed. Reload before trying again.")
+  : fail(res, 500, "could not persist");
+const sessionSaveFailure = (res, error) => error.committed
   ? fail(res, 503, "session change committed; restart repairs persistence mirrors")
-  : saveFailure(res);
+  : saveFailure(res, error);
 // A password check can already be in flight when the account ends all
 // sessions. Bind it to the last successful revocation on this row object.
 // Ordinary account edits replace the object and invalidate it separately.
@@ -597,7 +656,7 @@ async function changePassword(req, res) {
   const user = actor.u, id = String(user.id), stored = auth.pw.get(id);
   const current = () => who(req)?.u === user && matchesSession(req, actor) && auth.pw.get(id) === stored;
   const text = await readBody(req, res);
-  if (text === null) return;
+  if (text === null || !currentStore(res)) return;
   if (!current()) return stale();
   const body = flatObject(text, 2);
   if (!body || !validPassword(body.current_password) || !validPassword(body.new_password) ||
@@ -605,10 +664,12 @@ async function changePassword(req, res) {
   if (!protection.attempt(req.socket.remoteAddress || "", user[ACCOUNT.login]))
     return send(res, 429, '{"error":"sign-in rate limit"}', undefined, { "retry-after": "60" });
   const verified = await verifyPassword(body.current_password, stored);
+  if (!currentStore(res)) return;
   if (!current()) return stale();
   if (verified === null) return passwordBusy(res);
   if (!verified) return fail(res, 403, "invalid current password");
   const prepared = await preparePassword(body.new_password);
+  if (!currentStore(res)) return;
   if (!current()) return stale();
   if (prepared === null) return passwordBusy(res);
 
@@ -652,7 +713,7 @@ function accountSessions(req, res) {
   }
   const restore = revokeSessions(id, others ? sha(sid(req)) : null);
   try { saveAuth(); } catch (error) {
-    if (!error.committed) { restore(); return saveFailure(res); }
+    if (!error.committed) { restore(); return saveFailure(res, error); }
     lastRevocation.set(c.u, {});
     if (others) return send(res, 503, '{"error":"other sessions ended; restart repairs persistence mirrors","committed":true}');
     return send(res, 503, '{"error":"sessions ended; restart repairs persistence mirrors","committed":true}');
@@ -682,7 +743,7 @@ async function session(req, res) {
       auth.sess.delete(key);
       try { saveAuth(); } catch (e) {
         if (!e.committed) auth.sess.set(key, previous);
-        return sessionSaveFailure(res, e.committed);
+        return sessionSaveFailure(res, e);
       }
     }
     // A bound sign-out revoked its exact session. Never clear a newer
@@ -693,7 +754,7 @@ async function session(req, res) {
   if (m !== "POST") return fail(res, 405, "method not allowed");
   if (!protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   const text = await readBody(req, res);
-  if (text === null) return;
+  if (text === null || !currentStore(res)) return;
   let b; try { b = JSON.parse(text); } catch { b = null; }
   // `login` is the canonical transport key. The declared account login field
   // is an equivalent spelling, so an email-backed account accepts `email`.
@@ -704,6 +765,7 @@ async function session(req, res) {
   const stored = row && auth.pw.get(String(row.id));
   const revision = lastRevocation.get(row);
   const ok = await verifyPassword(b && b.password, stored);
+  if (!currentStore(res)) return;
   if (ok === null) return passwordBusy(res);
   // Account writes replace the row object. An edit, even disable followed
   // by re-enable, invalidates a check that started on an earlier revision.
@@ -714,7 +776,7 @@ async function session(req, res) {
   auth.sess.set(sha(tok), { id: String(row.id), issuedAt: Date.now() });
   try { saveAuth(); } catch (e) {
     if (!e.committed) auth.sess.delete(sha(tok));
-    return sessionSaveFailure(res, e.committed);
+    return sessionSaveFailure(res, e);
   }
   send(res, 200, out(accT, row), undefined, { "set-cookie": sessionCookie(tok), "x-csrf-token": protection.issue(req, tok).token });
 }
@@ -758,6 +820,17 @@ function persistState() {
   // Leave readiness false on either side of the snapshot rename on failure.
   storageReady = false;
   const db = databaseText(), authBytes = authText(), auditBytes = log.map((e) => e.line + "\n").join("");
+  if (store) {
+    const text = JSON.stringify({ version: 1, db, auth: authBytes, audit: auditBytes, tickets: tickets.snapshot() });
+    const next = store.save(generation, text);
+    if (next === null) {
+      storageReady = true;
+      throw Object.assign(new Error("concurrent update"), { conflict: true });
+    }
+    generation = next;
+    storageReady = true;
+    return;
+  }
   const mirrors = [[dbFile, db], [authFile, authBytes], [auditFile, auditBytes]];
   const stages = storageStages();
   let committed = false;
@@ -782,11 +855,16 @@ function persistState() {
 }
 // A failure before publication restores memory. A post-pivot failure is explicit
 // committed uncertainty: restart replays the snapshot, with exactly one audit fact.
-function commit(res, undo, entry) {
+function commit(res, undo, entry, ticketConflict) {
   log.push(entry); seq++;
   try { persistState(); return true; }
   catch (e) {
-    if (!e.committed) { log.pop(); seq--; undo(); saveFailure(res); return false; }
+    if (!e.committed) {
+      log.pop(); seq--; undo();
+      if (e.conflict && ticketConflict) ticketConflict();
+      else saveFailure(res, e);
+      return false;
+    }
     send(res, 503, JSON.stringify({ error: "mutation committed; persistence mirror recovery required", committed: true }));
     return false;
   }
@@ -1220,7 +1298,7 @@ async function api(req, res, parts, c) {
   }
   const actor = c.u?.id;
   const text = await readBody(req, res);
-  if (text === null) return;
+  if (text === null || !currentStore(res)) return;
   let input;
   if (!action) {
     try { input = rt.parseJSON(text); } catch { return verrs(res, [{ field: "", message: "body is not valid JSON" }]); }
@@ -1273,6 +1351,7 @@ async function api(req, res, parts, c) {
   let prepared;
   if (candidate.pw !== null) {
     prepared = await preparePassword(candidate.pw);
+    if (!currentStore(res)) return;
     if (prepared === null) return passwordBusy(res);
     const previous = candidate;
     candidate = propose();
@@ -1304,7 +1383,8 @@ async function api(req, res, parts, c) {
     return send(res, 200, out(t, row));
   }
   t.next += 1n; t.rows.set(row.id, row);
-  if (!commit(res, () => { t.rows.delete(row.id); t.next = row.id; undoPw(); undoTicket?.(); }, audit(c, t, row.id, "create", null, row, pw !== null))) return;
+  if (!commit(res, () => { t.rows.delete(row.id); t.next = row.id; undoPw(); undoTicket?.(); }, audit(c, t, row.id, "create", null, row, pw !== null),
+    ticket === undefined ? undefined : rejectTicket)) return;
   send(res, 201, out(t, row), undefined, { location: `/api/${t.ent.path}/${row.id}` });
 }
 // One read-policy pass per entity, in stored order. In particular a later
@@ -1396,12 +1476,14 @@ async function route(req, res, p) {
       return send(res, 405, "", undefined, { allow: "GET, HEAD" });
     return send(res, storageReady ? 204 : 503);
   }
+  if (!currentStore(res)) return;
   if (p.length === 2 && p[0] === "session" && p[1] === "csrf" && req.method === "GET") {
     const csrf = protection.issue(req);
     const entity = req.headers["x-semaprax-create-for"];
     if (entity !== undefined) {
       if (!tables.has(entity)) return fail(res, 400, "Invalid create entity.");
-      res.setHeader(ticketHeader, tickets.issue(entity, csrf.token));
+      try { res.setHeader(ticketHeader, tickets.issue(entity, csrf.token)); }
+      catch { return fail(res, 503, "create tickets unavailable"); }
     }
     return send(res, 200, JSON.stringify({ token: csrf.token }), undefined, { "set-cookie": csrf.cookie });
   }
@@ -1460,11 +1542,23 @@ async function initializeAccount() {
   accT.rows.set(row.id, row);
   accT.next++;
   log.push(audit(operator, accT, row.id, "create", null, row, true));
-  persistState();
+  await initializeStore();
   return true;
+}
+async function initializeStore() {
+  if (SHARED) {
+    await openStore(true);
+    tickets = createTickets({ sharedSecret });
+  }
+  persistState();
 }
 if (INIT) {
   try {
+    if (EMPTY) {
+      await initializeStore();
+      console.log("shared storage initialized");
+      process.exit(0);
+    }
     if (await initializeAccount()) {
       console.log("first account created");
       process.exit(0);
@@ -1586,7 +1680,10 @@ async function dispatch(req, res) {
     try { buf = pinned ? pinned.files.get(name) : await fs.promises.readFile(path.join(here, name)); }
     catch { return fail(res, 404, "not found"); }
     const headers = {};
-    if (RENDER_DASHBOARD && name === "index.html") buf = dashboardPage(buf, who(req));
+    if (RENDER_DASHBOARD && name === "index.html") {
+      if (!currentStore(res)) return;
+      buf = dashboardPage(buf, who(req));
+    }
     if (compressible.has(name)) {
       headers.vary = "Accept-Encoding";
       const encoding = staticEncoding(req.headers["accept-encoding"], buf.length <= 128 * 1024);
@@ -1622,7 +1719,7 @@ async function dispatch(req, res) {
 server.on("request", async (req, res) => {
   responses++;
   res.once("close", () => { responses--; checkDrain(); });
-  if ((secure || SETUP) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
+  if ((secure || SETUP || SHARED) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
   // An existing connection can pipeline another request after server.close().
   if (drainTimer) {
     res.setHeader("Connection", "close");
@@ -1648,13 +1745,13 @@ server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
   if (drainTimer) return closeListener();
-  if (SETUP) {
+  if (SETUP || (SHARED && !secure)) {
     const { address, port } = server.address();
     const host = address === "::1" ? "[::1]" : address;
     origin = new URL(`http://${host}:${port}`);
   }
   const address = origin?.origin ?? `http://${opt.host}:${server.address().port}`;
-  console.log(`${app.title} listening on ${address}/ (data: ${dbFile})`);
+  console.log(`${app.title} listening on ${address}/ (data: ${SHARED ? "shared SQLite" : dbFile})`);
   if (ACCOUNT && setupOpen) console.log("setup mode: requests are unrestricted until an account has a password");
 });
 

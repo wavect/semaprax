@@ -347,3 +347,106 @@ export function migrateSnapshot(text, entities, enums, account, databaseText) {
   const copy = sessionFreeSnapshot({ ...state, db: databaseText(after) }, account, after);
   return { copy, changed, entities: migrationReport(before, after, changed), enum_changes: changedEnums(old.enums, enums) };
 }
+
+// Shared readers use the same schema, ownership and audit checks as
+// recovery. Keep sessions in the private live snapshot only.
+export function sharedTables(state, entities, enums, account, databaseText) {
+  const tables = checkedTables(state, entities, enums, account, databaseText);
+  sessionFreeSnapshot(state, account, tables);
+  const auth = JSON.parse(state.auth);
+  for (const [digest, record] of Object.entries(auth.sessions)) {
+    if (!/^[0-9a-f]{64}$/.test(digest) || !object(record) ||
+        typeof record.id !== "string" || !Object.hasOwn(auth.passwords, record.id) ||
+        !Number.isSafeInteger(record.issuedAt) || record.issuedAt < 0)
+      throw new Error("invalid shared session");
+  }
+  return tables;
+}
+
+// A private shared store uses one SQLite transaction for each generation CAS.
+// The caller supplies and protects the directory; it is never a DSN.
+export async function openSharedStore(dir, projection, initialize) {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { randomBytes } = await import("node:crypto");
+  const { DatabaseSync } = await import("node:sqlite");
+  if (typeof dir !== "string" || !path.isAbsolute(dir) ||
+      typeof projection !== "string" || !/^sha256:[0-9a-f]{64}$/.test(projection) ||
+      typeof initialize !== "boolean") throw new Error("invalid shared store options");
+  const root = path.resolve(dir);
+  const privateEntry = info => typeof process.getuid === "function" &&
+    info.uid === process.getuid() && (info.mode & 0o077) === 0;
+  const directory = fs.lstatSync(root);
+  if (!directory.isDirectory() || !privateEntry(directory) || fs.realpathSync(root) !== root) throw new Error("unsafe shared store directory");
+  const file = path.join(root, "shared.sqlite");
+  const sidecars = [file + "-journal", file + "-wal", file + "-shm"];
+  const safe = (name, required = false) => {
+    let info;
+    try { info = fs.lstatSync(name); }
+    catch (error) { if (error.code === "ENOENT" && !required) return; throw error; }
+    if (!info.isFile() || info.nlink !== 1 || !privateEntry(info)) throw new Error("unsafe shared store file");
+  };
+  const checkFiles = () => {
+    safe(file, true);
+    for (const name of sidecars) safe(name);
+  };
+  if (initialize) {
+    if (fs.readdirSync(root).length !== 0) throw new Error("shared store directory is not empty");
+    const fd = fs.openSync(file, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW, 0o600);
+    fs.closeSync(fd);
+  } else {
+    checkFiles();
+  }
+  if (fs.readdirSync(root).some(name => ![file, ...sidecars].includes(path.join(root, name))))
+    throw new Error("unexpected files in shared store");
+  let db;
+  try {
+    checkFiles();
+    db = new DatabaseSync(file);
+    db.exec("PRAGMA busy_timeout=250; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA journal_mode=DELETE;");
+    if (initialize) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.exec("CREATE TABLE shared_state (id INTEGER PRIMARY KEY CHECK(id=1), projection TEXT NOT NULL, generation INTEGER NOT NULL, text TEXT, secret TEXT NOT NULL); PRAGMA user_version=1;");
+        db.prepare("INSERT INTO shared_state (id, projection, generation, text, secret) VALUES (1, ?, 0, NULL, ?)")
+          .run(projection, randomBytes(32).toString("hex"));
+        db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+    }
+    if (db.prepare("PRAGMA user_version").get().user_version !== 1) throw new Error("invalid shared store version");
+    const readRow = db.prepare("SELECT projection, generation, text, secret FROM shared_state WHERE id = 1");
+    const update = db.prepare("UPDATE shared_state SET generation = generation + 1, text = ? WHERE id = 1 AND projection = ? AND generation = ?");
+    const read = () => {
+      checkFiles();
+      const rows = db.prepare("SELECT count(*) AS count FROM shared_state").get();
+      const value = readRow.get();
+      if (rows.count !== 1 || !value || value.projection !== projection ||
+          !Number.isSafeInteger(value.generation) || value.generation < (initialize ? 0 : 1) ||
+          !(typeof value.text === "string" || (initialize && value.generation === 0 && value.text === null)) ||
+          typeof value.secret !== "string" || !/^[0-9a-f]{64}$/.test(value.secret))
+        throw new Error("invalid shared store state");
+      return { generation: value.generation, text: value.text, secret: value.secret };
+    };
+    read();
+    return {
+      read,
+      save(generation, text) {
+        if (!Number.isSafeInteger(generation) || generation < 0 || generation >= Number.MAX_SAFE_INTEGER || typeof text !== "string")
+          throw new Error("invalid shared store update");
+        checkFiles();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const current = read();
+          if (current.generation !== generation) { db.exec("ROLLBACK"); return null; }
+          if (update.run(text, projection, generation).changes !== 1) throw new Error("shared store update failed");
+          db.exec("COMMIT");
+          return generation + 1;
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      },
+      close() { db.close(); },
+    };
+  } catch (error) {
+    if (db) db.close();
+    throw error;
+  }
+}

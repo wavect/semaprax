@@ -1,7 +1,6 @@
 // node shared-upgrade.mjs OLD_WORKBOARD NEW_WORKBOARD
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { owner, task, children, siteCommand as command, start, stop, request, csrf, login } from "./shared-upgrade-helpers.mjs";
 import { readFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,85 +10,8 @@ const [oldSite, newSite] = process.argv.slice(2).map(dir => resolve(dir));
 const scratch = mkdtempSync(join(tmpdir(), "semaprax-shared-upgrade-"));
 const live = join(scratch, "live"), restored = join(scratch, "restored");
 const backup = join(scratch, "backup"), latest = join(scratch, "latest");
-const owner = { email: "owner@example.test", active: true, viewer: false, password: "workboard-passphrase" };
-const task = { title: "First", points: 3, stage: "Open", review: "Open" };
-const children = [];
-
-function command(site, args, expected = 0, input = "") {
-  const out = spawnSync(process.execPath, [join(site, "server.mjs"), "--shared-sqlite", ...args],
-    { input, encoding: "utf8", timeout: 10000 });
-  assert.ifError(out.error);
-  assert.equal(out.status, expected, out.stderr);
-  if (expected !== 0) { assert.equal(out.stdout, ""); return null; }
-  return out.stdout;
-}
 function report(text) { return JSON.parse(text); }
 function hex(value) { assert.match(value, /^[0-9a-f]{64}$/); return value; }
-
-async function start(site, data) {
-  const child = spawn(process.execPath, [join(site, "server.mjs"), "--shared-sqlite", "--data", data,
-    "--host", "127.0.0.1", "--port", "0", "--require-create-ticket", "--require-session-pin"],
-    { stdio: ["ignore", "pipe", "pipe"] });
-  const closed = once(child, "close");
-  const server = { child, closed };
-  children.push(server);
-  let output = "";
-  server.base = await new Promise((ok, fail) => {
-    const timer = setTimeout(() => fail(new Error("server startup timed out")), 10000);
-    child.once("error", error => { clearTimeout(timer); fail(error); });
-    child.once("exit", code => { clearTimeout(timer); fail(new Error(`server exited before ready: ${code}`)); });
-    const read = chunk => {
-      output += chunk.toString();
-      const match = /listening on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(output);
-      if (match) { clearTimeout(timer); ok(match[1]); }
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-  });
-  return server;
-}
-async function stop(server) {
-  if (server && server.child.exitCode === null && server.child.signalCode === null) {
-    server.child.kill("SIGTERM");
-    const timer = setTimeout(() => server.child.kill("SIGKILL"), 3000);
-    try { await server.closed; } finally { clearTimeout(timer); }
-  }
-}
-async function request(server, method, path, session = {}, options = {}) {
-  const headers = {};
-  if (session.cookie) headers.cookie = session.cookie;
-  if (session.pin) headers["x-semaprax-session"] = session.pin;
-  if (options.csrf) headers["x-csrf-token"] = options.csrf;
-  if (options.issue) headers["x-semaprax-create-for"] = options.issue;
-  if (options.ticket) headers["x-semaprax-create-ticket"] = options.ticket;
-  if (options.body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(new URL("api/" + path, server.base), {
-    method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: AbortSignal.timeout(10000), redirect: "error",
-  });
-  const text = await response.text();
-  return { status: response.status, data: text ? JSON.parse(text) : null, headers: response.headers };
-}
-async function csrf(server, session = {}, issue) {
-  const response = await request(server, "GET", "session/csrf", session, { issue });
-  assert.equal(response.status, 200);
-  const seed = response.headers.get("set-cookie")?.split(";")[0];
-  if (seed && !session.cookie?.includes("csrfSeed=")) session.cookie = [session.cookie, seed].filter(Boolean).join("; ");
-  return { token: response.data.token, ticket: response.headers.get("x-semaprax-create-ticket") };
-}
-async function login(server) {
-  const prior = {}, seed = await csrf(server, prior);
-  const response = await request(server, "POST", "session", prior,
-    { csrf: seed.token, body: { login: owner.email, password: owner.password } });
-  assert.equal(response.status, 200);
-  const session = { cookie: response.headers.get("set-cookie")?.split(";")[0] };
-  assert.ok(session.cookie);
-  const current = await request(server, "GET", "session", session);
-  assert.equal(current.status, 200);
-  session.pin = current.headers.get("x-semaprax-session");
-  assert.match(session.pin, /^[0-9a-f]{64}$/);
-  return session;
-}
 
 try {
   mkdirSync(live, { mode: 0o700 });

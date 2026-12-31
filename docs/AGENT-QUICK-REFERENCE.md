@@ -42,6 +42,9 @@ The installed compiler prints this page verbatim with
    samples ([Property Tests](PROPERTY-TESTS-V1.md)). Add `--brief` for a
    deterministic compact bulk JSON projection with the same sampling, status
    and stderr. `--max-bytes` still bounds the full report first.
+   To [sample a generic function](PROPERTY-TESTS-V1.md#sample-a-generic-function),
+   use `properties <file> --instance <template-id> i64,bool --strict`.
+   Repeat `--instance` for another concrete type vector.
    A [flat record](PROPERTY-TESTS-V1.md#optional-inputs) can mix required
    and optional integer, boolean and text fields. Check `counterexample`
    for the record literal that reproduced the failure. For all-boolean

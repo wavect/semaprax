@@ -276,9 +276,14 @@ pub(super) fn openapi_number(option: &str, value: &str) -> Result<usize, u8> {
 
 #[path = "report_options/guided.rs"]
 mod guided;
+#[path = "report_options/instances.rs"]
+mod instances;
 
 pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
+    if args.get(2).is_some_and(|s| s == "--instance") {
+        return instances::run(&path, &args[2..]);
+    }
     if args.get(2).is_some_and(|s| s == "--guided") {
         return guided::run(&path, &args[3..]);
     }

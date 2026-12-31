@@ -9,7 +9,7 @@ fn invalid(message: &str) -> u8 {
 
 // An existing receipt is only a comparison target. Never deserialize it or
 // obtain execution options, source locations or identities from it.
-fn expected(path: &Path) -> Result<Vec<u8>, u8> {
+pub(super) fn expected(path: &Path, invalid: fn(&str) -> u8) -> Result<Vec<u8>, u8> {
     const LIMIT: u64 = 64 * 1024;
     let metadata =
         std::fs::symlink_metadata(path).map_err(|_| invalid("cannot inspect receipt"))?;
@@ -82,7 +82,7 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
     if brief && expand.is_some() {
         return Err(invalid("choose --brief or --expand"));
     }
-    let previous = verify.map(expected).transpose()?;
+    let previous = verify.map(|p| expected(p, invalid)).transpose()?;
     let run = if mutate {
         properties::mutate_results
     } else {

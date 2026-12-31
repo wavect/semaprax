@@ -45,9 +45,73 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   This command's strict conditions are distinct from the guided route's
   [strict decision](PROPERTY-GUIDED-V1.md). Sampling alone cannot prove a contract.
 
+## Sample a generic function
+
+Select one or more concrete instances by persistent template ID. A caller in
+the original module is optional. For example, save this module as `pick.spx`.
+
+```text
+module example.pick;
+
+@id("example.pick.first")
+fn first<T, U>(a: T, b: U) -> T
+    ensures result == a
+{
+    a
+}
+
+@id("example.pick.main")
+fn main() -> i64 { 0 }
+```
+
+Run the following commands with a fresh receipt path. Repeat the same
+selections in the same order when verifying a receipt.
+
+```sh
+set -- properties pick.spx --instance example.pick.first i64,bool --instance example.pick.first bool,i64 --max-cases 16 --seed 7
+semaprax "$@" --strict > "$TMPDIR/pick.json"
+semaprax "$@" --strict --verify "$TMPDIR/pick.json"
+```
+
+Each `--instance` takes one explicit template ID and one comma-separated
+list of types without spaces. Use 1 to 16 distinct selections, each with
+the template's exact arity. The function must be pure with by-value
+scalar arguments and scalar result. Supported type arguments are `i64`,
+`i32`, `u8`, `usize`, `char`, `f32`, `f64` and `bool`. The interpreter
+must admit the selected instance and its callees. The ordinary bulk
+command still reports the generic template as deferred.
+
+The compiler checks the original file and a private copy with explicit
+calls appended. It checks each call's resolved template, argument types
+and instance identity, then sends generated values to the checked
+interpreter. Nested calls follow their own resolved substitutions.
+Nothing is written to the source file.
+
+The `semaprax.property-instances.v1` report lists each template, instance
+key and type vector in request order. Read `attempted`, `passed` and
+`filtered` for coverage. A failed row records its first failing case,
+ordered argument values and phase. A postcondition failure includes the
+zero-based clause index and result. An instance with no postcondition,
+no passing samples and no failure, or exhausted evaluation limits yields
+`incomplete`. Failure takes precedence over incomplete coverage.
+
+Each selection gets up to `--max-cases` samples (default 64, maximum
+4,096) and up to 64 parameters. The boundary lattice starts at the
+parameter index modulo its length. Subsequent draws use the supplied
+seed and parameter index independently of request order. All selections
+share a million interpreter steps, with at most 20,000 per case.
+A passing report covers the samples alone.
+
+Use `--strict` to exit 1 after reporting any failed or incomplete
+selection. Replay compares the entire regenerated report including the
+final newline, source digest and options. A mismatch exits 1 with no
+report. Invalid requests, unreadable receipts and reports over 64 KiB
+exit 2. The [focused regression](../scripts/test-property-instances.py)
+takes absolute `SPX` and `TMPDIR` environment variables.
+
 ## Admission and evaluation model
 
-A function is admitted only when it is monomorphic, declares no effects, has
+The bulk command admits a function only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
 (`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
 `borrow str`, `Vec<i64>` or `borrow Vec<string>` parameters, and returns one

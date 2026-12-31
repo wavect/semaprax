@@ -206,6 +206,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax run [<file>|<dir>|semaprax.toml|--manifest-path path] --step-profile N [--json] [--max-steps N] [--max-bytes N] [-- <arg>...]\n", ""),
         ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --coverage [--summary] [--max-steps N] [--max-bytes N]\n", ""),
         ("semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]\n", ""),
+        ("semaprax properties <file> --instance <template-id> <type[,type...]> [--instance <template-id> <type[,type...]>]... [--max-cases N] [--seed N] [--strict] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --guided <stable-id> [--mutate-results] [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]\n", ""),
         ("semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]\n", "semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]\n"),
         ("semaprax build <file> --target wasm --certify [--export stable-id ...] [-o|--output path] [--json]\n", ""),

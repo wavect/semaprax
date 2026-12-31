@@ -257,7 +257,7 @@ pub(super) fn list_value(state: &mut u64, case_index: usize) -> Value {
     )
 }
 
-fn argument(value: &Value) -> Option<CaseArgument> {
+pub(super) fn argument(value: &Value) -> Option<CaseArgument> {
     Some(CaseArgument::Ordinary(match value {
         Value::Int(value) => ArgumentValue::Int(*value),
         Value::Int32(value) => ArgumentValue::Int32(*value),

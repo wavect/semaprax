@@ -2,9 +2,11 @@
 mod boundaries;
 mod carrier;
 mod data;
+mod instances;
 mod laws;
 mod optional;
 pub use carrier::strict_failures;
+pub use instances::sample_instances;
 pub(crate) use laws::sample_selected_laws;
 pub use laws::{sample_laws, LawSample};
 mod sampler;
@@ -27,7 +29,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const SCHEMA: &str = "semaprax.property-tests.v1";
-
 const DEFAULT_MAX_CASES: usize = 64;
 const DEFAULT_MAX_FUNCTIONS: usize = 64;
 const DEFAULT_MAX_BYTES: usize = 64 * 1024;

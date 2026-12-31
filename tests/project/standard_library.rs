@@ -213,6 +213,7 @@ fn every_public_declaration_has_a_std_identity_contracts_examples_and_conformanc
                         ) => vec!["fs.write".into()],
                         ("std.env", _) => vec!["process.environment.read".into()],
                         ("std.process", "std.process.run") => vec!["process.execute".into()],
+                        ("std.list", "std.list.fold_effect") => vec!["callback.step".into()],
                         _ => vec![],
                     };
                 assert_eq!(

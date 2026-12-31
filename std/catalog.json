@@ -9137,6 +9137,21 @@
           "kind": "function",
           "name": "take_while",
           "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [
+            "callback.step"
+          ],
+          "ensures": 0,
+          "head": [
+            "fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64) -> i64",
+            "    uses { callback.step }"
+          ],
+          "id": "std.list.fold_effect",
+          "kind": "function",
+          "name": "fold_effect",
+          "requires": 0
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

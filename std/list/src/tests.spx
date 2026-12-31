@@ -12,6 +12,7 @@ use function @id("std.list.contains") from std.list as contains;
 use function @id("std.list.get_or") from std.list as get_or;
 use function @id("std.list.take_map") from std.list as take_map;
 use function @id("std.list.take_while") from std.list as take_while;
+use function @id("std.list.fold_effect") from std.list as fold_effect;
 
 @id("std.list.tests.increment")
 fn increment(value: i64) -> i64
@@ -51,7 +52,9 @@ fn main() -> i64
     let initial = take_while(numbers, even);
     let bools = classify(range(0, 3), even);
     let flags = take(bools, 2usize);
-    let bounded = get_or(transformed, 1usize, 7) == 0 && vec_len<i64>(initial) == 1usize && contains(flags, false);
+    let digits = range(1, 4);
+    let traversed = fold_effect(digits, 0, append_digit);
+    let bounded = traversed == 123 && get_or(transformed, 1usize, 7) == 0 && vec_len<i64>(initial) == 1usize && contains(flags, false);
     let prefix = take(numbers, 3usize);
     let suffix = drop(prefix, 1usize);
     let selected = contains(suffix, -1) && get_or(suffix, 1usize, 7) == 0 && get_or(suffix, 2usize, 7) == 7;

@@ -1,3 +1,9 @@
+## Fold with an authorized callback
+
+- [Fold a borrowed list of integers](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  with a named callback. Each call site needs the callback's permissions.
+  Pure folds keep their existing type and effect checks (#3880).
+
 ## Transform a list prefix
 
 - [Borrow lists of Copy scalars](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)

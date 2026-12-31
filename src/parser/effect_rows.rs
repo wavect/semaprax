@@ -26,7 +26,6 @@ fn ordinary(f: &Function) -> bool {
         && f.yields.is_none()
         && f.follows.is_none()
         && scalar(&f.return_type)
-        && f.params.iter().all(|p| p.mode == ParamMode::Value)
 }
 
 fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, Diagnostic> {
@@ -42,11 +41,17 @@ fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, D
     if !ordinary(f)
         || f.effects.len() != 1
         || f.params.len() > 8
+        || f.params[slot].mode != ParamMode::Value
         || !matches!(&f.params[slot].ty, Type::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(scalar) && scalar(result))
-        || f.params
-            .iter()
-            .enumerate()
-            .any(|(i, p)| i != slot && !scalar(&p.ty))
+        || f.params.iter().enumerate().any(|(i, p)| {
+            i != slot
+                && !match p.mode {
+                    ParamMode::Value => scalar(&p.ty),
+                    ParamMode::Borrow => matches!(&p.ty, Type::Named { name, arguments }
+                    if name == "Vec" && matches!(arguments.as_slice(), [item] if scalar(item))),
+                    _ => false,
+                }
+        })
     {
         return Err(bad());
     }
@@ -313,6 +318,7 @@ pub(super) fn lower(
             let selected = locals.select(v, arg.span, &functions).ok_or_else(reject)?;
             let target = *functions.get(selected).ok_or_else(reject)?;
             if !ordinary(target)
+                || target.params.iter().any(|p| p.mode != ParamMode::Value)
                 || marker(target).is_some()
                 || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))
             {

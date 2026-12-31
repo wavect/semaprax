@@ -182,3 +182,18 @@ fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>
     }
     output
 }
+
+@id("std.list.fold_effect")
+fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64) -> i64
+    uses { callback.step }
+{
+    let length = vec_len<i64>(values);
+    let mut total = initial;
+    let mut index = 0usize;
+    while index < length {
+        total = step(total, vec_get<i64>(values, index));
+        index = index + 1usize;
+        index < length
+    }
+    total
+}

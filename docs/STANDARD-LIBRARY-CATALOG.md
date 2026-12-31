@@ -5212,6 +5212,13 @@ fn take_map<T>(values: borrow Vec<T>, count: usize, callback: fn(T) -> T) -> Vec
 fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>
 ```
 
+### `std.list.fold_effect`
+
+```semaprax
+fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64) -> i64
+    uses { callback.step }
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

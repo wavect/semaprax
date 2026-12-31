@@ -174,8 +174,9 @@ still apply. A symbolic parameter grants no authority. A plain function
 parameter without the marker still accepts only pure values.
 
 Use one callback parameter on an ordinary monomorphic helper, with at most
-eight value parameters total. All other parameters, the return value and
-the callback signature use the scalar types above. Both functions require
+eight parameters total. The helper may also take scalar values and
+borrow vectors of those scalars. The callback receives only scalar values.
+Both functions return scalars, and both require
 explicit identities. Invoke the parameter directly in the body. An immutable,
 unannotated alias in the outer caller block may name one target before use.
 The name must be unambiguous. Computed targets, forwarding, escaping aliases,

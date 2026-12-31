@@ -77,6 +77,23 @@ The existing i64 calls keep the same names and argument order.
   output. A preceding eager `map` still calls its callback for the entire
   input and can therefore fail outside the requested prefix.
 
+Use `fold_effect(values, initial, step)` to run a
+[statically named callback](FUNCTION-VALUES-V1.md) on a borrowed
+`Vec<i64>`. The compiler checks the concrete effects of `step` at each
+call. Normal caller and module permissions apply, including the
+[single-file output rules](PRINTLN-V1.md).
+The helper's symbolic `uses { callback.step }` grants no authority.
+The ordinary `fold` still takes only pure callbacks.
+
+The first call receives the initial accumulator and the first element.
+Each later call receives the previous result and the next element.
+An empty input returns the initial value unchanged. The first failure
+stops iteration. No callback runs for a later element. A failure cannot
+undo effects already delivered to the host. On failure, native and
+interpreter stdout retain the written prefix. Web output publishes
+only after a successful call. See the [example and backend
+checks](../scripts/test-list-effects.py) and [authority checks](../scripts/test-list-effect-authority.py).
+
 The range and consuming operations work as follows.
 
 - `range(start, end)` produces the ascending i64 values in `[start, end)`.

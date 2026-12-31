@@ -36,6 +36,18 @@ def check(compiler, data, raw, binary, before, record_ranks=None):
     records = any(n["kind"] == "record" for n in nodes) or any(
         n["id"].startswith("quantifier:") for n in declarations
     )
+    if (
+        records
+        and not record_ranks
+        and any(
+            n.get("return_type_id") == "nominal:8:core.vec:1:3:i64"
+            and n.get("ensures_graph")
+            for n in declarations
+        )
+    ):
+        import list_contracts
+
+        return list_contracts.analyze(compiler, data, binary, graph, declarations)
     unsupported = {}
     for node in declarations:
         key = node["id"]

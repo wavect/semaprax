@@ -36,8 +36,9 @@ with isolated imports. It uses its own executable to obtain the checked
 graph and replay supported counterexamples. There are no downloads.
 The selected Python and Z3 run with your operating system privileges.
 
-The compiler chooses the record profile for modules with records or
-quantified clauses and the ordinary graph checker otherwise. Read
+The compiler selects the [bounded list profile](#verify-bounded-lists) for
+quantified vector results. Other modules with records or quantified clauses
+use the record profile. Remaining modules use the ordinary graph checker. Read
 `scope.excluded` for uncontracted functions outside the record proof.
 Each summary row names a function, its status and any reported reason.
 An unsupported declaration can leave other functions in the same module
@@ -329,9 +330,49 @@ arithmetic remains checked. The verifier refuses unproved bounds. For example, a
 identity function can use `requires 0 <= x && x <= 32` and
 `ensures forall i in 0..x: i < result`.
 
-Nested ranges, list iteration and uniqueness checks on quantified clauses
-remain unsupported. The runtime property sampler is
-unchanged. See the [focused controls](test_range_contracts.py).
+The scalar profile excludes nested ranges, list iteration and uniqueness
+checks on quantified clauses. See the [focused controls](test_range_contracts.py).
+
+### Verify bounded lists
+
+Save the following as `lists.spx` and use the compiler command above with
+`--full`. The [list checker](list_contracts.py) checks each length from zero
+through six with symbolic elements spanning the full signed 64-bit domain.
+
+```semaprax
+module example.lists;
+@id("example.sorted")
+fn sorted(v: Vec<i64>) -> Vec<i64>
+    requires v.len() <= 6usize
+    requires forall x in v: x >= 0
+    ensures result.len() == v.len()
+    ensures forall i in 1..result.len(): result[i - 1] <= result[i]
+    ensures forall x in result: x >= 0
+{ let mut w = v.clone(); w.sort(); w }
+@id("app.main")
+fn main() -> i64 ensures result == 0 { 0 }
+```
+
+Replace the body with `{ v.clone() }` and use `--explain` to see an input
+and the zero-based position of the first inversion. The position refers
+to the right element of the pair. A private wrapper borrows the literal,
+calls the original function and checks the interpreter's ordered contract
+trace, including every successful predicate before the failure. Indexing
+past the end and subtracting one from zero give distinct vector and
+arithmetic failures. See the [execution and replay tests](test_list_contracts.py).
+
+The first clause must bound the borrowed input length by a literal at
+most eight. Use a single pure vector function with explicit identity, a
+checked copy or sorted copy, direct comparisons and direct universal
+clauses. An optional constant scalar entry must have a checked postcondition.
+The checker recognizes the exact generated copy loop and quantifier helpers.
+It assumes the built-in signed sort returns an ascending permutation, with a
+distinct input position for every output even when values repeat. This leaves
+the implementation of the primitive, allocation and resource limits outside
+the proof. The full receipt identifies the model and records excluded
+lengths. An empty domain, an unsupported profile and solver uncertainty
+each return `incomplete` with a separate reason, including `solver_unknown`
+when a solver budget is exhausted.
 
 ### Record inputs and text fields
 

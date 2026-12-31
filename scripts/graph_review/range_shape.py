@@ -4,7 +4,7 @@ import re
 from regression import require
 
 
-def inspect_loop(nodes, callee, phase):
+def inspect_loop(nodes, callee, phase, *, lists=False):
     def need(ok):
         require(ok, "unsupported range helper")
 
@@ -12,12 +12,12 @@ def inspect_loop(nodes, callee, phase):
         need(type(value) is dict)
         return value
 
-    def expr(value, kind, ty, fields):
+    def expr(value, kind, ty, fields, ownership="value"):
         value = obj(value)
         need(
             value.get("kind") == kind
             and value.get("type_id") == ty
-            and value.get("ownership_mode") == "value"
+            and value.get("ownership_mode") == ownership
             and set(value) == {"id", "kind", "type_id", "ownership_mode", *fields}
         )
         return value
@@ -26,8 +26,8 @@ def inspect_loop(nodes, callee, phase):
         value = expr(value, kind, ty, {"value"})
         need(type(value["value"]) is type(expected) and value["value"] == expected)
 
-    def place(value, identity, ty):
-        value = expr(value, "place", ty, {"place"})
+    def place(value, identity, ty, ownership="value"):
+        value = expr(value, "place", ty, {"place"}, ownership)
         need(value["place"] == {"root": identity, "projections": []})
 
     def binary(value, operator, ty):
@@ -94,8 +94,18 @@ def inspect_loop(nodes, callee, phase):
             all(
                 type(p) is dict
                 and type(p.get("id")) is str
-                and p.get("type_id") in ("i64", "bool")
-                and p.get("ownership_mode") == "value"
+                and (
+                    (
+                        p.get("type_id")
+                        in (("i64", "bool", "usize") if lists else ("i64", "bool"))
+                        and p.get("ownership_mode") == "value"
+                    )
+                    or (
+                        lists
+                        and p.get("type_id") == "nominal:8:core.vec:1:3:i64"
+                        and p.get("ownership_mode") == "borrow"
+                    )
+                )
                 for p in params
             )
         )
@@ -112,11 +122,14 @@ def inspect_loop(nodes, callee, phase):
     quantifier = match.group(1)
     loop = nodes[callee]
     params = function(loop)
+    index_type = params[0]["type_id"] if params else None
     need(
         loop.get("id") == callee
         and loop.get("name") == callee.rsplit("#", 1)[1]
         and len(params) >= 2
-        and params[0]["type_id"] == params[1]["type_id"] == "i64"
+        and index_type in (("i64", "usize") if lists else ("i64",))
+        and params[1]["type_id"] == index_type
+        and params[0]["ownership_mode"] == params[1]["ownership_mode"] == "value"
         and loop["requires_graph"] == []
         and loop["ensures_graph"] == []
     )
@@ -128,8 +141,9 @@ def inspect_loop(nodes, callee, phase):
         at.get("id") == at_id
         and at.get("name") == loop["name"] + "_at"
         and len(at_params) == len(params) - 1
-        and at_params[0]["type_id"] == "i64"
-        and [p["type_id"] for p in at_params[1:]] == [p["type_id"] for p in params[2:]]
+        and at_params[0]["type_id"] == index_type
+        and [(p["type_id"], p["ownership_mode"]) for p in at_params[1:]]
+        == [(p["type_id"], p["ownership_mode"]) for p in params[2:]]
     )
     _, predicate = block(at.get("body"), "bool", 0)
     contracts = at[phase + "_graph"]
@@ -144,8 +158,8 @@ def inspect_loop(nodes, callee, phase):
         mode = "all" if quantifier == "forall" else "any"
 
     statements, tail = block(loop.get("body"), "bool", 2 if mode == "checked" else 3)
-    counter, initial = binding(statements[0], "quantified_at", "i64", True)
-    place(initial, params[0]["id"], "i64")
+    counter, initial = binding(statements[0], "quantified_at", index_type, True)
+    place(initial, params[0]["id"], index_type)
     need(counter not in {p["id"] for p in params})
     if mode == "checked":
         literal(tail, "bool", "bool", True)
@@ -169,8 +183,8 @@ def inspect_loop(nodes, callee, phase):
             guard = guard["value"]
         place(guard, held, "bool")
     left, right = binary(condition, "<", "bool")
-    place(left, counter, "i64")
-    place(right, params[1]["id"], "i64")
+    place(left, counter, index_type)
+    place(right, params[1]["id"], index_type)
     body, body_tail = block(while_stmt["body"], "i64", 2)
     literal(body_tail, "int", "i64", "0")
     if mode == "checked":
@@ -202,11 +216,11 @@ def inspect_loop(nodes, callee, phase):
         and type(call["args"]) is list
         and len(call["args"]) == len(at_params)
     )
-    place(call["args"][0], counter, "i64")
+    place(call["args"][0], counter, index_type)
     for arg, param in zip(call["args"][1:], params[2:]):
-        place(arg, param["id"], param["type_id"])
-    increment = assign(body[1], counter, "i64")
-    left, right = binary(increment, "+", "i64")
-    place(left, counter, "i64")
-    literal(right, "int", "i64", "1")
+        place(arg, param["id"], param["type_id"], param["ownership_mode"])
+    increment = assign(body[1], counter, index_type)
+    left, right = binary(increment, "+", index_type)
+    place(left, counter, index_type)
+    literal(right, "usize" if index_type == "usize" else "int", index_type, "1")
     return mode, at

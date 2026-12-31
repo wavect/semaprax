@@ -1,3 +1,9 @@
+## Recheck contracts during editing
+
+- [Verify successive edits](scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file)
+  to a single file with `--session --full`. Each source digest gets a fresh
+  check and an ordinary replayable receipt (#3859).
+
 ## Prove computed text and checked positions
 
 - [Compare constructed UTF-8 strings](scripts/graph_review/VERIFY-CONTRACTS.md#computed-text-and-byte-positions)

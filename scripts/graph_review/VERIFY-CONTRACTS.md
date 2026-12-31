@@ -445,11 +445,53 @@ that omission with `argument_omitted` or `arguments_omitted`. Structured
 values count as encoded JSON. An empty failure list alone proves nothing.
 Use the verdict and scope. Choose only one of `--explain` and `--full`.
 
+### Recheck edits to one file
+
+For an editor, start one process with `--session --full` and keep its pipes
+open. Use an existing source file, an absolute trusted Python executable
+with the pinned solver, and a private scratch directory as above.
+
+```sh
+semaprax verify --contracts path/to/module.spx --solver "$PYTHON" \
+  --scratch "$TMPDIR" --full --session --timeout-ms 30000
+```
+
+1. Save a complete edit at that same path. Hash its exact bytes with
+   SHA-256. Send `sha256:`, 64 lowercase hexadecimal digits and one LF
+   to standard input. Flush the pipe.
+2. Read one line up to 4 MiB including the LF. Keep the file and tool
+   installation stable until the response arrives. Match its `source`
+   against the submitted digest. Check `status` and the covered functions.
+   A refutation or an incomplete check leaves the session open.
+3. Repeat with the next edit, up to 32 requests. Close stdin and wait
+   for exit 0. Start a new process for more edits.
+
+Each line is the ordinary standalone full receipt. Keep it private.
+Use the normal `--replay` command with the matching source to replay a
+saved line. The [editor example and regressions](test_compiler_session.py)
+show the byte protocol. A request cannot select a new path or modify a file.
+Sessions accept standalone modules only. Use separate invocations for
+manifests, replay, rank options, list laws, variant induction, exercises,
+fault trials and other projections.
+
+Every request compiles the source again and checks the tools and source for
+drift. The worker keeps the Python and Z3 installation loaded. It shares the
+bounded compiler identity check below across edits. It never uses an earlier
+verdict to answer a request. Each request gets a fresh deadline. The same
+timeout applies separately to waiting for the next input line and shutting
+down. Keep reading the output while the child runs.
+
+An invalid, oversized, truncated or stale request, a compiler refusal, a
+worker failure or a timeout ends the session with exit 2. Treat a missing or
+partial response as a failed check. Restart after correcting the input.
+Completed responses stream before the final scratch cleanup. Check the
+exit status for shutdown and cleanup errors.
+
 ### Limit the verifier process
 
 The default process deadline is two minutes. Use `--timeout-ms 5000`
 for five seconds. The accepted range is 1 through 300000 milliseconds.
-The compiler drains at most 4 MiB of standard output and 64 KiB of standard
+In standalone mode the compiler drains at most 4 MiB of standard output and 64 KiB of standard
 error plus a byte to detect excess on each pipe. A deadline or output limit
 violation exits 2 with no verdict. On Unix the compiler terminates its own
 verifier process group on these failures. Other hosts terminate the direct

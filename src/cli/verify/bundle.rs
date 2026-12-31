@@ -19,6 +19,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "call_terms.py",
     "clauses.py",
     "compiler_reads.py",
+    "compiler_session.py",
     "compiler_verify.py",
     "contract_exercise.py",
     "contract_faults.py",

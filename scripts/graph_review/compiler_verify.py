@@ -291,6 +291,8 @@ def _verify(
     fault_path=None,
     variant_induction=False,
     exercise_seed=None,
+    *,
+    pinned_tools=None,
 ):
     require(
         exercise_seed is None
@@ -346,6 +348,7 @@ def _verify(
             "expected canonical project binding",
         )
     before = tools()
+    require(pinned_tools is None or before == pinned_tools, "session tool drift")
     data = review.read(source, review.MAX_SOURCE)
     if project is not None:
         require(

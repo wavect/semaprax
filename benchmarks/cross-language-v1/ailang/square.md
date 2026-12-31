@@ -129,3 +129,5 @@ and 138.3 ms. Total verifier times excluding imports were 774.5 and
 byte. The improvement costs up to 320 MiB of temporary memory per
 invocation. This profile shares Python imports across checks and cannot
 predict released startup latency.
+
+See [repeated edits with optimized builds](contract-session.md) for #3859.

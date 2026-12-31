@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 #[allow(dead_code)]
 mod sampler;
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
+#[path = "contract_session.rs"]
+mod session;
+
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--session] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -24,6 +27,7 @@ struct Options<'a> {
     replay: Option<&'a Path>,
     projection: &'static str,
     timeout: Duration,
+    session: bool,
     list_laws: bool,
     variant_induction: bool,
     exercise: Option<(u8, bool)>,
@@ -40,6 +44,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut projection = "summary";
     let mut timeout = None;
     let mut list_laws = false;
+    let mut session = false;
     let mut variant_induction = false;
     let mut faults = None;
     let (mut exercise, mut strict, mut limit) = (false, false, None);
@@ -47,6 +52,10 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
+            "--session" if !session => {
+                session = true;
+                continue;
+            }
             "--variant-induction" if !variant_induction => {
                 variant_induction = true;
                 continue;
@@ -115,11 +124,20 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         };
         *slot = Some(Path::new(args.next().filter(|s| path(s))?));
     }
-    if (variant_induction
-        && (list_laws
+    if (session
+        && (projection != "full"
+            || source.ends_with("semaprax.toml")
+            || replay.is_some()
+            || exercise
             || faults.is_some()
-            || !record_ranks.is_empty()
-            || source.ends_with("semaprax.toml")))
+            || variant_induction
+            || list_laws
+            || !record_ranks.is_empty()))
+        || (variant_induction
+            && (list_laws
+                || faults.is_some()
+                || !record_ranks.is_empty()
+                || source.ends_with("semaprax.toml")))
         || (!exercise && (limit.is_some() || exercise_seed.is_some()))
         || (strict && !exercise && faults.is_none())
         || (exercise && list_laws)
@@ -128,6 +146,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         return None;
     }
     Some(Options {
+        session,
         exercise: exercise.then_some((limit.unwrap_or(32), strict)),
         exercise_seed,
         faults: faults.map(|file| (file, strict)),
@@ -256,7 +275,12 @@ fn invoke(
         .env("TMPDIR", work)
         .env("TEMP", work)
         .env("TMP", work)
-        .args(["-I", "-B", "compiler_verify.py"])
+        .args(["-I", "-B"])
+        .arg(if options.session {
+            "compiler_session.py"
+        } else {
+            "compiler_verify.py"
+        })
         .arg(std::env::current_exe()?);
     if let Some((source, binding)) = project {
         fs::File::create_new(work.join(ENTRY))?.write_all(source.as_bytes())?;
@@ -265,7 +289,9 @@ fn invoke(
     } else {
         command.arg(std::path::absolute(options.source)?);
     }
-    command.arg(options.projection);
+    if !options.session {
+        command.arg(options.projection);
+    }
     if let Some(path) = options.replay {
         command.arg(std::path::absolute(path)?);
     }
@@ -304,6 +330,9 @@ fn invoke(
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
+    }
+    if options.session {
+        return session::run(&mut command, options.timeout);
     }
     let deadline = Instant::now() + options.timeout;
     let mut child = command

@@ -190,6 +190,14 @@ The report binds the compiler, solver, Python, bundled modules, source and
 graph. Replay compares the entire regenerated report before summarizing
 it. This evidence has no authority over compiler admission or execution.
 
+For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
+`src/cli/verify/contract_session.rs` bounds request and receipt frames,
+idle time, response time and worker lifetime. The embedded
+`scripts/graph_review/compiler_session.py` pins the tool inventory and
+checks the submitted source digest before and after each standalone proof.
+The caller selects the same file and trusted tools for the entire session.
+Earlier receipts confer no authority on later edits.
+
 [Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
 body proofs for one stable declaration. `refinement_terms.py` separates
 the permitted answer from the computed return. `refinement_queries.py`

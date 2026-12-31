@@ -738,6 +738,13 @@ def main():
         action="store_true",
         help="check the contracts on flat record inputs in one source",
     )
+    parser.add_argument(
+        "--record-rank",
+        nargs=2,
+        action="append",
+        metavar=("FUNCTION_ID", "FIELD_ID"),
+        help="select a record recursion rank field in priority order",
+    )
     projection = parser.add_mutually_exclusive_group()
     projection.add_argument("--compact", action="store_true")
     projection.add_argument("--verdict", action="store_true")
@@ -780,6 +787,17 @@ def main():
             "private absolute scratch required",
         )
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
+        require(
+            args.record_rank is None or args.record_contracts,
+            "--record-rank requires --record-contracts",
+        )
+        record_ranks = (
+            [tuple(pair) for pair in args.record_rank] if args.record_rank else None
+        )
+        require(
+            not record_ranks or len(set(record_ranks)) == len(record_ranks),
+            "duplicate record rank",
+        )
         require(
             args.rank_prefix is None
             or (
@@ -842,6 +860,7 @@ def main():
                 args.source,
                 tool_ids,
                 unique_result=args.unique_result[0] if args.unique_result else None,
+                **({"record_ranks": record_ranks} if record_ranks else {}),
             )
         elif args.rust_source is not None:
             require(

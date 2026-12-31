@@ -508,6 +508,19 @@ the ticket, row, audit and session against a surviving and restarted server.
 The third checks concurrent sign-in budgets, expiry, capacity, lock
 contention and restart across the same two-process topology.
 
+Generate another Workboard site in `$NEXT` with a new `Archived` case
+after `Done` in `Stage`. Run each shared upgrade check separately.
+
+```sh
+node shared-cutover.mjs "$BOARD"
+node shared-upgrade-inputs.mjs "$BOARD" "$NEXT"
+node shared-upgrade.mjs "$BOARD" "$NEXT"
+```
+
+These exercise crashes on both sides of commit, input refusals, online
+backup, fresh restore, stale plans, old process fencing, ticket and session
+invalidation and an authenticated restart.
+
 [Create tickets](create-ticket.mjs) checks simultaneous POSTs, cookie and
 entity binding, rollback, mirror failure, restart, expiry and capacity.
 The strict case enables [required tickets](../../docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)

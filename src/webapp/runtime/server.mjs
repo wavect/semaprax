@@ -67,8 +67,19 @@ const SHARED = optionsSeen.has("shared-sqlite");
 const EMPTY = optionsSeen.has("init-shared");
 const INIT = optionsSeen.has("init-account") || EMPTY;
 if (EMPTY && (!SHARED || ACCOUNT || optionsSeen.size !== 3)) usage();
-if (SHARED && (!optionsSeen.has("data") || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
+if (SHARED && ((!optionsSeen.has("data") && !optionsSeen.has("plan-migration")) || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const STATIC = new Set(["index.html", "app.js", "style.css", "schema.js", "runtime.js"]);
+if (SHARED && [...migrationOptions, "backup-to", "for-migration", "restore-from", "expect-sha256"].some(key => optionsSeen.has(key))) {
+  try {
+    const report = await sharedOperation();
+    await new Promise(resolve => process.stdout.write(JSON.stringify(report) + "\n", resolve));
+    process.exit(0);
+  } catch {
+    console.error("shared storage operation failed. Check private directories, projections, generation and saved digests before retrying.");
+    process.exit(1);
+  }
+}
 // Only the trusted old app knows which table and login the password
 // records belong to. Bind that identity to the session-free backup.
 function migrationDigest(input) {
@@ -147,7 +158,6 @@ if (SETUP || (SHARED && !INIT && !secure)) {
 if (SELF) process.exit(await selfTest());
 // Keep this dispatch before data-directory initialization, lock creation, and listener setup.
 if (SELF_OFFLINE) process.exit(offlineSelfTest());
-const STATIC = new Set(["index.html", "app.js", "style.css", "schema.js", "runtime.js"]);
 // Check the compiler's projection framing before creating application state.
 // The generated modules have already loaded. Deploy trusted files together
 // and keep the directory immutable throughout startup.
@@ -343,6 +353,95 @@ function snapshotInput(source, restoring) {
   // Check and decode one read. Never reopen the path to publish the copy.
   const bytes = fs.readFileSync(file);
   return { live, bytes };
+}
+
+async function sharedOperation() {
+  const has = key => optionsSeen.has(key);
+  const backup = has("backup-to"), restore = has("restore-from"), preview = has("plan-migration");
+  const required = backup ? ["backup-to", "data"] : restore ? ["restore-from", "expect-sha256", "data"] :
+    preview ? ["plan-migration", "expect-migration-sha256"] :
+    ["migrate-from", "expect-migration-sha256", "expect-plan", "data"];
+  const hex = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+  if (optionsSeen.size !== required.length + 1 || !required.every(has) ||
+      required.some(key => key.startsWith("expect-") ? !hex(opt[key]) : !path.isAbsolute(opt[key]))) usage();
+
+  pinAssets();
+  const schema = "semaprax.webapp-shared-backup.v1";
+  const account = ACCOUNT ? [ACCOUNT.entity, ACCOUNT.login] : null;
+  const projection = S.projectionDigest;
+  const binding = (source, row) => sha(JSON.stringify([schema, source, account, row.generation, row.text, row.secret]));
+  const fresh = (copy, sharedSecret) => JSON.stringify({
+    ...JSON.parse(copy), tickets: createTickets({ sharedSecret }).snapshot(),
+  });
+  if (backup) {
+    const parent = path.dirname(path.resolve(opt["backup-to"]));
+    if (fs.realpathSync(parent) !== parent) throw new Error();
+    const source = await openSharedStore(opt.data, projection, false);
+    try {
+      // One SQLite row contains every part of this committed generation.
+      const row = source.read(), state = JSON.parse(row.text);
+      sharedTables(state, entities, enums, ACCOUNT, databaseText);
+      createTickets({ sharedSecret: row.secret }).restore(state.tickets);
+      const copy = recoverySnapshot(row.text, entities, enums, ACCOUNT, databaseText);
+      const receipt = { schema, projection_digest: projection, generation: row.generation };
+      const text = JSON.stringify({ ...receipt, account, binding_sha256: binding(projection, row), state: JSON.parse(copy) });
+      publishSnapshot(path.resolve(opt.data), opt["backup-to"], text, true);
+      return { ...receipt, sha256: sha(text) };
+    } finally { source.close(); }
+  }
+
+  const root = path.resolve(opt[restore ? "restore-from" : preview ? "plan-migration" : "migrate-from"]);
+  if (fs.realpathSync(root) !== root) throw new Error();
+  for (const name of [root, path.join(root, "state.json")]) {
+    const info = fs.lstatSync(name);
+    if (info.uid !== process.getuid() || (info.mode & 0o077)) throw new Error();
+  }
+  const { bytes } = snapshotInput(root, true);
+  const input = sha(bytes);
+  if (input !== opt[restore ? "expect-sha256" : "expect-migration-sha256"]) throw new Error();
+  const text = decodeStorage(bytes);
+  const { projection_digest: from, generation, binding_sha256, state } = JSON.parse(text);
+  if (typeof from !== "string" || !/^sha256:[0-9a-f]{64}$/.test(from) || !hex(binding_sha256) ||
+      !Number.isSafeInteger(generation) || generation < 1 ||
+      JSON.stringify({ schema, projection_digest: from, generation, account, binding_sha256, state }) !== text)
+    throw new Error();
+  const copy = JSON.stringify(state) + "\n";
+  if (restore) {
+    if (from !== projection || recoverySnapshot(copy, entities, enums, ACCOUNT, databaseText) !== copy)
+      throw new Error();
+    const target = await openSharedStore(opt.data, projection, true);
+    try {
+      if (target.save(0, fresh(copy, target.read().secret)) !== 1) throw new Error();
+      syncPublication(path.join(opt.data, "shared.sqlite"), opt.data);
+      return { schema: "semaprax.webapp-shared-restore.v1", projection_digest: projection,
+        input_sha256: input, source_generation: generation, generation: 1 };
+    } finally { target.close(); }
+  }
+
+  if (from === projection || generation >= Number.MAX_SAFE_INTEGER) throw new Error();
+  const candidate = migrateSnapshot(copy, entities, enums, ACCOUNT, databaseText);
+  const report = {
+    schema: "semaprax.webapp-shared-migration.v1", from_projection_digest: from,
+    projection_digest: projection, generation, input_sha256: input, output_sha256: sha(candidate.copy),
+    changed: candidate.changed, entities: candidate.entities, enum_changes: candidate.enum_changes,
+  };
+  report.plan_sha256 = sha(JSON.stringify(report));
+  if (preview) return report;
+  if (opt["expect-plan"] !== report.plan_sha256) throw new Error();
+  const source = await openSharedStore(opt.data, from, false);
+  try {
+    const row = source.read();
+    if (row.generation !== generation || binding(from, row) !== binding_sha256) throw new Error();
+    // Independently tie the supplied session-free state to the actual live
+    // rows. A caller cannot splice a different candidate onto a valid binding.
+    const live = JSON.parse(row.text), auth = JSON.parse(live.auth);
+    const clean = JSON.stringify({ version: 2, passwords: auth.passwords, sessions: {} }) + "\n";
+    if (JSON.stringify({ version: live.version, db: live.db, auth: clean, audit: live.audit }) + "\n" !== copy)
+      throw new Error();
+    if (source.cutover(row, projection, secret => fresh(candidate.copy, secret)) !== generation + 1)
+      throw new Error();
+    return report;
+  } finally { source.close(); }
 }
 
 function copySnapshot(source, destination, expected) {

@@ -1,4 +1,4 @@
-"""Induction for pure functions that call themselves on a smaller Copy record."""
+"""Induction for pure functions over decreasing Copy record fields."""
 
 import z3
 
@@ -17,6 +17,82 @@ def calls(tree):
             if item.get("kind") in ("call", "call_instance"):
                 yield item
             pending.extend(item.values())
+
+
+def groups(nodes, targets, pairs):
+    """Authenticate explicit field selections and complete recursive groups."""
+    if not pairs:
+        return {}
+    roots = {n["id"]: n for n in targets}
+    ranks = {}
+    for key, field in pairs:
+        require(key in roots and field in nodes, "unknown record rank identity")
+        selected = ranks.setdefault(key, [])
+        require(
+            field not in selected and len(selected) < 8,
+            "duplicate or excessive record rank",
+        )
+        selected.append(field)
+
+    reachable = {}
+    for key, fields in ranks.items():
+        node = roots[key]
+        inputs = records.proof_input(nodes, node)
+        sites = list(calls(node["body"]))
+        check_member(node, inputs, sites, ranks)
+        for field in fields:
+            decl = nodes[field]
+            require(
+                field in inputs.row["fields"]
+                and decl["type_id"] == "i64"
+                and decl["persistent"]
+                and decl["identity_origin"] == "explicit",
+                "expected an explicit signed rank field on this parameter",
+            )
+        edges = {site["callee"] for site in sites}
+        require(edges and edges <= ranks.keys(), "missing record rank for callee")
+        reachable[key] = edges
+
+    # Only calls internal to one strongly connected component can use
+    # these hypotheses. Independently selected cycles need not share arity.
+    for via in sorted(ranks):
+        for edges in reachable.values():
+            if via in edges:
+                edges.update(reachable[via])
+    result = {}
+    for key, edges in reachable.items():
+        require(
+            key in edges and all(reachable[other] == edges for other in edges),
+            "record ranks require a closed recursive group",
+        )
+        require(
+            all(len(ranks[other]) == len(ranks[key]) for other in edges),
+            "record rank arity mismatch",
+        )
+        result[key] = {other: ranks[other] for other in sorted(edges)}
+    return result
+
+
+def discharge(rows, selected):
+    # A local step is conditional on every member of its group. Never
+    # publish a proof about a peer of an incomplete or refuted step.
+    failed = {r["id"] for r in rows if r["status"] != "proved"}
+    for row in rows:
+        blocked = sorted(failed.intersection(selected.get(row["id"], ())))
+        if blocked and row["status"] == "proved":
+            row.update(
+                status="incomplete",
+                proved=0,
+                reason="unproved_recursive_group",
+                blocked_by=blocked,
+            )
+
+
+def smaller(after, before):
+    less = z3.BoolVal(False)
+    for a, b in reversed(list(zip(after, before, strict=True))):
+        less = z3.Or(a < b, z3.And(a == b, less))
+    return z3.And(less, *[x >= 0 for x in after])
 
 
 class Incomplete(Exception):
@@ -84,12 +160,12 @@ def reproduce(node, nodes, inputs, values):
 
 
 class Induction(records.Lower):
-    def __init__(self, nodes, node, inputs, field, row):
+    def __init__(self, nodes, node, inputs, ranks, row):
         super().__init__(nodes, node)
         self.node = node
         self.inputs = inputs
-        self.field = field
-        self.rank = inputs.term.value[field].value
+        self.ranks = ranks
+        self.rank = [inputs.term.value[field].value for field in ranks[node["id"]]]
         self.domain = list(inputs.constraints)
         self.row = row
 
@@ -111,31 +187,40 @@ class Induction(records.Lower):
             raise Candidate(values)
         self.faults = []
 
-    def call(self, callee, args, env):
+    def lower(self, site, env):
+        if site["kind"] != "call":
+            return super().lower(site, env)
+        callee, args = site["callee"], site["args"]
         require(
-            self.phase == "body" and callee == self.node["id"] and len(args) == 1,
+            self.phase == "body" and callee in self.ranks and len(args) == 1,
             "unsupported recursive call",
         )
+        target = self.nodes[callee]
         arg = self.expr(args[0], env)
         self.safe()
         local = {}
-        records.bind(local, self.node["params"][0], arg)
+        records.bind(local, target["params"][0], arg)
         # Caller expressions and the callee's preconditions must already
         # be safe before any facts about the recursive result are known.
         self.stack += (callee,)
-        for pre in self.node["requires_graph"]:
+        for pre in target["requires_graph"]:
             self.evaluate(pre, local, "requires")
             self.safe()
         self.stack = self.stack[:-1]
-        after = arg.value[self.field].value
-        if self.query([self.path, z3.Or(after < 0, after >= self.rank)]) is not None:
+        after = [arg.value[field].value for field in self.ranks[callee]]
+        if self.query([self.path, z3.Not(smaller(after, self.rank))]) is not None:
             raise Incomplete("rank_not_decreasing")
-        self.row["induction"]["edges"] += 1
-        ty = self.node["return_type_id"]
+        info = self.row["induction"]
+        info["edges"] += 1
+        if "checked_edges" in info:
+            info["checked_edges"].append(
+                dict(site=site["id"], callee=callee, fields=self.ranks[callee])
+            )
+        ty = target["return_type_id"]
         key = "recursive_result_" + str(self.row["induction"]["edges"])
         answer = z3.Bool(key) if ty == "bool" else z3.Int(key)
         result = records.Term(ty, answer)
-        records.bind(local, self.node["result"], result)
+        records.bind(local, target["result"], result)
         if ty == "i64":
             self.domain.append(
                 z3.Implies(
@@ -144,8 +229,8 @@ class Induction(records.Lower):
             )
         # The induction hypothesis covers both definedness and truth.
         # Its contract events never become concrete witness evidence.
-        hypothesis = records.Lower(self.nodes, self.node)
-        for post in self.node["ensures_graph"]:
+        hypothesis = records.Lower(self.nodes, target)
+        for post in target["ensures_graph"]:
             _, faults = hypothesis.segment(post, local, "ensures")
             self.domain.extend(
                 z3.Implies(self.path, z3.Not(cond)) for cond, _ in faults
@@ -161,7 +246,7 @@ class Induction(records.Lower):
             self.domain.append(term.value)
         if self.query() is None:
             raise Incomplete("empty_domain")
-        if self.query([self.rank < 0]) is not None:
+        if self.query([z3.Or(*[v < 0 for v in self.rank])]) is not None:
             raise Incomplete("negative_rank")
         result = self.evaluate(node["body"], env, "body")
         self.safe()
@@ -172,7 +257,7 @@ class Induction(records.Lower):
             self.row["proved"] += 1
 
 
-def prove(compiler, binary, data, nodes, node, inputs, sites):
+def check_member(node, inputs, sites, members):
     require(
         isinstance(inputs, records.Input)
         and node["params"][0]["ownership_mode"] == "value"
@@ -180,30 +265,40 @@ def prove(compiler, binary, data, nodes, node, inputs, sites):
             t in records.SCALARS and not optional for _, t, optional in inputs.fields
         )
         and 1 <= len(sites) <= 8
-        and set(node["calls"]) == {node["id"]}
+        and set(node["calls"]) == {site["callee"] for site in sites}
         and len({site["id"] for site in sites}) == len(sites)
-        and all(
-            site["kind"] == "call" and site["callee"] == node["id"] for site in sites
-        )
+        and all(site["kind"] == "call" and site["callee"] in members for site in sites)
         and not list(calls([node["requires_graph"], node["ensures_graph"]])),
         "unsupported recursive record profile",
     )
+
+
+def prove(compiler, binary, data, nodes, node, inputs, sites, group=None):
+    key = node["id"]
+    if not group:
+        check_member(node, inputs, sites, {key})
     field = next(
         (f for f in inputs.row["fields"] if nodes[f]["type_id"] == "i64"), None
     )
     require(field is not None, "unsupported recursive record rank")
+    ranks = group or {key: [field]}
+    info = dict(edges=0, runtime_limits_proved=False)
+    if group:
+        info.update(fields=ranks[key], group=list(group), checked_edges=[])
+    else:
+        info["field"] = field
     row = dict(
-        id=node["id"],
+        id=key,
         status="incomplete",
         proved=0,
         clauses=len(node["ensures_graph"]),
         arithmetic_checks=0,
         expanded=[],
-        induction=dict(field=field, edges=0, runtime_limits_proved=False),
+        induction=info,
     )
     try:
         try:
-            Induction(nodes, node, inputs, field, row).check()
+            Induction(nodes, node, inputs, ranks, row).check()
             require(row["induction"]["edges"] == len(sites), "recursive site coverage")
             return dict(row, status="proved")
         except Candidate as candidate:
@@ -213,7 +308,13 @@ def prove(compiler, binary, data, nodes, node, inputs, sites):
                 return dict(row, reason="insufficient_induction_hypothesis")
             argument = inputs.literal(values)
             evidence = record_replay.replay(
-                compiler, binary, data, node, argument, dependencies=[], **failure
+                compiler,
+                binary,
+                data,
+                node,
+                argument,
+                dependencies=[nodes[other] for other in ranks if other != key],
+                **failure,
             )
             return dict(
                 row, status="refuted", witness=dict(argument=argument, replay=evidence)

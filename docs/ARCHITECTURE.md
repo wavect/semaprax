@@ -4862,7 +4862,11 @@ uses `state.mjs` to hold one projection-bound generation in a private local
 database. `server.mjs` rechecks the generation after asynchronous work and
 publishes rows, audit, credentials, sessions and spent tickets together.
 `security.mjs` derives separate CSRF and ticket keys from the shared secret.
-Only the operator can select and initialize the store.
+Only the operator can select and initialize the store. A [shared upgrade](WEBAPP-PROJECTION-V3.md#upgrade-a-shared-database)
+binds the reviewed candidate to the original generation, secret and
+projection. The store rechecks the live row under a SQLite writer lock
+and replaces the projection, state, secret and sign-in counters together.
+Older handles lose access even if the original projection returns.
 
 For [offline Web migrations](WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory),
 `server.mjs` binds a session-free backup to the old account identity.

@@ -1,0 +1,43 @@
+module walk;
+
+@id("walk.type")
+record Cursor {
+    @id("walk.position")
+    position: i64,
+    @id("walk.remaining")
+    remaining: i64,
+    @id("walk.flag")
+    flag: bool,
+}
+
+@id("walk.left")
+fn left(d: Cursor) -> bool
+    requires d.position >= 0 && d.remaining >= 0
+    requires d.position <= 9223372036854775807 - d.remaining
+    ensures result == d.flag
+{
+    if d.remaining == 0 {
+        d.flag
+    } else {
+        right(Cursor { position: d.position + 1, remaining: d.remaining - 1, flag: d.flag })
+    }
+}
+
+@id("walk.right")
+fn right(d: Cursor) -> bool
+    requires d.position >= 0 && d.remaining >= 0
+    requires d.position <= 9223372036854775807 - d.remaining
+    ensures result == d.flag
+{
+    if d.remaining == 0 {
+        d.flag
+    } else {
+        left(Cursor { position: d.position + 1, remaining: d.remaining - 1, flag: d.flag })
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if (left(Cursor { position: 0, remaining: 3, flag: true })) { 1 } else { 0 }
+}

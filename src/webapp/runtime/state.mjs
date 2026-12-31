@@ -368,7 +368,7 @@ export function sharedTables(state, entities, enums, account, databaseText) {
 export async function openSharedStore(dir, projection, initialize) {
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const { randomBytes } = await import("node:crypto");
+  const { randomBytes, createHash } = await import("node:crypto");
   const { DatabaseSync } = await import("node:sqlite");
   if (typeof dir !== "string" || !path.isAbsolute(dir) ||
       typeof projection !== "string" || !/^sha256:[0-9a-f]{64}$/.test(projection) ||
@@ -417,6 +417,7 @@ export async function openSharedStore(dir, projection, initialize) {
     if (db.prepare("PRAGMA user_version").get().user_version !== 1) throw new Error("invalid shared store version");
     const readRow = db.prepare("SELECT projection, generation, text, secret FROM shared_state WHERE id = 1");
     const update = db.prepare("UPDATE shared_state SET generation = generation + 1, text = ? WHERE id = 1 AND projection = ? AND generation = ?");
+    let openedSecret;
     const read = () => {
       checkFiles();
       const rows = db.prepare("SELECT count(*) AS count FROM shared_state").get();
@@ -424,17 +425,26 @@ export async function openSharedStore(dir, projection, initialize) {
       if (rows.count !== 1 || !value || value.projection !== projection ||
           !Number.isSafeInteger(value.generation) || value.generation < (initialize ? 0 : 1) ||
           !(typeof value.text === "string" || (initialize && value.generation === 0 && value.text === null)) ||
-          typeof value.secret !== "string" || !/^[0-9a-f]{64}$/.test(value.secret))
+          typeof value.secret !== "string" || !/^[0-9a-f]{64}$/.test(value.secret) ||
+          (openedSecret !== undefined && value.secret !== openedSecret))
         throw new Error("invalid shared store state");
       return { generation: value.generation, text: value.text, secret: value.secret };
     };
-    read();
+    const initial = read();
+    openedSecret = initial.secret;
+    // A generation-specific table name fences older prepared statements even
+    // when an earlier projection is installed again. The name reveals no secret.
+    const attemptName = secret => "shared_attempts_" + createHash("sha256")
+      .update("semaprax.shared.attempts.v1\0").update(secret).digest("hex");
+    const versioned = attemptName(initial.secret);
+    const hasVersioned = db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name=?").get(versioned).count === 1;
+    const attempts = hasVersioned ? versioned : "shared_attempts";
     // An attempt consumes both budgets or neither. Use a separate table
     // so a refused sign-in cannot invalidate an unrelated row update.
-    const expire = db.prepare("DELETE FROM shared_attempts WHERE until_ms <= ?");
-    const count = db.prepare("SELECT count(*) AS total FROM shared_attempts");
-    const find = db.prepare("SELECT attempts FROM shared_attempts WHERE bucket = ?");
-    const charge = db.prepare("INSERT INTO shared_attempts VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1");
+    const expire = db.prepare(`DELETE FROM ${attempts} WHERE until_ms <= ?`);
+    const count = db.prepare(`SELECT count(*) AS total FROM ${attempts}`);
+    const find = db.prepare(`SELECT attempts FROM ${attempts} WHERE bucket = ?`);
+    const charge = db.prepare(`INSERT INTO ${attempts} VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1`);
     return {
       read,
       attempt(ip, login, now) {
@@ -444,6 +454,7 @@ export async function openSharedStore(dir, projection, initialize) {
         checkFiles();
         db.exec("BEGIN IMMEDIATE");
         try {
+          read(); // Fence projection changes inside the same writer transaction.
           expire.run(now);
           const peer = find.get(ip), user = find.get(login);
           const size = count.get().total + Number(!peer) + Number(!user);
@@ -467,6 +478,34 @@ export async function openSharedStore(dir, projection, initialize) {
           if (update.run(text, projection, generation).changes !== 1) throw new Error("shared store update failed");
           db.exec("COMMIT");
           return generation + 1;
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      },
+      cutover(expected, newProjection, build) {
+        if (!expected || !Number.isSafeInteger(expected.generation) || expected.generation < 1 ||
+            expected.generation >= Number.MAX_SAFE_INTEGER || typeof expected.text !== "string" ||
+            typeof expected.secret !== "string" || !/^[0-9a-f]{64}$/.test(expected.secret) ||
+            typeof newProjection !== "string" || !/^sha256:[0-9a-f]{64}$/.test(newProjection) ||
+            newProjection === projection || typeof build !== "function")
+          throw new Error("invalid shared store cutover");
+        checkFiles();
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const current = read();
+          if (current.generation !== expected.generation || current.text !== expected.text || current.secret !== expected.secret) {
+            db.exec("ROLLBACK");
+            return null;
+          }
+          const secret = randomBytes(32).toString("hex");
+          const text = build(secret);
+          if (typeof text !== "string") throw new Error("invalid shared store candidate");
+          const next = attemptName(secret);
+          db.exec(`CREATE TABLE ${next} (bucket TEXT PRIMARY KEY, until_ms INTEGER NOT NULL, attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 20)) STRICT`);
+          db.exec(`DROP TABLE ${attempts}`);
+          const changed = db.prepare("UPDATE shared_state SET projection = ?, generation = generation + 1, text = ?, secret = ? WHERE id = 1 AND projection = ? AND generation = ? AND text = ? AND secret = ?")
+            .run(newProjection, text, secret, projection, current.generation, current.text, current.secret);
+          if (changed.changes !== 1) throw new Error("shared store cutover failed");
+          db.exec("COMMIT");
+          return current.generation + 1;
         } catch (error) { db.exec("ROLLBACK"); throw error; }
       },
       close() { db.close(); },

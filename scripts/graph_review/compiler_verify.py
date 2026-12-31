@@ -28,7 +28,7 @@ def tools():
     return result
 
 
-def check(compiler, data, raw, binary, before):
+def check(compiler, data, raw, binary, before, record_ranks=None):
     graph = review.decode(raw)
     nodes = graph["nodes"]
     declarations = [n for n in nodes if n["kind"] in ("function", "function_template")]
@@ -52,6 +52,11 @@ def check(compiler, data, raw, binary, before):
             len(node["params"]) != 1 or node["return_type_id"] not in ("bool", "i64")
         ):
             unsupported[key] = "unsupported_record_signature"
+    require(
+        not record_ranks
+        or (any(n["kind"] == "record" for n in nodes) and not unsupported),
+        "record rank requires an admitted record profile",
+    )
     if not any(n.get("ensures_graph") for n in declarations):
         unsupported.update({n["id"]: "missing_postcondition" for n in declarations})
     reason = "unsupported_declarations"
@@ -60,6 +65,10 @@ def check(compiler, data, raw, binary, before):
             if records:
                 import record_contracts
 
+                if record_ranks:
+                    return record_contracts.analyze(
+                        compiler, data, raw, binary, before, record_ranks=record_ranks
+                    )
                 return record_contracts.analyze(compiler, data, raw, binary, before)
             return verifier._analyze(compiler, data, raw, binary, False)
         except ValueError as error:
@@ -166,18 +175,18 @@ def failures(analysis):
     return result, omitted
 
 
-def verify(compiler, source, projection, receipt=None):
+def verify(compiler, source, projection, receipt=None, *, record_ranks=None):
     with compiler_reads.checking(compiler):
-        return _verify(compiler, source, projection, receipt)
+        return _verify(compiler, source, projection, receipt, record_ranks)
 
 
-def _verify(compiler, source, projection, receipt):
+def _verify(compiler, source, projection, receipt, record_ranks):
     require(projection in ("full", "summary", "explain"), "unknown projection")
     prior = review.read(receipt, review.MAX_REPORT) if receipt else None
     before = tools()
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    analysis = check(compiler, data, raw, binary, before)
+    analysis = check(compiler, data, raw, binary, before, record_ranks)
     require(
         before == tools()
         and regression.file_digest(compiler) == binary
@@ -233,9 +242,20 @@ if __name__ == "__main__":
         # The CLI supplied this private directory. No ambient scratch search.
         tempfile.tempdir = str(ROOT)
         compiler, source, projection, *extra = sys.argv[1:]
-        require(len(extra) <= 1, "unexpected verifier option")
+        receipt = Path(extra.pop(0)) if extra and extra[0] != "--record-rank" else None
+        require(len(extra) % 3 == 0, "missing rank identity")
+        ranks = []
+        for i in range(0, len(extra), 3):
+            flag, key, field = extra[i : i + 3]
+            require(flag == "--record-rank", "unexpected verifier option")
+            ranks.append((key, field))
+        require(len(set(ranks)) == len(ranks), "duplicate record rank")
         code, wire = verify(
-            Path(compiler), Path(source), projection, Path(extra[0]) if extra else None
+            Path(compiler),
+            Path(source),
+            projection,
+            receipt,
+            record_ranks=ranks or None,
         )
     except (
         OSError,

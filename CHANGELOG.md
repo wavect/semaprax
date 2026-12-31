@@ -1,3 +1,12 @@
+## Prove alternating helpers and upgrade shared Web apps
+
+- [Choose rank fields](scripts/graph_review/VERIFY-CONTRACTS.md#choose-rank-fields-for-a-recursive-group)
+  for mutually recursive record functions. Each call must decrease under
+  its own path condition. The verifier reports which sites passed (#3862).
+- [Upgrade a local SQLite deployment](docs/WEBAPP-PROJECTION-V3.md#upgrade-a-shared-database)
+  from a verified online backup. A competing write invalidates the plan.
+  Restore and upgrade both require users to sign in again (#3860).
+
 ## Count Unicode scalars in eight-byte groups
 
 - [Native character counts](docs/STRING-OPS-V1.md#counting-scalars-in-native-text)

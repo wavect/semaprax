@@ -130,8 +130,8 @@ and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
 inequality against literal text. Direct calls to contracted unary functions
 are supported in bodies. The checker expands those calls in evaluation order.
-It admits scalar-field record constructors. Direct recursion on a Copy
-record uses the induction profile below. Other recursive calls, user calls
+It admits scalar-field record constructors. Direct recursion and explicitly ranked
+groups of Copy record functions use the induction profiles below. Other recursive calls, user calls
 inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
 
@@ -171,6 +171,37 @@ nondecreasing rank, unresolved solver query or exceeded replay bound
 leaves the check incomplete. The induction proof has no unrolling bound
 on `count`. It makes no promise about the runtime stack, fuel or elapsed
 time. See the [regression cases](test_record_induction.py).
+
+### Choose rank fields for a recursive group
+
+In [record-mutual.spx](record-mutual.spx), `left` and `right` alternate
+as the input position increases. Both decrease the remaining length.
+Supply the stable IDs of the functions and their rank fields.
+
+```sh
+semaprax verify --contracts scripts/graph_review/record-mutual.spx \
+  --solver "$PYTHON" --scratch "$TMPDIR" --full \
+  --record-rank walk.left walk.remaining \
+  --record-rank walk.right walk.remaining
+```
+
+Choose one through eight distinct, explicitly identified `i64` fields per
+function. The order for each function is significant. The first differing
+component must decrease, so a later counter may reset. Every component
+must remain nonnegative. The Python command takes the same selections
+with `--record-contracts`. Repeat them on replay.
+
+Each selected function follows the flat record rules above, with up to
+eight body call sites inside its group. All members must reach one
+another and select the same number of fields. The checker uses each
+callee's own preconditions and postconditions with its actual argument.
+It checks each edge under the path condition, including lazy operands.
+In a full report, `induction.fields` names the caller's fields and
+`checked_edges` identifies sites, targets and target fields. If a member
+fails, a successful local proof becomes incomplete and `blocked_by`
+identifies the failing members. The [group regression](test_record_mutual.py)
+also checks two-component descent and a wrong flag through the interpreter.
+Runtime limits remain outside the proof.
 
 #### Compare the countdown with AILANG
 

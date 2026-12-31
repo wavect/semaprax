@@ -567,7 +567,7 @@ class Lower:
         )
 
 
-def prove(compiler, binary, data, nodes, node):
+def proof_input(nodes, node):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     require(
         node["persistent"]
@@ -584,13 +584,20 @@ def prove(compiler, binary, data, nodes, node):
         inputs = ScalarInput(param["type_id"])
     else:
         inputs = Input(nodes, param, literals(node))
+    return inputs
+
+
+def prove(compiler, binary, data, nodes, node, group=None):
+    params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
+    param = params[0]
+    inputs = proof_input(nodes, node)
     if isinstance(inputs, Input):
         import record_induction
 
         sites = list(record_induction.calls(node["body"]))
-        if any(site.get("callee") == node["id"] for site in sites):
+        if group or any(site.get("callee") == node["id"] for site in sites):
             return record_induction.prove(
-                compiler, binary, data, nodes, node, inputs, sites
+                compiler, binary, data, nodes, node, inputs, sites, group
             )
     lower = Lower(nodes, node)
     env = {param["id"]: inputs.term}
@@ -664,7 +671,7 @@ def prove(compiler, binary, data, nodes, node):
     return dict(row, status="proved")
 
 
-def generate(compiler, source, tool_ids, unique_result=None):
+def generate(compiler, source, tool_ids, unique_result=None, record_ranks=None):
     import record_induction
 
     files = [
@@ -689,7 +696,7 @@ def generate(compiler, source, tool_ids, unique_result=None):
     before = tools()
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    report = analyze(compiler, data, raw, binary, before, unique_result)
+    report = analyze(compiler, data, raw, binary, before, unique_result, record_ranks)
     require(
         tools() == before
         and regression.file_digest(compiler) == binary
@@ -699,7 +706,7 @@ def generate(compiler, source, tool_ids, unique_result=None):
     return report
 
 
-def analyze(compiler, data, raw, binary, before, unique_result=None):
+def analyze(compiler, data, raw, binary, before, unique_result=None, record_ranks=None):
     """Use one checked snapshot for both profile selection and verification."""
     if unique_result is not None:
         import record_unique
@@ -749,7 +756,14 @@ def analyze(compiler, data, raw, binary, before, unique_result=None):
     )
     extra = {}
     try:
-        rows = [prove(compiler, binary, data, nodes, n) for n in targets]
+        import record_induction
+
+        groups = record_induction.groups(nodes, targets, record_ranks)
+        rows = [
+            prove(compiler, binary, data, nodes, n, groups.get(n["id"]))
+            for n in targets
+        ]
+        record_induction.discharge(rows, groups)
         # Only helper pairs actually validated and expanded by a proved
         # or refuted root can be omitted from the top-level inventory.
         used = {key for row in rows for key in row["expanded"]}

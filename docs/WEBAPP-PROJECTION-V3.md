@@ -323,9 +323,56 @@ receive a ticket rejection even when an unrelated update won.
 This profile rewrites one application snapshot per commit. Keep the
 dataset and audit history small. Protect `shared.sqlite` and its journal
 as credentials. The file snapshot backup, restore and migration commands
-below apply only to the default store. There is no automatic conversion,
-cross-host replication or in-place projection upgrade in this profile.
-See the [two-process and crash checks](../platform-tests/webapp-browser-v1/shared-store.mjs).
+below apply only to the default store. There is no automatic conversion
+or cross-host replication. See the [two-process and crash checks](../platform-tests/webapp-browser-v1/shared-store.mjs).
+
+## Upgrade a shared database
+
+Use an old site that supports shared backup and a verified new site.
+Keep both sites immutable, with trusted local parent directories.
+Use absolute paths without symlinks. The example uses shell variables
+for both sites, the live database directory and a fresh backup path.
+
+```sh
+node "$OLD/server.mjs" --shared-sqlite --data "$LIVE" --backup-to "$BACKUP"
+```
+
+The old site can keep serving. The command exports one committed
+generation to a private `state.json` with rows, cursors, password hashes,
+account binding and audit history. Protect the backup like the database.
+Keep the returned `sha256` separately as `HASH` in a trusted location.
+An attacker who can replace both bytes and digest can forge a restore.
+Keep the original site for recovery. To restore that version into a
+separate, empty private directory, use the following commands.
+
+```sh
+mkdir -m 700 "$RESTORED"
+node "$OLD/server.mjs" --shared-sqlite --restore-from "$BACKUP" --expect-sha256 "$HASH" --data "$RESTORED"
+```
+
+For an upgrade, use the new site to plan the migration. Review both
+projection digests, the source generation, affected entities and enum
+changes. Set `PLAN` to the approved `plan_sha256`.
+
+```sh
+node "$NEW/server.mjs" --shared-sqlite --plan-migration "$BACKUP" --expect-migration-sha256 "$HASH"
+node "$NEW/server.mjs" --shared-sqlite --migrate-from "$BACKUP" --expect-migration-sha256 "$HASH" --expect-plan "$PLAN" --data "$LIVE"
+```
+
+The second command recomputes the plan, verifies the original live
+state and commits the new generation in place. Drain traffic first to
+avoid concurrent writes. A competing write, including a sign-in, makes
+the plan stale. Export and review again. If interrupted, check which
+projection can open the database before retrying. Retire the old servers
+and start the new site on `LIVE`. Requests that already read the old
+generation can finish. Subsequent refreshes on old instances fail.
+
+Restore and upgrade rotate the secret, invalidate sessions and tickets,
+and reset rate limits. Require users to sign in again. Reconcile any
+uncertain create against the recovered rows and audit before resubmitting.
+A restore starts at generation one and discards all later writes.
+[Upgrade checks](../platform-tests/webapp-browser-v1/shared-upgrade.mjs)
+exercise this process with a running server.
 
 ## Require row guards
 

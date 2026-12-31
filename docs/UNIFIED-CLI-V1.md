@@ -109,7 +109,7 @@ route that owns it, nothing more.
 ### Verify contracts in one source module
 
 ```sh
-semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N]
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...
 ```
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
@@ -122,6 +122,11 @@ Use `--explain` to include up to eight replayed failures in the summary.
 These can disclose input values. The verifier process has a 120,000 ms
 deadline by default. Set `--timeout-ms` to an integer from 1 to 300,000.
 A timeout or oversized response exits 2 without publishing a proof.
+
+For [mutually recursive record functions](../scripts/graph_review/VERIFY-CONTRACTS.md#choose-rank-fields-for-a-recursive-group),
+repeat `--record-rank` with the explicit function and field IDs for each
+member. Field order within each function sets lexicographic priority.
+Use the same selections for replay.
 
 | Exit | Meaning |
 | --- | --- |

@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N]";
+const USAGE: &str = "verify --contracts <file> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--record-rank FUNCTION_ID FIELD_ID]...";
 const LIMIT: u64 = 4 << 20;
 
 struct Options<'a> {
@@ -18,6 +18,7 @@ struct Options<'a> {
     replay: Option<&'a Path>,
     projection: &'static str,
     timeout: Duration,
+    record_ranks: Vec<(&'a str, &'a str)>,
 }
 
 fn parse(args: &[String]) -> Option<Options<'_>> {
@@ -27,8 +28,18 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
     let (mut solver, mut scratch, mut replay) = (None, None, None);
     let mut projection = "summary";
     let mut timeout = None;
+    let mut record_ranks = Vec::new();
     while let Some(flag) = args.next() {
         let slot = match flag {
+            "--record-rank" => {
+                let function = args.next().filter(|s| path(s))?;
+                let field = args.next().filter(|s| path(s))?;
+                if record_ranks.len() >= 32 * 8 || record_ranks.contains(&(function, field)) {
+                    return None;
+                }
+                record_ranks.push((function, field));
+                continue;
+            }
             "--solver" if solver.is_none() => &mut solver,
             "--scratch" if scratch.is_none() => &mut scratch,
             "--replay" if replay.is_none() => &mut replay,
@@ -59,6 +70,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         replay,
         projection,
         timeout: timeout.unwrap_or(Duration::from_secs(120)),
+        record_ranks,
     })
 }
 
@@ -153,6 +165,9 @@ fn invoke(options: &Options<'_>, work: &Path) -> io::Result<(u8, Vec<u8>)> {
         .arg(options.projection);
     if let Some(path) = options.replay {
         command.arg(std::path::absolute(path)?);
+    }
+    for (function, field) in &options.record_ranks {
+        command.args(["--record-rank", *function, *field]);
     }
     #[cfg(unix)]
     {

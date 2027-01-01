@@ -1435,6 +1435,17 @@ The Rust interop builder's `public_sdk/mutable_callback` renderer retains the
 actual source-created native carrier behind an exclusive safe Rust owner.
 These internal products do not remove the source or HIR admission guards.
 
+### Byte record parameter cleanup
+
+`src/interpreter/call_frame/byte_parameters.rs` selects a checked terminal
+exit for a scalar call with owned records. Selection uses the root commit
+or the failed expression and status lane in this frame. Only complete
+vectors of ordinary byte parameter actions are sent to the existing
+lexical action executor. Lexical certificates, live locals, temporaries,
+partitioned and fused owners are outside this path. The allocator probe
+in `scripts/verification_audit/ownership/observe.rs` runs in a separate
+test executable and is never linked into the compiler.
+
 ### Agent and generic owners
 
 The optional [local arithmetic agent](../scripts/checked_agent/README.md)

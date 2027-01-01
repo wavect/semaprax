@@ -16,10 +16,31 @@ static unsigned allocation_count;
 static unsigned release_count;
 static unsigned released[9];
 
+#ifdef SPX_OBSERVE_SIZED
+/* Distinct lengths identify left, right and trailing; each payload is uniform. */
+static const size_t payload_sizes[3] = {4017, 4329, 4665};
+static const unsigned char payload_bytes[3] = {7, 5, 1};
+#else
+static const size_t payload_sizes[3] = {1, 2, 3};
+#endif
+
+static int payload_matches(const void *pointer, const struct allocation *found) {
+    const unsigned slot = (unsigned)(found - allocations) % 3;
+#ifdef SPX_OBSERVE_SIZED
+    const unsigned char *bytes = pointer;
+    for (size_t i = 0; i < found->size; ++i)
+        if (bytes[i] != payload_bytes[slot]) return 0;
+    return 1;
+#else
+    static const unsigned char expected[3][3] = {{7}, {5, 6}, {1, 2, 3}};
+    return memcmp(pointer, expected[slot], found->size) == 0;
+#endif
+}
+
 static void *observed_malloc(size_t size, const char *caller) {
     void *pointer = malloc(size);
     if (pointer != NULL && strcmp(caller, "spx_bytes_copy") == 0) {
-        if (allocation_count >= 9 || size != 1 + allocation_count % 3) abort();
+        if (allocation_count >= 9 || size != payload_sizes[allocation_count % 3]) abort();
         if (allocation_count % 3 == 0 && release_count != allocation_count) abort();
         for (unsigned i = 0; i < allocation_count; ++i)
             if (allocations[i].live && allocations[i].pointer == pointer) abort();
@@ -35,8 +56,7 @@ static void observed_free(void *pointer, const char *caller) {
             if (allocations[i].live && allocations[i].pointer == pointer) found = &allocations[i];
         if (strcmp(caller, "spx_bytes_drop") == 0) {
             if (found == NULL || release_count >= 9) abort();
-            static const unsigned char expected[3][3] = {{7}, {5, 6}, {1, 2, 3}};
-            if (memcmp(pointer, expected[found->size - 1], found->size) != 0) abort();
+            if (!payload_matches(pointer, found)) abort();
             released[release_count++] = *(const unsigned char *)pointer;
             found->live = 0;
         } else if (found != NULL) {

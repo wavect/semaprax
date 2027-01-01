@@ -8,22 +8,37 @@
 // Stdout is a JSON array: the first payload byte of each drop, in run order.
 // Any mismatch throws, so the process exits nonzero without that output.
 //
+// Usage: observe.mjs [--overflow] [--sized]
+// --overflow expects the callee to fail after the first transfer.
+// --sized expects the fixture variant whose leaves are uniquely sized copies.
+//
 // Limits: this sees host calls made by Wasm in Node. It does not observe the
 // interpreter or native targets, other failure paths or other programs.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const flags = process.argv.slice(2);
+const overflow = flags[0] === "--overflow";
+if (overflow) flags.shift();
+const sized = flags[0] === "--sized";
+if (sized) flags.shift();
+require(flags.length === 0, `unexpected arguments ${JSON.stringify(flags)}`);
+
 // make() allocates left, right, trailing. Cleanup runs in reverse order, after
 // any leaf that settle() has already transferred to consume().
-const ALLOCATED = [[7], [5, 6], [1, 2, 3]];
+const ALLOCATED = sized
+  ? [[7, 4017], [5, 4329], [1, 4665]].map(([byte, length]) => Array(length).fill(byte))
+  : [[7], [5, 6], [1, 2, 3]];
+const LONGEST = Math.max(...ALLOCATED.map(payload => payload.length));
 const CALLS = [
   ["early return", [7, 1, 5]],
   ["normal return", [7, 5, 1]],
   ["discard", [1, 5, 7]],
 ];
 // Any other import could allocate or release an owner unseen, so calling one
-// is an error. Importing one without calling it is harmless.
+// is an error. Importing one without calling it is harmless. byte_range needs
+// no import: the module builds the range descriptor that spx_bytes_copy reads.
 const OBSERVABLE = new Set([
   "spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem", "spx_neg",
   "spx_contract_fail", "spx_bytes_copy", "spx_bytes_get", "spx_bytes_drop",
@@ -32,6 +47,19 @@ const OBSERVABLE = new Set([
 
 function require(condition, message) {
   if (!condition) throw new Error(`ownership observation: ${message}`);
+}
+
+// Error text only. A sized payload is shown as [byte, count] runs, which keeps
+// every difference visible without printing thousands of bytes.
+function describe({ kind, payload }) {
+  if (!sized) return JSON.stringify({ kind, payload });
+  const runs = [];
+  for (const byte of payload) {
+    const last = runs.at(-1);
+    if (last?.[0] === byte) last[1] += 1;
+    else runs.push([byte, 1]);
+  }
+  return JSON.stringify({ kind, runs });
 }
 
 const events = [];
@@ -45,7 +73,7 @@ function instrument(env) {
   }
   const read = carrier => {
     const bytes = [];
-    for (let byte; (byte = get(carrier, BigInt(bytes.length))) >= 0;) { require(bytes.length < 3, "unexpected payload size"); bytes.push(byte); }
+    for (let byte; (byte = get(carrier, BigInt(bytes.length))) >= 0;) { require(bytes.length < LONGEST, "unexpected payload size"); bytes.push(byte); }
     return bytes;
   };
   const wrapped = {};
@@ -103,7 +131,6 @@ try {
 require(instantiations === 1, `expected one instantiation, got ${instantiations}`);
 require(events.length === 0, "owners changed before the invocation");
 
-const overflow = process.argv[2] === "--overflow";
 if (overflow) {
   let failure;
   try { result.instance.exports.semaprax_main(); } catch (error) { failure = semanticStatus(error); }
@@ -124,12 +151,14 @@ const expected = (overflow ? CALLS.slice(0, 1) : CALLS).flatMap(([call, order]) 
 ]);
 require(
   events.length === expected.length,
-  `expected ${expected.length} events, got ${JSON.stringify(events)}`,
+  `expected ${expected.length} events, got [${events.map(describe).join(",")}]`,
 );
 expected.forEach(({ call, kind, payload }, index) => {
+  // Every byte and the length take part, in both modes.
   const want = JSON.stringify({ kind, payload });
   const got = JSON.stringify(events[index]);
-  require(got === want, `${call}, event ${index}: expected ${want}, got ${got}`);
+  require(got === want,
+    `${call}, event ${index}: expected ${describe({ kind, payload })}, got ${describe(events[index])}`);
 });
 
 const drops = events.filter(event => event.kind === "drop");

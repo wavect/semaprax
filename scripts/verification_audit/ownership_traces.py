@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare actual buffer releases on the native and WebAssembly hosts."""
+"""Compare buffer releases on native and WebAssembly, plus interpreter with --sized."""
 
 import argparse
 import json
@@ -15,9 +15,20 @@ SUCCESS = [7, 1, 5, 7, 5, 1, 1, 5, 7]
 OVERFLOW = b"semaprax.status.v1/semaprax.arithmetic.v1/1"
 
 
-def check_case(tools, emitter, work, overflow):
+def check_case(tools, emitter, work, overflow, prefix=False):
     work.mkdir()
-    source = (FIXTURES / "flat_helper.spx").read_bytes()
+    source = (FIXTURES / ("sized.spx" if tools.sized else "flat_helper.spx")).read_bytes()
+    if prefix:
+        # Move a whole subtree and make field-ID order differ from both
+        # declaration order and destruction order. Only @id strings change.
+        for old, new in [(b"audit.envelope.left", b"audit.envelope.zleft"),
+                         (b"audit.envelope.right", b"audit.envelope.aright")]:
+            require(source.count(old) == 1, "field identity changed")
+            source = source.replace(old, new)
+        call = b"consume(packet.left.payload)"
+        require(source.count(call) == 1, "prefix move site changed")
+        source = source.replace(call, b"consume_leaf(packet.left)")
+        source += b'\n@id("audit.consume_leaf")\nfn consume_leaf(leaf: own Leaf) -> i64 { consume(leaf.payload) }\n'
     if overflow:
         # Fail after the transfer to consume, with two leaves still in settle.
         branch = b"if byte == 7u8 { 7 }"
@@ -43,6 +54,7 @@ def check_case(tools, emitter, work, overflow):
         command("clang", [
             tools.clang, "-std=c11", level, "-Wall", "-Wextra", "-Werror",
             *(["-DSPX_OBSERVE_OVERFLOW"] if overflow else []),
+            *(["-DSPX_OBSERVE_SIZED"] if tools.sized else []),
             "-I", work, FIXTURES / "observe.c", "-o", executable,
         ], work)
         observed[level] = json.loads(command(level, [executable], work))
@@ -51,10 +63,22 @@ def check_case(tools, emitter, work, overflow):
     probe = [tools.node, FIXTURES / "observe.mjs"]
     if overflow:
         probe.append("--overflow")
+    if tools.sized:
+        probe.append("--sized")
     observed["wasm"] = json.loads(command("Node", probe, work))
     require(fixture.read_bytes() == source, "fixture changed during execution")
     expected = SUCCESS[:3] if overflow else SUCCESS
     require(all(order == expected for order in observed.values()), f"release mismatch: {observed}")
+    if tools.sized:
+        traced = json.loads(command("interpreter observer", [emitter.parent / "observe"], work))
+        outcome = traced["report"]["payload"]["outcome"]
+        if overflow:
+            require(outcome["kind"] == "failed" and outcome["status"]["code"] == 1 and
+                    outcome["status"]["domain_id"] == "semaprax.arithmetic.v1", "observer overflow")
+        else:
+            require(outcome == {"kind": "returned", "type": "i64", "value": "82"}, "observer value")
+        observed["interpreter"] = traced["releases"]
+        require(fixture.read_bytes() == source, "input changed during interpretation")
     return {
         "source": file_digest(fixture),
         "outcome": OVERFLOW.decode() if overflow else 82,
@@ -66,9 +90,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for tool in ("compiler", "rlib", "rustc", "clang", "node", "scratch"):
         parser.add_argument("--" + tool, required=True, type=lambda s: Path(s).absolute())
+    parser.add_argument("--sized", action="store_true")
     tools = parser.parse_args()
     require(tools.scratch.is_dir() and not any(tools.scratch.iterdir()), "use empty scratch")
-    inputs = {k: v for k, v in vars(tools).items() if k != "scratch"}
+    inputs = {k: v for k, v in vars(tools).items() if k not in ("scratch", "sized")}
+    if tools.sized:
+        for name in ("sized.spx", "observe.rs"):
+            inputs[name] = FIXTURES / name
     for name in ("emit.rs", "observe.c", "observe.mjs", "flat_helper.spx"):
         inputs[name] = FIXTURES / name
     pins = {k: file_digest(v) for k, v in inputs.items()}
@@ -81,10 +109,23 @@ def main():
             "--extern", f"semaprax={tools.rlib}", "-L", f"dependency={tools.rlib.parent}",
             "-o", emitter,
         ], work)
+        if tools.sized:
+            command("interpreter observer", [
+                tools.rustc, "--edition", "2021", FIXTURES / "observe.rs",
+                "--extern", f"semaprax={tools.rlib}", "-L", f"dependency={tools.rlib.parent}",
+                "-o", work / "observe",
+            ], work)
         normal = check_case(tools, emitter, work / "normal", False)
         failure = check_case(tools, emitter, work / "failure", True)
+        cases = {"normal": normal, "overflow": failure}
+        if tools.sized:
+            cases["prefix"] = check_case(tools, emitter, work / "prefix", False, prefix=True)
+            cases["prefix_overflow"] = check_case(tools, emitter, work / "prefix_overflow", True, prefix=True)
     require(pins == {k: file_digest(v) for k, v in inputs.items()}, "probe or tool changed")
-    print(json.dumps({"inputs": pins, "normal": normal, "overflow": failure}, indent=2, sort_keys=True))
+    print(json.dumps({"inputs": pins, **cases}, indent=2, sort_keys=True))
+    for case in cases.values():
+        order = case["first_byte_at_release"]
+        require(all(row == order["wasm"] for row in order.values()), f"release mismatch: {order}")
 
 
 if __name__ == "__main__":

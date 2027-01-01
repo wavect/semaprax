@@ -602,3 +602,136 @@ fn flat_helper_graph_refuses_unrelated_or_projected_loan_shapes() {
         );
     }
 }
+
+const SIZED: &str = include_str!("../../scripts/verification_audit/ownership/sized.spx");
+const SIZED_READ: &str = "if byte == 7u8 { 7 }";
+const SIZED_OVERFLOW: &str = "if byte == 7u8 { i64_from_u8(byte) + 9223372036854775807 }";
+
+fn sized_ranges<'a>(value: &'a serde_json::Value, found: &mut Vec<&'a serde_json::Value>) {
+    if value["kind"] == "byte_range" {
+        found.push(value);
+    }
+    match value {
+        serde_json::Value::Array(items) => items.iter().for_each(|v| sized_ranges(v, found)),
+        serde_json::Value::Object(map) => map.values().for_each(|v| sized_ranges(v, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn sized_graph_round_trips_exact_ranges_and_cleanup_in_both_variants() {
+    use semaprax::{format::canonical, graph};
+    for source in [SIZED.to_owned(), SIZED.replace(SIZED_READ, SIZED_OVERFLOW)] {
+        let checked = semaprax::check(&source, "sized.spx").unwrap();
+        let text = canonical(&checked);
+        let again = semaprax::check(&text, "sized.spx").unwrap();
+        assert_eq!(canonical(&again), text);
+        for program in [&checked, &again] {
+            let json = graph::to_json(program).unwrap();
+            assert!(json.starts_with(r#"{"schema":"semaprax.graph.v88""#));
+            graph::verify_json(program, &json).unwrap();
+            let legacy = graph::to_legacy_json(program).unwrap_err();
+            assert_eq!(legacy[0].code, "SPX-G410");
+            let wire: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let node = |id: &str| {
+                let mut nodes = wire["nodes"].as_array().unwrap().iter();
+                nodes.find(|node| node["id"] == id).unwrap()
+            };
+            let make = node("audit.make");
+            let sources = make["cleanup"]["status_sources"].as_array().unwrap();
+            let views = &wire["portable_indexed_byte_data"]["byte_slice_provenance"];
+            let mut ranges = Vec::new();
+            sized_ranges(&make["body"], &mut ranges);
+            let mut ends = Vec::new();
+            let mut roots = std::collections::BTreeSet::new();
+            for range in ranges {
+                let place = &range["source"]["place"];
+                let mut views = views.as_array().unwrap().iter();
+                let view = views.find(|view| view["value"] == place["root"]).unwrap();
+                assert_eq!(view["root_kind"], "fixed_array");
+                assert_eq!(view["length"]["value"], 5000);
+                assert_eq!(place["projections"], serde_json::json!([]));
+                assert_eq!(view["projections"], serde_json::json!([]));
+                assert!(sources.iter().any(|source| {
+                    source["id"]["expression"] == range["id"]
+                        && source["producer"]["callee"] == "core.bytes.range"
+                }));
+                assert_eq!(range["start"]["value"], "0");
+                ends.push(range["end"]["value"].as_str().unwrap());
+                roots.insert(view["root"].as_str().unwrap());
+            }
+            ends.sort_unstable();
+            assert_eq!((ends, roots.len()), (vec!["4017", "4329", "4665"], 3));
+            let exits = &node("audit.discard")["cleanup"]["exits"];
+            let actions = exits[0]["finalize_in_order"].as_array().unwrap();
+            let expected = [
+                serde_json::json!(["audit.envelope.trailing"]),
+                serde_json::json!(["audit.envelope.right", "audit.leaf.payload"]),
+                serde_json::json!(["audit.envelope.left", "audit.leaf.payload"]),
+            ];
+            let paths = actions.iter().map(|a| &a["source"]["projections"]);
+            assert!(paths.eq(expected.iter()), "{actions:?}");
+        }
+    }
+    assert!(graph::reject_evidence_schema("semaprax.graph.v88").is_err());
+}
+
+#[test]
+fn sized_graph_rejects_stale_forged_and_unrelated_ranges() {
+    use semaprax::{graph, hir};
+    let check = |source: &str| semaprax::check(source, "sized.spx").unwrap();
+    let checked = check(SIZED);
+    let json = graph::to_json(&checked).unwrap();
+    for (from, to) in [
+        ("semaprax.graph.v88", "semaprax.graph.v87"),
+        (r#""value":"4017""#, r#""value":"4016""#),
+        (
+            r#""root_kind":"fixed_array""#,
+            r#""root_kind":"owned_bytes""#,
+        ),
+        (
+            r#""cause":{"kind":"slice_view""#,
+            r#""cause":{"kind":"str_view""#,
+        ),
+        ("core.bytes.drop", "forged.drop"),
+    ] {
+        let forged = json.replacen(from, to, 1);
+        assert_ne!(json, forged, "{from}");
+        let error = graph::verify_json(&checked, &forged).unwrap_err();
+        assert_eq!(error[0].code, "SPX-G411");
+    }
+    let stale = check(&SIZED.replace("4017usize", "4016usize"));
+    let error = graph::verify_json(&stale, &json).unwrap_err();
+    assert_eq!(error[0].code, "SPX-G411");
+
+    let resolved = hir::resolve(&checked).unwrap();
+    let position = |id: &str| resolved.functions.iter().position(|f| f.id.as_str() == id);
+    let (consume, discard) = (position("audit.consume"), position("audit.discard"));
+    let mut loan = resolved.clone();
+    let helper = &mut loan.functions[consume.unwrap()];
+    helper.loan_plan.loans[1].origin.root = helper.result_id.clone();
+    assert!(hir::validate(&loan).is_err());
+    let mut cleanup = resolved.clone();
+    let plan = &mut cleanup.functions[discard.unwrap()].cleanup_plan;
+    plan.exits[0].finalize_in_order.reverse();
+    assert!(hir::validate(&cleanup).is_err());
+
+    let left = "byte_range(left_view, 0usize, 4017usize)";
+    let view = "let left_view = array_as_slice(left);";
+    let named = format!("{view} let part = {left};");
+    let helper = r#"@id("other.measure") fn measure(value: own Bytes) -> usize {
+        byte_len(bytes_as_slice(value))
+    }"#;
+    for refused in [
+        SIZED.replace(left, "byte_range(left_view, 0usize, 5001usize)"),
+        SIZED.replace(left, "byte_range(left_view, 0usize, byte_len(left_view))"),
+        SIZED.replace(left, "part").replace(view, &named),
+        format!("{SIZED}\n{helper}\n"),
+        // The conversion belongs to v88 only, so v87 keeps its refusal.
+        include_str!("../../scripts/verification_audit/ownership/flat_helper.spx")
+            .replace(SIZED_READ, SIZED_OVERFLOW),
+    ] {
+        let error = graph::to_json(&check(&refused)).unwrap_err();
+        assert_eq!(error[0].code, "SPX-G410");
+    }
+}

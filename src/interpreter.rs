@@ -3960,6 +3960,8 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// Resolved value identities are unique within a live frame. Blocks truncate
 /// their suffix in structural order, so a retained binding keeps its position.
 struct Environment {
+    // Innermost failing operation of this frame, before parent expressions unwind.
+    failed_operation: Option<hir::ExpressionId>,
     self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
@@ -3972,6 +3974,7 @@ impl From<Vec<(ValueId, Value)>> for Environment {
     fn from(bindings: Vec<(ValueId, Value)>) -> Self {
         let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
+            failed_operation: None,
             self_tail: None,
             slot_function: None,
             slot_views: false,
@@ -4583,6 +4586,9 @@ impl Evaluator<'_> {
             },
         };
         if matches!(outcome, Err(Flow::Failure(_))) {
+            environment
+                .failed_operation
+                .get_or_insert_with(|| expression.id.clone());
             self.site_failure(expression);
         }
         outcome

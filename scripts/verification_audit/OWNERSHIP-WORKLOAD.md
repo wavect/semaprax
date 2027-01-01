@@ -96,12 +96,41 @@ python3 -IB scripts/verification_audit/ownership_traces.py \
   --clang "$(command -v clang)" --rustc "$(command -v rustc)" --node "$NODE"
 ```
 
+## Interpreter release order
+
+Use the same trace command with `--sized` to include the interpreter.
+The [fixture](ownership/sized.spx) gives left, right and trailing buffers
+distinct lengths of 4017, 4329 and 4665 bytes. It returns 82 like the small
+example. The [standalone observer](ownership/observe.rs) calibrates three
+allocation sizes with the same Rust toolchain, then records matching
+allocations and deallocations during one checked interpreter invocation.
+It checks each address against its allocation, counts every release and
+reports the corresponding field label. It never reads payloads or prints
+addresses. This is a fixture-specific check. Other allocations in those
+size classes could invalidate the observation.
+
+With development compiler `d648c6e9879e` the interpreter released 7, 5, 1
+on all four paths. Only normal return matched the table above. In the
+[macOS arm64 rerun](ownership-sized-macos.json) with compiler
+`73425dce98c4`, all four columns including the interpreter followed the
+orders shown above. Both the original move and a transfer of the entire
+left subtree returned 82 on success and selected arithmetic status 1 on
+failure. The subtree cases also permute field IDs so sorting cannot
+produce the required order. The small native and Wasm probes passed again.
+
+The [graph tests](../../tests/cleanup_backends/shared_loan_source.rs)
+check the intact and overflow programs before and after canonical
+formatting, including three distinct array roots, exact range bounds,
+status sources and cleanup paths. They reject changed wire data, stale
+input, forged loans and reversed cleanup actions.
+
 ## Limits
 
 - The graph gives planned cleanup order. The original workload checks
   results and bounds on live Wasm entries. The separate trace above
-  observes individual native and Wasm releases. Interpreter backing
-  releases remain unobserved.
+  observes individual native and Wasm releases. The sized observer covers
+  ordinary parameter leaves. A live owned local at failure is a separate
+  case tracked in #4162.
 - The fixtures use `Bytes` because reading a `string` field copies it and
   native and Wasm builds refuse `resource` values.
 - Variants, generic collections, loops, reinitialization and cross-package

@@ -1,3 +1,12 @@
+## Nested byte owners
+
+- [Observe the order of buffer releases](scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)
+  on early return, whole discard and checked failure. The interpreter now
+  follows the cleanup plan for these byte record parameters (#4160).
+- [Export a graph for the same program](docs/NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v88-and-local-array-ranges)
+  when a helper reads a moved payload and a constructor copies local array
+  ranges (#4161).
+
 ## Local checked agent
 
 - [Ask a loopback A2A agent for a calculation](scripts/checked_agent/README.md)

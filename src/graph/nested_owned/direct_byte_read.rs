@@ -1,22 +1,49 @@
 //! Graph v87: nested owned storage composed with separate helpers with
 //! one direct `byte_get(bytes_as_slice(parameter), index)`.
 //!
-//! The profile is a closed whole-program allow-list. Selection replaces only
+//! Graph v88 is the same program whose nested constructors also copy constant
+//! in-bounds ranges of named views over local fixed arrays into record leaves.
+//! Arrays are Copy storage, so these views own no cleanup and plan no loan;
+//! their root and extent are checked here against the authenticated provenance.
+//!
+//! Each profile is a closed whole-program allow-list. Selection replaces only
 //! the refusal of the frozen nested loan guard, so no older schema moves, and a
 //! shape owned by another additive schema cannot be masked by this one.
+use std::collections::BTreeMap;
+
 use super::function_has_nested_storage;
-use crate::byte_ops::{ARRAY_AS_SLICE_ID, BYTES_AS_SLICE_ID, COPY_ID, GET_ID, LEN_ID};
+use crate::byte_ops::{ARRAY_AS_SLICE_ID, BYTES_AS_SLICE_ID, COPY_ID, GET_ID, LEN_ID, RANGE_ID};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    is_scalar_resolved_type, OwnershipMode, ResolvedExpr, ResolvedExprKind as K, ResolvedFunction,
-    ResolvedMatchPattern, ResolvedProgram, ResolvedStatement, ResolvedType,
+    is_scalar_resolved_type, ByteSliceExtent, ByteSliceRootKind, ExpressionId, OwnershipMode,
+    ResolvedExpr, ResolvedExprKind as K, ResolvedFunction, ResolvedMatchPattern, ResolvedProgram,
+    ResolvedStatement, ResolvedType, ValueId,
 };
 use crate::loan_plan::LoanCause;
+use crate::string_ops::I64_FROM_U8_ID;
 
 pub(in crate::graph) const SCHEMA: &str = "semaprax.graph.v87";
+pub(in crate::graph) const RANGED_SCHEMA: &str = "semaprax.graph.v88";
 
-/// Select v87 only for the exact complete function set of the current program,
-/// after replaying HIR, loans, capacity and cleanup plans independently.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Profile {
+    Direct,
+    Ranged,
+}
+
+/// Label an already authenticated program. This grants no admission: a program
+/// outside both profiles also receives [`SCHEMA`], so callers must first pass
+/// [`authenticate`] (or [`requires`] on a refusing route).
+pub(super) fn schema(program: &ResolvedProgram) -> &'static str {
+    match profile(program) {
+        Some(Profile::Ranged) => RANGED_SCHEMA,
+        Some(Profile::Direct) | None => SCHEMA,
+    }
+}
+
+/// Select v87 or v88 only for the exact complete function set of the current
+/// program, after replaying HIR (including byte-view provenance), loans,
+/// capacity and cleanup plans independently.
 pub(super) fn authenticate(
     program: &ResolvedProgram,
     functions: &[&ResolvedFunction],
@@ -41,33 +68,175 @@ pub(super) fn authenticate(
 /// Structural membership only. It lends no authority: frozen routes use it to
 /// refuse, and the current route must also pass [`authenticate`].
 pub(in crate::graph) fn requires(program: &ResolvedProgram) -> bool {
+    profile(program).is_some()
+}
+
+fn profile(program: &ResolvedProgram) -> Option<Profile> {
     if !program.agents.is_empty()
         || !program.interfaces.is_empty()
         || !program.function_templates.is_empty()
         || !program.function_instances.is_empty()
     {
-        return false;
+        return None;
     }
     let mut nested = false;
     let mut read = false;
     for function in &program.functions {
-        let Ok(has_nested) = function_has_nested_storage(function) else {
-            return false;
-        };
+        let has_nested = function_has_nested_storage(function).ok()?;
         nested |= has_nested;
         if !function.loan_plan.loans.is_empty() {
             if has_nested || !is_direct_reader(function) {
-                return false;
+                return None;
             }
             read = true;
         }
     }
-    nested
-        && read
-        && program
-            .functions
+    if !nested || !read {
+        return None;
+    }
+    let mut selected = Profile::Direct;
+    for function in &program.functions {
+        if has_eligible_ranges(program, function)? {
+            selected = Profile::Ranged;
+        }
+    }
+    program
+        .functions
+        .iter()
+        .all(|function| function_is_in_profile(program, function, selected))
+        .then_some(selected)
+}
+
+/// `Some(false)` without ranges, `Some(true)` when every range is eligible,
+/// and `None` when any range falls outside the v88 shape.
+///
+/// An eligible range is `bytes_copy(byte_range(view, start, end))` directly
+/// initializing a field in a loan-free function returning a nested owned byte
+/// record. `view` names `array_as_slice(array)`, `array` is an immutable local
+/// initialized by an array literal, and the constant bounds lie inside it.
+fn has_eligible_ranges(program: &ResolvedProgram, function: &ResolvedFunction) -> Option<bool> {
+    let mut ranges = 0usize;
+    let mut copied = Vec::<&ResolvedExpr>::new();
+    let mut arrays = BTreeMap::<&ValueId, u32>::new();
+    let mut views = BTreeMap::<&ValueId, (&ValueId, &ExpressionId)>::new();
+    crate::hir::function_value::walk(function, |expression| match &expression.kind {
+        K::ByteRange { .. } => ranges += 1,
+        K::ConstructRecord { fields, .. } => {
+            copied.extend(fields.iter().filter_map(|field| copied_range(&field.value)));
+        }
+        K::Block { statements, .. } => {
+            for statement in statements {
+                let ResolvedStatement::Let {
+                    task: false,
+                    binding,
+                    mutable: false,
+                    value,
+                    ..
+                } = statement
+                else {
+                    continue;
+                };
+                match (&binding.ty, &value.kind) {
+                    (ResolvedType::ArrayU8(length), K::RepeatArrayU8 { count, .. })
+                        if count == length =>
+                    {
+                        arrays.insert(&binding.id, *length);
+                    }
+                    (ResolvedType::ArrayU8(length), K::ArrayU8(bytes))
+                        if u32::try_from(bytes.len()) == Ok(*length) =>
+                    {
+                        arrays.insert(&binding.id, *length);
+                    }
+                    (ResolvedType::SliceU8, K::BorrowPlace { operation, place })
+                        if operation.as_str() == ARRAY_AS_SLICE_ID
+                            && place.projections.is_empty() =>
+                    {
+                        views.insert(&binding.id, (&place.root, &value.id));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    });
+    if ranges == 0 {
+        return Some(false);
+    }
+    let eligible = copied.len() == ranges
+        && function.loan_plan.loans.is_empty()
+        && crate::hir::is_admitted_nested_owned_byte_record(
+            &program.declarations,
+            &function.return_type,
+        )
+        && copied
             .iter()
-            .all(|function| function_is_in_profile(program, function))
+            .all(|range| range_is_array_rooted(program, range, &arrays, &views));
+    eligible.then_some(true)
+}
+
+/// The range operand of a field initializer that is exactly one range copy.
+fn copied_range(value: &ResolvedExpr) -> Option<&ResolvedExpr> {
+    let K::Call { callee, args, .. } = &value.kind else {
+        return None;
+    };
+    let [range] = args.as_slice() else {
+        return None;
+    };
+    (callee.as_str() == COPY_ID
+        && value.ty == ResolvedType::Bytes
+        && matches!(range.kind, K::ByteRange { .. }))
+    .then_some(range)
+}
+
+fn range_is_array_rooted(
+    program: &ResolvedProgram,
+    range: &ResolvedExpr,
+    arrays: &BTreeMap<&ValueId, u32>,
+    views: &BTreeMap<&ValueId, (&ValueId, &ExpressionId)>,
+) -> bool {
+    let K::ByteRange {
+        operation,
+        source,
+        start,
+        end,
+    } = &range.kind
+    else {
+        return false;
+    };
+    let (K::Place(view), K::Usize(from), K::Usize(to)) = (&source.kind, &start.kind, &end.kind)
+    else {
+        return false;
+    };
+    let Some((root, producer)) = views.get(&view.root) else {
+        return false;
+    };
+    let Some(length) = arrays.get(root) else {
+        return false;
+    };
+    let Some(fact) = program.declarations.byte_slice_provenance(&view.root) else {
+        return false;
+    };
+    let extent = ByteSliceExtent::Constant(u64::from(*length));
+    operation.as_str() == RANGE_ID
+        && range.ty == ResolvedType::SliceU8
+        && range.ownership == OwnershipMode::Borrow
+        && source.ty == ResolvedType::SliceU8
+        && source.ownership == OwnershipMode::Borrow
+        && view.projections.is_empty()
+        && start.ty == ResolvedType::Usize
+        && end.ty == ResolvedType::Usize
+        && from <= to
+        && *to <= u64::from(*length)
+        && fact.vector_field.is_none()
+        && fact.root == **root
+        && fact.projections.is_empty()
+        && fact.projected_type == ResolvedType::ArrayU8(*length)
+        && fact.root_kind == ByteSliceRootKind::FixedArray
+        && fact.root_length == extent
+        && fact.offset == ByteSliceExtent::Constant(0)
+        && fact.length == extent
+        && fact.producer.as_ref() == Some(*producer)
+        && fact.ranges.is_empty()
 }
 
 /// The helper owns one `Bytes` parameter beside Copy scalars, returns a Copy
@@ -120,7 +289,11 @@ fn is_direct_reader(function: &ResolvedFunction) -> bool {
     reads == 1
 }
 
-fn function_is_in_profile(program: &ResolvedProgram, function: &ResolvedFunction) -> bool {
+fn function_is_in_profile(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+    selected: Profile,
+) -> bool {
     if !function.effects.is_empty()
         || function.yields.is_some()
         || function.params.iter().any(|parameter| {
@@ -142,14 +315,20 @@ fn function_is_in_profile(program: &ResolvedProgram, function: &ResolvedFunction
     }
     let mut admitted = true;
     crate::hir::function_value::walk(function, |expression| {
-        admitted = admitted && expression_is_in_profile(program, expression);
+        admitted = admitted && expression_is_in_profile(program, expression, selected);
     });
     admitted
 }
 
 /// Every unlisted expression or statement belongs to another graph profile.
-fn expression_is_in_profile(program: &ResolvedProgram, expression: &ResolvedExpr) -> bool {
+fn expression_is_in_profile(
+    program: &ResolvedProgram,
+    expression: &ResolvedExpr,
+    selected: Profile,
+) -> bool {
     match &expression.kind {
+        // `profile` selects v88 only after checking every range.
+        K::ByteRange { .. } => selected == Profile::Ranged,
         K::Int(_)
         | K::Int32(_)
         | K::Uint32(_)
@@ -178,6 +357,9 @@ fn expression_is_in_profile(program: &ResolvedProgram, expression: &ResolvedExpr
             type_arguments.is_empty()
                 && instance.is_none()
                 && (matches!(callee.as_str(), COPY_ID | GET_ID | LEN_ID)
+                    // The checked-overflow variant widens the byte it read.
+                    // v87 keeps refusing this infallible scalar conversion.
+                    || (selected == Profile::Ranged && callee.as_str() == I64_FROM_U8_ID)
                     || program
                         .functions
                         .iter()

@@ -157,6 +157,21 @@ imports and effectful functions cannot use this selector. Frozen evidence
 and legacy projection routes refuse v87. Ordinary projected nested reads
 retain v27. The new selector grants no workspace or host ABI authority.
 
+### Graph v88 and local array ranges
+
+Graph v88 admits the [sized workload](../scripts/verification_audit/ownership/sized.spx)
+under the same nested storage and direct reader restrictions as v87.
+A loan-free constructor returning a nested byte record may initialize a
+field directly with `bytes_copy(byte_range(view, start, end))`. The named
+view must come directly from `array_as_slice` on an immutable local array
+literal or repeat. Literal bounds must satisfy `start <= end <= length`.
+This profile also allows `i64_from_u8` for the checked arithmetic example.
+
+The graph records the root, extent and producer of the view, the range
+bounds and the cleanup status source. A named intermediate range, a
+computed end or bounds outside the array cannot select v88. Frozen
+evidence and legacy projections refuse v88. Execution rules are unchanged.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume
@@ -170,6 +185,14 @@ bounded owner-token model. An invalid path, missing carrier, flag disagreement,
 or impossible shallow move is an invariant failure before payload access,
 cleanup, or result publication; it is never normalized to an ordinary source
 failure.
+
+For ordinary byte record parameters with scalar results, the interpreter
+can execute a terminal plan after the body exits if every action refers to
+a parameter byte leaf. It checks the entire vector first. A moved prefix
+has no remaining payload. A failed operation selects its own frame's exit,
+so an error in a callee selects the caller's call site on propagation.
+The [observed releases](../scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)
+cover this subset. They do not establish parity for arbitrary exit plans.
 
 ## Evidence gate
 

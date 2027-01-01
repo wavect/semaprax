@@ -7,10 +7,10 @@ issue #189. Route/status typing, a request-smuggling defense, a one-connection
 accept/dispatch/respond/close server lifecycle over the already-hosted-green
 Bounded Network Services v1 operations, refusal behaviour, and both
 deterministic-fixture and real-loopback exercises are implemented and locally
-green. Multi-file Project export, a persistent accept loop, graceful
-shutdown, connection-limit/deadline enforcement, TLS, middleware, JSON
-bodies, and hosted (non-loopback) evidence remain explicitly out of scope;
-see [Non-claims](#non-claims-and-remaining-work).
+green. A bounded [stateful streaming handler](#stateful-streaming-handler) is
+implemented and awaits its first gate run. Multi-file Project export, a
+long-running server, TLS, middleware, JSON bodies, and hosted (non-loopback)
+evidence remain explicitly out of scope; see [Non-claims](#non-claims-and-remaining-work).
 
 This routing convention combines the transport primitives from
 [Bounded Language Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md) and
@@ -171,11 +171,65 @@ helpers declare the five tokens (`network.listen`, `network.accept`,
 `network.read`, `network.write`, `network.connect`) those already-admitted
 operations require.
 
-This is one connection, not a server process: `serve_one` returns after its
-one peer is handled, so a caller that wants to keep serving calls it again
-with a fresh listener. There is no persistent accept loop, no graceful
-shutdown signal, no connection-limit counter, and no per-connection deadline
-here — see [Non-claims](#non-claims-and-remaining-work).
+`serve_one` handles one connection. To serve several from one listener, use the
+loop below.
+
+## Stateful streaming handler
+
+All four handler regressions passed locally, including the fixture
+replay and a TCP loopback exchange.
+
+An accept loop keeps program state across requests and lends each connection to
+a typed handler:
+
+```text
+fn handle(peer: usize, state: State) -> State
+    uses { network.read, network.write }
+
+while serving && accepted < 7usize {
+    let ready = net_wait(listener, 2000usize);
+    serving = ready == 1usize;
+    let peer = if serving { net_accept(listener) } else { 0usize };
+    state = if serving { handle(peer, state) } else { state };
+    let closed = if serving { net_close(peer) } else { 0usize };
+    accepted = accepted + 1usize;
+    0
+}
+```
+
+- **Scope.** The loop owns the listener and every connection. A loop call admits
+  only `network.read` and `network.write`, so `handle` cannot connect, listen,
+  accept or close (`SPX-T252`). `State` is a Copy scalar or a flat Copy record.
+  Handles are plain `usize` values, checked at run time.
+- **Streaming.** Each `net_send` reaches the transport before the next
+  expression runs. The handler writes its own HTTP framing, such as
+  `Transfer-Encoding: chunked`. The gate's client signals only after it has read
+  the first chunk, and the handler then completes the reply.
+- **Cancellation.** Between chunks, `net_wait(peer, ms)` returns `2` when the
+  peer closed. The handler returns its state and the loop goes on. A peer that
+  closes only its sending side looks the same.
+- **Shutdown.** The loop ends at its request limit or when no peer arrives
+  within the listener wait. It then closes the listener and returns its result.
+- **Limits.** One invocation has 30 seconds, 1 MiB sent plus received and eight
+  handles that are never reused: one listener and at most seven connections.
+- **Failure.** A send blocked by a slow reader ends at the invocation deadline.
+  That failure, a reset during a send or an exceeded limit ends the whole
+  invocation, not just one reply. Settlement closes every connection and the
+  listener. Bytes already sent stay sent, so the client sees a truncated reply.
+
+Connections are served one at a time. A slow reader delays the peers behind it.
+Only the interpreter with an injected provider runs this form. Native C11 and
+Wasm refuse the listener operations before emission, and Project, npm and Web
+have no listener.
+
+[`tests/useful_data/network_http_handler.rs`](../tests/useful_data/network_http_handler.rs)
+holds the complete program. It replays state, cancellation, a silent peer, a
+refused method and each limit without I/O, and runs three clients over loopback
+TCP. The slow reader runs on scripted time, not on a full socket buffer.
+
+```sh
+cargo test --locked -p semaprax --test useful_data -- network_http_handler::
+```
 
 ## Refusal behaviour
 
@@ -282,16 +336,11 @@ This slice does not implement, and does not claim:
   nothing yet inspects a module's declarations to build or validate a route
   table automatically, or projects routes into `semaprax graph`. This is
   issue #189's implementation-sequence step 4, sequenced for a later round.
-- **A persistent accept loop, graceful shutdown, connection limits, or
-  per-connection deadlines.** `serve_one` handles exactly one connection and
-  returns; there is no supervising loop, no shutdown signal, no
-  concurrency/connection-count bound, and no deadline wired to any operation
-  it calls (each individual operation is still bounded by [Bounded Language
-  Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md#three-different-bounds)'s
-  own per-operation deadline, but nothing in this profile yet composes those
-  into a server-level slow-client or connection-slot defense). This is a real
-  remaining gap against issue #189's Slowloris failure case, not a closed
-  one.
+- **A long-running server.** The [streaming
+  handler](#stateful-streaming-handler) serves at most seven connections, one at
+  a time, within one 30-second invocation. There is no concurrency, external
+  shutdown signal or per-send timeout. A handler can drop a peer that sends
+  nothing, but a peer that stops reading can use up the invocation's time.
 - **TLS.** `serve_one` calls `net_accept`, not `net_tls_accept`; a TLS
   variant is a small, separate extension this slice does not make.
 - **Middleware, JSON bodies, or query-string parsing.** Only method/path

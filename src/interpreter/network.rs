@@ -16,7 +16,7 @@ use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Operation};
 use crate::network_io_ops;
 use crate::network_provider::{
-    HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection, ProviderListener,
+    Deadline, HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection, ProviderListener,
 };
 
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
@@ -25,6 +25,9 @@ use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
 /// handle table and byte budget the evaluator enforces in front of it.
 pub(super) struct NetworkState<'a> {
     provider: &'a mut dyn NetworkProvider,
+    /// The one deadline of this invocation. Without it, only HTTPS requests,
+    /// which carry their own limits, can reach the provider.
+    deadline: Option<Deadline>,
     /// Program handle to provider connection. Handles are dense from 1 and
     /// never reused within an invocation, so a closed handle stays unknown.
     handles: BTreeMap<u64, ProviderConnection>,
@@ -33,23 +36,52 @@ pub(super) struct NetworkState<'a> {
     next_handle: u64,
     /// Cumulative bytes sent plus received.
     transferred: u64,
+    /// The newest received-chunk allocation identity; `RECEIVED_BASE` before
+    /// the first receive.
+    received: u32,
+}
+
+/// Received chunks take identities above every `bytes_copy` identity. They do
+/// not consume the per-path copy-site count: a loop may receive any number of
+/// chunks, and `transferred` bounds their cumulative payload.
+const RECEIVED_BASE: u32 = 1 << 31;
+
+fn is_received_identity(id: u32, last: u32) -> bool {
+    id > RECEIVED_BASE && id <= last
 }
 
 impl<'a> NetworkState<'a> {
-    pub(super) fn new(provider: &'a mut dyn NetworkProvider) -> Self {
+    pub(super) fn new(provider: &'a mut dyn NetworkProvider, deadline: Option<Deadline>) -> Self {
         Self {
             provider,
+            deadline,
             handles: BTreeMap::new(),
             listeners: BTreeMap::new(),
             next_handle: 1,
             transferred: 0,
+            received: RECEIVED_BASE,
         }
+    }
+
+    /// Admit only identities actually reserved for received chunks.
+    pub(in crate::interpreter) fn contains_received_allocation(&self, id: u32) -> bool {
+        is_received_identity(id, self.received)
     }
 
     /// Release every connection the provider still holds. Runs once at
     /// invocation settlement on every outcome.
     pub(super) fn settle(self) {
         self.provider.settle();
+    }
+
+    /// Milliseconds left for the invocation, checked before each dispatch.
+    /// Closing is exempt: it never waits, and it must work after expiry.
+    fn time_left(&self, expired: impl FnOnce() -> Flow) -> Result<u64, Flow> {
+        self.deadline
+            .as_ref()
+            .ok_or_else(|| failure(network_io_ops::AUTHORITY_DENIED))?
+            .remaining_millis()
+            .ok_or_else(expired)
     }
 
     fn connection(&self, handle: u64) -> Result<ProviderConnection, Flow> {
@@ -91,6 +123,7 @@ impl<'a> NetworkState<'a> {
         if handle > network_io_ops::MAX_HANDLES {
             return Err(fail(network_io_ops::CAPACITY_EXCEEDED));
         }
+        self.time_left(|| fail(network_io_ops::CONNECT_FAILED))?;
         let connection = if tls {
             self.provider.connect_tls(host, port)
         } else {
@@ -105,6 +138,7 @@ impl<'a> NetworkState<'a> {
         })?;
         self.next_handle = handle + 1;
         self.handles.insert(handle, connection);
+        self.time_left(|| fail(network_io_ops::CONNECT_FAILED))?;
         Ok(handle)
     }
 
@@ -125,12 +159,14 @@ impl<'a> NetworkState<'a> {
         if handle > network_io_ops::MAX_HANDLES {
             return Err(service_failure(network_io_ops::CAPACITY_EXCEEDED));
         }
+        self.time_left(|| service_failure(network_io_ops::LISTEN_FAILED))?;
         let listener = self
             .provider
             .listen(host, port)
             .map_err(provider_service_failure)?;
         self.next_handle += 1;
         self.listeners.insert(handle, listener);
+        self.time_left(|| service_failure(network_io_ops::LISTEN_FAILED))?;
         Ok(handle)
     }
 
@@ -140,18 +176,20 @@ impl<'a> NetworkState<'a> {
             .get(&handle)
             .copied()
             .ok_or_else(|| service_failure(network_io_ops::UNKNOWN_HANDLE))?;
+        let connection_handle = self.next_handle;
+        if connection_handle > network_io_ops::MAX_HANDLES {
+            return Err(service_failure(network_io_ops::CAPACITY_EXCEEDED));
+        }
+        self.time_left(|| service_failure(network_io_ops::ACCEPT_FAILED))?;
         let accepted = if tls {
             self.provider.accept_tls(listener)
         } else {
             self.provider.accept(listener)
         }
         .map_err(provider_service_failure)?;
-        let connection_handle = self.next_handle;
-        if connection_handle > network_io_ops::MAX_HANDLES {
-            return Err(service_failure(network_io_ops::CAPACITY_EXCEEDED));
-        }
         self.next_handle += 1;
         self.handles.insert(connection_handle, accepted);
+        self.time_left(|| service_failure(network_io_ops::ACCEPT_FAILED))?;
         Ok(connection_handle)
     }
 
@@ -175,10 +213,12 @@ impl<'a> NetworkState<'a> {
         if pending > network_io_ops::MAX_TOTAL_BYTES {
             return Err(failure(network_io_ops::CAPACITY_EXCEEDED));
         }
+        self.time_left(|| failure(network_io_ops::TRANSFER_FAILED))?;
         let written = self
             .provider
             .send(connection, bytes)
             .map_err(provider_failure)?;
+        self.time_left(|| failure(network_io_ops::TRANSFER_FAILED))?;
         if written != bytes.len() {
             return Err(failure(network_io_ops::TRANSFER_FAILED));
         }
@@ -193,10 +233,12 @@ impl<'a> NetworkState<'a> {
             return Err(failure(network_io_ops::CAPACITY_EXCEEDED));
         }
         let max = usize::try_from(max).map_err(|_| failure(network_io_ops::CAPACITY_EXCEEDED))?;
+        self.time_left(|| failure(network_io_ops::TRANSFER_FAILED))?;
         let mut received = self
             .provider
             .recv(connection, max)
             .map_err(provider_failure)?;
+        self.time_left(|| failure(network_io_ops::TRANSFER_FAILED))?;
         if received.len() > max {
             // A provider that over-delivers breaks the chunk contract; keep
             // the program's view within `max` and fail the transfer.
@@ -207,17 +249,27 @@ impl<'a> NetworkState<'a> {
         Ok(received)
     }
 
+    /// Wait on a connection, or on a listener for a peer to accept.
     fn wait(&mut self, handle: u64, timeout_ms: u64) -> Result<u64, Flow> {
-        let connection = self.connection(handle)?;
+        let listener = self.listeners.get(&handle).copied();
+        let connection = match listener {
+            Some(_) => None,
+            None => Some(self.connection(handle)?),
+        };
         if timeout_ms > network_io_ops::MAX_WAIT_MILLIS {
             return Err(failure(network_io_ops::CAPACITY_EXCEEDED));
         }
-        let timeout_ms =
-            u32::try_from(timeout_ms).map_err(|_| failure(network_io_ops::CAPACITY_EXCEEDED))?;
-        let state = self
-            .provider
-            .wait(connection, timeout_ms)
-            .map_err(provider_failure)?;
+        let expired = || failure(network_io_ops::TRANSFER_FAILED);
+        let timeout_ms = u32::try_from(timeout_ms.min(self.time_left(expired)?))
+            .map_err(|_| failure(network_io_ops::CAPACITY_EXCEEDED))?;
+        let state = match (listener, connection) {
+            (Some(listener), _) => self.provider.wait_listener(listener, timeout_ms),
+            (None, Some(connection)) => self.provider.wait(connection, timeout_ms),
+            (None, None) => Err(NetworkFailure::UnknownHandle),
+        }
+        .map_err(provider_failure)?;
+        // Even a ready response must arrive before the deadline.
+        self.time_left(expired)?;
         Ok(state.code())
     }
 
@@ -397,28 +449,14 @@ impl Evaluator<'_> {
                 network.send(*handle, bytes.bytes()).map(Value::Usize)
             }
             (Operation::NetRecv, [Value::Usize(handle), Value::Usize(max)]) => {
-                // One owned-byte allocation site, exactly like `stdin_read`.
-                let next_count = self
-                    .next_byte_allocation
+                let allocation = network
+                    .received
                     .checked_add(1)
                     .ok_or_else(|| failure(network_io_ops::CAPACITY_EXCEEDED))?;
-                if next_count > crate::byte_data_capacity::MAX_BYTES_COPY_SITES {
-                    return Err(failure(network_io_ops::CAPACITY_EXCEEDED));
-                }
                 let received = network.recv(*handle, *max)?;
-                let length = u64::try_from(received.len())
-                    .map_err(|_| failure(network_io_ops::CAPACITY_EXCEEDED))?;
-                let next_payload = self
-                    .allocated_byte_payload
-                    .checked_add(length)
-                    .ok_or_else(|| failure(network_io_ops::CAPACITY_EXCEEDED))?;
-                if next_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES {
-                    return Err(failure(network_io_ops::CAPACITY_EXCEEDED));
-                }
-                self.next_byte_allocation = next_count;
-                self.allocated_byte_payload = next_payload;
+                network.received = allocation;
                 Ok(Value::Bytes(OwnedBytesValue {
-                    allocation: next_count,
+                    allocation,
                     bytes: Arc::<[u8]>::from(received).into(),
                 }))
             }
@@ -539,5 +577,21 @@ impl Evaluator<'_> {
             }
             _ => Err(Flow::Guard("ill-typed network operation operand")),
         }
+    }
+}
+
+#[cfg(test)]
+mod received_identity_tests {
+    use super::{is_received_identity, RECEIVED_BASE};
+
+    #[test]
+    fn received_ids_exclude_unallocated_gaps_and_future_ids() {
+        let last = RECEIVED_BASE + 2;
+        assert!(!is_received_identity(0, last));
+        assert!(!is_received_identity(1, last));
+        assert!(!is_received_identity(RECEIVED_BASE, last));
+        assert!(is_received_identity(RECEIVED_BASE + 1, last));
+        assert!(is_received_identity(last, last));
+        assert!(!is_received_identity(last + 1, last));
     }
 }

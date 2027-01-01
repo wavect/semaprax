@@ -21,6 +21,7 @@ pub(super) fn emit_scalar_export_wrapper(
     write_u32(&mut body, 1);
     body.push(plan.result.wasm_type());
 
+    call_admission::emit_site_reset(&mut body);
     for (index, parameter) in plan.params.iter().enumerate() {
         scalar_exports::emit_boundary_trap(&mut body, *parameter, index as u32);
     }
@@ -135,6 +136,7 @@ pub(super) fn emit_wrapper(
     body.push(I32);
     write_u32(&mut body, 1);
     body.push(I32);
+    call_admission::emit_site_reset(&mut body);
     list_ops::emit_heap_reset(
         &mut body,
         list_heap_global,

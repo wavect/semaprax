@@ -414,3 +414,6 @@ mod lexical_structured_exits;
 
 #[path = "language/owned_string_transfer.rs"]
 mod owned_string_transfer;
+
+#[path = "language/verified_native.rs"]
+mod verified_native;

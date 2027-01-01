@@ -41,7 +41,8 @@ pub(super) fn input_digests<R>(
     let mut inputs = BTreeMap::new();
     let files = std::iter::once(&snapshot.held_manifest)
         .chain(&snapshot.held_sources)
-        .chain(&snapshot.held_dependency_sources);
+        .chain(&snapshot.held_dependency_sources)
+        .chain(&snapshot.held_test_dependency_sources);
     let mismatch = || {
         vec![Diagnostic::io(
             "SPX-J102",

@@ -287,6 +287,63 @@ fn a_peer_that_never_reads_bounds_a_partial_write_in_aggregate() {
 }
 
 #[test]
+fn one_invocation_deadline_covers_every_operation_until_settlement() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("loopback bind");
+    let port = listener.local_addr().expect("local address").port();
+    let clock = Arc::new(ScriptedClock::new());
+    let budget = Duration::from_secs(5);
+    let mut provider = TcpNetworkProvider::new()
+        .with_deadline_policy(DeadlinePolicy::with_clock(budget, clock.clone()));
+    let deadline = provider.start_invocation().expect("invocation deadline");
+    let connection = provider.connect("127.0.0.1", port).expect("connect");
+    clock.advance(Duration::from_secs(3));
+    assert_eq!(provider.send(connection, b"x"), Ok(1));
+    // The send did not renew the budget.
+    assert_eq!(deadline.remaining(), Some(Duration::from_secs(2)));
+    clock.advance(Duration::from_secs(2));
+    assert!(deadline.expired());
+    assert_eq!(
+        provider.send(connection, b"x"),
+        Err(NetworkFailure::TransferFailed)
+    );
+    assert_eq!(
+        provider.recv(connection, 1),
+        Err(NetworkFailure::TransferFailed)
+    );
+    assert_eq!(
+        provider.connect("127.0.0.1", port),
+        Err(NetworkFailure::ConnectFailed)
+    );
+    // Releasing a connection needs no time.
+    assert_eq!(provider.close(connection), Ok(()));
+    provider.settle();
+    // Settlement ends the invocation, and the next one starts afresh.
+    let next = provider.start_invocation().expect("second deadline");
+    assert_eq!(next.remaining(), Some(budget));
+    provider.connect("127.0.0.1", port).expect("second connect");
+    provider.settle();
+}
+
+#[test]
+fn listener_name_resolution_spends_the_invocation_deadline() {
+    let clock = Arc::new(ScriptedClock::new());
+    let resolver = ScriptedResolver::new(clock.clone()).with(
+        "slow.invalid",
+        Duration::from_secs(5),
+        vec![loopback(12345)],
+    );
+    let mut provider = TcpNetworkProvider::new()
+        .with_deadline_policy(DeadlinePolicy::with_clock(Duration::from_secs(5), clock))
+        .with_resolver(Arc::new(resolver));
+    provider.start_invocation().unwrap();
+    assert_eq!(
+        provider.listen("slow.invalid", 12345),
+        Err(NetworkFailure::ListenFailed)
+    );
+    provider.settle();
+}
+
+#[test]
 fn a_bounded_accept_stops_waiting_at_the_deadline() {
     let reservation = TcpListener::bind(("127.0.0.1", 0)).expect("loopback bind");
     let port = reservation.local_addr().expect("local address").port();

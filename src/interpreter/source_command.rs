@@ -306,7 +306,8 @@ fn evaluate_admitted<'a>(
     // Reborrow the trait object for the evaluator's shorter lifetime.
     let mut network = None;
     if let Some(provider) = provider {
-        network = Some(network::NetworkState::new(provider));
+        // This profile admits HTTPS requests only, each under its own limits.
+        network = Some(network::NetworkState::new(provider, None));
     }
     let command_input = CommandInputState {
         network,

@@ -284,7 +284,15 @@ impl Sources {
                     ),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/native_profile.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/project_goals.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/verified_native.rs",
                     ),
                     read(repository, "src/cli/fused_profile.rs"),
                     read(repository, "src/fused_source.rs"),

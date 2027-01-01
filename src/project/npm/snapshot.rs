@@ -89,19 +89,21 @@ impl ProjectSnapshot {
     /// The scalar Web package is an ES module already; npm also needs its
     /// name and version.
     fn build_scalar_npm(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
+        let production = self.production_revision();
         let prepared = crate::wasm::prepare_project_web_with_scalar_exports(
-            &self.public_api_program,
-            self.manifest.name(),
-            &self.project_revision,
-            &self.workspace_revision,
-            self.semantic.graph_digest(),
-            self.manifest.entry(),
-            self.manifest.web_exports(),
+            &production.public_api_program,
+            production.manifest.name(),
+            &production.project_revision,
+            &production.workspace_revision,
+            production.semantic.graph_digest(),
+            production.manifest.entry(),
+            production.manifest.web_exports(),
         )
         .map_err(|error| vec![error])?;
+        let package = scalar_package_json(&production.manifest);
         self.recheck()?;
         prepared
-            .publish_npm(&scalar_package_json(&self.manifest), output)
+            .publish_npm(&package, output)
             .map_err(|error| vec![error])?;
         self.published_subject = Some(NPM_PUBLICATION_SUBJECT);
         self.recheck()

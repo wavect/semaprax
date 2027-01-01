@@ -1,3 +1,24 @@
+## Separate test packages and add bounded data operations
+
+- Pin [test-only dependencies](docs/PROJECT-DEPENDENCIES-V1.md) separately
+  in scalar projects. Production imports of those packages are refused with
+  `SPX-J148` (#3842).
+- Require [named fields](docs/STATIC-PROTOCOL-CONFORMANCE-V1.md#required-fields-on-a-function)
+  on a generic parameter and retain each record's nominal identity (#3888).
+- Read strided, transposed or broadcast [array views](std/array-view/README.md)
+  over a borrowed slice without allocating a repeated input (#3865).
+- Let a helper consume network chunks inside a loop, sharing one stream
+  deadline and byte budget across calls (#3849).
+- Locate the function denied at the depth limit with the opt-in
+  [native and Wasm emitters](docs/CALL-DEPTH-SITES-V1.md) (#3827).
+- Stream replies from a [stateful loopback handler](docs/HTTP-APPLICATION-ROUTING-V1.md#stateful-streaming-handler)
+  and bound the time, bytes and connections it can use (#3884).
+- Compare checked [matrix kernels](benchmarks/matrix-multiply-v1/README.md)
+  and fall back to scalar order when overflow is possible (#3866).
+- Reuse verified source in single-file native builds and measure the
+  [individual phases](docs/WORKFLOW-PROFILING-V1.md#native-edit-to-build-measurement)
+  of each edit (#3918).
+
 ## Run SQLite services, install tools and verify returned data
 
 - Select the [SQLite service adapter](docs/REFERENCE-SERVICE-HOST-V1.md#sqlite-state)

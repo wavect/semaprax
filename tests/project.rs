@@ -301,6 +301,8 @@ mod static_text_returns;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/test_dependencies_v1.rs"]
+mod test_dependencies_v1;
 #[path = "project/tuple_modules.rs"]
 mod tuple_modules;
 #[path = "project/type_imports.rs"]

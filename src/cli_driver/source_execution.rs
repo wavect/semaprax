@@ -1,34 +1,24 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
-
 use super::*;
-
-#[path = "source_execution/web_refusal.rs"]
-mod web_refusal;
-
-#[path = "source_execution/failure_site.rs"]
-mod failure_site;
-
 #[path = "source_execution/contract_detail.rs"]
 pub(crate) mod contract_detail;
-
+#[path = "source_execution/failure_site.rs"]
+mod failure_site;
 #[path = "source_execution/https.rs"]
 mod https;
-
 #[path = "source_execution/native_fault.rs"]
 mod native_fault;
-
 #[path = "source_execution/status_meaning.rs"]
 mod status_meaning;
+#[path = "source_execution/web_refusal.rs"]
+mod web_refusal;
 use status_meaning::{meaning_with, single_file_meaning};
-
 #[path = "source_execution/project_program.rs"]
 pub(super) mod project_program;
 pub(super) use status_meaning::{failure_sentence, status_meaning};
-
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
 pub(super) use command_policy::{print_case, run_with_policy};
-
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
     if args[0] == "interpret" && failure_site::selected(args) {
@@ -52,7 +42,6 @@ pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
         Err(1)
     }
 }
-
 fn contract_trace_options(args: &[String]) -> Result<Option<Vec<String>>, u8> {
     let mut filtered = args[..2].to_vec();
     let mut found = false;
@@ -76,15 +65,12 @@ fn contract_trace_options(args: &[String]) -> Result<Option<Vec<String>>, u8> {
     }
     Ok(found.then_some(filtered))
 }
-
 #[cfg(test)]
 mod contract_trace_option_tests {
     use super::contract_trace_options;
-
     fn args(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_owned()).collect()
     }
-
     #[test]
     fn contract_trace_flag_never_consumes_an_argument_value() {
         let value = args(&[
@@ -111,7 +97,6 @@ mod contract_trace_option_tests {
         assert!(contract_trace_options(&duplicate).is_err());
     }
 }
-
 pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8> {
     let (function, arguments, options) = interpret_options(args)?;
     if !arguments.is_empty() {
@@ -140,9 +125,13 @@ pub(super) mod diagnostic_pages;
 mod fused_profile;
 #[path = "source_execution/matrix.rs"]
 pub(super) mod matrix;
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "source_execution/native_profile.rs"]
+mod native_profile;
 #[path = "source_execution/project_goals.rs"]
 mod project_goals;
-
+#[path = "source_execution/verified_native.rs"]
+mod verified_native;
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
 }
@@ -155,13 +144,7 @@ pub(super) fn checked_with_text(
     path: &Path,
     json: bool,
 ) -> Result<(semaprax::ast::Program, String), u8> {
-    let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
-    let diagnostics = verify::verify(&program);
-    if diagnostics.iter().any(|item| item.severity.is_error()) {
-        Err(report(&diagnostics, json))
-    } else {
-        Ok((program, text))
-    }
+    verified_native::checked(path, json).map(|(source, text)| (source.into_program(), text))
 }
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
@@ -277,26 +260,37 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         report_source_build_success(options, "native byte partition executable", output, None);
         return Ok(());
     }
-    let (program, text) = checked_with_text(input, options.json)?;
-    let refused = |error: Diagnostic| report(&in_file(&program, error), options.json);
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let profile = native_profile::begin(&options.target)?;
+    let (source, text) = verified_native::checked(input, options.json)?;
+    let program = source.program();
+    let refused = |error: Diagnostic| report(&in_file(program, error), options.json);
     match options.target.as_str() {
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = native_source(&program).map_err(refused)?;
+            #[cfg(feature = "unstable-workflow-profiling")]
+            native_profile::lap(native_profile::Phase::Reservation);
+            #[cfg(feature = "unstable-workflow-profiling")]
+            let c_source = native_profile::emission(|| verified_native::native_source(&source));
+            #[cfg(not(feature = "unstable-workflow-profiling"))]
+            let c_source = verified_native::native_source(&source);
+            let c_source = c_source.map_err(refused)?;
             publish_native_source(&c_source, destination, options.json)?;
             report_source_build_success(options, "native executable", output, None);
+            #[cfg(feature = "unstable-workflow-profiling")]
+            native_profile::finish(profile);
         }
         "web" | "wasm" => {
             // A receipt claims a whole file, so there nothing may be left out.
             match (options.certify, options.exports.is_empty()) {
-                (true, true) => wasm::build_web_through_host(&program, output),
+                (true, true) => wasm::build_web_through_host(program, output),
                 (true, false) => wasm::build_web_with_scalar_exports_through_host(
-                    &program,
+                    program,
                     output,
                     &options.exports,
                 ),
-                (false, _) => web_package(&program, output, &options.exports),
+                (false, _) => web_package(program, output, &options.exports),
             }
             .map_err(refused)?;
             if options.certify {
@@ -310,7 +304,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 .function
                 .as_deref()
                 .expect("validated build options");
-            let bundle = codegen::build_native_callable_bundle(&program, function, output)
+            let bundle = codegen::build_native_callable_bundle(program, function, output)
                 .map_err(refused)?;
             if options.json {
                 report_source_build_success(
@@ -344,7 +338,7 @@ fn in_file(program: &semaprax::ast::Program, mut error: Diagnostic) -> Vec<Diagn
 /// writes files or reads the environment takes `--allow-write`, `--allow-read`
 /// and `--allow-env` itself.
 pub(super) fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
-    or_what_main_reaches(program, native_source_of)
+    or_what_main_reaches(program, verified_native::native_source_of)
 }
 
 /// `emit` of `program`, or, where the build refuses it, of `program` without
@@ -378,16 +372,6 @@ fn web_package(
         Some(part) => build(&part),
         None => Err(error),
     })
-}
-
-fn native_source_of(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
-    if semaprax::source_grants::selects(&program.permits) {
-        codegen::emit_c_with_source_grants(program)
-    } else if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_c_with_source_command(program)
-    } else {
-        codegen::emit_c(program)
-    }
 }
 
 /// Write the Kernel-0 receipt of the module published for `source` beside it.
@@ -434,10 +418,16 @@ fn publish_native_source(
             json,
         )
     })?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Scratch);
     destination
         .publish(scratch.path())
         .map_err(|error| report(&[error], json))?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Publication);
     let _ = scratch.cleanup();
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Scratch);
     Ok(())
 }
 

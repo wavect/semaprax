@@ -168,9 +168,10 @@ pub struct ProjectNativeSdkSubject<'a> {
 
 impl<'a> ProjectNativeSdkSubject<'a> {
     fn new(snapshot: &'a ProjectSnapshot) -> Result<Self, Vec<Diagnostic>> {
-        let mut exports = Vec::with_capacity(snapshot.manifest.web_exports().len());
-        for stable_id in snapshot.manifest.web_exports() {
-            let function = snapshot
+        let revision = snapshot.production_revision();
+        let mut exports = Vec::with_capacity(revision.manifest.web_exports().len());
+        for stable_id in revision.manifest.web_exports() {
+            let function = revision
                 .semantic
                 .rename_function(stable_id)
                 .ok_or_else(|| subject_error("manifest export is absent from Project semantics"))?;
@@ -186,17 +187,17 @@ impl<'a> ProjectNativeSdkSubject<'a> {
             });
         }
         Ok(Self {
-            canonical_manifest: snapshot.manifest.to_canonical_toml(),
-            project_name: snapshot.manifest.name(),
-            project_revision: &snapshot.project_revision,
-            workspace_revision: &snapshot.workspace_revision,
-            project_schema: snapshot.manifest.schema(),
-            project_graph_schema: snapshot.semantic.graph_schema(),
-            project_graph_digest: snapshot.semantic.graph_digest(),
-            entry_module: snapshot.manifest.entry(),
-            sources: &snapshot.sources,
+            canonical_manifest: revision.manifest.to_canonical_toml(),
+            project_name: revision.manifest.name(),
+            project_revision: &revision.project_revision,
+            workspace_revision: &revision.workspace_revision,
+            project_schema: revision.manifest.schema(),
+            project_graph_schema: revision.semantic.graph_schema(),
+            project_graph_digest: revision.semantic.graph_digest(),
+            entry_module: revision.manifest.entry(),
+            sources: &revision.sources,
             exports,
-            program: &snapshot.public_api_program,
+            program: &revision.public_api_program,
         })
     }
 

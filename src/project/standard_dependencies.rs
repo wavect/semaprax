@@ -42,6 +42,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.array.view",
+        path: "dependencies/std.array.view/0.1.0/view.spx",
+        source: include_str!("../../std/array-view/src/view.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.async",
         path: "dependencies/std.async/0.1.0/async.spx",
         source: include_str!("../../std/async/src/async.spx"),
@@ -406,7 +412,11 @@ pub(super) fn extend_sources(
 ) -> Result<(), Vec<Diagnostic>> {
     let mut selected = BTreeSet::new();
     let mut pending = Vec::new();
-    for dependency in manifest.dependencies() {
+    for dependency in manifest
+        .dependencies()
+        .iter()
+        .chain(manifest.test_dependencies())
+    {
         let Some(package) = admit(manifest, dependency)? else {
             continue;
         };
@@ -461,6 +471,7 @@ fn admit(
         if manifest
             .dependency_sources()
             .iter()
+            .chain(manifest.test_dependency_sources())
             .any(|source| source.name() == name)
         {
             return Ok(None);

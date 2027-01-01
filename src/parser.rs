@@ -860,11 +860,12 @@ impl Parser {
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let follows = match bound {
             Some(_) if follows.is_some() || self.class_self.is_some() => {
-                return Err(
-                    self.error_here("SPX-P106", "a protocol bound needs an ordinary function")
-                );
+                return Err(self.error_here(
+                    "SPX-P106",
+                    "a type parameter bound needs an ordinary function",
+                ));
             }
-            Some(name) => Some(Box::new(FunctionAnnex::ProtocolBound(name))),
+            Some(bound) => Some(Box::new(bound)),
             None => follows,
         };
         let mut requires = Vec::new();

@@ -108,12 +108,18 @@ pub(super) fn scan<'a>(lines: &[&'a str]) -> Result<Vec<Table<'a>>, Vec<Diagnost
 
 // Run only on a semantic range error, after the grammar has proved the
 // key and table unique. Reuse the held text instead of reopening the path.
-pub(super) fn dependency(lines: &[&str], name: &str, errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
+pub(super) fn dependency(
+    lines: &[&str],
+    table: &str,
+    name: &str,
+    errors: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    let header = format!("[{table}]");
     let mut offset = 0;
     let mut selected = false;
     for (index, line) in lines.iter().enumerate() {
         if line.starts_with('[') {
-            selected = *line == "[dependencies]";
+            selected = *line == header;
         }
         if selected && line.split_once(" = ").is_some_and(|(key, _)| key == name) {
             let span = Span {

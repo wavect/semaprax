@@ -126,7 +126,7 @@ pub(super) fn append_heap_global(
     globals.extend([I32, 0x01, 0x41]);
     write_i64(globals, i64::from(start));
     globals.push(0x0b);
-    Some(base + call_admission::GLOBAL_COUNT)
+    Some(base + call_admission::global_count())
 }
 
 pub(in crate::wasm) fn emit_heap_reset(body: &mut Vec<u8>, global: Option<u32>, start: u32) {

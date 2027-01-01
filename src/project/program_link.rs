@@ -387,9 +387,11 @@ struct Inputs {
     sources: Vec<SemanticWorkspaceSource>,
 }
 
-/// Whether the joined linker takes a Project with this manifest.
+/// Whether the joined linker takes a Project with this manifest. It joins the
+/// test module with the rest, so it cannot keep test packages out of artifacts.
 fn joinable(manifest: &ProjectManifest) -> bool {
     manifest.project_profile() == ProjectProfile::ScalarV1
+        && manifest.test_dependencies().is_empty()
         && manifest.law_sources().is_empty()
         && manifest.rust_async_exports().is_empty()
 }

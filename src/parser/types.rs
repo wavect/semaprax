@@ -3,7 +3,10 @@
 //! `parser.rs` so the grammar root stays under its module-size budget; the
 //! methods are ordinary `Parser` methods and share its private state.
 
-use crate::ast::{Expr, ExprKind, ModuleUseKind, Span, Type, TypeParameterDeclaration};
+use crate::ast::{
+    Expr, ExprKind, FieldRequirement, FunctionAnnex, ModuleUseKind, Span, Type,
+    TypeParameterDeclaration,
+};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -294,7 +297,7 @@ impl Parser {
 
     pub(super) fn function_type_parameters(
         &mut self,
-    ) -> Result<(Vec<TypeParameterDeclaration>, Option<String>), Diagnostic> {
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<FunctionAnnex>), Diagnostic> {
         if !self.at(&TokenKind::Lt)
             || !matches!(
                 self.tokens.get(self.cursor + 2).map(|t| &t.kind),
@@ -305,13 +308,41 @@ impl Parser {
         }
         self.bump();
         let (name, span) = self.type_binding("generic type parameter")?;
-        self.expect(&TokenKind::Colon, "`:` before protocol bound")?;
-        let (protocol, _) = self.ident("protocol name")?;
-        self.expect(&TokenKind::Gt, "`>` after protocol bound")?;
-        Ok((
-            vec![TypeParameterDeclaration { name, span }],
-            Some(protocol),
-        ))
+        self.expect(&TokenKind::Colon, "`:` before type parameter bound")?;
+        // `has` before `>` is still a protocol of that name.
+        let bound = if self.at_keyword("has") && self.follows(|_| true) {
+            self.bump();
+            FunctionAnnex::FieldBound(self.required_fields()?)
+        } else {
+            FunctionAnnex::ProtocolBound(self.ident("protocol name")?.0)
+        };
+        self.expect(&TokenKind::Gt, "`>` after type parameter bound")?;
+        Ok((vec![TypeParameterDeclaration { name, span }], Some(bound)))
+    }
+
+    /// `amount: i64, label: string` after `has`.
+    fn required_fields(&mut self) -> Result<Vec<FieldRequirement>, Diagnostic> {
+        let mut fields: Vec<FieldRequirement> = Vec::new();
+        loop {
+            if fields.len() == 16 {
+                return Err(self.error_here("SPX-P106", "a bound requires at most 16 fields"));
+            }
+            let (name, span) = self.ident("required field name")?;
+            if fields.iter().any(|field| field.name == name) {
+                return Err(Diagnostic::error(
+                    "SPX-P106",
+                    format!("field `{name}` is required twice"),
+                    span,
+                )
+                .at_path(&self.path));
+            }
+            self.expect(&TokenKind::Colon, "`:` after required field name")?;
+            let ty = self.ty()?;
+            fields.push(FieldRequirement { name, ty });
+            if !self.take(&TokenKind::Comma) {
+                return Ok(fields);
+            }
+        }
     }
 
     /// What may stand between the name of a record or variant and its `{`: type

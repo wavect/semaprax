@@ -74,6 +74,16 @@ pub(in super::super) fn write_function(
         function.type_parameters.as_slice(),
     ) {
         write!(output, "<{}: {bound}>", parameter.name).unwrap();
+    } else if let (Some(fields), [parameter]) =
+        (function.field_bound(), function.type_parameters.as_slice())
+    {
+        write!(output, "<{}: has ", parameter.name).unwrap();
+        for (index, field) in fields.iter().enumerate() {
+            let separator = if index > 0 { ", " } else { "" };
+            write!(output, "{separator}{}: ", field.name).unwrap();
+            write_type(output, &field.ty);
+        }
+        output.write_char('>').unwrap();
     } else {
         write_type_parameters(output, &function.type_parameters);
     }

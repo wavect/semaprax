@@ -196,8 +196,9 @@ fn main() -> i64
 | `net_close(handle)` | none; settles the handle |
 
 Calls run only through an injected provider, so tests can use a fixed one.
-`net_recv` returns an owned value and is not allowed inside a `while` body
-(`SPX-T270`): receive first, then inspect the bytes in the loop.
+`net_recv` returns an owned value and is not allowed directly inside a `while`
+body (`SPX-T270`). To read a stream, call a helper in the loop that receives one
+chunk and returns only Copy state, such as a count or a flat record.
 
 ## TLS and listeners
 

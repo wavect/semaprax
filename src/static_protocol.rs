@@ -681,7 +681,7 @@ fn workspace_type_key(
     Ok(format!("{identity}<{}>", arguments.join(",")))
 }
 
-fn visit_ids<'a>(
+pub(crate) fn visit_ids<'a>(
     program: &'a dyn ProgramSource,
     mut visit: impl FnMut(&'a str) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {

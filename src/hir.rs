@@ -799,7 +799,7 @@ pub fn analyze(program: &Program) -> Analysis {
         }
     };
     let program = lowered.as_ref().unwrap_or(program);
-    let diagnostics = source_verify::verify(program);
+    let diagnostics = crate::verify::source_pass(program);
     if diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity.is_error())
@@ -809,7 +809,29 @@ pub fn analyze(program: &Program) -> Analysis {
             resolved: None,
         };
     }
+    analyze_verified(program, diagnostics)
+}
 
+/// [`resolve`] without a second source pass, where the handoff holds the very
+/// program that passed. Any other program takes the whole of [`resolve`].
+pub(crate) fn resolve_verified_source(
+    source: &crate::verify::VerifiedSource,
+) -> Result<ResolvedProgram, Vec<Diagnostic>> {
+    let Some(program) = source.directly_verified() else {
+        return resolve(source.program());
+    };
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Resolve);
+    // `resolve` also drops the warnings of a program that resolves.
+    let Analysis {
+        diagnostics,
+        resolved,
+    } = analyze_verified(program, Vec::new());
+    resolved.ok_or(diagnostics)
+}
+
+/// Resolve the program that the source verifier accepted with `diagnostics`.
+fn analyze_verified(program: &Program, diagnostics: Vec<Diagnostic>) -> Analysis {
     // The ordinary caller captures only its existing invocation ledger. A
     // setup-short compatibility call retains the original owned diagnostic
     // route; initial report setup is not claimed funded by this activation.

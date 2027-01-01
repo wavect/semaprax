@@ -169,6 +169,7 @@ pub mod conformance;
 mod construction_fusion;
 pub mod cxx_shim;
 pub mod declared_inputs;
+pub mod depth_site;
 pub mod diagnostic;
 #[doc(hidden)]
 pub mod digest_hex;

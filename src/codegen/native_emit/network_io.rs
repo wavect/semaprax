@@ -152,10 +152,11 @@ fn emit_constants(output: &mut impl COutput) {
          #define SPX_NETWORK_WAIT_READABLE_V1 UINT64_C({wait_readable})\n\
          #define SPX_NETWORK_WAIT_CLOSED_V1 UINT64_C({wait_closed})\n\
          #define SPX_NETWORK_IO_TIMEOUT_MILLIS_V1 {io_timeout_millis}\n\
-         /* The aggregate operation deadline. A host may select a shorter one\n\
-            at compile time; `spx_network_deadline_start_v1` clamps every\n\
-            selection to SPX_NETWORK_MAX_WAIT_MILLIS_V1, so no configuration\n\
-            path produces an unbounded operation. */\n\
+         /* The one deadline all operations of an invocation share. A host may\n\
+            select a shorter one at compile time;\n\
+            `spx_network_deadline_start_v1` clamps every selection to\n\
+            SPX_NETWORK_MAX_WAIT_MILLIS_V1, so no configuration path produces\n\
+            an unbounded operation. */\n\
          #if !defined(SPX_NETWORK_OPERATION_DEADLINE_MILLIS_V1)\n\
          #define SPX_NETWORK_OPERATION_DEADLINE_MILLIS_V1 UINT64_C({operation_deadline_millis})\n\
          #endif",
@@ -228,9 +229,23 @@ typedef size_t spx_net_len_v1;
 #endif
 #endif
 
+/* One aggregate deadline, on a monotonic clock. The runner starts it once for
+   the invocation. Name resolution, every candidate address, every partial
+   write, every retried read, and every readiness wait of every operation draw
+   down this single budget; nothing restarts it. This is distinct from the
+   per-syscall timeout the socket options below enforce and from the
+   evaluator's byte/handle invocation budget. */
+struct spx_network_deadline_v1 {
+    uint64_t expires_at_millis;
+};
+
+static uint64_t spx_network_monotonic_millis_v1(void);
+
 struct spx_network_state_v1 {
     /* False until the runner grants network authority for this invocation. */
     bool granted;
+    /* Started with the grant. A zeroed deadline has always passed. */
+    struct spx_network_deadline_v1 deadline;
     /* Handles issued so far; handles are dense 1..=opened and never reused. */
     uint64_t opened;
     /* Cumulative sent plus received payload bytes. */
@@ -314,32 +329,29 @@ static __attribute__((unused)) int spx_network_poll_v1(spx_net_socket_v1 socket_
     memset(&descriptor, 0, sizeof(descriptor));
     descriptor.fd = socket_handle;
     descriptor.events = events;
-    int ready;
-    do {
-        ready = poll(&descriptor, 1u, timeout_ms);
-    } while (ready < 0 && errno == EINTR);
-    return ready;
+    /* An interrupted poll resumes with what is left of its own timeout. */
+    uint64_t started = spx_network_monotonic_millis_v1();
+    for (;;) {
+        uint64_t elapsed = spx_network_monotonic_millis_v1() - started;
+        int left = elapsed >= (uint64_t)timeout_ms ? 0 : timeout_ms - (int)elapsed;
+        int ready = poll(&descriptor, 1u, left);
+        if (ready >= 0 || errno != EINTR) return ready;
+        if (left == 0) return 0;
+    }
 #endif
 }
-
-/* One aggregate operation deadline, on a monotonic clock. Name resolution,
-   every candidate address, every partial write, every retried read, and every
-   readiness wait draw down this single budget; nothing restarts it. This is
-   distinct from the per-syscall timeout the socket options below enforce and
-   from the evaluator's byte/handle invocation budget. */
-struct spx_network_deadline_v1 {
-    uint64_t expires_at_millis;
-};
 
 static __attribute__((unused)) uint64_t spx_network_monotonic_millis_v1(void) {
 #if defined(_WIN32)
     return (uint64_t)GetTickCount64();
 #else
+    /* An unreadable clock reports the end of time, so every deadline passes
+       instead of never passing. */
     struct timespec now;
 #if defined(CLOCK_MONOTONIC)
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return UINT64_C(0);
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return UINT64_MAX;
 #else
-    if (clock_gettime(CLOCK_REALTIME, &now) != 0) return UINT64_C(0);
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0) return UINT64_MAX;
 #endif
     return (uint64_t)now.tv_sec * UINT64_C(1000) + (uint64_t)(now.tv_nsec / 1000000L);
 #endif
@@ -351,7 +363,8 @@ static __attribute__((unused)) struct spx_network_deadline_v1 spx_network_deadli
     uint64_t budget = SPX_NETWORK_OPERATION_DEADLINE_MILLIS_V1;
     if (budget > SPX_NETWORK_MAX_WAIT_MILLIS_V1) budget = SPX_NETWORK_MAX_WAIT_MILLIS_V1;
     struct spx_network_deadline_v1 deadline;
-    deadline.expires_at_millis = spx_network_monotonic_millis_v1() + budget;
+    uint64_t now = spx_network_monotonic_millis_v1();
+    deadline.expires_at_millis = now > UINT64_MAX - budget ? UINT64_C(0) : now + budget;
     return deadline;
 }
 
@@ -729,10 +742,9 @@ static __attribute__((unused)) spx_status_token spx_host_net_connect_v1(
     if (snprintf(port_text, sizeof(port_text), "%u", (unsigned)port) <= 0) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_INVALID_ENDPOINT_V1);
     }
-    /* The aggregate deadline starts before resolution, so a slow name service
-       draws down the same budget the connection attempts spend. Resolution is
-       inside the deadline, not before it. */
-    struct spx_network_deadline_v1 deadline = spx_network_deadline_start_v1();
+    /* A slow name service draws down the same invocation budget the connection
+       attempts spend. Resolution is inside the deadline, not before it. */
+    struct spx_network_deadline_v1 deadline = state->deadline;
     struct addrinfo *candidates = NULL;
     if (!spx_network_resolve_bounded_v1(host_name, port_text, deadline, &candidates)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_CONNECT_FAILED_V1);
@@ -758,6 +770,10 @@ static __attribute__((unused)) spx_status_token spx_host_net_connect_v1(
     }
     freeaddrinfo(candidates);
     if (connected == SPX_NET_INVALID_SOCKET_V1) {
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_CONNECT_FAILED_V1);
+    }
+    if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+        spx_network_close_socket_v1(connected);
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_CONNECT_FAILED_V1);
     }
     state->sockets[state->opened] = connected;
@@ -791,7 +807,10 @@ static __attribute__((unused)) spx_status_token spx_host_net_send_v1(
     }
     /* One deadline covers every partial write, so a peer that accepts one byte
        at a time cannot extend the operation past its budget. */
-    struct spx_network_deadline_v1 deadline = spx_network_deadline_start_v1();
+    struct spx_network_deadline_v1 deadline = state->deadline;
+    if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
+    }
     uint64_t sent = UINT64_C(0);
     while (sent < value.len) {
         uint64_t remaining = UINT64_C(0);
@@ -813,6 +832,9 @@ static __attribute__((unused)) spx_status_token spx_host_net_send_v1(
             return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
         }
         sent += (uint64_t)written;
+    }
+    if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     state->total_bytes += value.len;
     *result_out = value.len;
@@ -840,11 +862,14 @@ static __attribute__((unused)) spx_status_token spx_host_net_recv_v1(
     if (!spx_network_lookup_v1(state, handle, &socket_handle)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_UNKNOWN_HANDLE_V1);
     }
+    struct spx_network_deadline_v1 deadline = state->deadline;
+    if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
+    }
     if (max == UINT64_C(0)) return SPX_STATUS_SUCCESS;
-    struct spx_network_deadline_v1 deadline = spx_network_deadline_start_v1();
     spx_net_ssize_v1 received =
         spx_network_recv_once_v1(socket_handle, state->scratch, max, 0, deadline);
-    if (received < 0) {
+    if (received < 0 || spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     if (received == 0) return SPX_STATUS_SUCCESS;
@@ -884,11 +909,14 @@ static __attribute__((unused)) spx_status_token spx_host_net_stream_stdout_v1(
     if (!spx_network_lookup_v1(state, handle, &socket_handle)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_UNKNOWN_HANDLE_V1);
     }
+    struct spx_network_deadline_v1 deadline = state->deadline;
+    if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
+    }
     if (max == UINT64_C(0)) return SPX_STATUS_SUCCESS;
-    struct spx_network_deadline_v1 deadline = spx_network_deadline_start_v1();
     spx_net_ssize_v1 received =
         spx_network_recv_once_v1(socket_handle, state->scratch, max, 0, deadline);
-    if (received < 0) {
+    if (received < 0 || spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     if (received == 0) return SPX_STATUS_SUCCESS;
@@ -935,13 +963,13 @@ static __attribute__((unused)) spx_status_token spx_host_net_wait_v1(
     if (!spx_network_lookup_v1(state, handle, &socket_handle)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_UNKNOWN_HANDLE_V1);
     }
-    /* The program's own timeout caps the wait; the operation deadline caps it
-       again, so a readiness wait can never outlast the aggregate budget. */
-    struct spx_network_deadline_v1 deadline = spx_network_deadline_start_v1();
+    /* The program's own timeout caps the wait; the invocation deadline caps it
+       again. A wait the deadline ended is a failure, not a quiet interval the
+       program could treat as its own timeout. */
+    struct spx_network_deadline_v1 deadline = state->deadline;
     uint64_t remaining = UINT64_C(0);
     if (!spx_network_deadline_slice_v1(deadline, &remaining)) {
-        *result_out = SPX_NETWORK_WAIT_TIMEOUT_V1;
-        return SPX_STATUS_SUCCESS;
+        return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     if (timeout_ms < remaining) remaining = timeout_ms;
     if (remaining > (uint64_t)INT_MAX) remaining = (uint64_t)INT_MAX;
@@ -950,13 +978,16 @@ static __attribute__((unused)) spx_status_token spx_host_net_wait_v1(
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     if (ready == 0) {
+        if (spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
+            return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
+        }
         *result_out = SPX_NETWORK_WAIT_TIMEOUT_V1;
         return SPX_STATUS_SUCCESS;
     }
     uint8_t probe = UINT8_C(0);
     spx_net_ssize_v1 peeked =
         spx_network_recv_once_v1(socket_handle, &probe, UINT64_C(1), MSG_PEEK, deadline);
-    if (peeked < 0) {
+    if (peeked < 0 || spx_network_deadline_remaining_v1(deadline) == UINT64_C(0)) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_TRANSFER_FAILED_V1);
     }
     *result_out = peeked == 0 ? SPX_NETWORK_WAIT_CLOSED_V1 : SPX_NETWORK_WAIT_READABLE_V1;
@@ -1029,6 +1060,7 @@ pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
     struct spx_network_command_state_v1 state = {{0}};
     state.command.input = input;
     state.network.granted = true;
+    state.network.deadline = spx_network_deadline_start_v1();
     struct spx_context spx_ctx = {{0}};
     if (!spx_context_init(
         &spx_ctx,

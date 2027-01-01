@@ -207,16 +207,16 @@ int main(void) {
 "#;
 
 #[derive(Debug, PartialEq, Eq)]
-struct HarnessOutcome {
-    ok: bool,
-    success: bool,
-    matched: bool,
-    domain: String,
-    code: u32,
-    stdout: Vec<u8>,
+pub(super) struct HarnessOutcome {
+    pub(super) ok: bool,
+    pub(super) success: bool,
+    pub(super) matched: bool,
+    pub(super) domain: String,
+    pub(super) code: u32,
+    pub(super) stdout: Vec<u8>,
 }
 
-fn run_harness(generated: &str, label: &str) -> HarnessOutcome {
+pub(super) fn run_harness(generated: &str, label: &str) -> HarnessOutcome {
     run_harness_with(generated, label, "", &[])
 }
 
@@ -224,7 +224,7 @@ fn run_harness(generated: &str, label: &str) -> HarnessOutcome {
 /// compiler flags. The appended text is how a case injects a fault: it lands
 /// in the same translation unit as the emitted adapter and defines the libc
 /// symbol the adapter calls, so the *shipped* text is what runs.
-fn run_harness_with(
+pub(super) fn run_harness_with(
     generated: &str,
     label: &str,
     injected: &str,

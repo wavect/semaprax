@@ -44,6 +44,8 @@ mod bounded_stdout_transcript;
 mod byte_outcome_helpers;
 #[path = "useful_data/byte_slice_for_runtime.rs"]
 mod byte_slice_for_runtime;
+#[path = "useful_data/call_depth_site.rs"]
+mod call_depth_site;
 #[path = "useful_data/call_limits.rs"]
 mod call_limits;
 #[path = "useful_data/catalog_normalizer_application.rs"]
@@ -109,6 +111,10 @@ mod long_texts;
 mod long_writes;
 #[path = "useful_data/native.rs"]
 mod native;
+#[path = "useful_data/network_chunk_consumption.rs"]
+mod network_chunk_consumption;
+#[path = "useful_data/network_http_handler.rs"]
+mod network_http_handler;
 #[path = "useful_data/network_io_interpreter.rs"]
 mod network_io_interpreter;
 #[cfg(unix)]

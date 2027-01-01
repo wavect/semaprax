@@ -21,6 +21,8 @@ pub(super) struct BuiltProject {
     pub(super) source_agents: Vec<super::ResolvedSourceAgent>,
     pub(super) agent_definitions: Vec<crate::agent_definition::CompiledAgentDefinition>,
     pub(super) agent_interaction_contract_facts: Option<super::AgentInteractionContractFacts>,
+    /// The separate build for artifacts, when the manifest has test packages.
+    pub(super) production: Option<Box<super::ProjectRevision>>,
 }
 
 /// Build and validate the complete manifest-owned Project from already-owned
@@ -60,6 +62,7 @@ fn prepare_workspace_sources(
     super::std_collections::authenticate_no_export_package(manifest, sources)?;
     super::std_mem::authenticate_no_export_package(manifest, sources)?;
     super::standard_dependencies::extend_sources(manifest, sources)?;
+    super::test_dependencies::require_isolated(manifest, sources)?;
     sources.sort_by(|left, right| left.path.cmp(&right.path));
     let paths = sources
         .iter()
@@ -265,7 +268,7 @@ fn finish_build(
                 manifest.web_exports()
             },
             profile: manifest.project_profile(),
-            dependency_anchors: !manifest.dependency_sources().is_empty(),
+            dependency_anchors: manifest.has_package_sources(),
         },
     )?;
     if !super::agent_lowering::source_agents_match_selected_hir(
@@ -349,6 +352,7 @@ fn finish_build(
         .collect();
     sources.append(&mut law_source_facts);
     sources.sort_by(|left, right| left.path.cmp(&right.path));
+    let production = super::test_dependencies::production(manifest, &sources)?;
     Ok(BuiltProject {
         sources,
         law_modules,
@@ -363,6 +367,7 @@ fn finish_build(
         source_agents,
         agent_definitions,
         agent_interaction_contract_facts,
+        production,
     })
 }
 

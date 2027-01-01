@@ -238,9 +238,11 @@ mod ast {
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });
+    codec_struct!(FieldRequirement { name, ty });
     codec_enum!(FunctionAnnex {
         0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law,
-        3 => Refinement, 4 => Refined { inputs, result }, 5 => ProtocolBound(name)
+        3 => Refinement, 4 => Refined { inputs, result }, 5 => ProtocolBound(name),
+        6 => FieldBound(fields)
     });
     codec_struct!(Param {
         name,

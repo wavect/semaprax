@@ -22,6 +22,13 @@ Connection and listener handles occupy one invocation-wide dense 1–8 space in
 the evaluator and are type-checked dynamically. All open streams and listeners
 are released during settlement on success and failure.
 
+`net_wait` also takes a listener handle here. It returns `1` when a peer can be
+accepted at once and `0` after the timeout, and hands out no connection. It
+needs `network.read`; `net_accept` still needs `network.accept`. Under TLS, `1`
+means a TCP peer arrived, not that its handshake will succeed. A provider
+implements `NetworkProvider::wait_listener`; the default refuses with
+`AUTHORITY_DENIED`. Failures use the `semaprax.network.v1` domain of `net_wait`.
+
 `TcpNetworkProvider` uses Rustls and Mozilla roots from `webpki-roots` for
 outbound TLS 1.2/1.3. It authenticates the checked DNS name as the server name.
 An explicit host can install private roots with `with_tls_config`. The provider
@@ -29,13 +36,14 @@ also supports bounded blocking TCP bind/accept and maps raw OS/TLS errors to
 `TLS_FAILED`, `LISTEN_FAILED`, or `ACCEPT_FAILED`.
 
 The TLS client and server lifecycles run under the same caller-selected
-aggregate operation deadline as plain TCP, described in [Bounded Language
-Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md#three-different-bounds). One budget covers name resolution, all candidate addresses and the entire
+deadline as plain TCP, described in [Bounded Language
+Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md#the-invocation-deadline). All
+stream operations of one service command share it, at most 30 seconds in total.
+Only a host calling the provider directly gets a budget per operation. One budget covers name resolution, all candidate addresses and the entire
 handshake. Each socket read or write uses a timeout recalculated from the
 remaining budget. A peer cannot extend the operation by trickling handshake
-bytes. `listen` binds without
-blocking; `accept` and `accept_tls` stop waiting at the deadline and issue no
-handle.
+bytes. `listen` resolves names against the same deadline before binding;
+`accept` and `accept_tls` stop waiting at the deadline and issue no handle.
 
 Fixture v2 preserves v1, adds `tls: true` to outbound and accepted connections,
 and adds a bounded `listeners` array with ordered `accept` queues. npm/Web remain on
@@ -61,6 +69,7 @@ Focused evidence:
 ```sh
 cargo test --locked --lib network_provider::
 cargo test --locked -p semaprax --test useful_data -- network_io_interpreter::hosted_service_profile_executes_tls_and_listen_fixtures --exact
+cargo test --locked -p semaprax --test useful_data -- network_http_handler::
 ```
 
 The admitted provider and source-operation release corpus is hosted green.

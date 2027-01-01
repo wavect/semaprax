@@ -272,9 +272,11 @@ impl Project {
     /// The checked project with the open documents in place.
     pub(super) fn build(&self, checked: &mut Checked) -> Result<Arc<ProjectRevision>> {
         // The files of a package are not listed, so they are read again.
-        let known = match self.manifest.dependency_sources().is_empty() {
-            true => checked.last.iter().position(|last| self.is_text_of(last)),
-            false => None,
+        let known = match !self.manifest.dependency_sources().is_empty()
+            || !self.manifest.test_dependency_sources().is_empty()
+        {
+            false => checked.last.iter().position(|last| self.is_text_of(last)),
+            true => None,
         };
         let revision = match known {
             Some(at) => checked.last.remove(at),
@@ -299,7 +301,9 @@ impl Project {
             .iter()
             .map(|source| ProjectFrontendSource::new(&source.relative, &source.text))
             .collect::<Result<Vec<_>>>()?;
-        if !self.manifest.dependency_sources().is_empty() {
+        if !self.manifest.dependency_sources().is_empty()
+            || !self.manifest.test_dependency_sources().is_empty()
+        {
             // Package members come from the authenticated saved project.
             let manifest = self.real.join(MANIFEST_FILE);
             let saved = project::with_authenticated_project(&manifest, |snapshot| {

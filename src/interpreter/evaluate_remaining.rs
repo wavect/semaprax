@@ -92,8 +92,7 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("unresolved byte view storage root"))?;
                 match (op, source) {
                     (crate::byte_ops::ByteOp::BytesAsSlice, Value::Bytes(value)) => {
-                        if value.allocation == 0 || value.allocation > self.byte_allocation_count()
-                        {
+                        if !self.valid_byte_allocation(value.allocation) {
                             return Err(Flow::Guard(
                                 "owned byte view has an invalid logical allocation",
                             ));

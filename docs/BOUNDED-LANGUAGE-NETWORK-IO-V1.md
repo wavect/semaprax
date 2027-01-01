@@ -57,6 +57,7 @@ beyond the invocation.
 | bytes one `net_recv` or `net_stream_stdout` may deliver (`max`) | 65,536 |
 | cumulative sent plus received bytes per invocation | 1,048,576 |
 | `net_wait` timeout | 30,000 ms |
+| all network operations of one invocation together | 30,000 ms |
 | combined stdout plus stderr transcript | 65,536 |
 
 The host must be nonempty, strict UTF-8, contain no NUL, and fit the length
@@ -66,20 +67,50 @@ bytes would overflow the transcript.
 
 ### Three different bounds
 
-"Thirty seconds" can name three unrelated things, and this tranche keeps them
-apart.
+"Thirty seconds" can name different things, and this tranche keeps them apart.
 
 | Bound | Scope | Selected by | Guarantees |
 | --- | --- | --- | --- |
 | per-syscall timeout | one blocking `recv`, `send`, `poll`, or `connect` | the provider, derived from the deadline | that *one* call returns |
-| operation deadline | one whole provider operation: name resolution, every candidate address, the TLS handshake, every partial write, every retried read, and every readiness wait | the host, when it constructs the provider | the operation returns, whatever the peer or resolver does |
+| invocation deadline | every stream operation of one program invocation: name resolution, every candidate address, the TLS handshake, every partial write, every retried read, and every readiness wait | the host, when it constructs the provider | the provider bounds its waits; a loop cannot renew the time |
 | invocation budget | one program invocation | the language | dense handles `1..=8`, `max` at most 65,536, 1,048,576 cumulative bytes |
 
 The invocation budget bounds *how much* a program transfers, never *how long*
 that takes; evaluator fuel likewise bounds language steps, not time spent
 inside an injected provider.
 
-The operation deadline is monotonic and caller-selected, clamped to a fixed
+### The invocation deadline
+
+The focused deadline checks passed locally for injected providers, loopback
+TCP, native C and Core Wasm.
+
+The deadline starts when the program does and ends at settlement. Operations do
+not get budgets of their own:
+
+- After expiry, connect fails with `CONNECT_FAILED`. Send, receive, stream and
+  wait fail with `TRANSFER_FAILED`. In the
+  [services profile](BOUNDED-NETWORK-SERVICES-V1.md), listen and accept fail
+  with `LISTEN_FAILED` and `ACCEPT_FAILED`. Both transcripts are discarded.
+- `net_wait` waits for the smaller of its timeout and the time left. If the
+  deadline ends the wait, it fails. It does not return `0`.
+- `net_close` and settlement never wait, so they still work after expiry.
+- A provider supplies the deadline through
+  `NetworkProvider::start_invocation`. The default implementation returns
+  `None`. A command with stream permits refuses such a provider with
+  `SPX-F101` before the program runs; HTTPS-only providers need no stream
+  deadline.
+- Fixture lanes use virtual time. A `net_wait` that times out takes exactly its
+  clamped timeout, and nothing else takes time. `deadline_ms` selects the
+  budget.
+- HTTPS requests are outside this deadline and keep their own limits.
+- Time spent computing between operations counts, but does not interrupt the
+  program: a command that makes no further network call can finish late.
+
+A host that calls a `TcpNetworkProvider` directly, without starting an
+invocation, gets a fresh deadline per operation. Long-running native services
+rely on this.
+
+The deadline is monotonic and caller-selected, clamped to a fixed
 safe maximum of 30,000 ms. A host that asks for more is clamped rather than
 refused, so no configuration path produces an unbounded operation. Every
 sub-operation receives the *remaining* duration, so several failing candidate
@@ -101,9 +132,10 @@ is that the caller stops waiting on time and the abandoned work stays
 accounted for. Nothing here promises cancellation a selected host cannot
 enforce.
 
-The generated native C11 adapter carries the same aggregate deadline on a
-monotonic clock across name resolution, candidate addresses, partial writes,
-retried reads, and readiness waits, and derives each per-syscall timeout from
+The generated native C11 adapter starts the same invocation deadline in its
+runner, on a monotonic clock. Name resolution, candidate addresses, partial
+writes, retried reads, and readiness waits share it. If the clock cannot be
+read, the deadline counts as expired. The adapter derives each per-syscall timeout from
 what is left. Its default budget is the fixed safe maximum; a host may select a
 shorter one by defining `SPX_NETWORK_OPERATION_DEADLINE_MILLIS_V1` when it
 compiles the translation unit, and the adapter clamps every selection to the
@@ -176,13 +208,59 @@ while streamed > 0usize {
 ```
 
 `net_wait` and `net_close` are likewise admitted in loop conditions and
-bodies. `net_recv` is not: it produces an owned `Bytes` value, and
-[While Loops v1](WHILE-LOOPS-V1.md) admits only Copy-scalar operations inside
-loops because an owned value created per iteration would need a cleanup edge
-whose count is not statically known. A program that needs the received bytes
-as a value calls `net_recv` once per path outside every loop; a program that
-only forwards them streams. Placing `net_recv` in a loop is `SPX-T270`
-(`command I/O operation `net_recv` is not admitted in while bodies`).
+bodies. A direct `net_recv` in a loop is `SPX-T270`
+(`command I/O operation `net_recv` is not admitted in while bodies`), because
+its owned `Bytes` would need a cleanup edge in the loop itself.
+
+### Consuming chunks in a loop
+
+All 13 chunk consumption regressions passed locally, including the
+fixture, TCP, native C and Core Wasm cases.
+
+To parse or aggregate chunks, receive in a helper and call the helper from the
+loop. The helper's frame owns one chunk. Only Copy state leaves it:
+
+```text
+fn consume(handle: usize, feed: Feed) -> Feed
+    uses { network.read }
+{
+    let chunk = net_recv(handle, 4096usize);
+    let view = bytes_as_slice(chunk);
+    if byte_len(view) == 0usize { return feed with { state: 1usize }; }
+    ...
+}
+
+while feed.state == 0usize && passes < 100usize {
+    passes = passes + 1usize;
+    let ready = net_wait(handle, 50usize);
+    feed = if ready == 0usize { feed } else { consume(handle, feed) };
+    0
+}
+```
+
+- **Cleanup.** The ordinary cleanup plan releases the chunk once, at end of
+  stream, on an early return and on failure. At most one pass is live.
+- **Authority.** The helper, its callers and the module declare `network.read`.
+  A loop call also admits `network.write`, so a helper may send. It admits no
+  other `network.*` effect: connect, listen, accept and close stay direct
+  operations of the loop.
+- **Result.** A helper with `network.read` or `network.write` returns a Copy scalar or flat Copy record to a loop. Other results, including
+  variants, are refused with `SPX-T252`.
+- **Allocation.** `net_recv` may be the only owned-byte allocation the loop body
+  reaches. Another one, or a receive in the condition, is `SPX-T267`. A helper
+  counts as one pass against the 32-site bound, however often it repeats.
+- **Bytes.** The 1,048,576-byte invocation budget covers every pass. Exceeding
+  it is `CAPACITY_EXCEEDED`, which discards both transcripts.
+- **Time.** Every pass draws on the one [invocation
+  deadline](#the-invocation-deadline). When it expires, the next wait or receive
+  fails and both transcripts are discarded. A pass counter and a `net_wait`
+  slice, as above, let the program stop earlier and report its own result.
+- **Framing.** A chunk boundary means nothing. Carry a split UTF-8 sequence or
+  message in the Copy state, and publish only after end of stream shows no
+  sequence or message open.
+
+The interpreter (fixture and TCP), native C11 and the Wasm fixture lane support
+this form. Wasm still has no sockets.
 
 Streamed bytes are observable only after the root result and all cleanup
 settle successfully; a failed path discards both transcripts, exactly as for
@@ -236,7 +314,7 @@ adapter for one invocation:
   handler of the standard library's `test` tier and performs no I/O;
 - the **TCP provider** (interpreter library seam and native runtime) uses
   blocking `std::net` or POSIX/Winsock sockets under one caller-selected
-  aggregate operation deadline (see [three different
+  invocation deadline (see [three different
   bounds](#three-different-bounds)), no TLS, and either an injected bounded
   resolver or the platform resolver on an owned worker. It exists only when a
   host explicitly constructs it; Project v12's CLI and Web lanes construct
@@ -255,6 +333,7 @@ The fixture provider consumes one `semaprax.network-fixture.v1` document:
 ```json
 {
   "schema": "semaprax.network-fixture.v1",
+  "deadline_ms": 30000,
   "connections": [
     {
       "host": "example.org",
@@ -267,6 +346,11 @@ The fixture provider consumes one `semaprax.network-fixture.v1` document:
 }
 ```
 
+- `deadline_ms` is the optional [invocation
+  deadline](#the-invocation-deadline) in virtual milliseconds: an integer from 0
+  (already expired) to 30,000 (the default). Anything else is refused, with
+  `SPX-F110` by the compiler and `TypeError` by npm `createFixture`. Only
+  fixture v1 and v2 accept it.
 - Connections bind in `net_connect` order: the i-th successful connect binds
   the i-th entry, whose `host` and `port` must match exactly or the connect
   fails with `CONNECT_FAILED`.
@@ -277,8 +361,9 @@ The fixture provider consumes one `semaprax.network-fixture.v1` document:
 - `expect_send`, when present, is the exact cumulative byte sequence the
   program must have sent before its first read; a mismatch is
   `TRANSFER_FAILED`.
-- `ready: false` makes the first `net_wait` return `0` once, after which the
-  connection reports readable.
+- `ready: false` makes the first `net_wait` time out once, after which the
+  connection reports readable. The wait returns `0`, or fails if it reached the
+  invocation deadline.
 
 ## Targets
 
@@ -358,6 +443,7 @@ cargo test --locked -p semaprax --test useful_data -- bounded_language_network_i
 cargo test --locked -p semaprax --test useful_data -- network_io_interpreter::
 cargo test --locked -p semaprax --test useful_data -- network_io_native::
 cargo test --locked -p semaprax --test useful_data -- network_io_wasm::
+cargo test --locked -p semaprax --test useful_data -- network_chunk_consumption::
 cargo test --locked -p semaprax --test project -- standard_library::
 cargo test --locked -p semaprax --test project -- manifest_v12::
 cargo test --locked -p semaprax --test examples
@@ -374,6 +460,12 @@ selected budget — a slow resolver, several candidate addresses, a silent
 reader, a stalled writer, a capped readiness wait, and a bounded accept. Each
 one finishes in under a second by advancing an injected clock or selecting a
 short budget, never by waiting out thirty seconds.
+
+`network_chunk_consumption::` covers the invocation deadline. One program with
+two timed-out waits runs under five budgets on the fixture interpreter, native
+C11, the Wasm test facade and the npm runtime, and must end the same way on each.
+Native time is scripted, and its waits are interrupted halfway. A separate case
+runs the receive loop over loopback TCP with a stepping clock.
 
 The native adapter's own deadline behaviour is executed by the `network_io_native::`
 gate, not inferred from the Rust seam. Four cases drive the generated

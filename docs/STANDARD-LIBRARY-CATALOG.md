@@ -148,6 +148,175 @@ fn retry_delay(attempt: i64, ceiling: i64) -> i64
     ensures result >= 1 && result <= ceiling
 ```
 
+## `std.array.view`
+
+Package `std/array-view`, tier `core`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.array.view = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.array.view.view`
+
+A view is only a layout. It holds no data, pointer or loan, so it cannot
+dangle. Every read takes the borrowed data again and checks the whole layout
+against its current length. Offsets and strides count elements, not bytes.
+Use an extent of one for an axis that is not needed.
+
+```semaprax
+record View {
+    offset: usize,
+    depth: usize,
+    rows: usize,
+    columns: usize,
+    depth_stride: usize,
+    row_stride: usize,
+    column_stride: usize,
+}
+```
+
+### `std.array.view.admitted`
+
+Whether every position of the view is below `length`. Total for every input.
+
+```semaprax
+fn admitted(length: usize, view: View) -> bool
+```
+
+### `std.array.view.repeats`
+
+Whether an axis reads the same element at each of its positions.
+
+```semaprax
+fn repeats(view: View) -> bool
+```
+
+### `std.array.view.from-layout`
+
+Accept an authored layout. Repetition has to be requested with `broadcast`.
+
+```semaprax
+fn from_layout(length: usize, view: View) -> View
+    requires admitted(length, view)
+    requires !repeats(view)
+```
+
+### `std.array.view.dense`
+
+Consecutive elements from the start of the data, last axis fastest.
+
+```semaprax
+fn dense(length: usize, depth: usize, rows: usize, columns: usize) -> View
+    requires shape_admitted(depth, rows, columns) && depth * (rows * columns) <= length
+```
+
+### `std.array.view.permute`
+
+Reorder the axes. Axis 0 is depth, 1 is rows and 2 is columns.
+
+```semaprax
+fn permute(view: View, first: usize, second: usize, third: usize) -> View
+    requires first < 3usize && second < 3usize && third < 3usize
+    requires first != second && first != third && second != third
+```
+
+### `std.array.view.transpose`
+
+Exchange rows and columns without moving an element.
+
+```semaprax
+fn transpose(view: View) -> View
+```
+
+### `std.array.view.compatible`
+
+Whether two shapes broadcast to one common shape within the element bound.
+
+```semaprax
+fn compatible(left: View, right: View) -> bool
+```
+
+### `std.array.view.broadcastable`
+
+```semaprax
+fn broadcastable(view: View, depth: usize, rows: usize, columns: usize) -> bool
+```
+
+### `std.array.view.broadcast`
+
+Repeat axes of extent one with a zero stride. No element is copied.
+
+```semaprax
+fn broadcast(view: View, depth: usize, rows: usize, columns: usize) -> View
+    requires broadcastable(view, depth, rows, columns)
+```
+
+### `std.array.view.common`
+
+The first view broadcast to the common shape of both.
+
+```semaprax
+fn common(view: View, other: View) -> View
+    requires compatible(view, other)
+```
+
+### `std.array.view.position`
+
+The element position for any storage of `length` elements.
+
+```semaprax
+fn position(length: usize, view: View, plane: usize, row: usize, column: usize) -> usize
+    requires admitted(length, view)
+    requires plane < view.depth && row < view.rows && column < view.columns
+    ensures result < length
+```
+
+### `std.array.view.elements`
+
+The number of packed little-endian i64 words. A partial word is refused.
+
+```semaprax
+fn elements(data: borrow Slice<u8>) -> usize
+    requires byte_len(data) % 8usize == 0usize
+```
+
+### `std.array.view.read-i64`
+
+```semaprax
+fn read_i64(data: borrow Slice<u8>, view: View, plane: usize, row: usize, column: usize) -> i64
+```
+
+### `std.array.view.add-at`
+
+One element of a broadcast sum, difference or product. Indexes address the
+common shape. Arithmetic is checked.
+
+```semaprax
+fn add_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+```
+
+### `std.array.view.subtract-at`
+
+```semaprax
+fn subtract_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+```
+
+### `std.array.view.multiply-at`
+
+```semaprax
+fn multiply_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+```
+
+### `std.array.view.sum-products`
+
+Sum of the broadcast products in index order, last axis fastest. Both layouts
+are checked once, then each logical element is visited once.
+
+```semaprax
+fn sum_products(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View) -> i64
+    requires admitted(elements(left), left_view) && admitted(elements(right), right_view)
+    requires compatible(left_view, right_view)
+```
+
 ## `std.async`
 
 Package `std/async`, tier `portable`, status partial. Required project profile: `useful-data.v1`. Dependency: `std.async = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

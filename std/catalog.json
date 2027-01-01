@@ -249,6 +249,294 @@
     {
       "declarations": [
         {
+          "description": [
+            "A view is only a layout. It holds no data, pointer or loan, so it cannot",
+            "dangle. Every read takes the borrowed data again and checks the whole layout",
+            "against its current length. Offsets and strides count elements, not bytes.",
+            "Use an extent of one for an axis that is not needed."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record View {",
+            "    offset: usize,",
+            "    depth: usize,",
+            "    rows: usize,",
+            "    columns: usize,",
+            "    depth_stride: usize,",
+            "    row_stride: usize,",
+            "    column_stride: usize,",
+            "}"
+          ],
+          "id": "std.array.view.view",
+          "kind": "record",
+          "name": "View",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether every position of the view is below `length`. Total for every input."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn admitted(length: usize, view: View) -> bool"
+          ],
+          "id": "std.array.view.admitted",
+          "kind": "function",
+          "name": "admitted",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether an axis reads the same element at each of its positions."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn repeats(view: View) -> bool"
+          ],
+          "id": "std.array.view.repeats",
+          "kind": "function",
+          "name": "repeats",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Accept an authored layout. Repetition has to be requested with `broadcast`."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn from_layout(length: usize, view: View) -> View",
+            "    requires admitted(length, view)",
+            "    requires !repeats(view)"
+          ],
+          "id": "std.array.view.from-layout",
+          "kind": "function",
+          "name": "from_layout",
+          "requires": 2
+        },
+        {
+          "description": [
+            "Consecutive elements from the start of the data, last axis fastest."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn dense(length: usize, depth: usize, rows: usize, columns: usize) -> View",
+            "    requires shape_admitted(depth, rows, columns) && depth * (rows * columns) <= length"
+          ],
+          "id": "std.array.view.dense",
+          "kind": "function",
+          "name": "dense",
+          "requires": 1
+        },
+        {
+          "description": [
+            "Reorder the axes. Axis 0 is depth, 1 is rows and 2 is columns."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn permute(view: View, first: usize, second: usize, third: usize) -> View",
+            "    requires first < 3usize && second < 3usize && third < 3usize",
+            "    requires first != second && first != third && second != third"
+          ],
+          "id": "std.array.view.permute",
+          "kind": "function",
+          "name": "permute",
+          "requires": 2
+        },
+        {
+          "description": [
+            "Exchange rows and columns without moving an element."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn transpose(view: View) -> View"
+          ],
+          "id": "std.array.view.transpose",
+          "kind": "function",
+          "name": "transpose",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether two shapes broadcast to one common shape within the element bound."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn compatible(left: View, right: View) -> bool"
+          ],
+          "id": "std.array.view.compatible",
+          "kind": "function",
+          "name": "compatible",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn broadcastable(view: View, depth: usize, rows: usize, columns: usize) -> bool"
+          ],
+          "id": "std.array.view.broadcastable",
+          "kind": "function",
+          "name": "broadcastable",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Repeat axes of extent one with a zero stride. No element is copied."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn broadcast(view: View, depth: usize, rows: usize, columns: usize) -> View",
+            "    requires broadcastable(view, depth, rows, columns)"
+          ],
+          "id": "std.array.view.broadcast",
+          "kind": "function",
+          "name": "broadcast",
+          "requires": 1
+        },
+        {
+          "description": [
+            "The first view broadcast to the common shape of both."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn common(view: View, other: View) -> View",
+            "    requires compatible(view, other)"
+          ],
+          "id": "std.array.view.common",
+          "kind": "function",
+          "name": "common",
+          "requires": 1
+        },
+        {
+          "description": [
+            "The element position for any storage of `length` elements."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn position(length: usize, view: View, plane: usize, row: usize, column: usize) -> usize",
+            "    requires admitted(length, view)",
+            "    requires plane < view.depth && row < view.rows && column < view.columns",
+            "    ensures result < length"
+          ],
+          "id": "std.array.view.position",
+          "kind": "function",
+          "name": "position",
+          "requires": 2
+        },
+        {
+          "description": [
+            "The number of packed little-endian i64 words. A partial word is refused."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn elements(data: borrow Slice<u8>) -> usize",
+            "    requires byte_len(data) % 8usize == 0usize"
+          ],
+          "id": "std.array.view.elements",
+          "kind": "function",
+          "name": "elements",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_i64(data: borrow Slice<u8>, view: View, plane: usize, row: usize, column: usize) -> i64"
+          ],
+          "id": "std.array.view.read-i64",
+          "kind": "function",
+          "name": "read_i64",
+          "requires": 0
+        },
+        {
+          "description": [
+            "One element of a broadcast sum, difference or product. Indexes address the",
+            "common shape. Arithmetic is checked."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn add_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64",
+            "    requires compatible(left_view, right_view)"
+          ],
+          "id": "std.array.view.add-at",
+          "kind": "function",
+          "name": "add_at",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn subtract_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64",
+            "    requires compatible(left_view, right_view)"
+          ],
+          "id": "std.array.view.subtract-at",
+          "kind": "function",
+          "name": "subtract_at",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn multiply_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64",
+            "    requires compatible(left_view, right_view)"
+          ],
+          "id": "std.array.view.multiply-at",
+          "kind": "function",
+          "name": "multiply_at",
+          "requires": 1
+        },
+        {
+          "description": [
+            "Sum of the broadcast products in index order, last axis fastest. Both layouts",
+            "are checked once, then each logical element is visited once."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sum_products(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View) -> i64",
+            "    requires admitted(elements(left), left_view) && admitted(elements(right), right_view)",
+            "    requires compatible(left_view, right_view)"
+          ],
+          "id": "std.array.view.sum-products",
+          "kind": "function",
+          "name": "sum_products",
+          "requires": 2
+        }
+      ],
+      "dependency": "std.array.view = \"^0.1.0\"",
+      "module": "std.array.view",
+      "package": "std/array-view",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "core"
+    },
+    {
+      "declarations": [
+        {
           "description": [],
           "effects": [],
           "ensures": 1,

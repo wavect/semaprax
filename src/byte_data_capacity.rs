@@ -1184,7 +1184,7 @@ fn fold_flow(
                 }
                 if matches!(mode, FoldMode::Allocation)
                     && matches!(node, CapacityFlow::Loop { .. })
-                    && (allocation.sites != 0 || allocation.stdin_sites != 0)
+                    && operations::unrepeatable(node, &allocation, inputs)
                 {
                     return Err(allocation_error(
                         function,

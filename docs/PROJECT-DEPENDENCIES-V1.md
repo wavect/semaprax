@@ -74,6 +74,72 @@ the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
 
+## Test dependencies
+
+Status: implemented for the scalar profile; no hosted evidence yet.
+
+`[test-dependencies]` pins packages for the test module only.
+`[test-dependency-sources]` lists the subject files that the test closure
+adds, transitive packages included:
+
+```text
+[dependencies]
+acme.math = "^1.2.0"
+
+[dependency-sources]
+acme.math = "vendor/acme-math.subject.json"
+
+[test-dependencies]
+acme.testkit = "^1.0.0"
+
+[test-dependency-sources]
+acme.assert = "vendor/acme-assert.subject.json"
+acme.testkit = "vendor/acme-testkit.subject.json"
+```
+
+The production closure is replayed and resolved first, alone. The test closure
+is then resolved over both sets of files with the same targets and the same
+capability limits. Each authenticated package source's permits must also be
+listed in its subject, so subject metadata cannot conceal an effect. Tests
+therefore run against the production versions. A test package that needs
+another version of a production package, asks for a
+capability the project does not grant, or misses a transitive file fails with
+`SPX-J123` and the prefix `test dependency closure:`. A bundled `std.*`
+package can also be a test dependency and needs no source row.
+
+Only the module in `[modules] tests` may import a test package. An import from
+any other module, a production package included, fails with `SPX-J148`. So does
+a production import of the test module. If a persistent function names an
+imported test type in its signature, a second `SPX-J148` names that function.
+
+A project with this table is built twice. The complete revision identifies the
+project and its test evidence. The production revision is built without the
+test packages and with a fixed text in place of the test module. The native
+executable, Web bundle, OCI layout, C and OpenAPI carriers, WIT interface and
+Native Rust SDK all come from the production revision and carry its identity.
+An edit to the test module or to a test package changes the complete revision
+and none of those bytes. `ProjectTargetCache` uses the production revision in
+its keys. `ProjectRevision::production_cache_key` and `test_cache_key` give a
+host one domain-separated key for each side. Project Lock v1 records both in
+`test_dependencies`.
+
+Limits:
+
+- A project without `[test-dependencies]` keeps its single revision, so an
+  edit to its test module still changes the identity inside its artifacts.
+- The path of the test module and its module name are production inputs.
+- The wider [joined program](PROJECT-PROGRAM-V1.md) route does not accept the
+  table. A project that needs that route gets the scalar linker's refusal.
+- `[dependency-policy]` pins do not cover test packages, so the manifest
+  refuses the combination with `[test-dependency-sources]`.
+- `resolve`, `add`, `package update`, `package impact` and `package inspect`
+  read only the production tables. Write and review the test tables by hand.
+- The compiler keeps no store of test results. `test_cache_key` is for a host
+  that has one.
+- A native law about a function of the test module fails the production build.
+- Both closures share the limits of 16 sources and of total subject bytes, and
+  the second build adds to the time of every load.
+
 ## Verify calls to a locked provider
 
 Use [contract verification on a locked entry](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-locked-dependency)
@@ -273,13 +339,17 @@ can perform more operations than one adapter method exposes.
 | `SPX-J121` | A dependency without an ordinary subject is not in the bundled standard-library inventory, or its range excludes the bundled version. |
 | `SPX-J147` | A selected dependency or the project requires a newer compiler. |
 | `SPX-J123` | The held ordinary subject inventory, replay, target resolution, selected closure, or package identity fails closed. |
+| `SPX-J148` | A production module imports a test-only package or the test module, or exposes a test-only type. |
 
 ## Evidence and nonclaims
 
 `tests/project.rs::package_manifest_v1` pins canonical parsing and rejection,
 an exact Subject-v3 package linked through check, test, run, project image,
 project lock, and Web build, Rust and SEMAPRAX tables together, and tamper
-failure. The Native Rust builder's unit and effectful integration tests pin the
+failure. `tests/project.rs::test_dependencies_v1` compares production artifacts
+across test-only edits and pins the refusals of the test closure. It compares
+the C translation unit of the executable, not linked executable bytes. The
+Native Rust builder's unit and effectful integration tests pin the
 generated Cargo requirements, deterministic re-exports, offline lock
 generation, and `cargo check --locked --offline`. Repository full quality is
 the local preservation gate.

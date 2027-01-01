@@ -1111,6 +1111,8 @@ mod everyday;
 mod everyday_classes;
 #[path = "printing_web/exponential.rs"]
 mod exponential;
+#[path = "printing_web/field_bounds.rs"]
+mod field_bounds;
 #[path = "printing_web/field_changes.rs"]
 mod field_changes;
 #[path = "printing_web/field_vectors.rs"]

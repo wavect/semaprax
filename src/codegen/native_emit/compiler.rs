@@ -187,12 +187,18 @@ fn write_and_compile_c_with_runner_and_libraries(
     for library in libraries {
         compiler.arg(format!("-l{library}"));
     }
+    #[cfg(feature = "unstable-workflow-profiling")]
+    crate::workflow_profile::native_build::tool(&compiler, scratch.path(), output, c_source);
     let result = run(&mut compiler).map_err(|error| {
         Diagnostic::io(
             "SPX-B101",
             format!("failed to start clang; install a C11 toolchain: {error}"),
         )
     })?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    crate::workflow_profile::native_build::lap(
+        crate::workflow_profile::native_build::Phase::ToolProcess,
+    );
     if !result.status.success() {
         return Err(Diagnostic::io(
             "SPX-B102",

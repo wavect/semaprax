@@ -1265,6 +1265,14 @@ fn emit_for_runtime(
             "Public Scalar Export Profile v1 does not admit owned-resource adapters",
         ));
     }
+    // A resource adapter does not reset the live-frame counter at its entry, so
+    // it could not expire the site of an earlier refusal either.
+    if crate::depth_site::active() && !owned_plans.is_empty() {
+        return Err(Diagnostic::io(
+            "SPX-W115",
+            "call-depth sites do not admit owned-resource adapters",
+        ));
+    }
     // Owned strings lower through dedicated host imports; they are admitted
     // only on the scalar core path so import indexes stay deterministic.
     let uses_strings = program_uses_strings(program);
@@ -1790,7 +1798,7 @@ fn emit_scalar_module(
         let mut globals = crate::bounded_output::CappedVec::new();
         write_u32(
             &mut globals,
-            u32::from(!text_exports.is_empty()) * 3 + scalar_call_admission::GLOBAL_COUNT,
+            u32::from(!text_exports.is_empty()) * 3 + scalar_call_admission::global_count(),
         );
         if !text_exports.is_empty() {
             // Mutable exact invocation status.
@@ -1803,7 +1811,7 @@ fn emit_scalar_module(
             write_i32(&mut globals, text_exports::SCRATCH_CAPACITY as i32);
             globals.push(0x0b);
         }
-        scalar_call_admission::append_global(&mut globals);
+        scalar_call_admission::append_globals(&mut globals);
         section(&mut module, 6, globals);
     }
 
@@ -1821,7 +1829,8 @@ fn emit_scalar_module(
         legacy_export_count
             + scalar_exports.len() as u32
             + text_exports.len() as u32
-            + if text_exports.is_empty() { 0 } else { 4 },
+            + if text_exports.is_empty() { 0 } else { 4 }
+            + scalar_call_admission::site_count(),
     );
     let adapter_base = import_count + executable_functions.len() as u32;
     // `main` (#293 P2-2) and the first scalar export share this slot: only
@@ -1865,6 +1874,7 @@ fn emit_scalar_module(
             write_u32(&mut exports, text_export_base + ordinal as u32);
         }
     }
+    scalar_call_admission::append_site_export(&mut exports, depth_global_index);
     section(&mut module, 7, exports);
 
     let mut code = crate::bounded_output::CappedVec::new();
@@ -1968,7 +1978,8 @@ fn emit_scalar_module(
             || crate::hir::call_units::call_units(&program.declarations, function),
             |prints| prints.units[position],
         );
-        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
+        let site = crate::depth_site::ordinal(function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units, site);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here

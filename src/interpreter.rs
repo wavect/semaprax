@@ -2122,7 +2122,7 @@ fn interpret_worker(
 }
 
 pub(crate) use evaluation_stack::{
-    adopt as adopt_refusal, current as shared_refusal, take_depth_site,
+    adopt as adopt_refusal, current as shared_refusal, declaration_site, take_depth_site,
 };
 pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 

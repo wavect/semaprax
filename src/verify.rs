@@ -7,14 +7,33 @@
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 
+mod handoff;
+pub use handoff::VerifiedSource;
+
 /// Verify parsed source while preserving the established diagnostic contract.
 pub fn verify(program: &Program) -> Vec<Diagnostic> {
-    let lowered = match crate::parser::protocol_bounds::lower(program) {
-        Ok(lowered) => lowered,
-        Err(error) => return vec![error],
-    };
-    let program = lowered.as_ref().unwrap_or(program);
-    let mut diagnostics = crate::source_verify::verify(program);
+    inspect(program).0
+}
+
+/// The one source pass that [`verify`] and [`crate::hir::analyze`] share.
+pub(crate) fn source_pass(program: &Program) -> Vec<Diagnostic> {
+    #[cfg(test)]
+    handoff::count_source_pass();
+    crate::source_verify::verify(program)
+}
+
+/// The diagnostics of [`verify`], and whether they describe a lowered copy of
+/// `program` instead of `program` itself.
+fn inspect(program: &Program) -> (Vec<Diagnostic>, bool) {
+    match crate::parser::protocol_bounds::lower(program) {
+        Ok(Some(lowered)) => (verify_lowered(&lowered), true),
+        Ok(None) => (verify_lowered(program), false),
+        Err(error) => (vec![error], true),
+    }
+}
+
+fn verify_lowered(program: &Program) -> Vec<Diagnostic> {
+    let mut diagnostics = source_pass(program);
     // Reports and editors stop here without resolving, so the one refusal that
     // needs the class of a receiver joins the source diagnostics.
     let mut errors = diagnostics.iter().filter(|item| item.severity.is_error());

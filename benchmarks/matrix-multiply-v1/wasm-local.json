@@ -1,0 +1,297 @@
+{
+  "compiler_sha256": "d733647966f09ee40837204486c0eb78b55939471fe195b19fb53be9e9ee8fea",
+  "host": {
+    "cpu_count": 11,
+    "machine": "arm64",
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+  },
+  "limits": {
+    "mib": 1024,
+    "seconds": 60
+  },
+  "load_after": [
+    2.49755859375,
+    2.41552734375,
+    2.3193359375
+  ],
+  "load_before": [
+    2.541015625,
+    2.4228515625,
+    2.3212890625
+  ],
+  "profile": "full",
+  "provenance_claims": {
+    "compiler_commit": "tree:698cac829e7271f3ee025b58b34002dfd0afe2cb",
+    "compiler_profile": "dev-instrumented",
+    "verified": false
+  },
+  "repetitions": 2,
+  "rounds": 3,
+  "runner_sha256": [
+    "6849889b24702933c900db7f46546acdf184a22a751de22624d833f57059f20a",
+    "fac5347cb5378ea0b4211e19a744e7ad6fb1f982d8e66bfe2c8357974ce4456f"
+  ],
+  "schema": "semaprax.matrix-multiply.v1",
+  "source_sha256": "cd48992c06614166ef3d5c99d5ed56ea846113c7b7a4f0cf0fc26c15a01375f4",
+  "targets": {
+    "wasm": {
+      "artifact_sha256": "6a6d17f70a22947fee4656d4a621b707fa5684af321cd3a2ff75412c93cd3ddf",
+      "build_ms": 145.41387499775738,
+      "builds": 1,
+      "controls": {
+        "empty-cols": {
+          "answer": 0,
+          "blocked_path": "tiled",
+          "shape": [
+            4,
+            3,
+            0
+          ]
+        },
+        "empty-inner": {
+          "answer": 803897,
+          "blocked_path": "tiled",
+          "shape": [
+            3,
+            0,
+            5
+          ]
+        },
+        "empty-rows": {
+          "answer": 0,
+          "blocked_path": "tiled",
+          "shape": [
+            0,
+            5,
+            4
+          ]
+        },
+        "first-failure": {
+          "answer": "addition overflow",
+          "blocked_path": "fallback",
+          "shape": [
+            2,
+            3,
+            5
+          ]
+        },
+        "non-tile": {
+          "answer": -707246,
+          "blocked_path": "tiled",
+          "shape": [
+            3,
+            5,
+            7
+          ]
+        },
+        "wide-fallback": {
+          "answer": -243810,
+          "blocked_path": "fallback",
+          "shape": [
+            5,
+            17,
+            6
+          ]
+        }
+      },
+      "executable_sha256": "883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a",
+      "flags": [],
+      "loader_sha256": "f9cd74ea3a7521c00b4c38694aa58f99381ce86f4c589fe65cc3f0228a8a85eb",
+      "node": "v24.15.0",
+      "workloads": {
+        "non-tile": {
+          "blocked": {
+            "all_rounds": {
+              "cpu_ms": 78.983,
+              "peak_bytes": 55197696.0,
+              "wall_ms": 75.48566650075372
+            },
+            "one_round": {
+              "cpu_ms": 73.74600000000001,
+              "peak_bytes": 55099392.0,
+              "wall_ms": 70.15664599020965
+            },
+            "path": "tiled",
+            "wall_samples_ms": {
+              "1": [
+                71.32083299802616,
+                68.99245898239315
+              ],
+              "3": [
+                76.43395802006125,
+                74.53737498144619
+              ]
+            },
+            "warm_cpu_ms_per_round": 2.6184999999999974,
+            "warm_wall_ms_per_round": 2.6645102552720346
+          },
+          "checksum": -859875,
+          "elements": [
+            16899,
+            16637
+          ],
+          "multiplications": 2146173,
+          "scalar": {
+            "all_rounds": {
+              "cpu_ms": 83.9855,
+              "peak_bytes": 54788096.0,
+              "wall_ms": 87.5088534958195
+            },
+            "one_round": {
+              "cpu_ms": 75.13749999999999,
+              "peak_bytes": 54714368.0,
+              "wall_ms": 72.66599999275059
+            },
+            "path": "scalar",
+            "wall_samples_ms": {
+              "1": [
+                74.20337499934249,
+                71.12862498615868
+              ],
+              "3": [
+                95.5419159727171,
+                79.47579101892188
+              ]
+            },
+            "warm_cpu_ms_per_round": 4.424000000000007,
+            "warm_wall_ms_per_round": 7.4214267515344545
+          },
+          "scalar_over_blocked": 2.7852873663557207,
+          "shape": [
+            129,
+            131,
+            127
+          ]
+        },
+        "rectangular": {
+          "blocked": {
+            "all_rounds": {
+              "cpu_ms": 137.0245,
+              "peak_bytes": 56008704.0,
+              "wall_ms": 135.87877051031683
+            },
+            "one_round": {
+              "cpu_ms": 112.33749999999998,
+              "peak_bytes": 56041472.0,
+              "wall_ms": 114.00472949026152
+            },
+            "path": "tiled",
+            "wall_samples_ms": {
+              "1": [
+                89.92883400060236,
+                138.08062497992069
+              ],
+              "3": [
+                115.51658299867995,
+                156.2409580219537
+              ]
+            },
+            "warm_cpu_ms_per_round": 12.343500000000006,
+            "warm_wall_ms_per_round": 10.93702051002765
+          },
+          "checksum": 18511,
+          "elements": [
+            104000,
+            33280
+          ],
+          "multiplications": 6656000,
+          "scalar": {
+            "all_rounds": {
+              "cpu_ms": 160.01099999999997,
+              "peak_bytes": 55640064.0,
+              "wall_ms": 162.84583348897286
+            },
+            "one_round": {
+              "cpu_ms": 126.94199999999998,
+              "peak_bytes": 55648256.0,
+              "wall_ms": 128.7629165162798
+            },
+            "path": "scalar",
+            "wall_samples_ms": {
+              "1": [
+                147.09329101606272,
+                110.43254201649688
+              ],
+              "3": [
+                164.81579199898988,
+                160.87587497895584
+              ]
+            },
+            "warm_cpu_ms_per_round": 16.534499999999994,
+            "warm_wall_ms_per_round": 17.041458486346528
+          },
+          "scalar_over_blocked": 1.55814451209285,
+          "shape": [
+            200,
+            520,
+            64
+          ]
+        },
+        "square-320": {
+          "blocked": {
+            "all_rounds": {
+              "cpu_ms": 336.20349999999996,
+              "peak_bytes": 57221120.0,
+              "wall_ms": 340.5210835044272
+            },
+            "one_round": {
+              "cpu_ms": 187.9175,
+              "peak_bytes": 57163776.0,
+              "wall_ms": 184.31243748636916
+            },
+            "path": "tiled",
+            "wall_samples_ms": {
+              "1": [
+                183.54045797605067,
+                185.08441699668765
+              ],
+              "3": [
+                312.67362501239404,
+                368.3685419964604
+              ]
+            },
+            "warm_cpu_ms_per_round": 74.14299999999999,
+            "warm_wall_ms_per_round": 78.10432300902903
+          },
+          "checksum": 667726,
+          "elements": [
+            102400,
+            102400
+          ],
+          "multiplications": 32768000,
+          "scalar": {
+            "all_rounds": {
+              "cpu_ms": 438.376,
+              "peak_bytes": 56639488.0,
+              "wall_ms": 435.7471874973271
+            },
+            "one_round": {
+              "cpu_ms": 302.12249999999995,
+              "peak_bytes": 56803328.0,
+              "wall_ms": 304.50529149675276
+            },
+            "path": "scalar",
+            "wall_samples_ms": {
+              "1": [
+                273.40904099401087,
+                335.60154199949466
+              ],
+              "3": [
+                436.59474997548386,
+                434.89962501917034
+              ]
+            },
+            "warm_cpu_ms_per_round": 68.12675000000002,
+            "warm_wall_ms_per_round": 65.62094800028717
+          },
+          "scalar_over_blocked": 0.8401704985356732,
+          "shape": [
+            320,
+            320,
+            320
+          ]
+        }
+      }
+    }
+  }
+}

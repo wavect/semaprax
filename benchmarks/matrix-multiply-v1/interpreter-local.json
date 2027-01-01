@@ -1,0 +1,168 @@
+{
+  "compiler_sha256": "d733647966f09ee40837204486c0eb78b55939471fe195b19fb53be9e9ee8fea",
+  "host": {
+    "cpu_count": 11,
+    "machine": "arm64",
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+  },
+  "limits": {
+    "mib": 1024,
+    "seconds": 60
+  },
+  "load_after": [
+    2.87548828125,
+    2.49951171875,
+    2.35009765625
+  ],
+  "load_before": [
+    2.49755859375,
+    2.41552734375,
+    2.3193359375
+  ],
+  "profile": "full",
+  "provenance_claims": {
+    "compiler_commit": "tree:698cac829e7271f3ee025b58b34002dfd0afe2cb",
+    "compiler_profile": "dev-instrumented",
+    "verified": false
+  },
+  "repetitions": 2,
+  "rounds": 3,
+  "runner_sha256": [
+    "6849889b24702933c900db7f46546acdf184a22a751de22624d833f57059f20a",
+    "fac5347cb5378ea0b4211e19a744e7ad6fb1f982d8e66bfe2c8357974ce4456f"
+  ],
+  "schema": "semaprax.matrix-multiply.v1",
+  "source_sha256": "cd48992c06614166ef3d5c99d5ed56ea846113c7b7a4f0cf0fc26c15a01375f4",
+  "targets": {
+    "interpreter": {
+      "builds": 0,
+      "controls": {
+        "empty-cols": {
+          "answer": 0,
+          "blocked_path": "tiled",
+          "shape": [
+            4,
+            3,
+            0
+          ]
+        },
+        "empty-inner": {
+          "answer": 803897,
+          "blocked_path": "tiled",
+          "shape": [
+            3,
+            0,
+            5
+          ]
+        },
+        "empty-rows": {
+          "answer": 0,
+          "blocked_path": "tiled",
+          "shape": [
+            0,
+            5,
+            4
+          ]
+        },
+        "first-failure": {
+          "answer": "addition overflow",
+          "blocked_path": "fallback",
+          "shape": [
+            2,
+            3,
+            5
+          ]
+        },
+        "non-tile": {
+          "answer": -707246,
+          "blocked_path": "tiled",
+          "shape": [
+            3,
+            5,
+            7
+          ]
+        },
+        "wide-fallback": {
+          "answer": -243810,
+          "blocked_path": "fallback",
+          "shape": [
+            5,
+            17,
+            6
+          ]
+        }
+      },
+      "executable_sha256": "d733647966f09ee40837204486c0eb78b55939471fe195b19fb53be9e9ee8fea",
+      "flags": [
+        "--max-steps",
+        "160000000"
+      ],
+      "workloads": {
+        "small": {
+          "blocked": {
+            "all_rounds": {
+              "cpu_ms": 120.91,
+              "peak_bytes": 70164480.0,
+              "wall_ms": 124.28141701093409
+            },
+            "one_round": {
+              "cpu_ms": 119.8815,
+              "peak_bytes": 70164480.0,
+              "wall_ms": 123.31547900976148
+            },
+            "path": "tiled",
+            "wall_samples_ms": {
+              "1": [
+                122.12575000012293,
+                124.50520801940002
+              ],
+              "3": [
+                122.77529202401638,
+                125.7875419978518
+              ]
+            },
+            "warm_cpu_ms_per_round": 0.514249999999997,
+            "warm_wall_ms_per_round": 0.48296900058630854
+          },
+          "checksum": -490639,
+          "elements": [
+            323,
+            247
+          ],
+          "multiplications": 4199,
+          "scalar": {
+            "all_rounds": {
+              "cpu_ms": 121.82249999999999,
+              "peak_bytes": 70172672.0,
+              "wall_ms": 125.1602504926268
+            },
+            "one_round": {
+              "cpu_ms": 118.94399999999999,
+              "peak_bytes": 70148096.0,
+              "wall_ms": 122.19483300577849
+            },
+            "path": "scalar",
+            "wall_samples_ms": {
+              "1": [
+                122.13412500568666,
+                122.25554100587033
+              ],
+              "3": [
+                124.16095897788182,
+                126.15954200737178
+              ]
+            },
+            "warm_cpu_ms_per_round": 1.4392500000000013,
+            "warm_wall_ms_per_round": 1.4827087434241548
+          },
+          "scalar_over_blocked": 3.0699873938579807,
+          "shape": [
+            17,
+            19,
+            13
+          ]
+        }
+      }
+    }
+  }
+}

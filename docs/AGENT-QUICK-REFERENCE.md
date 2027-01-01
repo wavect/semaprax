@@ -1692,8 +1692,8 @@ parameters and result; spell `vec_*<T>`; other generic calls are `SPX-T252`.
 
 - TCP: `net_connect`, `net_send`, `net_recv`, `net_stream_stdout`, `net_wait`,
   `net_close` need `permit`/`uses` of `network.connect`, `network.read`,
-  `network.write` and an injected provider. Owned `net_recv` is refused inside
-  `while` (`SPX-T270`). [Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md).
+  `network.write` and an injected provider. A direct `net_recv` in `while` is
+  `SPX-T270`; call a helper that receives and returns Copy state. [Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md).
 - `file_read` / `file_write_new` require explicit `fs.read` / `fs.write` and an
   injected [Filesystem I/O v1](FILESYSTEM-IO-V1.md) provider. Paths are bounded
   relative byte prefixes; writes create new files without overwriting.

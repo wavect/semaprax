@@ -134,8 +134,23 @@ pub(crate) fn evaluate_resolved_network_command(
     hir::analyze_byte_data_capacity(program)?;
     scan_closure(entry_id, &admitted, program).map_err(first_diagnostic)?;
 
+    let closure_functions = super::super::closures::checked_functions(program)?;
+
+    // A stream provider without an invocation deadline is refused before any
+    // program code runs. HTTPS-only providers retain per-request deadlines.
+    let streams = program.permits.iter().any(|permit| {
+        crate::network_io_ops::NETWORK_EFFECTS.contains(&permit.as_str())
+            && permit != crate::network_io_ops::NETWORK_HTTP_EFFECT
+    });
+    let deadline = if streams {
+        Some(provider.start_invocation().ok_or_else(|| {
+            option_error("the network provider does not support an invocation deadline".to_owned())
+        })?)
+    } else {
+        None
+    };
     let command_input = CommandInputState {
-        network: Some(NetworkState::new(provider)),
+        network: Some(NetworkState::new(provider, deadline)),
         filesystem: None,
         environment: None,
         process: None,
@@ -152,7 +167,7 @@ pub(crate) fn evaluate_resolved_network_command(
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
-        closure_functions: super::super::closures::checked_functions(program)?,
+        closure_functions,
         declarations: &program.declarations,
         steps: 0,
         budget: max_steps,

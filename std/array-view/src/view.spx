@@ -1,0 +1,244 @@
+module std.array.view;
+
+// A view is only a layout. It holds no data, pointer or loan, so it cannot
+// dangle. Every read takes the borrowed data again and checks the whole layout
+// against its current length. Offsets and strides count elements, not bytes.
+// Use an extent of one for an axis that is not needed.
+@id("std.array.view.view")
+record View {
+    @id("std.array.view.view.offset")
+    offset: usize,
+    @id("std.array.view.view.depth")
+    depth: usize,
+    @id("std.array.view.view.rows")
+    rows: usize,
+    @id("std.array.view.view.columns")
+    columns: usize,
+    @id("std.array.view.view.depth-stride")
+    depth_stride: usize,
+    @id("std.array.view.view.row-stride")
+    row_stride: usize,
+    @id("std.array.view.view.column-stride")
+    column_stride: usize,
+}
+
+// At most 1,048,576 logical elements, including repeated ones. Each extent has
+// the same bound even when another extent is zero.
+@id("std.array.view.internal.shape-admitted")
+fn shape_admitted(depth: usize, rows: usize, columns: usize) -> bool
+{
+    let bounded = depth <= 1048576usize && rows <= 1048576usize && columns <= 1048576usize;
+    bounded && (depth == 0usize || rows == 0usize || columns == 0usize || rows <= 1048576usize / depth && columns <= 1048576usize / (depth * rows))
+}
+
+// Elements left from the last position of one axis, or zero when the axis does
+// not fit. Division bounds the stride before anything is multiplied.
+@id("std.array.view.internal.room-after")
+fn room_after(room: usize, extent: usize, stride: usize) -> usize
+    ensures result <= room
+{
+    if room == 0usize || extent <= 1usize { room } else { if stride <= (room - 1usize) / (extent - 1usize) { room - (extent - 1usize) * stride } else { 0usize } }
+}
+
+// Whether every position of the view is below `length`. Total for every input.
+@id("std.array.view.admitted")
+fn admitted(length: usize, view: View) -> bool
+{
+    let empty = view.depth == 0usize || view.rows == 0usize || view.columns == 0usize;
+    let room = if view.offset < length { length - view.offset } else { 0usize };
+    let inner = room_after(room, view.columns, view.column_stride);
+    let middle = room_after(inner, view.rows, view.row_stride);
+    let outer = room_after(middle, view.depth, view.depth_stride);
+    shape_admitted(view.depth, view.rows, view.columns) && view.offset <= length && (empty || outer > 0usize)
+}
+
+// Whether an axis reads the same element at each of its positions.
+@id("std.array.view.repeats")
+fn repeats(view: View) -> bool
+{
+    let empty = view.depth == 0usize || view.rows == 0usize || view.columns == 0usize;
+    !empty && (view.depth > 1usize && view.depth_stride == 0usize || view.rows > 1usize && view.row_stride == 0usize || view.columns > 1usize && view.column_stride == 0usize)
+}
+
+// Accept an authored layout. Repetition has to be requested with `broadcast`.
+@id("std.array.view.from-layout")
+fn from_layout(length: usize, view: View) -> View
+    requires admitted(length, view)
+    requires !repeats(view)
+{
+    view
+}
+
+// Consecutive elements from the start of the data, last axis fastest.
+@id("std.array.view.dense")
+fn dense(length: usize, depth: usize, rows: usize, columns: usize) -> View
+    requires shape_admitted(depth, rows, columns) && depth * (rows * columns) <= length
+{
+    View { offset: 0usize, depth: depth, rows: rows, columns: columns, depth_stride: rows * columns, row_stride: columns, column_stride: 1usize }
+}
+
+@id("std.array.view.internal.extent")
+fn axis_extent(view: View, axis: usize) -> usize
+    requires axis < 3usize
+{
+    if axis == 0usize { view.depth } else { if axis == 1usize { view.rows } else { view.columns } }
+}
+
+@id("std.array.view.internal.stride")
+fn axis_stride(view: View, axis: usize) -> usize
+    requires axis < 3usize
+{
+    if axis == 0usize { view.depth_stride } else { if axis == 1usize { view.row_stride } else { view.column_stride } }
+}
+
+// Reorder the axes. Axis 0 is depth, 1 is rows and 2 is columns.
+@id("std.array.view.permute")
+fn permute(view: View, first: usize, second: usize, third: usize) -> View
+    requires first < 3usize && second < 3usize && third < 3usize
+    requires first != second && first != third && second != third
+{
+    View { offset: view.offset, depth: axis_extent(view, first), rows: axis_extent(view, second), columns: axis_extent(view, third), depth_stride: axis_stride(view, first), row_stride: axis_stride(view, second), column_stride: axis_stride(view, third) }
+}
+
+// Exchange rows and columns without moving an element.
+@id("std.array.view.transpose")
+fn transpose(view: View) -> View
+{
+    permute(view, 0usize, 2usize, 1usize)
+}
+
+@id("std.array.view.internal.extents-compatible")
+fn extents_compatible(left: usize, right: usize) -> bool
+{
+    left == right || left == 1usize || right == 1usize
+}
+
+@id("std.array.view.internal.joined-extent")
+fn joined_extent(left: usize, right: usize) -> usize
+    requires extents_compatible(left, right)
+{
+    if left == 1usize { right } else { left }
+}
+
+// Whether two shapes broadcast to one common shape within the element bound.
+@id("std.array.view.compatible")
+fn compatible(left: View, right: View) -> bool
+{
+    let paired = extents_compatible(left.depth, right.depth) && extents_compatible(left.rows, right.rows) && extents_compatible(left.columns, right.columns);
+    paired && shape_admitted(joined_extent(left.depth, right.depth), joined_extent(left.rows, right.rows), joined_extent(left.columns, right.columns))
+}
+
+@id("std.array.view.broadcastable")
+fn broadcastable(view: View, depth: usize, rows: usize, columns: usize) -> bool
+{
+    (view.depth == depth || view.depth == 1usize) && (view.rows == rows || view.rows == 1usize) && (view.columns == columns || view.columns == 1usize) && shape_admitted(depth, rows, columns)
+}
+
+// Repeat axes of extent one with a zero stride. No element is copied.
+@id("std.array.view.broadcast")
+fn broadcast(view: View, depth: usize, rows: usize, columns: usize) -> View
+    requires broadcastable(view, depth, rows, columns)
+{
+    let by_depth = if view.depth == depth { view.depth_stride } else { 0usize };
+    let by_row = if view.rows == rows { view.row_stride } else { 0usize };
+    let by_column = if view.columns == columns { view.column_stride } else { 0usize };
+    View { offset: view.offset, depth: depth, rows: rows, columns: columns, depth_stride: by_depth, row_stride: by_row, column_stride: by_column }
+}
+
+// The first view broadcast to the common shape of both.
+@id("std.array.view.common")
+fn common(view: View, other: View) -> View
+    requires compatible(view, other)
+{
+    broadcast(view, joined_extent(view.depth, other.depth), joined_extent(view.rows, other.rows), joined_extent(view.columns, other.columns))
+}
+
+// The element position for any storage of `length` elements.
+@id("std.array.view.position")
+fn position(length: usize, view: View, plane: usize, row: usize, column: usize) -> usize
+    requires admitted(length, view)
+    requires plane < view.depth && row < view.rows && column < view.columns
+    ensures result < length
+{
+    view.offset + plane * view.depth_stride + row * view.row_stride + column * view.column_stride
+}
+
+// The number of packed little-endian i64 words. A partial word is refused.
+@id("std.array.view.elements")
+fn elements(data: borrow Slice<u8>) -> usize
+    requires byte_len(data) % 8usize == 0usize
+{
+    byte_len(data) / 8usize
+}
+
+@id("std.array.view.internal.word")
+fn word(data: borrow Slice<u8>, index: usize) -> i64
+    requires index < byte_len(data) / 8usize
+{
+    match byte_read_le(data, index * 8usize, 8usize) { Option::Some { value } => if value <= 9223372036854775807usize { i64_from_usize(value) } else { 0 - i64_from_usize(18446744073709551615usize - value) - 1 }, Option::None {} => 0, }
+}
+
+@id("std.array.view.read-i64")
+fn read_i64(data: borrow Slice<u8>, view: View, plane: usize, row: usize, column: usize) -> i64
+{
+    word(data, position(elements(data), view, plane, row, column))
+}
+
+// One element of a broadcast sum, difference or product. Indexes address the
+// common shape. Arithmetic is checked.
+@id("std.array.view.add-at")
+fn add_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+{
+    read_i64(left, common(left_view, right_view), plane, row, column) + read_i64(right, common(right_view, left_view), plane, row, column)
+}
+
+@id("std.array.view.subtract-at")
+fn subtract_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+{
+    read_i64(left, common(left_view, right_view), plane, row, column) - read_i64(right, common(right_view, left_view), plane, row, column)
+}
+
+@id("std.array.view.multiply-at")
+fn multiply_at(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View, plane: usize, row: usize, column: usize) -> i64
+    requires compatible(left_view, right_view)
+{
+    read_i64(left, common(left_view, right_view), plane, row, column) * read_i64(right, common(right_view, left_view), plane, row, column)
+}
+
+// Sum of the broadcast products in index order, last axis fastest. Both layouts
+// are checked once, then each logical element is visited once.
+@id("std.array.view.sum-products")
+fn sum_products(left: borrow Slice<u8>, left_view: View, right: borrow Slice<u8>, right_view: View) -> i64
+    requires admitted(elements(left), left_view) && admitted(elements(right), right_view)
+    requires compatible(left_view, right_view)
+{
+    let first = common(left_view, right_view);
+    let second = common(right_view, left_view);
+    let first_offset = first.offset;
+    let first_depth = first.depth_stride;
+    let first_row = first.row_stride;
+    let first_column = first.column_stride;
+    let second_offset = second.offset;
+    let second_depth = second.depth_stride;
+    let second_row = second.row_stride;
+    let second_column = second.column_stride;
+    let rows = first.rows;
+    let columns = first.columns;
+    let area = rows * columns;
+    let count = first.depth * area;
+    let mut index = 0usize;
+    let mut total = 0;
+    while index < count {
+        let plane = index / area;
+        let row = index / columns % rows;
+        let column = index % columns;
+        let one = word(left, first_offset + plane * first_depth + row * first_row + column * first_column);
+        let two = word(right, second_offset + plane * second_depth + row * second_row + column * second_column);
+        total = total + one * two;
+        index = index + 1usize;
+        index < count
+    }
+    total
+}

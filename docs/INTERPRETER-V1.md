@@ -508,7 +508,8 @@ Outcomes:
   by the declaration's line and column when available. These identify the
   callee, even through a wrapper. The diagnostic escapes control characters
   and truncates fields after 512 characters. It consumes the recorded site
-  once, without replay. The v1 outcome carries no site.
+  once, without replay. The v1 outcome carries no site. Native C and Core Wasm
+  name the same declaration [on request](CALL-DEPTH-SITES-V1.md).
 
 Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
 ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an

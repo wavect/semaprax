@@ -114,10 +114,18 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         declared_inputs.push(selection);
     }
 
-    let mut held_dependency_sources = Vec::with_capacity(manifest.dependency_sources().len());
-    let mut dependency_inputs = Vec::with_capacity(manifest.dependency_sources().len());
+    // Production subjects come first. Both closures share one byte budget and
+    // one set of identity checks, and are resolved separately below.
+    let production_subjects = manifest.dependency_sources().len();
+    let subjects = production_subjects + manifest.test_dependency_sources().len();
+    let mut held_dependency_sources = Vec::with_capacity(subjects);
+    let mut dependency_inputs = Vec::with_capacity(subjects);
     let mut total_subject_bytes = 0usize;
-    for dependency in manifest.dependency_sources() {
+    for dependency in manifest
+        .dependency_sources()
+        .iter()
+        .chain(manifest.test_dependency_sources())
+    {
         let relative_path = Path::new(dependency.path());
         let mut ancestor = root.clone();
         if let Some(parent) = relative_path.parent() {
@@ -181,9 +189,20 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         held_dependency_sources.push(held);
         declared_inputs.push(selection);
     }
+    let held_test_dependency_sources = held_dependency_sources.split_off(production_subjects);
+    let test_inputs = if held_test_dependency_sources.is_empty() {
+        Vec::new()
+    } else {
+        dependency_inputs.clone()
+    };
+    dependency_inputs.truncate(production_subjects);
     let pins = external_dependencies::pin::verify(&root, &manifest, &dependency_inputs);
-    let (dependency_sources, installed) =
+    let (mut dependency_sources, installed) =
         external_dependencies::resolve(&manifest, dependency_inputs)?;
+    dependency_sources.extend(external_dependencies::resolve_tests(
+        &manifest,
+        test_inputs,
+    )?);
     // The pins of a dependency policy are held after the subjects.
     for (selection, pin) in pins? {
         declared_inputs.push(selection);
@@ -225,6 +244,7 @@ pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
         held_manifest,
         held_sources,
         held_dependency_sources,
+        held_test_dependency_sources,
         installed,
         held_directories,
         published_subject: None,

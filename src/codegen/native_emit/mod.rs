@@ -1952,7 +1952,7 @@ fn emit_function_with_limits(
         format!("if (spx_ctx->call_depth > SPX_MAX_CALL_DEPTH - UINT32_C({units})) {{")
     });
     emitter.indent += 1;
-    emitter.line("spx_status = spx_rt_call_depth_failure(spx_ctx);");
+    emitter.line(&super::native_scalar_runtime::depth_refusal(function));
     emitter.emit_execution_boundary_failure(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
         &function.body.id,

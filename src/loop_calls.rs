@@ -106,7 +106,7 @@ pub(crate) fn resolved_renewal_view(ty: &ResolvedType) -> bool {
 }
 
 /// User loop calls may repeat only these already-declared authorities: reads,
-/// and writes of the staged stdout and stderr. The capacity analysis still
+/// including bounded network receives, bounded network sends, and writes of the staged stdout and stderr. The capacity analysis still
 /// refuses a repeated `stdout_write`/`stderr_write`, which cannot fail; only
 /// the appends, whose runtime checks the whole invocation, may repeat.
 /// The normal effect checker still requires the caller and module to grant
@@ -121,8 +121,51 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
                 | crate::clock_ops::EFFECT
                 | crate::host_io_ops::STDOUT_WRITE_EFFECT
                 | crate::command_io_ops::STDERR_WRITE_EFFECT
+                | crate::network_io_ops::NETWORK_READ_EFFECT
+                | crate::network_io_ops::NETWORK_WRITE_EFFECT
         )
     })
+}
+
+/// A callee that may receive or send network chunks owns each one in its own
+/// frame. Only a Copy result may leave it, so no chunk outlives the pass. It
+/// can use a connection it is given, but not open, accept or close one.
+fn transfers(effects: &[String]) -> bool {
+    effects.iter().any(|effect| {
+        effect == crate::network_io_ops::NETWORK_READ_EFFECT
+            || effect == crate::network_io_ops::NETWORK_WRITE_EFFECT
+    })
+}
+
+/// [`ast_result_admitted`], narrowed to Copy results for a transferring callee.
+pub(crate) fn ast_call_result_admitted(
+    program: &dyn ProgramSource,
+    effects: &[String],
+    ty: &Type,
+) -> bool {
+    if transfers(effects) {
+        is_scalar_source_type(ty)
+            || (matches!(ty, Type::Named { name, arguments }
+            if arguments.is_empty() && program.types().iter().any(|decl|
+                decl.name == *name && matches!(decl.kind, TypeDeclarationKind::Record { .. })))
+                && ast_copy_record(program, ty))
+    } else {
+        ast_result_admitted(program, ty)
+    }
+}
+
+/// The resolved twin of [`ast_call_result_admitted`].
+pub(crate) fn resolved_call_result_admitted(
+    declarations: &crate::hir::DeclarationIndex,
+    effects: &[String],
+    ty: &ResolvedType,
+) -> bool {
+    if transfers(effects) {
+        crate::hir::is_scalar_resolved_type(ty)
+            || crate::hir::copy_record_collection::flat_copy_record(declarations, ty)
+    } else {
+        resolved_result_admitted(declarations, ty)
+    }
 }
 
 /// Loop-body results include Copy scalars, flat Copy variants, flat Copy records
@@ -199,7 +242,7 @@ pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) 
 fn ast_method_admitted(program: &dyn ProgramSource, method: &crate::ast::Function) -> bool {
     method.type_parameters.is_empty()
         && effects_admitted(&method.effects)
-        && ast_result_admitted(program, &method.return_type)
+        && ast_call_result_admitted(program, &method.effects, &method.return_type)
         && method
             .params
             .iter()

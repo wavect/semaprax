@@ -47,7 +47,7 @@ pub use session_protocol::{
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
 };
 pub use statement_if::{AuditedCall, BranchTail, LetSyntax, ScopedPairSyntax, StatementIfSyntax};
-pub use test_inputs::{FunctionAnnex, TestInput, TestInputKind, TestInputs};
+pub use test_inputs::{FieldRequirement, FunctionAnnex, TestInput, TestInputKind, TestInputs};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Span {

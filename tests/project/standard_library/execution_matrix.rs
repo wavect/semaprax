@@ -36,6 +36,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
     use Owner::Test;
     vec![
         ("std.agent", Test("testing::agent_package_and_bundled_consumer_execute_across_engines")),
+        ("std.array.view", Test("array_view::array_view_executes_on_all_three_backends")),
         ("std.async", Test("async_net_backend_audit::async_http_net_execute_on_all_three_backends")),
         ("std.auth", Test("auth_backend_audit::auth_executes_on_all_three_backends")),
         ("std.bytes", Test("byte_spans::byte_spans_execute_on_all_three_backends")),

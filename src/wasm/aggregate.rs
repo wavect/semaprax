@@ -1311,6 +1311,9 @@ fn emit_byte_exports_profile(
     owned_plans: &[super::owned_data_exports::OwnedDataExportPlan],
     owned_utf8_profile: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
+    if crate::depth_site::active() {
+        return Err(error("call-depth sites do not admit data-export wrappers"));
+    }
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let private_command = command_io
@@ -1883,7 +1886,7 @@ fn emit_byte_exports_profile(
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
             .and_then(|count| count.checked_add(semantic_work::global_count()))
-            .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(call_admission::global_count()))
             .and_then(|count| count.checked_add(u32::from(list_heap.is_some())))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
@@ -1961,7 +1964,7 @@ fn emit_byte_exports_profile(
                 .map_err(|_| error("too many data exports"))?,
         )
         .and_then(|count| count.checked_add(semantic_work::export_count()))
-        .and_then(|count| count.checked_add(1))
+        .and_then(|count| count.checked_add(1 + call_admission::site_count()))
         .ok_or_else(|| error("Public Useful Data export count overflows u32"))?,
     );
     write_name(&mut exports, super::data_exports::MEMORY_EXPORT);
@@ -2039,6 +2042,7 @@ fn emit_byte_exports_profile(
     }
     semantic_work::append_exports(&mut exports);
     call_admission::append_exports(&mut exports);
+    call_admission::append_site_export(&mut exports);
     section(&mut module, 7, exports);
 
     let closure_adapter_base = function_indexes.values().copied().max().unwrap_or(0)
@@ -2264,6 +2268,11 @@ fn emit_profile_with_scalar_exports(
     checked_static_utf8: Option<bool>,
     command: Option<&DeclarationId>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    if crate::depth_site::active() && !adapters.is_empty() {
+        return Err(error(
+            "call-depth sites do not admit owned-resource adapters",
+        ));
+    }
     let _scope = crate::program_scope::enter(program);
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_string_runtime = string_runtime::program_uses_runtime(program);
@@ -2830,7 +2839,7 @@ fn emit_profile_with_scalar_exports(
                 u32::try_from(private_range_global_count)
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
-            .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(call_admission::global_count()))
             .and_then(|count| count.checked_add(u32::from(uses_heap)))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
@@ -2878,17 +2887,15 @@ fn emit_profile_with_scalar_exports(
         + if host_output { 4 } else { 0 }
         + adapters.len() as u32
         + u32::from(!adapters.is_empty());
-    write_u32(
-        &mut exports,
-        if scalar_exports.is_empty() {
-            legacy_export_count
-        } else {
-            u32::try_from(scalar_exports.len())
-                .map_err(|_| error("too many aggregate scalar exports"))?
-                .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
-                .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
-        },
-    );
+    let export_count = if scalar_exports.is_empty() {
+        legacy_export_count
+    } else {
+        u32::try_from(scalar_exports.len())
+            .map_err(|_| error("too many aggregate scalar exports"))?
+            .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
+            .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
+    };
+    write_u32(&mut exports, export_count + call_admission::site_count());
     let wrapper_index = SCALAR_IMPORT_COUNT
         .checked_add(if uses_byte_data { BYTE_IMPORT_COUNT } else { 0 })
         .and_then(|value| {
@@ -2985,6 +2992,7 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut exports, index);
         }
     }
+    call_admission::append_site_export(&mut exports);
     section(&mut module, 7, exports);
 
     if !function_value_plan.signatures.is_empty() {

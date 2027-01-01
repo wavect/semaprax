@@ -2,6 +2,7 @@
   "schema": "semaprax.standard-library-packages.v1",
   "packages": [
     {"directory": "agent", "module": "std.agent", "tier": "agent", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
+    {"directory": "array-view", "module": "std.array.view", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.array.view.add-at", "std.array.view.admitted", "std.array.view.broadcast", "std.array.view.broadcastable", "std.array.view.common", "std.array.view.compatible", "std.array.view.dense", "std.array.view.elements", "std.array.view.from-layout", "std.array.view.multiply-at", "std.array.view.permute", "std.array.view.position", "std.array.view.read-i64", "std.array.view.repeats", "std.array.view.subtract-at", "std.array.view.sum-products", "std.array.view.transpose", "std.array.view.view"]},
     {"directory": "async", "module": "std.async", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "auth", "module": "std.auth", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "bytes", "module": "std.bytes", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},

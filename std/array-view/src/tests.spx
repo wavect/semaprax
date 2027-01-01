@@ -1,0 +1,110 @@
+module std.array.view.tests;
+use type @id("std.array.view.view") from std.array.view as View;
+use function @id("std.array.view.add-at") from std.array.view as add_at;
+use function @id("std.array.view.admitted") from std.array.view as admitted;
+use function @id("std.array.view.broadcast") from std.array.view as broadcast;
+use function @id("std.array.view.broadcastable") from std.array.view as broadcastable;
+use function @id("std.array.view.common") from std.array.view as common;
+use function @id("std.array.view.compatible") from std.array.view as compatible;
+use function @id("std.array.view.dense") from std.array.view as dense;
+use function @id("std.array.view.elements") from std.array.view as elements;
+use function @id("std.array.view.from-layout") from std.array.view as from_layout;
+use function @id("std.array.view.multiply-at") from std.array.view as multiply_at;
+use function @id("std.array.view.permute") from std.array.view as permute;
+use function @id("std.array.view.position") from std.array.view as position;
+use function @id("std.array.view.read-i64") from std.array.view as read_i64;
+use function @id("std.array.view.repeats") from std.array.view as repeats;
+use function @id("std.array.view.subtract-at") from std.array.view as subtract_at;
+use function @id("std.array.view.sum-products") from std.array.view as sum_products;
+use function @id("std.array.view.transpose") from std.array.view as transpose;
+
+// The data is 1 to 6 as two rows of three.
+@id("std.array.view.tests.layouts")
+fn layouts(data: borrow Slice<u8>) -> bool
+{
+    let view = dense(elements(data), 1usize, 2usize, 3usize);
+    let turned = transpose(view);
+    let deep = permute(view, 2usize, 1usize, 0usize);
+    let picked = from_layout(6usize, View { offset: 1usize, depth: 1usize, rows: 1usize, columns: 2usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 3usize });
+    let overlap = from_layout(6usize, View { offset: 0usize, depth: 1usize, rows: 2usize, columns: 2usize, depth_stride: 0usize, row_stride: 1usize, column_stride: 1usize });
+    let broadcast_shape = read_i64(data, overlap, 0usize, 0usize, 1usize) == read_i64(data, overlap, 0usize, 1usize, 0usize);
+    let plain = read_i64(data, view, 0usize, 0usize, 2usize) == 3 && read_i64(data, view, 0usize, 1usize, 0usize) == 4;
+    let swapped = read_i64(data, turned, 0usize, 0usize, 1usize) == 4 && read_i64(data, turned, 0usize, 2usize, 1usize) == 6;
+    let outer = read_i64(data, deep, 2usize, 0usize, 0usize) == 3 && read_i64(data, deep, 1usize, 1usize, 0usize) == 5;
+    let gaps = read_i64(data, picked, 0usize, 0usize, 0usize) == 2 && read_i64(data, picked, 0usize, 0usize, 1usize) == 5;
+    broadcast_shape && plain && swapped && outer && gaps && position(6usize, picked, 0usize, 0usize, 1usize) == 4usize && !repeats(picked)
+}
+
+// The line is 10, 20, 30. It repeats over both rows, then pairs with its own
+// transpose to form every product of two entries.
+@id("std.array.view.tests.broadcasts")
+fn broadcasts(data: borrow Slice<u8>, line: borrow Slice<u8>) -> bool
+{
+    let view = dense(6usize, 1usize, 2usize, 3usize);
+    let row = dense(3usize, 1usize, 1usize, 3usize);
+    let wide = broadcast(row, 1usize, 2usize, 3usize);
+    let broadcast_shape = common(row, view);
+    let added = add_at(data, view, line, row, 0usize, 1usize, 2usize) == 36;
+    let less = subtract_at(data, view, line, row, 0usize, 0usize, 1usize) == -18;
+    let product = multiply_at(line, row, data, view, 0usize, 1usize, 0usize) == 40;
+    let total = sum_products(data, view, line, row) == 460;
+    let crossed = sum_products(line, transpose(row), line, row) == 3600;
+    let repeated = repeats(wide) && broadcast_shape.row_stride == 0usize && broadcast_shape.rows == 2usize && read_i64(line, wide, 0usize, 1usize, 2usize) == 30;
+    let refused = !compatible(view, transpose(view)) && !broadcastable(view, 1usize, 4usize, 3usize) && !broadcastable(row, 1048576usize, 2usize, 3usize);
+    added && less && product && total && crossed && repeated && refused
+}
+
+@id("std.array.view.tests.empties")
+fn empties(data: borrow Slice<u8>) -> bool
+{
+    let none = dense(6usize, 0usize, 2usize, 3usize);
+    let one = dense(6usize, 1usize, 1usize, 1usize);
+    let nothing = broadcast(one, 1usize, 0usize, 3usize);
+    let at_end = View { offset: 6usize, depth: 1usize, rows: 0usize, columns: 3usize, depth_stride: 0usize, row_stride: 3usize, column_stride: 1usize };
+    let past_end = View { offset: 7usize, depth: 1usize, rows: 0usize, columns: 3usize, depth_stride: 0usize, row_stride: 3usize, column_stride: 1usize };
+    let empty_strides = View { offset: 6usize, depth: 2usize, rows: 0usize, columns: 2usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let checked_empty = from_layout(6usize, empty_strides);
+    let sums = sum_products(data, none, data, one) == 0 && sum_products(data, nothing, data, one) == 0;
+    let bounds = admitted(6usize, at_end) && !admitted(6usize, past_end) && admitted(0usize, none) && !admitted(0usize, one);
+    sums && bounds && !repeats(checked_empty) && !compatible(none, dense(6usize, 2usize, 1usize, 1usize))
+}
+
+// Every refusal is a plain false, including where unchecked arithmetic wraps.
+@id("std.array.view.tests.extremes")
+fn extremes() -> bool
+{
+    let most = 18446744073709551615usize;
+    let wrapping = View { offset: 1usize, depth: 1usize, rows: 1usize, columns: 2usize, depth_stride: 0usize, row_stride: 0usize, column_stride: most };
+    let far = View { offset: most, depth: 1usize, rows: 1usize, columns: 1usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let huge = View { offset: 0usize, depth: most, rows: most, columns: most, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let busy = View { offset: 0usize, depth: 1024usize, rows: 1024usize, columns: 2usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let at_limit = View { offset: 0usize, depth: 1usize, rows: 1usize, columns: 1048576usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let over_limit = View { offset: 0usize, depth: 1usize, rows: 1usize, columns: 1048577usize, depth_stride: 0usize, row_stride: 0usize, column_stride: 0usize };
+    let unused = View { offset: 5usize, depth: 1usize, rows: 1usize, columns: 1usize, depth_stride: most, row_stride: most, column_stride: most };
+    let late = View { offset: 1usize, depth: 1usize, rows: 2usize, columns: 3usize, depth_stride: 0usize, row_stride: 3usize, column_stride: 1usize };
+    !admitted(6usize, wrapping) && !admitted(6usize, far) && !admitted(6usize, huge) && !admitted(6usize, busy) && admitted(6usize, unused) && admitted(1usize, at_limit) && !admitted(1usize, over_limit) && !admitted(6usize, late)
+}
+
+@id("std.array.view.tests.signed")
+fn signed(data: borrow Slice<u8>) -> bool
+{
+    let pair = dense(elements(data), 1usize, 1usize, 2usize);
+    read_i64(data, pair, 0usize, 0usize, 0usize) == -1 && read_i64(data, pair, 0usize, 0usize, 1usize) == -9223372036854775808
+}
+
+@id("std.array.view.tests.main")
+fn main() -> i64
+{
+    let matrix = [1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 4u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let tens = [10u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 30u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let edges = [255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8];
+    let data = array_as_slice(matrix);
+    let line = array_as_slice(tens);
+    let ends = array_as_slice(edges);
+    let first = if layouts(data) { 0 } else { 1 };
+    let second = if broadcasts(data, line) { 0 } else { 2 };
+    let third = if empties(data) { 0 } else { 4 };
+    let fourth = if extremes() { 0 } else { 8 };
+    let fifth = if signed(ends) { 0 } else { 16 };
+    first + second + third + fourth + fifth
+}

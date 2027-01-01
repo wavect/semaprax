@@ -14,8 +14,9 @@ use crate::package_lock_v3::{self, VerifiedDependencySubject};
 use crate::package_resolver_v2::{self, Requirement, ResolutionInput, ResolutionOptions};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
-use super::{ProjectManifest, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32};
+use super::{PackageDependency, ProjectManifest, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32};
 
+#[derive(Clone)]
 pub(super) struct HeldDependencySubject {
     pub(super) declared_name: String,
     pub(super) bytes: String,
@@ -49,6 +50,58 @@ pub(super) fn resolve(
         ));
     }
 
+    let verified = close(manifest, manifest.dependencies(), inputs)?;
+    Ok(verified.into_iter().map(source).unzip())
+}
+
+/// Close the test graph over the production packages and the test packages
+/// together, and return the sources that only tests may use. The production
+/// closure has been resolved alone before, so a test package cannot select,
+/// replace or relax one of its versions: a disagreement fails here.
+pub(super) fn resolve_tests(
+    manifest: &ProjectManifest,
+    inputs: Vec<HeldDependencySubject>,
+) -> Result<Vec<SemanticWorkspaceSource>, Vec<Diagnostic>> {
+    let test_sources = manifest.test_dependency_sources();
+    if test_sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let in_tests = |errors: Vec<Diagnostic>| {
+        errors
+            .into_iter()
+            .map(|mut error| {
+                error.message = format!("test dependency closure: {}", error.message).into();
+                error
+            })
+            .collect::<Vec<_>>()
+    };
+    if inputs.len() != manifest.dependency_sources().len() + test_sources.len() {
+        return Err(in_tests(failure(
+            "the held dependency-subject inventory differs from the manifest",
+        )));
+    }
+    let roots = [manifest.dependencies(), manifest.test_dependencies()].concat();
+    let verified = close(manifest, &roots, inputs).map_err(in_tests)?;
+    Ok(verified
+        .into_iter()
+        .filter(|subject| {
+            test_sources
+                .iter()
+                .any(|row| row.name() == subject.coordinate.package)
+        })
+        .map(|subject| SemanticWorkspaceSource {
+            path: test_dependency_path(&subject.subject_digest),
+            source: subject.canonical_source,
+        })
+        .collect())
+}
+
+/// Replay `inputs` and require that `requirements` select exactly all of them.
+fn close(
+    manifest: &ProjectManifest,
+    requirements: &[PackageDependency],
+    inputs: Vec<HeldDependencySubject>,
+) -> Result<Vec<VerifiedDependencySubject>, Vec<Diagnostic>> {
     let mut verified = Vec::with_capacity(inputs.len());
     let mut subject_bytes = Vec::with_capacity(inputs.len());
     for input in inputs {
@@ -66,12 +119,39 @@ pub(super) fn resolve(
                 subject.coordinate.package
             )));
         }
+        // The outer capability list is independently supplied metadata. Bind
+        // it to the authenticated source before consulting project grants, so
+        // a subject cannot hide a permit from either dependency closure.
+        let parsed = crate::parse(
+            &subject.canonical_source,
+            std::path::Path::new("dependency.spx"),
+        )
+        .map_err(|error| vec![error])?;
+        if let Some(capability) = parsed
+            .permits
+            .iter()
+            .find(|capability| !subject.capabilities.contains(capability))
+        {
+            return Err(failure(format!(
+                "dependency `{}` source permits capability `{capability}` absent from its subject",
+                subject.coordinate.package
+            )));
+        }
+        if let Some(capability) = subject
+            .capabilities
+            .iter()
+            .find(|capability| !manifest.capabilities().contains(capability))
+        {
+            return Err(failure(format!(
+                "dependency `{}` requires capability `{capability}`, which the project does not grant",
+                subject.coordinate.package
+            )));
+        }
         verified.push(subject);
         subject_bytes.push(input.bytes);
     }
 
-    let roots = manifest
-        .dependencies()
+    let mut roots = requirements
         .iter()
         .filter(|dependency| !super::standard_dependencies::is_bundled(dependency.name()))
         .map(|dependency| Requirement {
@@ -79,6 +159,8 @@ pub(super) fn resolve(
             range: dependency.range().to_owned(),
         })
         .collect::<Vec<_>>();
+    // One table is sorted already; the rows of two tables are not.
+    roots.sort_by(|left, right| left.package.cmp(&right.package));
     if roots.is_empty() {
         return Err(failure(
             "`[dependency-sources]` requires at least one ordinary `[dependencies]` root",
@@ -130,7 +212,7 @@ pub(super) fn resolve(
     }
 
     verified.sort_by(|left, right| left.coordinate.cmp(&right.coordinate));
-    Ok(verified.into_iter().map(source).unzip())
+    Ok(verified)
 }
 
 /// The declared targets, or both when the manifest has no `[targets]`.
@@ -167,6 +249,16 @@ pub(super) fn dependency_path(subject_digest: &str) -> String {
         .strip_prefix("sha256:")
         .unwrap_or(subject_digest);
     format!("dependencies/{}/{}.spx", &digest[..32], &digest[32..])
+}
+
+/// Test packages keep the `dependencies/` prefix, which the linker gives its
+/// package rules, below a directory that no production package can have.
+fn test_dependency_path(subject_digest: &str) -> String {
+    dependency_path(subject_digest).replacen(
+        "dependencies/",
+        super::test_dependencies::SOURCE_PREFIX,
+        1,
+    )
 }
 
 fn failure(message: impl Into<String>) -> Vec<Diagnostic> {

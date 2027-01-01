@@ -184,6 +184,22 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
         },
         "nonclaims": NONCLAIMS,
     });
+    if !manifest.test_dependencies().is_empty() {
+        let revision = snapshot.retain_revision();
+        payload["test_dependencies"] = json!({
+            "requirements": manifest.test_dependencies().iter().map(|dependency| json!({
+                "name": dependency.name(),
+                "range": dependency.range(),
+            })).collect::<Vec<_>>(),
+            "sources": manifest.test_dependency_sources().iter().map(|source| json!({
+                "name": source.name(),
+                "path": source.path(),
+            })).collect::<Vec<_>>(),
+            "production_root": revision.production_revision().project_revision(),
+            "production_cache_key": revision.production_cache_key(),
+            "test_cache_key": revision.test_cache_key(),
+        });
+    }
     if let Some(digest) = evidence(snapshot)? {
         payload["evidence"] = json!({"path": CONTRACT_CERTIFICATE_FILE, "digest": digest});
     }

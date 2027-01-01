@@ -124,6 +124,7 @@ pub(crate) mod standard_dependencies;
 mod std_collections;
 mod std_mem;
 mod target_cache;
+mod test_dependencies;
 #[cfg(test)]
 mod test_fixture;
 #[cfg(test)]
@@ -759,6 +760,7 @@ pub struct ProjectSnapshot<R = ProjectRevision> {
     held_manifest: HeldFile,
     held_sources: Vec<HeldFile>,
     held_dependency_sources: Vec<HeldFile>,
+    held_test_dependency_sources: Vec<HeldFile>,
     installed: Vec<external_dependencies::Installed>,
     held_directories: Vec<HeldDirectory>,
     published_subject: Option<&'static str>,
@@ -1046,14 +1048,15 @@ impl ProjectSnapshot {
                 .recheck()
                 .map_err(|drift| self.publication_uncertainty(drift));
         }
+        let production = self.production_revision();
         let prepared = crate::wasm::prepare_project_web_with_scalar_exports(
-            &self.public_api_program,
-            self.manifest.name(),
-            &self.project_revision,
-            &self.workspace_revision,
-            self.semantic.graph_digest(),
-            self.manifest.entry(),
-            self.manifest.web_exports(),
+            &production.public_api_program,
+            production.manifest.name(),
+            &production.project_revision,
+            &production.workspace_revision,
+            production.semantic.graph_digest(),
+            production.manifest.entry(),
+            production.manifest.web_exports(),
         )
         .map_err(|error| vec![error])?;
         self.recheck()?;
@@ -1248,7 +1251,7 @@ impl ProjectSnapshot {
                     self.manifest.command().unwrap_or(""),
                 )
             }
-            _ => crate::codegen::emit_hir_c(&self.entry_program),
+            _ => crate::codegen::emit_hir_c(&self.production_revision().entry_program),
         }
         .map_err(|error| vec![error])?;
         self.recheck()?;
@@ -1329,6 +1332,9 @@ impl<R> ProjectSnapshot<R> {
             source.recheck()?;
         }
         for subject in &mut self.held_dependency_sources {
+            subject.recheck()?;
+        }
+        for subject in &mut self.held_test_dependency_sources {
             subject.recheck()?;
         }
         Ok(())

@@ -114,6 +114,103 @@ fixture, profile, and host metadata. Product equality is a separate invariant
 from timing equality, and neither one upgrades local benchmark evidence into a
 semantic, hosted, or production claim.
 
+## Native edit-to-build measurement
+
+Status: the instrumentation and the command exist, and one repeated
+verification is removed (see [One source verification](#one-source-verification)).
+In a local two-sample edit run on Apple M3 Pro with Apple Clang 21.0.0,
+the instrumented development compiler took 121 ms for print and 126 ms for
+call. Compiling its emitted C alone took 120 and 126 ms, versus 59 and 52 ms
+for the matching hand-written C. Each arm ran independently. These medians
+do not establish a speedup from reusing verification.
+
+`scripts/measure_native_edit_build.py` times small single-file native builds
+beside matched C builds. It takes ordinary binaries, which give the latency a
+user sees, and profiled binaries, which give the phases. Keep the profiled
+builds in their own target directories:
+
+```sh
+cargo build --locked -p semaprax
+cargo build --locked -p semaprax --release
+CARGO_TARGET_DIR=target/profiled cargo build --locked -p semaprax --features unstable-workflow-profiling
+CARGO_TARGET_DIR=target/profiled cargo build --locked -p semaprax --release --features unstable-workflow-profiling
+python3 scripts/measure_native_edit_build.py --samples 5 --scratch /absolute/existing/scratch \
+  --compiler dev=target/debug/semaprax \
+  --compiler release=target/release/semaprax \
+  --profiled dev=target/profiled/debug/semaprax \
+  --profiled release=target/profiled/release/semaprax
+```
+
+It prints one `benchmark.native-edit-build.v1` document with every sample, the
+median, minimum and maximum. Each of two fixtures has three workloads: `first`
+(one sample), `edit` (a new one-line edit for each sample) and `unchanged` (the
+same file again, to a fresh output). Every artifact runs once and must print the
+text of its own edit, so a stale artifact ends the measurement. So do a compiler
+that changes, unequal C from the profiled compilers, a different selected C toolchain, source drift, and an incomplete report. Supply an existing absolute scratch directory on the intended filesystem.
+
+| Arm | Meaning |
+| --- | --- |
+| `semaprax:LABEL` | whole process of an ordinary binary |
+| `profiled:LABEL` | phases of a profiled binary; `outside_phases` is process start and exit |
+| `emitted_c`, `plain_c` | the recorded clang command on the emitted C and on hand-written C |
+| `emitted_c_split`, `plain_c_split` | the same flags as a separate compile and link |
+| `tool_startup` | `clang --version` |
+
+`first_run` is the first execution of an artifact and is never part of a build.
+`costs` ranks the phases and the excess of `emitted_c` over `plain_c`. That
+excess, not the whole clang process, is what other C could avoid.
+
+A profiled binary observes a build only when `SEMAPRAX_NATIVE_BUILD_PROFILE`
+names an existing empty directory. A successful build then writes `emitted.c`
+and `phases.json` (`semaprax.native-build-phases.v1`) there as new files; a
+refused build writes nothing. An ordinary binary contains neither the variable
+nor the sites. The phases are `frontend`, `verification`, `reservation`,
+`c_emission`, `scratch`, `tool_process`, `publication`, `finish` and `observer`.
+They partition the observed time and are separate from the `Stage` inventory.
+
+Limits:
+
+- `first` is the first build of the campaign for that fixture. The command does
+  not clear the file cache, so it is not a cold-disk or cold-boot result. With
+  several compilers, only the first `--compiler` runs before the others.
+- Production runs clang once, so compile and link are known only from the split
+  arms, which start the driver twice. Do not add them up as a production time.
+- Plain C prints the same text but has no checked arithmetic or runtime.
+- Only single-file `build --target native` is observed, not Projects.
+
+Choose an optimization from the largest avoidable row in `edit`, in the release
+binary as well as the development one. The development run points first to emitted C. The other costs
+remain candidates for investigation.
+
+1. `emitted_c_over_plain_c`: omit runtime C that the program cannot reach.
+2. `within_c_emission.resolve`: emission still resolves names and validates the
+   HIR. For a simple program this no longer includes a second source pass.
+3. `scratch` and `publication`: the executable is linked in private scratch and
+   then copied. A change must keep the fresh reservation and identity checks.
+
+Artifact caching is not a candidate without a key that covers the source, the
+compiler, the C toolchain and its SDK.
+
+### One source verification
+
+`build --target native` of a single file verifies the source before it reserves
+the output. `verify::VerifiedSource` owns that program, can be made only by a
+successful verification, and lends the program only immutably. C emission takes
+it and resolves without a second source pass. It carries no HIR: resolution and
+HIR validation still run after the reservation, so refusals keep their order.
+
+The source is still verified again in these cases:
+
+- a generic, effect-row, closure or Option lowering rewrote the program before
+  verification;
+- an owning closure is replaced by a direct call before emission;
+- the build was refused and is tried again without what `main` does not reach;
+- the program needs `--allow-read`, `--allow-write` or `--allow-env`; or
+- another command is used: `run --native`, HTTPS, Web, callable or Project.
+
+`verify::handoff` tests count the source passes and compare the C with that of
+the ordinary emitters.
+
 ## PLAN comparison diagnostic census
 
 The same explicit feature also exposes `workflow_profile::plan_comparison`.

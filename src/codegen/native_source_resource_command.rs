@@ -340,6 +340,22 @@ mod tests {
     }
 
     #[test]
+    fn nested_string_search_preserves_resource_profile_runtime_boundary() {
+        let nested = include_str!("../../tests/fixtures/string_find_interval_nested.spx");
+        let command = nested.replace(
+            "module scan;",
+            "module scan;\npermit { fs.read, process.args.read, process.stdout.write }",
+        );
+        let ast = crate::parse(&command, "scan.spx").unwrap();
+        let resource = crate::codegen::emit_hir_c_with_source_resource_command(
+            &crate::hir::resolve(&ast).unwrap(),
+        )
+        .unwrap();
+        assert!(!resource.contains("find_interval"));
+        assert!(resource.contains("spx_string_find_v1(spx_ctx,"));
+    }
+
+    #[test]
     fn the_failure_table_states_the_resource_limits() {
         // The program prints the shared sentence itself, which must stay.
         let source = emit(

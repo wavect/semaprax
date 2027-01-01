@@ -494,25 +494,7 @@ fn find_interval_hoists_only_immutable_outer_operands() {
     assert!(emitted.contains("spx_string_find_interval_v1(spx_ctx,"));
     assert!(emitted.contains("spx_string_find_v1(spx_ctx,"));
 
-    let nested = r#"module scan;
-
-@id("scan.main")
-fn main() -> i64 {
-    let mut total = 0;
-    let mut outer = 2;
-    while outer > 0 {
-        outer = outer - 1;
-        let text = if outer == 1 { "bbx" } else { "aba" };
-        let needle = "a";
-        let mut i = 4;
-        while i > 0 {
-            let found = string_find(text, needle, { i = i - 1; i });
-            total = total * 10 + found + 1;
-        }
-    }
-    total
-}
-"#;
+    let nested = include_str!("../fixtures/string_find_interval_nested.spx");
     let generated = emit(nested);
     assert_eq!(
         generated
@@ -520,16 +502,6 @@ fn main() -> i64 {
             .count(),
         1
     );
-    let command = nested.replace(
-        "module scan;",
-        "module scan;\npermit { fs.read, process.args.read, process.stdout.write }",
-    );
-    let ast = parse(&command, Path::new("scan.spx")).unwrap();
-    let resource =
-        semaprax::codegen::emit_hir_c_with_source_resource_command(&hir::resolve(&ast).unwrap())
-            .unwrap();
-    assert!(!resource.contains("find_interval"));
-    assert!(resource.contains("spx_string_find_v1(spx_ctx,"));
     if !command_available("clang") {
         return;
     }

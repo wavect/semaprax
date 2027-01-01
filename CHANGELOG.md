@@ -1,5 +1,7 @@
 ## Native task scheduling
 
+- [Record, replay and reduce](scripts/task_schedule/README.md) native task schedules (#4149).
+
 - Run [bounded graphs of pure scalar calls](docs/TASK-SCOPES-V1.md#native-scheduling)
   on native workers. A dependent can start as soon as its inputs succeed.
   The earliest source failure still wins (#4156).

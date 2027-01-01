@@ -1,0 +1,2198 @@
+{
+  "failure": {
+    "first_pair_ns": {
+      "plain": 172769042,
+      "probe": 276125459
+    },
+    "forced_ns": 176050417,
+    "pairs": [
+      {
+        "plain": 3646791,
+        "probe": 2546000,
+        "same_result": true,
+        "same_schedule": true,
+        "trace_bytes": 1032
+      },
+      {
+        "plain": 2184917,
+        "probe": 2308167,
+        "same_result": true,
+        "same_schedule": true,
+        "trace_bytes": 1032
+      }
+    ],
+    "recording": {
+      "dependencies": [
+        0,
+        0,
+        3
+      ],
+      "digest": "df48c817fc8fb8313893d48be248acad4b073054db220b2aa75f43f3717d1c8a",
+      "events": [
+        [
+          0,
+          "open",
+          -1,
+          3,
+          7,
+          0,
+          0,
+          3
+        ],
+        [
+          1,
+          "dispatch",
+          0,
+          3,
+          7,
+          0,
+          0,
+          3
+        ],
+        [
+          2,
+          "failure",
+          0,
+          2,
+          6,
+          0,
+          1,
+          3
+        ],
+        [
+          3,
+          "cancel",
+          0,
+          2,
+          6,
+          0,
+          0,
+          0
+        ],
+        [
+          4,
+          "drain",
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          5,
+          "join",
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          6,
+          "cleanup",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          7,
+          "close",
+          -1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "inputs": {
+        "clang_version": "76a924f59997fb65051981eb13105e0a8c151f16cd9c3e45e0f7c27ecefdb839",
+        "compiler": "3fc95a03ed205ff4a4ab5cb31c633875138209b92e19200390fd7a2c044884b8",
+        "graph": "ac2fa6b447ca490c2eac7c0a999d8f61ac137836d8afbf197d5605a874b80ce9",
+        "source": "8e6c6465176ab5cb32d39cf0809456e7d852a2e2a327f85e993a732a3fe7b1e6",
+        "unit": "a42f155d011e0cc685a2c0c879cb14a524c7a141e7f438d85b944d05efbf93c7"
+      },
+      "limits": {
+        "events": 132,
+        "tasks": 32,
+        "timeout_seconds": 120,
+        "wait_edges": 1024
+      },
+      "providers": "none",
+      "result": "69a291f46cff9323fd902ae12fd4c84848e0517206369784d918f3b6fc89a118",
+      "schedule": "29b39082b47deeadede52e02253e22a0d650a9f21e10b87b3ccdba119331db2e",
+      "schema": "semaprax.native-schedule.v1",
+      "started": 1,
+      "wakes": [],
+      "workers": 2
+    }
+  },
+  "host": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "model": {
+    "bounds": {
+      "max_schedules": 64,
+      "max_steps": 50000,
+      "reduced_max_schedules": 64,
+      "reduced_max_steps": 1000
+    },
+    "coverage": {
+      "branch_points": 2,
+      "distinct_settlement_orders": 3,
+      "exhaustive": true,
+      "peak_active": 2,
+      "policy_schedules_met_again": 3,
+      "schedules": 3,
+      "steps": 17,
+      "stopped_by": null,
+      "truncated": false,
+      "unexplored_prefixes": 0
+    },
+    "evidence": "generated model schedules; no task, clock or provider ran",
+    "faults": {
+      "first_settled_failure": {
+        "explored_schedules_affected": 1,
+        "original": {
+          "construction_steps": 4,
+          "dependencies": [
+            0,
+            0,
+            3
+          ],
+          "events": [
+            [
+              0,
+              "open",
+              -1,
+              3,
+              7,
+              0,
+              0,
+              3
+            ],
+            [
+              1,
+              "dispatch",
+              0,
+              3,
+              7,
+              0,
+              0,
+              3
+            ],
+            [
+              2,
+              "dispatch",
+              1,
+              2,
+              6,
+              0,
+              1,
+              3
+            ],
+            [
+              3,
+              "failure",
+              1,
+              0,
+              4,
+              0,
+              2,
+              3
+            ],
+            [
+              4,
+              "cancel",
+              1,
+              0,
+              4,
+              0,
+              1,
+              1
+            ],
+            [
+              5,
+              "drain",
+              -1,
+              0,
+              0,
+              0,
+              1,
+              1
+            ],
+            [
+              6,
+              "failure",
+              0,
+              0,
+              0,
+              0,
+              1,
+              1
+            ],
+            [
+              7,
+              "cancel",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              "join",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              9,
+              "cleanup",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              10,
+              "cleanup",
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              11,
+              "close",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "expected_outcome": {
+            "kind": "failure",
+            "task": 0
+          },
+          "failures": [
+            0,
+            1
+          ],
+          "faulty_outcome": {
+            "kind": "failure",
+            "task": 1
+          },
+          "workers": 2
+        },
+        "reduced": {
+          "coverage": {
+            "branch_points": 2,
+            "policy_schedules_met_again": 3,
+            "schedules": 3,
+            "steps": 17,
+            "stopped_by": null,
+            "truncated": false,
+            "unexplored_prefixes": 0
+          },
+          "dependencies": [
+            0,
+            0
+          ],
+          "events": [
+            [
+              0,
+              "open",
+              -1,
+              3,
+              3,
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              "dispatch",
+              0,
+              3,
+              3,
+              0,
+              0,
+              2
+            ],
+            [
+              2,
+              "dispatch",
+              1,
+              2,
+              2,
+              0,
+              1,
+              2
+            ],
+            [
+              3,
+              "drain",
+              -1,
+              0,
+              0,
+              0,
+              2,
+              2
+            ],
+            [
+              4,
+              "failure",
+              1,
+              0,
+              0,
+              0,
+              2,
+              2
+            ],
+            [
+              5,
+              "cancel",
+              1,
+              0,
+              0,
+              0,
+              1,
+              1
+            ],
+            [
+              6,
+              "failure",
+              0,
+              0,
+              0,
+              0,
+              1,
+              1
+            ],
+            [
+              7,
+              "cancel",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              "join",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              9,
+              "cleanup",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              10,
+              "cleanup",
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              11,
+              "close",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "expected_outcome": {
+            "kind": "failure",
+            "task": 0
+          },
+          "failures": [
+            0,
+            1
+          ],
+          "faulty_outcome": {
+            "kind": "failure",
+            "task": 1
+          },
+          "locally_minimal": true,
+          "minimality_checks": [
+            {
+              "change": "remove_task_0",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            },
+            {
+              "change": "remove_task_1",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            },
+            {
+              "change": "task_0_succeeds",
+              "fault_remains": false,
+              "schedules": 3,
+              "truncated": false
+            },
+            {
+              "change": "task_1_succeeds",
+              "fault_remains": false,
+              "schedules": 3,
+              "truncated": false
+            },
+            {
+              "change": "one_worker",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            }
+          ],
+          "original_tasks": [
+            0,
+            1
+          ],
+          "shortest_for_reduced_graph": true,
+          "workers": 2
+        },
+        "status": "reproduced"
+      },
+      "last_settled_failure": {
+        "explored_schedules_affected": 1,
+        "original": {
+          "construction_steps": 4,
+          "dependencies": [
+            0,
+            0,
+            3
+          ],
+          "events": [
+            [
+              0,
+              "open",
+              -1,
+              3,
+              7,
+              0,
+              0,
+              3
+            ],
+            [
+              1,
+              "dispatch",
+              0,
+              3,
+              7,
+              0,
+              0,
+              3
+            ],
+            [
+              2,
+              "dispatch",
+              1,
+              2,
+              6,
+              0,
+              1,
+              3
+            ],
+            [
+              3,
+              "failure",
+              0,
+              0,
+              4,
+              0,
+              2,
+              3
+            ],
+            [
+              4,
+              "cancel",
+              0,
+              0,
+              4,
+              0,
+              1,
+              0
+            ],
+            [
+              5,
+              "drain",
+              -1,
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              6,
+              "failure",
+              1,
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              7,
+              "join",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              "cleanup",
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              9,
+              "cleanup",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              10,
+              "close",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "expected_outcome": {
+            "kind": "failure",
+            "task": 0
+          },
+          "failures": [
+            0,
+            1
+          ],
+          "faulty_outcome": {
+            "kind": "failure",
+            "task": 1
+          },
+          "workers": 2
+        },
+        "reduced": {
+          "coverage": {
+            "branch_points": 2,
+            "policy_schedules_met_again": 3,
+            "schedules": 3,
+            "steps": 17,
+            "stopped_by": null,
+            "truncated": false,
+            "unexplored_prefixes": 0
+          },
+          "dependencies": [
+            0,
+            0
+          ],
+          "events": [
+            [
+              0,
+              "open",
+              -1,
+              3,
+              3,
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              "dispatch",
+              0,
+              3,
+              3,
+              0,
+              0,
+              2
+            ],
+            [
+              2,
+              "dispatch",
+              1,
+              2,
+              2,
+              0,
+              1,
+              2
+            ],
+            [
+              3,
+              "drain",
+              -1,
+              0,
+              0,
+              0,
+              2,
+              2
+            ],
+            [
+              4,
+              "failure",
+              0,
+              0,
+              0,
+              0,
+              2,
+              2
+            ],
+            [
+              5,
+              "cancel",
+              0,
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              6,
+              "failure",
+              1,
+              0,
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              7,
+              "join",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              8,
+              "cleanup",
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              9,
+              "cleanup",
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              10,
+              "close",
+              -1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          ],
+          "expected_outcome": {
+            "kind": "failure",
+            "task": 0
+          },
+          "failures": [
+            0,
+            1
+          ],
+          "faulty_outcome": {
+            "kind": "failure",
+            "task": 1
+          },
+          "locally_minimal": true,
+          "minimality_checks": [
+            {
+              "change": "remove_task_0",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            },
+            {
+              "change": "remove_task_1",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            },
+            {
+              "change": "task_0_succeeds",
+              "fault_remains": false,
+              "schedules": 3,
+              "truncated": false
+            },
+            {
+              "change": "task_1_succeeds",
+              "fault_remains": false,
+              "schedules": 3,
+              "truncated": false
+            },
+            {
+              "change": "one_worker",
+              "fault_remains": false,
+              "schedules": 1,
+              "truncated": false
+            }
+          ],
+          "original_tasks": [
+            0,
+            1
+          ],
+          "shortest_for_reduced_graph": true,
+          "workers": 2
+        },
+        "status": "reproduced"
+      }
+    },
+    "problem": {
+      "dependencies": [
+        0,
+        0,
+        3
+      ],
+      "failures": [
+        0,
+        1
+      ],
+      "workers": 2
+    },
+    "schedules": [
+      {
+        "deadlines": {
+          "alternatives_bytes": 786,
+          "alternatives_sha256": "22275326877af70ea90e03bef1c51cad5e14e956db7f09071d6ef2e75b1ed26a",
+          "assertions": {
+            "cleanup_once_in_reverse_settlement_order": true,
+            "distinct_placements": true,
+            "every_started_task_settled_before_join": true,
+            "holds": true,
+            "no_callback_after_return": true,
+            "no_dispatch_after_deadline": true,
+            "no_orphan_tasks": true,
+            "settled_schedule_keeps_result": true,
+            "sticky_selection": true
+          },
+          "baseline": {
+            "kind": "failure",
+            "task": 0
+          },
+          "divergent": {
+            "later_failure_selected": 0,
+            "timeout_replaces_result": 3,
+            "total": 3
+          },
+          "evidence": "injected model deadlines; no task, clock or provider ran",
+          "outcomes": {
+            "failure": 2,
+            "success": 0,
+            "timeout": 3
+          },
+          "races": 5,
+          "schema": "semaprax.task-schedule-deadlines.v1",
+          "tasks": 3,
+          "witness": {
+            "after_kind": "open",
+            "after_sequence": 0,
+            "after_slot": -1,
+            "baseline": {
+              "kind": "failure",
+              "task": 0
+            },
+            "baseline_failure": 0,
+            "cancelled_at_deadline": [
+              0,
+              1,
+              2
+            ],
+            "failures_after_deadline": [],
+            "failures_observed": [],
+            "outcome": {
+              "kind": "timeout"
+            },
+            "running_at_deadline": [],
+            "selected_failure": null
+          }
+        },
+        "decisions": [
+          [
+            "dispatch",
+            0
+          ],
+          [
+            "dispatch",
+            1
+          ],
+          [
+            "failure",
+            0
+          ],
+          [
+            "failure",
+            1
+          ]
+        ],
+        "event_count": 11,
+        "events_bytes": 283,
+        "events_sha256": "a23701d5e42644093d9c194e399d7cc739b16e424a43c80586caaa9b76b2addd",
+        "first_failure": 0,
+        "origin": "eager_lowest",
+        "peak_active": 2,
+        "settled": [
+          0,
+          1
+        ]
+      },
+      {
+        "deadlines": {
+          "alternatives_bytes": 812,
+          "alternatives_sha256": "53b282d35a33dcd36c623b84c751b193ebe9446f82eefdf4139c6b70dc1ceb3d",
+          "assertions": {
+            "cleanup_once_in_reverse_settlement_order": true,
+            "distinct_placements": true,
+            "every_started_task_settled_before_join": true,
+            "holds": true,
+            "no_callback_after_return": true,
+            "no_dispatch_after_deadline": true,
+            "no_orphan_tasks": true,
+            "settled_schedule_keeps_result": true,
+            "sticky_selection": true
+          },
+          "baseline": {
+            "kind": "failure",
+            "task": 0
+          },
+          "divergent": {
+            "later_failure_selected": 1,
+            "timeout_replaces_result": 3,
+            "total": 4
+          },
+          "evidence": "injected model deadlines; no task, clock or provider ran",
+          "outcomes": {
+            "failure": 2,
+            "success": 0,
+            "timeout": 3
+          },
+          "races": 5,
+          "schema": "semaprax.task-schedule-deadlines.v1",
+          "tasks": 3,
+          "witness": {
+            "after_kind": "drain",
+            "after_sequence": 5,
+            "after_slot": -1,
+            "baseline": {
+              "kind": "failure",
+              "task": 0
+            },
+            "baseline_failure": 0,
+            "cancelled_at_deadline": [],
+            "failures_after_deadline": [
+              0
+            ],
+            "failures_observed": [
+              1
+            ],
+            "outcome": {
+              "kind": "failure",
+              "task": 1
+            },
+            "running_at_deadline": [
+              0
+            ],
+            "selected_failure": 1
+          }
+        },
+        "decisions": [
+          [
+            "dispatch",
+            0
+          ],
+          [
+            "dispatch",
+            1
+          ],
+          [
+            "failure",
+            1
+          ],
+          [
+            "failure",
+            0
+          ]
+        ],
+        "event_count": 12,
+        "events_bytes": 309,
+        "events_sha256": "0f3d332dc36b9e8053052ce17ec3afcd4d2714d6e2aabb8b6fe428e74f47ba78",
+        "first_failure": 0,
+        "origin": "eager_highest",
+        "peak_active": 2,
+        "settled": [
+          1,
+          0
+        ]
+      },
+      {
+        "deadlines": {
+          "alternatives_bytes": 459,
+          "alternatives_sha256": "c9b2ae2236b101fe464eed18575130e4421b26d84daa58743f2db45c3a28e03f",
+          "assertions": {
+            "cleanup_once_in_reverse_settlement_order": true,
+            "distinct_placements": true,
+            "every_started_task_settled_before_join": true,
+            "holds": true,
+            "no_callback_after_return": true,
+            "no_dispatch_after_deadline": true,
+            "no_orphan_tasks": true,
+            "settled_schedule_keeps_result": true,
+            "sticky_selection": true
+          },
+          "baseline": {
+            "kind": "failure",
+            "task": 0
+          },
+          "divergent": {
+            "later_failure_selected": 0,
+            "timeout_replaces_result": 2,
+            "total": 2
+          },
+          "evidence": "injected model deadlines; no task, clock or provider ran",
+          "outcomes": {
+            "failure": 1,
+            "success": 0,
+            "timeout": 2
+          },
+          "races": 3,
+          "schema": "semaprax.task-schedule-deadlines.v1",
+          "tasks": 3,
+          "witness": {
+            "after_kind": "open",
+            "after_sequence": 0,
+            "after_slot": -1,
+            "baseline": {
+              "kind": "failure",
+              "task": 0
+            },
+            "baseline_failure": 0,
+            "cancelled_at_deadline": [
+              0,
+              1,
+              2
+            ],
+            "failures_after_deadline": [],
+            "failures_observed": [],
+            "outcome": {
+              "kind": "timeout"
+            },
+            "running_at_deadline": [],
+            "selected_failure": null
+          }
+        },
+        "decisions": [
+          [
+            "dispatch",
+            0
+          ],
+          [
+            "failure",
+            0
+          ]
+        ],
+        "event_count": 8,
+        "events_bytes": 203,
+        "events_sha256": "017eeae009d654071782b8a90972ba364f539b871e5b4aac20e3d317285be86e",
+        "first_failure": 0,
+        "origin": "serial",
+        "peak_active": 1,
+        "settled": [
+          0
+        ]
+      }
+    ],
+    "schema": "semaprax.task-schedule-exploration.v1",
+    "unresolved": [
+      "deadline placements model injection only, with no live timer or native interruption",
+      "thread wakeups and worker identities are not modeled"
+    ],
+    "verified": {
+      "checks": [
+        "stable_selection",
+        "cleanup_once_in_reverse_settlement_order",
+        "every_started_task_settled",
+        "worker_bound",
+        "replay_accepted"
+      ],
+      "first_failure": 0,
+      "schedules": 3
+    }
+  },
+  "wide": {
+    "first_pair_ns": {
+      "plain": 287723375,
+      "probe": 279575542
+    },
+    "forced_ns": 206973750,
+    "pairs": [
+      {
+        "plain": 6351292,
+        "probe": 6168375,
+        "same_result": true,
+        "same_schedule": false,
+        "trace_bytes": 5241
+      },
+      {
+        "plain": 5816750,
+        "probe": 6062166,
+        "same_result": true,
+        "same_schedule": false,
+        "trace_bytes": 5239
+      },
+      {
+        "plain": 5716625,
+        "probe": 5931667,
+        "same_result": true,
+        "same_schedule": true,
+        "trace_bytes": 5241
+      },
+      {
+        "plain": 5661667,
+        "probe": 6013958,
+        "same_result": true,
+        "same_schedule": false,
+        "trace_bytes": 5243
+      },
+      {
+        "plain": 5588917,
+        "probe": 5792667,
+        "same_result": true,
+        "same_schedule": false,
+        "trace_bytes": 5243
+      },
+      {
+        "plain": 5567458,
+        "probe": 5856375,
+        "same_result": true,
+        "same_schedule": false,
+        "trace_bytes": 5241
+      }
+    ],
+    "recording": {
+      "dependencies": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3,
+        12,
+        48,
+        192,
+        768,
+        3072,
+        12288,
+        49152,
+        196608,
+        786432,
+        3145728,
+        12582912,
+        50331648,
+        201326592,
+        805306368
+      ],
+      "digest": "89d7af53a4aa1e884f3674421060c48b540c039b48573e88c1923977a274cb06",
+      "events": [
+        [
+          0,
+          "open",
+          -1,
+          65535,
+          2147483647,
+          0,
+          0,
+          31
+        ],
+        [
+          1,
+          "dispatch",
+          0,
+          65535,
+          2147483647,
+          0,
+          0,
+          31
+        ],
+        [
+          2,
+          "dispatch",
+          1,
+          65534,
+          2147483646,
+          0,
+          1,
+          31
+        ],
+        [
+          3,
+          "dispatch",
+          2,
+          65532,
+          2147483644,
+          0,
+          2,
+          31
+        ],
+        [
+          4,
+          "dispatch",
+          3,
+          65528,
+          2147483640,
+          0,
+          3,
+          31
+        ],
+        [
+          5,
+          "success",
+          0,
+          65520,
+          2147483632,
+          0,
+          4,
+          31
+        ],
+        [
+          6,
+          "dispatch",
+          4,
+          65520,
+          2147483632,
+          1,
+          3,
+          31
+        ],
+        [
+          7,
+          "success",
+          1,
+          65504,
+          2147483616,
+          1,
+          4,
+          31
+        ],
+        [
+          8,
+          "dispatch",
+          5,
+          131040,
+          2147483616,
+          3,
+          3,
+          31
+        ],
+        [
+          9,
+          "success",
+          2,
+          131008,
+          2147483584,
+          3,
+          4,
+          31
+        ],
+        [
+          10,
+          "dispatch",
+          6,
+          131008,
+          2147483584,
+          7,
+          3,
+          31
+        ],
+        [
+          11,
+          "success",
+          3,
+          130944,
+          2147483520,
+          7,
+          4,
+          31
+        ],
+        [
+          12,
+          "dispatch",
+          7,
+          262016,
+          2147483520,
+          15,
+          3,
+          31
+        ],
+        [
+          13,
+          "success",
+          4,
+          261888,
+          2147483392,
+          15,
+          4,
+          31
+        ],
+        [
+          14,
+          "dispatch",
+          8,
+          261888,
+          2147483392,
+          31,
+          3,
+          31
+        ],
+        [
+          15,
+          "success",
+          5,
+          261632,
+          2147483136,
+          31,
+          4,
+          31
+        ],
+        [
+          16,
+          "dispatch",
+          9,
+          523776,
+          2147483136,
+          63,
+          3,
+          31
+        ],
+        [
+          17,
+          "success",
+          6,
+          523264,
+          2147482624,
+          63,
+          4,
+          31
+        ],
+        [
+          18,
+          "dispatch",
+          10,
+          523264,
+          2147482624,
+          127,
+          3,
+          31
+        ],
+        [
+          19,
+          "success",
+          7,
+          522240,
+          2147481600,
+          127,
+          4,
+          31
+        ],
+        [
+          20,
+          "dispatch",
+          11,
+          1046528,
+          2147481600,
+          255,
+          3,
+          31
+        ],
+        [
+          21,
+          "success",
+          8,
+          1044480,
+          2147479552,
+          255,
+          4,
+          31
+        ],
+        [
+          22,
+          "dispatch",
+          12,
+          1044480,
+          2147479552,
+          511,
+          3,
+          31
+        ],
+        [
+          23,
+          "success",
+          9,
+          1040384,
+          2147475456,
+          511,
+          4,
+          31
+        ],
+        [
+          24,
+          "dispatch",
+          13,
+          2088960,
+          2147475456,
+          1023,
+          3,
+          31
+        ],
+        [
+          25,
+          "success",
+          10,
+          2080768,
+          2147467264,
+          1023,
+          4,
+          31
+        ],
+        [
+          26,
+          "dispatch",
+          14,
+          2080768,
+          2147467264,
+          2047,
+          3,
+          31
+        ],
+        [
+          27,
+          "success",
+          11,
+          2064384,
+          2147450880,
+          2047,
+          4,
+          31
+        ],
+        [
+          28,
+          "dispatch",
+          15,
+          4161536,
+          2147450880,
+          4095,
+          3,
+          31
+        ],
+        [
+          29,
+          "success",
+          12,
+          4128768,
+          2147418112,
+          4095,
+          4,
+          31
+        ],
+        [
+          30,
+          "dispatch",
+          16,
+          4128768,
+          2147418112,
+          8191,
+          3,
+          31
+        ],
+        [
+          31,
+          "success",
+          16,
+          4063232,
+          2147352576,
+          8191,
+          4,
+          31
+        ],
+        [
+          32,
+          "dispatch",
+          17,
+          4063232,
+          2147352576,
+          73727,
+          3,
+          31
+        ],
+        [
+          33,
+          "success",
+          17,
+          3932160,
+          2147221504,
+          73727,
+          4,
+          31
+        ],
+        [
+          34,
+          "dispatch",
+          18,
+          20709376,
+          2147221504,
+          204799,
+          3,
+          31
+        ],
+        [
+          35,
+          "success",
+          18,
+          20447232,
+          2146959360,
+          204799,
+          4,
+          31
+        ],
+        [
+          36,
+          "dispatch",
+          19,
+          20447232,
+          2146959360,
+          466943,
+          3,
+          31
+        ],
+        [
+          37,
+          "success",
+          19,
+          19922944,
+          2146435072,
+          466943,
+          4,
+          31
+        ],
+        [
+          38,
+          "dispatch",
+          20,
+          53477376,
+          2146435072,
+          991231,
+          3,
+          31
+        ],
+        [
+          39,
+          "success",
+          20,
+          52428800,
+          2145386496,
+          991231,
+          4,
+          31
+        ],
+        [
+          40,
+          "dispatch",
+          21,
+          52428800,
+          2145386496,
+          2039807,
+          3,
+          31
+        ],
+        [
+          41,
+          "success",
+          21,
+          50331648,
+          2143289344,
+          2039807,
+          4,
+          31
+        ],
+        [
+          42,
+          "dispatch",
+          24,
+          117440512,
+          2143289344,
+          4136959,
+          3,
+          31
+        ],
+        [
+          43,
+          "success",
+          24,
+          100663296,
+          2126512128,
+          4136959,
+          4,
+          31
+        ],
+        [
+          44,
+          "dispatch",
+          25,
+          100663296,
+          2126512128,
+          20914175,
+          3,
+          31
+        ],
+        [
+          45,
+          "success",
+          25,
+          67108864,
+          2092957696,
+          20914175,
+          4,
+          31
+        ],
+        [
+          46,
+          "dispatch",
+          26,
+          335544320,
+          2092957696,
+          54468607,
+          3,
+          31
+        ],
+        [
+          47,
+          "success",
+          26,
+          268435456,
+          2025848832,
+          54468607,
+          4,
+          31
+        ],
+        [
+          48,
+          "dispatch",
+          28,
+          268435456,
+          2025848832,
+          121577471,
+          3,
+          31
+        ],
+        [
+          49,
+          "success",
+          28,
+          0,
+          1757413376,
+          121577471,
+          4,
+          31
+        ],
+        [
+          50,
+          "success",
+          13,
+          0,
+          1757413376,
+          390012927,
+          3,
+          31
+        ],
+        [
+          51,
+          "dispatch",
+          22,
+          4194304,
+          1757413376,
+          390021119,
+          2,
+          31
+        ],
+        [
+          52,
+          "success",
+          22,
+          0,
+          1753219072,
+          390021119,
+          3,
+          31
+        ],
+        [
+          53,
+          "success",
+          14,
+          0,
+          1753219072,
+          394215423,
+          2,
+          31
+        ],
+        [
+          54,
+          "success",
+          15,
+          0,
+          1753219072,
+          394231807,
+          1,
+          31
+        ],
+        [
+          55,
+          "dispatch",
+          23,
+          8388608,
+          1753219072,
+          394264575,
+          0,
+          31
+        ],
+        [
+          56,
+          "success",
+          23,
+          0,
+          1744830464,
+          394264575,
+          1,
+          31
+        ],
+        [
+          57,
+          "dispatch",
+          27,
+          134217728,
+          1744830464,
+          402653183,
+          0,
+          31
+        ],
+        [
+          58,
+          "success",
+          27,
+          0,
+          1610612736,
+          402653183,
+          1,
+          31
+        ],
+        [
+          59,
+          "dispatch",
+          29,
+          536870912,
+          1610612736,
+          536870911,
+          0,
+          31
+        ],
+        [
+          60,
+          "success",
+          29,
+          0,
+          1073741824,
+          536870911,
+          1,
+          31
+        ],
+        [
+          61,
+          "dispatch",
+          30,
+          1073741824,
+          1073741824,
+          1073741823,
+          0,
+          31
+        ],
+        [
+          62,
+          "drain",
+          -1,
+          0,
+          0,
+          1073741823,
+          1,
+          31
+        ],
+        [
+          63,
+          "success",
+          30,
+          0,
+          0,
+          1073741823,
+          1,
+          31
+        ],
+        [
+          64,
+          "join",
+          -1,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          65,
+          "cleanup",
+          30,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          66,
+          "cleanup",
+          29,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          67,
+          "cleanup",
+          27,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          68,
+          "cleanup",
+          23,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          69,
+          "cleanup",
+          15,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          70,
+          "cleanup",
+          14,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          71,
+          "cleanup",
+          22,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          72,
+          "cleanup",
+          13,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          73,
+          "cleanup",
+          28,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          74,
+          "cleanup",
+          26,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          75,
+          "cleanup",
+          25,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          76,
+          "cleanup",
+          24,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          77,
+          "cleanup",
+          21,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          78,
+          "cleanup",
+          20,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          79,
+          "cleanup",
+          19,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          80,
+          "cleanup",
+          18,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          81,
+          "cleanup",
+          17,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          82,
+          "cleanup",
+          16,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          83,
+          "cleanup",
+          12,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          84,
+          "cleanup",
+          11,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          85,
+          "cleanup",
+          10,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          86,
+          "cleanup",
+          9,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          87,
+          "cleanup",
+          8,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          88,
+          "cleanup",
+          7,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          89,
+          "cleanup",
+          6,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          90,
+          "cleanup",
+          5,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          91,
+          "cleanup",
+          4,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          92,
+          "cleanup",
+          3,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          93,
+          "cleanup",
+          2,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          94,
+          "cleanup",
+          1,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          95,
+          "cleanup",
+          0,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ],
+        [
+          96,
+          "close",
+          -1,
+          0,
+          0,
+          2147483647,
+          0,
+          31
+        ]
+      ],
+      "inputs": {
+        "clang_version": "76a924f59997fb65051981eb13105e0a8c151f16cd9c3e45e0f7c27ecefdb839",
+        "compiler": "3fc95a03ed205ff4a4ab5cb31c633875138209b92e19200390fd7a2c044884b8",
+        "graph": "1ff5e9be93124a364188a098700b4e37f15185e8d0c9cf2422216160adcd34d9",
+        "source": "6996e12b54f9fc3d0749c741127b232e829b28f9d37d50ebb98dac8dce8565e5",
+        "unit": "3748220efaf523b46b78073e2f1e487a6e0dbd2a2f13f61dc67246fe9271c68b"
+      },
+      "limits": {
+        "events": 132,
+        "tasks": 32,
+        "timeout_seconds": 120,
+        "wait_edges": 1024
+      },
+      "providers": "none",
+      "result": "13732368a3b554e52452faa88a01fade4dbfdf90d13e23da44beeda00a79fd26",
+      "schedule": "9521a39c2008e174a06c46b7c12b98be863ea2f6b18bbb5a8c0f0563bdc2e662",
+      "schema": "semaprax.native-schedule.v1",
+      "started": 3,
+      "wakes": [
+        [
+          50,
+          0,
+          1
+        ],
+        [
+          53,
+          0,
+          1
+        ],
+        [
+          54,
+          0,
+          1
+        ],
+        [
+          64,
+          0,
+          -1
+        ],
+        [
+          64,
+          0,
+          -1
+        ],
+        [
+          64,
+          0,
+          -1
+        ]
+      ],
+      "workers": 4
+    }
+  }
+}

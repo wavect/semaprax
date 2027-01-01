@@ -112,6 +112,9 @@ graph. Mixed programs do not retain an idle pair worker across graphs.
 
 See [native measurements and queue checks](../benchmarks/native-task-graph-v1/README.md).
 
+For one provider-free scope, [record and replay native queue decisions](../scripts/task_schedule/README.md)
+or explore failure and deadline races in a bounded model (#4149).
+
 ## Inspection
 
 The AST marks the bindings with `LetSyntax::Task`. A resolved task

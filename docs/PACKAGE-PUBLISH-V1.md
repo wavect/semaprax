@@ -238,6 +238,112 @@ python3 -IB scripts/test-package-asset-inputs.py
 python3 -IB scripts/test-package-publish.py PackagePublish.test_locked_assets
 ```
 
+## Select extensions from a locked Project
+
+Use [package-extensions.py](../scripts/package-extensions.py) when several
+independently published libraries implement the same application hook.
+This first contract accepts two i64 values and returns one i64. Each call
+passes the application value and the chosen configuration. The application
+can query a slot before invoking it. Unregistered slots return the input
+unchanged.
+
+### Set up once
+
+Copy [the empty registry](../scripts/package_proposals/extensions.spx) to
+`src/extensions.spx` and include it in the manifest's sorted source list.
+Leave that file to the generator. Import the registry in your application.
+
+```semaprax
+module consumer.app;
+use function @id("app.extensions.dispatch") from app.extensions as dispatch;
+use function @id("app.extensions.registered") from app.extensions as registered;
+@id("consumer.main")
+fn main() -> i64 { if registered(1) { dispatch(1, 10) } else { 10 } }
+```
+
+[Install the providers](PACKAGE-SOURCE-CATALOG-V1.md) as direct dependencies
+and verify the lock. A pure library can expose, for example,
+`@id("vendor.left.apply") fn apply(value: i64, config: i64) -> i64 { value + config }`.
+Use a versioned package with a declared test. No package becomes an active
+extension just because it is installed.
+
+### Review a selection
+
+Keep the selection and output outside the input directory. Start with a
+private staged copy of a consumer named `ready`. Every file in it will be
+copied, including unrelated assets. Exclude credentials and Git metadata.
+Use absolute paths to a trusted compiler and private scratch directory.
+
+```sh
+cat > selection.json <<'JSON'
+{
+  "schema": "semaprax.extensions.v1",
+  "hooks": [
+    {"slot": 1, "package": "vendor.left", "version": "1.0.0",
+     "id": "vendor.left.apply", "config": 2}
+  ]
+}
+JSON
+tool=scripts/package-extensions.py
+python3 -IB "$tool" --compiler "$SPX" --project ready \
+  --selection selection.json > review.json
+```
+
+Review `previous` and `hooks`. The latter lists the selected IDs, versions,
+subject digests, signatures, slots, configuration, effects and capabilities.
+The receipt also binds the compiler, original and candidate trees, selection
+bytes, generated module and locks. To adopt that exact review, supply its
+`review` digest. The destination must be absent.
+
+```sh
+python3 -IB "$tool" --compiler "$SPX" --project ready \
+  --selection selection.json --approve "$(jq -r .review review.json)" --out next
+"$SPX" run next
+"$SPX" package inspect next --json
+"$SPX" graph --joined next
+```
+
+Here the result is 12. To replace a provider, choose another installed
+version and ID, then review again using `next` as input and a fresh output.
+For removal, delete the slot from the list. An empty list restores the
+placeholder. The checked source uses ordinary imports and scalar dispatch.
+No plugin loader, shell, publisher or network service runs during dispatch.
+
+### Bounds and trust
+
+- The selection is unique-key UTF-8 JSON up to 32 KiB. Supply exactly the
+  fields shown. Use up to 16 strictly increasing positive i64 slots and
+  signed i64 configuration values. Package names and IDs use dot-separated
+  lowercase segments matching `[a-z][a-z0-9_]*` and fit 128 bytes each.
+  Each package and function pair can appear once.
+- Pick exact `X.Y.Z` versions and exported two-argument i64 functions.
+  The tool refuses providers with capabilities, effects, preconditions
+  or a different signature. The compiler checks the generated calls and
+  the tool compares the linked imports to the reviewed selection.
+  A pure function may still fault or fail to terminate. The tool does
+  not execute application code during review.
+- Use Python 3.11 or later on a Unix host with a private output parent
+  and no concurrent writers. The input snapshot admits up to 256 entries,
+  17 MiB per file and 72 MiB total. It refuses links and special files.
+  The tool reconstructs the previous generated module and refuses manual
+  edits. A digest identifies a review. The operator controls who may
+  approve and use that output. Review package updates separately.
+- The [input checks](../scripts/test-extension-inputs.py) exercise the
+  schema and permission refusals. The [install test](../scripts/test-package-publish.py)
+  adds, replaces and removes slots, changes locked inputs and attempts stale
+  approvals. Run `PackagePublish.test_locked_extension_registry` with
+  the browser setup described in the data package section.
+
+
+On macOS arm64 with the v0.16.0 development compiler, the generated and
+handwritten versions both returned 3,036 on the interpreter, native code
+and offline Chromium. Both native binaries occupied 33,432 bytes. The
+generated module used 658 source bytes including its selection record and
+799 Wasm bytes, compared with 421 and 782 for the handwritten version.
+Both warmed browser instantiation medians rounded to 0.1 ms. These are local
+results for two slots. When formatting a generated module outside its
+Project, use `fmt --explicit` to retain the Project spelling (#4122).
+
 ## Release a catalog and install
 
 ```sh

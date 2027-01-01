@@ -247,6 +247,226 @@ fn main() -> i64 {
         self.spx("run", version, success=False)
         self.assertFalse(subject.exists())
 
+    def test_locked_extension_registry(self):
+        proposals = str(SCRIPT.parent / "package_proposals")
+        sys.path.insert(0, proposals)
+        self.addCleanup(sys.path.remove, proposals)
+        from extensions import render_registry
+
+        def provider(name, operator, expected):
+            return f"""module {name};
+@id("{name}.apply") fn apply(value: i64, config: i64) -> i64 {{ value {operator} config }}
+@id("{name}.unary") fn unary(value: i64) -> i64 {{ value }}
+@id("{name}.test_apply") fn test_apply() -> i64 {{ if apply(2, 3) == {expected} {{ 0 }} else {{ 1 }} }}
+@id("{name}.main") fn main() -> i64 {{ 0 }}
+"""
+
+        def hook(slot, package, config, export="apply"):
+            return {"slot": slot, "package": package, "version": "1.0.0",
+                    "id": f"{package}.{export}", "config": config}
+
+        def document(hooks):
+            return json.dumps({"schema": "semaprax.extensions.v1", "hooks": hooks})
+
+        def extend(project, selection, out=None, approve=None, refuse=False):
+            """Run the CLI once. It may create only an approved output."""
+            path = self.consumer / "selection.json"
+            path.write_text(selection if isinstance(selection, str) else document(selection))
+            root = self.consumer / project
+            before, names = inventory(root), {p.name for p in self.consumer.iterdir()}
+            result = subprocess.run(
+                [sys.executable, "-IB", SCRIPT.with_name("package-extensions.py"),
+                 "--compiler", SPX, "--project", root, "--selection", path,
+                 *(("--out", self.consumer / out) if out else ()),
+                 *(("--approve", approve) if approve else ())],
+                cwd=self.consumer, capture_output=True, timeout=600,
+            )
+            context = (project, selection, result.stdout, result.stderr)
+            self.assertEqual(result.returncode, int(refuse), context)
+            created = {out} if out and approve and not refuse else set()
+            self.assertEqual({p.name for p in self.consumer.iterdir()}, names | created)
+            self.assertEqual(inventory(root), before)
+            if refuse:
+                self.assertEqual(result.stdout, b"", context)
+                self.assertIn(b"refused:", result.stderr)
+                return None
+            return json.loads(result.stdout)
+
+        def adopt(project, hooks, out):
+            plan = extend(project, hooks)
+            self.assertIs(plan["published"], False)
+            self.assertRegex(plan["review"], r"\Asha256:[0-9a-f]{64}\Z")
+            self.assertEqual(
+                [{key: row[key] for key in hooks[0]} for row in plan["hooks"]] if hooks
+                else plan["hooks"], hooks,
+            )
+            for row in plan["hooks"]:
+                report = json.loads(self.spx(
+                    "package", "inspect", project, "--provider", row["package"], "--json",
+                ).stdout)
+                [package] = [p for p in report["packages"] if p["name"] == row["package"]]
+                [export] = [e for e in report["exports"] if e["id"] == row["id"]]
+                self.assertEqual(row["sha256"], package["subject_digest"])
+                self.assertEqual(row["signature"], export["signature"])
+                self.assertEqual((row["effects"], row["capabilities"]), ([], []))
+            approved = extend(project, hooks, out, plan["review"])
+            self.assertEqual(approved, {**plan, "published": True})
+            self.spx("lock", out, "--verify")
+            return plan
+
+        def check(project, expected):
+            self.spx("lock", project, "--verify")
+            self.spx("test", project)
+            for flags in [(), ("--native",)]:
+                result = self.spx("run", project, *flags)
+                self.assertEqual(result.stdout, f"{expected}\n".encode(), (project, flags))
+
+        # Publish everything once, then leave the consumer only a pinned catalog.
+        self.publish(self.good)
+        left = provider("vendor.left", "+", 5)
+        for name, text in [("vendor.left", left), ("vendor.right", provider("vendor.right", "*", 6))]:
+            self.publish(self.source(name + ".spx", text), package=name)
+        other = self.source("other.spx", left.replace("value + config", "config + value"))
+        substitute = self.spx("package", "subject", other, "--version", "1.0.0").stdout
+        pin = self.snapshot("catalog")["pin"]
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        shutil.rmtree(self.producer)
+
+        self.project("""module consumer.app;
+use function @id("app.extensions.dispatch") from app.extensions as dispatch;
+use function @id("app.extensions.registered") from app.extensions as registered;
+@id("consumer.main") fn main() -> i64 {
+    let first = dispatch(1, 10);
+    let second = dispatch(2, first);
+    let one = if registered(1) { 1000 } else { 0 };
+    let two = if registered(2) { 2000 } else { 0 };
+    if registered(9) { -1 } else { second + one + two }
+}
+""", MANIFEST.replace('"src/app.spx", ', '"src/app.spx", "src/extensions.spx", '))
+        app = self.consumer / "app"
+        placeholder = (Path(proposals) / "extensions.spx").read_bytes()
+        self.assertEqual(placeholder, render_registry([]))
+        (app / "src/extensions.spx").write_bytes(placeholder)
+        (app / "src/tests.spx").write_text("""module consumer.tests;
+use function @id("app.extensions.dispatch") from app.extensions as dispatch;
+@id("consumer.tests.main") fn main() -> i64 { 0 }
+@id("consumer.tests.test_unmatched") fn test_unmatched() -> i64 {
+    if dispatch(99, 7) == 7 && dispatch(-1, 7) == 7 { 0 } else { 1 }
+}
+""")
+        self.spx("fmt", app / "src/tests.spx")
+        self.install("1.0.0", "math", "catalog", pin)
+        for project, package, out in [("math", "vendor.left", "partial"),
+                                      ("partial", "vendor.right", "base")]:
+            update = ("package", "update", project, package + "@1.0.0", "--out", out,
+                      "--directory", self.consumer / "catalog", "--pin", pin, "--at", "1500")
+            review = json.loads(self.spx(*update).stdout)["review"]
+            self.spx(*update, "--approve", review)
+        shutil.rmtree(self.consumer / "catalog")
+        check("base", 10)
+
+        # Add, replace and remove hooks, each in a fresh Project.
+        add = [hook(1, "vendor.left", 2)]
+        both = [*add, hook(2, "vendor.right", 3)]
+        swapped = [hook(1, "vendor.right", 3), hook(2, "vendor.left", -(2**63))]
+        review = adopt("base", add, "added")["review"]
+        check("added", 1012)
+        adopt("added", both, "both")
+        check("both", 3036)
+        graph = json.loads(self.spx("graph", "--joined", "both").stdout)
+        self.assertEqual(graph["schema"], "semaprax.joined-project-graph.v1")
+        for identity in ("app.extensions.dispatch", "vendor.left.apply", "vendor.right.apply"):
+            self.assertIn(f'"{identity}"', json.dumps(graph["graph"]))
+        adopt("both", swapped, "swapped")
+        check("swapped", 30 - 2**63 + 3000)
+        adopt("swapped", [], "removed")
+        check("removed", 10)
+        self.assertEqual((self.consumer / "removed/src/extensions.spx").read_bytes(), placeholder)
+        self.assertEqual(inventory(self.consumer / "removed"), inventory(self.consumer / "base"))
+
+        # Each refusal is one change away from the selection accepted above.
+        entry = add[0]
+        for name, selection in {
+            "duplicate slot": [entry, hook(1, "vendor.right", 3)],
+            "unsorted slots": both[::-1],
+            "duplicate export": [entry, {**entry, "slot": 2}],
+            "zero slot": [{**entry, "slot": 0}],
+            "boolean slot": [{**entry, "slot": True}],
+            "wide config": [{**entry, "config": 2**63}],
+            "extra field": [{**entry, "grant": "clock.read"}],
+            "source injection": [{**entry, "id": 'vendor.left.apply") from x'}],
+            "too many hooks": [{**entry, "slot": n, "id": f"vendor.left.f{n}"} for n in range(1, 18)],
+            "duplicate key": document(add).replace('"slot": 1', '"slot": 1, "slot": 1'),
+            "schema": document(add).replace("extensions.v1", "extensions.v2"),
+            "version": [{**entry, "version": "1.0.1"}],
+            "missing package": [hook(1, "vendor.absent", 2)],
+            "missing export": [hook(1, "vendor.left", 2, "absent")],
+            "wrong signature": [hook(1, "vendor.left", 2, "unary")],
+            "no parameters": [hook(1, "vendor.math", 2, "value")],
+        }.items():
+            with self.subTest(refused=name):
+                extend("base", selection, refuse=True)
+        extend("base", add, "denied", refuse=True)
+        extend("base", [{**entry, "config": 3}], "denied", review, refuse=True)
+        extend("added", add, "added", review, refuse=True)
+
+        # A review does not survive a changed, correctly relocked Project.
+        shutil.copytree(self.consumer / "base", self.consumer / "drifted")
+        plan = extend("drifted", add)
+        source = self.consumer / "drifted/src/app.spx"
+        source.write_text(source.read_text() + '\n@id("consumer.extra") fn extra() -> i64 { 1 }\n')
+        self.spx("fmt", source)
+        self.spx("lock", "drifted", "--write")
+        self.assertNotEqual(extend("drifted", add)["review"], plan["review"])
+        extend("drifted", add, "denied", plan["review"], refuse=True)
+
+        # A hand-edited registry is not overwritten, even with a current lock.
+        shutil.copytree(self.consumer / "added", self.consumer / "edited")
+        source = self.consumer / "edited/src/extensions.spx"
+        source.write_text(source.read_text() + '\n@id("app.extensions.extra") fn extra() -> i64 { 1 }\n')
+        self.spx("fmt", source)
+        self.spx("lock", "edited", "--write")
+        extend("edited", both, refuse=True)
+
+        # Valid bytes for the same coordinate are still stale against the lock.
+        shutil.copytree(self.consumer / "base", self.consumer / "stale")
+        plan = extend("stale", add)
+        [subject] = [p for p in (self.consumer / "stale/vendor").rglob("*.json")
+                     if b"vendor.left" in p.read_bytes()]
+        original = subject.read_bytes()
+        self.assertNotEqual(original, substitute)
+        subject.write_bytes(substitute)
+        self.assertIn(b"SPX-J123", self.spx("lock", "stale", "--verify", success=False).stderr)
+        extend("stale", add, "denied", plan["review"], refuse=True)
+        subject.write_bytes(original)
+        self.assertEqual(extend("stale", add), plan)
+
+        # Control: the same dispatch written by hand over the same subjects.
+        shutil.copytree(self.consumer / "both", self.consumer / "manual")
+        manual = self.consumer / "manual"
+        (manual / "src/extensions.spx").write_text("""module app.extensions;
+use function @id("vendor.left.apply") from vendor.left as add;
+use function @id("vendor.right.apply") from vendor.right as scale;
+@id("app.extensions.dispatch") fn dispatch(slot: i64, value: i64) -> i64 {
+    if slot == 1 { add(value, 2) } else { if slot == 2 { scale(value, 3) } else { value } }
+}
+@id("app.extensions.registered") fn registered(slot: i64) -> bool { slot == 1 || slot == 2 }
+""")
+        self.spx("fmt", manual)
+        self.spx("lock", "manual", "--write")
+        check("manual", 3036)
+        for name in ("both", "manual"):
+            site, binary = self.consumer / f"web-{name}", self.consumer / f"native-{name}"
+            self.spx("build", name, "--target", "web", "-o", site)
+            self.spx("build", name, "--target", "native", "-o", binary)
+            print("registry", name,
+                  "source", (self.consumer / name / "src/extensions.spx").stat().st_size,
+                  "wasm", (site / "app.wasm").stat().st_size,
+                  "native", binary.stat().st_size, flush=True)
+            if os.environ.get("SEMAPRAX_PLAYWRIGHT"):
+                subprocess.run([NODE, SCRIPT.with_name("test-package-assets.cjs"), site, "3036"],
+                               check=True, timeout=60)
+
     def test_native_table_projection(self):
         # A balanced 32-word table used to exhaust the native target sink
         # while rebuilding a package. Exercise every byte, including high bits.

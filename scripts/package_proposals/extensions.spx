@@ -1,0 +1,13 @@
+module app.extensions;
+
+@id("app.extensions.dispatch")
+fn dispatch(slot: i64, value: i64) -> i64
+{
+    value
+}
+
+@id("app.extensions.registered")
+fn registered(slot: i64) -> bool
+{
+    false
+}

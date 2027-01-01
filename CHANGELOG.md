@@ -1,3 +1,9 @@
+## Locked extensions
+
+- [Review and select pure hooks](docs/PACKAGE-PUBLISH-V1.md#select-extensions-from-a-locked-project)
+  from installed packages. The generator prepares a separate locked Project
+  and checks that its imports match the approved selection (#4120).
+
 ## Locked package data
 
 - Publish [small binary tables and templates](docs/PACKAGE-PUBLISH-V1.md#publish-a-data-package)

@@ -205,13 +205,17 @@ try {
   const benRow = rows.find(row => row.device_id === phone);
   const state = async () => (await expect(200, "GET", "assignment/" + pump, north)).state;
   assert.equal(await state(), "Conflict: choose one observation");
-  const act = (who, status, row, verb) => expect(status, "POST", "observation/" + row.id + "/actions/" + verb, { ...who, body: {} });
+  const act = (who, status, row, verb, body = {}) => expect(status, "POST", "observation/" + row.id + "/actions/" + verb, { ...who, body });
   await act(ben, 403, benRow, "accept");
+  // A correction needs a different, valid reading on a pending row.
+  await act(ben, 403, anaRow, "correct", { input_reading: 101 });
+  for (const input_reading of [100, -1, 16777216]) await act(north, 400, anaRow, "correct", { input_reading });
   await act(north, 200, anaRow, "accept");
   await act(north, 400, benRow, "accept");
   await act(north, 200, anaRow, "reject");
   await act(north, 200, benRow, "accept");
   assert.equal(await state(), "Settled");
+  await act(north, 400, benRow, "correct", { input_reading: 241 });
   assert.deepEqual((await stored()).filter(row => row.assignment_id === pump).map(row => [row.reading, row.verdict]),
     [[100, "Rejected"], [240, "Accepted"]]);
 
@@ -221,6 +225,7 @@ try {
     await expect(404, "GET", "observation/" + anaRow.id, other);
     await expect(404, "GET", "observation/" + anaRow.id + "/history", other);
     await act(other, 404, anaRow, "accept");
+    await act(other, 404, anaRow, "correct", { input_reading: 101 });
     const csv = await expect(200, "GET", "observation?format=csv", other);
     assert.equal(csv.trim().split(/\r?\n/).length, 1);
   }

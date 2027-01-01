@@ -52,7 +52,35 @@ record Observation {
     requires valid_reading(reading)
 
 record ObservationChanges {
+    reading: i64,
     verdict: Verdict,
+}
+
+record AssignmentTable {
+    title: string,
+    state: string,
+    team: string,
+}
+
+record ObservationTable {
+    reading: string,
+    condition: string,
+    verdict: string,
+    member_id: string,
+    device_id: string,
+    sequence: string,
+    assignment_id: string,
+}
+
+record ObservationForm {
+    assignment_id: string,
+    device_id: string,
+    member_id: string,
+    team: string,
+    sequence: string,
+    reading: string,
+    condition: string,
+    verdict: string,
 }
 
 record ObservationView {
@@ -147,16 +175,39 @@ fn observation_accepted(verdict: Verdict) -> bool
     verdict == Verdict::Accepted {}
 }
 
-fn observation_action_accept(verdict: Verdict) -> ObservationChanges
+fn observation_action_accept(reading: i64, verdict: Verdict) -> ObservationChanges
     requires (verdict != Verdict::Accepted {})
 {
-    ObservationChanges { verdict: Verdict::Accepted {} }
+    ObservationChanges { reading: reading, verdict: Verdict::Accepted {} }
 }
 
-fn observation_action_reject(verdict: Verdict) -> ObservationChanges
+fn observation_action_reject(reading: i64, verdict: Verdict) -> ObservationChanges
     requires (verdict != Verdict::Rejected {})
 {
-    ObservationChanges { verdict: Verdict::Rejected {} }
+    ObservationChanges { reading: reading, verdict: Verdict::Rejected {} }
+}
+
+fn observation_action_correct(reading: i64, verdict: Verdict, input_reading: i64) -> ObservationChanges
+    requires (verdict == Verdict::Pending {})
+    requires valid_reading(input_reading)
+    requires input_reading != reading
+{
+    ObservationChanges { reading: input_reading, verdict: verdict }
+}
+
+fn assignment_table() -> AssignmentTable
+{
+    AssignmentTable { title: "Assignment", state: "Review state", team: "Team" }
+}
+
+fn observation_table() -> ObservationTable
+{
+    ObservationTable { reading: "Reading", condition: "Condition", verdict: "Decision", member_id: "Submitted by", device_id: "Device", sequence: "Entry number", assignment_id: "Assignment" }
+}
+
+fn observation_form() -> ObservationForm
+{
+    ObservationForm { assignment_id: "Assignment", device_id: "Device", member_id: "Submitted by", team: "Team", sequence: "Entry number", reading: "Reading", condition: "Condition", verdict: "Decision" }
 }
 
 fn observation_view(reading: i64, condition: Condition, verdict: Verdict) -> ObservationView

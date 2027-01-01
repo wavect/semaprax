@@ -13,6 +13,12 @@ The [keep-both conflict rule](#rules) passed the domain and synthetic workload
 checks, including interrupted writes, stale decisions and a full queue. The
 browser walkthrough also checks the conflict against a live loopback server.
 
+A second run used development compiler `2a5b368b7df5` for the dashboard,
+the updated server template and the same Wasm package. The driver recorded
+14 observations and synced eight entries over loopback in 235 ms. The
+comparison table, **Correct** action, stale comparison, role checks and
+keyboard walkthrough passed in headless Chromium 151.0.7922.34.
+
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
 chooses between competing observations.
@@ -98,6 +104,29 @@ reload and a damaged record. Both cases use synthetic data. Use freshly
 generated WebAssembly output. The driver checks the dashboard source digest
 and shared source rules but does not independently authenticate the Wasm
 package against its source.
+
+## Review conflicting readings
+
+A supervisor needs no row number or typed address.
+
+1. Choose **Assignment**. **Review state** shows which assignments have a
+   conflict. Choose **view** in that row.
+2. Choose **View all Observation rows via assignment_id**. **Cards** links each
+   competing reading by its value. **List** compares readings, conditions,
+   decisions and who submitted them.
+3. Open a reading, then choose **Accept** or **Reject**. To replace a pending
+   value, enter the new one under **Reading** and choose **Correct**.
+
+**History** on the same page shows a replacement as `reading: 80 → 85`. If
+someone else changed the row first, the action is refused. **Compare changes**
+then shows the values when opened and the latest ones.
+
+The browser regression does steps 1 and 2 and the first decision with Tab,
+Enter and Space only, and finds controls by role and accessible name. It also
+corrects a reading from the keyboard. Workers in the team can compare readings
+but get no actions on another worker's row. They can correct their own pending
+reading, as they already could with **Edit**. The server refuses a correction
+from a teammate with 403 and from another team with 404.
 
 ## Generate mobile bindings
 
@@ -189,8 +218,18 @@ supervisors and workers. Supervisors create assignments and devices.
   instead.
 - A worker can edit or delete their own pending row, and a supervisor any
   team row. The server's history records each change.
-- Validation runs before the final permission check. A signed-in client can
-  learn that a numeric ID exists in another team, but not its contents.
+- Missing and hidden reference targets receive the same response. A blocked
+  deletion can still reveal that another row depends on the target, and
+  sign-in email addresses are unique across teams.
+- The web projection has no action that changes two rows. Replacing an accepted
+  observation takes a reject and then an accept, and the assignment has no
+  accepted observation in between.
+- A view reads only the stored fields of its own row, so competing readings
+  cannot appear side by side on the assignment page. The links listed there
+  show row numbers, because an observation has no stored text to use as a label.
+- The generated page does not move focus or announce the result after a
+  navigation or a successful action. Detail pages use stored field names, and
+  every row link in a table is called **view**. These need projection changes.
 - The browser regression uses headless desktop Chromium. It does not cover
   Firefox, WebKit, mobile browsers, assistive technology, HTTPS or a browser
   restart. Nothing caches the page, so it cannot be loaded while offline.

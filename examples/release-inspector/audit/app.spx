@@ -1,0 +1,52 @@
+module release_audit.app;
+use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
+use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
+use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
+use function @id("std.crypto.sha256") from std.crypto as sha256;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
+
+// The size to expect for `name`, before anything is downloaded, or the negated
+// fault of the shared release check.
+@id("release_audit.expected_size")
+fn expected_size(doc: borrow Slice<u8>, sums: borrow Slice<u8>, pin: borrow Slice<u8>, name: borrow Slice<u8>) -> i64
+{
+    let fault = release_fault(doc, sums, pin, name);
+    if fault == 0 { item_size(doc, artifact(doc, name)) } else { 0 - fault }
+}
+
+// A release of one three-byte archive that holds `abc`.
+@id("release_audit.fixture.manifest")
+fn fixture_manifest() -> string
+{
+    "{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}]}"
+}
+
+@id("release_audit.fixture.sums")
+fn fixture_sums() -> string
+{
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.zip\n"
+}
+
+// Only a fixture derives its pin from the manifest. A real pin must come from
+// another channel than the manifest itself.
+@id("release_audit.fixture.pin")
+fn fixture_pin() -> string
+{
+    let manifest = fixture_manifest();
+    let view = string_as_str(manifest);
+    to_hex(sha256(str_as_bytes(view)))
+}
+
+@id("release_audit.app.main")
+fn main() -> i64
+{
+    let manifest = fixture_manifest();
+    let sums = fixture_sums();
+    let pin = fixture_pin();
+    let name = "a.zip";
+    let manifest_text = string_as_str(manifest);
+    let sums_text = string_as_str(sums);
+    let pin_text = string_as_str(pin);
+    let name_text = string_as_str(name);
+    expected_size(str_as_bytes(manifest_text), str_as_bytes(sums_text), str_as_bytes(pin_text), str_as_bytes(name_text))
+}

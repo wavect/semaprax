@@ -87,7 +87,9 @@ Sigstore bundles and attestations are not verified; see the
   validate unknown keys, or compare dependency sources. Two locked packages
   with the same name and version but different sources are refused as ambiguous.
 - File access of a single-file program is unavailable on Windows.
-- The single-file inspector has no fetch mode or reusable package.
+- The single-file inspector has no fetch mode or reusable package. The
+  `semaprax.toml` beside it belongs to a separate Project that
+  [shares the streaming verifier's checks](stream/README.md#reuse).
 
 ## Cold compiler check
 

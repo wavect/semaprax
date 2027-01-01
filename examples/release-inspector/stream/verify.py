@@ -6,6 +6,7 @@ all hashing, pin parsing and reporting itself.
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR \
         [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE]
         [--release DIR --manifest-sha256 TRUSTED_MANIFEST_DIGEST]
+    SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR --consumer-only
 """
 
 import argparse
@@ -42,6 +43,47 @@ def build(work):
     ):
         subprocess.run([spx, *command], cwd=project, check=True, timeout=600)
     return binary
+
+
+def consumer_regression(work):
+    """Run the second consumer, and pin why the shared modules are no package."""
+    spx = Path(os.environ["SPX"]).resolve()
+    project = work / "audit-project"
+    shared = project / "stream/src"
+    shared.mkdir(parents=True)
+    shutil.copyfile(HERE.parent / "semaprax.toml", project / "semaprax.toml")
+    shutil.copytree(HERE.parent / "audit", project / "audit")
+    for name in ("manifest.spx", "sha256.spx"):
+        shutil.copyfile(HERE / "src" / name, shared / name)
+
+    def call(*args, cwd=project):
+        return subprocess.run([spx, *args], cwd=cwd, capture_output=True, timeout=600)
+
+    for args in (["fmt", ".", "--check"], ["check", "."], ["test", "."]):
+        done = call(*args)
+        assert done.returncode == 0, (args, done)
+    assert b"project tests passed (6 named cases)" in done.stdout, done
+    done = call("run", ".")
+    assert done.returncode == 0 and done.stdout == b"3\n", done
+
+    # If either refusal below ends, replace the shared paths with a package.
+    done = call("package", "subject", "stream/src/manifest.spx", "--version", "0.1.0")
+    assert done.returncode == 1 and done.stdout == b"", done
+    assert b"SPX-G172" in done.stderr, done
+
+    packaged = work / "packaged-project"
+    shutil.copytree(HERE / "src", packaged / "src")
+    text = (HERE / "semaprax.toml").read_text(encoding="utf-8")
+    for old, new in (
+        ("[dependencies]\n", '[dependencies]\nrelease.manifest = "=0.1.0"\n'),
+        ("[targets]\n", '[dependency-sources]\nrelease.manifest = "vendor/manifest.subject.json"\n\n[targets]\n'),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    (packaged / "semaprax.toml").write_text(text, encoding="utf-8")
+    done = call("check", ".", cwd=packaged)
+    assert done.returncode == 1, done
+    assert b"SPX-J100" in done.stderr and b"require the scalar profile" in done.stderr, done
 
 
 def run(binary, *args, data=b""):
@@ -285,7 +327,10 @@ def main():
     parser.add_argument("--release", type=Path, help="directory with release-manifest.json and SHA256SUMS")
     parser.add_argument("--manifest-sha256", help="trusted manifest digest for --release")
     parser.add_argument("--scratch", required=True, type=Path, help="existing external scratch directory")
+    parser.add_argument("--consumer-only", action="store_true", help="check only the second consumer, without a native build")
     options = parser.parse_args()
+    if options.consumer_only and (options.archive or options.sha256 or options.size or options.release or options.manifest_sha256):
+        parser.error("--consumer-only takes no archive or release")
     given = [options.archive, options.sha256, options.size]
     if len({len(v or []) for v in given}) != 1:
         parser.error("--archive, --sha256 and --size go together")
@@ -295,6 +340,10 @@ def main():
         parser.error("--scratch must be an existing absolute directory")
     with TemporaryDirectory(dir=options.scratch, prefix="release-stream-") as scratch:
         os.environ["TMPDIR"] = scratch
+        consumer_regression(Path(scratch))
+        if options.consumer_only:
+            print("release audit consumer passed on the interpreter")
+            return
         binary = build(Path(scratch))
         regression(binary)
         release_regression(binary)

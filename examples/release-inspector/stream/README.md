@@ -113,6 +113,30 @@ the pin format, size and chunk budget. The
 Project uses the
 [owned-data stream profile](../../../docs/STREAM-OWNED-DATA-COMMAND-V1.md).
 
+A second Project, [release-audit](../semaprax.toml), is not a command. Its
+[`expected_size`](../audit/app.spx) checks a pinned manifest and the sums and
+returns the size to expect for an archive, or the negated fault. It lists
+[`manifest.spx`](src/manifest.spx) and [`sha256.spx`](src/sha256.spx) by path,
+so both Projects compile the same files. Its [tests](../audit/tests.spx) cover
+success, a bad pin, a replaced or malformed manifest, an unlisted name and missing sums.
+All six cases passed on the interpreter with development compiler digest
+`2a5b368b7df5`. The same run checked formatting, execution and both package
+refusals below.
+
+The shared source has no version, lock entry or distributable file. Both
+files must sit under the consumer's project root.
+The [package route](../../../docs/PROJECT-DEPENDENCIES-V1.md) refuses both ends:
+
+- **Consumer:** `[dependency-sources]` in this Project's manifest is `SPX-J100`,
+  because that table requires the scalar profile. Without its `profile` the
+  command cannot be built, because native code admits `StdinReader` only in a
+  stream profile.
+- **Provider:** `semaprax package subject src/manifest.spx --version 0.1.0` is
+  `SPX-G172`. A package subject is one file without imports, and this one
+  imports `std.crypto`, `std.data.json.scan` and `sha256.spx`.
+
+`verify.py` expects both refusals, so it fails when the compiler lifts one.
+
 ## Limits
 
 - With a declared size, the command reads at most one chunk, up to 4096 bytes,
@@ -145,8 +169,8 @@ Project uses the
   expansion limits and decompression (#3924).
 - Sigstore or attestation checks, authorized fetches, interface and provenance
   changes, and human-readable reports.
-- An installable package, a cold install from a release, and interrupted
-  publication tests.
+- An installable package, blocked as described under [Reuse](#reuse), a cold
+  install from a release, and interrupted publication tests.
 - A maintainer pilot on two release candidates, with throughput, peak memory
   and feedback.
 
@@ -157,6 +181,10 @@ SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scra
 SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py \
   --scratch "$SSD_TMP" --archive semaprax-v0.15.0-aarch64-apple-darwin.tar.gz \
   --sha256 "$SHA256" --size 43930045
+
+# Only the second consumer and the package refusals, without a native build.
+SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py \
+  --scratch "$SSD_TMP" --consumer-only
 ```
 
 Add `--release DIR --manifest-sha256 "$MANIFEST_SHA256"` to check the real

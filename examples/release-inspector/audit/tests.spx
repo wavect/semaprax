@@ -1,0 +1,83 @@
+module release_audit.tests;
+use function @id("release_audit.expected_size") from release_audit.app as expected_size;
+use function @id("release_audit.fixture.manifest") from release_audit.app as fixture_manifest;
+use function @id("release_audit.fixture.pin") from release_audit.app as fixture_pin;
+use function @id("release_audit.fixture.sums") from release_audit.app as fixture_sums;
+use function @id("std.crypto.sha256") from std.crypto as sha256;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
+
+@id("release_audit.tests.outcome")
+fn outcome(manifest: borrow str, sums: borrow str, pin: borrow str, name: borrow str) -> i64
+{
+    expected_size(str_as_bytes(manifest), str_as_bytes(sums), str_as_bytes(pin), str_as_bytes(name))
+}
+
+@id("release_audit.tests.accepted")
+fn test_accepted() -> i64
+{
+    let manifest = fixture_manifest();
+    let sums = fixture_sums();
+    let pin = fixture_pin();
+    let name = "a.zip";
+    if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == 3 { 0 } else { 1 }
+}
+
+@id("release_audit.tests.bad_pin")
+fn test_bad_pin() -> i64
+{
+    let manifest = fixture_manifest();
+    let sums = fixture_sums();
+    let pin = "0000000000000000000000000000000000000000000000000000000000000000";
+    let name = "a.zip";
+    if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == -1 { 0 } else { 1 }
+}
+
+// The pin is right for the fixture but not for this text, which is malformed
+// too: the pin must be the reported fault.
+@id("release_audit.tests.replaced_manifest")
+fn test_replaced_manifest() -> i64
+{
+    let manifest = "{}";
+    let sums = fixture_sums();
+    let pin = fixture_pin();
+    let name = "a.zip";
+    if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == -1 { 0 } else { 1 }
+}
+
+// Even an authentic pin does not make an invalid manifest acceptable.
+@id("release_audit.tests.malformed_manifest")
+fn test_malformed_manifest() -> i64
+{
+    let manifest = "{}";
+    let manifest_text = string_as_str(manifest);
+    let pin = to_hex(sha256(str_as_bytes(manifest_text)));
+    let sums = fixture_sums();
+    let name = "a.zip";
+    if outcome(manifest_text, string_as_str(sums), string_as_str(pin), string_as_str(name)) == -2 { 0 } else { 1 }
+}
+
+@id("release_audit.tests.unlisted")
+fn test_unlisted() -> i64
+{
+    let manifest = fixture_manifest();
+    let sums = fixture_sums();
+    let pin = fixture_pin();
+    let name = "b.zip";
+    if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == -3 { 0 } else { 1 }
+}
+
+@id("release_audit.tests.missing_sums")
+fn test_missing_sums() -> i64
+{
+    let manifest = fixture_manifest();
+    let sums = "";
+    let pin = fixture_pin();
+    let name = "a.zip";
+    if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == -4 { 0 } else { 1 }
+}
+
+@id("release_audit.tests.main")
+fn main() -> i64
+{
+    test_accepted() + test_bad_pin() + test_replaced_manifest() + test_malformed_manifest() + test_unlisted() + test_missing_sums()
+}

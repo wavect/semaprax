@@ -82,17 +82,56 @@ async function dashboard(browser) {
     const button = (page, name) => page.getByRole("button", { name, exact: true });
     const alert = (page, text) => page.getByRole("alert").getByText(text).first().waitFor();
 
+    // Keyboard only: Tab to the named control, then press one key on it.
+    const press = async (page, target, key = "Enter") => {
+      await target.waitFor();
+      for (let step = 0; step < 100; step++) {
+        if (await target.evaluate(node => node === document.activeElement)) return page.keyboard.press(key);
+        await page.keyboard.press("Tab");
+      }
+      assert.fail("Tab does not reach " + target);
+    };
+    const heading = (page, level, name) => page.getByRole("heading", { level, name, exact: true }).waitFor();
+    const cell = (scope, name) => scope.getByRole("cell", { name, exact: true });
+    const decisions = page => page.getByRole("group", { name: "Observation actions", exact: true });
+    // From the menu to both competing readings, without typing an address or ID.
+    const compare = async page => {
+      await press(page, page.locator("nav").getByRole("link", { name: "Assignment", exact: true }));
+      await heading(page, 1, "Assignment list");
+      const row = page.getByRole("row").filter({ has: cell(page, "Inspect pump") });
+      await cell(row, "Conflict: choose one observation").waitFor();
+      await press(page, row.getByRole("link", { name: "view", exact: true }));
+      await heading(page, 1, "Assignment Inspect pump");
+      await press(page, button(page, "View all Observation rows via assignment_id"));
+      await heading(page, 1, "Observation list");
+      await press(page, button(page, "List"));
+      for (const name of ["Reading", "Condition", "Decision", "Submitted by"])
+        await page.getByRole("columnheader", { name, exact: true }).waitFor();
+      for (const [reading, condition, name] of [["100", "Normal", "ana"], ["240", "Attention", "ben"]]) {
+        const entry = page.getByRole("row").filter({ has: cell(page, reading) });
+        for (const text of [condition, "Pending", email(name)]) await cell(entry, text).waitFor();
+      }
+      await press(page, button(page, "Cards"), "Space");
+      const readings = page.locator("#main").getByRole("link", { name: /^Reading \d+$/ });
+      await readings.first().waitFor();
+      assert.deepEqual((await readings.allTextContents()).sort(), ["Reading 100", "Reading 240"]);
+    };
+    const choose = async (page, reading) => {
+      await press(page, page.locator("#main").getByRole("link", { name: "Reading " + reading, exact: true }));
+      await heading(page, 2, "Reading " + reading);
+    };
+
     const ana = await signIn("ana"), ben = await signIn("ben");
     const submit = async (page, name, reading, condition) => {
       const field = label => page.getByLabel(new RegExp("^" + label));
       await page.goto(desk.url + "/#/observation/new");
-      await field("assignment_id").selectOption(pump);
-      await field("device_id").selectOption(device[name]);
-      await field("member_id").selectOption(ids[name]);
-      await field("team").fill("1");
-      await field("sequence").fill("0");
-      await field("reading").fill(reading);
-      await field("condition").selectOption(condition);
+      await field("Assignment").selectOption(pump);
+      await field("Device").selectOption(device[name]);
+      await field("Submitted by").selectOption(ids[name]);
+      await field("Team").fill("1");
+      await field("Entry number").fill("0");
+      await field("Reading").fill(reading);
+      await field("Condition").selectOption(condition);
       await button(page, "Create").click();
       await page.waitForURL(/#\/observation\/\d+$/);
       await sees(page, "Needs review");
@@ -105,18 +144,39 @@ async function dashboard(browser) {
     await open(ben, first, "Reading 100");
     assert.equal(await button(ben, "Accept").count(), 0);
     await open(ben, second, "Reading 240");
-    assert.equal(await button(ben, "Accept").isDisabled(), true);
+    for (const name of ["Accept", "Reject"]) assert.equal(await button(ben, name).isDisabled(), true);
+    // A worker can correct their own pending row; restore it for comparison.
+    for (const reading of ["241", "240"]) {
+      const form = ben.getByRole("form", { name: "Correct", exact: true });
+      await form.getByLabel("Reading", { exact: true }).fill(reading);
+      await form.getByRole("button", { name: "Correct", exact: true }).click();
+      await sees(ben, "Reading " + reading);
+    }
+    await compare(ben);
+    await choose(ben, 100);
+    assert.equal(await decisions(ben).count(), 0);
+    assert.equal(await ben.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+
+    // The server refuses a correction that the page does not offer.
+    const correct = async (user) => desk.send("POST", "/api/" + first + "/actions/correct/guarded",
+      { ...(await desk.prepare(user)), "x-semaprax-if-row": await desk.tag(lead, "/api/" + first) }, { input_reading: 101 });
+    assert.equal((await correct(await desk.signIn(email("ben")))).status, 403);
 
     const north = await signIn("north"), nora = await signIn("nora");
-    await open(north, "assignment/" + pump, "Conflict: choose one observation");
     await open(nora, first, "Reading 100");
-    await open(north, first, "Reading 100");
-    await button(north, "Accept").click();
+    await compare(north);
+    await choose(north, 100);
+    await press(north, decisions(north).getByRole("button", { name: "Accept", exact: true }), "Space");
     await sees(north, "Accepted");
 
     // A supervisor with a stale page is told, and the decision stands.
     await button(nora, "Reject").click();
     await alert(nora, "This row changed. Review the latest values before trying again.");
+    await press(nora, button(nora, "Compare changes"));
+    const changes = nora.getByRole("region", { name: "Stored changes", exact: true });
+    await changes.getByRole("heading", { name: "Decision", exact: true }).waitFor();
+    assert.deepEqual(await changes.locator("dt").allTextContents(), ["When opened", "Latest"]);
+    assert.deepEqual((await changes.locator("dd").allTextContents()).map(text => JSON.parse(text)), ["Pending", "Accepted"]);
     await nora.reload();
     await sees(nora, "Accepted");
 
@@ -152,7 +212,11 @@ async function dashboard(browser) {
         await fresh(entity, "No rows.");
         assert.deepEqual((await desk.get(user, "/api/" + entity)).value, []);
       }
+      assert.deepEqual((await desk.get(user, "/api/observation?filter.assignment_id=" + pump)).value, []);
+      assert.equal((await desk.get(user, "/api/" + first + "/history")).status, 404);
+      assert.equal((await correct(user)).status, 404);
     }
+    assert.equal((await desk.get(lead, "/api/" + first)).value.reading, 100);
 
     // Ana's queue syncs with this server through the signed-in browser session.
     // One reply is lost after the commit, and the supervisor then corrects the row.
@@ -188,9 +252,19 @@ async function dashboard(browser) {
     assert.deepEqual(lost, [201]);
     const [sent, ...others] = await stored();
     assert.deepEqual([sent.sequence, sent.reading, others.length], [0, 80, 0]);
-    const corrected = await desk.put(lead, "/api/observation/" + sent.id, { assignment_id: meter, device_id: spare,
-      member_id: member, team: 1, sequence: 0, reading: 85, condition: "Normal", verdict: "Pending" });
-    assert.equal(corrected.status, 200, corrected.text);
+    // The supervisor replaces the value from the keyboard. History keeps the old one.
+    await open(north, "observation/" + sent.id, "Reading 80");
+    const replacement = north.getByLabel("Reading", { exact: true });
+    await press(north, replacement, "8");
+    await north.keyboard.type("0");
+    assert.equal(await button(north, "Correct").isDisabled(), true);
+    await north.getByRole("status").filter({ hasText: "Action requirements are not met." }).waitFor();
+    await north.keyboard.press("Backspace");
+    await north.keyboard.type("5");
+    await north.keyboard.press("Enter");
+    await heading(north, 2, "Reading 85");
+    await sees(north, "reading: 80 → 85");
+    assert.deepEqual(versions(await stored()), [[0, 85]]);
 
     await reload();
     assert.equal(await call("sync"), "conflict");

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "account",
+    "text": "Account recovery starts with a password reset. The reset email expires in fifteen minutes."
+  },
+  {
+    "id": "billing",
+    "text": "Billing receipts list each invoice number. Select an invoice in Billing to download a receipt."
+  },
+  {
+    "id": "calendar",
+    "text": "Calendar reminders use the appointment time zone. Changing the display zone preserves existing appointments."
+  },
+  {
+    "id": "delivery",
+    "text": "Delivery tracking appears after dispatch. The tracking page shows delayed shipments and courier updates."
+  },
+  {
+    "id": "export",
+    "text": "Workspace export creates an archive. Owners can download the archive from the export history."
+  },
+  {
+    "id": "invite",
+    "text": "Team invitations expire after seven days. Cancel the invitation before sending a replacement."
+  },
+  {
+    "id": "mobile",
+    "text": "Mobile sync pauses offline. Reconnect and reopen the project to resume pending uploads."
+  },
+  {
+    "id": "notifications",
+    "text": "Notification preferences control email alerts and weekly summaries. Urgent alerts remain visible in the inbox."
+  },
+  {
+    "id": "refund",
+    "text": "Refund requests require the original order number. Refunds appear on the original payment method."
+  },
+  {
+    "id": "role",
+    "text": "Only workspace owners may change a member role. Review permissions before granting the administrator role."
+  },
+  {
+    "id": "storage",
+    "text": "Storage quotas count archived attachments. Remove unused attachments to release storage."
+  },
+  {
+    "id": "transfer",
+    "text": "Project transfers preserve ticket history. The destination team must accept a pending transfer."
+  }
+]

@@ -1,0 +1,16 @@
+module support_search.app;
+use function @id("support.rank") from support_search.rank as rank;
+use function @id("support.score") from support_search.rank as score;
+
+// Row one scores 32. Rows two and three tie at 96, so the order is 2, 3, 1.
+@id("support.app.main")
+fn main() -> i64
+{
+    let query_data = [129u8; 32];
+    let row_data = [131u8; 32];
+    let corpus_data = [129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 129u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8, 131u8];
+    let query = array_as_slice(query_data);
+    let row = array_as_slice(row_data);
+    let corpus = array_as_slice(corpus_data);
+    if score(query, row) == 96 && rank(query, corpus) == 16770 { 0 } else { 1 }
+}

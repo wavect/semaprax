@@ -1,0 +1,74 @@
+module support_search.rank;
+
+// Components are stored as 1..=255 for -127..=127. Zero and missing bytes
+// both decode to -128, which no valid component can produce.
+@id("support.component")
+fn component(input: borrow Slice<u8>, at: usize) -> i64
+    ensures result >= -128 && result <= 127
+{
+    match byte_get(input, at) { Option::Some { value: byte } => i64_from_u8(byte) - 128, Option::None {} => -128, }
+}
+
+// A valid product lies in -516128..=516128, so -1000000 is unambiguous.
+@id("support.dot")
+fn dot(query: borrow Slice<u8>, rows: borrow Slice<u8>, base: usize) -> i64
+    requires base <= byte_len(rows)
+    ensures result == -1000000 || result >= -516128 && result <= 516128
+{
+    let mut index = 0usize;
+    let mut total = 0;
+    let mut query_set = false;
+    let mut row_set = false;
+    let mut valid = true;
+    while valid && index < 32usize {
+        let left = component(query, index);
+        let right = component(rows, base + index);
+        valid = left >= -127 && right >= -127;
+        query_set = query_set || left != 0;
+        row_set = row_set || right != 0;
+        total = total + left * right;
+        index = index + 1usize;
+        valid && index < 32usize
+    }
+    if valid && query_set && row_set { total } else { -1000000 }
+}
+
+@id("support.score")
+fn score(query: borrow Slice<u8>, row: borrow Slice<u8>) -> i64
+{
+    if byte_len(query) == 32usize && byte_len(row) == 32usize { dot(query, row, 0usize) } else { -1000000 }
+}
+
+// Strict comparisons keep the earliest row first when scores tie.
+@id("support.rank_rows")
+fn rank_rows(query: borrow Slice<u8>, rows: borrow Slice<u8>) -> i64
+    requires byte_len(query) == 32usize
+    requires byte_len(rows) <= 2048usize && byte_len(rows) % 32usize == 0usize
+{
+    let count = byte_len(rows) / 32usize;
+    let mut at = 0usize;
+    let mut valid = true;
+    let mut first = 0;
+    let mut second = 0;
+    let mut third = 0;
+    let mut first_score = -1000000;
+    let mut second_score = -1000000;
+    let mut third_score = -1000000;
+    while valid && at < count {
+        let current = dot(query, rows, at * 32usize);
+        let position = i64_from_usize(at) + 1;
+        valid = current != -1000000;
+        if current > first_score { third = second; third_score = second_score; second = first; second_score = first_score; first = position; first_score = current; } else { if current > second_score { third = second; third_score = second_score; second = position; second_score = current; } else { if current > third_score { third = position; third_score = current; } } }
+        at = at + 1usize;
+        valid && at < count
+    }
+    if valid { first + second * 128 + third * 16384 } else { -1 }
+}
+
+@id("support.rank")
+fn rank(query: borrow Slice<u8>, rows: borrow Slice<u8>) -> i64
+    ensures result >= -1
+{
+    let shaped = byte_len(query) == 32usize && byte_len(rows) <= 2048usize && byte_len(rows) % 32usize == 0usize;
+    if shaped && score(query, query) != -1000000 { rank_rows(query, rows) } else { -1 }
+}

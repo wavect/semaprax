@@ -1,3 +1,9 @@
+## Support search
+
+- [Rank support passages](examples/support-search/README.md) with a checked
+  top-three search, precomputed vectors or a local lexical model. Replay
+  checks the query, model and complete index (#4042).
+
 ## Browser agents
 
 - Exchange [typed ticket updates](examples/agent-mailbox/README.md) between

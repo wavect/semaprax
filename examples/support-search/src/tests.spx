@@ -1,0 +1,23 @@
+module support_search.tests;
+use function @id("support.rank") from support_search.rank as rank;
+use function @id("support.score") from support_search.rank as score;
+
+@id("support.tests.main")
+fn main() -> i64
+{
+    let high_data = [255u8; 32];
+    let low_data = [1u8; 32];
+    let zero_data = [128u8; 32];
+    let invalid_data = [0u8; 32];
+    let short_data = [129u8; 31];
+    let no_data = [];
+    let high = array_as_slice(high_data);
+    let low = array_as_slice(low_data);
+    let zero = array_as_slice(zero_data);
+    let invalid = array_as_slice(invalid_data);
+    let short = array_as_slice(short_data);
+    let empty = array_as_slice(no_data);
+    let scores = score(high, high) == 516128 && score(high, low) == -516128 && score(high, zero) == -1000000 && score(high, invalid) == -1000000 && score(short, high) == -1000000;
+    let ranks = rank(high, empty) == 0 && rank(high, low) == 1 && rank(zero, empty) == -1 && rank(high, zero) == -1 && rank(high, invalid) == -1 && rank(high, short) == -1 && rank(short, high) == -1;
+    if scores && ranks { 0 } else { 1 }
+}

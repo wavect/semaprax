@@ -48,6 +48,11 @@ pub use tcp::{
     client_tls_config_trusting, server_tls_config_from_der, ClientTlsConfigFailure,
     ServerTlsConfigFailure, TcpNetworkProvider,
 };
+#[cfg(all(
+    feature = "unstable-native-host-internal",
+    not(any(target_arch = "wasm32", target_arch = "wasm64"))
+))]
+pub use tcp::{PeerInterrupt, PendingPeer};
 
 use crate::model_budget_policy::classification::AttemptOutcomeClass;
 use crate::network_io_ops;

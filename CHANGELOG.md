@@ -1,3 +1,9 @@
+## Concurrent reference service
+
+- [Serve multiple loopback clients](docs/REFERENCE-SERVICE-HOST-V1.md#concurrent-serving-and-shutdown)
+  with bounded workers, TLS, per-request deadlines and graceful Unix shutdown
+  using `semaprax-reference-service serve --workers N` (#4152).
+
 ## Media requests and batch verification
 
 - [Classify a support request](examples/media-support/README.md) with a

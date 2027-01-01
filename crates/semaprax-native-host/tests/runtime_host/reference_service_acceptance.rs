@@ -11,6 +11,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use semaprax::network_provider::{client_tls_config_trusting, NetworkProvider, TcpNetworkProvider};
+#[path = "reference_service_acceptance/concurrent.rs"]
+mod concurrent;
 #[path = "reference_service_acceptance/local_provider.rs"]
 mod local_provider;
 #[path = "reference_service_acceptance/sqlite.rs"]

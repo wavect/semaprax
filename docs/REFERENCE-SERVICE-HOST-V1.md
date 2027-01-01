@@ -274,9 +274,87 @@ semaprax-reference-service serve --project examples/task-service-project \
 ```
 
 The server prints `bundle <digest>` then `ready port=... state=... seq=...
-tls=on|off` and serves until stopped. There is no graceful shutdown;
-crash-safety comes from the store. All directories must already exist; all
-secrets must resolve; the port must be explicit and loopback-only.
+tls=on|off` and serves until stopped. The default serial loop relies on
+the durable store for crash recovery. All directories must already exist.
+Secrets must resolve and the port must be explicit and loopback-only.
+
+### Concurrent serving and shutdown
+
+On macOS and Linux, add these flags to the command above to keep a slow
+client from occupying the whole listener.
+
+```sh
+--workers 4 --queue-capacity 8 --request-timeout-ms 5000 --drain-timeout-ms 2000
+```
+
+| Operator option | Range | Default |
+| --- | --- | --- |
+| `--workers` | 1–16 | Omit for the serial loop |
+| `--queue-capacity` | 1–64 | Worker count |
+| `--request-timeout-ms` | 1–30000 | 5000 |
+| `--drain-timeout-ms` | 1–30000 | 5000 |
+
+The last three options require `--workers`. Values are canonical decimal
+integers. A repeated option is an error. The concurrent CLI needs Unix
+stop signals. The library takes a caller-owned atomic stop flag. A signal
+handler only sets that flag. The server announces readiness after starting
+the pool, and joins any workers already started if startup fails.
+
+**Admission and overload.** One acceptor queues at most the selected
+number of sockets. Each connection carries the server's original TLS
+policy. The acceptor closes excess peers before starting a handshake,
+parsing headers or running a handler. Clients can see EOF or reset. No
+plaintext status line is sent to a TLS peer. A queue slot contains no
+parsed body. The kernel's listen backlog and socket buffers are separate.
+Each worker can hold one request, including at most a 16 KiB header block,
+32 headers and 64 KiB of body. A response over 256 KiB is withheld.
+The bounded state mailbox holds at most one command per configured worker
+slot and one command can be executing. At most one outbound delivery can
+also be in progress. This bounds concurrent buffers and interpreter
+instances. It does not impose a process RSS limit. Allow two descriptors
+per queued or active peer for the socket and its shutdown handle, plus
+capacity for the listener, delivery, directories and store.
+
+**State and delivery.** Workers evaluate the checked request-line and
+trace decisions against the retained revision. They get no database or
+signing credentials. Each exchange uses its own cancellation state and a
+single-use reply channel. Snapshot health reads return a coherent pair
+of sequence number and digest. SQLite health reads go through the state
+owner so changes from other processes are visible. One owner serializes
+authentication, password work and durable mutations. A slow password
+operation can therefore delay other mutations.
+
+A checked job completion lends one scoped thread the outbound grants it
+needs. No state transaction or store lock spans the network wait. The
+owner continues processing other requests. After authorization, a second
+completion of the active job gets `409 completion_in_progress`. A different
+job gets `503 delivery_busy` while the delivery slot is occupied. The
+owner records the original delivery outcome on the latest state before
+releasing the slot. The existing durable marker prevents redispatch on
+restart. Losing a response does not imply a write or delivery was undone.
+
+**Deadlines and shutdown.** Queue residence, TLS handshake, request
+framing, handler work and response writes share one request deadline.
+The outbound deadline is also capped by the prepared provider budget.
+Until an outbound socket can be interrupted, DNS, connect and TLS setup
+are additionally capped by the drain interval. Once connected, a slow
+response can use the rest of the original request and provider budgets.
+Expired peers close without a guaranteed status. Cancellation is checked
+before starting new durable work. Already started commits and the
+settlement of a dispatched call can finish after the deadline.
+
+Send `SIGINT` or `SIGTERM` to stop admission. Already accepted work may
+finish during the drain interval. On expiry the acceptor interrupts
+remaining client and delivery sockets and cancels queued work. The server
+joins workers and finishes settlement before returning. Checked code has
+its ordinary step limit. Local hashing, filesystem sync and SQLite calls
+are cooperative boundaries, so the drain interval is not a hard bound on
+process exit. After a successful stop the process exits 0. Snapshot
+operators still need the exact committed digest to restart. SQLite can
+recover its own current state.
+
+See the [loopback measurements](../benchmarks/reference-service-concurrency-v1/README.md)
+and [process regressions](../crates/semaprax-native-host/tests/runtime_host/reference_service_acceptance/concurrent.rs).
 
 ## Outbound provider TLS trust (optional, operator-held material only)
 
@@ -314,10 +392,11 @@ secrets, holding one leaf certificate (DER) and its PKCS#8 private key
 (DER). Naming only one of the pair is a usage error; naming both without a
 held file under either name refuses before any listener binds, so
 configuration intent alone never mints TLS authority. When TLS is
-configured, the host serves *only* under `TcpNetworkProvider::accept_tls`
-(TLS 1.2/1.3 via Rustls) for the whole process lifetime; there is no
-plaintext fallback, and a plaintext client dialing a TLS-configured
-listener gets at most a raw TLS alert record, never a downgraded HTTP
+configured, the host uses TLS 1.2/1.3 via Rustls for the whole process
+lifetime. The serial loop uses `TcpNetworkProvider::accept_tls`. Concurrent
+workers perform the same handshake on the transferred socket under the
+original TLS policy. There is no plaintext fallback. A plaintext client dialing a
+TLS-configured listener gets at most a raw TLS alert record, never a downgraded HTTP
 exchange. Restarting a TLS-configured deployment requires passing the
 same two flags again.
 
@@ -334,8 +413,8 @@ material only.
 
 ## Non-claims
 
-No PostgreSQL or remote database adapter, no hosted/public/production support, no
-graceful shutdown, and no per-request decisions outside the
+No PostgreSQL or remote database adapter, no hosted/public/production support,
+and no per-request decisions outside the
 frozen invocation vocabulary. TLS server provisioning is now available but
 only from operator-held certificate/key material named on the command
 line, not from configuration intent, and not chained beyond the one leaf

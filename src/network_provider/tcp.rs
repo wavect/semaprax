@@ -28,6 +28,11 @@ use super::{
 };
 use crate::network_io_ops;
 
+#[cfg(feature = "unstable-native-host-internal")]
+mod pending;
+#[cfg(feature = "unstable-native-host-internal")]
+pub use pending::{PeerInterrupt, PendingPeer};
+
 /// Largest host-supplied HTTPS POST origin allowlist.
 pub const MAX_HTTPS_POST_ORIGINS: usize = 8;
 

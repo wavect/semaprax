@@ -19,8 +19,14 @@ fn main() {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[path = "semaprax-reference-service/bounded.rs"]
+mod bounded;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod real {
     use std::path::PathBuf;
+
+    use super::bounded;
 
     use semaprax::network_provider::TcpNetworkProvider;
     use semaprax::project::service_host_adapter_request::{
@@ -61,7 +67,7 @@ mod real {
             "       semaprax-reference-service check-package --project <dir> --config <file>"
         );
         eprintln!(
-            "usage: semaprax-reference-service serve --project <dir> --config <service.config.json> --state-dir <dir> --outbound-dir <dir> --secrets-dir <dir> --bundle-dir <dir> --port <1-65535> [--state <sha256:hex>] [--sqlite-database <name.sqlite> [--sqlite-migrate]] [--deployment <id>] [--max-steps <n>] [--session-idle-seconds <n>] [--session-absolute-seconds <n>] [--sync-namespace] [--tls-certificate-secret <ref> --tls-private-key-secret <ref>] [--telemetry-root-certificate-secret <ref>]"
+            "usage: semaprax-reference-service serve --project <dir> --config <service.config.json> --state-dir <dir> --outbound-dir <dir> --secrets-dir <dir> --bundle-dir <dir> --port <1-65535> [--state <sha256:hex>] [--sqlite-database <name.sqlite> [--sqlite-migrate]] [--deployment <id>] [--max-steps <n>] [--session-idle-seconds <n>] [--session-absolute-seconds <n>] [--sync-namespace] [--tls-certificate-secret <ref> --tls-private-key-secret <ref>] [--telemetry-root-certificate-secret <ref>] [--workers <1-16> [--queue-capacity <1-64>] [--request-timeout-ms <1-30000>] [--drain-timeout-ms <1-30000>]]"
         );
         eprintln!(
             "       semaprax-reference-service bundle --config <service.config.json> --bundle-dir <dir>"
@@ -165,6 +171,8 @@ mod real {
         /// An optional exact private root for outbound provider TLS. Absent
         /// keeps the production public-root client policy.
         telemetry_root_certificate_secret: Option<String>,
+        /// Present only with `--workers`; absent keeps the serial loop.
+        pool: Option<serve::PoolLimits>,
     }
 
     fn take_value(args: &[String], index: &mut usize, flag: &str) -> Option<String> {
@@ -195,6 +203,7 @@ mod real {
         let mut tls_certificate_secret = None;
         let mut tls_private_key_secret = None;
         let mut telemetry_root_certificate_secret = None;
+        let mut bounded_flags = bounded::BoundedFlags::default();
         let mut index = 0;
         while index < args.len() {
             match args[index].as_str() {
@@ -267,6 +276,16 @@ mod real {
                     telemetry_root_certificate_secret =
                         take_value(args, &mut index, "--telemetry-root-certificate-secret")
                 }
+                flag @ ("--workers"
+                | "--queue-capacity"
+                | "--request-timeout-ms"
+                | "--drain-timeout-ms") => {
+                    let text = take_value(args, &mut index, flag)?;
+                    if let Err(detail) = bounded_flags.accept(flag, &text) {
+                        eprintln!("error: {detail}");
+                        return None;
+                    }
+                }
                 flag => {
                     eprintln!("error: unknown flag {flag}");
                     return None;
@@ -308,6 +327,13 @@ mod real {
             eprintln!("error: session deadlines must satisfy idle <= absolute <= 604800 seconds");
             return None;
         }
+        let pool = match bounded_flags.finish() {
+            Ok(pool) => pool,
+            Err(detail) => {
+                eprintln!("error: {detail}");
+                return None;
+            }
+        };
         Some(ServeArgs {
             project: PathBuf::from(project.unwrap()),
             config: PathBuf::from(config.unwrap()),
@@ -327,6 +353,7 @@ mod real {
             tls_certificate_secret,
             tls_private_key_secret,
             telemetry_root_certificate_secret,
+            pool,
         })
     }
 
@@ -595,6 +622,18 @@ mod real {
             }
             None => TcpNetworkProvider::new(),
         };
+        // Install before binding so no stop request can be lost once a client
+        // could connect. The serial loop keeps the default signal behavior.
+        let bounded_mode = match options.pool {
+            Some(limits) => match bounded::install_stop_flag() {
+                Ok(stop) => Some((limits, stop)),
+                Err(_) => {
+                    eprintln!("refused: cannot install the stop signal handlers");
+                    return 2;
+                }
+            },
+            None => None,
+        };
         let listener = match serve::listen_loopback(&mut provider, options.port) {
             Ok(listener) => listener,
             Err(_) => {
@@ -602,7 +641,7 @@ mod real {
                 return 2;
             }
         };
-        println!(
+        let banner = format!(
             "ready port={} state={} seq={} tls={}",
             options.port,
             committed.digest(),
@@ -610,6 +649,31 @@ mod real {
             if tls_material.is_some() { "on" } else { "off" }
         );
         use std::io::Write as _;
+        if let Some((limits, stop)) = bounded_mode {
+            // Workers are already running when this prints, so a closed
+            // stdout must not panic past them.
+            let ready = move || {
+                let mut stdout = std::io::stdout();
+                let _ = writeln!(stdout, "{banner}");
+                let _ = stdout.flush();
+            };
+            return match serve::serve_bounded(
+                provider,
+                listener,
+                limits,
+                stop,
+                &mut host,
+                &mut committed,
+                ready,
+            ) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("error: bounded serving failed: {error:?}");
+                    1
+                }
+            };
+        }
+        println!("{banner}");
         let _ = std::io::stdout().flush();
         let mut handler =
             |exchange: &serve::HttpExchange| mapping::handle(&mut host, &mut committed, exchange);

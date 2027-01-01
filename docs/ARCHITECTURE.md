@@ -5460,6 +5460,12 @@ These areas are deliberately outside the public compiler contract:
 
 - `crates/semaprax-native-loader`: unsafe dynamic-loader boundary;
 - `crates/semaprax-native-host`: connected callable and settlement host.
+  For [concurrent serving](REFERENCE-SERVICE-HOST-V1.md#concurrent-serving-and-shutdown),
+  `src/network_provider/tcp/pending.rs` transfers one peer and its TLS policy.
+  The host's `reference_service/serve/pool.rs` owns admission, socket
+  cancellation and worker lifetimes. `reference_service/mapping/bounded.rs`
+  keeps the store on one thread and delegates one authorized delivery at
+  a time. Only the owner commits the settlement.
   Its opt-in [reference service SQLite adapter](REFERENCE-SERVICE-HOST-V1.md#sqlite-state)
   isolates system SQLite calls in `src/reference_service/sqlite_store/connection.rs`.
   The adjacent `driver.rs` checks the held private directory, database and

@@ -110,6 +110,7 @@ impl From<ServiceHttpDeliveryRefusal> for DeliveryRefusal {
 /// post-start failure so the ledger settles uncertain, never silently lost.
 #[derive(Default)]
 pub struct ProviderHttpsAdapter {
+    pub(super) request: Option<super::serve::RequestBudget>,
     provider: TcpNetworkProvider,
 }
 
@@ -140,6 +141,7 @@ impl ProviderHttpsAdapter {
         )?;
         Ok(Self {
             provider: TcpNetworkProvider::with_tls_config(config),
+            request: None,
         })
     }
 }
@@ -156,18 +158,25 @@ impl OutboundAdapter for ProviderHttpsAdapter {
                 reason: AdapterFailure::PolicyRejected,
             };
         };
-        // Honor the prepared deadline on this attempt only; the provider is
-        // restored to its default policy afterwards.
-        let provider = std::mem::take(&mut self.provider).with_deadline_policy(
-            semaprax::network_provider::deadline::DeadlinePolicy::new(Duration::from_millis(
-                request.deadline_ms(),
-            )),
-        );
-        self.provider = provider;
-        let outcome = self.send_once(&host, port, &path, request);
-        let provider = std::mem::take(&mut self.provider)
-            .with_deadline_policy(semaprax::network_provider::deadline::DeadlinePolicy::default());
-        self.provider = provider;
+        let mut budget = Duration::from_millis(request.deadline_ms());
+        if let Some(active) = &self.request {
+            let Some(left) = active.connection_budget() else {
+                return AdapterObservation::NotDispatched {
+                    reason: AdapterFailure::PolicyRejected,
+                };
+            };
+            budget = budget.min(left);
+        }
+        // Never restart the delivery budget after connecting. Only the setup
+        // phase has the additional drain cap, until we can interrupt the socket.
+        let started = std::time::Instant::now();
+        self.provider = std::mem::take(&mut self.provider)
+            .with_deadline_policy(semaprax::network_provider::DeadlinePolicy::new(budget));
+        self.provider.start_invocation();
+        let outcome = self.send_once(&host, port, &path, request, started);
+        self.provider.settle();
+        self.provider = std::mem::take(&mut self.provider)
+            .with_deadline_policy(semaprax::network_provider::DeadlinePolicy::default());
         outcome
     }
 }
@@ -179,6 +188,7 @@ impl ProviderHttpsAdapter {
         port: u16,
         path: &str,
         request: &PreparedRequest,
+        started: std::time::Instant,
     ) -> AdapterObservation {
         let connection = match self.provider.connect_tls(host, port) {
             Ok(connection) => connection,
@@ -188,6 +198,25 @@ impl ProviderHttpsAdapter {
                 };
             }
         };
+        if let Some(active) = &self.request {
+            let available =
+                Duration::from_millis(request.deadline_ms()).saturating_sub(started.elapsed());
+            let left = active.delivery_budget().unwrap_or_default().min(available);
+            if left.is_zero()
+                || !self
+                    .provider
+                    .peer_interrupt(connection)
+                    .is_ok_and(|socket| active.track_delivery(socket))
+            {
+                let _ = self.provider.close(connection);
+                return AdapterObservation::NotDispatched {
+                    reason: AdapterFailure::Cancelled,
+                };
+            }
+            self.provider = std::mem::take(&mut self.provider)
+                .with_deadline_policy(semaprax::network_provider::DeadlinePolicy::new(left));
+            self.provider.start_invocation();
+        }
         let result = self.exchange(connection, host, path, request);
         let _ = self.provider.close(connection);
         result

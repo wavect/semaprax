@@ -41,7 +41,9 @@ use super::state::{
     MAX_ACCOUNTS, MAX_STATE_BYTES,
 };
 
+mod bounded;
 mod trace_admission;
+pub(super) use bounded::{own, Admission};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -357,79 +359,76 @@ fn handle_with_clock(
     exchange: &HttpExchange,
     clock: &mut dyn FnMut() -> Option<u64>,
 ) -> PendingResponse {
-    // Every exchange passes the scaffold's own request-line admission
-    // decision before the host's closed route table is consulted.
-    match host
-        .decisions
-        .request_is_admitted(exchange.method.as_bytes(), exchange.target.as_bytes())
-    {
-        Ok(true) => {}
-        Ok(false) => return error(400, "request_not_admitted", None),
-        Err(_) => return error(500, "decision_failed", None),
-    }
-    if let Err(response) = trace_admission::admit(&host.decisions, exchange) {
+    if let Err(response) = bounded::admit(&host.decisions, exchange) {
         return response;
     }
+    let plan = handle_admitted(host, committed, exchange, clock, None);
+    finish_inline(host, committed, plan)
+}
+
+fn handle_admitted(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    exchange: &HttpExchange,
+    clock: &mut dyn FnMut() -> Option<u64>,
+    delivering: Option<i64>,
+) -> Plan {
     // Another process may have committed since the last exchange.
     if let Err(response) = refresh(host, committed) {
-        return response;
+        return Plan::Reply(response);
     }
     if exchange.method == "GET" && exchange.target == "/v1/health" {
-        return json(
-            200,
-            JsonValue::Object(vec![
-                ("seq".to_owned(), JsonValue::Int(committed.state.seq)),
-                ("state".to_owned(), JsonValue::Str(committed.digest.clone())),
-            ]),
-        );
+        return Plan::Reply(bounded::health(committed.state.seq, &committed.digest));
     }
     if exchange.method == "POST" && exchange.target == "/v1/register" {
-        return register(host, committed, exchange);
+        return Plan::Reply(register(host, committed, exchange));
     }
     if exchange.method == "POST" && exchange.target == "/v1/login" {
-        return login(host, committed, exchange, clock);
+        return Plan::Reply(login(host, committed, exchange, clock));
     }
     // Only the closed set of protected route shapes reaches the session
     // boundary. Unknown paths must not turn a bearer-looking header into a
     // clock dependency or a durable session transition.
     if !route_needs_auth(&exchange.method, &exchange.target) {
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
     let authenticated = match authenticate(host, committed, exchange, clock) {
         Authentication::Authenticated(value) => value,
-        Authentication::Unauthorized => return error(401, "unauthorized", None),
-        Authentication::Failed => return error(500, "decision_failed", None),
+        Authentication::Unauthorized => return Plan::Reply(error(401, "unauthorized", None)),
+        Authentication::Failed => return Plan::Reply(error(500, "decision_failed", None)),
     };
     if exchange.method == "POST" && exchange.target == "/v1/logout" {
-        return logout(host, committed, &authenticated);
+        return Plan::Reply(logout(host, committed, &authenticated));
     }
     if exchange.method == "POST" && exchange.target == "/v1/tasks" {
-        return create_task(host, committed, exchange, &authenticated);
+        return Plan::Reply(create_task(host, committed, exchange, &authenticated));
     }
     if let Some(id) = task_member(&exchange.target) {
         match exchange.method.as_str() {
-            "GET" => return get_task(host, committed, id, &authenticated),
-            "PATCH" => return update_task(host, committed, exchange, id, &authenticated),
-            "DELETE" => return delete_task(host, committed, id, &authenticated),
-            _ => return error(404, "unknown_route", None),
+            "GET" => return Plan::Reply(get_task(host, committed, id, &authenticated)),
+            "PATCH" => {
+                return Plan::Reply(update_task(host, committed, exchange, id, &authenticated))
+            }
+            "DELETE" => return Plan::Reply(delete_task(host, committed, id, &authenticated)),
+            _ => return Plan::Reply(error(404, "unknown_route", None)),
         }
     }
     if exchange.method == "POST" && exchange.target == "/v1/jobs/enqueue" {
-        return enqueue_job(host, committed, exchange, &authenticated);
+        return Plan::Reply(enqueue_job(host, committed, exchange, &authenticated));
     }
     if let Some(id) = job_member(&exchange.target, "/complete") {
         if exchange.method == "POST" {
-            return complete_job_with_clock(host, committed, id, &authenticated, clock);
+            return prepare_job(host, committed, id, &authenticated, clock, delivering);
         }
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
     if let Some(id) = job_member(&exchange.target, "") {
         if exchange.method == "GET" {
-            return get_job(host, committed, id, &authenticated);
+            return Plan::Reply(get_job(host, committed, id, &authenticated));
         }
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
-    error(404, "unknown_route", None)
+    Plan::Reply(error(404, "unknown_route", None))
 }
 
 struct Authenticated {
@@ -695,6 +694,7 @@ fn commit(
         return Err(error(500, "state_too_large", Some(&committed.digest)));
     }
     let digest = ServiceState::digest(&rendered);
+    bounded::before_effect(host)?;
     if let Some(database) = &host.database {
         return commit_to_database(host, database, committed, state, digest);
     }
@@ -1268,39 +1268,65 @@ fn complete_job(
     id: i64,
     authenticated: &Authenticated,
 ) -> PendingResponse {
-    complete_job_with_clock(host, committed, id, authenticated, &mut current_tick)
+    let plan = prepare_job(host, committed, id, authenticated, &mut current_tick, None);
+    finish_inline(host, committed, plan)
 }
 
-fn complete_job_with_clock(
+// A ready response ends routing. Only a fully checked completion can
+// cross the separate outbound boundary.
+enum Plan {
+    Reply(PendingResponse),
+    Deliver(Box<bounded::Completion>),
+}
+
+fn prepare_job(
     host: &mut BoundHost<'_, '_>,
     committed: &mut CommittedState,
     id: i64,
     authenticated: &Authenticated,
     clock: &mut dyn FnMut() -> Option<u64>,
-) -> PendingResponse {
+    delivering: Option<i64>,
+) -> Plan {
     let Some(job) = committed.state.job_by_id(id).cloned() else {
-        return error(404, "unknown_job", None);
+        return Plan::Reply(error(404, "unknown_job", None));
     };
     match authorize_row(host, job.owner, authenticated) {
         Ok(true) => {}
-        Ok(false) => return error(403, "forbidden", None),
-        Err(response) => return response,
+        Ok(false) => return Plan::Reply(error(403, "forbidden", None)),
+        Err(response) => return Plan::Reply(response),
+    }
+    // Authorize before disclosing whether a job is being delivered.
+    if let Some(active) = delivering {
+        if active == id {
+            return Plan::Reply(error(
+                409,
+                "completion_in_progress",
+                Some(&committed.digest),
+            ));
+        }
+        return Plan::Reply(error(503, "delivery_busy", Some(&committed.digest)));
     }
     match host
         .decisions
         .job_status_is_complete(job.state.source_status())
     {
         Ok(false) => {}
-        Ok(true) => return error(409, "already_completed", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(true) => return Plan::Reply(error(409, "already_completed", Some(&committed.digest))),
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     match host
         .decisions
         .mark_job_succeeded(REFERENCE_JOB_COMPLETION_ATTEMPT, REFERENCE_JOB_MAX_ATTEMPTS)
     {
         Ok(next_state) if next_state == JobState::Completed.source_status() => {}
-        Ok(_) => return error(403, "completion_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(_) => {
+            return Plan::Reply(error(
+                403,
+                "completion_not_admitted",
+                Some(&committed.digest),
+            ))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     match host.decisions.completed_job_metric_is_admitted(
         COMPLETED_JOB_METRIC_LABEL,
@@ -1308,8 +1334,10 @@ fn complete_job_with_clock(
         false,
     ) {
         Ok(true) => {}
-        Ok(false) => return error(403, "metric_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(false) => {
+            return Plan::Reply(error(403, "metric_not_admitted", Some(&committed.digest)))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     if let Some((level, field_count)) =
         delivery::completion_log_policy_facts(host.telemetry_adapter)
@@ -1323,13 +1351,15 @@ fn complete_job_with_clock(
             0,
         ) {
             Ok(true) => {}
-            Ok(false) => return error(403, "log_not_admitted", Some(&committed.digest)),
-            Err(_) => return error(500, "decision_failed", None),
+            Ok(false) => {
+                return Plan::Reply(error(403, "log_not_admitted", Some(&committed.digest)))
+            }
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         }
     }
     let webhook_v2 = if host.telemetry_adapter == ServiceTelemetryAdapter::SemapraxJsonEventsV2 {
         let Some(now) = clock().and_then(|value| i64::try_from(value).ok()) else {
-            return error(500, "decision_failed", None);
+            return Plan::Reply(error(500, "decision_failed", None));
         };
         let prepared = match delivery::webhook_v2::prepare(
             &host.outbound_store,
@@ -1343,14 +1373,16 @@ fn complete_job_with_clock(
         ) {
             Ok(prepared) => prepared,
             Err(DeliveryRefusal::StoreUnavailable) => {
-                return error(503, "delivery_unavailable", Some(&committed.digest));
+                return Plan::Reply(error(503, "delivery_unavailable", Some(&committed.digest)));
             }
-            Err(_) => return error(500, "decision_failed", None),
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         };
         match prepared.admitted(&host.decisions) {
             Ok(true) => {}
-            Ok(false) => return error(403, "webhook_not_admitted", Some(&committed.digest)),
-            Err(_) => return error(500, "decision_failed", None),
+            Ok(false) => {
+                return Plan::Reply(error(403, "webhook_not_admitted", Some(&committed.digest)))
+            }
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         }
         Some(prepared)
     } else {
@@ -1366,12 +1398,12 @@ fn complete_job_with_clock(
             host.secrets.webhook_key(),
         ) {
             Ok(length) => length,
-            Err(_) => return error(500, "decision_failed", None),
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         },
     };
     let event_bytes = match u64::try_from(event_bytes) {
         Ok(event_bytes) => event_bytes,
-        Err(_) => return error(500, "decision_failed", None),
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     };
     match host.decisions.completed_job_export_is_admitted(
         0,
@@ -1380,32 +1412,44 @@ fn complete_job_with_clock(
         host.telemetry_origin.as_bytes(),
     ) {
         Ok(true) => {}
-        Ok(false) => return error(403, "export_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(false) => {
+            return Plan::Reply(error(403, "export_not_admitted", Some(&committed.digest)))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
-    // The durable delivery attempt precedes the state commit, and its
-    // identity is stable per job: a crash between the two leaves a pending
-    // job whose durable marker already exists, so the retry settles
-    // `Uncertain` instead of redispatching. Either way the job completes
-    // exactly once in state.
-    let delivered = match webhook_v2 {
-        Some(prepared) => prepared.deliver(
-            &mut host.outbound_store,
-            host.secrets.webhook_key(),
-            &mut host.adapter,
-        ),
-        None => delivery::deliver_completion_telemetry(
-            &mut host.outbound_store,
-            &host.deployment_binding,
-            &host.telemetry_origin,
-            host.telemetry_adapter,
-            job.id,
-            job.owner,
-            &job.desc,
-            host.secrets.webhook_key(),
-            &mut host.adapter,
-        ),
+    if let Err(response) = bounded::before_effect(host) {
+        return Plan::Reply(response);
+    }
+    Plan::Deliver(Box::new(bounded::Completion { job, webhook_v2 }))
+}
+
+fn finish_inline(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    plan: Plan,
+) -> PendingResponse {
+    let task = match plan {
+        Plan::Deliver(task) => task,
+        Plan::Reply(response) => return response,
     };
+    let id = task.job.id;
+    let delivered = task.deliver(
+        &mut host.outbound_store,
+        &host.deployment_binding,
+        &host.telemetry_origin,
+        host.telemetry_adapter,
+        host.secrets.webhook_key(),
+        &mut host.adapter,
+    );
+    finish_job(host, committed, id, delivered)
+}
+
+fn finish_job(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    id: i64,
+    delivered: Result<WebhookSettlement, DeliveryRefusal>,
+) -> PendingResponse {
     let settlement = match delivered {
         Ok(settlement) => settlement,
         Err(DeliveryRefusal::InvalidRequest | DeliveryRefusal::InvalidPolicy) => {
@@ -1415,7 +1459,7 @@ fn complete_job_with_clock(
             return error(503, "delivery_unavailable", Some(&committed.digest))
         }
     };
-    crash_after_delivery_for_acceptance_test(job.id);
+    crash_after_delivery_for_acceptance_test(id);
     // Delivery already happened, so an unrelated concurrent write must not
     // discard its settlement. Record it again on top of the winning state,
     // unless another instance completed this job first.

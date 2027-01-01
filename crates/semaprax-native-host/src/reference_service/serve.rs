@@ -3,7 +3,7 @@
 //! Transport reuses the existing
 //! [`TcpNetworkProvider`]:
 //! the host binds `127.0.0.1` on an explicit operator-chosen port, accepts
-//! one connection at a time, and speaks a closed subset of HTTP/1.1 (exact
+//! one connection at a time by default or uses [`serve_bounded`], and speaks a closed subset of HTTP/1.1 (exact
 //! `Content-Length` framing only; no chunked encoding, no keep-alive).
 //! Binding anything but loopback, or port zero (whose assigned port would be
 //! undiscoverable through the opaque listener token), is refused.
@@ -24,6 +24,10 @@ use semaprax::network_provider::{
 };
 
 use super::mapping::PendingResponse;
+
+mod pool;
+pub use pool::{serve_bounded, PoolError, PoolLimits};
+pub(super) use pool::{Command, RequestBudget};
 
 /// One parsed inbound exchange.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -133,9 +137,20 @@ fn serve_accepted(
     connection: ProviderConnection,
     handler: &mut impl FnMut(&HttpExchange) -> PendingResponse,
 ) {
-    let response = match read_exchange(provider, connection) {
+    let response = exchange_response(read_exchange(provider, connection), |exchange| {
+        handler(&exchange)
+    });
+    let _ = provider.send(connection, &render(&response));
+    let _ = provider.close(connection);
+}
+
+fn exchange_response(
+    request: Result<HttpExchange, u16>,
+    handler: impl FnOnce(HttpExchange) -> PendingResponse,
+) -> PendingResponse {
+    match request {
         Ok(exchange) => {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(&exchange))).unwrap_or(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handler(exchange))).unwrap_or(
                 PendingResponse {
                     status: 500,
                     body: r#"{"error":"internal"}"#.to_owned(),
@@ -150,9 +165,7 @@ fn serve_accepted(
                 _ => r#"{"error":"internal"}"#.to_owned(),
             },
         },
-    };
-    let _ = provider.send(connection, &render(&response));
-    let _ = provider.close(connection);
+    }
 }
 
 fn render(response: &PendingResponse) -> Vec<u8> {
@@ -194,7 +207,7 @@ fn read_exchange(
             return Err(400);
         }
         head.extend_from_slice(&chunk);
-        if head.len() > MAX_HEAD_BYTES + MAX_BODY_BYTES {
+        if head.len() > MAX_HEAD_BYTES + 8_192 {
             return Err(413);
         }
         if let Some(end) = header_end(&head) {
@@ -202,6 +215,9 @@ fn read_exchange(
                 return Err(413);
             }
             return split_exchange(&head, end, provider, connection);
+        }
+        if head.len() >= MAX_HEAD_BYTES {
+            return Err(413);
         }
     }
 }

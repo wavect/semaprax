@@ -222,6 +222,7 @@ fn prefix_of(identity: &str) -> Option<&str> {
 }
 
 /// One bound decision engine over an operator-retained revision.
+#[derive(Clone)]
 pub struct DecisionEngine<'revision> {
     revision: &'revision ProjectRevision,
     identities: DecisionIdentities,

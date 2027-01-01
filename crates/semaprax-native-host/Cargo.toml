@@ -31,6 +31,9 @@ semaprax-native-loader = { path = "../semaprax-native-loader", version = "0.1.0"
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 semaprax-native-rust-interop-platform = { path = "../semaprax-native-rust-interop-platform", version = "0.1.0" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 

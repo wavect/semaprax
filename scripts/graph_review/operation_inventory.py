@@ -59,14 +59,12 @@ _COMPARISON = "separate bounded comparison tool, not a contract proof engine"
 EXCLUDED = {
     **dict.fromkeys(
         (
-            "fold_contracts",
             "induct_variants",
             "induction",
             "induction_terms",
             "refinement_terms",
             "scalar_matches",
             "variant_calls",
-            "variant_terms",
         ),
         _DERIVED,
     ),
@@ -126,6 +124,10 @@ EXCLUDED = {
     "operation_floats": "differential checks for IEEE terms",
     "operation_tuples": "differential checks for tuple fields and operators",
     "operation_joins": "differential checks for aggregate choices and patterns",
+    "variant_terms": "local Copy variants tested separately by operation_variants",
+    "operation_variants": "differential checks for local variant expansion",
+    "fold_contracts": "affine loop summaries tested separately by operation_folds",
+    "operation_folds": "differential checks for fixed and runtime affine folds",
     "operation_data": "differential checks for text, vector and map terms",
 }
 

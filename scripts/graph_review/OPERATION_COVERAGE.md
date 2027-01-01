@@ -229,13 +229,69 @@ tag and requires a standalone disagreement. Eight examples run on each
 requested backend. These are bounded observations of the returned fields,
 without a claim about all record layouts or arbitrary symbolic inputs.
 
+## Local variants
+
+[`operation_variants.py`](operation_variants.py) offers expression,
+constructor, payload and pattern shapes to the local Copy variant encoder.
+It checks that each row contains its advertised operation before expansion
+and measures which encoder branches are reached during expansion. Changes
+to the encoder also require a digest review.
+
+The 73 checked cases cover 22 operations. They include mixed boolean and
+integer payloads, discarded payloads that can fault, alternatives, guard
+fallthrough, and matches in preconditions and postconditions. The interpreter
+runs the original source. Both the solver and the concrete verifier evaluator
+use the expanded graph. A separate fixed result or status for each row can
+catch an error shared by those two engines. Eight rows also run on each
+requested backend. Three other checked programs must be reported separately
+as unsupported by this encoder. They use an `i32` payload, a prelude Option
+or a match that produces a constructor.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_variants.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_variants.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_variants.py --compiler "$SPX" --only discarded-0
+```
+
+## Counted arithmetic folds
+
+[`operation_folds.py`](operation_folds.py) compares a loop summary against
+the verifier's concrete loop replay, the interpreter and a direct Python
+calculation. It probes the five operator positions in the loop, fixed
+counts and runtime counts with constant or symbolic arguments, a fixed
+increment or the changing counter, and power-of-two or general moduli. It
+also checks the comparison shortcuts for a known residue interval. Changes
+to recognized shapes, branch conditions and the operation vocabulary need
+review. Editing an expression without changing those properties can still
+escape the static check.
+
+The 83 checked cases include zero iterations, a summary product wider than
+64 bits, a sum at the signed limit, invalid inputs and false postconditions.
+Eight representatives run on each requested backend. Successful examples
+take at most 33 iterations. The out-of-range count must fail before entering
+the loop. The check makes no claim about execution of long folds.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_folds.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_folds.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_folds.py --compiler "$SPX" --only literal-wide
+```
+
+Both checkers accept `--replay REPORT` with the same compiler and any hosts
+needed by the disagreements. Each regenerates the source from a named
+fixture and typed arguments and checks the recorded source before execution.
+The variant checker tries up to 16 smaller argument pairs for an interpreter
+disagreement with the verifier. The fold checker tries up to 24 smaller
+seed and count pairs for the interpreter and six for a backend. Reductions
+are greedy and preserve the fixture shape.
+
 ## Limits
 
 - The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
   boundary values. They do not enumerate every expression or minimize new
-  counterexamples. Other record operations, quantified lists, variants,
-  folds and induction need separate coverage.
+  counterexamples. Other record operations, quantified lists, calls with
+  variant arguments, owned variants and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
@@ -256,6 +312,8 @@ without a claim about all record layouts or arbitrary symbolic inputs.
 "$PYTHON" -B scripts/graph_review/test_operation_floats.py
 "$PYTHON" -B scripts/graph_review/test_operation_tuples.py
 "$PYTHON" -B scripts/graph_review/test_operation_joins.py
+"$PYTHON" -B scripts/graph_review/test_operation_variants.py
+"$PYTHON" -B scripts/graph_review/test_operation_folds.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

@@ -203,6 +203,7 @@ Audience: all documentation readers.
 ## Agent workflows
 
 - [Agent quick reference](AGENT-QUICK-REFERENCE.md)
+- [Use SEMAPRAX with Codex or Claude Code](AGENT-PROJECT-SETUP.md)
 - [Agent iterative lifecycle v2](AGENT-ITERATIVE-LIFECYCLE-V2.md)
 - [Agent typed effects v3](AGENT-TYPED-EFFECTS-V3.md)
 - [Agent target host-call protocol v1](AGENT-TARGET-HOST-PROTOCOL-V1.md)
@@ -640,6 +641,7 @@ Audience: all documentation readers.
 - [Bounded stdout transcript](BOUNDED-STDOUT-TRANSCRIPT-V1.md)
 - [Bounded Language Command I/O](BOUNDED-LANGUAGE-COMMAND-IO-V1.md)
 - [Hosted command operation budgets](HOSTED-COMMAND-BUDGETS-V1.md)
+- [Protect command inputs before publication](COMMAND-FLOW-V1.md)
 - [Bounded Standard Input Streaming v1](BOUNDED-STDIN-STREAM-V1.md)
 - [Bounded Stdin Command Exit Status v1](BOUNDED-STDIN-COMMAND-EXIT-V1.md)
 - [Project v23: Native Streaming Standard Input](PROJECT-V23-STDIN-STREAM-V1.md)
@@ -752,6 +754,7 @@ Audience: all documentation readers.
 - [Assurance Policy v1](ASSURANCE-POLICY-V1.md)
 - [Bounded SMT Discharge v1](SMT-DISCHARGE-V1.md)
 - [SMT Proof Certificate v1](SMT-PROOF-CERTIFICATE-V1.md)
+- [Proving a nested countdown](RECURSION-COMPARISON.md)
 - [Lean obligation export v1](LEAN-OBLIGATION-EXPORT-V1.md)
 - [Bounded Model Checking v1](BOUNDED-MODEL-CHECKING-V1.md)
 - [Requirement Traceability v1](REQUIREMENT-TRACEABILITY-V1.md)
@@ -767,6 +770,7 @@ Audience: all documentation readers.
 - [Offline published semantic lock snapshot](OFFLINE-PUBLISHED-SEMANTIC-LOCK-SNAPSHOT-V1.md)
 - [Offline deterministic package resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md)
 - [Package registry snapshot v1](PACKAGE-REGISTRY-SNAPSHOT-V1.md)
+- [Find a source package and build offline](PACKAGE-SOURCE-CATALOG-V1.md)
 - [Package registry snapshot v2](PACKAGE-REGISTRY-SNAPSHOT-V2.md)
 - [Package registry snapshot v3](PACKAGE-REGISTRY-SNAPSHOT-V3.md)
 - [Package artifact manifest v1](PACKAGE-ARTIFACT-MANIFEST-V1.md)

@@ -1,5 +1,8 @@
 # Find a source package and build offline
 
+Status: Source package guide for pinned catalogs and offline builds.
+Audience: Package publishers and Project consumers.
+
 The `package catalog`, `package search` and `package install` commands
 connect a finite set of compiler-checked source packages to a fresh Project.
 The consumer selects an immutable catalog, a trusted time and one exact

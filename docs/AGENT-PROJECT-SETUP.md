@@ -1,5 +1,8 @@
 # Use SEMAPRAX with Codex or Claude Code
 
+Status: Project skill setup guide.
+Audience: SEMAPRAX users setting up Codex or Claude Code.
+
 Start in a trusted SEMAPRAX checkout with Python 3.11 or newer on a POSIX
 host and an existing project. Pick the compiler explicitly. The setup checks
 its reported version against this checkout's Cargo package version.

@@ -694,14 +694,15 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     dense_v28 = 'V28_SCHEMA' in overlay and schema == overlay['V28_SCHEMA']
     dense_v29 = 'V29_SCHEMA' in overlay and schema == overlay['V29_SCHEMA']
     dense_v30 = 'V30_SCHEMA' in overlay and schema == overlay['V30_SCHEMA']
+    dense_v34 = 'V34_SCHEMA' in overlay and schema == overlay['V34_SCHEMA']
     dense_v33 = 'V33_SCHEMA' in overlay and schema == overlay['V33_SCHEMA']
     dense_v32 = 'V32_SCHEMA' in overlay and schema == overlay['V32_SCHEMA']
     dense_v31 = 'V31_SCHEMA' in overlay and schema == overlay['V31_SCHEMA']
-    if not (dense_v28 or dense_v29 or dense_v30 or dense_v31 or dense_v32 or dense_v33) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
+    if not (dense_v28 or dense_v29 or dense_v30 or dense_v31 or dense_v32 or dense_v33 or dense_v34) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('Dense V24/V28/V29/V30/V31/V32/V33 and V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24/V28/V29/V30/V31/V32/V33/V34 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -726,6 +727,11 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
             if compact is not None:
                 return compact
         return None
+
+    if dense_v34:
+        compact = dense_references('try_encode_v34')
+        assert compact is not None, 'v34 missing fields or over page cap'
+        return compact
 
     if dense_v33:
         compact = dense_references('try_encode_v33')
@@ -1001,7 +1007,9 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     encode_v24 = ov.get('try_encode_v24')
     # A changed dense page advances to differential columns. An unchanged
     # page returned above without rewriting its historical representation.
-    if 'V33_SCHEMA' in ov and wire['schema'] in (ov['V32_SCHEMA'], ov['V33_SCHEMA']):
+    if 'V34_SCHEMA' in ov and wire['schema'] in (ov['V33_SCHEMA'], ov['V34_SCHEMA']):
+        encoded = encode_overlay_page(ov, v20, ov['V34_SCHEMA'])
+    elif 'V33_SCHEMA' in ov and wire['schema'] in (ov['V32_SCHEMA'], ov['V33_SCHEMA']):
         encoded = encode_overlay_page(ov, v20, ov['V33_SCHEMA'])
     elif 'V32_SCHEMA' in ov and wire['schema'] in (ov['V31_SCHEMA'], ov['V32_SCHEMA']):
         encoded = encode_overlay_page(ov, v20, ov['V32_SCHEMA'])

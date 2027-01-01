@@ -164,3 +164,54 @@ fn v33_restores_width_columns_without_reading_the_digest_trailer() {
         assert!(expand_delta_columns(bad, 1024).is_err());
     }
 }
+
+// V34 groups V31 strings by the preceding structural bytes, stably.
+// The ordinal, delta and digest columns stay opaque.
+pub(super) fn restore_string_order(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v34 string column";
+    require!(raw.len() <= length, "v34 packed bound");
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let frame = &raw[..split];
+    require!(!frame.contains(&0), "v34 frame");
+    let mut order: Vec<_> = frame
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &b)| (b == b'"').then_some(i))
+        .enumerate()
+        .collect();
+    require!(
+        !order.is_empty() && order.len() <= raw.len() - split - 1,
+        "v34 string count"
+    );
+    order.sort_by_key(|&(_, i)| &frame[i.saturating_sub(3)..i]);
+    let mut strings = vec![&raw[..0]; order.len()];
+    let mut tail = &raw[split + 1..];
+    for (slot, _) in order {
+        let end = tail.iter().position(|&b| b == b'"').ok_or(INVALID)?;
+        let value = &tail[..=end];
+        require!(
+            !value.contains(&0) && !value.contains(&11),
+            "v34 invalid column"
+        );
+        strings[slot] = value;
+        tail = &tail[end + 1..];
+    }
+    let mut result = Vec::with_capacity(raw.len());
+    result.extend_from_slice(&raw[..=split]);
+    for value in strings {
+        result.extend_from_slice(value);
+    }
+    result.extend_from_slice(tail);
+    Ok(result)
+}
+
+#[test]
+fn v34_groups_are_stable_and_leave_binary_trailers_untouched() {
+    let packed = b"zzz\"aaa\"zzz\"\x0b\"first\"last\"\0\"\x0b\xff";
+    let plain = b"zzz\"aaa\"zzz\"\x0bfirst\"\"last\"\0\"\x0b\xff";
+    assert_eq!(restore_string_order(packed, packed.len()).unwrap(), plain);
+    assert!(restore_string_order(packed, packed.len() - 1).is_err());
+    for bad in [b"".as_slice(), b"\"\x0b", b"\"\x0b\0\"", b"\"\x0b\x0b\""] {
+        assert!(restore_string_order(bad, 1024).is_err());
+    }
+}

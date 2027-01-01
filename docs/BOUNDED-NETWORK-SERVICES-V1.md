@@ -35,6 +35,14 @@ An explicit host can install private roots with `with_tls_config`. The provider
 also supports bounded blocking TCP bind/accept and maps raw OS/TLS errors to
 `TLS_FAILED`, `LISTEN_FAILED`, or `ACCEPT_FAILED`.
 
+For TLS connections, `net_wait` checks the decrypted bytes already held by
+Rustls. It processes partial records and post-handshake traffic within the
+wait budget, leaving all application bytes for `net_recv`. A zero-time poll
+attempts at most 16 nonblocking reads. An authenticated close is reported
+after all buffered plaintext has been consumed. Truncation fails the transfer.
+The [event stream client](SSE-CLIENT-V1.md) uses this behavior for bounded
+reads without a speculative receive.
+
 The TLS client and server lifecycles run under the same caller-selected
 deadline as plain TCP, described in [Bounded Language
 Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md#the-invocation-deadline). All

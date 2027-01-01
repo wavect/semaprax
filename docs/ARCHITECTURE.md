@@ -3283,6 +3283,12 @@ this operation deny it before dispatch.
 `src/network_provider/websocket.rs` wraps an injected TLS transport and owns
 `wss` endpoint grants, the upgrade, framing and message limits. See [WebSocket
 Client v1](WEBSOCKET-CLIENT-V1.md).
+[HTTPS event subscriptions](SSE-CLIENT-V1.md) use a separate injected
+provider in `src/network_provider/sse.rs`. Its decoder parses bounded HTTP
+framing and delivers one event at a time. A host pins the entire request,
+and only a checked write can start it. Both adapters share the TCP provider's
+TLS readiness checks, which inspect decrypted input before waiting for
+additional records.
 The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for

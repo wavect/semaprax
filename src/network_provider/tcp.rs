@@ -70,6 +70,62 @@ enum TransportStream {
     TlsServer(Box<rustls::ServerConnection>, TcpStream),
 }
 
+/// Socket readiness alone misses decrypted bytes and includes partial records.
+/// Feed Rustls without consuming application data. A later recv drains it.
+fn wait_tls<T: rustls::SideData>(
+    tls: &mut rustls::ConnectionCommon<T>,
+    socket: &mut TcpStream,
+    deadline: &Deadline,
+    timeout_ms: u32,
+) -> Result<WaitState, NetworkFailure> {
+    let failed = NetworkFailure::TransferFailed;
+    let cap = Duration::from_millis(u64::from(timeout_ms));
+    let start = std::time::Instant::now();
+    let mut polls = 0;
+    loop {
+        if deadline.expired() {
+            return Ok(WaitState::Timeout);
+        }
+        match tls.reader().into_first_chunk() {
+            Ok([]) => return Ok(WaitState::Closed),
+            Ok(_) => return Ok(WaitState::Readable),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(_) => return Err(failed),
+        }
+        let read = if timeout_ms == 0 {
+            // Bound control-only traffic even when new records keep arriving.
+            if polls == 16 {
+                return Ok(WaitState::Timeout);
+            }
+            polls += 1;
+            socket.set_nonblocking(true).map_err(|_| failed)?;
+            let read = tls.read_tls(socket);
+            socket.set_nonblocking(false).map_err(|_| failed)?;
+            read
+        } else {
+            let left = cap.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Ok(WaitState::Timeout);
+            }
+            let Some(slice) = deadline.slice_capped(left) else {
+                return Ok(WaitState::Timeout);
+            };
+            let original = socket.read_timeout().map_err(|_| failed)?;
+            socket.set_read_timeout(Some(slice)).map_err(|_| failed)?;
+            let read = tls.read_tls(socket);
+            socket.set_read_timeout(original).map_err(|_| failed)?;
+            read
+        };
+        match read {
+            Ok(_) => {
+                tls.process_new_packets().map_err(|_| failed)?;
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return classify_wait_error(&error),
+        }
+    }
+}
+
 impl TransportStream {
     fn socket(&self) -> &TcpStream {
         match self {
@@ -842,6 +898,15 @@ impl NetworkProvider for TcpNetworkProvider {
     ) -> Result<WaitState, NetworkFailure> {
         let deadline = self.deadline();
         let stream = self.stream_mut(connection)?;
+        match stream {
+            TransportStream::TlsClient(client, socket) => {
+                return wait_tls(client, socket, &deadline, timeout_ms)
+            }
+            TransportStream::TlsServer(server, socket) => {
+                return wait_tls(server, socket, &deadline, timeout_ms)
+            }
+            TransportStream::Tcp(_) => {}
+        }
         let mut probe = [0u8; 1];
         let observed = if timeout_ms == 0 {
             stream

@@ -146,6 +146,8 @@ mod wasm;
 #[path = "useful_data/websocket_authority.rs"]
 mod websocket_authority;
 
+#[path = "useful_data/sse_transport.rs"]
+mod sse_transport;
 #[path = "useful_data/terminal_app.rs"]
 mod terminal_app;
 #[path = "useful_data/terminal_events.rs"]

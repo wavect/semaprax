@@ -323,6 +323,7 @@ const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
 const SCHEMA_V31: &str = "semaprax.finite-source-overlay-page.v31";
 const SCHEMA_V32: &str = "semaprax.finite-source-overlay-page.v32";
 const SCHEMA_V33: &str = "semaprax.finite-source-overlay-page.v33";
+const SCHEMA_V34: &str = "semaprax.finite-source-overlay-page.v34";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -342,6 +343,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V31
                 | SCHEMA_V32
                 | SCHEMA_V33
+                | SCHEMA_V34
         )
     )
 }
@@ -437,25 +439,7 @@ fn decode_base92(encoded: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 pub(super) fn is_successor20(page: &Value) -> bool {
-    matches!(
-        page["schema"].as_str(),
-        Some(
-            SCHEMA_V20
-                | SCHEMA_V21
-                | SCHEMA_V22
-                | SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-                | SCHEMA_V31
-                | SCHEMA_V32
-                | SCHEMA_V33
-        )
-    )
+    page["schema"] == SCHEMA_V20 || is_compressed(page)
 }
 
 // NUL ends the skeleton. Each SOH in that skeleton replaces one complete
@@ -837,7 +821,10 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     let encoded = page["payload"].as_str().ok_or("v21 payload type")?;
     let compressed = if page["schema"] == SCHEMA_V22 {
         decode_base85(encoded)?
-    } else if page["schema"] == SCHEMA_V32 || page["schema"] == SCHEMA_V33 {
+    } else if matches!(
+        page["schema"].as_str(),
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34)
+    ) {
         quoted::decode_base93(encoded)?
     } else if page["schema"] != SCHEMA_V21 {
         // is_compressed above admits only the enumerated wire formats.
@@ -860,9 +847,8 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    // V32 and V33 share the alphabet. V33 also transposes delta bytes.
     let schema = match page["schema"].as_str() {
-        Some(SCHEMA_V32 | SCHEMA_V33) => SCHEMA_V31,
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34) => SCHEMA_V31,
         Some(schema) => schema,
         None => return Err("v21 schema"),
     };
@@ -872,11 +858,14 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     ) {
         raw.truncate(decoder.total_out() as usize);
         if schema == SCHEMA_V31 {
+            if page["schema"] == SCHEMA_V34 {
+                raw = quoted::restore_string_order(&raw, length)?;
+            }
             raw = expand_quoted_columns(&raw, length)?;
         }
         if matches!(schema, SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_ordinals(&raw, length)?;
-            if page["schema"] == SCHEMA_V33 {
+            if page["schema"] == SCHEMA_V33 || page["schema"] == SCHEMA_V34 {
                 raw = quoted::expand_delta_columns(&raw, length)?;
             }
         }

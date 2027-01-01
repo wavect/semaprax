@@ -1502,7 +1502,8 @@ V30_SCHEMA = 'semaprax.finite-source-overlay-page.v30'
 V31_SCHEMA = 'semaprax.finite-source-overlay-page.v31'
 V32_SCHEMA = 'semaprax.finite-source-overlay-page.v32'
 V33_SCHEMA = 'semaprax.finite-source-overlay-page.v33'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA,V32_SCHEMA,V33_SCHEMA)
+V34_SCHEMA = 'semaprax.finite-source-overlay-page.v34'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA,V32_SCHEMA,V33_SCHEMA,V34_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1894,9 +1895,32 @@ def _expand_v33_columns(packed, length):
  assert tail[used] == 0, 'v33 trailer boundary'
  return frame + vt + b''.join(values) + tail[used:]
 
+# V34 places strings with the same preceding three structural bytes
+# together. The V31 frame determines the permutation without a side table.
+def try_encode_v34(page, compress=None):
+ return _encode_references(page, compress, V34_SCHEMA)
+
+def _v34_strings(packed, length, *, restore=False):
+ assert len(packed) <= length, 'v34 packed bound'
+ frame, vt, tail = packed.partition(b'\v')
+ offsets = [m.start() for m in re.finditer(b'"', frame)]
+ assert vt and b'\0' not in frame and offsets, 'v34 string frame'
+ runs = tail.split(b'"', len(offsets))
+ assert len(runs) == len(offsets)+1, 'v34 truncated column'
+ rest = runs.pop()
+ assert not any(b'\0' in s or vt in s for s in runs), 'v34 invalid column'
+ order = sorted(range(len(offsets)), key=lambda i: frame[max(0,offsets[i]-3):offsets[i]])
+ if restore:
+  values = [None] * len(order)
+  for slot, value in zip(order, runs):
+   values[slot] = value
+ else:
+  values = [runs[i] for i in order]
+ return frame + vt + b'"'.join(values) + b'"' + rest
+
 def _encode_references(page, compress, schema):
  wire_schema = schema
- if schema in (V32_SCHEMA,V33_SCHEMA):
+ if schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA):
   schema = V31_SCHEMA
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
@@ -1936,12 +1960,14 @@ def _encode_references(page, compress, schema):
      return None
     if schema in (V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v29_deltas(skeleton)
-     if wire_schema == V33_SCHEMA:
+     if wire_schema in (V33_SCHEMA,V34_SCHEMA):
       skeleton = _pack_v33_columns(skeleton)
     if schema in (V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v30_ordinals(skeleton)
      if schema == V31_SCHEMA:
       skeleton = _pack_v31_strings(skeleton)
+      if wire_schema == V34_SCHEMA:
+       skeleton = _v34_strings(skeleton, len(raw))
  elif b'\2' not in skeleton:
   return None
  if compress is None:
@@ -1950,7 +1976,7 @@ def _encode_references(page, compress, schema):
                 + writer.compress(trailer) + writer.flush())
  else:
   compressed = compress(skeleton + b'\0' + trailer)
- encode = encode_base93 if wire_schema in (V32_SCHEMA,V33_SCHEMA) else encode_base92
+ encode = encode_base93 if wire_schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA) else encode_base92
  wire = dict(schema=wire_schema, length=len(raw), sha256=H(raw),
              payload=encode(compressed).decode('ascii'))
  if len(canonical(wire)) > PAGE_CAP:
@@ -1965,7 +1991,8 @@ def expand_compressed_page(page):
  length=page['length']
  assert type(length) is int and 0<length<=V21_OUTPUT_CAP, 'v21 output bound'
  encoded=page['payload']
- columns=page['schema']==V33_SCHEMA
+ columns=page['schema'] in (V33_SCHEMA,V34_SCHEMA)
+ grouped=page['schema']==V34_SCHEMA
  assert type(encoded) is str, 'v21 payload type'
  if page['schema']==V21_SCHEMA:
   compressed=base64.b64decode(encoded,validate=True)
@@ -1973,7 +2000,7 @@ def expand_compressed_page(page):
  elif page['schema']==V22_SCHEMA:
   compressed=base64.b85decode(encoded)
   assert base64.b85encode(compressed).decode()==encoded, 'v22 canonical base85'
- elif page['schema'] in (V32_SCHEMA,V33_SCHEMA):
+ elif page['schema'] in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA):
   compressed=decode_base93(encoded.encode('utf-8'))
   page=dict(page,schema=V31_SCHEMA)
  else:
@@ -1982,6 +2009,8 @@ def expand_compressed_page(page):
  raw=stream.decompress(compressed,length if page['schema'] in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA) else length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
  if page['schema']==V31_SCHEMA:
+  if grouped:
+   raw=_v34_strings(raw,length,restore=True)
   raw=_expand_v31_strings(raw,length)
  if page['schema'] in (V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v30_ordinals(raw,length)
@@ -2026,6 +2055,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V34_SCHEMA:
+  result=try_encode_v34(page)
+  assert result is not None, 'v34 missing fields or exceeds the page bounds'
+  return result
  if schema==V33_SCHEMA:
   result=try_encode_v33(page)
   assert result is not None, 'v33 missing fields or exceeds the page bounds'

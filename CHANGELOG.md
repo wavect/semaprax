@@ -1,3 +1,15 @@
+## Source evidence
+
+- Group strings with the same structural prefix in the V34 source overlay.
+  Both readers retain the existing one-page and expansion limits (#4128).
+
+## Live HTTPS subscriptions
+
+- [Read server-sent events](docs/SSE-CLIENT-V1.md) in a checked application
+  with a single host-granted GET or POST and explicit early close (#4033).
+- Make TLS waits observe buffered plaintext and authenticated closure on
+  client and server connections. Partial records retain the wait budget (#4127).
+
 ## Web search
 
 - [Search and cite HTML pages](examples/web-search/README.md) with a host-supplied

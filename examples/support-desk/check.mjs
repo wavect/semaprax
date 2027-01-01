@@ -29,8 +29,12 @@ const hex = (output, name) => new RegExp(`^${name}=([0-9a-f]{64})$`, "m").exec(o
 
 const OPS = "ops@example.test", LEAD = "lead@one.test", AGENT = "agent@one.test", SECOND = "second@one.test",
   USER = "user@one.test", PEER = "peer@one.test", RIVAL = "lead@two.test";
+// Each requester needs one contact. A ticket refers to it for its whole life.
+const contacts = new Map();
+const introduce = async (by, tenant, member_id, name) =>
+  contacts.set(member_id, await created(by, "contact", { tenant, member_id, name }));
 const ticket = (tenant, member_id, subject, rest = {}) =>
-  ({ tenant, member_id, subject, details: "It stopped after the update.", priority: "Normal", stage: "Open", requester: 0, resolution: "", ...rest });
+  ({ tenant, contact_id: contacts.get(member_id), member_id, subject, details: "It stopped after the update.", priority: "Normal", stage: "Open", requester: 0, resolution: "", ...rest });
 const actions = async (user, route) => (await expect(200, desk.get(user, route + "/history"))).value.map((entry) => entry.action);
 
 try {
@@ -47,6 +51,9 @@ try {
   const secondId = await hired(firstLead, member(SECOND, 1, "Agent"));
   const userId = await hired(firstLead, member(USER, 1, "Requester"));
   const peerId = await hired(firstLead, member(PEER, 1, "Requester"));
+  await introduce(firstLead, 1, leadId, "Lead One");
+  await introduce(firstLead, 1, userId, "User One");
+  await introduce(firstLead, 1, peerId, "Peer One");
   const firstUser = await desk.signIn(USER);
   const { priority: _, requester: _none, ...intake } = ticket(1, userId, "Printer offline");
   const migrated = await created(firstUser, "ticket", { ...intake, assignee: 0 });
@@ -69,7 +76,13 @@ try {
   // ---- second release: the whole desk ----
   await open(app, at("live"), SERVE);
   let lead = await desk.signIn(LEAD), agent = await desk.signIn(AGENT), user = await desk.signIn(USER);
-  const rival = await desk.signIn(RIVAL), peer = await desk.signIn(PEER), second = await desk.signIn(SECOND);
+  const rival = await desk.signIn(RIVAL), second = await desk.signIn(SECOND);
+  let peer = await desk.signIn(PEER);
+  await introduce(rival, 2, rival.id, "Lead Two");
+  // Contacts follow the same workspace and role rules as tickets.
+  await expect(400, desk.create(rival, "contact", { tenant: 2, member_id: secondId, name: "Foreign member" }));
+  await expect(403, desk.create(user, "contact", { tenant: 1, member_id: secondId, name: "Somebody else" }));
+  for (const outsider of [rival, peer]) await expect(404, desk.get(outsider, `/api/contact/${contacts.get(userId)}`));
   const old = `/api/ticket/${migrated}`;
   assert.equal((await expect(200, desk.get(user, old))).value.priority, "Normal");
   let screen = await desk.follow(lead);
@@ -203,6 +216,45 @@ try {
   const first = await foreign.next();
   assert.equal(first.event, "change");
   assert.equal(first.data.row.tenant, 2);
+
+  // The requester outlives the assignment (#4010). While an agent holds the
+  // ticket, neither the requester nor their contact can be deleted.
+  const kept = await created(peer, "ticket", ticket(1, peerId, "Keep my request")), keptRoute = `/api/ticket/${kept}`;
+  await expect(200, desk.act(agent, kept, "assign", { input_assignee: agentId }));
+  const keptTag = await desk.tag(lead, keptRoute);
+  const account = `/api/member/${peerId}`, contact = `/api/contact/${contacts.get(peerId)}`;
+  const undeletable = async () => {
+    for (const target of [account, contact]) {
+      const tag = await desk.tag(lead, target);
+      await expect(409, desk.send("DELETE", target, { ...(await desk.prepare(lead)), "x-semaprax-if-row": tag }));
+      assert.equal(await desk.tag(lead, target), tag, `${target}: the row changed`);
+    }
+  };
+  await undeletable();
+  // Nor can the link be moved to somebody else, from either side.
+  await expect(400, desk.put(lead, contact, { tenant: 1, member_id: secondId, name: "Peer One" }));
+  const current = (await expect(200, desk.get(lead, keptRoute))).value;
+  const keptRow = Object.fromEntries(Object.keys(row).map((name) => [name, current[name]]));
+  await expect(400, desk.put(lead, keptRoute, { ...keptRow, contact_id: contacts.get(userId) }));
+  assert.equal(await desk.tag(lead, keptRoute), keptTag, "a refusal changed the ticket");
+  const mine = (await expect(200, desk.get(peer, keptRoute))).value;
+  assert.deepEqual([mine.stage, mine.member_id, mine.requester], ["Assigned", agentId, peerId]);
+  // Deactivation is the supported removal. The ticket can still be released.
+  await expect(200, desk.put(lead, account, member(PEER, 1, "Requester", false)));
+  await expect(401, desk.get(peer, keptRoute));
+  await expect(200, desk.act(agent, kept, "release"));
+  await undeletable();
+  await expect(200, desk.put(lead, account, member(PEER, 1, "Requester")));
+  peer = await desk.signIn(PEER);
+  const released = (await expect(200, desk.get(peer, keptRoute))).value;
+  assert.deepEqual([released.stage, released.member_id, released.requester, released.contact_id], ["Open", peerId, 0, contacts.get(peerId)]);
+  assert.deepEqual(await actions(peer, keptRoute), ["create", "update", "update"]);
+  // Resolution keeps the requester as well.
+  await expect(200, desk.act(agent, kept, "assign", { input_assignee: agentId }));
+  await expect(200, desk.act(agent, kept, "resolve", { input_resolution: "Answered" }));
+  await undeletable();
+  assert.equal((await expect(200, desk.get(peer, keptRoute))).value.requester, peerId);
+  await expect(200, desk.act(lead, kept, "reopen"));
 
   // Search, filters, pages and sorting.
   for (let n = 1; n <= 27; n++) await created(user, "ticket", ticket(1, userId, `Batch ${n}`));

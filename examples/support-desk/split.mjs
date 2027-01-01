@@ -7,7 +7,7 @@ import path from "node:path";
 
 const UI = ["index.html", "app.js", "style.css"], SHARED = ["schema.js", "runtime.js"];
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
-const ENTITY = "(?:member|ticket|reply|note|attachment)", ID = "[1-9][0-9]{0,18}";
+const ENTITY = "(?:member|contact|ticket|reply|note|attachment)", ID = "[1-9][0-9]{0,18}";
 const ROUTES = [
   ["GET POST DELETE", "session"], ["GET", "session/csrf"], ["GET DELETE", "session/all"], ["DELETE", "session/others"],
   ["POST", "session/password"], ["GET", "~(?:dashboard|labels|live)"],

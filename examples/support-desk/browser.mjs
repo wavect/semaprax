@@ -61,10 +61,13 @@ try {
   await hire(await desk.signIn(OPS), member(LEAD, 1, "Lead"));
   const lead = await desk.signIn(LEAD);
   const agentId = await hire(lead, member(AGENT, 1, "Agent")), userId = await hire(lead, member(USER, 1, "Requester"));
+  const contact = await desk.create(lead, "contact", { tenant: 1, member_id: Number(userId), name: "User One" });
+  assert.equal(contact.status, 201, contact.text);
 
   // Submit. The first attempt is invalid and keeps the draft.
   const user = await person(USER, "#/ticket/new");
   await field(user, "Workspace number").fill("1");
+  await field(user, "Requester contact").selectOption(String(contact.value.id));
   await field(user, "Current holder").selectOption({ label: USER });
   await field(user, "Subject").fill("VPN rejects my login");
   await field(user, "Priority").selectOption("Urgent");

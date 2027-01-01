@@ -5,18 +5,22 @@ staff assign it, both sides discuss it, and an agent resolves it. Each ticket
 keeps its change history.
 
 On macOS arm64 with Node 24.15.0 and optimized compiler `e0f1883049eb`,
-296 HTTP requests passed in 3.412 seconds. The separate frontend and backend
+374 HTTP requests passed in 8.608 seconds. The separate frontend and backend
 roots passed the loopback proxy checks and a walkthrough in two headless
 Chromium processes. This was an opt-in local run
 with synthetic people. It has had no external deployment and no operator has
 used it. The adoption issue stays open for the items under [Not covered](#not-covered).
+
+Deletion attempts against a requester and their contact returned HTTP 409
+during assignment, after release and after resolution (#4010). The requester
+could read the released ticket after reactivation.
 
 ## What is written and what is generated
 
 | Part | Files |
 | --- | --- |
 | Application logic, authorization, UI definitions, migration | [support-desk.spx](support-desk.spx) |
-| Earlier release, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
+| Smaller earlier schema, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
 | Generated | The `site/` directories: schema, browser application and server |
 | Test drivers, no desk rules | [check.mjs](check.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
 | Test infrastructure, no desk rules | [split.mjs](split.mjs), a loopback static host and reverse proxy |
@@ -70,8 +74,11 @@ node "$DESK/site/server.mjs" --data "$DESK/data" --port 8080 --live-updates --al
 `"active": true` and `password`. Delete it afterwards.
 
 1. The operator creates a Lead for each workspace, numbered from 1.
-2. Each Lead creates the Agents and Requesters of that workspace.
-3. A requester opens **Ticket**, then **+ New Ticket**.
+2. Each Lead creates the Agents and Requesters of that workspace, then one
+   **Contact** for each person who will request help. People can also create
+   their own contact.
+3. A requester opens **Ticket**, then **+ New Ticket**, and chooses their
+   contact and themselves as the current holder.
 4. Staff open the ticket and use **Assign** with a member number, then
    **Resolve**. **Release** and **Reopen** go back a step.
 5. Add a **Reply**, a **Note** or an **Attachment** from its own list. The
@@ -86,6 +93,7 @@ For a service on a network, follow [direct HTTPS](../../docs/WEBAPP-PROJECTION-V
 | Tickets | Own. Edit until assigned | Workspace. Edit if free or their own | Workspace | None |
 | Replies and attachments | On own tickets | Workspace | Workspace | None |
 | Internal notes | None | Workspace | Workspace | None |
+| Contacts | Own | Read workspace. Edit own | Workspace | None |
 | Members | Self and staff | Workspace | Manage workspace, except self | Manage Leads |
 
 - The server applies these rules to reads, writes, downloads and live events.
@@ -94,6 +102,10 @@ For a service on a network, follow [direct HTTPS](../../docs/WEBAPP-PROJECTION-V
   open, then the assignee. It is a checked reference, so a missing member is
   refused. A constraint also requires an assignee to be staff of the same
   workspace, and active while the ticket is in progress.
+- A ticket's `contact_id` is a second checked reference. It names the
+  requester's contact, which refers to their member account, in every stage.
+  The server therefore refuses to delete the requester or the contact while
+  the ticket exists. A constraint keeps the contact and the requester in agreement.
 - **Assign** keeps the original requester in `requester`, and **Release** puts
   them back. `requester` and `resolution` change only through named actions.
   The stage must agree with both, so an ordinary edit cannot skip a step.
@@ -110,8 +122,9 @@ fresh directory and never alters the old one.
 1. Back up the old site's data with `--for-migration` and keep both digests.
 2. Run `--plan-migration` with the new site and review the plan. Tickets gain
    `priority`, set to `Normal`, and `requester`, set to 0. They lose
-   `assignee`, which the earlier release always kept at 0. Data from an
-   interim build of `support-desk.spx` with assigned tickets is not supported.
+   `assignee`, which the earlier schema always kept at 0. Data without
+   contacts, from any build before #4010, is not supported: a migration can
+   fill a field but cannot create the contact rows it must refer to.
 3. Apply it with `--migrate-from` into a new directory and start the new site.
 4. To roll back, restore the same backup with the old site into another
    directory. Changes made after the backup are lost.
@@ -132,10 +145,13 @@ schema change. Otherwise they run again and reset those fields.
   resolved ticket reopens it.
 - A member with tickets in progress cannot be disabled until a Lead reassigns
   or releases those tickets. For urgent removal, change their password first.
-- Disable members instead of deleting them. Deletion is refused while a ticket
-  they hold or a message refers to them. Once a ticket is assigned, its
-  `requester` is a plain number and does not block deletion. If that requester
-  is deleted, the ticket can no longer be released.
+- Disable members instead of deleting them. A disabled requester keeps their
+  tickets, and staff can still release or resolve them. Deletion is refused
+  while a ticket, contact or message refers to the member. The runtime has no
+  switch that turns deletion off, so a Lead can still delete a member to whom
+  nothing refers.
+- A requester without a contact cannot submit a ticket. To readdress an open
+  ticket, change its contact and its holder in the same edit.
 - Anyone who can edit a ticket, reply, note or file can also delete it. The
   entry remains in stored audit data, but its history page is gone.
 - If staff readdress an open ticket or a reply, its new requester can read its history.

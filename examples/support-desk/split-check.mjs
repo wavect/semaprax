@@ -42,7 +42,9 @@ try {
   const hired = await edge.create(ops, "member", { ...member(LEAD, 1, "Lead"), password: password(LEAD) });
   assert.equal(hired.status, 201, hired.text);
   const lead = await edge.signIn(LEAD), live = await edge.follow(lead);
-  const row = { tenant: 1, member_id: lead.id, subject: "Through the proxy", details: "Separate roots.", priority: "Normal", stage: "Open", requester: 0, resolution: "" };
+  const contact = await edge.create(lead, "contact", { tenant: 1, member_id: lead.id, name: "Lead One" });
+  assert.equal(contact.status, 201, contact.text);
+  const row = { tenant: 1, contact_id: contact.value.id, member_id: lead.id, subject: "Through the proxy", details: "Separate roots.", priority: "Normal", stage: "Open", requester: 0, resolution: "" };
   const made = await edge.create(lead, "ticket", row);
   assert.equal(made.status, 201, made.text);
   await live.until(({ entity, row: seen }) => entity === "ticket" && seen?.subject === row.subject);

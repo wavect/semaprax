@@ -77,6 +77,51 @@ def layouts(graph):
     return result
 
 
+def pattern_cases(pattern, layout):
+    """Return accepted case IDs in source order. Only a single case can bind."""
+    owner, cases = layout
+    kind = pattern["kind"]
+    if kind == "wildcard_pattern":
+        require(set(pattern) == {"id", "kind"}, "invalid variant wildcard")
+        return tuple(cases)
+    if kind == "variant_pattern":
+        require(
+            pattern["variant"] == owner and pattern["case"] in cases,
+            "wrong variant case",
+        )
+        return (pattern["case"],)
+
+    require(
+        kind == "or_pattern" and set(pattern) == {"id", "kind", "alternatives"},
+        "unsupported variant pattern",
+    )
+    items = pattern["alternatives"]
+    require(
+        type(items) is list and 2 <= len(items) <= len(cases),
+        "invalid case count",
+    )
+    accepted = []
+    ids = {pattern["id"]}
+    for item in items:
+        require(
+            type(item) is dict
+            and set(item) == {"id", "kind", "variant", "case", "fields"}
+            and type(item["id"]) is str
+            and item["id"]
+            and item["id"] not in ids
+            and item["kind"] == "variant_pattern"
+            and item["variant"] == owner
+            and item["case"] in cases
+            and item["case"] not in accepted
+            and not cases[item["case"]]
+            and item["fields"] == [],
+            "invalid payload-free case alternative",
+        )
+        ids.add(item["id"])
+        accepted.append(item["case"])
+    return tuple(accepted)
+
+
 class Lower:
     def __init__(self, types):
         self.types = types
@@ -168,18 +213,15 @@ class Lower:
             require(arm["kind"] == "match_arm", "invalid arm")
             pattern = arm["pattern"]
             local = dict(env)
+            accepted = pattern_cases(pattern, (owner, cases))
             if pattern["kind"] == "wildcard_pattern":
                 test = expression("bool", "bool", value=True)
-                accepted = set(cases)
             else:
-                require(
-                    pattern["kind"] == "variant_pattern"
-                    and pattern["variant"] == owner,
-                    "unsupported variant pattern",
-                )
-                case = pattern["case"]
-                test = tags[case]
-                accepted = {case}
+                test = tags[accepted[0]]
+                for case in accepted[1:]:
+                    test = binary("||", test, tags[case])
+            if pattern["kind"] == "variant_pattern":
+                case = accepted[0]
                 pending = dict(cases[case])
                 for pair in pattern["fields"]:
                     f, b = pair["field"], pair["binding"]

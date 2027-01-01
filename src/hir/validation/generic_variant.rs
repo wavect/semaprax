@@ -9,7 +9,8 @@ impl HirValidator<'_> {
         values: &mut generic_template::values::Values<'value>,
         path: &str,
     ) -> Result<(), Diagnostic> {
-        if !super::super::generic_variant::profile(self.program, template) {
+        let option = super::super::generic_result::option_match(template);
+        if !super::super::generic_variant::profile(self.program, template) && !option {
             return Err(hir_error(
                 "authored variant expression requires an exact generic profile",
             ));
@@ -85,7 +86,11 @@ impl HirValidator<'_> {
                 scrutinee,
                 arms,
             } => {
-                if !matches!(mode, ResolvedMatchMode::Own | ResolvedMatchMode::Borrow)
+                if option {
+                    if path != "body.tail" || *mode != ResolvedMatchMode::Value {
+                        return Err(hir_error("generic Option requires a direct value match"));
+                    }
+                } else if !matches!(mode, ResolvedMatchMode::Own | ResolvedMatchMode::Borrow)
                     || !super::super::generic_variant::slot(
                         &self.program.declarations,
                         &scrutinee.ty,
@@ -223,5 +228,7 @@ pub(super) fn handles(
     matches!(
         expression.kind,
         ResolvedExprKind::Match { .. } | ResolvedExprKind::ConstructVariant { .. }
-    ) && super::super::generic_variant::profile(program, template)
+    ) && (super::super::generic_variant::profile(program, template)
+        || (matches!(expression.kind, ResolvedExprKind::Match { .. })
+            && super::super::generic_result::option_match(template)))
 }

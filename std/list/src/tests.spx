@@ -1,0 +1,77 @@
+module std.list.tests;
+use function @id("std.list.map") from std.list as transform;
+use function @id("std.list.filter") from std.list as filter;
+use function @id("std.list.fold") from std.list as fold;
+use function @id("std.list.range") from std.list as range;
+use function @id("std.list.fold_range") from std.list as fold_range;
+use function @id("std.list.map_to") from std.list as classify;
+use function @id("std.list.fold_into") from std.list as accumulate;
+use function @id("std.list.take") from std.list as take;
+use function @id("std.list.drop") from std.list as drop;
+use function @id("std.list.contains") from std.list as contains;
+use function @id("std.list.get_or") from std.list as get_or;
+use function @id("std.list.take_map") from std.list as take_map;
+use function @id("std.list.take_while") from std.list as take_while;
+use function @id("std.list.fold_effect") from std.list as fold_effect;
+
+@id("std.list.tests.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("std.list.tests.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("std.list.tests.append_digit")
+fn append_digit(left: i64, right: i64) -> i64
+{
+    left * 10 + right
+}
+
+@id("std.list.tests.count_true")
+fn count_true(total: i64, value: bool) -> i64
+{
+    if value { total + 1 } else { total }
+}
+
+@id("std.list.tests.append_flag")
+fn append_flag(total: i64, value: bool) -> i64
+{
+    total * 10 + if value { 1 } else { 0 }
+}
+
+@id("std.list.tests.main")
+fn main() -> i64
+{
+    let numbers = range(-2, 3);
+    let transformed = take_map(numbers, 2usize, increment);
+    let initial = take_while(numbers, even);
+    let bools = classify(range(0, 3), even);
+    let flags = take(bools, 2usize);
+    let digits = range(1, 4);
+    let traversed = fold_effect(digits, 0, append_digit);
+    let bounded = traversed == 123 && get_or(transformed, 1usize, 7) == 0 && vec_len<i64>(initial) == 1usize && contains(flags, false);
+    let prefix = take(numbers, 3usize);
+    let suffix = drop(prefix, 1usize);
+    let selected = contains(suffix, -1) && get_or(suffix, 1usize, 7) == 0 && get_or(suffix, 2usize, 7) == 7;
+    let values = transform<i64>(range(0, 7), increment);
+    let ordered = fold<i64>(filter<i64>(values, even), 0, append_digit);
+    let empty = fold<i64>(filter<i64>(transform<i64>(range(2, 2), increment), even), 8, append_digit);
+    let reversed = fold<i64>(range(4, -4), 9, append_digit);
+    let signed = fold<i64>(range(-2, 2), 0, append_digit);
+    let top = fold<i64>(range(9223372036854775806, 9223372036854775807), 0, append_digit);
+    let direct_empty = fold_range(2, 2, 8, append_digit);
+    let direct_reversed = fold_range(4, -4, 9, append_digit);
+    let direct_signed = fold_range(-2, 2, 0, append_digit);
+    let direct_order = fold_range(1, 4, 3, append_digit);
+    let direct_top = fold_range(9223372036854775806, 9223372036854775807, 0, append_digit);
+    let explicit_count = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 10, count_true);
+    let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
+    let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
+    let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
+    if bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+}

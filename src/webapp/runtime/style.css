@@ -31,7 +31,12 @@ button:disabled { opacity:.5; cursor:default; }
 form { display:grid; gap:12px; max-width:560px; }
 label { display:grid; gap:3px; font-weight:600; } label input[type=checkbox] { justify-self:start; width:auto; }
 input:not([type=checkbox]),select,textarea { width:100%; font-weight:400; }
+.field-hint { margin-top:3px; font-size:.9rem; overflow-wrap:anywhere; }
 .err { color:var(--err); font-weight:400; font-size:.9rem; }
+.changes { color:var(--fg); margin-top:8px; overflow-wrap:anywhere; }
+.changes h3 { font-size:1rem; margin:12px 0 4px; }
+.changes dl { margin:0; grid-template-columns:max-content minmax(0,1fr); }
+.changes dd { font-variant-numeric:tabular-nums; }
 .flash { background:var(--card); border:1px solid var(--err); color:var(--err); border-radius:6px; padding:8px 12px; margin-bottom:12px; }
 .warn { color:var(--err); } .mut { color:var(--mut); }
 #who { display:flex; gap:8px; align-items:center; padding:6px 16px; color:var(--mut); }
@@ -66,6 +71,7 @@ ul.hist ul { margin:2px 0 6px; padding-left:18px; color:var(--mut); }
 }
 :focus-visible { outline:3px solid var(--track); outline-offset:3px; }
 .filters input[type=search] { flex:1 1 13rem; min-width:0; max-width:32rem; }
+.filters label { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .filters select { width:auto; max-width:100%; min-width:0; }
 .views { display:flex; flex-wrap:wrap; gap:3px; padding:3px; border-radius:9px; background:var(--rail); }
 .views button { background:transparent; border:0; color:var(--quiet); font-weight:600; }
@@ -130,6 +136,7 @@ a.view-title:hover { text-decoration-color:var(--acc); }
 .is-highlighted .view-badge { background:var(--acc); color:var(--card); }
 .view-failed p { color:var(--err); margin:4px 0 0; }
 .row-actions { margin:12px 0; }
+.row-actions > label { display:flex; align-items:center; gap:6px; flex-basis:100%; cursor:pointer; }
 .row-actions button:not(:disabled) { color:var(--acc); border-color:currentColor; font-weight:600; }
 .grid .summary { overflow-wrap:anywhere; }
 .summary h2 { font-size:1.04rem; margin:0; }

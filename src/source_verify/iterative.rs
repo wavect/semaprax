@@ -20,6 +20,7 @@ use std::collections::HashMap;
 mod blocks;
 mod calls;
 mod enter;
+mod effectful_callback;
 mod lexical_exit;
 mod match_arms;
 mod matching;

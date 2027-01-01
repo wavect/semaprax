@@ -1,0 +1,2 @@
+module age
+export pure func adult(age: int) -> bool = age > 18

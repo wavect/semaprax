@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema == self.codec['V28_SCHEMA']:
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -748,6 +748,15 @@ class OverlayV24Tests(unittest.TestCase):
                 self.assertEqual(self.codec["expand_compressed_page"](wire), page)
 
     def test_dense_v28_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V28_SCHEMA")
+
+    def test_dense_v29_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V29_SCHEMA")
+
+    def test_dense_v30_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V30_SCHEMA")
+
+    def check_dense_retries(self, schema):
         from types import ModuleType
 
         page = self.page | {"paths": ["src/owner.rs"] * 2, "numbers": [123],
@@ -763,15 +772,21 @@ class OverlayV24Tests(unittest.TestCase):
         codec.compress = compress
         with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
                 patch("importlib.metadata.version", return_value="0.4.3"):
-            for threshold in (20, 100, 200):
+            for threshold in (20, 100, 200, 800):
                 calls.clear()
                 wire = CUSTODY.encode_overlay_page(
-                    self.codec, page, self.codec["V28_SCHEMA"],
+                    self.codec, page, self.codec[schema],
                 )
-                self.assertEqual(calls, [(n, 0) for n in (20, 100, 200) if n <= threshold])
-                self.assertEqual(wire["schema"], self.codec["V28_SCHEMA"])
+                self.assertEqual(calls, [(n, 0) for n in (20, 100, 200, 800) if n <= threshold])
+                self.assertEqual(wire["schema"], self.codec[schema])
                 self.assertLessEqual(len(canonical(wire)), self.codec["PAGE_CAP"])
                 self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+            threshold = 801
+            calls.clear()
+            with self.assertRaisesRegex(AssertionError, "over page cap"):
+                CUSTODY.encode_overlay_page(self.codec, page, self.codec[schema])
+            self.assertEqual(calls, [(20, 0), (100, 0), (200, 0), (800, 0)])
 
     def test_dense_v27_retries_only_after_page_overflow(self):
         from types import ModuleType
@@ -876,6 +891,72 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_v30_ordinal_column_and_opaque_trailer(self):
+        pack = self.codec["_pack_v30_ordinals"]
+        expand = self.codec["_expand_v30_ordinals"]
+        trailer = b"\v\x81\x00\0\2\3\4\v\xff"
+        raw = b"\x02ffff:\x030007:\x040009:\x020001" + trailer
+        packed = pack(raw)
+        self.assertEqual(packed, b"\2:\3:\4:\2\v\xff\xff\7\0\11\0\2\0" + trailer[1:])
+        self.assertEqual(expand(packed, len(raw)), raw)
+        with self.assertRaises(AssertionError):
+            expand(packed, len(raw)-1)
+        for malformed in (b"", b"\2", b"\v", b"\2\v\0", b"\3\0\v\1\0", b"\4\4\v\0\0"):
+            with self.subTest(data=malformed), self.assertRaises(AssertionError):
+                expand(malformed, 256)
+        page = self.page | {"archive": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2, "numbers": [123, 150]}
+        wire = self.codec["try_encode_v30"](page, zlib.compress)
+        self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+        frame = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+        start = frame.index(b"\v") + 1
+        for bad in (frame[:start+1], frame[:start]+b"\xff\xff"+frame[start+2:], frame[:-1]):
+            payload = self.codec["encode_base92"](zlib.compress(bad)).decode()
+            with self.assertRaises(AssertionError):
+                self.codec["expand_compressed_page"](wire | {"payload": payload})
+
+    def test_v29_delta_roundtrip_authentication_and_malformed_columns(self):
+        encode = self.codec["try_encode_v29"]
+        unpack = self.codec["_expand_v29_deltas"]
+        page = self.page | {"archive": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2,
+                            "numbers": [123, 150, 150, 1000, 120]}
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(wire["schema"], self.codec["V29_SCHEMA"])
+            self.assertEqual(wire["sha256"], digest(self.codec["canonical"](page)))
+            self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+            packed = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+            recovered = unpack(packed, wire["length"])
+            prior = self.codec["try_encode_v28"](page, compress)
+            v28 = zlib.decompress(self.codec["decode_base92"](prior["payload"].encode()))
+            self.assertEqual(recovered, v28)
+            changed = packed[:-1] + bytes([packed[-1] ^ 1])
+            payload = self.codec["encode_base92"](zlib.compress(changed)).decode()
+            with self.assertRaises(AssertionError):
+                self.codec["expand_compressed_page"](wire | {"payload": payload})
+
+        skeleton = b"[\x05,\x05,\x05,\x06,\x05]"
+        trailer = b"opaque\x00\x0b\x05\xff"
+        # [123,150,150,1000,120]: independent first/comma and width contexts;
+        # the final delta is negative, and the repeated value encodes zero.
+        packed = skeleton + b"\x0b\xf6\x01\xac\x02\x00\xd0\x0f\x3b\x00" + trailer
+        expected = skeleton + b"\x0b1231501501000120\x00" + trailer
+        self.assertEqual(unpack(packed, 1024), expected)
+        for invalid in (
+            b"[123]\x0b\x00", b"[\x05]\x00", b"[\x05]\x0b\x80\x00\x00",
+            b"[\x05]\x0b\x80\x80\x80\x00\x00", b"[\x05]\x0b\x01\x00",
+            b"[\x05]\x0b\x00\x00", b"[\x05]\x0b\xf6\x01",
+            b"[\x05]\x0b\xf6\x01\x01\x00", b":\x05]\x0b\xf6\x01\x00",
+            b"[\x05}\x0b\xf6\x01\x00", b'["\x05"]\x0b\xf6\x01\x00',
+        ):
+            with self.subTest(data=invalid), self.assertRaises(AssertionError):
+                unpack(invalid, 1024)
+        with self.assertRaises(AssertionError):
+            unpack(packed, len(packed) - 1)
+        with self.assertRaises(AssertionError):
+            unpack(packed, len(expected) - 1)
 
     def test_v27_paths_only_reference_prior_literals_and_fit_the_logical_bound(self):
         encode = self.codec["try_encode_v27"]

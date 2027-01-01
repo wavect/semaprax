@@ -2,8 +2,11 @@
 mod boundaries;
 mod carrier;
 mod data;
+mod instances;
 mod laws;
+mod optional;
 pub use carrier::strict_failures;
+pub use instances::sample_instances;
 pub(crate) use laws::sample_selected_laws;
 pub use laws::{sample_laws, LawSample};
 mod sampler;
@@ -26,7 +29,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const SCHEMA: &str = "semaprax.property-tests.v1";
-
 const DEFAULT_MAX_CASES: usize = 64;
 const DEFAULT_MAX_FUNCTIONS: usize = 64;
 const DEFAULT_MAX_BYTES: usize = 64 * 1024;
@@ -524,22 +526,18 @@ enum Value {
     Text(std::sync::Arc<str>),
     List(std::sync::Arc<[i64]>),
     TextList(std::sync::Arc<[String]>),
+    BoolList(std::sync::Arc<[bool]>),
+    ScalarList(data::scalar_list::ScalarList),
     /// A result of the reference interpreter in its report rendering.
     Rendered(std::sync::Arc<str>),
+    Optional(Box<optional::Sample>),
 }
 
 impl Value {
-    /// Canonical report rendering per widened type:
-    ///
-    /// - `i64` as bare decimal (legacy convention);
-    /// - suffixed widths with their explicit `i32`/`u8` suffixes;
-    /// - `char` through the canonical escape projection;
-    /// - floats as their exact big-endian IEEE-754 bit pattern, the same
-    ///   convention the interpreter's envelopes use, so `-0.0`, infinities,
-    ///   and NaN results stay distinguishable without relying on any
-    ///   platform's decimal formatting;
-    /// - text as the JSON string that `interpret --arg` takes, and a list as
-    ///   its literal. A text list uses compact JSON for witness replay only.
+    /// Reports use decimal i64, suffixed narrow integers and escaped characters.
+    /// Big-endian IEEE-754 bits preserve signed zero, infinities and NaNs.
+    /// Text uses JSON quoting. Boolean and integer lists render as literals.
+    /// Text lists use compact JSON for witness replay.
     fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
@@ -552,10 +550,13 @@ impl Value {
             Value::Bool(value) => value.to_string(),
             Value::Text(value) => data::render_text(value),
             Value::List(value) => data::render_list(value),
+            Value::BoolList(value) => format!("{value:?}"),
+            Value::ScalarList(value) => data::scalar_list::render(value),
             Value::TextList(value) => {
                 serde_json::to_string(value.as_ref()).expect("strings are JSON values")
             }
             Value::Rendered(value) => value.to_string(),
+            Value::Optional(sample) => sample.render(),
         }
     }
 }
@@ -644,7 +645,7 @@ struct Analyzer<'a> {
     /// The program for [`data::Route::Interpreter`], resolved on first use.
     cases: Option<Option<crate::interpreter::property_case::Cases>>,
     /// The program for [`data::Route::Calling`] of the selected function.
-    calling: Option<crate::interpreter::property_case::Cases>,
+    calling: Option<carrier::Caller>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -1116,7 +1117,7 @@ impl<'a> Analyzer<'a> {
             let mut environment: Environment = streams
                 .iter_mut()
                 .enumerate()
-                .map(|(position, stream)| data::input(function, position, stream, case_index))
+                .map(|(position, stream)| self.input(function, position, stream, case_index))
                 .collect();
             for (position, value) in fixed.into_iter().flatten() {
                 environment[*position].1 = value.clone();
@@ -1264,6 +1265,8 @@ enum InputKind {
     Text,
     List,
     TextList,
+    BoolList,
+    ScalarList(data::scalar_list::Element),
 }
 
 impl InputKind {
@@ -1308,13 +1311,15 @@ impl InputKind {
             InputKind::Text => data::text_lattice_len(),
             InputKind::List => data::list_lattice_len(),
             InputKind::TextList => sampler::TEXT_LISTS.len(),
+            InputKind::BoolList => sampler::BOOL_LISTS.len(),
+            InputKind::ScalarList(k) => data::scalar_list::fixed_len(k),
         }
     }
 }
 
 use data::{checked_int, checked_int32, checked_uint8};
 use sampler::{parameter_stream_seed, splitmix64};
-use scalar_types::{is_admitted_scalar, scalar_type_text};
+use scalar_types::{float_ordered, is_admitted_scalar, scalar_type_text};
 
 /// Deterministic per-kind candidate values. The first cases walk the fixed
 /// boundary lattice; later cases draw from the parameter's splitmix64 stream.
@@ -1323,6 +1328,8 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
         InputKind::Text => return data::text_value(state, case_index),
         InputKind::List => return data::list_value(state, case_index),
         InputKind::TextList => return Value::TextList(sampler::text_list(state, case_index)),
+        InputKind::BoolList => return Value::BoolList(sampler::bool_list(state, case_index)),
+        InputKind::ScalarList(k) => return data::scalar_list::sample(k, state, case_index),
         InputKind::Usize => return data::usize_value(state, case_index),
         _ => {}
     }
@@ -1471,22 +1478,6 @@ fn ordered(op: BinaryOp, less: bool, equal: bool) -> Outcome {
         BinaryOp::Le => less || equal,
         BinaryOp::Gt => !less && !equal,
         BinaryOp::Ge => !less,
-        _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
-    };
-    Outcome::Value(Value::Bool(value))
-}
-
-/// IEEE-754 comparisons exactly as the interpreter evaluates them: unordered
-/// operands compare false everywhere except `!=`.
-fn float_ordered(op: BinaryOp, ordering: Option<std::cmp::Ordering>, equal: bool) -> Outcome {
-    use std::cmp::Ordering;
-    let value = match op {
-        BinaryOp::Eq => equal,
-        BinaryOp::Ne => !equal,
-        BinaryOp::Lt => ordering == Some(Ordering::Less),
-        BinaryOp::Le => matches!(ordering, Some(Ordering::Less) | Some(Ordering::Equal)),
-        BinaryOp::Gt => ordering == Some(Ordering::Greater),
-        BinaryOp::Ge => matches!(ordering, Some(Ordering::Greater) | Some(Ordering::Equal)),
         _ => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
     };
     Outcome::Value(Value::Bool(value))

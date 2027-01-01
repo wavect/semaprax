@@ -14,7 +14,10 @@
 //! [docs/WEBAPP-PROJECTION-V1.md](../docs/WEBAPP-PROJECTION-V1.md) owns the
 //! contract.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 use sha2::{Digest as _, Sha256};
 
@@ -22,8 +25,11 @@ use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 use crate::{parse, patch, verify};
 
+mod api_contract;
 mod emit;
 mod model;
+mod output;
+mod rust_client;
 mod translate;
 
 #[cfg(test)]
@@ -179,11 +185,262 @@ pub fn generate(source_path: &Path) -> Result<Projection, Vec<Diagnostic>> {
     generate_with_options(source_path, &ProjectionOptions::default())
 }
 
+// Bind the emitted application, excluding the source filename comment and
+// the two digest exports. Lengths count UTF-8 bytes, including any newlines.
+fn projection_digest(source_digest: &str, body: &str, runtime: &[(&str, &str)]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"semaprax.webapp.projection.v1\0");
+    let mut item = |value: &str| {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value.as_bytes());
+    };
+    item(source_digest);
+    item(body);
+    for &(name, content) in runtime {
+        item(name);
+        item(content);
+    }
+    format!(
+        "sha256:{}",
+        crate::digest_hex::encode_bytes(&hash.finalize())
+    )
+}
+
+fn pinned_schema(
+    model: &model::Model,
+    module: &str,
+    digest: &str,
+    options: &ProjectionOptions,
+) -> (String, Counts, String) {
+    let (body, counts) = emit::schema(model, module, &options.title(module));
+    let pin = projection_digest(digest, &body, &RUNTIME_FILES);
+    (body, counts, pin)
+}
+
 /// Project one source file with explicit presentation metadata.
 pub fn generate_with_options(
     source_path: &Path,
     options: &ProjectionOptions,
 ) -> Result<Projection, Vec<Diagnostic>> {
+    project(source_path, |model, program, digest| {
+        let module = program.module.as_str();
+        let (body, counts, pin) = pinned_schema(&model, module, digest, options);
+        let api = emit::api(&model);
+        let mut schema = String::from(SCHEMA_HEADER);
+        schema.push_str("// Source: ");
+        // A basename is presentation metadata. Keep it on this one JS comment
+        // line and distinguish escaped characters from literal backslashes.
+        if let Some(name) = source_path.file_name() {
+            for ch in name.to_string_lossy().chars() {
+                if ch.is_control() || matches!(ch, '\\' | '\u{2028}' | '\u{2029}') {
+                    schema.extend(ch.escape_default());
+                } else {
+                    schema.push(ch);
+                }
+            }
+        }
+        schema.push(' ');
+        schema.push_str(digest);
+        schema.push('\n');
+        schema.push_str(&body);
+        schema.push_str("export const projectionDigest = ");
+        schema.push_str(&translate::js_string(&pin));
+        schema.push_str(";\n");
+        schema.push_str("export const sourceDigest = ");
+        schema.push_str(&translate::js_string(digest));
+        schema.push_str(";\n");
+        let mut files = vec![("schema.js".to_owned(), schema)];
+        files.extend(
+            RUNTIME_FILES
+                .iter()
+                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
+        );
+        Ok(Projection { files, counts, api })
+    })
+}
+
+/// Describe the HTTP API without writing the generated application.
+pub fn api_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project_client(source_path, ClientProjection::ApiJson, &[])
+}
+
+/// Render the transport-independent Rust module for a verified application.
+pub fn rust_client(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project_client(source_path, ClientProjection::Rust, &[])
+}
+
+/// Generate a Rust client whose outgoing headers pin the complete application,
+/// including its presentation options and runtime, before selecting entities.
+pub fn pinned_rust_client(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+    options: &ProjectionOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
+        let (_, _, pin) = pinned_schema(&model, module, digest, options);
+        select_entities(&mut model, entities)?;
+        Ok(rust_client::render(
+            &model,
+            module,
+            digest,
+            read_only,
+            Some(&pin),
+            false,
+        ))
+    })
+}
+
+/// Include session-bound account operations, optionally pinned to a deployment.
+pub fn rust_session_client(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+    pin: Option<&ProjectionOptions>,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
+        let pin = pin.map(|options| pinned_schema(&model, module, digest, options).2);
+        select_entities(&mut model, entities)?;
+        require_sessions(&model)?;
+        Ok(rust_client::render(
+            &model,
+            module,
+            digest,
+            read_only,
+            pin.as_deref(),
+            true,
+        ))
+    })
+}
+
+/// Describe the same opt-in session calls without generating Rust.
+pub fn rust_session_api(
+    source_path: &Path,
+    entities: &[&str],
+    read_only: bool,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        select_entities(&mut model, entities)?;
+        require_sessions(&model)?;
+        Ok(rust_client::session_reference(
+            &model,
+            program.module.as_str(),
+            digest,
+            read_only,
+        ))
+    })
+}
+
+fn require_sessions(model: &model::Model) -> Result<(), Vec<Diagnostic>> {
+    if model.login.is_none() {
+        return Err(vec![Diagnostic::error(
+            "SPX-WA108",
+            "webapp session operations require an application with accounts",
+            Span::default(),
+        )
+        .with_help("omit --sessions for an application without accounts")]);
+    }
+    Ok(())
+}
+
+/// Generate only the GET builders after verifying the complete application.
+/// This limits the generated interface. The server still enforces access.
+pub fn rust_reader(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, |model, module, digest| {
+        rust_client::render(model, module, digest, true, None, false)
+    })
+}
+
+/// Describe the read-only Rust interface for the same checked selection.
+pub fn rust_reader_api(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, rust_client::reader_reference)
+}
+
+/// Read-only output for a client of a verified Web application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClientProjection {
+    /// Human-readable route and field summary.
+    Api,
+    /// Machine-readable HTTP contract.
+    ApiJson,
+    /// Transport-independent Rust client module.
+    Rust,
+}
+
+/// Select exact entity route segments in declaration order. An empty slice
+/// requests the entire client. Selection never limits server authority or
+/// skips verification of an unselected entity.
+pub fn project_client(
+    source_path: &Path,
+    format: ClientProjection,
+    entities: &[&str],
+) -> Result<String, Vec<Diagnostic>> {
+    selected_client(
+        source_path,
+        entities,
+        |model, module, digest| match format {
+            ClientProjection::Api => emit::api(model),
+            ClientProjection::ApiJson => {
+                api_contract::render(model, module, digest, !entities.is_empty())
+            }
+            ClientProjection::Rust => {
+                rust_client::render(model, module, digest, false, None, false)
+            }
+        },
+    )
+}
+
+/// Describe generated Rust names and operations without emitting the client.
+/// Selection follows the same whole-source verification as [`project_client`].
+pub fn rust_api(source_path: &Path, entities: &[&str]) -> Result<String, Vec<Diagnostic>> {
+    selected_client(source_path, entities, rust_client::reference)
+}
+
+fn selected_client(
+    source_path: &Path,
+    entities: &[&str],
+    render: impl FnOnce(&model::Model, &str, &str) -> String,
+) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |mut model, program, digest| {
+        let module = program.module.as_str();
+        select_entities(&mut model, entities)?;
+        Ok(render(&model, module, digest))
+    })
+}
+
+fn select_entities(model: &mut model::Model, entities: &[&str]) -> Result<(), Vec<Diagnostic>> {
+    if !entities.is_empty() {
+        // Validate against the completed model. Keep login metadata and
+        // reference targets even if their entity modules are omitted.
+        let mut pending = entities.iter().copied().collect::<BTreeSet<_>>();
+        model.entities.retain(|e| pending.remove(e.path.as_str()));
+        if !pending.is_empty() || model.entities.len() != entities.len() {
+            return Err(vec![Diagnostic::error(
+                "SPX-WA107",
+                "webapp entity selection contains an unknown or repeated path",
+                Span::default(),
+            )
+            .with_help(
+                "use each exact entity path from `webapp <file> --api` at most once",
+            )]);
+        }
+    }
+    Ok(())
+}
+
+/// Inspect the complete module under the same binding and snapshot checks as generation.
+pub fn graph_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
+    project(source_path, |_, program, _| {
+        crate::graph::web_module_json(program)
+    })
+}
+
+fn project<T>(
+    source_path: &Path,
+    render: impl FnOnce(model::Model, &crate::ast::Program, &str) -> Result<T, Vec<Diagnostic>>,
+) -> Result<T, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
     let source = snapshot.source();
@@ -197,60 +454,14 @@ pub fn generate_with_options(
         return Err(errors);
     }
     let model = model::build(&program, source)?;
-    let title = options.title(&program.module);
-    let (body, counts) = emit::schema(&model, &program.module, &title);
-    let api = emit::api(&model);
-    let digest = Sha256::digest(source.as_bytes());
-    let file_name = source_path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut schema = String::from(SCHEMA_HEADER);
-    schema.push_str("// Source: ");
-    schema.push_str(&file_name);
-    schema.push_str(" sha256:");
-    schema.push_str(&crate::digest_hex::encode_bytes(&digest[..]));
-    schema.push('\n');
-    schema.push_str(&body);
-    let mut files = vec![("schema.js".to_owned(), schema)];
-    files.extend(
-        RUNTIME_FILES
-            .iter()
-            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
-    );
+    let hash = Sha256::digest(source.as_bytes());
+    let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
+    let result = render(model, &program, &digest)?;
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
-    Ok(Projection { files, counts, api })
+    Ok(result)
 }
 
-/// Write a projection into `output`, which must be absent, empty, or a
-/// directory this command generated before.
-pub fn write(output: &Path, projection: &Projection) -> Result<(), Diagnostic> {
-    let conflict = |detail: String| {
-        Diagnostic::io("SPX-WA104", detail)
-            .with_help("choose an empty or previously generated `-o` directory")
-    };
-    if output.exists() {
-        let mut entries = std::fs::read_dir(output)
-            .map_err(|error| conflict(format!("cannot read `{}`: {error}", output.display())))?;
-        if entries.next().is_some() {
-            let schema = std::fs::read_to_string(output.join("schema.js")).unwrap_or_default();
-            if !schema.starts_with(SCHEMA_HEADER) {
-                return Err(conflict(format!(
-                    "refusing to overwrite `{}`: it is not a generated webapp directory",
-                    output.display()
-                )));
-            }
-        }
-    }
-    std::fs::create_dir_all(output)
-        .map_err(|error| conflict(format!("cannot create `{}`: {error}", output.display())))?;
-    for (name, text) in &projection.files {
-        let path: PathBuf = output.join(name);
-        std::fs::write(&path, text)
-            .map_err(|error| conflict(format!("cannot write `{}`: {error}", path.display())))?;
-    }
-    Ok(())
-}
+pub use output::{verify_site, write};
 
 /// `team.desk` becomes `Desk`: the last module segment, capitalised.
 fn default_title(module: &str) -> String {

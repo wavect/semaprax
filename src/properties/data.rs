@@ -2,6 +2,7 @@
 //! interpreter, and their reduction to a short failing input.
 
 use super::*;
+pub(super) mod scalar_list;
 use crate::interpreter::property_case::{CaseArgument, CaseOutcome, Cases};
 use crate::interpreter::ArgumentValue;
 use crate::runtime_status::normalize_arithmetic;
@@ -94,8 +95,7 @@ pub(super) enum Route {
     Open,
     /// The reference interpreter.
     Interpreter,
-    /// The reference interpreter, through the function of [`carrier`] that
-    /// calls one with a `Result` or `Option` result.
+    /// A checked caller constructs an optional input or discards a carrier result.
     Calling,
 }
 
@@ -115,6 +115,21 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
         {
             Some(InputKind::TextList)
         }
+        (
+            ParamMode::Value | ParamMode::Own | ParamMode::Borrow,
+            Type::Named { name, arguments },
+        ) if name == "Vec" && arguments.as_slice() == [Type::Bool] => Some(InputKind::BoolList),
+        (
+            ParamMode::Value | ParamMode::Own | ParamMode::Borrow,
+            Type::Named { name, arguments },
+        ) if name == "Vec"
+            && arguments.len() == 1
+            && scalar_list::kind(&arguments[0]).is_some() =>
+        {
+            Some(InputKind::ScalarList(
+                scalar_list::kind(&arguments[0]).unwrap(),
+            ))
+        }
         (ParamMode::Value | ParamMode::Own | ParamMode::Borrow, ty) if is_list(ty) => {
             Some(InputKind::List)
         }
@@ -132,7 +147,13 @@ fn takes_data(function: &Function) -> bool {
     function.params.iter().any(|param| {
         matches!(
             input_kind(param),
-            Some(InputKind::Text | InputKind::List | InputKind::TextList)
+            Some(
+                InputKind::Text
+                    | InputKind::List
+                    | InputKind::TextList
+                    | InputKind::BoolList
+                    | InputKind::ScalarList(_)
+            )
         )
     })
 }
@@ -168,30 +189,38 @@ pub(super) fn result_type_text(ty: &Type) -> String {
     text.to_owned()
 }
 
-/// The input of one parameter in one case.
-pub(super) fn input(
-    function: &Function,
-    position: usize,
-    stream: &mut u64,
-    case_index: usize,
-) -> (String, Value) {
-    let param = &function.params[position];
-    let kind = input_kind(param).expect("admitted property parameter");
-    let sampled = case_index.checked_sub(kind.lattice_len());
-    let stated = carrier::domain(function, &param.name);
-    let value = match (input_value(kind, stream, case_index), stated) {
-        // The function states where its inputs lie.
-        (value, Some(bounds)) => carrier::place(value, bounds, sampled),
-        // Beside text or a list an integer is often an index or a count, which
-        // a full-range sample never hits.
-        (Value::Int(n), None)
-            if sampled.is_some() && case_index % 2 == 1 && takes_data(function) =>
-        {
-            Value::Int(n.rem_euclid(21) - 2)
+impl Analyzer<'_> {
+    /// The input of one parameter in one case.
+    pub(super) fn input(
+        &self,
+        function: &Function,
+        position: usize,
+        stream: &mut u64,
+        case_index: usize,
+    ) -> (String, Value) {
+        let param = &function.params[position];
+        if let Some(shape) = self.calling.as_ref().and_then(|c| c.optional.as_ref()) {
+            if position == shape.position() {
+                return (param.name.clone(), shape.sample(stream, case_index));
+            }
         }
-        (value, _) => value,
-    };
-    (param.name.clone(), value)
+        let kind = input_kind(param).expect("admitted property parameter");
+        let sampled = case_index.checked_sub(kind.lattice_len());
+        let stated = carrier::domain(function, &param.name);
+        let value = match (input_value(kind, stream, case_index), stated) {
+            // The function states where its inputs lie.
+            (value, Some(bounds)) => carrier::place(value, bounds, sampled),
+            // Beside text or a list an integer is often an index or a count, which
+            // a full-range sample never hits.
+            (Value::Int(n), None)
+                if sampled.is_some() && case_index % 2 == 1 && takes_data(function) =>
+            {
+                Value::Int(n.rem_euclid(21) - 2)
+            }
+            (value, _) => value,
+        };
+        (param.name.clone(), value)
+    }
 }
 
 pub(super) const fn text_lattice_len() -> usize {
@@ -252,7 +281,7 @@ pub(super) fn list_value(state: &mut u64, case_index: usize) -> Value {
     )
 }
 
-fn argument(value: &Value) -> Option<CaseArgument> {
+pub(super) fn argument(value: &Value) -> Option<CaseArgument> {
     Some(CaseArgument::Ordinary(match value {
         Value::Int(value) => ArgumentValue::Int(*value),
         Value::Int32(value) => ArgumentValue::Int32(*value),
@@ -265,7 +294,9 @@ fn argument(value: &Value) -> Option<CaseArgument> {
         Value::Text(value) => ArgumentValue::BorrowedStr(value.to_string()),
         Value::List(value) => ArgumentValue::ListI64(value.to_vec()),
         Value::TextList(value) => return Some(CaseArgument::TextList(value.clone())),
-        Value::Rendered(_) => return None,
+        Value::BoolList(value) => return Some(CaseArgument::BoolList(value.clone())),
+        Value::ScalarList(value) => return Some(scalar_list::argument(value)),
+        Value::Rendered(_) | Value::Optional(_) => return None,
     }))
 }
 
@@ -400,13 +431,33 @@ impl<'a> Analyzer<'a> {
     }
 
     fn interpret(&mut self, function: &Function, env: &Environment) -> Case {
+        let mut expanded;
+        let env = if env
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Optional(_)))
+        {
+            expanded = env
+                .iter()
+                .find_map(|(_, value)| match value {
+                    Value::Optional(sample) => Some(sample.arguments()),
+                    _ => None,
+                })
+                .expect("optional input exists");
+            expanded.extend(env.iter().filter_map(|(name, value)| match value {
+                Value::Optional(_) => None,
+                value => Some((name.clone(), value.clone())),
+            }));
+            &expanded
+        } else {
+            env
+        };
         let arguments: Option<Vec<_>> = env
             .iter()
             .map(|(name, value)| Some((name.clone(), argument(value)?)))
             .collect();
         let calling = self.route == Route::Calling;
         let (cases, entry) = if calling {
-            (self.calling.as_ref(), carrier::CASE_ID)
+            (self.calling.as_ref().map(|c| &c.cases), carrier::CASE_ID)
         } else {
             (
                 self.cases.as_ref().and_then(Option::as_ref),
@@ -472,6 +523,8 @@ impl Value {
             Value::Text(text) => text.chars().count(),
             Value::List(list) => list.len(),
             Value::TextList(list) => list.len(),
+            Value::BoolList(list) => list.len(),
+            Value::ScalarList(list) => list.words.len(),
             _ => 0,
         }
     }
@@ -488,6 +541,14 @@ impl Value {
                     .into(),
             ),
             Value::List(list) => Value::List(
+                list.iter()
+                    .enumerate()
+                    .filter(|(index, _)| kept(*index))
+                    .map(|(_, item)| *item)
+                    .collect(),
+            ),
+            Value::ScalarList(list) => Value::ScalarList(scalar_list::without(list, start, count)),
+            Value::BoolList(list) => Value::BoolList(
                 list.iter()
                     .enumerate()
                     .filter(|(index, _)| kept(*index))
@@ -531,6 +592,14 @@ impl Value {
                 let mut items = list.to_vec();
                 items[index] = item;
                 Some(Value::List(items.into()))
+            }
+            Value::ScalarList(list) => {
+                scalar_list::plainer(list, index, step).map(Value::ScalarList)
+            }
+            Value::BoolList(list) if step == 0 && list[index] => {
+                let mut items = list.to_vec();
+                items[index] = false;
+                Some(Value::BoolList(items.into()))
             }
             Value::TextList(list) if step == 0 && !list[index].is_empty() => {
                 let mut items = list.to_vec();

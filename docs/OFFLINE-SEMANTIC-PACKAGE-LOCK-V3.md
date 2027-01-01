@@ -6,7 +6,7 @@ The package surface remains unpublished and unpromoted.
 
 Audience: package-tool authors and compiler contributors.
 
-Lock v3 proves one to four caller-supplied Semantic Package Subject-v3
+Lock v3 proves one to four caller-supplied Semantic Package Subject-v3 or v4
 envelopes without gaining authority. Each subject authenticates an exact
 Package Report-v2 envelope and a dependency list sorted strictly by package.
 Requirements use only `=x.y.z`, `~x.y.z`, or `^x.y.z`, with canonical `u32`
@@ -51,6 +51,35 @@ order. Target aggregation gives `unproven` precedence over `unavailable` over
 JSON depth is at most 128; logical work is at most 8 Mi units and cumulative
 rendered strings are bounded at 64 MiB. These are content and logical-work
 bounds, not a process heap, CPU, or complete denial-of-service proof.
+
+## Subject-v4 minimum compiler
+
+`semaprax.offline-semantic-package-subject.v4` uses its own schema plus
+NUL as the digest domain. Both schema fields must name v4. Its payload
+inserts exactly one string `minimum_compiler` immediately after `version`.
+It follows the [project SemVer rules](PACKAGE-MANIFEST-V1.md#minimum-compiler-version).
+The remaining fields, embedded Report-v2 bytes, length limits and canonical
+checks are unchanged. Authoring a subject may specify a future compiler.
+Subject-v3 retains its original bytes and has no declared minimum.
+
+Call `package_lock_v3::create_subject_with_minimum_compiler` to bind a
+declaration to a package, version, report, capability list and dependency
+ranges. `verify_dependency_subject_with_minimum_compiler` checks integrity
+and returns the declaration alongside the source facts. The declaration
+is the author's claim. It cannot establish the contents of a separate
+producer manifest, a publisher's identity, or compatibility with all
+compiler versions. Replacing the declaration creates a different subject
+digest and invalidates prior evidence.
+
+Catalog loading authenticates all inputs. Selection still chooses the
+first complete graph in Resolver-v2 order. Lock generation and replay
+require the running compiler to meet every selected declaration, including
+transitive requirements. An incompatible selection fails with `SPX-J147`,
+the package coordinate, required version and running version. There is no
+implicit downgrade to a different graph. An unused version with a valid
+future requirement cannot block selection. A malformed entry always fails
+authentication or validation. Lock-v3 retains its layout and commits to
+each selected subject by its exact digest and length.
 
 ## Authored evidence
 

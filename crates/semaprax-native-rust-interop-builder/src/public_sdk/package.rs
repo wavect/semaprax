@@ -146,17 +146,30 @@ fn host_names(facts: &DescriptorFacts) -> Option<Vec<&str>> {
         .collect()
 }
 
+fn function_result(import: &Import) -> String {
+    let result = import.result.rust();
+    if import.failure_domain.is_some() {
+        format!("Result<{result},ImportError>")
+    } else {
+        result.to_owned()
+    }
+}
+
 fn host_bound(import: &Import, style: HostStyle) -> String {
     let result = import.result.rust();
     let mut args = closure_parameters(&import.parameters);
-    if matches!(style, HostStyle::Stateful) {
+    if matches!(
+        style,
+        HostStyle::StatefulFunctions | HostStyle::StatefulCallbacks
+    ) {
         args.insert_str(0, "&mut S,");
     }
-    match (style, &import.failure_domain) {
-        (HostStyle::Callbacks, _) => format!("FnMut({args})->NativeRustSdkImportResult<{result}>"),
-        (HostStyle::Functions | HostStyle::Stateful, None) => format!("FnMut({args})->{result}"),
-        (HostStyle::Functions | HostStyle::Stateful, Some(_)) => {
-            format!("FnMut({args})->Result<{result},ImportError>")
+    match style {
+        HostStyle::Callbacks | HostStyle::StatefulCallbacks => {
+            format!("FnMut({args})->NativeRustSdkImportResult<{result}>")
+        }
+        HostStyle::Functions | HostStyle::StatefulFunctions => {
+            format!("FnMut({args})->{}", function_result(import))
         }
     }
 }
@@ -164,8 +177,18 @@ fn host_bound(import: &Import, style: HostStyle) -> String {
 // One concrete type parameter per field. Neither a boxed closure nor a
 // 'static bound is needed. A partial set cannot implement the whole trait.
 fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
-    let Some(names) = host_names(facts) else {
-        return;
+    // If any short name is unavailable, use the checked method spelling
+    // for every field in descriptor order. Never pick a collision winner.
+    let (names, qualified) = match host_names(facts) {
+        Some(names) => (names, false),
+        None => (
+            facts
+                .imports
+                .iter()
+                .map(|i| i.public_method.as_str())
+                .collect(),
+            true,
+        ),
     };
     let types = (0..names.len())
         .map(|i| format!("F{i}"))
@@ -174,9 +197,13 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
     for style in [
         HostStyle::Callbacks,
         HostStyle::Functions,
-        HostStyle::Stateful,
+        HostStyle::StatefulFunctions,
+        HostStyle::StatefulCallbacks,
     ] {
-        render_host(output, &facts.imports, &names, &types, style);
+        render_host(output, &facts.imports, &names, &types, style, qualified);
+    }
+    if !qualified && !names.is_empty() {
+        render_borrowed_host(output, &facts.imports, &names);
     }
 }
 
@@ -184,7 +211,8 @@ fn render_callbacks(output: &mut String, facts: &DescriptorFacts) {
 enum HostStyle {
     Callbacks,
     Functions,
-    Stateful,
+    StatefulFunctions,
+    StatefulCallbacks,
 }
 
 fn render_host(
@@ -193,29 +221,40 @@ fn render_host(
     names: &[&str],
     types: &str,
     style: HostStyle,
+    qualified: bool,
 ) {
+    let (callbacks, functions) = if qualified {
+        ("QualifiedCallbacks", "QualifiedFunctions")
+    } else {
+        ("Callbacks", "Functions")
+    };
     let host = match style {
-        HostStyle::Callbacks => "Callbacks",
-        HostStyle::Functions => "Functions",
-        HostStyle::Stateful => {
+        HostStyle::Callbacks => callbacks,
+        HostStyle::Functions => functions,
+        HostStyle::StatefulFunctions | HostStyle::StatefulCallbacks => {
             if names.is_empty() {
                 return;
             }
+            let fields = if matches!(style, HostStyle::StatefulCallbacks) {
+                callbacks
+            } else {
+                functions
+            };
             // Keep the receiver separate from every authored field, including
             // `state` or `with_state`. Rust method calls and field accesses differ.
             writeln!(
                 output,
-                "pub struct StatefulFunctions<'a,S,{types}>(&'a mut S,Functions<{types}>);"
+                "pub struct Stateful{fields}<'a,S,{types}>(&'a mut S,{fields}<{types}>);"
             )
             .expect("writing generated Rust cannot fail");
-            writeln!(output, "impl<{types}> Functions<{types}>{{pub fn with_state<S>(self,state:&mut S)->StatefulFunctions<'_,S,{types}>{{StatefulFunctions(state,self)}}}}")
+            writeln!(output, "impl<{types}> {fields}<{types}>{{pub fn with_state<S>(self,state:&mut S)->Stateful{fields}<'_,S,{types}>{{Stateful{fields}(state,self)}}}}")
             .expect("writing generated Rust cannot fail");
             write!(
                 output,
-                "impl<S,{types}> NativeRustSdkImports for StatefulFunctions<'_,S,{types}> where "
+                "impl<S,{types}> NativeRustSdkImports for Stateful{fields}<'_,S,{types}> where "
             )
             .expect("writing generated Rust cannot fail");
-            render_host_methods(output, imports, names, HostStyle::Stateful);
+            render_host_methods(output, imports, names, style);
             return;
         }
     };
@@ -259,32 +298,440 @@ fn render_host_methods(output: &mut String, imports: &[Import], names: &[&str], 
     for (name, import) in names.iter().zip(imports) {
         let args = arguments(&import.parameters);
         let call = match style {
-            HostStyle::Stateful => format!("(self.1.{name})(&mut *self.0,{args})"),
+            HostStyle::StatefulFunctions | HostStyle::StatefulCallbacks => {
+                format!("(self.1.{name})(&mut *self.0,{args})")
+            }
             _ => format!("(self.{name})({args})"),
+        };
+        render_host_method(output, import, &call, style);
+    }
+    output.push_str("}\n");
+}
+
+fn render_host_method(output: &mut String, import: &Import, call: &str, style: HostStyle) {
+    write!(
+        output,
+        "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
+        import.public_method,
+        parameters(&import.parameters),
+        import.result.rust()
+    )
+    .expect("writing generated Rust cannot fail");
+    match (style, &import.failure_domain) {
+        (HostStyle::Callbacks | HostStyle::StatefulCallbacks, _) => output.push_str(call),
+        (HostStyle::Functions | HostStyle::StatefulFunctions, None) => {
+            write!(output, "NativeRustSdkImportResult::Success({call})")
+                .expect("writing generated Rust cannot fail");
+        }
+        (HostStyle::Functions | HostStyle::StatefulFunctions, Some(_)) => {
+            output.push_str("match ");
+            output.push_str(call);
+            output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");
+        }
+    }
+    output.push('}');
+}
+
+// The trait and Functions share both the Rust result and its conversion to
+// the encoded protocol. Use trait dispatch even if H has an inherent method
+// of the same name. The adapter only reborrows the supplied host.
+fn render_borrowed_host(output: &mut String, imports: &[Import], names: &[&str]) {
+    output.push_str("pub trait RustHost{");
+    for (import, name) in imports.iter().zip(names) {
+        let comma = if import.parameters.is_empty() {
+            ""
+        } else {
+            ","
         };
         write!(
             output,
-            "fn {}(&mut self,{})->NativeRustSdkImportResult<{}>{{",
-            import.public_method,
+            "fn {name}(&mut self{comma}{})->{};",
             parameters(&import.parameters),
-            import.result.rust()
+            function_result(import)
         )
         .expect("writing generated Rust cannot fail");
-        match (style, &import.failure_domain) {
-            (HostStyle::Callbacks, _) => output.push_str(&call),
-            (HostStyle::Functions | HostStyle::Stateful, None) => {
-                write!(output, "NativeRustSdkImportResult::Success({call})")
-                    .expect("writing generated Rust cannot fail");
-            }
-            (HostStyle::Functions | HostStyle::Stateful, Some(_)) => {
-                output.push_str("match ");
-                output.push_str(&call);
-                output.push_str("{Ok(value)=>NativeRustSdkImportResult::Success(value),Err(ImportError{code,retryable})=>NativeRustSdkImportResult::Status{code,class:NativeRustSdkStatusClass::Import,retryable}}");
-            }
-        }
-        output.push('}');
+    }
+    output.push_str(
+        r#"}
+pub struct BoundHost<'a,H:?Sized>(&'a mut H);
+pub fn bind_host<H:RustHost+?Sized>(host:&mut H)->BoundHost<'_,H>{BoundHost(host)}
+impl<H:RustHost+?Sized> NativeRustSdkImports for BoundHost<'_,H>{
+"#,
+    );
+    for (import, name) in imports.iter().zip(names) {
+        let args = arguments(&import.parameters);
+        let call = format!("RustHost::{name}(&mut *self.0,{args})");
+        render_host_method(output, import, &call, HostStyle::Functions);
     }
     output.push_str("}\n");
+}
+
+// These functions use only already selected direct names. Keep the error
+// type and host construction inside the module to leave the SDK API intact.
+fn render_free_exports(output: &mut String, facts: &DescriptorFacts) {
+    let mut eligible = facts
+        .exports
+        .iter()
+        .filter_map(|export| direct_name(facts, &export.id).map(|name| (name, export)))
+        .peekable();
+    if eligible.peek().is_none() {
+        return;
+    }
+    output.push_str(
+        r#"pub mod exports{
+use super::{Functions,NativeRustSdk,NativeRustSdkAdmissionError,NativeRustSdkCallError};
+#[derive(Debug,Eq,PartialEq)]
+pub enum Error{Admission(NativeRustSdkAdmissionError),Call(NativeRustSdkCallError)}
+impl core::fmt::Display for Error{
+fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+match self{
+Self::Admission(error)=>core::fmt::Display::fmt(error,f),
+Self::Call(error)=>core::fmt::Display::fmt(error,f),
+}
+}}
+impl std::error::Error for Error{
+fn source(&self)->Option<&(dyn std::error::Error+'static)>{
+match self{
+Self::Admission(error)=>Some(error),
+Self::Call(error)=>Some(error),
+}
+}}
+"#,
+    );
+    for (name, export) in eligible {
+        output.push_str("pub fn ");
+        output.push_str(name);
+        output.push('(');
+        output.push_str(&parameters(&export.parameters));
+        output.push_str(")->Result<");
+        output.push_str(export.result.rust());
+        output.push_str(",Error>{NativeRustSdk::new(Functions{},&[]).map_err(Error::Admission)?.");
+        output.push_str(&export.public_method);
+        output.push('(');
+        output.push_str(&arguments(&export.parameters));
+        output.push_str(").map_err(Error::Call)}\n");
+    }
+    output.push_str("}\n");
+}
+
+// Phase A saturates every bound above the bridge budget at this sentinel.
+const INCONCLUSIVE: u16 = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 + 1;
+
+fn validate_bounds(facts: &DescriptorFacts, bounds: &[u16; MAX_EXPORTS]) -> Result<(), Diagnostic> {
+    let count = facts.exports.len();
+    if count == 0
+        || count > MAX_EXPORTS
+        || bounds[..count]
+            .iter()
+            .any(|n| !(1..=INCONCLUSIVE).contains(n))
+        || bounds[count..].iter().any(|&n| n != 0)
+    {
+        return Err(sdk_error("Native Rust SDK call plan replay failed"));
+    }
+    Ok(())
+}
+
+// Called only for a replayed, non-indexed descriptor with the corresponding
+// Phase A counts in export order. Keep the checked methods as the only dispatch
+// path and avoid any private helper names that could collide with an export.
+pub(super) fn render_preflight(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    bounds: &[u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    validate_bounds(facts, bounds)?;
+    let start = output.len();
+    output.push_str(
+        r#"/// Refuse before dispatch when the crossing budget cannot be confirmed.
+/// A dispatched call can still fail after host effects. No operation retries.
+pub mod preflight{
+#![forbid(unsafe_code)]
+#[derive(Debug,Eq,PartialEq)]
+pub enum PreflightError{
+Inconclusive,
+Insufficient{required:u32,remaining:u32},
+Call(super::NativeRustSdkCallError),
+}
+impl ::core::fmt::Display for PreflightError{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+match self{
+Self::Inconclusive=>f.write_str("crossing estimate exceeds the SDK limit"),
+Self::Insufficient{required,remaining}=>write!(f,"call may need {required} crossings, {remaining} remaining"),
+Self::Call(error)=>::core::fmt::Display::fmt(error,f),
+}
+}}
+impl ::std::error::Error for PreflightError{
+fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
+match self{Self::Call(error)=>Some(error),_=>None}
+}}
+"#,
+    );
+    for (export, &required) in facts.exports.iter().zip(bounds) {
+        let method = &export.public_method;
+        let args = arguments(&export.parameters);
+        writeln!(
+            output,
+            "pub fn {method}<H:super::NativeRustSdkImports>(sdk:&mut super::NativeRustSdk<H>,{})->Result<{},PreflightError>{{",
+            parameters(&export.parameters),
+            export.result.rust(),
+        )
+        .expect("writing generated Rust cannot fail");
+        if required == INCONCLUSIVE {
+            writeln!(
+                output,
+                "let _=(sdk,{args});Err(PreflightError::Inconclusive)}}"
+            )
+            .expect("writing generated Rust cannot fail");
+        } else {
+            writeln!(
+                output,
+                "let remaining=super::remaining_crossings(sdk);if remaining<{required}{{return Err(PreflightError::Insufficient{{required:{required},remaining}})}}\nsdk.{method}({args}).map_err(PreflightError::Call)}}"
+            )
+            .expect("writing generated Rust cannot fail");
+        }
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    if output.len() > MAX_GENERATED_RUST_BYTES {
+        output.truncate(start);
+        return Err(sdk_error("Native Rust SDK facade exceeds its byte limit"));
+    }
+    Ok(())
+}
+
+// The escape namespace is disjoint from ordinary fields, including authored
+// names that already look like encoded bytes. Never splice unchecked text.
+fn named_field(name: &str) -> String {
+    if name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !name.starts_with("spx_")
+        && !matches!(
+            name,
+            "union" | "macro_rules" | "raw" | "safe" | "auto" | "default"
+        )
+        && semaprax::native_rust_binding::rust_api_path_tokens(name).as_deref() == Some(name)
+    {
+        return name.to_owned();
+    }
+    let mut field = String::from("spx_");
+    for byte in name.bytes() {
+        write!(field, "{byte:02x}").expect("writing generated Rust cannot fail");
+    }
+    field
+}
+
+// A direct export alias can itself be named i64, bool or core.
+fn named_type(ty: Scalar) -> &'static str {
+    match ty {
+        Scalar::Unit => "()",
+        Scalar::I64 => "::core::primitive::i64",
+        Scalar::Bool => "::core::primitive::bool",
+        Scalar::ResultI64I64 => {
+            "::core::result::Result<::core::primitive::i64,::core::primitive::i64>"
+        }
+    }
+}
+
+fn valid_argument_fields(params: &[Parameter]) -> bool {
+    params.len() <= 8
+        && params.iter().enumerate().all(|(i, p)| {
+            !p.name.is_empty()
+                && p.name.len() <= MAX_IDENTIFIER_BYTES
+                && matches!(p.ty, Scalar::I64 | Scalar::Bool)
+                && !params[..i].iter().any(|q| q.name == p.name)
+        })
+}
+
+fn validate_named(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
+    // Descriptor replay bounds this to 32 exports with eight parameters each.
+    // Validate before appending. The two injective encodings and direct_name
+    // then leave no order-dependent collision resolution to the Rust compiler.
+    if facts.exports.is_empty() || facts.exports.len() > MAX_EXPORTS {
+        return Err(sdk_error("Native Rust SDK named argument replay failed"));
+    }
+    let mut methods = BTreeSet::new();
+    for export in &facts.exports {
+        if export.public_method != encode_stable_id(&export.id)?
+            || !methods.insert(&export.public_method)
+            || !valid_argument_fields(&export.parameters)
+        {
+            return Err(sdk_error("Native Rust SDK named argument replay failed"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_callback_args(facts: &DescriptorFacts) -> Result<(), Diagnostic> {
+    let invalid = || sdk_error("Native Rust SDK callback argument replay failed");
+    if facts.imports.len() > MAX_IMPORTS {
+        return Err(invalid());
+    }
+    let mut methods = BTreeSet::new();
+    for import in &facts.imports {
+        if import.public_method != encode_stable_id(&import.id)?
+            || !methods.insert(&import.public_method)
+            || !valid_argument_fields(&import.parameters)
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+// The ordinary host still checks the closure result and borrows any shared
+// state. Only the positional inputs become a named record, once per call.
+pub(super) fn render_callback_args(
+    output: &mut String,
+    facts: &DescriptorFacts,
+) -> Result<(), Diagnostic> {
+    if facts.imports.is_empty() {
+        return Ok(());
+    }
+    validate_callback_args(facts)?;
+    let start = output.len();
+    let aliases = host_names(facts);
+    output.push_str(
+        "pub mod callback_args{\n#![forbid(unsafe_code)]\n#![allow(non_camel_case_types,non_snake_case)]\n",
+    );
+    for (i, import) in facts.imports.iter().enumerate() {
+        let method = &import.public_method;
+        write!(output, "pub struct {method}{{").expect("writing generated Rust cannot fail");
+        let mut types = String::new();
+        let mut fields = String::new();
+        for (index, parameter) in import.parameters.iter().enumerate() {
+            let field = named_field(&parameter.name);
+            let ty = named_type(parameter.ty);
+            write!(output, "pub {field}: {ty},").expect("writing generated Rust cannot fail");
+            write!(types, "{ty},").expect("writing generated Rust cannot fail");
+            write!(fields, "{field}:arg_{index},").expect("writing generated Rust cannot fail");
+        }
+        let args = arguments(&import.parameters);
+        writeln!(
+            output,
+            "}}\nimpl {method}{{\n\
+             pub fn bind<R>(mut f:impl ::core::ops::FnMut(Self)->R)->impl ::core::ops::FnMut({types})->R{{move |{args}|f(Self{{{fields}}})}}\n\
+             pub fn bind_with_state<S,R>(mut f:impl ::core::ops::FnMut(&mut S,Self)->R)->impl ::core::ops::FnMut(&mut S,{types})->R{{move |state:&mut S,{args}|f(state,Self{{{fields}}})}}\n}}"
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(names) = &aliases {
+            writeln!(output, "pub use self::{method} as {};", names[i])
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}\n");
+    finish_argument_module(output, start)
+}
+
+// Each invocation fixes its own method, field order and held bound. There
+// is no public constructor for a cheaper estimate or an unchecked dispatch.
+pub(super) fn render_calls(
+    output: &mut String,
+    facts: &DescriptorFacts,
+    bounds: &[u16; MAX_EXPORTS],
+) -> Result<(), Diagnostic> {
+    validate_bounds(facts, bounds)?;
+    validate_named(facts)?;
+    let start = output.len();
+    // A single typed inventory drives named arguments, checked callbacks
+    // and both batch APIs. Each module supplies its own private expansion.
+    // The callback delegates to preflight, so it never caches the budget.
+    output.push_str("macro_rules! spx_scalar_exports {()=>{\n");
+    for (export, &bound) in facts.exports.iter().zip(bounds) {
+        let method = &export.public_method;
+        let fields = export
+            .parameters
+            .iter()
+            // The public field can be a Rust pattern such as None. Use a
+            // separate positional binding inside each generated closure.
+            .enumerate()
+            .map(|(i, p)| format!("a{i} {}: {}", named_field(&p.name), named_type(p.ty)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let cost = if bound == INCONCLUSIVE {
+            "None".to_owned()
+        } else {
+            format!("Some({bound})")
+        };
+        writeln!(
+            output,
+            "spx_export!({method},{},{cost};{fields});",
+            named_type(export.result)
+        )
+        .expect("writing generated Rust cannot fail");
+        if let Some(name) = direct_name(facts, &export.id) {
+            writeln!(output, "pub use self::{method} as {name};")
+                .expect("writing generated Rust cannot fail");
+        }
+    }
+    output.push_str("}}\n");
+    output.push_str(include_str!("package/checked_callback.rs.in"));
+    output.push_str(
+        r#"macro_rules! spx_admit_batch {
+($sdk:ident,$items:ident,$cost:expr)=>{
+let cost:Option<u32>=$cost;
+let Some(cost)=cost else{return Err(BatchError::Inconclusive)};
+let maximum=super::remaining_crossings($sdk)/cost;
+let requested=$items.len();
+if requested>maximum as usize{return Err(BatchError::Insufficient{requested,maximum})}
+}}
+"#,
+    );
+    output.push_str(
+        r#"/// Check the whole slice before entry. Host effects are never rolled back.
+pub mod batch{
+#![forbid(unsafe_code)]
+#[derive(Debug,Eq,PartialEq)]
+pub enum BatchError<T>{
+Inconclusive,
+Insufficient{requested:usize,maximum:u32},
+Call{completed:Vec<T>,error:super::NativeRustSdkCallError},
+}
+impl<T> ::core::fmt::Display for BatchError<T>{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+match self{
+Self::Inconclusive=>f.write_str("crossing estimate exceeds the SDK limit"),
+Self::Insufficient{requested,maximum}=>write!(f,"requested {requested} calls, capacity covers {maximum}"),
+Self::Call{completed,error}=>write!(f,"batch failed after {} completed calls ({error})",completed.len()),
+}
+}}
+impl<T: ::core::fmt::Debug> ::std::error::Error for BatchError<T>{
+fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
+match self{Self::Call{error,..}=>Some(error),_=>None}
+}}
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
+pub fn $method<H:super::NativeRustSdkImports>(
+sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method]
+)->Result<Vec<$ty>,BatchError<$ty>>{
+if items.is_empty(){return Ok(Vec::new())}
+spx_admit_batch!(sdk,items,$cost);
+let mut completed=Vec::with_capacity(items.len());
+for _item in items{
+match sdk.$method($(_item.$field),*){
+Ok(value)=>completed.push(value),
+Err(error)=>return Err(BatchError::Call{completed,error}),
+}
+}
+Ok(completed)
+}
+}}
+spx_scalar_exports!();
+}
+"#,
+    );
+    output.push_str(include_str!("package/batch_into.rs.in"));
+    finish_argument_module(output, start)
+}
+
+fn finish_argument_module(output: &mut String, start: usize) -> Result<(), Diagnostic> {
+    if output.len() > MAX_GENERATED_RUST_BYTES {
+        output.truncate(start);
+        return Err(sdk_error("Native Rust SDK facade exceeds its byte limit"));
+    }
+    Ok(())
 }
 
 fn render_lib(
@@ -304,11 +751,12 @@ impl core::fmt::Display for NativeRustSdkCallError{
 fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
 match self{
 Self::Semantic{domain_id,code,class,retryable}=>{
+use NativeRustSdkStatusClass::*;
 let name=match class{
-NativeRustSdkStatusClass::Semantic=>"Semantic",
-NativeRustSdkStatusClass::Contract=>"Contract",
-NativeRustSdkStatusClass::Import=>"Import",
-NativeRustSdkStatusClass::Adapter=>"Adapter",
+Semantic=>"Semantic",
+Contract=>"Contract",
+Import=>"Import",
+Adapter=>"Adapter",
 };
 write!(f,"native call failed (domain={domain_id}, class={name}, code={code}, retryable={retryable})")
 }
@@ -318,7 +766,33 @@ Self::AdapterRejected=>f.write_str("native adapter rejected call"),
 }
 }}
 impl std::error::Error for NativeRustSdkCallError{}
+impl NativeRustSdkCallError{
+fn from_inner(error:inner::NativeRustCallError)->Self{
+use inner::{NativeRustCallError as Error,NativeRustStatusClass as Class};
+use NativeRustSdkStatusClass::*;
+match error{
+Error::Semantic{domain_id,code,class,retryable}=>Self::Semantic{domain_id,code,class:match class{
+Class::Semantic=>Semantic,Class::Contract=>Contract,Class::Import=>Import,Class::Adapter=>Adapter
+},retryable},
+Error::HostFailed=>Self::HostFailed,Error::HostPanicked=>Self::HostPanicked,Error::AdapterRejected=>Self::AdapterRejected
+}}}
 "#);
+    if !facts.imports.is_empty() {
+        output.push_str(
+            r#"impl<T> NativeRustSdkImportResult<T>{
+fn into_inner(self)->inner::NativeRustImportResult<T>{
+use inner::{NativeRustImportResult::*,NativeRustStatusClass as Class};
+use NativeRustSdkStatusClass::*;
+match self{
+Self::Success(value)=>Success(value),
+Self::Status{code,class,retryable}=>Status{code,class:match class{
+Semantic=>Class::Semantic,Contract=>Class::Contract,Import=>Class::Import,Adapter=>Class::Adapter
+},retryable},
+Self::HostFailure=>HostFailure
+}}}
+"#,
+        );
+    }
     output.push_str("pub trait NativeRustSdkImports{");
     for import in &facts.imports {
         output.push_str(&import_signature(import));
@@ -328,9 +802,13 @@ impl std::error::Error for NativeRustSdkCallError{}
         let args = arguments(&import.parameters);
         write!(
             output,
-            "fn {}(&mut self{}{})->inner::NativeRustImportResult<{}>{{match self.0.{}({}){{NativeRustSdkImportResult::Success(value)=>inner::NativeRustImportResult::Success(value),NativeRustSdkImportResult::Status{{code,class,retryable}}=>inner::NativeRustImportResult::Status{{code,class:match class{{NativeRustSdkStatusClass::Semantic=>inner::NativeRustStatusClass::Semantic,NativeRustSdkStatusClass::Contract=>inner::NativeRustStatusClass::Contract,NativeRustSdkStatusClass::Import=>inner::NativeRustStatusClass::Import,NativeRustSdkStatusClass::Adapter=>inner::NativeRustStatusClass::Adapter}},retryable}},NativeRustSdkImportResult::HostFailure=>inner::NativeRustImportResult::HostFailure}}}}",
+            "fn {}(&mut self{}{})->inner::NativeRustImportResult<{}>{{self.0.{}({}).into_inner()}}",
             import.inner_method,
-            if import.parameters.is_empty() { "" } else { "," },
+            if import.parameters.is_empty() {
+                ""
+            } else {
+                ","
+            },
             parameters(&import.parameters),
             import.result.rust(),
             import.public_method,
@@ -343,7 +821,7 @@ impl std::error::Error for NativeRustSdkCallError{}
         let args = arguments(&export.parameters);
         write!(
             output,
-            "{}{{self.bridge.{}({}).map_err(|error|match error{{inner::NativeRustCallError::Semantic{{domain_id,code,class,retryable}}=>NativeRustSdkCallError::Semantic{{domain_id,code,class:match class{{inner::NativeRustStatusClass::Semantic=>NativeRustSdkStatusClass::Semantic,inner::NativeRustStatusClass::Contract=>NativeRustSdkStatusClass::Contract,inner::NativeRustStatusClass::Import=>NativeRustSdkStatusClass::Import,inner::NativeRustStatusClass::Adapter=>NativeRustSdkStatusClass::Adapter}},retryable}},inner::NativeRustCallError::HostFailed=>NativeRustSdkCallError::HostFailed,inner::NativeRustCallError::HostPanicked=>NativeRustSdkCallError::HostPanicked,inner::NativeRustCallError::AdapterRejected=>NativeRustSdkCallError::AdapterRejected}})}}",
+            "{}{{self.bridge.{}({}).map_err(NativeRustSdkCallError::from_inner)}}",
             export_signature(export, None),
             export.inner_method,
             args,
@@ -366,8 +844,13 @@ impl std::error::Error for NativeRustSdkCallError{}
         }
     }
     output.push_str("}\n");
+    // A package function leaves same-named export methods and callbacks intact.
+    output.push_str("/// Remaining entries and callbacks on this SDK. This observation reserves no calls.\npub fn remaining_crossings<H:NativeRustSdkImports>(sdk:&NativeRustSdk<H>)->u32{sdk.bridge.remaining_crossings()}\n");
     if indexed.is_none() {
         render_callbacks(&mut output, facts);
+        if facts.imports.is_empty() && capabilities.is_empty() {
+            render_free_exports(&mut output, facts);
+        }
     }
     output.push_str("pub const SEMAPRAX_NATIVE_RUST_SDK_CAPABILITIES:&[&str]=&[");
     for (index, capability) in capabilities.iter().enumerate() {

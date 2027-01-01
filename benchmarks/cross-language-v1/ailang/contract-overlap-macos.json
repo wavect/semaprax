@@ -1,0 +1,1337 @@
+{
+  "control": {
+    "benchmark": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37312,
+            "output_sha256": "sha256:14577f30673dfb8b91866330ca54363c7bd9960ea2b8c377eab9f46cf0b3d4e6",
+            "peak_rss_kib_sampled": 64016,
+            "status": "verified",
+            "wall_ns": 107039584
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93264,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 102288,
+            "status": "proved",
+            "wall_ns": 329230916
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162912,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 169968,
+            "status": "proved",
+            "wall_ns": 1039809750
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37088,
+            "output_sha256": "sha256:932b398321d6f727a75298c53e7bf8724fca859f5600536d7b49cf88897d98fd",
+            "peak_rss_kib_sampled": 50880,
+            "status": "counterexample",
+            "wall_ns": 74015084
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93264,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 110064,
+            "status": "refuted",
+            "wall_ns": 134353167
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163456,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 173280,
+            "status": "refuted",
+            "wall_ns": 331004250
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33712,
+            "output_sha256": "sha256:a2e67bbb79904dcaa3d8ecf6f4f131656698dc3f76f2eb2282c8545360af5c42",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 46126375
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93264,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 110064,
+            "status": "proved",
+            "wall_ns": 69705458
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162752,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 172464,
+            "status": "proved",
+            "wall_ns": 273453625
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33664,
+            "output_sha256": "sha256:4c2ca97237c99e10ce3ed03430a2beafa866de5febe12f5ddba42589e85df4dd",
+            "peak_rss_kib_sampled": 2672,
+            "status": "verified",
+            "wall_ns": 46811083
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93280,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 102272,
+            "status": "proved",
+            "wall_ns": 326268417
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162864,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 151984,
+            "status": "proved",
+            "wall_ns": 264830292
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33936,
+            "output_sha256": "sha256:ae92b2e4f9a42209ad6ea4f5e2179dfde1978fd655702fa0c15bb89fbf9b7e3a",
+            "peak_rss_kib_sampled": 35856,
+            "status": "counterexample",
+            "wall_ns": 70305959
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93280,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 104064,
+            "status": "refuted",
+            "wall_ns": 134084125
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163840,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 179680,
+            "status": "refuted",
+            "wall_ns": 330824625
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33904,
+            "output_sha256": "sha256:e5883425311d908fe67e62543ed421905b35ff4dd2e9fac81077f79dc2f4420b",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 47067334
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93280,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 110112,
+            "status": "proved",
+            "wall_ns": 69581708
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162864,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 151872,
+            "status": "proved",
+            "wall_ns": 273932209
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33632,
+            "output_sha256": "sha256:43eec3178134890eb969a26e2b7f5923d86295ad400ab6d55eb7709640d01910",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 46670875
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93376,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 81696,
+            "status": "proved",
+            "wall_ns": 332726750
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162832,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 172496,
+            "status": "proved",
+            "wall_ns": 270471250
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33616,
+            "output_sha256": "sha256:69027f479eaa0efcfd7f1a1e8662543e7b559c1e2b7adc9761cc9ba522a59117",
+            "peak_rss_kib_sampled": 54256,
+            "status": "counterexample",
+            "wall_ns": 67458000
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93376,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 105936,
+            "status": "refuted",
+            "wall_ns": 134696666
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163680,
+            "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+            "peak_rss_kib_sampled": 173392,
+            "status": "refuted",
+            "wall_ns": 330005042
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33632,
+            "output_sha256": "sha256:0320197f1139fb2e2d20489b55586031b097c3a4306369d25ca514b91a839dac",
+            "peak_rss_kib_sampled": 2608,
+            "status": "verified",
+            "wall_ns": 46409834
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 93376,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 105936,
+            "status": "proved",
+            "wall_ns": 70438250
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 162912,
+            "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+            "peak_rss_kib_sampled": 172576,
+            "status": "proved",
+            "wall_ns": 273444958
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:107388740f5afbfd0aee43e75e16a609640d372f8371449309a05246eb295c43",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:c62117281ddc7ffa0b0e258bcf156476792135126a72b79ac6dbfd0961e71dcb",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    },
+    "profile": {
+      "compiler": "sha256:249cd897081ee06a758ec908706fb2b2c367433140d456b5fa1ba10e443e73a8",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "background_snapshot": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 339,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 16119625,
+            "background_snapshot": 111967834,
+            "graph_including_identity": 22010666,
+            "import_worker": 29813916,
+            "import_z3": 70916583,
+            "inventory_including_imports": 145176167,
+            "live_compiler": 27963916,
+            "other_tool": 8473534,
+            "solver_check": 797791,
+            "solver_library": 38485208
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 233598250,
+          "worker_peak_kib": 99216
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 226,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 67047875,
+            "graph_including_identity": 43532041,
+            "interpreter_process": 24937000,
+            "inventory_including_imports": 36023417,
+            "live_compiler": 40251458,
+            "other_tool": 5536673,
+            "replay_including_graph": 63962292,
+            "solver_check": 1212833,
+            "solver_library": 25528542
+          },
+          "output_sha256": "sha256:687b3f5f9d69018310c8376223e5c1a3dc34668e3bf23ac481f518f61cfd8c12",
+          "wall_ns": 133443708,
+          "worker_peak_kib": 99984
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 226,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1912584,
+            "graph_including_identity": 21467000,
+            "inventory_including_imports": 35792749,
+            "live_compiler": 16329750,
+            "other_tool": 5597798,
+            "solver_check": 676334,
+            "solver_library": 25285499
+          },
+          "output_sha256": "sha256:c4e8b6574cdc819f31085c8d4a488d596d26957518c2845dc36c7f96ba6a68b2",
+          "wall_ns": 67881750,
+          "worker_peak_kib": 99984
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    }
+  },
+  "default": {
+    "benchmark": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 37088,
+            "output_sha256": "sha256:99e9574d59a7e4fd00307abbd32a5820c510be742810c991f27aa2fbd4c9bb8d",
+            "peak_rss_kib_sampled": 2128,
+            "status": "verified",
+            "wall_ns": 51389167
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96160,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 103728,
+            "status": "proved",
+            "wall_ns": 304431750
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163424,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 152496,
+            "status": "proved",
+            "wall_ns": 269422500
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36752,
+            "output_sha256": "sha256:0b51924368f3a7994e3c050acd201f7103988e50c34dcf3d068d8d172cf1bfb0",
+            "peak_rss_kib_sampled": 38944,
+            "status": "counterexample",
+            "wall_ns": 71753250
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96160,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 108096,
+            "status": "refuted",
+            "wall_ns": 129867542
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 164320,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 184752,
+            "status": "refuted",
+            "wall_ns": 326337125
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33856,
+            "output_sha256": "sha256:661f79804559596f907d4d1756148297c60d9df4d1a6766cea220b5c139e105f",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 47487792
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96160,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 115344,
+            "status": "proved",
+            "wall_ns": 62589000
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163296,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 152496,
+            "status": "proved",
+            "wall_ns": 270926417
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33536,
+            "output_sha256": "sha256:01e2811e439b2e3be6aa42b1cf4019be4fe669ef0b4c18c29da485503fcef73b",
+            "peak_rss_kib_sampled": 2656,
+            "status": "verified",
+            "wall_ns": 47050541
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96272,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 84784,
+            "status": "proved",
+            "wall_ns": 302723083
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163376,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 152464,
+            "status": "proved",
+            "wall_ns": 279542542
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33952,
+            "output_sha256": "sha256:cbbcb821de195c2355fe255c504670d340cf996773b566e6008a0d9d1d1c0240",
+            "peak_rss_kib_sampled": 36336,
+            "status": "counterexample",
+            "wall_ns": 66621000
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96272,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 106832,
+            "status": "refuted",
+            "wall_ns": 127639584
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 164288,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 176272,
+            "status": "refuted",
+            "wall_ns": 331307084
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33360,
+            "output_sha256": "sha256:dc8849e90f9c67a22cc1c178f83fc06121f6a2b67224c22ec092a9cef925431a",
+            "peak_rss_kib_sampled": 2272,
+            "status": "verified",
+            "wall_ns": 50221083
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96272,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 106880,
+            "status": "proved",
+            "wall_ns": 64206917
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163408,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 173072,
+            "status": "proved",
+            "wall_ns": 278829917
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33568,
+            "output_sha256": "sha256:eb3f3900b8c01892c44cbae6bcc428c236e518ea0ac5dddabb4469743ec4e831",
+            "peak_rss_kib_sampled": 2384,
+            "status": "verified",
+            "wall_ns": 47347500
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96096,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 84640,
+            "status": "proved",
+            "wall_ns": 302580792
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163280,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 152560,
+            "status": "proved",
+            "wall_ns": 271765333
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33920,
+            "output_sha256": "sha256:ba3aa55338488e3cad7d1531214e36d9f526d6728cf8ba288837073c44722b02",
+            "peak_rss_kib_sampled": 38560,
+            "status": "counterexample",
+            "wall_ns": 68150375
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96096,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 115040,
+            "status": "refuted",
+            "wall_ns": 128981125
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 164320,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 176128,
+            "status": "refuted",
+            "wall_ns": 329043500
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33696,
+            "output_sha256": "sha256:674af4e3f0d5926549bd11534767b35643e74323e5c46b16d09093ff31853d7f",
+            "peak_rss_kib_sampled": 2192,
+            "status": "verified",
+            "wall_ns": 46287209
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 96096,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 115040,
+            "status": "proved",
+            "wall_ns": 63049291
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 163328,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 173008,
+            "status": "proved",
+            "wall_ns": 279675042
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:e0bf6dbf09d51a34981ce3be248b9202af854d598b6137734d3b43fb6cced360",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:841656ddc283c57c86d879b77c1aba5b19010d8a98cf9b10efd2ab3b61e7c92a",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:e044c7d320327a027d10d9c775cc3be5ddc4b74912b690eb28d99fa46b947190",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    },
+    "profile": {
+      "compiler": "sha256:e044c7d320327a027d10d9c775cc3be5ddc4b74912b690eb28d99fa46b947190",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "background_snapshot": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 351,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 16109792,
+            "background_snapshot": 97334584,
+            "graph_including_identity": 20724708,
+            "import_worker": 30200750,
+            "import_z3": 71343792,
+            "inventory_including_imports": 148550583,
+            "live_compiler": 131933666,
+            "other_tool": 9911908,
+            "solver_check": 851875,
+            "solver_library": 38614084
+          },
+          "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+          "wall_ns": 220392667,
+          "worker_peak_kib": 101760
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 234,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 65664875,
+            "graph_including_identity": 42317833,
+            "interpreter_process": 23523292,
+            "inventory_including_imports": 37305834,
+            "live_compiler": 41243875,
+            "other_tool": 5900080,
+            "replay_including_graph": 62624458,
+            "solver_check": 1202416,
+            "solver_library": 25792500
+          },
+          "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+          "wall_ns": 124305375,
+          "worker_peak_kib": 102576
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 234,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1814375,
+            "graph_including_identity": 21541417,
+            "inventory_including_imports": 36973750,
+            "live_compiler": 16982084,
+            "other_tool": 6006582,
+            "solver_check": 636168,
+            "solver_library": 25425250
+          },
+          "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+          "wall_ns": 60774875,
+          "worker_peak_kib": 102592
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    }
+  },
+  "prepared": {
+    "benchmark": {
+      "rss_method": "sampled summed live process tree; wait4 returns rusage for the directly awaited process, not a simultaneous sum; session peaks are cumulative within each round",
+      "samples": [
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36832,
+            "output_sha256": "sha256:e226a9e983687530ef11e94b79accd97d1507bdef1ae0ced689276a939976624",
+            "peak_rss_kib_sampled": 2144,
+            "status": "verified",
+            "wall_ns": 50864333
+          },
+          "edit": "bounded",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72272,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 58304,
+            "status": "proved",
+            "wall_ns": 254516667
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 142544,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 130944,
+            "status": "proved",
+            "wall_ns": 356893208
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 36720,
+            "output_sha256": "sha256:87828bb31fc6106911ec97d32c73317dc24ff57a66bdb2944b24f4d56b6d5081",
+            "peak_rss_kib_sampled": 68752,
+            "status": "counterexample",
+            "wall_ns": 72380584
+          },
+          "edit": "overflow",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72272,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 82752,
+            "status": "refuted",
+            "wall_ns": 128354709
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 145344,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 155104,
+            "status": "refuted",
+            "wall_ns": 270498500
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33568,
+            "output_sha256": "sha256:993201a9fa3b7bee7efcd8097bcecbcf39a83a14fe74588d8c384a4436172336",
+            "peak_rss_kib_sampled": 2656,
+            "status": "verified",
+            "wall_ns": 46949625
+          },
+          "edit": "repaired",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 1,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72272,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 82832,
+            "status": "proved",
+            "wall_ns": 63016542
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143968,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 148032,
+            "status": "proved",
+            "wall_ns": 213076791
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33632,
+            "output_sha256": "sha256:dd08785158c2bbab86c7e98918ed355a571b5792031fecc96d0daea09c1200d2",
+            "peak_rss_kib_sampled": 2720,
+            "status": "verified",
+            "wall_ns": 47266084
+          },
+          "edit": "bounded",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 60304,
+            "status": "proved",
+            "wall_ns": 251411666
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 144224,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 153888,
+            "status": "proved",
+            "wall_ns": 210872834
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33664,
+            "output_sha256": "sha256:579be309627add7346ebfca63908e6d90dc28cdc8fca0682371b73614b698a04",
+            "peak_rss_kib_sampled": 48880,
+            "status": "counterexample",
+            "wall_ns": 67508834
+          },
+          "edit": "overflow",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 93680,
+            "status": "refuted",
+            "wall_ns": 126325167
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 144048,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 153824,
+            "status": "refuted",
+            "wall_ns": 271867833
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33488,
+            "output_sha256": "sha256:99740dac3ff6b46c0ef556afe886214efb2a5f7722b201b44ee229240e92b304",
+            "peak_rss_kib_sampled": 3152,
+            "status": "verified",
+            "wall_ns": 47818500
+          },
+          "edit": "repaired",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 2,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 93680,
+            "status": "proved",
+            "wall_ns": 62499541
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143456,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 153136,
+            "status": "proved",
+            "wall_ns": 211811958
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33488,
+            "output_sha256": "sha256:06fab6027442b238e5e0c37ede80033ceab9dbc083e4aba809a83ca8666949bb",
+            "peak_rss_kib_sampled": 2112,
+            "status": "verified",
+            "wall_ns": 47090459
+          },
+          "edit": "bounded",
+          "order": [
+            "session",
+            "ailang",
+            "standalone"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 60064,
+            "status": "proved",
+            "wall_ns": 249831334
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143968,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 153664,
+            "status": "proved",
+            "wall_ns": 255926875
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33760,
+            "output_sha256": "sha256:7a2ba6c02f52fb5eb8cc3ec4ee7be5d571f82c76ccae32664e2a37b630c48fac",
+            "peak_rss_kib_sampled": 38832,
+            "status": "counterexample",
+            "wall_ns": 67684792
+          },
+          "edit": "overflow",
+          "order": [
+            "ailang",
+            "standalone",
+            "session"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 93104,
+            "status": "refuted",
+            "wall_ns": 127995208
+          },
+          "source": {
+            "ailang": "sha256:e9e77e9ba9204a94c18647fc6241fe380c11b16b6efdc0c4bf25d5cf37f7fbbf",
+            "semaprax": "sha256:66ba07674c6b4f7975499ffe6b6c0350d6b3fdfa5f63baf7fe01972ce86307ab"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 144160,
+            "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+            "peak_rss_kib_sampled": 162736,
+            "status": "refuted",
+            "wall_ns": 271433083
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "ailang": {
+            "leader_peak_rss_kib_wait4": 33776,
+            "output_sha256": "sha256:256f24de8de54f7e243978a998dd480493e9e32d3c964c34955432ed71569110",
+            "peak_rss_kib_sampled": 2128,
+            "status": "verified",
+            "wall_ns": 47148667
+          },
+          "edit": "repaired",
+          "order": [
+            "standalone",
+            "session",
+            "ailang"
+          ],
+          "round": 3,
+          "session": {
+            "leader_peak_rss_kib_wait4": 72032,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 93104,
+            "status": "proved",
+            "wall_ns": 64025625
+          },
+          "source": {
+            "ailang": "sha256:dc37f31b66d129f64cc75249f23fa4f4fb6d8c231594ba8e5a48174f1da9329f",
+            "semaprax": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+          },
+          "standalone": {
+            "leader_peak_rss_kib_wait4": 143408,
+            "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+            "peak_rss_kib_sampled": 153088,
+            "status": "proved",
+            "wall_ns": 213862417
+          },
+          "stderr_sha256": {
+            "ailang": "sha256:a79558fad131eedd7985d0917c3d4f8186d56ab4582d05e2c1f7a5a15c583d49",
+            "standalone": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "schema": "semaprax.contract-session-benchmark.v1",
+      "session_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "solver_inventory_sha256": "sha256:841656ddc283c57c86d879b77c1aba5b19010d8a98cf9b10efd2ab3b61e7c92a",
+      "tools": {
+        "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+        "compiler": "sha256:e044c7d320327a027d10d9c775cc3be5ddc4b74912b690eb28d99fa46b947190",
+        "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+        "wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+        "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+      }
+    },
+    "profile": {
+      "compiler": "sha256:e044c7d320327a027d10d9c775cc3be5ddc4b74912b690eb28d99fa46b947190",
+      "samples": [
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "background_snapshot": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 3,
+            "live_compiler": 3,
+            "other_tool": 351,
+            "solver_check": 3,
+            "solver_library": 3
+          },
+          "edit": "bounded",
+          "inclusive_ns": {
+            "analysis_including_replay": 15818916,
+            "background_snapshot": 41826417,
+            "graph_including_identity": 20909500,
+            "import_worker": 29594500,
+            "import_z3": 15590583,
+            "inventory_including_imports": 93551083,
+            "live_compiler": 76769917,
+            "other_tool": 10125827,
+            "solver_check": 807417,
+            "solver_library": 38807083
+          },
+          "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+          "wall_ns": 164660084,
+          "worker_peak_kib": 77648
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 2,
+            "interpreter_process": 2,
+            "inventory_including_imports": 2,
+            "live_compiler": 5,
+            "other_tool": 234,
+            "replay_including_graph": 1,
+            "solver_check": 5,
+            "solver_library": 2
+          },
+          "edit": "overflow",
+          "inclusive_ns": {
+            "analysis_including_replay": 65974500,
+            "graph_including_identity": 42084958,
+            "interpreter_process": 24407001,
+            "inventory_including_imports": 37240417,
+            "live_compiler": 41044626,
+            "other_tool": 5981462,
+            "replay_including_graph": 62987292,
+            "solver_check": 1205541,
+            "solver_library": 25464000
+          },
+          "output_sha256": "sha256:f98afe935f08c0a571c1a06761a735a8726153d33cbdc3a720757420c626d565",
+          "wall_ns": 124631625,
+          "worker_peak_kib": 78480
+        },
+        {
+          "calls": {
+            "analysis_including_replay": 1,
+            "graph_including_identity": 1,
+            "inventory_including_imports": 2,
+            "live_compiler": 2,
+            "other_tool": 234,
+            "solver_check": 3,
+            "solver_library": 2
+          },
+          "edit": "repaired",
+          "inclusive_ns": {
+            "analysis_including_replay": 1866750,
+            "graph_including_identity": 21127834,
+            "inventory_including_imports": 37527375,
+            "live_compiler": 17364250,
+            "other_tool": 5945802,
+            "solver_check": 665166,
+            "solver_library": 25756917
+          },
+          "output_sha256": "sha256:7f9c2f72f95307e91d40f132eb13387d46f3847a883f0932137863991428ddfa",
+          "wall_ns": 60947000,
+          "worker_peak_kib": 78528
+        }
+      ],
+      "schema": "semaprax.worker-profile.v1"
+    }
+  }
+}

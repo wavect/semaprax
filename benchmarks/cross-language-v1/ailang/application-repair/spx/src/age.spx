@@ -1,0 +1,7 @@
+module checkout.age;
+
+@id("checkout.adult")
+fn adult(age: i64) -> bool
+{
+    age > 18
+}

@@ -1,0 +1,13 @@
+module scheduling;
+
+record Booking {
+    room: i64,
+    start: i64,
+    end: i64,
+    label: string,
+}
+
+fn booking_constraint_overlap(room: i64, start: i64, end: i64, other_booking_room: i64, other_booking_start: i64, other_booking_end: i64) -> bool
+{
+    room != other_booking_room || end <= other_booking_start || start >= other_booking_end
+}

@@ -41,6 +41,46 @@ class InductionTests(unittest.TestCase):
                     {"g": node(dict(g["body"], **{key: value})), "f": f}
                 )
 
+    def test_bitwise_inventory_keeps_both_edges_and_all_site_identities(self):
+        word = "core.num.i64_bit_xor"
+        left = call("g", integer(0), "left")
+        right = call("f", place("x"), "right")
+        body = dict(call(word, left, "word"), args=[left, right])
+        nodes = {"f": node(body), "g": node(integer(0))}
+        edges, _, reach = induction.inventory(nodes, allow_bitwise=True)
+        self.assertEqual(edges["f"], [("left", "g"), ("right", "f")])
+        self.assertEqual(reach["f"], {"f", "g"})
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes)
+        for changes in ({"id": "right"}, {"callee": word + ".other"}):
+            with self.assertRaises(ValueError):
+                induction.inventory(
+                    dict(nodes, f=node(dict(body, **changes))), allow_bitwise=True
+                )
+        with self.assertRaises(ValueError):
+            induction.inventory({**nodes, word: node(integer(0))}, allow_bitwise=True)
+        nodes["f"]["requires_graph"] = [body]
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes, allow_bitwise=True)
+
+    def test_bitwise_contract_inventory_preserves_unique_sites(self):
+        word = "core.num.i64_bit_and"
+        mask = dict(call(word, integer(0), "mask"), args=[place("x"), integer(7)])
+        f = node(call("f", place("x"), "step"))
+        f["requires_graph"] = [binary(">=", mask, integer(0), "bool")]
+        nodes = {"f": f}
+        edges, _, _ = induction.inventory(nodes, allow_bitwise=True)
+        self.assertEqual(edges, {"f": [("step", "f")]})
+        with self.assertRaises(ValueError):
+            induction.inventory(nodes)
+        mask["id"] = "step"
+        with self.assertRaisesRegex(ValueError, "invalid call identity"):
+            induction.inventory(nodes, allow_bitwise=True)
+        mask["id"] = "mask"
+        mask["args"][0] = call("f", place("x"), "hidden")
+        with self.assertRaisesRegex(ValueError, "calls in contracts"):
+            induction.inventory(nodes, allow_bitwise=True)
+
     def test_no_descent_is_not_a_program_refutation(self):
         f = node(call("f", place("x")))
         row = induction.solve({"f": f}, self.no_replay)[0]
@@ -105,6 +145,75 @@ class InductionTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("SPX"), "set SPX to a trusted compiler")
 class LiveTests(unittest.TestCase):
+    def test_bitwise_standalone_matches_module_and_replays(self):
+        source = """module word;
+@id("word.mask")
+fn mask(n: i64, x: i64) -> i64
+    requires n >= 0 && x >= 0
+    ensures result == i64_bit_and(x, 255)
+{
+    if n == 0 { i64_bit_and(x, 255) } else { i64_bit_or(mask(n - 1, x), i64_bit_xor(0, 0)) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 123 { mask(3, 123) }
+"""
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "word.spx"
+
+            def run(command, text, expected):
+                path.write_text(text)
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        Path(__file__).with_name(command),
+                        "--source",
+                        path,
+                        "--compiler",
+                        os.environ["SPX"],
+                        "--scratch",
+                        work,
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    proc.returncode, expected, (proc.stderr, proc.stdout[-900:])
+                )
+                self.assertEqual(proc.stderr, b"")
+                return json.loads(proc.stdout)
+
+            standalone = run("prove_induction.py", source, 0)
+            module = run("verify_contracts.py", source, 0)
+            self.assertEqual(module["engine"], "induction")
+            self.assertIn("call_eval.py", standalone["tools"]["review"])
+            self.assertEqual(
+                standalone["profile"], "checked-scalar-bitwise-lexicographic.v1"
+            )
+            self.assertEqual(standalone["functions"], module["functions"])
+            down = next(r for r in standalone["functions"] if r["id"] == "word.mask")
+            self.assertTrue(
+                any(o["reason"] == "strict descent" for o in down["obligations"])
+            )
+
+            stalled = run(
+                "prove_induction.py", source.replace("mask(n - 1, x)", "mask(n, x)"), 4
+            )
+            down = next(r for r in stalled["functions"] if r["id"] == "word.mask")
+            self.assertTrue(
+                any(o["reason"] == "rank rejected" for o in down["obligations"])
+            )
+
+            bad = source.replace(
+                "if n == 0 { i64_bit_and(x, 255) }",
+                "if n == 0 { i64_bit_and(x + 9223372036854775807 + 1, 0) }",
+            )
+            failed = run("prove_induction.py", bad, 3)
+            down = next(r for r in failed["functions"] if r["id"] == "word.mask")
+            self.assertEqual(down["replay"]["mode"], "interpreter_trace")
+            self.assertEqual(down["replay"]["status"]["code"], 1)
+
     def test_regeneration_rejects_stale_and_truncated_receipts(self):
         command = Path(__file__).with_name("prove_induction.py").resolve()
         fixtures = command.parents[2] / "benchmarks/cross-language-v1/vera/recursion"

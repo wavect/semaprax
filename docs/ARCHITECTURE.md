@@ -180,6 +180,37 @@ interpreter failure and a separate trace with the same checked target.
 Only the analyzer consumes solver answers. No proof certificate or
 runtime guard evidence enters the production compiler.
 
+The [source contract command](../scripts/graph_review/VERIFY-CONTRACTS.md)
+embeds the checker modules in the compiler. `semaprax verify --contracts`
+runs the caller's trusted Python and pinned Z3 in a fresh directory under
+the selected private scratch parent. It compiles one snapshot with the
+invoking executable and selects the record checker for records and
+quantified clauses, or the graph checker for scalar and variant modules.
+The report binds the compiler, solver, Python, bundled modules, source and
+graph. Replay compares the entire regenerated report before summarizing
+it. This evidence has no authority over compiler admission or execution.
+
+For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
+`src/cli/verify/contract_session.rs` bounds request and receipt frames,
+idle time, response time and worker lifetime. The embedded
+`scripts/graph_review/compiler_session.py` pins the tool inventory and
+checks the submitted source digest before and after each standalone proof.
+`compiler_reads.py` overlaps a bounded compiler snapshot with tool imports.
+On macOS `src/cli/verify/contracts.rs` stages a session copy for the
+worker to open and unlink. Elsewhere the worker creates the scratch handle.
+Every live read checks all
+bytes through EOF, including the first read after joining the worker thread.
+The caller selects the same file and trusted tools for the entire session.
+Earlier receipts confer no authority on later edits.
+
+For [map verification](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-map-lookups-and-updates),
+`map_contracts.py` enumerates the permitted input sizes and `map_terms.py`
+checks the builtin identities and models live entries. `map_replay.py`
+authenticates reconstructed arguments and the original declarations.
+String parameters select the opt-in internal strings trace in
+`src/interpreter/contract_trace.rs`. Both trace profiles use the resolved
+evaluator and require explicit entry and callee identities.
+
 [Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
 body proofs for one stable declaration. `refinement_terms.py` separates
 the permitted answer from the computed return. `refinement_queries.py`
@@ -187,6 +218,12 @@ checks both directions of inclusion, overlap, ambiguity and actual returns.
 `refinement_replay.py` evaluates each witness independently on both graphs.
 `refinement.py` checks the original interpreter outcomes per distinct input
 and binds the policy and evidence to the two snapshots.
+For `--affine`, `refinement_calls.py` derives a separate set of reachable
+loop summaries for each checked snapshot. The root proof and permission
+queries share the module checker's `fold_contracts.Lowerer`.
+`refinement_replay.py` uses direct iteration for concrete witnesses.
+Replacing the target body with a proposed answer also removes that
+target from the replay loop inventory.
 
 [Single-source result audits](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
 and paired comparisons with `--calls` share the call verification inventory
@@ -196,6 +233,19 @@ using the compiler's digest-bound outline for compact headers, and checks
 the resulting callable inventory. `refinement.py` requires
 fresh compilation, a second body proof, unchanged returns elsewhere and
 an interpreter observation. The private candidate never edits user files.
+
+For Rust hosts, `verify_contracts.inline_inputs` holds the host and tool
+identities across SDK preview and proof. Both review routes require a
+pure scalar graph for the entire admitted module. Refinement binds each
+original projection to its host before publishing the report. A private
+second body carries only its own SEMAPRAX snapshot.
+
+For a [shared SEMAPRAX file](../crates/semaprax-inline/README.md#share-a-semaprax-file),
+the Cargo helper reads the build script's explicit package-relative module.
+The host supplies a marker with no path. Rust checks the selected bytes
+again in the generated matcher. For proofs, `verify_contracts` passes a
+private snapshot to the preview helper and checks its exact projection.
+The source proof covers neither the build script nor the caller.
 
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
@@ -1386,6 +1436,11 @@ The registry compiler and unpublished toolchain share one compiler library and
 bounded source, Project, and prepared Rust API context routes;
 `options.rs` parses bounded command options, `report_options.rs` parses report/analysis options, and
 `source_execution.rs` owns single-file build, run, and diagnostics.
+For [protected commands](COMMAND-FLOW-V1.md), `hosted_interpreter/flow.rs`
+resolves the selected program and `flow/walk.rs` checks source and sink
+ordering before dispatch. `flow/prompt.rs` checks host-attributed model
+requests before the underlying adapter starts. The host owns the policy,
+destination binding and prompt provenance. Ordinary grants remain independent.
 Its `diagnostic_pages` child recomputes single-source diagnostics and binds
 an ordered, [paged response](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
 to the exact input and filter. It has no persistent state or commit authority.
@@ -1407,6 +1462,14 @@ native test artifacts; `project/native_test.rs` selects only authenticated test
 roots and reuses the existing native source-command emitters and publication
 checks. `native_scratch.rs` owns identity-bound scratch cleanup. The route adds
 no interpreter argv/file provider or manifest capability.
+The CLI uses a shared launcher for native children of file and Project runs,
+command policy, the fused profile, HTTPS and both regular and declared native
+tests. It clears inherited variables except for `SystemRoot` on Windows for
+startup. Ordinary file and Project runs can also pass [explicitly granted
+variables](TEXT-TOOLKIT-V1.md#flags-that-grant). This limits process exposure
+without sandboxing the child or changing source capability checks. The CLI's
+own environment, build tools, Node runners and executables launched directly
+are outside this policy.
 The standalone binary supplies no private-host hooks.
 The private `source_live_cli` host supplies the versioned durable source CLI,
 held-directory checkpoint store and restart-stable clock. It derives bindings
@@ -1944,6 +2007,10 @@ assertion keeps that type at 168 bytes; its finalizer count is a `u32` in paddin
 frame. It groups otherwise over-depth long boolean runs before constructing
 a left spine. All downstream stages consume ordinary binary expressions.
 The [language contract](RFC-0001.md) defines the limits and split rule.
+
+`src/parser/option_callbacks.rs` recognizes the closed Option adapter bodies,
+selects named pure targets, and specializes private functions before ordinary
+verification and HIR lowering. The graph reuses the same selection logic.
 
 `src/lexer.rs`, `src/parser.rs`, and `src/ast.rs` parse human-readable source.
 `ast/drop_frontier.rs` owns the four inline Program-teardown frontiers, preserving
@@ -2540,6 +2607,9 @@ in SemanticProgram v2, which the existing ProgramRoot segment authenticates. `sr
 `src/properties.rs`, and `src/hygienic.rs` build bounded read-only views over
 verified representations.
 
+`src/properties/optional.rs` selects optional input shapes and renders
+their witnesses. `src/properties/carrier.rs` checks the generated caller
+before the reference interpreter evaluates a sample.
 `src/properties/witness.rs` classifies scalar cases for both property
 reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
 `property_witness` and `brace_preview` examples read caller-selected paths
@@ -2736,6 +2806,11 @@ table adapters and caller-owned aggregate frame slots. Copies and returned
 closures preserve snapshots without transferring any owning payload. See
 [the closure contract](CLOSURES-V1.md) for bounds and release regression evidence.
 
+Before capture analysis, `src/parser/composed_closures.rs` resolves direct
+calls through unambiguous immutable aliases to named scalar functions.
+The declaration stays in the checked body. The source projection keeps
+the alias and the graph records the resolved target.
+
 The [generic construction extension](CLOSURES-V2.md) uses
 `src/hir/closure/materialize.rs` to substitute scoped types and rebuild private
 body identities from exact concrete creation sites. Source verification checks
@@ -2793,6 +2868,11 @@ command grants with policy limits and takes one input snapshot. It gates
 transcript release for the interpreter, native executable and Core Wasm.
 Policy preview stops after admission, before reading stdin or opening a
 provider. Its receipt grants no authority.
+On Unix, [a policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+selects `src/cli_driver/source_execution/command_policy/deadline.rs`.
+It runs the ordinary CLI in a dedicated process group, drains both output
+pipes under a shared deadline and withholds output until settlement.
+The worker owns the only policy and program input reads.
 The bundled Node host supplies only the command imports. For compiled
 commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.
@@ -4817,6 +4897,24 @@ writer and leaves crash recovery under explicit operator control. The self-test
 parent creates a private Node IPC channel for graceful child shutdown, including
 on Windows; forced termination still retains the writer claim.
 
+The opt-in [shared SQLite store](WEBAPP-PROJECTION-V3.md#share-a-local-sqlite-database)
+uses `state.mjs` to hold one projection-bound generation in a private local
+database. `server.mjs` rechecks the generation after asynchronous work and
+publishes rows, audit, credentials, sessions and spent tickets together.
+`security.mjs` derives separate CSRF and ticket keys from the shared secret.
+Only the operator can select and initialize the store. A [shared upgrade](WEBAPP-PROJECTION-V3.md#upgrade-a-shared-database)
+binds the reviewed candidate to the original generation, secret and
+projection. The store rechecks the live row under a SQLite writer lock
+and replaces the projection, state, secret and sign-in counters together.
+Older handles lose access even if the original projection returns.
+
+For [offline Web migrations](WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory),
+`server.mjs` binds a session-free backup to the old account identity.
+`state.mjs` reconstructs historical storage descriptors and runs the new
+site's migration functions and constraints on private tables. Only the
+apply command can publish this candidate. It rechecks both digests before
+claiming a fresh output directory.
+
 `src/doc.rs` projects checked declarations and comments—identity, signature,
 ownership, effects, contracts, members, descriptions—to Markdown or one-line
 `semaprax.doc.v1`, both with `graph::revision`. It reuses formatter writers, so
@@ -5028,6 +5126,15 @@ only matching bytes. Those bytes remain untrusted until separately passed to
 the Registry-v3 signed proof and held-host update APIs; mirror acquisition has
 no root/store/cache/resolver/execution authority and establishes no hosted
 availability. See [Package registry mirror transport v1](PACKAGE-REGISTRY-MIRROR-TRANSPORT-V1.md).
+
+The [source catalog](PACKAGE-SOURCE-CATALOG-V1.md) is a separate CLI
+consumer of byte transport. `src/cli/package/source_transport.rs` acquires
+an operator-pinned source index and named source envelopes. The catalog
+module authenticates each envelope through Subject v3 or v4. The install
+module replays Resolver v2 per target, checks the staged Project and
+verifies the ordinary project lock. Only the private staging module can
+publish that tree. These files supply no signed artifact or registry
+checkpoint and never enter the held trust store.
 
 `trust::registry_v3::verify_mirror_update` separately binds one exact acquired
 metadata-path set back into the existing signed Registry-v3 proof. It retains
@@ -5247,6 +5354,19 @@ These areas are deliberately outside the public compiler contract:
   own guarded success-only state commit. `public_sdk/mutable_callback.rs`
   renders a same-thread unique Rust owner and FnMut adapter for the actual
   source-created native receiver; each call owns a fresh checked status context;
+- [`crates/semaprax-inline`](../crates/semaprax-inline/README.md) is a standalone
+  Cargo build dependency. It parses one declaration from the selected Rust
+  file and binds its tokens to a generated module in private Cargo scratch.
+  Rust module visibility belongs to the matcher and wrapper. Publishing a
+  module leaves the SEMAPRAX declarations, grants and SDK selection intact.
+  The explicit single-source builder checks scalar blocks and their import
+  signatures. Rust checks the actual callback paths or closures. An `owned;`
+  block selects the standalone v8 package or v10 for UTF-8 results in
+  `owned_cli.rs`. Its short functions call the generated safe methods. Descriptor replay and
+  publication live in `semaprax-native-rust-owned-data-package`, which also
+  renders the read-only preview signatures. Standalone source digests do
+  not authenticate a Project. The application, tools and output directory
+  share the Rust host's trust boundary.
 - `crates/semaprax-native-rust-interop-builder/src/public_sdk/indexed.rs`:
   narrow public RI-04 admission for one checked scalar Rust import. It replays
   the selected RI-03 index and exact caller-supplied package source bytes
@@ -5370,7 +5490,17 @@ These areas are deliberately outside the public compiler contract:
   semantic-authentication authority;
 - `src/parser/scoped_pair.rs` lowers [two scalar calls](SCOPED-PAIR-V1.md)
   to an ordered record. `src/codegen/native_emit/expression/scoped_pair.rs`
-  checks resolved scalar bodies and owns the POSIX worker and join boundary.
+  checks resolved scalar bodies and includes `pair_scope.c` from the same
+  directory. Only standalone unmetered POSIX `Legacy` units with an
+  approved pair add a private scope pointer to the context. The canonical-zero
+  check requires `NULL`. The wrapper binds its stack scope to the invocation
+  context. Worker children never inherit the pointer. Dispatch checks the
+  full context against the 16 KiB limit and requires an exact owner address
+  match for reuse. The first eligible pair joins a fresh thread. Later
+  eligible pairs share one lazy worker, draining each job before failure
+  selection. The wrapper joins that worker and clears the pointer to `NULL`
+  before publishing success or failure.
+  Other eligible callers retain the per-pair join.
   The interpreter and Web use ordinary ordered construction.
 - `src/native_settlement.rs`, `src/arc_zones.rs`, and `src/scoped_tasks.rs`:
   target-neutral proof models rather than wired runtime features;
@@ -5921,8 +6051,16 @@ reuses those owners and the native runtime while adding only the private
 shared-Vec signature predicate; external roots and older profiles stay closed.
 
 
+`cli_driver/source_execution/webapp_report.rs` creates a fresh Workboard
+project for `webapp --new` and uses the ordinary checked projection.
+`webapp/output.rs` owns [output preflight and per-file publication](WEBAPP-PROJECTION-V1.md#output)
+under a trusted parent with one writer.
+
 The additive [webapp v3](WEBAPP-PROJECTION-V3.md) convention binder lives in
-`webapp/model/v3.rs`; the ordinary translator keeps expression semantics.
+`webapp/model/v3.rs`. The translator emits pure two-row constraint tests.
+`webapp/runtime/state.mjs` validates every pair on load. The live writer
+in `server.mjs` uses that invariant to recheck only ordered pairs touched
+by its candidate row. It repeats validation after asynchronous credential work.
 `webapp/translate/creation.rs` projects the same admitted permission AST with
 unknown row inputs for advisory creation controls. It shares the translator's
 exact scalar operations; `webapp/model.rs` attaches the callback only to
@@ -5931,20 +6069,44 @@ row-aware write policies. `webapp/runtime/runtime.js` owns the shared
 only on exact `false`, while the generated server retains the concrete
 post-validation permission check and re-resolves the principal after body
 reads. The partial preview grants no write authority.
-The embedded `security.mjs` owns bounded sign-in budgets and session-bound CSRF,
+For [direct HTTPS](WEBAPP-PROJECTION-V3.md#direct-https), `server.mjs` reads
+the operator-selected PEM files and configures the listener before opening
+application data. `security.mjs` checks the pinned origin, sets browser
+policies and separates HTTPS cookies from development cookies.
+The embedded `security.mjs` also owns the bounded, process-local
+[create ticket](WEBAPP-PROJECTION-V3.md#one-create-per-draft) table. The
+server spends a ticket after validation and rolls it back together with
+an unpublished row. The same module owns sign-in budgets and session-bound CSRF,
 and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.
 
+For account apps, `app.js` treats a [same-origin session notice](WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
+as untrusted input. It can discard the current view and invalidate pending
+callbacks. It cannot change credentials, trigger a request or supply a
+session identity. Only the server can establish the current account.
+
 [Typed webapp views](WEBAPP-VIEWS-V1.md) are classified in
 `webapp/model/views.rs` before building the stored schema.
-`webapp/model/dashboard.rs` binds aggregate inputs. The browser evaluates
-summaries over the rows returned by the authorized collection request.
+`webapp/model/dashboard.rs` binds aggregate inputs. The generated server
+computes those inputs over readable rows. `webapp/runtime/runtime.js`
+validates the envelope and builds the view through a supplied element
+constructor. `app.js` creates DOM nodes. For the optional
+[initial dashboard](WEBAPP-VIEWS-V1.md#render-the-initial-dashboard-on-the-server),
+`server.mjs` escapes text and attributes into HTML for account-free apps.
+`app.js` checks both version pins before using the initial inputs once.
 `webapp/model/actions.rs` classifies named transformations, and
 `webapp/translate.rs` lowers their checked expressions. Only
 `webapp/runtime/server.mjs` applies a named action to persistent data.
 It rechecks the actor and latest row after reading the body, then uses the
 ordinary candidate validation, update and audit path.
+
+The [Webapp client](WEBAPP-CLIENT-V1.md) uses the same verified model
+and source snapshot as the application. `webapp/api_contract.rs` projects
+only the exposed HTTP types and routes. `webapp/rust_client.rs` emits the
+records and operations, and `webapp/rust_client_support.rs.in` supplies
+request construction and response checks. The consuming application owns
+HTTP transport and credentials. Only the server authorizes operations.
 
 The additive [Wasm Text Toolkit v1](WASM-TEXT-TOOLKIT-V1.md) is owned by
 `wasm/aggregate/text_toolkit.rs`, the explicit `wasm/internal_strings` selector,

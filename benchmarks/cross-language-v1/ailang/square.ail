@@ -1,0 +1,9 @@
+module square
+export type Input = { count: int }
+export pure func bounded(d: Input) -> int
+  requires { d.count >= -100 && d.count <= 100 }
+  ensures { result >= 0 }
+{ d.count * d.count }
+export pure func unconstrained(d: Input) -> int
+  ensures { result >= 0 }
+{ d.count * d.count }

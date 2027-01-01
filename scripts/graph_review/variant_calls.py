@@ -60,6 +60,7 @@ class Profile:
     types: dict
     names: dict
     max_active: int = field(default=1, compare=False)
+    allow_bitwise: bool = field(default=False, compare=False)
 
     def admit_recursion(self, nodes):
         import induction
@@ -102,9 +103,13 @@ class Profile:
                 "wrapper changed variant member order",
             )
 
-    def lower(self, nodes, root):
-        worker = Lowerer(nodes, self.types)
+    def lowerer(self, nodes):
+        worker = Lowerer(nodes, self.types, allow_bitwise=self.allow_bitwise)
         worker.max_active = self.max_active
+        return worker
+
+    def lower(self, nodes, root):
+        worker = self.lowerer(nodes)
         terms = worker.function(root)
         # Reuse the scalar solver and domain/core checks. Every assignment
         # denotes a real value, so there is no hidden tag premise to drop.
@@ -142,7 +147,8 @@ class Profile:
         return args
 
     def worker(self, nodes):
-        worker = Evaluator(nodes, self.types)
+        evaluator = WordEvaluator if self.allow_bitwise else Evaluator
+        worker = evaluator(nodes, self.types)
         worker.max_active = self.max_active
         return worker
 
@@ -197,8 +203,8 @@ class Value:
 
 
 class Lowerer(call_terms.Lowerer):
-    def __init__(self, nodes, types):
-        super().__init__(nodes)
+    def __init__(self, nodes, types, *, allow_bitwise=False):
+        super().__init__(nodes, allow_bitwise=allow_bitwise)
         self.types = types
         self.value_types = (*variant_terms.SCALARS, *types)
         self.slots = []
@@ -289,26 +295,26 @@ class Lowerer(call_terms.Lowerer):
             require(arm["kind"] == "match_arm", "invalid arm")
             pattern = arm["pattern"]
             local = dict(env)
-            if pattern["kind"] == "wildcard_pattern":
-                require("guard" not in arm, "guarded wildcard")
-                hit = remaining
-                covered.update(cases)
-            else:
-                require(pattern["kind"] == "variant_pattern", "unsupported pattern")
-                case = pattern["case"]
-                hit = z3.And(remaining, value.tag == cases.index(case))
+            accepted = variant_terms.pattern_cases(pattern, layout)
+            hit = remaining
+            if pattern["kind"] != "wildcard_pattern":
+                tags = [value.tag == cases.index(case) for case in accepted]
+                hit = z3.And(remaining, tags[0] if len(tags) == 1 else z3.Or(*tags))
+            if pattern["kind"] == "variant_pattern":
                 for f, t, pair in members(pattern, layout):
                     b = pair["binding"]
                     require(b["type_id"] == t, "wrong payload binding type")
                     self.binding(b, local, value.fields[f])
-                if "guard" in arm:
-                    guard = arm["guard"]
-                    require(guard["kind"] == "guard", "invalid guard")
-                    cond, ok = self.expr(guard["condition"], local, "bool", depth + 1)
-                    safe = z3.And(safe, z3.Implies(hit, ok))
-                    hit = z3.And(hit, cond)
-                else:
-                    covered.add(case)
+            # A group has one guard. A false guard leaves all of its cases
+            # available to later arms, just like a guarded wildcard.
+            if "guard" in arm:
+                guard = arm["guard"]
+                require(guard["kind"] == "guard", "invalid guard")
+                cond, ok = self.expr(guard["condition"], local, "bool", depth + 1)
+                safe = z3.And(safe, z3.Implies(hit, ok))
+                hit = z3.And(hit, cond)
+            else:
+                covered.update(accepted)
             branch, ok = self.expr(arm["value"], local, expected, depth + 1)
             safe = z3.And(safe, z3.Implies(hit, ok))
             result = branch if result is None else self.select(hit, branch, result)
@@ -377,9 +383,9 @@ class Evaluator(call_eval.Evaluator):
         for arm in e["arms"]:
             pattern = arm["pattern"]
             local = dict(env)
-            if pattern["kind"] != "wildcard_pattern":
-                if pattern["case"] != value.tag:
-                    continue
+            if value.tag not in variant_terms.pattern_cases(pattern, self.types[t]):
+                continue
+            if pattern["kind"] == "variant_pattern":
                 for f, _, pair in members(pattern, self.types[t]):
                     self.bind(local, pair["binding"], value.fields[f])
             if "guard" in arm and not self.expr(
@@ -388,3 +394,7 @@ class Evaluator(call_eval.Evaluator):
                 continue
             return self.expr(arm["value"], local, expected, depth + 1)
         raise ValueError("uncovered variant")
+
+
+class WordEvaluator(Evaluator, call_eval.BitwiseEvaluator):
+    """Dispatch variants first, then checked word builtins, then ordinary calls."""

@@ -219,7 +219,7 @@ impl<'a> Projection<'_, 'a> {
 
     fn call(&mut self, name: &str, args: &'a [Expr]) -> (String, Ty) {
         let values: Vec<_> = args.iter().map(|arg| self.expr(arg)).collect();
-        if let Some((target, ty)) = builtin(name) {
+        if let Some((target, ty)) = builtin(name, args.len()) {
             let locals: Vec<_> = (0..values.len()).map(|i| format!("a{i}")).collect();
             let actual: Vec<_> = values.iter().map(|(v, _)| v.as_str()).collect();
             return (

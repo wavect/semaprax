@@ -13,7 +13,7 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]
 ```
 
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
@@ -25,24 +25,100 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   reports `byte_budget`.
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
-- `--strict`: after the report is printed, exit with status 1 when a function
-  is `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
+- `--brief`: print the deterministic bulk `semaprax.properties-brief.v1`
+  projection described below. Supplying `--brief` more than once is a usage
+  error and exits 2.
+- `--strict`: after the report is printed, exit with status 1 for any observed
+  counterexample or any report truncation. It also fails when a function with
+  `ensures` has every sampled case filtered and has neither a passing boundary
+  probe nor a counterexample. These conditions do not establish that the
+  declared domain is empty. Strict mode also fails when a function is
+  `deferred`, a case ended with `call_depth_exceeded`, or a sampled input
   that meets `requires` stopped the function at a division by zero or an
   index outside its list (`division_by_zero`, `remainder_by_zero`, a reason
   with `index` or `bounds`): that input is a witness of an operation that
   nothing guards. Without such an input nothing is claimed. An integer
   overflow (`arithmetic_overflow`, `negation_overflow`) is counted in
-  `runtime_reasons` and does not fail `--strict`: every `a + b` without
-  bounds has one. Standard error
-  names each one. Without it the command exits 0 for any report.
+  `runtime_reasons` and does not by itself fail `--strict`: every `a + b`
+  without bounds has one. Standard error names strict failures. Without
+  `--strict`, the command prints the same report and exits 0 for any report.
+  This command's strict conditions are distinct from the guided route's
+  [strict decision](PROPERTY-GUIDED-V1.md). Sampling alone cannot prove a contract.
+
+## Sample a generic function
+
+Select one or more concrete instances by persistent template ID. A caller in
+the original module is optional. For example, save this module as `pick.spx`.
+
+```text
+module example.pick;
+
+@id("example.pick.first")
+fn first<T, U>(a: T, b: U) -> T
+    ensures result == a
+{
+    a
+}
+
+@id("example.pick.main")
+fn main() -> i64 { 0 }
+```
+
+Run the following commands with a fresh receipt path. Repeat the same
+selections in the same order when verifying a receipt.
+
+```sh
+set -- properties pick.spx --instance example.pick.first i64,bool --instance example.pick.first bool,i64 --max-cases 16 --seed 7
+semaprax "$@" --strict > "$TMPDIR/pick.json"
+semaprax "$@" --strict --verify "$TMPDIR/pick.json"
+```
+
+Each `--instance` takes one explicit template ID and one comma-separated
+list of types without spaces. Use 1 to 16 distinct selections, each with
+the template's exact arity. The function must be pure with by-value
+scalar arguments and scalar result. Supported type arguments are `i64`,
+`i32`, `u8`, `usize`, `char`, `f32`, `f64` and `bool`. The interpreter
+must admit the selected instance and its callees. The ordinary bulk
+command still reports the generic template as deferred.
+
+The compiler checks the original file and a private copy with explicit
+calls appended. It checks each call's resolved template, argument types
+and instance identity, then sends generated values to the checked
+interpreter. Nested calls follow their own resolved substitutions.
+Nothing is written to the source file.
+
+The `semaprax.property-instances.v1` report lists each template, instance
+key and type vector in request order. Read `attempted`, `passed` and
+`filtered` for coverage. A failed row records its first failing case,
+ordered argument values and phase. A postcondition failure includes the
+zero-based clause index and result. An instance with no postcondition,
+no passing samples and no failure, or exhausted evaluation limits yields
+`incomplete`. Failure takes precedence over incomplete coverage.
+
+Each selection gets up to `--max-cases` samples (default 64, maximum
+4,096) and up to 64 parameters. The boundary lattice starts at the
+parameter index modulo its length. Subsequent draws use the supplied
+seed and parameter index independently of request order. All selections
+share a million interpreter steps, with at most 20,000 per case.
+A passing report covers the samples alone.
+
+Use `--strict` to exit 1 after reporting any failed or incomplete
+selection. Replay compares the entire regenerated report including the
+final newline, source digest and options. A mismatch exits 1 with no
+report. Invalid requests, unreadable receipts and reports over 64 KiB
+exit 2. The [focused regression](../scripts/test-property-instances.py)
+takes absolute `SPX` and `TMPDIR` environment variables.
 
 ## Admission and evaluation model
 
-A function is admitted only when it is monomorphic, declares no effects, has
+The bulk command admits a function only when it is monomorphic, declares no effects, has
 only by-value direct parameters over the admitted Copy-scalar types
 (`i64`, `i32`, `u8`, `char`, `f32`, `f64`, `bool`), or `usize`, `string`,
 `borrow str`, `Vec<i64>` or `borrow Vec<string>` parameters, and returns one
-of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)). Every other function is reported as `deferred` with one closed reason:
+of these types except `str` and `Vec<string>` ([Text and lists](#text-and-lists)).
+Checked callers also support [carrier results](#match--variants-result-and-option)
+and [optional inputs](#optional-inputs). Every other function is reported
+as `deferred` with one closed reason:
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
 `unsupported_parameter_type`, `unsupported_result_type`, or the first
 unsupported construct found by the pre-case scan (`record_construction`,
@@ -94,7 +170,8 @@ Each candidate tuple is classified exactly once:
    for that function. All-passing tuples count as discharged.
 
 Evaluation shares one invocation-wide step budget; exhaustion stops the run
-and reports `step_budget` truncation for unprocessed functions.
+and reports `step_budget` truncation for unprocessed functions. A passing
+boundary probe shows that at least one input met the preconditions.
 
 ### `match`, `?`, variants, `Result` and `Option`
 
@@ -116,6 +193,43 @@ The result of a counterexample is the case and its payload, `Ok(3)`,
 `property_helper_defined` when the file itself declares a function named
 `semaprax_property_case` or the identity `semaprax.property.case`; `--strict`
 then says which name to change.
+
+### Optional inputs
+
+A pure monomorphic function with a primitive Copy scalar result can take one
+`Option<i64>`, `Option<bool>` or `Option<string>`, or one non-generic record
+whose leaves are those types or `i64`, `bool` or `string`. Nested records and
+scalar tuple records are admitted within four record levels, sixteen total
+record/leaf nodes and eight leaves. Inputs containing text use `own`; pass
+other inputs by value. A false original precondition filters the case.
+One such aggregate may be combined with up to seven ordinary Copy scalar
+parameters, subject to sixteen generated scalar slots. Record invariants, other
+field types, multiple aggregate inputs, laws and carrier results remain
+outside this profile.
+
+A single option, directly or as the only record field, starts with `None`.
+Later cases use `Some` with the usual payload sequence starting at zero,
+true or the empty string. Other records start with all options absent.
+If there are optional fields, the next case sets them all present. With
+two or more, each is then present alone in declaration order. During this
+prefix payloads and required fields start at zero, false or empty. Later
+cases sample presence and stagger the ordinary value sequence by field
+position. The case budget may cut this sequence short. Even a completed
+sample does not establish a proof. To visit every combination of boolean
+and optional boolean fields, use [guided search](PROPERTY-GUIDED-V1.md)
+with a large enough case budget.
+
+See [mixed fields](../benchmarks/cross-language-v1/ailang/record_fields.md)
+for a failure that requires an empty title together with a missing count.
+
+The compiler checks a generated caller that constructs each input
+before calling the original function. Helper collisions have the same
+diagnostic as for carrier results. The report retains the original
+parameter name and type. Text payloads use SEMAPRAX string escapes
+inside the reported value. For example, the
+[optional text example](../benchmarks/cross-language-v1/ailang/optional-field.md)
+reports `D { v: Some("") }` for `d`. The interpreter evaluates the original
+postcondition. A failure in a different callee remains a runtime failure.
 
 ### Sample domain
 
@@ -211,11 +325,28 @@ their exact big-endian IEEE-754 bit pattern — the same convention the
 interpreter's envelopes use — so `-0.0`, infinities, and NaN results stay
 distinguishable without relying on any platform's decimal formatting.
 
+### Bulk brief projection
+
+`semaprax properties <file> --brief [--strict]` prints JSON with schema
+`semaprax.properties-brief.v1`, the `seed`, the full report’s domain-separated
+`source.sha256` as `sha256`, `summary`,
+`truncation`, and a `functions` array in full-report order. Each function has
+`stable_id` and `outcome`. Deferred entries include their reason. Analyzed
+entries include the integer `ensures` count, `cases_attempted`,
+`discharged_cases`, `filtered_cases`, `runtime_failures`, and
+`runtime_reasons`, plus `boundary_cases` and `boundary_held` when present.
+A counterexample, when present, is the exact full-report `counterexample`
+object. Names, signatures, requires, clause lists and measure detail are not
+included.
+
+The compiler constructs the full report first under the same `--max-bytes`
+budget. The brief view adds no samples or authority. Exit status and standard error are the
+same as for the full report with the same options, including `--strict`.
+This bulk projection is separate from the guided brief format.
+
 ## Text and lists
 
-`borrow str`, `string`, `usize` and `Vec<i64>` parameters (lists owned or
-borrowed) are generated. For `Vec<string>` only a borrowed parameter is
-generated. A record or other list parameter stays deferred.
+`borrow str`, `string`, `usize`, and vectors of `i64`, `bool`, `i32`, `u8`, `usize`, `char`, `f32` or `f64` are generated. Scalar vectors may be owned or borrowed. For `Vec<string>` only a borrowed parameter is generated. Other lists and records outside the [optional input](#optional-inputs) profile stay deferred.
 
 - The first cases use fixed texts and lists. The texts include the empty text,
   characters of two, three and four bytes, NUL, quotes, a combining character
@@ -226,6 +357,22 @@ generated. A record or other list parameter stays deferred.
 - Later cases draw up to 16 characters from a small alphabet, or up to 16
   integers. In such a function every other sampled `i64` lies in `-2..=18`,
   where an index or a count usually is.
+- The additional scalar vectors begin with an empty vector and singleton scalar
+  boundary values; floating vectors also include negative zero and both signs
+  of the smallest subnormal. Later samples have at most 16 elements. Each
+  element retains its declared width and floating-point bits; the report renders
+  a typed source literal. The byte case uses `vec_of<u8>(...)` because
+  `[255u8]` denotes a byte array. Reduction removes runs and tries zero for retained
+  elements, keeping a candidate only if the same postcondition still fails.
+  These are samples, not exhaustive proofs; nonfinite inputs remain excluded.
+- A boolean list starts with `[]`, `[false]`, `[true]`, `[false, true]`,
+  `[true, false]`, `[false, false]` and `[true, true]`. Fixed cases leave the
+  parameter stream untouched. Later cases take the next draw modulo 17
+  for length, then the low bit of each subsequent draw for one element.
+  Building a list costs one step plus one per element. A witness such as
+  `[false, true]` can be replayed as a typed source literal with
+  `let flags: Vec<bool> = [false, true];` followed by the reported call.
+  The generated argument remains private to property evaluation.
 - A borrowed text list starts with twelve fixed cases in order. These cover
   the empty list, one empty string, ASCII, multibyte Unicode, an embedded
   NUL, duplicates, a relative path followed by a parent path, an absolute

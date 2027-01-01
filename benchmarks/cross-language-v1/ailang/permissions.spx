@@ -1,0 +1,37 @@
+module permissions;
+
+@id("permissions.policy")
+record Policy {
+    @id("permissions.policy.primary")
+    primary: Option<bool>,
+    @id("permissions.policy.backup")
+    backup: Option<bool>,
+    @id("permissions.policy.admin")
+    admin: bool,
+}
+
+@id("permissions.allowed")
+fn allowed(p: Policy) -> bool
+    ensures result == true
+{
+    true
+}
+
+@id("permissions.faulty")
+fn faulty(p: Policy) -> bool
+    ensures result == true
+{
+    match p.primary {
+        Some(first) => match p.backup {
+            Some(second) => !(first && second && p.admin),
+            None => true,
+        },
+        None => true,
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

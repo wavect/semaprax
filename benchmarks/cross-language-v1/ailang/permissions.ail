@@ -1,0 +1,17 @@
+module permissions
+import std/option (Option, Some, None)
+export type Policy = { primary: Option[bool], backup: Option[bool], admin: bool }
+export pure func allowed(p: Policy) -> bool
+  ensures { result == true }
+{ true }
+export pure func faulty(p: Policy) -> bool
+  ensures { result == true }
+{
+  match p.primary {
+    Some(first) => match p.backup {
+      Some(second) => !(first && second && p.admin),
+      None => true
+    },
+    None => true
+  }
+}

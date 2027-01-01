@@ -129,6 +129,12 @@ the size of unread stdin, actual operation counts or settlement. For example,
 a declared channel can be ungranted when no positive bound requires it.
 Trying to use that channel during execution still fails.
 
+### Protect input before output
+
+Add an optional [flow policy](COMMAND-FLOW-V1.md) to require a reviewed
+release before a command sends protected input to an output channel.
+The check runs before input acquisition and applies to preview as well.
+
 ### Limit file reads to named directories
 
 Grant `fs.read` and name the directories in a root `files` object. The grant
@@ -408,6 +414,68 @@ and discards both staged transcripts. A fixed failure message may appear
 on stderr. The [CLI regressions](../tests/useful_data/command_policy_cli.rs)
 exercise minimum-only frames, empty writes, nested limits, redaction,
 denial, publication limits and ordinary execution.
+
+## Limit the whole command on Unix
+
+A supervisor can set one wall-clock deadline for a policy run. For example,
+the following gives the echo command five seconds from worker startup
+through the final budget checks and collection of both output streams.
+
+```sh
+fixture=tests/fixtures/command-policy
+printf abc | semaprax run "$fixture/echo.spx" \
+  --caps process.stdin.read,process.stdout.write --policy "$fixture/echo.json" \
+  --deadline-ms 5000
+```
+
+Choose a canonical decimal integer from 1 through 300000. The switch
+requires both policy arguments. It works with the interpreter, `--native`
+or `--wasm`. Preview, recording and replay are separate modes. Keep the
+grant list, operation limits, byte limits and any interpreter fuel limit.
+The deadline grants no additional authority.
+
+The Unix CLI starts one fresh copy of the trusted executable in a new
+process group. The worker receives only PATH and TMPDIR from the
+environment. It reads the policy and source, takes the usual input
+snapshot and applies the ordinary limits across nested calls. Waiting
+for input, preflight, compilation, the program and the Node adapter
+consume the same monotonic time allowance. The language clock cannot
+change that allowance. The supervisor buffers each pipe up to 256 KiB
+including diagnostics. The smaller language publication limits still
+apply. It releases a completed result only after both pipes close and
+the worker exits. Excess output or abnormal termination fails closed.
+
+Expiry discards both streams and signals the process group once while the
+leader remains unreaped. One 250 ms shutdown allowance covers pipe closure
+and reaping; the supervisor exits 2 even if termination remains unconfirmed.
+The selected failure is not replaced by a later teardown timeout. In text mode stderr reports `command policy deadline
+exceeded`. With interpreter `--json`, stdout carries only this receipt
+for the example limit.
+
+```json
+{"schema":"semaprax.command-deadline.v1","status":"deadline_exceeded","deadline_ms":5000}
+```
+
+Use a trusted executable, compiler, host tools and private scratch parent.
+The tools must remain in the process group. This mechanism cannot contain
+a detached process, reverse a read or interrupt a blocked kernel operation.
+If termination is unconfirmed, text output says so and the JSON deadline
+receipt adds `"termination":"unconfirmed"`. A blocked kernel operation or a
+descendant retaining a pipe can outlive that allowance. The supervisor does
+not send a late signal after reaping and does not remove unreconciled worker
+scratch. Interrupted native compilation or execution can leave private scratch
+for inspection (#3960); settled output delivery can take additional time.
+For a supervised native run the parent creates an identity-held private TMPDIR
+for that worker. After confirmed termination it removes that root only when its
+identity is unchanged and it is empty. Any inner compiler scratch, unexpected
+entry, changed identity or unconfirmed worker is retained; the supervisor does
+not authenticate or delete child-created files. Retention adds
+`"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or a fixed
+path-free text warning. This conservative boundary does not yet reclaim
+interrupted compiler artifacts whose ownership has not been handed off. Non-Unix hosts refuse the option (#3959).
+The [focused regression](../scripts/test-command-deadline.py) exercises
+nested grants, publication denial, blocked input, a loop after a buffered
+write and a stalled Wasm host with a child.
 
 ## Hosted Rust API
 

@@ -156,7 +156,7 @@ pub(super) enum CaseRun {
 
 /// The interpreter records the denied declaration, which may be in a
 /// different module from the test. Do not infer a location from the caller.
-pub(super) fn depth_site(snapshot: &ProjectRevision) -> Option<String> {
+pub(in crate::project) fn depth_site(snapshot: &ProjectRevision) -> Option<String> {
     interpreter::take_depth_site(|id, span| {
         let function = snapshot.semantic.rename_function(id)?;
         let source = snapshot

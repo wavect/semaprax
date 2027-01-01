@@ -235,7 +235,7 @@ pub fn reduce_targeted(
                         };
                         Value::Int((i128::from(r.min) + offset as i128) as i64)
                     } else {
-                        data::input(f, position, stream, i).1
+                        a.input(f, position, stream, i).1
                     };
                     env.push((p.name.clone(), value));
                 }

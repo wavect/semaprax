@@ -1,5 +1,25 @@
 use super::*;
 
+enum Crossings {
+    Skip,
+    Bundle,
+    CallPlan,
+}
+
+pub(super) fn prepare_source_for_bundle(
+    program: &Program,
+    spec: &[u8],
+) -> Result<PreparedNativeRustInterop, Diagnostic> {
+    prepare_native_rust_interop_from_input(Some(program), None, spec, &[], Crossings::Bundle)
+}
+
+pub(super) fn prepare_project_for_bundle(
+    program: &ResolvedProgram,
+    subject: &[u8],
+) -> Result<PreparedNativeRustInterop, Diagnostic> {
+    prepare_native_rust_interop_from_input(None, Some(program), subject, &[], Crossings::Bundle)
+}
+
 /// Pure private phase-A preparation. It performs no filesystem, process, or
 /// network operation.
 pub(super) fn prepare_native_rust_interop(
@@ -35,7 +55,7 @@ pub(super) fn prepare_native_rust_interop_bounded(
     program: &Program,
     spec_bytes: &[u8],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, &[])
+    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, &[], Crossings::Skip)
 }
 
 /// The indexed path is separate from the v1 callback path: every selected
@@ -45,14 +65,14 @@ pub(super) fn prepare_indexed_native_rust_interop_bounded(
     spec_bytes: &[u8],
     plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, plans)
+    prepare_native_rust_interop_from_input(Some(program), None, spec_bytes, plans, Crossings::Skip)
 }
 
 pub(super) fn prepare_project_native_rust_interop_bounded(
     program: &ResolvedProgram,
     subject_bytes: &[u8],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, &[])
+    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, &[], Crossings::Skip)
 }
 
 pub(super) fn prepare_indexed_project_native_rust_interop_bounded(
@@ -60,7 +80,46 @@ pub(super) fn prepare_indexed_project_native_rust_interop_bounded(
     subject_bytes: &[u8],
     plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
-    prepare_native_rust_interop_from_input(None, Some(program), subject_bytes, plans)
+    prepare_native_rust_interop_from_input(
+        None,
+        Some(program),
+        subject_bytes,
+        plans,
+        Crossings::Skip,
+    )
+}
+
+pub(crate) fn prepare_source_call_plan(
+    program: &Program,
+    spec: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    prepare_call_plan(Some(program), None, spec)
+}
+
+pub(crate) fn prepare_project_call_plan(
+    program: &ResolvedProgram,
+    subject: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    prepare_call_plan(None, Some(program), subject)
+}
+
+fn prepare_call_plan(
+    source: Option<&Program>,
+    project: Option<&ResolvedProgram>,
+    input: &[u8],
+) -> Result<(PreparedNativeRustInterop, [u16; MAX_EXPORTS]), Vec<Diagnostic>> {
+    let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
+        prepare_native_rust_interop_from_input(source, project, input, &[], Crossings::CallPlan)
+    });
+    if overflowed {
+        return Err(vec![b109("max_builder_bytes", MAX_BUILDER_BYTES)]);
+    }
+    result
+        .map(|prepared| {
+            let bounds = prepared.crossing_bounds;
+            (prepared, bounds)
+        })
+        .map_err(|error| vec![error])
 }
 
 fn prepare_native_rust_interop_from_input<'a>(
@@ -68,6 +127,7 @@ fn prepare_native_rust_interop_from_input<'a>(
     project_program: Option<&'a ResolvedProgram>,
     input_bytes: &[u8],
     indexed_plans: &[semaprax::native_rust_binding::ScalarBindingPlan],
+    crossings: Crossings,
 ) -> Result<PreparedNativeRustInterop, Diagnostic> {
     let is_project = project_program.is_some();
     debit(input_bytes.len())?;
@@ -192,6 +252,16 @@ fn prepare_native_rust_interop_from_input<'a>(
     validate_native_rust_expression_budget_for_closure(&closure, true)?;
     validate_selected_scalar_closure(&closure)?;
     validate_native_unit_discard_bindings(&closure)?;
+    // Inline arrays only, in the same canonical order as the descriptor.
+    // Failed analysis never leaves partial proofs or changes SDK admission.
+    let crossing_bounds = match crossings {
+        Crossings::Skip => unknown_crossings(spec.exports.len()),
+        Crossings::Bundle => crossing_bounds(&closure, &spec.exports)
+            .unwrap_or_else(|_| unknown_crossings(spec.exports.len())),
+        Crossings::CallPlan => {
+            crossing_bounds(&closure, &spec.exports).map_err(CrossingError::diagnostic)?
+        }
+    };
     #[cfg(test)]
     inject_prepare_failure(PrepareFailurePoint::Closure)?;
     // Keep the complete reservation through the post-resolution closure and
@@ -1165,6 +1235,7 @@ fn prepare_native_rust_interop_from_input<'a>(
     drop(resolved_owner);
     drop(hir_budget);
     Ok(PreparedNativeRustInterop {
+        crossing_bounds,
         spec_digest,
         canonical_spec,
         descriptor_digest,

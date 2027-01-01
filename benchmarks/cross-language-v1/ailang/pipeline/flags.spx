@@ -1,0 +1,14 @@
+module flags;
+
+@id("flags.length")
+fn length(items: borrow Vec<bool>) -> i64
+    ensures result == 0
+{
+    if vec_len<bool>(items) < 3usize { 0 } else { 1 }
+}
+
+@id("flags.main")
+fn main() -> i64
+{
+    0
+}

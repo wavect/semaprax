@@ -10,12 +10,24 @@ import variant_calls
 from regression import require
 
 
-def rank_indices(node, types):
-    return [
-        i
-        for i, p in enumerate(node["params"])
-        if p["type_id"] == "i64" or p["type_id"] in types
-    ]
+def rank_indices(node, types, rank_prefix=None):
+    indices = []
+    remaining = rank_prefix
+    for i, param in enumerate(node["params"]):
+        t = param["type_id"]
+        if t != "i64" and t not in types:
+            continue
+        indices.append(i)
+        if remaining is None:
+            continue
+        width = 1
+        if t in types:
+            for fields in types[t][1].values():
+                width = max(width, sum(ty == "i64" for ty in fields.values()))
+        remaining -= width
+        if remaining <= 0:
+            break
+    return indices
 
 
 def rank(node, values, types):
@@ -26,13 +38,20 @@ def rank(node, values, types):
         if t == "i64":
             out.append(value)
             continue
-        n = z3.BitVecVal(0, 64)
+        # Give each variant a fixed width across all its cases. The graph
+        # validates declaration order. Short cases contribute trailing zeros,
+        # so a following parameter cannot shift into an inactive field.
+        zero = z3.BitVecVal(0, 64)
+        payload = [zero]
         for tag, fields in enumerate(types[t][1].values()):
-            integers = [field for field, ty in fields.items() if ty == "i64"]
-            require(len(integers) <= 1, "ambiguous payload rank")
-            if integers:
-                n = z3.If(value.tag == tag, value.fields[integers[0]], n)
-        out.append(n)
+            integers = (field for field, ty in fields.items() if ty == "i64")
+            for position, field in enumerate(integers):
+                if position == len(payload):
+                    payload.append(zero)
+                payload[position] = z3.If(
+                    value.tag == tag, value.fields[field], payload[position]
+                )
+        out.extend(payload)
     return out
 
 
@@ -46,14 +65,16 @@ def descent(before, after):
 
 
 class Step(variant_calls.Lowerer):
-    def __init__(self, nodes, types):
-        super().__init__(nodes, types)
+    def __init__(self, nodes, types, *, allow_bitwise=False):
+        super().__init__(nodes, types, allow_bitwise=allow_bitwise)
         self.sites = []
         self.edges = []
         self.input_count = None
 
     def expr(self, e, env, expected, depth=0):
-        if e["kind"] != "call":
+        if e["kind"] != "call" or (
+            self.allow_bitwise and e["callee"] in call_eval.BITWISE
+        ):
             return super().expr(e, env, expected, depth)
         self.sites.append(e["id"])
         try:
@@ -65,8 +86,8 @@ class Step(variant_calls.Lowerer):
     def function(self, key, values=None):
         if values is None:
             return super().function(key)
-        # Contracts contain no calls. Each expression site receives independent
-        # result slots, even for calls to the same target with equal arguments.
+        # Contracts may use word builtins but cannot call user functions. Each
+        # user call site gets fresh slots even for identical arguments.
         if self.input_count is None:
             self.input_count = len(self.slots)
         node = self.nodes[key]
@@ -97,8 +118,8 @@ class Step(variant_calls.Lowerer):
         return body_terms.Terms([], pre, (value, marker), [])
 
 
-def lower(nodes, key, types):
-    worker = Step(nodes, types)
+def lower(nodes, key, types, *, allow_bitwise=False, rank_prefix=None):
+    worker = Step(nodes, types, allow_bitwise=allow_bitwise)
     terms = worker.function(key)
     edges = worker.edges
     if edges:
@@ -122,7 +143,14 @@ def lower(nodes, key, types):
             guard = z3.Not(enable(i))
             edge["guard"] = guard
             after = rank(nodes[edge["target"]], edge["arguments"], types)
-            edge["descent"] = descent(before, after)
+            if rank_prefix is not None:
+                edge["descent"] = (
+                    descent(before[:rank_prefix], after[:rank_prefix])
+                    if len(before) >= rank_prefix and len(after) >= rank_prefix
+                    else None
+                )
+            else:
+                edge["descent"] = descent(before, after)
             assumptions.append(z3.Implies(guard, edge["summary"]))
         hypothesis = z3.And(*assumptions)
         terms.post = [
@@ -133,7 +161,7 @@ def lower(nodes, key, types):
     return terms, edges
 
 
-def solve(compiler, data, info, nodes, profile):
+def solve(compiler, data, info, nodes, profile, *, rank_prefix=None):
     profile.max_active = variant_calls.MAX_ACTIVE
 
     def replay(key, slots):
@@ -156,15 +184,23 @@ def solve(compiler, data, info, nodes, profile):
             status="refuted", phase=phase, index=index, clause=clause, args=args
         )
         return call_replay.replay(
-            compiler, data, info, nodes, key, item, variants=True, profile=profile
+            compiler,
+            data,
+            info,
+            nodes,
+            key,
+            item,
+            variants=True,
+            profile=profile,
+            allow_bitwise=profile.allow_bitwise,
         )
 
     rows = induction.solve(
-        nodes, replay, lower=lambda ns, key: lower(ns, key, profile.types)
+        nodes, replay, variant_profile=profile, rank_prefix=rank_prefix
     )
     for row in rows:
         node = nodes[row["id"]]
-        row["rank"] = rank_indices(node, profile.types)
+        row["rank"] = rank_indices(node, profile.types, rank_prefix)
         for item in row["obligations"]:
             if item["args"] is not None:
                 item["args"] = profile.witness(node, item["args"])

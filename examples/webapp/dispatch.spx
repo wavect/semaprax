@@ -1,0 +1,31 @@
+module dispatch;
+
+variant Stage {
+    Ready,
+    Loaded,
+    Delivered,
+}
+
+record Shipment {
+    destination: string,
+    stage: Stage,
+}
+    requires string_len(destination) > 0
+
+record Parcel {
+    shipment_id: i64,
+    grams: i64,
+}
+    requires grams > 0
+
+record ParcelSummary {
+    title: string,
+    value: i64,
+    detail: string,
+    highlight: bool,
+}
+
+fn parcel_summary(count_rows: i64, sum_grams: i64) -> ParcelSummary
+{
+    ParcelSummary { title: "Weight in grams", value: sum_grams, detail: "Parcels: " + string_from_i64(count_rows), highlight: sum_grams > 20000 }
+}

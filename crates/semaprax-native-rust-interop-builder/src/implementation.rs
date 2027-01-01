@@ -72,12 +72,15 @@ use artifacts::{
 use canonical_input::*;
 use exact_replay::ExactReplay;
 use hir_analysis::*;
-use phase_a::{prepare_native_rust_interop_bounded, prepare_project_native_rust_interop_bounded};
+#[cfg(test)]
+use phase_a::prepare_native_rust_interop_bounded;
+use phase_a::prepare_project_native_rust_interop_bounded;
 #[cfg(test)]
 use phase_a::{
     prepare_native_rust_interop_with_test_limit, validate_native_unit_discard_bindings,
     validate_selected_scalar_closure,
 };
+pub(crate) use phase_a::{prepare_project_call_plan, prepare_source_call_plan};
 
 use capacity::{
     ast_child, hir_owned_capacity, hir_pre_resolve_capacity, scan_ast_capacity,
@@ -97,6 +100,24 @@ use crate::hir::{
     ResolvedImport, ResolvedImportFailure, ResolvedImportResultKind, ResolvedProgram,
     ResolvedStatement, ResolvedType,
 };
+
+// Match only reserved compiler identities after HIR validation. Do not
+// infer intrinsic behavior from source spellings or suffixes.
+fn word_operator(id: &str) -> Option<&'static str> {
+    match id {
+        "core.num.i64_bit_and" => Some("&"),
+        "core.num.i64_bit_or" => Some("|"),
+        "core.num.i64_bit_xor" => Some("^"),
+        "core.num.i64_bit_not" => Some("~"),
+        "core.num.i64_shl" => Some("<<"),
+        "core.num.i64_shr" => Some(">>"),
+        "core.num.i64_ushr" => Some(">>>"),
+        "core.num.i64_min" => Some("min"),
+        "core.num.i64_max" => Some("max"),
+        "core.num.i64_abs" => Some("abs"),
+        _ => None,
+    }
+}
 
 const SPEC_SCHEMA: &str = "semaprax.native-rust-interop-spec.v1";
 const DESCRIPTOR_SCHEMA: &str = "semaprax.native-rust-interop-descriptor.v1";
@@ -142,7 +163,7 @@ const MAX_FORMAT_NESTING: usize = MAX_SEMANTIC_EXPRESSION_DEPTH + 1;
 const MAX_JSON_DEPTH: usize = 8;
 const MAX_SEMANTIC_EXPRESSION_DEPTH: usize = 512;
 const MAX_CALL_DEPTH: usize = 32;
-const MAX_CALLS_PER_BRIDGE: usize = 4_096;
+pub(crate) const MAX_CALLS_PER_BRIDGE: usize = 4_096;
 const LIMIT_ROWS: [(&str, usize); 20] = [
     ("max_exports", MAX_EXPORTS),
     ("max_imports", MAX_IMPORTS),
@@ -349,6 +370,7 @@ pub(crate) struct PreparedNativeRustInterop {
     generated_header: String,
     generated_rust: String,
     private_ffi_source: String,
+    crossing_bounds: [u16; MAX_EXPORTS],
 }
 
 impl PreparedNativeRustInterop {
@@ -418,6 +440,7 @@ pub(crate) struct NativeRustInteropBundleFacts {
     manifest_path: PathBuf,
     manifest_digest: String,
     descriptor_digest: String,
+    crossing_bounds: [u16; MAX_EXPORTS],
 }
 
 /// Pure private phase-A preparation. It performs no filesystem, process, or
@@ -696,6 +719,19 @@ pub(crate) fn indexed_scalar_rust_method(
     result.map_err(|error| vec![error])
 }
 
+pub(crate) fn prepare_project_native_rust_interop(
+    program: &ResolvedProgram,
+    project_subject_bytes: &[u8],
+) -> Result<PreparedNativeRustInterop, Vec<Diagnostic>> {
+    let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
+        prepare_project_native_rust_interop_bounded(program, project_subject_bytes)
+    });
+    if overflowed {
+        return Err(vec![b109("max_builder_bytes", MAX_BUILDER_BYTES)]);
+    }
+    result.map_err(|error| vec![error])
+}
+
 pub(crate) fn build_project_native_rust_interop_bundle(
     program: &ResolvedProgram,
     project_subject_bytes: &[u8],
@@ -703,7 +739,7 @@ pub(crate) fn build_project_native_rust_interop_bundle(
 ) -> Result<NativeRustInteropBundleFacts, Vec<Diagnostic>> {
     reset_phase_b_error_materialization_observer();
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_BUILDER_BYTES, || {
-        let prepared = prepare_project_native_rust_interop_bounded(program, project_subject_bytes)?;
+        let prepared = phase_a::prepare_project_for_bundle(program, project_subject_bytes)?;
         let phase = prepare_phase_b_from_prepared(prepared, output, None, None)?;
         let mut hook = |_, _: &Path, _: &Path, _: &Path| {};
         build_prepared_phase_b_bounded(phase, output, &mut hook)

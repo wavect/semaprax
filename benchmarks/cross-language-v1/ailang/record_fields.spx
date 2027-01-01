@@ -1,0 +1,39 @@
+module record_fields;
+
+@id("record_fields.d")
+record D {
+    @id("record_fields.d.title")
+    title: Option<string>,
+    @id("record_fields.d.count")
+    count: Option<i64>,
+    @id("record_fields.d.active")
+    active: bool,
+}
+
+@id("record_fields.always_one")
+fn always_one(d: own D) -> i64
+    ensures result == 1
+{
+    1
+}
+
+@id("record_fields.dropped")
+fn dropped(d: own D) -> i64
+    ensures result == 1
+{
+    match own d {
+        D { title, count, active } => match own title {
+            Some(text) => match count {
+                Some(n) => 1,
+                None => if string_len(text) == 0 && !active { 0 } else { 1 },
+            },
+            None => 1,
+        },
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

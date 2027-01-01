@@ -62,6 +62,12 @@ A view of an owned String keeps its length in a `borrow Slice<u8>` parameter.
 `bytes_copy` is not widened: a longer view ends with
 [`semaprax.byte-buffer.v1` code 2](OWNED-BOUNDED-BYTE-BUFFER-V1.md).
 
+Native `str_contains` validates both views and then uses the shared
+length-delimited search. Single-byte queries use `memchr`, short patterns
+use bounded comparisons and long ones use Two-Way search. Matching takes
+constant scratch space and linear work even for a periodic near miss.
+It needs no prefix allocation. The resource limits above still apply.
+
 Combined staged stdout and stderr are limited to 1,048,576 bytes. Before the
 root executes, the adapter allocates one 2,097,152-byte block containing one
 full-capacity partition for each channel; allocation failure executes no source

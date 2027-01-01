@@ -1,0 +1,26 @@
+module scan;
+
+@id("scan.rows")
+fn scanRows(seed: i64) -> i64 {
+    let text = "aé|日🙂|z\n".repeat(4096 + seed);
+    let mut fields = 0;
+    for c in text {
+        if c == '|' || c == '\n' {
+            fields = fields + 1;
+        }
+    }
+    fields
+}
+
+@id("scan.main")
+fn main() -> i64 {
+    println("ready");
+    println(scanRows(0));
+    println(scanRows(1));
+    println(scanRows(2));
+    println(scanRows(3));
+    println(scanRows(4));
+    println(scanRows(5));
+    println(scanRows(6));
+    0
+}

@@ -1,0 +1,9 @@
+module countdown
+export type Countdown = { count: int, enabled: bool }
+export pure func down(d: Countdown) -> bool
+  requires { d.count >= 0 }
+  ensures { result == d.enabled }
+{
+  if d.count == 0 then d.enabled
+  else down({count: d.count - 1, enabled: d.enabled})
+}

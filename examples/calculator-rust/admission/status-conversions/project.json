@@ -1,0 +1,43 @@
+{
+  "facades": {
+    "after": {
+      "bytes": 16148,
+      "sha256": "sha256:d9270bd09666104edae714638ef94dadf844b675a3bee10937ea7cc8ca279deb"
+    },
+    "before": {
+      "bytes": 19675,
+      "sha256": "sha256:1733b668109494b4d9a665f54b94611b2173ab5073172fa2e98245f188293a77"
+    }
+  },
+  "inner": {
+    "bundle_digest": "sha256:25bd3171075f1e06e1ffe489dca58c9f86a462546a8731f9118cd64fcf1fe116",
+    "descriptor_digest": "sha256:5a06f2085bd49ae5007b3e9c514c9ed4594ce65adb1c546d635c6161f984ef83"
+  },
+  "source": {
+    "project": "calculator",
+    "revision": "sha256:8576caa566cb7f0d265354927c5bc7b481146f05e616f76917f340b4af26f053"
+  },
+  "target": "aarch64-apple-darwin",
+  "tokenizers": {
+    "cl100k_base": {
+      "encoding": "cl100k_base",
+      "tokens": {
+        "after": 4846,
+        "before": 5792
+      },
+      "version": "0.12.0",
+      "vocab_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocab_size": 100277
+    },
+    "o200k_base": {
+      "encoding": "o200k_base",
+      "tokens": {
+        "after": 4776,
+        "before": 5634
+      },
+      "version": "0.12.0",
+      "vocab_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocab_size": 200019
+    }
+  }
+}

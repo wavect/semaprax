@@ -11,7 +11,8 @@ fn task_defaults() -> TaskDefaults { TaskDefaults { points: 3 } }
 
 #[test]
 fn editable_defaults_are_only_create_form_metadata() {
-    let path = write_temp("defaults", &format!("{ENTITY}{DEFAULTS}"));
+    let source = format!("{ENTITY}{DEFAULTS}");
+    let path = write_temp("defaults", &source);
     let p = generate(&path).unwrap();
     let plain = generate(&write_temp("defaults-free", ENTITY)).unwrap();
     let js = schema(&p);
@@ -23,8 +24,8 @@ fn editable_defaults_are_only_create_form_metadata() {
     let defaults = ",\n    defaults: [\n      { name: \"points\", value: 3n },\n    ]";
     assert_eq!(js.matches(defaults).count(), 1);
     assert_eq!(
-        js.replace(defaults, "").lines().skip(2).collect::<Vec<_>>(),
-        schema(&plain).lines().skip(2).collect::<Vec<_>>()
+        schema_body(&p, &source).replacen(defaults, "", 1),
+        schema_body(&plain, ENTITY)
     );
     let scalar = generate(&write_temp(
         "scalar-defaults",
@@ -165,5 +166,37 @@ fn task_defaults() -> TaskDefaults {{ TaskDefaults {{ {value} }} }}"
         let errors = generate(&write_temp(&format!("defaults-{name}"), &source)).unwrap_err();
         assert_eq!(errors[0].code, "SPX-WA102", "{name}: {errors:?}");
         assert!(errors[0].message.contains("defaults"), "{errors:?}");
+    }
+}
+
+#[test]
+fn locked_defaults_emit_lock_and_keep_restrictions() {
+    let locked = DEFAULTS.replace("TaskDefaults", "TaskLockedDefaults");
+    let source = format!("{ENTITY}{locked}");
+    let generated = generate(&write_temp("locked-defaults", &source)).unwrap();
+    let js = schema(&generated);
+    assert!(js.contains(r#"{ name: "points", value: 3n, locked: true }"#));
+    assert!(!js.contains("TaskLockedDefaults"));
+    for (name, invalid) in [
+        (
+            "parameter",
+            locked.replace("task_defaults()", "task_defaults(points: i64)"),
+        ),
+        ("expression", locked.replace("points: 3", "points: 1 + 2")),
+        ("unknown", locked.replace("points", "missing")),
+        (
+            "contract",
+            locked.replace(
+                "-> TaskLockedDefaults {",
+                "-> TaskLockedDefaults requires true {",
+            ),
+        ),
+    ] {
+        let errors = generate(&write_temp(
+            &format!("locked-defaults-{name}"),
+            &format!("{ENTITY}{invalid}"),
+        ))
+        .unwrap_err();
+        assert_eq!(errors[0].code, "SPX-WA102", "{name}: {errors:?}");
     }
 }

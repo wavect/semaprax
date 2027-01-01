@@ -1,0 +1,17 @@
+module record_fields
+import std/option (Option, Some, None)
+export type D = { title: Option[string], count: Option[int], active: bool }
+export pure func always_one(d: D) -> int
+  ensures { result == 1 }
+{ 1 }
+export pure func dropped(d: D) -> int
+  ensures { result == 1 }
+{
+  match d.title {
+    Some(text) => match d.count {
+      Some(n) => 1,
+      None => if text == "" && !d.active then 0 else 1
+    },
+    None => 1
+  }
+}

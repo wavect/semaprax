@@ -1,10 +1,10 @@
-//! Initial values for fresh browser controls, never defaults for HTTP input.
+//! Initial form values. Locked fields also constrain complete HTTP write proposals.
 use super::{shape_error, translate::js_string, Entity, Function, Translator, Ty};
 use crate::ast::{ExprKind, UnaryOp};
 use crate::diagnostic::Diagnostic;
 use std::collections::BTreeMap;
 
-pub(super) const HELP: &str = "use a pure zero-argument <entity>_defaults returning a direct <RecordName>Defaults literal with one or more matching bool, i64 or single-line string fields; omit references and workflow fields";
+pub(super) const HELP: &str = "use a pure zero-argument <entity>_defaults returning a direct <RecordName>Defaults or <RecordName>LockedDefaults literal with one or more matching bool, i64 or single-line string fields; omit references and workflow fields";
 
 fn literal(ty: &Ty, expr: &ExprKind) -> Option<String> {
     match (ty, expr) {
@@ -33,6 +33,7 @@ pub(super) fn project(
     function: &Function,
     owner: &Entity,
     record: &Entity,
+    locked: bool,
 ) -> Result<Vec<String>, Vec<Diagnostic>> {
     let invalid = |reason: &str| {
         vec![shape_error(
@@ -59,8 +60,9 @@ pub(super) fn project(
             .remove(field.name.as_str())
             .and_then(|ty| literal(ty, &field.value.kind))
             .ok_or_else(|| invalid("expected a supported literal for each default"))?;
+        let lock = if locked { ", locked: true" } else { "" };
         result.push(format!(
-            "{{ name: {}, value: {value} }}",
+            "{{ name: {}, value: {value}{lock} }}",
             js_string(&field.name)
         ));
     }

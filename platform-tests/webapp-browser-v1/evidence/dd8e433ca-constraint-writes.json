@@ -1,0 +1,61 @@
+{
+  "baseline": "ba3e2d1fe707dc6641a89fc9fed679afc5d806f0",
+  "candidate": "dd8e433ca21eaff344fd289b3aa4ac691bf97589",
+  "measurement": "57760f971ebb25cad1b67a239e0cc18f71b58d7e",
+  "compilerLibrary": "cached libsemaprax-a1525af492079d53.rlib",
+  "node": "v24.15.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "rows": 1024,
+  "warmupPairs": 2,
+  "measuredPairs": 6,
+  "alternating": true,
+  "success": {
+    "baseline": {
+      "samplesMs": [
+        53.049,
+        60.677,
+        50.194,
+        50.184,
+        59.286,
+        68.98
+      ],
+      "medianMs": 56.167500000000004
+    },
+    "candidate": {
+      "samplesMs": [
+        16.536,
+        15.298,
+        15.071,
+        17.257,
+        14.84,
+        14.805
+      ],
+      "medianMs": 15.1845
+    }
+  },
+  "lateFailure": {
+    "baseline": {
+      "samplesMs": [
+        35.258,
+        34.048,
+        39.853,
+        35.306,
+        35.552,
+        34.449
+      ],
+      "medianMs": 35.282
+    },
+    "candidate": {
+      "samplesMs": [
+        0.494,
+        0.543,
+        0.551,
+        0.407,
+        0.459,
+        0.364
+      ],
+      "medianMs": 0.47650000000000003
+    }
+  }
+}

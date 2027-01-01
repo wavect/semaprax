@@ -38,6 +38,20 @@ fn ordered_results_and_stable_graph() {
     assert!(json.contains("app.main.scoped_pair.right"));
     let c = codegen::emit_c(&program).unwrap();
     assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+    let slot = "struct spx_pair_scope *pair_scope;";
+    assert_eq!(c.matches(slot).count(), 1);
+    let plain = PAIR.replace(
+        "let pair = parallel(twice(n), next(1));\n    pair.left * 10 + pair.right",
+        "twice(n) * 10 + next(1)",
+    );
+    let serial = codegen::emit_c(&parse(&plain, path).unwrap()).unwrap();
+    assert!(!serial.contains("spx_pair_scope"));
+    for tls in ["_Thread_local", "thread_local", "__thread"] {
+        assert!(
+            !c.contains(tls),
+            "unexpected TLS in standalone pair C: {tls}"
+        );
+    }
 }
 
 #[test]
@@ -191,7 +205,7 @@ static int create_probe(pthread_t *worker, const pthread_attr_t *attr,
                         void *(*call)(void *), void *input) {
     ++attempts;
     if (live) abort();
-    if (mode() == 'F') return EAGAIN;
+    if (mode() == 'F' || (mode() == 'R' && attempts == 2)) return EAGAIN;
     int rc = pthread_create(worker, attr, call, input);
     if (!rc) ++live;
     return rc;
@@ -236,8 +250,8 @@ fn scoped_worker_exhaustion_preserves_serial_order_without_replaying_children() 
         let instrumented = c
             .replace(signature, &format!("{signature}\n    atomic_fetch_add(spx_param_0 == 1 ? &right_entries : &left_entries, 1);"))
             .replace("if (ctx->trace == NULL && sizeof(struct spx_context)", "if (mode() != 'S' && ctx->trace == NULL && sizeof(struct spx_context)")
-            .replace("pthread_create(&worker,", "create_probe(&worker,")
-            .replace("pthread_join(worker,", "join_probe(worker,")
+            .replace("pthread_create(", "create_probe(")
+            .replace("pthread_join(", "join_probe(")
             .replace("int main(void) {", "int main(void) { alarm(15); if (atexit(report)) abort();");
         let fixture = Fixture::new(&source);
         let exe = fixture.root.join("pair-exhaustion");
@@ -280,7 +294,7 @@ fn scoped_worker_exhaustion_preserves_serial_order_without_replaying_children() 
     }
 }
 
-/// Bend #2382, reduced to one split. The same loop runs all six paths.
+/// Bend #2382, reduced to one split. Compare serial, bound and unbound dispatch.
 #[cfg(unix)]
 #[test]
 fn reachable_pair_dispatches_only_on_taken_iterations() {
@@ -332,40 +346,65 @@ fn main() -> i64 { walk(0, 0) }
         c.matches("spx_status = spx_scoped_pair(spx_ctx,").count(),
         1
     );
-    // Check the precise summand on each entry, too. Each right-hand
-    // worker must have joined before the following split can start.
+    // Check the summand and execution thread on every entry. With reuse
+    // refused (R), only the first right call should run on a worker.
+    let bind = "spx_ctx.pair_scope = &spx_scope;";
+    let clear = "spx_ctx.pair_scope = NULL;";
+    assert_eq!(c.matches(clear).count(), 1);
+    assert_eq!(c.matches(bind).count(), 1);
+    let binding = r#"
+    struct spx_context zero = {0};
+    if (!spx_context_is_canonical_zero(&zero)) abort();
+    zero.pair_scope = &spx_scope;
+    if (spx_context_is_canonical_zero(&zero)) abort();
+    spx_ctx.pair_scope = mode() == 'U' ? NULL : &spx_scope;
+"#;
     let entry = r#"
     int index = atomic_fetch_add(spx_param_0 > 0 ? &left_entries : &right_entries, 1);
     int expected = atoi(getenv("PAIR_TAKEN")) == 1 ? 17 : 32 - index;
     if (spx_param_0 != expected && spx_param_0 != -expected) abort();
+    int on_worker = spx_param_0 < 0 && mode() != 'S' && (mode() != 'R' || index == 0);
+    if (on_worker == on_entry_thread) abort();
+    // Serial fallback uses the caller context. Worker contexts must never inherit its scope.
+    if ((spx_ctx->pair_scope != NULL) != (on_entry_thread && mode() != 'U')) abort();
 "#;
     let instrumented = c
-        .replace(walk, &format!("{walk}\n    spx_param_0 = atoi(getenv(\"PAIR_TAKEN\")); spx_param_1 = mode() == 'W';"))
+        .replace(walk, &format!("{walk}\n    spx_param_0 = atoi(getenv(\"PAIR_TAKEN\")); spx_param_1 = mode() != 'S';"))
         .replace(leaf, &format!("{leaf}{entry}"))
-        .replace("pthread_create(&worker,", "create_probe(&worker,")
-        .replace("pthread_join(worker,", "join_probe(worker,")
-        .replace("int main(void) {", "int main(void) { alarm(15); if (atexit(report)) abort();");
+        .replace(bind, binding)
+        .replace("pthread_create(", "create_probe(")
+        .replace("pthread_join(", "join_probe(")
+        .replace("int main(void) {", "int main(void) { on_entry_thread = 1; alarm(15); if (atexit(report)) abort();");
     let fixture = Fixture::new(source);
     let exe = fixture.root.join("pair-reachability");
-    codegen::compile_native_executable(&format!("{DISPATCH_PROBE}{instrumented}"), &exe).unwrap();
+    let probe =
+        format!("{DISPATCH_PROBE}static _Thread_local int on_entry_thread;\n{instrumented}");
+    codegen::compile_native_executable(&probe, &exe).unwrap();
 
     // Independent word arithmetic without the source's split or remainder.
     let expected = (1..=32)
         .rev()
         .fold(1_u32, |acc, n| acc.wrapping_mul(31).wrapping_add(n));
     for taken in [0, 1, 32] {
-        for mode in ["S", "W"] {
+        let bound = taken.min(2);
+        // Unbound calls retain one fresh worker per split. Refuse only
+        // attempt two so any retry during the remaining splits is visible.
+        for (mode, attempts, joins) in [
+            ("S", 0, 0),
+            ("W", bound, bound),
+            ("U", taken, taken),
+            ("R", bound, taken.min(1)),
+        ] {
             let out = std::process::Command::new(&exe)
                 .env("PAIR_MODE", mode)
                 .env("PAIR_TAKEN", taken.to_string())
                 .output()
                 .unwrap();
-            let workers = if mode == "W" { taken } else { 0 };
             assert!(out.status.success(), "{mode}/{taken} {out:?}");
             assert_eq!(out.stdout, format!("{expected}\n").as_bytes());
             assert_eq!(
                 out.stderr,
-                format!("dispatch={workers},{workers},{taken},{taken}\n").as_bytes(),
+                format!("dispatch={attempts},{joins},{taken},{taken}\n").as_bytes(),
                 "{mode}/{taken}"
             );
         }
@@ -702,4 +741,120 @@ fn pair_binding_revalidates_edited_projections_and_new_readers() {
         p = semaprax::check(&canonical, path).unwrap();
         assert_eq!(format::canonical(&p), canonical);
     }
+}
+
+#[path = "scoped_pair/reused.rs"]
+mod reused;
+
+const COUNTDOWN_PAIR: &str = r#"module app.main;
+
+@id("double")
+fn twice(x: i64) -> i64 {
+    let mut acc = x;
+    let mut count = 3;
+    while count > 0 {
+        count = count - 1;
+        acc = acc + count;
+    }
+    acc
+}
+
+@id("step")
+fn next(x: i64) -> i64
+    requires x > 0
+    ensures result > x
+{ x + 1 }
+
+@id("main")
+fn main() -> i64 {
+    let pair = parallel(twice(2), next(1));
+    pair.left * 10 + pair.right
+}
+"#;
+
+#[test]
+fn countdown_pair_formats_roundtrips_and_emits_worker() {
+    let path = Path::new("countdown-pair.spx");
+    for source in [
+        COUNTDOWN_PAIR.to_owned(),
+        COUNTDOWN_PAIR.replace(
+            "let mut acc = x;\n    let mut count = 3;",
+            "let mut count = 3;\n    let mut acc = x;",
+        ),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 0;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 16777216;"),
+    ] {
+        let program = parse(&source, path).unwrap();
+        let text = format::canonical(&program);
+        let again = parse(&text, path).unwrap();
+        assert_eq!(format::canonical(&again), text);
+        assert_eq!(
+            graph::to_json(&program).unwrap(),
+            graph::to_json(&again).unwrap()
+        );
+        assert!(text.contains("parallel(twice(2), next(1))"), "{text}");
+        let c = codegen::emit_c(&program).unwrap();
+        assert!(c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
+        assert!(c.contains("struct spx_pair_scope *pair_scope;"));
+    }
+}
+
+#[test]
+fn countdown_pair_refuses_unbounded_or_nonleaf_shapes() {
+    let path = Path::new("countdown-pair.spx");
+    for source in [
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = 16777217;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = -1;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut count = x;"),
+        COUNTDOWN_PAIR.replace("let mut acc = x;", "let acc = x;"),
+        COUNTDOWN_PAIR.replace("let mut acc = x;", "let mut acc = 1;"),
+        COUNTDOWN_PAIR.replace("let mut count = 3;", "let mut acc = 3;"),
+        COUNTDOWN_PAIR.replace("count > 0", "count >= 0"),
+        COUNTDOWN_PAIR.replace("count = count - 1;", "count = count - 2;"),
+        COUNTDOWN_PAIR.replace("acc = acc + count;", "acc = next(acc);"),
+        COUNTDOWN_PAIR.replace(
+            "acc = acc + count;",
+            "acc = acc + count; count = count - 1;",
+        ),
+        COUNTDOWN_PAIR.replace("    acc\n}", "    acc + 1\n}"),
+    ] {
+        let diagnostic = parse(&source, path).unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-P198", "{source}\n{diagnostic:?}");
+    }
+}
+
+#[test]
+fn countdown_pair_executes_and_keeps_first_failure() {
+    default_prints(COUNTDOWN_PAIR, 52, "");
+    let left = COUNTDOWN_PAIR.replace("acc = acc + count;", "acc = acc / count;");
+    default_fails(&left, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    let both = left.replace("next(1)", "next(0)");
+    default_fails(&both, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    default_fails(
+        &COUNTDOWN_PAIR.replace("next(1)", "next(0)"),
+        ["requires x > 0"; 2],
+        "semaprax.contract.v1 1",
+    );
+}
+
+#[test]
+fn countdown_pair_rechecks_the_resolved_worker_before_dispatch() {
+    // Replace a parsed target after the pair has been recognized. The new
+    // body is an ordinary legal loop, outside the worker admission rule.
+    let path = Path::new("edited-pair.spx");
+    let mut program = parse(COUNTDOWN_PAIR, path).unwrap();
+    let mut ordinary = parse(
+        &COUNTDOWN_PAIR
+            .replace("count = count - 1", "count = count - 2")
+            .replace("let pair = parallel(twice(2), next(1));", "")
+            .replace("pair.left * 10 + pair.right", "twice(2)"),
+        path,
+    )
+    .unwrap();
+    std::mem::swap(
+        &mut program.functions[0].body,
+        &mut ordinary.functions[0].body,
+    );
+    let c = codegen::emit_c(&program).unwrap();
+    assert!(!c.contains("spx_status = spx_scoped_pair(spx_ctx,"));
 }

@@ -463,6 +463,22 @@ regenerates this plan from the original stdin. It follows the same digest
 syntax, failure exits, output and read-only rules as `preview`. Insufficient
 report budget refuses the entire response. See the [executable cases](../tests/projections/editor_buffer/markers.rs).
 
+### Explicit source formatting
+
+`semaprax fmt --explicit <file.spx> [--check [--json|--edits]]` keeps
+compiler-provided functions in the source, even for a standalone file.
+Use it for ordinary SEMAPRAX modules under the nested examples gate.
+
+```sh
+semaprax fmt --explicit examples/webapp/workboard.spx --check
+```
+
+The formatter preserves comments, uses the nearest Project's record
+context when applicable and reads the result back before staging a write.
+A library module needs no `main`. The usual `--check` reports inspect the
+expanded text without writing. Omit `--check` to apply it. Ordinary
+[`fmt` shortening](TEXT-TOOLKIT-V1.md) and `--compact` are unchanged.
+
 ### Compact formatter profile
 
 `semaprax fmt --compact <file.spx> [--check [--json|--edits]]` opts a

@@ -1184,7 +1184,11 @@ fn emit_for_runtime(
             aggregate::emit_scalar_exports_with_static_text(program, scalar_exports, static_utf8)
         };
     }
-    aggregate::conversions::validate_public_profile(program, has_public_profile)?;
+    aggregate::conversions::validate_export_conversions(
+        program,
+        has_public_profile,
+        !scalar_exports.is_empty() && text_exports.is_empty(),
+    )?;
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
     if uses_list && (!web_package || has_public_profile || aggregate::list_ops::is_closed(program))
     {
@@ -1231,7 +1235,9 @@ fn emit_for_runtime(
         if has_public_profile {
             if !scalar_exports.is_empty()
                 && text_exports.is_empty()
-                && (has_authored_aggregate || !concrete_variants.is_empty())
+                && (has_authored_aggregate
+                    || !concrete_variants.is_empty()
+                    || aggregate::conversions::program_uses_float_conversion(program))
                 && concrete_variants
                     .layouts()
                     .all(|layout| scalar_exports::internal_copy_variant(program, &layout.instance))

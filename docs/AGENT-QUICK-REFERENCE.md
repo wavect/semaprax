@@ -38,8 +38,19 @@ The installed compiler prints this page verbatim with
    Use `--json` only when you need exact revision and relationship fields.
    After an edit, `semaprax test <project-dir> --coverage` lists functions and
    branches no test ran. `semaprax properties <file> --strict` samples each
-   function inside its `requires` ranges and exits 1 when it must skip one,
-   such as a function with effects ([Property Tests](PROPERTY-TESTS-V1.md)).
+   function inside its `requires` ranges and reports incomplete or failed
+   samples ([Property Tests](PROPERTY-TESTS-V1.md)). Add `--brief` for a
+   deterministic compact bulk JSON projection with the same sampling, status
+   and stderr. `--max-bytes` still bounds the full report first.
+   To [sample a generic function](PROPERTY-TESTS-V1.md#sample-a-generic-function),
+   use `properties <file> --instance <template-id> i64,bool --strict`.
+   Repeat `--instance` for another concrete type vector.
+   A [flat record](PROPERTY-TESTS-V1.md#optional-inputs) can mix required
+   and optional integer, boolean and text fields. Check `counterexample`
+   for the record literal that reproduced the failure. For all-boolean
+   records, `properties <file> --guided <stable-id> --strict` can cover
+   every combination, including absent optional fields. Check `complete` and
+   the exit status.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
@@ -205,7 +216,8 @@ Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
 `u8_from_i64`; `char_from_u8` takes any byte value (not code points);
 `char_from_i64` takes `0..=0x10FFFF` except `0xD800..=0xDFFF`, NUL included
 (qualification pending). Out of range: `semaprax.convert.v1` code 1. Every
-engine runs them; public Wasm exports refuse float ones (`SPX-W116`).
+engine runs them. Scalar Wasm exports admit `f64_from_i64` and refuse
+`i64_from_f64` (`SPX-W116`).
 `%` takes i64, i32, u8 and usize; a zero divisor fails, and so does signed
 `MIN % -1`.
 
@@ -759,7 +771,10 @@ fn main() -> i64
 | `string_split(s, sep)`, `string_lines(s)`, `string_words(s)` | `Vec<string>`; `s.split(x)`, `s.lines()`, `s.words()` at runs of whitespace |
 | `string_scalar_at(s, i)`, `string_byte_offset(s, i)` | `i64` code point or UTF-8 byte offset at scalar ordinal `i`. Only the offset includes the end. Missing gives −1 |
 | `string_find_scalar(s, c, i)` | `i64` ordinal of `char` c at or after scalar ordinal i, or −1. Also `s.find_scalar(c, i)` |
+| `string_substring(s, start, end)` | Owned string from clipped half-open scalar bounds. Reversed gives empty. Also `s.substring(start, end)` |
+| `string_char_at_or(s, i, fallback)` | Owned one-scalar string or full fallback when absent. Also `s.char_at_or(i, fallback)`. Inputs evaluate left to right |
 | `string_count(s, part)` | `i64`; `s.count(x)`, without overlap |
+| `string_strip_prefix(s, x)`, `string_strip_suffix(s, x)` | Borrow text and literal, return owned string after removing one matching prefix or suffix; miss or empty leaves text unchanged. Also `s.strip_prefix(x)`, `s.strip_suffix(x)` |
 | `string_join(v, sep)`, `string_ends_with`, `string_repeat`, `string_replace`, `string_pad_left`/`_right`, `char_is_{digit,alpha,alnum,whitespace,upper,lower}(c)` | provided |
 | `string_to_i64`, `string_to_f64` | `(s: string) -> Option<i64>` optional `-`, then digits only / `Option<f64>`, also of `1.5e-7` |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
@@ -1288,7 +1303,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | println(a, b)|SPX-T203|println("{} {}", a, b); one value alone is println(a)|
 | read_file, fs_read_utf8, getenv|SPX-T203|file_read_text(path); env_get_or("NAME", "fallback") with run --allow-env NAME|
 | {:x}, {0}, {:?}, {:8.3} in string_format|SPX-T204|{}, {:.2}, {:>6}, {:<4}, {:05}: string_format("{:.2} {:>6} {:<4}{:05}", 19.987, 42, 7, 7)|
-| a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
+| largest<bool>(true, false) when body uses a > b|SPX-T208|largest<i64>(1, 2) works; bool has no > operator|
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<K, V> with V an Option, a variant with owned payloads or a record of another module|SPX-T274|For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
@@ -1444,7 +1459,7 @@ Bundled std.*: 0.1.0; unknown packages/ranges: SPX-J121; separate resolution.
 `[targets] matrix = ["wasm32"]`: native refuses, SPX-J122.
 [Tables](PACKAGE-MANIFEST-V1.md); [frozen v1](PROJECT-MANIFEST-V1.md).
 
-Immediately after `module`: `use function @id("calculator.add") from calculator.core as add;`.
+Immediately after `module`: `use function @id("calculator.add") from calculator.core as add;`. For several same-kind imports from one module, write `use function from calculator.core { "calculator.add" as add, "calculator.sub" as sub };`; `fmt` expands the group to ordinary imports.
 Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Keep aggregates local unless the profile admits them.

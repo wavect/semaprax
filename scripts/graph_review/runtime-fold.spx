@@ -1,0 +1,25 @@
+module folds;
+
+@id("folds.fold")
+fn fold(seed: i64, steps: i64) -> i64
+    requires seed >= 0 && seed < 1000003
+    requires steps >= 0 && steps <= 16777216
+    ensures result >= 0 && result < 1000003
+{
+    let mut acc = seed;
+    let mut count = steps;
+    while count > 0 {
+        count = count - 1;
+        acc = (acc * 31 + count) % 1000003;
+    }
+    acc
+}
+
+@id("folds.main")
+fn main() -> i64
+    ensures result == 155020
+{
+    let a = fold(1, 9000001);
+    let b = fold(17, 700007);
+    fold(a, 5000003 + b)
+}

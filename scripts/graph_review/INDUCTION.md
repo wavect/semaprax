@@ -69,27 +69,42 @@ See [five live repair controls](test_recursive_repair.py).
 
 ## Induction rule
 
-1. Require one module graph v10 or v15 with explicit persistent function
-   identities. Resolve body calls by declaration and graph expression ID.
+1. Require one module graph v10, v15 or v16 with explicit persistent function
+   identities. The v16 path translates [guarded scalar matches](VERIFY-CONTRACTS.md#guarded-scalar-matches)
+   before checking descent. A recursive call inside an arm must decrease
+   whenever that arm runs. Resolve body calls by declaration and graph expression ID.
    Build the transitive call graph and group mutually reachable functions.
    Direct self-calls form recursive edges too.
-2. Every called function supplies its result expression via its first
-   guarantee, `ensures result == expression`. The expression can depend on
-   arguments but cannot use `result`. Contracts must be call-free. Every
-   function needs a guarantee to earn a proof. Missing summaries,
+2. Every called scalar function supplies its first guarantee as
+   `ensures result == expression` or a signed bound `result >= expression`
+   or `result <= expression`. The expression can depend on
+   arguments but cannot use `result`, including inside builtin operands.
+   Contracts admit the supported signed i64 [word operations](VERIFY-CONTRACTS.md#scalar-word-helpers).
+   User calls are excluded even inside a builtin argument. Every function needs a guarantee to
+   earn a proof. Missing summaries,
    unsupported expressions and unknown solver results never justify
    an induction hypothesis.
 3. For each root check ordered requirement safety and require an
    inhabited domain. Check argument evaluation, callee requirements,
    arithmetic and the result expression in a fresh binding environment.
-   Use the proposed result at each call. Check every guarantee against
-   the actual one-step body, including the proposed result equation.
+   For equality use the proposed result at each call. For a lower
+   bound, take the signed maximum of the bound and a fresh arbitrary
+   word. For an upper bound take the signed minimum. Every allowed
+   answer is reachable by choosing that word. This remains true at
+   both signed extremes. Different calls get independent words, so
+   a client cannot assume that two calls agree from a bound alone.
+   Check every guarantee against the actual one-step body. A loose
+   bound can leave a caller incomplete even when the body is correct.
+   Use [scalar uniqueness](VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer)
+   to check whether the full contract permits multiple answers.
 4. To recover reachability, add a distinct Boolean marker to each call's
    safety condition. Establish body safety with all markers true first.
    Disable exactly one marker. Safety then fails precisely on paths
    requiring that call. This retains the conditional and short-circuit
    semantics of the checked lowering. A call in an untaken branch
-   imposes no descent condition on that input.
+   imposes no descent condition on that input. The checker evaluates builtins
+   as scalar operations. A user call in either operand still contributes
+   its own reachability and descent obligation.
 5. On each reachable edge inside a recursive group, form a tuple from
    **all signed 64-bit parameters in declaration order**. Require
    matching nonempty arity, nonnegative values on both sides and strict
@@ -141,10 +156,20 @@ and the combined full digest. For both tools `--verify` regenerates the
 full report and demands exact bytes. Only full receipts qualify. Never
 redirect stdout onto a source file or a receipt you still need.
 
+The [module checker](VERIFY-CONTRACTS.md#choose-the-countdown-parameters)
+can explicitly select a prefix of the signed tuple. This standalone
+command always uses the complete tuple.
+
 ## Resource and trust limits
 
 Inputs are pure, by-value `bool` and `i64` functions in the
-[scalar expression subset](BODY_PROOF.md#limits-and-trust). Use
+[scalar expression subset](BODY_PROOF.md#limits-and-trust), including signed
+AND, OR, XOR, complement, shifts, minimum, maximum and checked magnitude
+in bodies, requirements and guarantees.
+Every operand must be safe, even when a mask clears its bits. A reached
+shift requires a count from 0 through 63. Builtin identities and signatures
+must be unambiguous. Concrete replay independently evaluates these operations
+and checks the result against the interpreter trace. Use
 [call verification](CALL_PROOF.md) for nonrecursive generic instances.
 There is no cross-module or generic induction in this command.
 

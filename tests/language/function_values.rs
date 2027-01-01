@@ -251,3 +251,45 @@ module test.cycle;
         "function value candidate dependencies contain a cycle"
     );
 }
+
+#[test]
+fn function_values_effectful_target_explains_pure_callback_requirement() {
+    let source = r#"module test.effectful_callback;
+@id("fv.effect") fn effect(value:i64)->i64 uses { process.stdout.write } { println("side effect"); value }
+@id("fv.apply") fn apply(callback:fn(i64)->i64)->i64 { callback(1) }
+@id("fv.main") fn main()->i64 { apply(effect) }
+"#;
+    let errors = semaprax::check(source, "effectful-callback.spx").unwrap_err();
+    let error = errors.iter().find(|d| d.code == "SPX-T202").unwrap();
+    let help = error.help.as_deref().unwrap();
+    assert!(
+        help.contains("process.stdout.write")
+            && help.contains("pure")
+            && help.contains("fn(i64) -> i64"),
+        "{help}"
+    );
+    assert!(error.to_string().contains("process.stdout.write"));
+    assert!(error.json().contains("process.stdout.write"));
+    assert!(error.related.is_some());
+    let unknown = source.replace("apply(effect)", "apply(missing)");
+    let errors = semaprax::check(&unknown, "unknown.spx").unwrap_err();
+    let error = errors.iter().find(|d| d.code == "SPX-T202").unwrap();
+    assert!(!error
+        .help
+        .as_deref()
+        .unwrap_or("")
+        .contains("process.stdout.write"));
+    checked(
+        &source
+            .replace(" uses { process.stdout.write }", "")
+            .replace("println(\"side effect\"); ", ""),
+    );
+    checked(
+        &source
+            .replace("apply(effect)", "let effect = pure; apply(effect)")
+            .replace(
+                "@id(\"fv.apply\")",
+                "@id(\"fv.pure\") fn pure(value:i64)->i64 { value }\n@id(\"fv.apply\")",
+            ),
+    );
+}

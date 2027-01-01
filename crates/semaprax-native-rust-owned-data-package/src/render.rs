@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::descriptor::{json_string, Descriptor, ParameterKind, ResultKind};
+use super::descriptor::{json_string, Descriptor, Export, ParameterKind, ResultKind};
 use super::{
     descriptor_digest_for_schema, raw_sha256, HostTarget, PackageError, PackageMode,
     NATIVE_RUST_NESTED_OWNED_RECORD_SDK_SCHEMA, NATIVE_RUST_OWNED_DATA_SDK_SCHEMA,
@@ -22,6 +22,23 @@ pub(crate) fn render_sources(
     target: HostTarget,
     mode: PackageMode,
 ) -> Sources {
+    sources(descriptor, target, mode, descriptor_bound(mode))
+}
+
+pub(super) fn render_bound_sources(
+    descriptor: &Descriptor,
+    target: HostTarget,
+    mode: PackageMode,
+) -> Sources {
+    sources(descriptor, target, mode, true)
+}
+
+fn sources(
+    descriptor: &Descriptor,
+    target: HostTarget,
+    mode: PackageMode,
+    call_error_traits: bool,
+) -> Sources {
     let cargo_toml = format!(
         "[package]\nname = \"{OWNED_CRATE_NAME}\"\nversion = \"{OWNED_CRATE_VERSION}\"\nedition = \"2021\"\nrust-version = \"1.85\"\npublish = false\nbuild = \"build.rs\"\n\n[lib]\npath = \"lib.rs\"\n\n[workspace]\n"
     );
@@ -29,27 +46,32 @@ pub(crate) fn render_sources(
     Sources {
         cargo_toml,
         build_rs,
-        lib_rs: render_lib(descriptor),
+        lib_rs: render_lib(descriptor, call_error_traits),
         ffi_rs: render_ffi(descriptor, mode),
     }
 }
 
-fn render_lib(descriptor: &Descriptor) -> String {
+pub(super) fn render_signature(output: &mut String, export: &Export) {
+    write!(output, "pub fn {}(&mut self", export.rust_method_name).unwrap();
+    for (index, parameter) in export.parameters.iter().enumerate() {
+        write!(output, ",arg_{index}:{}", rust_parameter(parameter.kind)).unwrap();
+    }
+    write!(
+        output,
+        ")->Result<{},CallError>",
+        rust_result(export.result)
+    )
+    .unwrap();
+}
+
+fn render_lib(descriptor: &Descriptor, call_error_traits: bool) -> String {
     let mut output = String::from(
         "#[path=\"owned_data_ffi.rs\"]mod ffi;\nmod safe_api{#![forbid(unsafe_code)]\nuse super::ffi;\n#[derive(Clone,Copy,Debug,Eq,PartialEq)]pub enum CallError{SemanticFailure,AdapterRejected,HostFailure}\npub struct NativeRustOwnedDataSdk{context:ffi::Context}\nimpl NativeRustOwnedDataSdk{pub fn new()->Result<Self,CallError>{Ok(Self{context:ffi::Context::new().map_err(Self::map_failure)?})}\n",
     );
     output.push_str("fn map_failure(value:ffi::Failure)->CallError{match value{ffi::Failure::Semantic=>CallError::SemanticFailure,ffi::Failure::Adapter=>CallError::AdapterRejected,ffi::Failure::Host=>CallError::HostFailure}}\n");
     for export in &descriptor.exports {
-        write!(output, "pub fn {}(&mut self", export.rust_method_name).unwrap();
-        for (index, parameter) in export.parameters.iter().enumerate() {
-            write!(output, ",arg_{index}:{}", rust_parameter(parameter.kind)).unwrap();
-        }
-        write!(
-            output,
-            ")->Result<{},CallError>{{self.context.invoke(|context|{{",
-            rust_result(export.result)
-        )
-        .unwrap();
+        render_signature(&mut output, export);
+        output.push_str("{self.context.invoke(|context|{");
         match export.result {
             ResultKind::I64 | ResultKind::Bool | ResultKind::Usize => {
                 write!(output, "context.call_{}(", export.rust_method_name).unwrap();
@@ -74,7 +96,22 @@ fn render_lib(descriptor: &Descriptor) -> String {
         }
         output.push_str("}).map_err(Self::map_failure)?}\n");
     }
-    output.push_str("}\n}\npub use safe_api::*;\n");
+    output.push_str("}\n");
+    if call_error_traits {
+        output.push_str(
+            r#"impl ::core::fmt::Display for CallError{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+f.write_str(match self{
+Self::SemanticFailure=>"SEMAPRAX semantic failure",
+Self::AdapterRejected=>"SEMAPRAX adapter rejected the call",
+Self::HostFailure=>"SEMAPRAX host failure",
+})
+}}
+impl ::std::error::Error for CallError{}
+"#,
+        );
+    }
+    output.push_str("}\npub use safe_api::*;\n");
     output.replace("map_err(map_failure)", "map_err(Self::map_failure)")
 }
 
@@ -292,6 +329,8 @@ pub(crate) fn render_manifest(
     output.push_str(",\"nonclaims\":[\"no_raw_handle_or_context_public_api\",\"no_allocator_transfer\",\"no_allocator_oom_abort_or_panic_recovery_proof\",\"no_send_sync\"");
     if mode == PackageMode::StandaloneEvidence {
         output.push_str(",\"no_project_v8_activation\"");
+    } else if mode == PackageMode::StandaloneUtf8Evidence {
+        output.push_str(",\"no_project_v10_activation\"");
     }
     output.push_str("]}\n");
     output
@@ -371,25 +410,17 @@ pub(crate) fn verify_manifest(
             "no_send_sync",
             "no_project_v8_activation",
         ],
-        PackageMode::ProjectV8 => &[
+        PackageMode::StandaloneUtf8Evidence => &[
             "no_raw_handle_or_context_public_api",
             "no_allocator_transfer",
             "no_allocator_oom_abort_or_panic_recovery_proof",
             "no_send_sync",
+            "no_project_v10_activation",
         ],
-        PackageMode::ProjectV9FlatRecord => &[
-            "no_raw_handle_or_context_public_api",
-            "no_allocator_transfer",
-            "no_allocator_oom_abort_or_panic_recovery_proof",
-            "no_send_sync",
-        ],
-        PackageMode::ProjectV10OwnedUtf8 => &[
-            "no_raw_handle_or_context_public_api",
-            "no_allocator_transfer",
-            "no_allocator_oom_abort_or_panic_recovery_proof",
-            "no_send_sync",
-        ],
-        PackageMode::ProjectV11NestedRecord => &[
+        PackageMode::ProjectV8
+        | PackageMode::ProjectV9FlatRecord
+        | PackageMode::ProjectV10OwnedUtf8
+        | PackageMode::ProjectV11NestedRecord => &[
             "no_raw_handle_or_context_public_api",
             "no_allocator_transfer",
             "no_allocator_oom_abort_or_panic_recovery_proof",
@@ -453,16 +484,20 @@ pub(crate) fn verify_manifest(
     Ok(())
 }
 
-const fn descriptor_bound(mode: PackageMode) -> bool {
+pub(super) const fn descriptor_bound(mode: PackageMode) -> bool {
     matches!(
         mode,
-        PackageMode::ProjectV8 | PackageMode::ProjectV10OwnedUtf8
+        PackageMode::ProjectV8
+            | PackageMode::ProjectV10OwnedUtf8
+            | PackageMode::StandaloneUtf8Evidence
     )
 }
 
 const fn manifest_schema(mode: PackageMode) -> &'static str {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => NATIVE_RUST_OWNED_UTF8_SDK_SCHEMA,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            NATIVE_RUST_OWNED_UTF8_SDK_SCHEMA
+        }
         PackageMode::ProjectV11NestedRecord => NATIVE_RUST_NESTED_OWNED_RECORD_SDK_SCHEMA,
         _ => NATIVE_RUST_OWNED_DATA_SDK_SCHEMA,
     }
@@ -470,7 +505,9 @@ const fn manifest_schema(mode: PackageMode) -> &'static str {
 
 const fn descriptor_schema(mode: PackageMode) -> &'static str {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => super::PUBLIC_OWNED_UTF8_API_SCHEMA,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            super::PUBLIC_OWNED_UTF8_API_SCHEMA
+        }
         PackageMode::ProjectV11NestedRecord => super::PUBLIC_NESTED_OWNED_RECORD_API_SCHEMA,
         _ => super::PUBLIC_OWNED_DATA_API_SCHEMA,
     }

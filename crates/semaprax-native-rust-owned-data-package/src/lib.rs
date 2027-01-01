@@ -118,6 +118,7 @@ pub struct PackagePlan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PackageMode {
     StandaloneEvidence,
+    StandaloneUtf8Evidence,
     ProjectV8,
     ProjectV9FlatRecord,
     ProjectV10OwnedUtf8,
@@ -376,15 +377,90 @@ pub fn provider_sha256(bytes: &[u8]) -> String {
     raw_sha256(bytes)
 }
 
+/// Replay the standalone descriptor and return each stable ID and exact Rust
+/// method signature in descriptor order. This does not authenticate a provider
+/// or require a native target, build tools or publication authority.
+pub fn preview_standalone_signatures(
+    descriptor: &[u8],
+    digest: &str,
+    selected: &[String],
+) -> Result<Vec<(String, String)>, PackageError> {
+    preview_signatures(
+        descriptor,
+        digest,
+        selected,
+        PackageMode::StandaloneEvidence,
+    )
+}
+
+/// Replay a standalone v10 UTF-8 descriptor without invoking the native tools.
+/// Returns the same stable IDs and method declarations as the safe package.
+pub fn preview_standalone_utf8_signatures(
+    descriptor: &[u8],
+    digest: &str,
+    selected: &[String],
+) -> Result<Vec<(String, String)>, PackageError> {
+    preview_signatures(
+        descriptor,
+        digest,
+        selected,
+        PackageMode::StandaloneUtf8Evidence,
+    )
+}
+
+fn preview_signatures(
+    descriptor: &[u8],
+    digest: &str,
+    selected: &[String],
+    mode: PackageMode,
+) -> Result<Vec<(String, String)>, PackageError> {
+    let descriptor = descriptor::replay(descriptor, digest, selected)?;
+    if !mode_accepts_descriptor(mode, descriptor.schema) {
+        return Err(PackageError::descriptor());
+    }
+    Ok(descriptor
+        .exports
+        .into_iter()
+        .map(|export| {
+            let mut signature = String::new();
+            render::render_signature(&mut signature, &export);
+            (export.stable_id, signature)
+        })
+        .collect())
+}
+
+/// The source CLI uses a descriptor-bound provider even for standalone
+/// evidence. Reject missing or ambiguous bindings before acquiring tools.
+pub fn build_bound_standalone(
+    plan: PackagePlan,
+    output: &Path,
+) -> Result<PackageBundle, PackageError> {
+    if !matches!(
+        plan.mode,
+        PackageMode::StandaloneEvidence | PackageMode::StandaloneUtf8Evidence
+    ) || plan.provider_c.len() > MAX_PROVIDER_BYTES
+        || !provider_binds_descriptor(&plan.provider_c, &plan.descriptor_digest)
+    {
+        return Err(PackageError::provider());
+    }
+    build_impl(plan, output, true)
+}
+
 pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBundle, PackageError> {
+    build_impl(plan, output, false)
+}
+
+fn build_impl(
+    plan: PackagePlan,
+    output: &Path,
+    bound_standalone: bool,
+) -> Result<PackageBundle, PackageError> {
     let target = HostTarget::current().ok_or_else(PackageError::tool)?;
     if plan.provider_c.is_empty()
         || plan.provider_c.len() > MAX_PROVIDER_BYTES
         || raw_sha256(&plan.provider_c) != plan.provider_sha256
-        || (matches!(
-            plan.mode,
-            PackageMode::ProjectV8 | PackageMode::ProjectV10OwnedUtf8
-        ) && !provider_binds_descriptor(&plan.provider_c, &plan.descriptor_digest))
+        || (render::descriptor_bound(plan.mode)
+            && !provider_binds_descriptor(&plan.provider_c, &plan.descriptor_digest))
     {
         return Err(PackageError::provider());
     }
@@ -399,7 +475,13 @@ pub fn build_and_publish(plan: PackagePlan, output: &Path) -> Result<PackageBund
     if !mode_accepts_descriptor(plan.mode, descriptor.schema) {
         return Err(PackageError::descriptor());
     }
-    let sources = render::render_sources(&descriptor, target, plan.mode);
+    // Bound v8 and legacy v8 share the manifest and FFI profile. Only the
+    // explicit bound entry point opts v8 standalone into the newer safe API.
+    let sources = if bound_standalone {
+        render::render_bound_sources(&descriptor, target, plan.mode)
+    } else {
+        render::render_sources(&descriptor, target, plan.mode)
+    };
     let publication = publication::PublicationAuthority::new(output)?;
 
     // Tool/environment authority is frozen before any stage or artifact is
@@ -504,7 +586,9 @@ fn descriptor_digest_for_bytes(bytes: &[u8]) -> Option<String> {
 
 const fn manifest_name(mode: PackageMode) -> &'static str {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => "semaprax.native-rust-owned-utf8-sdk.json",
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            "semaprax.native-rust-owned-utf8-sdk.json"
+        }
         _ => "semaprax.native-rust-owned-data-sdk.json",
     }
 }
@@ -514,14 +598,18 @@ fn mode_accepts_descriptor(mode: PackageMode, schema: &str) -> bool {
         PackageMode::StandaloneEvidence | PackageMode::ProjectV8 => {
             schema == PUBLIC_OWNED_DATA_API_SCHEMA
         }
-        PackageMode::ProjectV10OwnedUtf8 => schema == PUBLIC_OWNED_UTF8_API_SCHEMA,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            schema == PUBLIC_OWNED_UTF8_API_SCHEMA
+        }
         PackageMode::ProjectV9FlatRecord | PackageMode::ProjectV11NestedRecord => false,
     }
 }
 
 const fn manifest_digest_domain(mode: PackageMode) -> &'static [u8] {
     match mode {
-        PackageMode::ProjectV10OwnedUtf8 => UTF8_MANIFEST_DIGEST_DOMAIN,
+        PackageMode::StandaloneUtf8Evidence | PackageMode::ProjectV10OwnedUtf8 => {
+            UTF8_MANIFEST_DIGEST_DOMAIN
+        }
         PackageMode::ProjectV11NestedRecord => NESTED_MANIFEST_DIGEST_DOMAIN,
         _ => MANIFEST_DIGEST_DOMAIN,
     }

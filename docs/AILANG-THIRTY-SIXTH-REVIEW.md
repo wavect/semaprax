@@ -52,3 +52,33 @@ contracts. It retains finite solver, expression and replay bounds. The
 calculation establishes logical descent, with no promise about available
 stack space or execution fuel. It has no authority to alter source,
 published manifests or runtime guards.
+
+## Carrying a signed value
+
+The [signed countdown](../scripts/graph_review/variant-signed-countdown.spx)
+accepts Idle or a Tick carrying a nonnegative counter and any signed i64.
+The example entry starts at (15, −7). The proof covers all admitted
+inputs. The counter alone measures progress. Each Tick must finish with
+counter zero and the original data. Requiring both fields to be
+nonnegative would exclude the example.
+
+On 30 December 2026 the full rank left descent incomplete. With the
+[counter selected](../scripts/graph_review/VERIFY-CONTRACTS.md#carry-signed-data-through-a-countdown),
+all nine obligations passed and the guarantee permitted exactly one
+answer for each input. A modified base case returned zero for the data.
+The interpreter confirmed a postcondition failure with code 2.
+Z3's default strategy exhausted the resource limit on the original
+postcondition. Direct SMT discharged it within the same 100,000 units
+and 1,000 ms per query (#3723–#3725).
+
+| Local artifact | Bytes | o200k_base | cl100k_base |
+| --- | ---: | ---: | ---: |
+| Source | 1,207 | 354 | 354 |
+| Full receipt | 5,813 | 2,493 | 2,462 |
+| Verified verdict | 372 | 113 | 112 |
+
+Counts include final newlines. Replay requires the full receipt. This
+used cached compiler SHA-256
+`9e42ffeed496ce8291851722d920187dafa83d1de8011d0edf0440b9831e1084`.
+These are local SEMAPRAX measurements. The earlier AILANG reference
+remains tied to its cited revision.

@@ -1,0 +1,35 @@
+module consumer.app;
+use function from std.list { "std.list.map" as map, "std.list.filter" as filter, "std.list.fold" as fold, "std.list.range" as range };
+
+@id("consumer.increment")
+fn increment(value: i64) -> i64
+{
+    value + 1
+}
+
+@id("consumer.even")
+fn even(value: i64) -> bool
+{
+    value % 2 == 0
+}
+
+@id("consumer.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("consumer.pipeline")
+fn pipeline(n: i64) -> i64
+{
+    fold(filter(map(range(0, n), increment), even), 0, add)
+}
+
+@id("consumer.main")
+fn main() -> i64
+{
+    let zero = pipeline(0);
+    let small = pipeline(7);
+    let large = pipeline(1024);
+    if zero == 0 && small == 12 && large == 262656 { zero + small + large } else { -1 }
+}

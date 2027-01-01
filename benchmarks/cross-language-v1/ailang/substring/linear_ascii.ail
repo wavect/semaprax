@@ -1,0 +1,5 @@
+module linear_ascii
+import std/io (println)
+import std/string (foldChars, repeat)
+pure func count(acc: int, c: string) -> int = acc + 1
+export func main() -> () ! {IO} { println(show(foldChars(count, 0, repeat("abcdefgh", 256)))) }

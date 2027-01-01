@@ -22,6 +22,32 @@ and `private: bool,` remain valid. The parser still reads `let: bool,` as a
 field, and the verifier rejects its reserved name with `SPX-S110`. The hint
 does not rewrite source or change what parses.
 
+For a field named `let`, the reserved-name help suggests a legal spelling
+such as `let_`. Change the declaration, construction and field reads together
+while preserving the persistent ID. When matching an existing type, use its
+actual legal field name. This help does not change the grammar.
+
+```text
+@id("example.value")
+record Value {
+    @id("example.value.field")
+    let_: i64,
+}
+
+let value = Value { let_: 1 };
+value.let_
+```
+
+The field name `timeout` is legal in SEMAPRAX. In a local check with official
+AILANG 1.10.0, the following module produced `PAR_NO_PREFIX_PARSE` at 2:49.
+This reproduces the record literal error reported in
+[AILANG issue 3051](https://github.com/sunholo-data/ailang/issues/3051).
+
+```text
+module defaults
+export pure func f(n: int) -> int = { let r = { timeout: n }; r.timeout }
+```
+
 A lone semicolon after the type now gets specific replacement advice. If
 the next field or its `@id` appears directly after a type, insert the
 missing comma before that token. The last comma before `}` remains optional

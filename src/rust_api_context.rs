@@ -1,7 +1,6 @@
-//! Pure status projection for a selected Rust import whose API index is not
-//! present in the parsed source query.
+//! Read-only context for manual Rust callbacks and index-selected imports.
 //!
-//! This projection reports only what the source declares and the setup needed
+//! The selected-import projection reports what the source declares and the setup needed
 //! to supply the compiler-resolved index. It does not invoke Cargo, rustc,
 //! rustdoc, build scripts, macros, or external tools, and it does not loosen
 //! the existing Graph or agent-context refusal for ordinary Rust imports.
@@ -17,7 +16,9 @@ const SCHEMA: &str = "semaprax.rust-api-context.v1";
 pub(crate) const MAX_BYTES: usize = 4096;
 const SETUP: &str = "Prepare a canonical semaprax.rust-api-index.v2 envelope with the explicit pinned rustdoc JSON extractor, then supply those bytes and the exact package, Cargo alias, target, feature, and stable compiler identity to the indexed Rust binding workflow. This context request does not run tools.";
 
+mod callback;
 mod prepared;
+pub use callback::native_rust_callback_context_json;
 pub use prepared::{prepared_rust_api_candidates_json, prepared_selected_rust_import_context_json};
 
 /// Return a bounded setup-status view for one selected Rust import.

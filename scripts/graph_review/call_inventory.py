@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 
+VARIANT_WORD_SCHEMAS = ("semaprax.graph.v10", "semaprax.graph.v16")
+
 
 def require(condition, message):
     if not condition:
@@ -12,13 +14,16 @@ def scalar(t):
     require(
         type(t) is dict
         and t.get("kind") == "primitive"
-        and t.get("name") in ("i64", "bool"),
+        and t.get("name") in ("i64", "i32", "u8", "usize", "bool"),
         "unsupported concrete type",
     )
     return t["name"]
 
 
-def _inventory(graph, variants):
+def _inventory(graph, variants, allow_bitwise, scalar_matches):
+    from call_eval import BITWISE, BITWISE_ARITY
+    from body_terms import INTEGER_CASTS
+
     require(
         type(graph) is dict
         and graph.get("schema")
@@ -26,14 +31,42 @@ def _inventory(graph, variants):
             "semaprax.graph.v10",
             "semaprax.graph.v14",
             "semaprax.graph.v15",
+            "semaprax.graph.v17",
             "semaprax.graph.v34",
-            *(("semaprax.graph.v16",) if variants else ()),
+            *(("semaprax.graph.v16",) if variants or scalar_matches else ()),
         )
         and graph.get("view") == {"kind": "module"},
         "expected module graph",
     )
+    require(
+        not allow_bitwise
+        or (variants and graph["schema"] in VARIANT_WORD_SCHEMAS)
+        or (
+            not variants
+            and (
+                scalar_matches
+                or graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
+            )
+        ),
+        "unsupported bitwise profile",
+    )
+    require(
+        not scalar_matches
+        or (graph["schema"] == "semaprax.graph.v16" and not variants),
+        "invalid scalar match profile",
+    )
     raw = graph.get("nodes")
     require(type(raw) is list and len(raw) <= 10000, "invalid node inventory")
+    if variants and allow_bitwise:
+        require(
+            any(
+                type(n) is dict
+                and n.get("kind") == "variant"
+                and n.get("identity_origin") != "compiler_owned"
+                for n in raw
+            ),
+            "expected ordinary variant declaration",
+        )
     declarations, instances, seen = {}, [], set()
     for node in raw:
         require(
@@ -43,8 +76,19 @@ def _inventory(graph, variants):
             and node["id"] not in seen,
             "invalid or duplicate node id",
         )
+        require(
+            node["id"] not in INTEGER_CASTS
+            and (not allow_bitwise or node["id"] not in BITWISE),
+            "ambiguous builtin identity",
+        )
         seen.add(node["id"])
         kind = node.get("kind")
+        require(
+            not scalar_matches
+            or kind != "variant"
+            or node.get("identity_origin") == "compiler_owned",
+            "unexpected variant in scalar match module",
+        )
         if kind in ("function", "function_template"):
             require(
                 node.get("persistent") is True
@@ -182,6 +226,49 @@ def _inventory(graph, variants):
                     value["kind"], value["callee"] = "call", execution
                 else:
                     execution = value.get("callee")
+                    if type(execution) is str and execution in INTEGER_CASTS:
+                        src, dst = INTEGER_CASTS[execution]
+                        args = value.get("args")
+                        require(
+                            type(value.get("id")) is str
+                            and value["id"]
+                            and value.get("type_id") == dst
+                            and value.get("ownership_mode") == "value"
+                            and type(args) is list
+                            and len(args) == 1
+                            and type(args[0]) is dict
+                            and args[0].get("type_id") == src
+                            and args[0].get("ownership_mode") == "value",
+                            "invalid integer conversion",
+                        )
+                        for x in value.values():
+                            visit(x, depth + 1)
+                        return
+                    if (
+                        allow_bitwise
+                        and type(execution) is str
+                        and execution in BITWISE
+                    ):
+                        args = value.get("args")
+                        require(
+                            type(value.get("id")) is str
+                            and value["id"]
+                            and value.get("type_id") == "i64"
+                            and value.get("ownership_mode") == "value"
+                            and type(args) is list
+                            and len(args) == BITWISE_ARITY[execution]
+                            and all(
+                                type(a) is dict
+                                and a.get("type_id") == "i64"
+                                and a.get("ownership_mode") == "value"
+                                for a in args
+                            ),
+                            "invalid bitwise call",
+                        )
+                        # Visit operands too. A nested call can be a dependency.
+                        for x in value.values():
+                            visit(x, depth + 1)
+                        return
                     require(
                         type(execution) is str and execution in nodes, "unknown call"
                     )
@@ -212,16 +299,28 @@ def _inventory(graph, variants):
     return nodes, templates
 
 
-def inventory(graph, *, variants=False, variant_calls=False):
+def inventory(
+    graph,
+    *,
+    variants=False,
+    variant_calls=False,
+    allow_bitwise=False,
+    scalar_matches=False,
+):
     """Return callable nodes and their template-to-execution mapping."""
     try:
-        nodes, templates = _inventory(graph, variants)
+        nodes, templates = _inventory(graph, variants, allow_bitwise, scalar_matches)
         if variant_calls:
             require(variants and not templates, "expected ordinary variant calls")
         elif variants:
             import variant_terms
 
             variant_terms.expand(graph, nodes)
+        elif scalar_matches:
+            from scalar_matches import expand
+
+            require(not templates, "generic scalar matches unsupported")
+            expand(nodes)
         return nodes, templates
     except (KeyError, TypeError, RecursionError) as error:
         raise ValueError("malformed graph") from error

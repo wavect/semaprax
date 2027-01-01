@@ -6,6 +6,9 @@ a trusted reference to check whether the specification changed as well.
 This is opt-in local analysis. Compiler admission and backend code
 generation are unchanged.
 
+For binary64 arithmetic, use the separate
+[compiler contract checker](VERIFY-CONTRACTS.md#verify-binary64-contracts).
+
 ## Run
 
 Use the trusted project checkout and a private Python environment with
@@ -53,7 +56,7 @@ unreachable from `main`. For each function, read the obligations in order.
    hold. A false requirement excludes the input.
 2. The `domain` row needs at least one admitted input. Its arguments are
    a satisfiability witness. Impossible premises cannot earn a passing verdict.
-3. The `body` row checks for arithmetic failures over all admitted inputs.
+3. The `body` row checks for arithmetic and conversion failures over all admitted inputs.
 4. Each `ensures` expression must evaluate safely and hold with the actual
    symbolic result. A function without a guarantee stays incomplete.
 
@@ -96,13 +99,28 @@ Evaluation safety remains a separate obligation. For example, `0 / x` and
 when `x` is zero. Domain witnesses, counterexamples and their independent
 replay follow the same checks as before. No solver state is reused.
 
-[Lowering](body_terms.py) uses 64-bit signed values and sign extension to
-128 bits to detect overflow of addition, subtraction and multiplication.
+[Lowering](body_terms.py) uses signed 64-bit values. When adding or
+subtracting a constant right operand, it computes the signed offset in
+mathematical integers. For a positive offset d the left operand must be
+at most MAX − d. For a negative offset it must be at least MIN − d.
+This includes subtraction of MIN, which requires a negative left operand.
+Both sides must evaluate safely, even for an offset of zero. Other
+additions, subtractions and multiplications use sign extension to 128
+bits to detect overflow.
 Division truncates toward zero and remainder follows the dividend. Both
 reject zero divisors and minimum signed integer divided by −1. Negation
 of the minimum fails. Blocks include safety of every initializer, even
 unused ones. Only the selected branch or required Boolean operand contributes
 its safety condition. Binding lookup uses resolved IDs.
+
+For a constant dividend of 1 or −1, a divisor of 1 preserves the dividend
+and a divisor of −1 negates it. The remainder is zero in both cases.
+Every other nonzero signed divisor gives a zero quotient and leaves the
+dividend as the remainder. The symbolic formula uses these comparisons
+and keeps the original safety checks on both operands and the operator.
+This lets the [recursive uniqueness check](test_recursive_unique.py)
+exclude an unsafe proposal within the usual solver budget. The companion
+case actually reaches division by zero and replays the fault.
 
 When the lowered operands of division or remainder are structurally
 identical Z3 terms, the value on every defined input is 1 or 0 respectively.
@@ -125,12 +143,48 @@ reproduce the status and report exactly the completed prefix, with no
 dropped events. False clauses fail, interrupted ones abort. A body fault
 has no clause ID. Any disagreement refuses the report.
 
+## Checked bitwise arithmetic
+
+Without `--baseline`, the body command accepts the exact compiler
+identities of the [seven signed word operations](../../docs/NUMERIC-FUNCTIONS-V1.md#bit-operators).
+It also admits [signed minimum, maximum and checked magnitude](VERIFY-CONTRACTS.md#scalar-word-helpers).
+Complement and magnitude take one by-value `i64` and the others take two. All reached
+operands must evaluate safely. A declaration using a builtin identity
+makes the graph ambiguous and is refused. Baselines and edit sessions
+keep their existing admission rules.
+
+Shift counts must lie in 0 through 63. Independent graph evaluation
+identifies which reached operation failed. A bad count reports
+`conversion` with `semaprax.convert.v1` code 1. An operand overflow
+reports `arithmetic` even if the count would be invalid. The interpreter
+and its clause trace must reproduce the selected failure. The [live
+tests](test_prove_live.py) cover all three phases and lazy evaluation.
+For paired comparisons, use [refinement with `--bitwise`](REFINEMENT.md#compare-bitwise-results).
+
+The checker models all 64 bits. AND with a nonnegative operand bounds the
+result between zero and that operand's upper bound. OR and XOR of two
+nonnegative operands preserve their maximum bit width. For addition,
+subtraction and multiplication, integer endpoint bounds discharge a
+local overflow check only when the entire interval fits. Otherwise the
+existing checked arithmetic obligations remain. No bound removes an
+operand's evaluation conditions.
+
+[The live regression](test_prove_live.py) extracts the exact
+[standard multiply-add](../../std/num-overflow/src/overflow.spx)
+into an executable module and checks its range contract and body safety.
+It binds a second graph to the same digest, then separately asks whether
+any result can differ from zero-extending a 32-bit multiply-add. The
+second obligation checks the mathematical meaning beyond the declared
+range. It belongs to this test, so the CLI alone does not establish
+that stronger specification. A negative case replays overflow in
+`i64_bit_and(x + 1, 0)` with `x = 9223372036854775807`.
+
 ## Limits and trust
 
-The profile admits pure, call-free value expressions over `i64` and
-`bool`, comparisons, lazy operators, checked arithmetic, immutable local
-bindings and conditionals. It excludes loops, calls, mutation, ownership
-transfers, effect handlers, floating point and aggregate types.
+The profile admits pure value expressions over `i64` and `bool`,
+comparisons, lazy operators, checked arithmetic, immutable local
+bindings and conditionals. It excludes loops, user calls, mutation,
+ownership transfers, effect handlers, floating point and aggregate types.
 
 - At most 1 MiB per source, 16 MiB per graph, 32 functions and 128 total
   obligations per module. Each function has up to four parameters, eight

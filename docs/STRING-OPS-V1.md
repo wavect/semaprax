@@ -124,6 +124,28 @@ length of 5 while its UTF-8 byte length (`string_len`) is 6 on every backend.
 An empty needle/prefix follows the ordinary substring convention: every string
 starts with and contains the empty string.
 
+### Counting scalars in native text
+
+Length-delimited owners and borrowed views share a
+[byte counter](../src/codegen/native_emit/text_count.c). On validated
+UTF-8, every byte except a continuation byte starts a scalar. An embedded
+NUL counts once. A combining mark counts separately from the preceding
+letter. Input validation still happens at the ordinary boundary.
+
+Each complete group of eight bytes is loaded with `memcpy`, which also
+works at an unaligned address. The two high bits in each byte identify
+a continuation. The resulting eight byte lanes hold either zero or one.
+Multiplication by a word of eight ones in base 256 places their sum in
+the high byte. No lane sum can exceed eight. The sum is independent of
+byte order. A byte loop handles the last zero to seven bytes without
+reading past the span. Subtracting the continuation count from the byte
+length gives the result. No allocation, alignment or terminator is
+required. The older NUL-terminated profile retains its own loop.
+
+The [probe](../benchmarks/bend2-law-v1/scalar_count_probe.c) exercises
+all eight alignments and exact-size buffers. See the [matched native
+measurement](BEND2-REVIEW.md#counting-unicode-scalars) for one workload.
+
 ### Why `string_char_at` did not land
 
 A character-indexing operation (`string_char_at(s, index) -> char`) was part
@@ -243,7 +265,9 @@ aborted. The status is reported like any other, so an executable without
 - Operations with an own status for missing memory keep it: `string_format`
   (`semaprax.string-format.v1` code 1), vectors (`semaprax.vec.v1` code 3),
   `Box` (`semaprax.box.v1` code 1), lists, and host input such as files.
-- `str_contains` needs memory only to be fast, and compares without it.
+- Native `str_contains` does not allocate a heap search table. The
+  [resource-output profile](PROJECT-MANIFEST-V28.md#resource-output)
+  uses constant scratch space even for a large needle.
 - Native Project commands in the stdin-stream text and data profiles report
   the allocation status when the emitter can release every live owner. A
   constructor with no cleanup order for that exit still aborts. The two

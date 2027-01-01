@@ -273,7 +273,12 @@ pub(super) fn run_report(
 }
 
 fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
-    run_command(Command::new(executable), Stdio::null(), cwd, limits)
+    run_command(
+        native_child::command(executable, &[]),
+        Stdio::null(),
+        cwd,
+        limits,
+    )
 }
 
 fn run_command(

@@ -1,0 +1,943 @@
+use self::Error::InvalidResponse;
+use ::serde::{
+    de::{self, DeserializeSeed, Visitor},
+// @reader
+    Deserialize, Deserializer,
+};
+use ::std::{cmp::Ordering, error::Error as StdError, fmt, marker::PhantomData, ops::AsyncFnOnce};
+// @writer
+    ser, Deserialize, Deserializer, Serialize, Serializer,
+};
+use ::std::{cmp::Ordering, error::Error as StdError, fmt, io, marker::PhantomData, ops::AsyncFnOnce};
+// @common
+
+type Result<T, E = Error> = ::std::result::Result<T, E>;
+
+/// A transport-independent request. The caller owns authentication, headers,
+/// network access and response size limits. No operation retries a write.
+pub struct Request<T> {
+// @session     session: Option<String>,
+    method: &'static str,
+    path: String,
+    body: Option<Vec<u8>>,
+    status: u16,
+    id: Option<i64>,
+    paging: Paging,
+    parse: fn(&Self, &[u8]) -> Result<T>,
+}
+
+pub struct Outgoing<'a> {
+// @writer
+    pub create_for: Option<(&'static str, &'a str)>,
+    pub create_ticket: Option<(&'static str, &'a str)>,
+// @common
+// @session     pub session: Option<(&'static str, &'a str)>,
+    pub method: &'static str,
+    pub path: &'a str,
+    pub body: Option<&'a [u8]>,
+    pub source: (&'static str, &'static str),
+    pub row: Option<(&'static str, &'a str)>,
+}
+
+impl<'a> Outgoing<'a> {
+    pub fn headers(&self) -> impl Iterator<Item = (&'static str, &'a str)> {
+// @pinned
+        let pins: [(&'static str, &'a str); 2] = [self.source, PROJECTION_HEADER];
+        IntoIterator::into_iter(pins).chain(self.row)
+// @unpinned
+        std::iter::once::<(&'static str, &'a str)>(self.source).chain(self.row)
+// @writer
+            .chain(self.create_for)
+            .chain(self.create_ticket)
+// @common
+// @session             .chain(self.session)
+    }
+}
+
+// @pinned
+pub const PROJECTION_HEADER: (&str, &str) = ("X-Semaprax-Projection", super::PROJECTION_DIGEST);
+// @common
+pub const SOURCE_MISMATCH_HEADER: &str = "X-Semaprax-Source-Mismatch";
+
+pub struct Response {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub row: Option<String>,
+    pub source_mismatch: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SendError<E> {
+    Transport(E),
+    Client(Error),
+    SourceChanged,
+}
+
+impl<E> From<Error> for SendError<E> {
+    fn from(error: Error) -> Self {
+        Self::Client(error)
+    }
+}
+
+impl<E: fmt::Display> fmt::Display for SendError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transport(e) => write!(f, "{e}"),
+            Self::Client(e) => write!(f, "{e}"),
+            Self::SourceChanged => f.write_str("application source changed"),
+        }
+    }
+}
+
+impl<E: StdError + 'static> StdError for SendError<E> {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Transport(e) => Some(e),
+            Self::Client(e) => Some(e),
+            Self::SourceChanged => None,
+        }
+    }
+}
+
+fn received<E>(result: Result<Response, E>) -> Result<Response, SendError<E>> {
+    let response = result.map_err(SendError::Transport)?;
+    match (response.status, response.source_mismatch.as_deref()) {
+        (_, None) => Ok(response),
+        (412, Some("1")) => Err(SendError::SourceChanged),
+        _ => Err(InvalidResponse.into()),
+    }
+}
+
+impl<T> Request<T> {
+// @session     pub fn session_header(&self) -> Option<(&'static str, &str)> {
+// @session         self.session.as_deref().map(|pin| ("X-Semaprax-Session", pin))
+// @session     }
+    fn read(path: String, parse: fn(&Self, &[u8]) -> Result<T>) -> Self {
+        Self {
+            method: "GET",
+// @session             session: None,
+            path,
+            body: None,
+            status: 200,
+            id: None,
+            paging: Paging::None,
+            parse,
+        }
+    }
+
+    fn outgoing<'a>(&'a self, row: Option<(&'static str, &'a str)>) -> Outgoing<'a> {
+        Outgoing {
+// @writer
+            create_for: None,
+            create_ticket: None,
+// @common
+// @session             session: self.session_header(),
+            method: self.method,
+            path: &self.path,
+            body: self.body(),
+            source: self.source_header(),
+            row,
+        }
+    }
+
+    fn finish<E>(&self, result: Result<Response, E>) -> Result<T, SendError<E>> {
+        let r = received(result)?;
+        Ok(self.decode(r.status, &r.body)?)
+    }
+
+    pub fn send_with<E>(
+        self,
+        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.finish(send(self.outgoing(None)))
+    }
+
+    pub async fn send_with_async<E>(
+        self,
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.finish(send(self.outgoing(None)).await)
+    }
+
+    pub fn source_header(&self) -> (&'static str, &'static str) {
+        ("X-Semaprax-Source", super::SOURCE_DIGEST)
+    }
+    pub fn method(&self) -> &'static str {
+        self.method
+    }
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+    pub fn body(&self) -> Option<&[u8]> {
+        self.body.as_deref()
+    }
+    pub fn expected_status(&self) -> u16 {
+        self.status
+    }
+    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
+        if status != self.status {
+// @writer
+// @session             if status == 503 && self.session.is_some() {
+// @session                 if let Some(error) = sessions::committed(self.method, &self.path, body) {
+// @session                     return Err(error);
+// @session                 }
+// @session             }
+// @common
+            return Err(Error::Status(status));
+        }
+        (self.parse)(self, body)
+    }
+}
+
+// @writer
+/// Read this response header from the same authorized GET as the row.
+pub const ROW_HEADER: &str = "X-Semaprax-Row";
+
+#[derive(Debug, PartialEq)]
+pub struct Snapshot<R> {
+    row: R,
+    digest: String,
+}
+
+pub(super) fn snapshot<R: EntityRow>(
+    get: Request<R>,
+    status: u16,
+    body: &[u8],
+    row_header: Option<&str>,
+) -> Result<Snapshot<R>> {
+    let row = get.decode(status, body)?;
+    let digest = row_header.ok_or(InvalidResponse)?;
+    if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(InvalidResponse);
+    }
+    Ok(Snapshot {
+        row,
+        digest: digest.to_owned(),
+    })
+}
+
+pub(super) fn snapshot_with<R: EntityRow, E>(
+    get: Request<R>,
+    send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+) -> Result<Snapshot<R>, SendError<E>> {
+    let r = received(send(get.outgoing(None)))?;
+    Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
+}
+
+pub(super) async fn snapshot_with_async<R: EntityRow, E>(
+    get: Request<R>,
+    send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+) -> Result<Snapshot<R>, SendError<E>> {
+    let r = received(send(get.outgoing(None)).await)?;
+    Ok(snapshot(get, r.status, &r.body, r.row.as_deref())?)
+}
+
+impl<R> Snapshot<R> {
+    pub fn row(&self) -> &R {
+        &self.row
+    }
+
+    pub(super) fn guard<T>(&self, request: Request<T>) -> Guarded<T> {
+        Guarded {
+            request,
+            digest: self.digest.clone(),
+            header: "X-Semaprax-If-Row",
+        }
+    }
+}
+
+pub const CREATE_TICKET_HEADER: &str = "X-Semaprax-Create-Ticket";
+
+/// One draft. Retain the same ticket when delivery is uncertain.
+pub struct CreateTicket<R> {
+    token: String,
+    marker: PhantomData<R>,
+}
+
+impl<R> CreateTicket<R> {
+    pub(super) fn parse(header: &str) -> Result<Self> {
+        if header.len() != 112 || !header.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(Self { token: header.to_owned(), marker: PhantomData })
+    }
+    pub(super) fn once(&self, path: &str, fields: &impl Serialize) -> Result<Guarded<R>> where R: EntityRow {
+        let mut request = create(path, fields)?;
+        request.path.push_str("/once");
+        Ok(Guarded { request, digest: self.token.clone(), header: CREATE_TICKET_HEADER })
+    }
+    pub(super) fn status_for(&self, path: &str) -> Guarded<bool> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Status { committed: bool }
+        fn decode(_: &Request<bool>, bytes: &[u8]) -> Result<bool> {
+            let Object(status) = decode_json::<Object<Status>>(bytes)?;
+            Ok(status.committed)
+        }
+        Guarded {
+            request: Request::read(format!("/api/{path}/once"), decode),
+            digest: self.token.clone(),
+            header: CREATE_TICKET_HEADER,
+        }
+    }
+}
+
+/// The caller must send header() with this request. A stale write is not retried.
+pub struct Guarded<T> {
+    request: Request<T>,
+    header: &'static str,
+    digest: String,
+}
+
+impl<T> Guarded<T> {
+    fn outgoing(&self) -> Outgoing<'_> {
+        let mut out = self.request.outgoing(None);
+        if self.header == CREATE_TICKET_HEADER {
+            out.create_ticket = Some(self.header());
+        } else {
+            out.row = Some(self.header());
+        }
+        out
+    }
+
+    pub fn send_with<E>(
+        self,
+        send: impl FnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.request.finish(send(self.outgoing()))
+    }
+
+    pub async fn send_with_async<E>(
+        self,
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<Response, E>,
+    ) -> Result<T, SendError<E>> {
+        self.request.finish(send(self.outgoing()).await)
+    }
+
+    pub fn source_header(&self) -> (&'static str, &'static str) {
+        self.request.source_header()
+    }
+    pub fn header(&self) -> (&'static str, &str) {
+        (self.header, &self.digest)
+    }
+    pub fn method(&self) -> &'static str {
+        self.request.method()
+    }
+    pub fn path(&self) -> &str {
+        self.request.path()
+    }
+    pub fn body(&self) -> Option<&[u8]> {
+        self.request.body()
+    }
+    pub fn expected_status(&self) -> u16 {
+        self.request.expected_status()
+    }
+    pub fn decode(&self, status: u16, body: &[u8]) -> Result<T> {
+        self.request.decode(status, body)
+    }
+}
+
+// @common
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Status(u16),
+// @session     InvalidSession,
+// @writer
+// @session     CurrentSessionEnded,
+// @session     SessionsEnded,
+// @session     OtherSessionsEnded,
+// @session     PasswordChanged,
+// @common
+    InvalidId,
+    InvalidLimit,
+    InvalidPage,
+    InvalidBody,
+    BodyTooLarge,
+    InvalidResponse,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Status(n) => write!(f, "unexpected HTTP status {n}"),
+// @session             Self::InvalidSession => f.write_str("invalid session binding"),
+// @writer
+// @session             Self::PasswordChanged => f.write_str("password changed and sessions ended; persistence mirror recovery required"),
+// @session             Self::CurrentSessionEnded => f.write_str("current session ended; restart repairs persistence mirrors"),
+// @session             Self::SessionsEnded => f.write_str("sessions ended; restart repairs persistence mirrors"),
+// @session             Self::OtherSessionsEnded => f.write_str("other sessions ended; restart repairs persistence mirrors"),
+// @common
+            Self::InvalidId => f.write_str("expected a positive row ID"),
+// @plain
+            Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100"),
+// @links
+            Self::InvalidLimit => f.write_str("expected a page limit from 1 to 100 or a link limit from 0 to 25"),
+// @common
+            Self::InvalidPage => f.write_str("expected a page number from 1 to 2147483647"),
+            Self::InvalidBody => f.write_str("invalid request body"),
+            Self::BodyTooLarge => f.write_str("request exceeds 1 MiB"),
+            Self::InvalidResponse => f.write_str("invalid response for this request"),
+        }
+    }
+}
+impl StdError for Error {}
+
+// @writer
+pub(super) fn finite<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if !value.is_finite() {
+        return Err(ser::Error::custom("expected a finite number"));
+    }
+    s.serialize_f64(*value)
+}
+
+pub(super) fn reference<S: Serializer>(value: &i64, s: S) -> Result<S::Ok, S::Error> {
+    if *value <= 0 {
+        return Err(ser::Error::custom("expected a positive reference"));
+    }
+    s.serialize_i64(*value)
+}
+
+// @common
+pub(super) fn read_reference<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    let value = i64::deserialize(d)?;
+    if value <= 0 {
+        return Err(de::Error::custom("expected a positive reference"));
+    }
+    Ok(value)
+}
+
+// Derived structs also accept positional arrays. Require JSON objects while
+// preserving duplicate-key errors and the original integer token.
+struct Object<T>(T);
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct MapOnly<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for MapOnly<T> {
+            type Value = Object<T>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<M: de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(de::value::MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        d.deserialize_map(MapOnly(PhantomData))
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Computed<T> {
+    Value(T),
+    Error { error: String },
+}
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Computed<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Failure {
+            error: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw<T> {
+            Value(T),
+            Error(Object<Failure>),
+        }
+        Ok(match Raw::<T>::deserialize(d)? {
+            Raw::Value(value) => Self::Value(value),
+            Raw::Error(Object(Failure { error })) => Self::Error { error },
+        })
+    }
+}
+
+pub(super) trait EntityRow: de::DeserializeOwned {
+    const CSV_HEADER: &'static str;
+    const ID_LABEL: bool = false;
+    fn id(&self) -> i64;
+}
+
+fn detail(path: &str, id: i64) -> Result<String> {
+    if id <= 0 {
+        return Err(Error::InvalidId);
+    }
+    Ok(format!("/api/{path}/{id}"))
+}
+
+// @writer
+#[derive(Default)]
+struct BodyBuffer {
+    bytes: Vec<u8>,
+    oversized: bool,
+}
+
+impl io::Write for BodyBuffer {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        const LIMIT: usize = 1 << 20;
+        let len = self.bytes.len();
+        if self.oversized || chunk.len() > LIMIT - len {
+            // Discard the rest but let serde validate later fields.
+            self.oversized = true;
+        } else {
+            let needed = len + chunk.len();
+            let capacity = self.bytes.capacity();
+            if needed > capacity {
+                let target = (capacity * 2).clamp(128, LIMIT).max(needed);
+                self.bytes.reserve_exact(target - len);
+            }
+            self.bytes.extend_from_slice(chunk);
+        }
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn encode(fields: &impl Serialize) -> Result<Vec<u8>> {
+    let mut body = BodyBuffer::default();
+    ::serde_json::to_writer(&mut body, fields).map_err(|_| Error::InvalidBody)?;
+    if body.oversized {
+        return Err(Error::BodyTooLarge);
+    }
+    Ok(body.bytes)
+}
+
+// @common
+fn decode_json<T: de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    ::serde_json::from_slice(bytes).map_err(|_| InvalidResponse)
+}
+
+fn row<R: EntityRow>(request: &Request<R>, bytes: &[u8]) -> Result<R> {
+    let Object(value) = decode_json::<Object<R>>(bytes)?;
+    if value.id() <= 0 || request.id.is_some_and(|expected| expected != value.id()) {
+        return Err(InvalidResponse);
+    }
+    Ok(value)
+}
+
+fn unique<T>(items: Vec<Object<T>>, id: impl Fn(&T) -> i64) -> Result<Vec<T>> {
+    let mut ids = std::collections::BTreeSet::new();
+    items
+        .into_iter()
+        .map(|Object(item)| {
+            let key = id(&item);
+            if key <= 0 || !ids.insert(key) {
+                return Err(InvalidResponse);
+            }
+            Ok(item)
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Label {
+    pub id: i64,
+    pub label: String,
+}
+
+pub(super) fn labels<R: EntityRow>(path: &str) -> Request<Vec<Label>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        entity: String,
+        labels: Vec<Object<Label>>,
+    }
+    const PREFIX: &str = "/api/~labels?entity=";
+    Request::read(format!("{PREFIX}{path}"), |request, bytes| {
+        let [Object(group)]: [Object<Group>; 1] = decode_json(bytes)?;
+        if request.path.strip_prefix(PREFIX) != Some(group.entity.as_str()) {
+            return Err(InvalidResponse);
+        }
+        let labels = unique(group.labels, |item| item.id)?;
+        if R::ID_LABEL && labels.iter().any(|item| item.label != format!("#{}", item.id)) {
+            return Err(InvalidResponse);
+        }
+        Ok(labels)
+    })
+}
+
+pub(super) fn list<R: EntityRow>(path: &str) -> Request<Vec<R>> {
+    Request::read(format!("/api/{path}"), |_, bytes| {
+        unique(decode_json(bytes)?, R::id)
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sort<C> {
+    Asc(C),
+    Desc(C),
+}
+
+impl<C> Sort<C> {
+    pub(super) fn map<D>(self, f: impl FnOnce(C) -> D) -> Sort<D> {
+        match self {
+            Self::Asc(c) => Sort::Asc(f(c)),
+            Self::Desc(c) => Sort::Desc(f(c)),
+        }
+    }
+}
+
+type WindowSort = Sort<&'static str>;
+
+enum Paging {
+    None,
+    Cursor(u8),
+// @links
+    Links(u8),
+// @common
+    Window(u32, Option<WindowSort>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Window<R> {
+    pub page: u32,
+    pub total: u64,
+    pub rows: Vec<R>,
+}
+
+pub(super) trait WindowRow: EntityRow {
+    fn compare(&self, other: &Self, column: &str) -> Option<Ordering>;
+}
+
+pub(super) trait ColumnValue {
+    fn compare_value(&self, other: &Self) -> Ordering;
+}
+
+impl ColumnValue for i64 {
+    fn compare_value(&self, other: &Self) -> Ordering { self.cmp(other) }
+}
+impl ColumnValue for bool {
+    fn compare_value(&self, other: &Self) -> Ordering { self.cmp(other) }
+}
+impl ColumnValue for f64 {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        // JSON numbers are finite. The browser ties positive and negative zero.
+        if self == other { Ordering::Equal } else { self.total_cmp(other) }
+    }
+}
+impl ColumnValue for String {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        self.encode_utf16().cmp(other.encode_utf16())
+    }
+}
+impl ColumnValue for char {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        self.encode_utf16(&mut [0; 2]).iter().cmp(other.encode_utf16(&mut [0; 2]).iter())
+    }
+}
+impl<T: ColumnValue> ColumnValue for Computed<T> {
+    fn compare_value(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Value(a), Self::Value(b)) => a.compare_value(b),
+            (Self::Value(_), _) => Ordering::Less,
+            (_, Self::Value(_)) => Ordering::Greater,
+            _ => Ordering::Equal,
+        }
+    }
+}
+
+const WINDOW_SIZE: u64 = 25;
+const MAX_PAGE: u32 = i32::MAX as u32;
+
+// The request supplies the cap. Return without requesting another element
+// when full. serde_json then requires the closing ] before accepting the list.
+struct TakeRows<R>(usize, PhantomData<R>);
+impl<'de, R: Deserialize<'de>> Visitor<'de> for TakeRows<R> {
+    type Value = Vec<Object<R>>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "at most {} rows", self.0)
+    }
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut rows = Vec::new();
+        while rows.len() < self.0 {
+            let Some(row) = seq.next_element()? else { break };
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+}
+impl<'de, R: Deserialize<'de>> DeserializeSeed<'de> for TakeRows<R> {
+    type Value = Vec<Object<R>>;
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_seq(self)
+    }
+}
+
+struct WindowRows<R, const LIMIT: usize = { WINDOW_SIZE as usize }>(Vec<Object<R>>);
+impl<'de, R: Deserialize<'de>, const LIMIT: usize> Deserialize<'de> for WindowRows<R, LIMIT> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        TakeRows(LIMIT, PhantomData).deserialize(d).map(Self)
+    }
+}
+
+fn decode_window<R: WindowRow>(request: &Request<Window<R>>, bytes: &[u8]) -> Result<Window<R>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Wire<T> {
+        page: u32,
+        total: u64,
+        rows: WindowRows<T>,
+    }
+    let Object(Wire { page, total, rows }) = decode_json::<Object<Wire<R>>>(bytes)?;
+    checked_window(&request.paging, page, total, rows)
+}
+
+fn checked_window<R: WindowRow>(paging: &Paging, page: u32, total: u64, rows: WindowRows<R>) -> Result<Window<R>> {
+    let Paging::Window(requested, sort) = *paging else {
+        return Err(InvalidResponse);
+    };
+    let pages = total.div_ceil(WINDOW_SIZE).max(1);
+    if pages > u64::from(MAX_PAGE) || page != requested.min(pages as u32) {
+        return Err(InvalidResponse);
+    }
+    let count = (total - u64::from(page - 1) * WINDOW_SIZE).min(WINDOW_SIZE);
+    if rows.0.len() != count as usize {
+        return Err(InvalidResponse);
+    }
+    let rows = unique(rows.0, R::id)?;
+    if let Some(sort) = sort {
+        let (column, forbidden) = match sort {
+            Sort::Asc(c) => (c, Ordering::Greater),
+            Sort::Desc(c) => (c, Ordering::Less),
+        };
+        for pair in rows.windows(2) {
+            if pair[0].compare(&pair[1], column).ok_or(InvalidResponse)? == forbidden {
+                return Err(InvalidResponse);
+            }
+        }
+    }
+    Ok(Window { page, total, rows })
+}
+
+pub(super) fn window<R: WindowRow>(
+    path: &str,
+    page: u32,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+    sort: Option<WindowSort>,
+) -> Result<Request<Window<R>>> {
+    if !(1..=MAX_PAGE).contains(&page) {
+        return Err(Error::InvalidPage);
+    }
+    let mut path = format!("/api/{path}/window?page={page}");
+    append_filters(&mut path, search, filters);
+    if let Some(sort) = sort {
+        let (column, direction) = match sort {
+            Sort::Asc(c) => (c, "&dir=asc"),
+            Sort::Desc(c) => (c, "&dir=desc"),
+        };
+        path.push_str("&sort=");
+        component(&mut path, column);
+        path.push_str(direction);
+    }
+    Ok(Request {
+        paging: Paging::Window(page, sort),
+        ..Request::read(path, decode_window)
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page<R> {
+    pub rows: Vec<R>,
+    pub next_after: Option<i64>,
+}
+
+// A seed carries the request limit into the rows array in either key order.
+struct CursorPage<R>(TakeRows<R>);
+impl<'de, R: Deserialize<'de>> Visitor<'de> for CursorPage<R> {
+    type Value = Page<R>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a cursor page")
+    }
+    fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Page<R>, M::Error> {
+        #[derive(Deserialize)]
+        #[serde(field_identifier, rename_all = "snake_case")]
+        enum Key { Rows, NextAfter }
+        let mut seed = Some(self.0);
+        let (mut rows, mut next) = (None, None);
+        while let Some(key) = map.next_key()? {
+            match key {
+                Key::Rows => {
+                    let take = seed.take().ok_or_else(|| de::Error::duplicate_field("rows"))?;
+                    rows = Some(map.next_value_seed(take)?);
+                }
+                Key::NextAfter if next.is_none() => next = Some(map.next_value()?),
+                Key::NextAfter => return Err(de::Error::duplicate_field("next_after")),
+            }
+        }
+        let rows = rows.ok_or_else(|| de::Error::missing_field("rows"))?;
+        Ok(Page {
+            rows: rows.into_iter().map(|Object(row)| row).collect(),
+            next_after: next.ok_or_else(|| de::Error::missing_field("next_after"))?,
+        })
+    }
+}
+
+fn decode_page<R: EntityRow>(request: &Request<Page<R>>, bytes: &[u8]) -> Result<Page<R>> {
+    let Paging::Cursor(limit) = request.paging else {
+        return Err(InvalidResponse);
+    };
+    let limit = usize::from(limit);
+    let mut json = ::serde_json::Deserializer::from_slice(bytes);
+    let visitor = CursorPage(TakeRows::<R>(limit, PhantomData));
+    let wire = json.deserialize_map(visitor).map_err(|_| InvalidResponse)?;
+    json.end().map_err(|_| InvalidResponse)?;
+    let mut previous = request.id.unwrap_or(0);
+    for row in &wire.rows {
+        if row.id() <= previous {
+            return Err(InvalidResponse);
+        }
+        previous = row.id();
+    }
+    if wire
+        .next_after
+        .is_some_and(|cursor| wire.rows.len() != limit || cursor != previous || cursor == i64::MAX)
+    {
+        return Err(InvalidResponse);
+    }
+    Ok(wire)
+}
+
+fn component(path: &mut String, text: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            path.push(char::from(byte));
+        } else {
+            path.push('%');
+            path.push(char::from(HEX[usize::from(byte >> 4)]));
+            path.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+}
+
+fn append_filters(path: &mut String, search: Option<&str>, filters: &[(&str, Option<&str>)]) {
+    let mut separator = if path.contains('?') { '&' } else { '?' };
+    if let Some(q) = search {
+        path.push(separator);
+        separator = '&';
+        path.push_str("q=");
+        component(path, q);
+    }
+    for &(field, case) in filters {
+        if let Some(case) = case {
+            path.push(separator);
+            separator = '&';
+            path.push_str("filter.");
+            component(path, field);
+            path.push('=');
+            component(path, case);
+        }
+    }
+}
+
+pub(super) fn filtered<R: EntityRow>(
+    path: &str,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Request<Vec<R>> {
+    let mut request = list::<R>(path);
+    append_filters(&mut request.path, search, filters);
+    request
+}
+
+pub(super) fn csv<R: EntityRow>(
+    path: &str,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Request<String> {
+    let mut path = format!("/api/{path}?format=csv");
+    append_filters(&mut path, search, filters);
+    Request::read(path, |_, bytes| {
+        let text = std::str::from_utf8(bytes).map_err(|_| InvalidResponse)?;
+        if !text.starts_with(R::CSV_HEADER) || !text.ends_with("\r\n") {
+            return Err(InvalidResponse);
+        }
+        Ok(text.to_owned())
+    })
+}
+
+pub(super) fn page<R: EntityRow>(
+    path: &str,
+    limit: u8,
+    after: Option<i64>,
+    search: Option<&str>,
+    filters: &[(&str, Option<&str>)],
+) -> Result<Request<Page<R>>> {
+    if !(1..=100).contains(&limit) {
+        return Err(Error::InvalidLimit);
+    }
+    if after.is_some_and(|id| id <= 0) {
+        return Err(Error::InvalidId);
+    }
+    let mut path = format!("/api/{path}/page?limit={limit}");
+    if let Some(id) = after {
+        path.push_str("&after=");
+        path.push_str(&id.to_string());
+    }
+    append_filters(&mut path, search, filters);
+    Ok(Request {
+        id: after,
+        paging: Paging::Cursor(limit),
+        ..Request::read(path, decode_page)
+    })
+}
+
+pub(super) fn get<R: EntityRow>(path: &str, id: i64) -> Result<Request<R>> {
+    Ok(Request {
+        id: Some(id),
+        ..Request::read(detail(path, id)?, row)
+    })
+}
+// @writer
+pub(super) fn create<R: EntityRow>(
+    path: &str,
+    fields: &impl Serialize,
+) -> Result<Request<R>> {
+    Ok(Request {
+        method: "POST",
+// @session         session: None,
+        path: format!("/api/{path}"),
+        body: Some(encode(fields)?),
+        status: 201,
+        id: None,
+        paging: Paging::None,
+        parse: row,
+    })
+}
+pub(super) fn replace<R: EntityRow>(
+    path: &str,
+    id: i64,
+    fields: &impl Serialize,
+) -> Result<Request<R>> {
+    let mut request = get(path, id)?;
+    request.method = "PUT";
+    request.body = Some(encode(fields)?);
+    Ok(request)
+}
+pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>> {
+    Ok(Request {
+        method: "DELETE",
+// @session         session: None,
+        path: detail(path, id)?,
+        body: None,
+        status: 204,
+        id: Some(id),
+        paging: Paging::None,
+        parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(InvalidResponse),
+    })
+}
+pub(super) fn action<R: EntityRow>(
+    path: &str,
+    id: i64,
+    verb: &str,
+    input: &impl Serialize,
+) -> Result<Request<R>> {
+    let mut request = replace(path, id, input)?;
+    request.method = "POST";
+    request.path.push_str("/actions/");
+    request.path.push_str(verb);
+    Ok(request)
+}

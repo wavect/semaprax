@@ -14,6 +14,19 @@ pub(crate) fn fields<'a>(
     index: &'a DeclarationIndex,
     ty: &ResolvedType,
 ) -> Option<&'a [ResolvedFieldDeclaration]> {
+    authored_fields(index, ty).filter(|fields| {
+        fields
+            .iter()
+            .all(|field| crate::vec_ops::resolved_element_is_admitted(&field.ty))
+    })
+}
+
+/// Authenticate shape and origins only. Each caller must independently
+/// authorize every field type before using a row.
+pub(crate) fn authored_fields<'a>(
+    index: &'a DeclarationIndex,
+    ty: &ResolvedType,
+) -> Option<&'a [ResolvedFieldDeclaration]> {
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -31,9 +44,6 @@ pub(crate) fn fields<'a>(
     }
     let fields = index.record_fields(declaration)?;
     if !(1..=MAX_FIELDS).contains(&fields.len())
-        || fields
-            .iter()
-            .any(|field| !crate::vec_ops::resolved_element_is_admitted(&field.ty))
         || !fields
             .iter()
             .all(|field| index.declaration(&field.id).is_some_and(authored))
@@ -41,6 +51,110 @@ pub(crate) fn fields<'a>(
         return None;
     }
     Some(fields)
+}
+
+/// A concrete generic record may be observed in a value match. This
+/// predicate grants no vector storage, ABI or ownership permission.
+pub(crate) fn scalar_match_instance(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    if arguments.is_empty()
+        || !arguments
+            .iter()
+            .all(|arg| matches!(arg, ResolvedType::I64 | ResolvedType::Bool))
+        || !index
+            .type_parameters(declaration)
+            .is_some_and(|params| params.len() == arguments.len())
+        || !index.declaration(declaration).is_some_and(|item| {
+            item.kind == DeclarationKind::Record && item.identity_origin == IdentityOrigin::Explicit
+        })
+    {
+        return false;
+    }
+    index.record_fields(declaration).is_some_and(|fields| {
+        (1..=MAX_FIELDS).contains(&fields.len())
+            && fields.iter().all(|field| {
+                index.declaration(&field.id).is_some_and(authored)
+                    && super::substitute_type(&field.ty, declaration, arguments)
+                        .is_ok_and(|ty| crate::vec_ops::resolved_element_is_admitted(&ty))
+            })
+    })
+}
+
+/// A symbolic field must be safe under both legal concrete substitutions.
+/// Its parameter belongs to this function even when the record uses a
+/// different name for the same position.
+pub(crate) fn match_slot(
+    index: &DeclarationIndex,
+    ty: &ResolvedType,
+    owner: &super::DeclarationId,
+    count: usize,
+) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    count == 1
+        && matches!(arguments.as_slice(), [ResolvedType::TypeParameter {
+        owner: actual, index: 0
+    }] if actual == owner)
+        && !index.has_record_invariant(declaration)
+        && [ResolvedType::Bool, ResolvedType::I64]
+            .into_iter()
+            .all(|arg| {
+                super::substitute_type(ty, owner, &[arg])
+                    .is_ok_and(|instance| scalar_match_instance(index, &instance))
+            })
+}
+
+pub(crate) fn match_profile(
+    index: &DeclarationIndex,
+    template: &super::ResolvedFunctionTemplate,
+) -> bool {
+    use super::{OwnershipMode, ResolvedExprKind, ResolvedMatchMode, ResolvedMatchPattern};
+    let [input] = template.params.as_slice() else {
+        return false;
+    };
+    if input.ownership != OwnershipMode::Value
+        || !template.effects.is_empty()
+        || !match_slot(
+            index,
+            &input.ty,
+            &template.id,
+            template.type_parameters.len(),
+        )
+        || !matches!(&template.return_type, ResolvedType::TypeParameter { owner, index: 0 } if owner == &template.id)
+    {
+        return false;
+    }
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return false;
+    };
+    let ResolvedExprKind::Match {
+        mode: ResolvedMatchMode::Value,
+        scrutinee,
+        arms,
+    } = &tail.kind
+    else {
+        return false;
+    };
+    let [arm] = arms.as_slice() else { return false };
+    statements.is_empty()
+        && scrutinee.ty == input.ty
+        && scrutinee.ownership == OwnershipMode::Value
+        && matches!(&scrutinee.kind, ResolvedExprKind::Place(place)
+            if place.root == input.id && place.projections.is_empty())
+        && arm.guard.is_none()
+        && matches!(&arm.pattern, ResolvedMatchPattern::Record {fields, ..} if fields.iter()
+            .all(|field| matches!(field.pattern, super::ResolvedRecordMatchFieldPattern::Binding(_))))
 }
 
 pub(crate) fn fields_with_work<'a>(

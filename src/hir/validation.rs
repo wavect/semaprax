@@ -1451,7 +1451,7 @@ impl<'a> HirValidator<'a> {
                 .validate_template_authored_variant(template, execution, expression, values, path);
         }
         if generic_template::is_owned_record_expression(expression)
-            && !generic_template::has_owned_record_composition(self.program, template)
+            && !generic_template::record_expression_admitted(self.program, template, path)
         {
             return Err(hir_error(
                 "generic aggregate expression requires an exact owned-record relay template",

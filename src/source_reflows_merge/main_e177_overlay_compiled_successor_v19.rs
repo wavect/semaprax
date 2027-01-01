@@ -322,6 +322,8 @@ const SCHEMA_V25: &str = "semaprax.finite-source-overlay-page.v25";
 const SCHEMA_V26: &str = "semaprax.finite-source-overlay-page.v26";
 const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
 const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
+const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
+const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -336,6 +338,8 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V26
                 | SCHEMA_V27
                 | SCHEMA_V28
+                | SCHEMA_V29
+                | SCHEMA_V30
         )
     )
 }
@@ -443,6 +447,8 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V26
                 | SCHEMA_V27
                 | SCHEMA_V28
+                | SCHEMA_V29
+                | SCHEMA_V30
         )
     )
 }
@@ -578,6 +584,129 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     expand_digest_trailer(&framed, length)
 }
 
+// V30 moves reference ordinals to a per-marker wrapping delta column.
+fn expand_ordinals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v30 ordinal column";
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let skeleton = &raw[..split];
+    require!(!skeleton.contains(&0), "v30 skeleton");
+    let count = skeleton.iter().filter(|&&b| matches!(b, 2..=4)).count();
+    require!(count > 0, "v30 references");
+    let size = count
+        .checked_mul(2)
+        .and_then(|n| raw.len().checked_add(n))
+        .ok_or(INVALID)?;
+    require!(size <= length, "v30 reconstructed length");
+    let end = count
+        .checked_mul(2)
+        .and_then(|n| split.checked_add(1)?.checked_add(n))
+        .ok_or(INVALID)?;
+    require!(end <= raw.len(), "v30 ordinal column");
+    let mut previous = [0u16; 3];
+    let mut cursor = split + 1;
+    let mut result = Vec::with_capacity(size);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in skeleton {
+        result.push(byte);
+        if matches!(byte, 2..=4) {
+            let index = usize::from(byte - 2);
+            let delta = u16::from_le_bytes([raw[cursor], raw[cursor + 1]]);
+            cursor += 2;
+            let value = previous[index].wrapping_add(delta);
+            previous[index] = value;
+            for shift in [12, 8, 4, 0] {
+                result.push(HEX[usize::from((value >> shift) & 15)]);
+            }
+        }
+    }
+    result.push(11);
+    result.extend_from_slice(&raw[end..]);
+    Ok(result)
+}
+
+// V29 delta-encodes each decimal column independently by width and delimiter.
+fn expand_deltas(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v29 delta column";
+    require!(raw.len() <= length, "v29 packed length");
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let skeleton = &raw[..split];
+    if skeleton.contains(&0) {
+        return Err(INVALID);
+    }
+    let mut previous = [[0i64; 2]; 4];
+    let mut cursor = split + 1;
+    let mut column = Vec::new();
+    let mut markers = 0usize;
+    for (i, &byte) in skeleton.iter().enumerate() {
+        if !(5..=8).contains(&byte) {
+            continue;
+        }
+        if i == 0
+            || !matches!(skeleton[i - 1], b'[' | b',')
+            || !matches!(skeleton.get(i + 1), Some(b',' | b']'))
+        {
+            return Err(INVALID);
+        }
+        let mut encoded = 0u32;
+        let mut finished = false;
+        for index in 0..3 {
+            let part = *raw.get(cursor).ok_or(INVALID)?;
+            cursor += 1;
+            encoded |= u32::from(part & 0x7f) << (7 * index);
+            if part & 0x80 == 0 {
+                if index > 0 && part == 0 {
+                    return Err(INVALID);
+                }
+                finished = true;
+                break;
+            }
+        }
+        if !finished {
+            return Err(INVALID);
+        }
+        let delta = if encoded & 1 == 0 {
+            i64::from(encoded / 2)
+        } else {
+            -i64::from(encoded / 2) - 1
+        };
+        let width = usize::from(byte - 2);
+        let group = usize::from(skeleton[i - 1] == b',');
+        let value = previous[width - 3][group] + delta;
+        let lower = 10i64.pow((width - 1) as u32);
+        if value < lower || value >= lower * 10 {
+            return Err(INVALID);
+        }
+        previous[width - 3][group] = value;
+        let digits = value.to_string();
+        if split
+            .checked_add(1)
+            .and_then(|n| n.checked_add(column.len()))
+            .and_then(|n| n.checked_add(digits.len()))
+            .filter(|&n| n <= length)
+            .is_none()
+        {
+            return Err("v29 reconstructed length");
+        }
+        column.extend_from_slice(digits.as_bytes());
+        markers += 1;
+    }
+    if markers == 0 || raw.get(cursor) != Some(&0) {
+        return Err(INVALID);
+    }
+    let size = split
+        .checked_add(1)
+        .and_then(|n| n.checked_add(column.len()))
+        .and_then(|n| n.checked_add(raw.len() - cursor))
+        .ok_or(INVALID)?;
+    require!(size <= length, "v29 reconstructed length");
+    let mut frame = Vec::with_capacity(size);
+    frame.extend_from_slice(skeleton);
+    frame.push(11);
+    frame.extend_from_slice(&column);
+    frame.extend_from_slice(&raw[cursor..]);
+    Ok(frame)
+}
+
 // V28 moves decimal fields into one column immediately before the first
 // NUL. Each copied digit consumes one column byte, so even a partial result
 // fits in the packed frame. The binary trailer is never tokenized.
@@ -703,7 +832,16 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28)
+        Some(
+            SCHEMA_V23
+                | SCHEMA_V24
+                | SCHEMA_V25
+                | SCHEMA_V26
+                | SCHEMA_V27
+                | SCHEMA_V28
+                | SCHEMA_V29
+                | SCHEMA_V30
+        )
     ) {
         decode_base92(encoded)?
     } else {
@@ -724,9 +862,22 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V27 || page["schema"] == SCHEMA_V28 {
+    if page["schema"] == SCHEMA_V27
+        || page["schema"] == SCHEMA_V28
+        || page["schema"] == SCHEMA_V29
+        || page["schema"] == SCHEMA_V30
+    {
         raw.truncate(decoder.total_out() as usize);
-        if page["schema"] == SCHEMA_V28 {
+        if page["schema"] == SCHEMA_V30 {
+            raw = expand_ordinals(&raw, length)?;
+        }
+        if page["schema"] == SCHEMA_V29 || page["schema"] == SCHEMA_V30 {
+            raw = expand_deltas(&raw, length)?;
+        }
+        if page["schema"] == SCHEMA_V28
+            || page["schema"] == SCHEMA_V29
+            || page["schema"] == SCHEMA_V30
+        {
             raw = expand_decimals(&raw, length)?;
         }
         let frame = expand_paths(&raw, length)?;

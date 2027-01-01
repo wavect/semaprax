@@ -1,12 +1,17 @@
 //! `semaprax verify`: one entry to every independent evidence verifier.
 //!
-//! The last operand is always the capsule to replay. Its `schema` selects the
+//! The separate opt-in `--contracts` route checks a source module or locked scalar entry.
+//! For evidence replay, the last operand is always the capsule to replay. Its `schema` selects the
 //! verifier; the preceding operands are that verifier's subject and change,
 //! exactly as the long-form `verify-*` routes take them. The front adds no
 //! verification of its own and grants no authority: it reads the capsule once
 //! to select, then hands the same paths to the owning verifier, which re-reads
 //! and independently replays them. An unrecognized or unreadable capsule fails
 //! closed before any verifier runs.
+
+mod bundle;
+pub(crate) mod contracts;
+pub(crate) mod fault_targets;
 
 use std::path::{Path, PathBuf};
 

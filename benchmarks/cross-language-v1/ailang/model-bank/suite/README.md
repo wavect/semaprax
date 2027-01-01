@@ -71,3 +71,54 @@ scoring tools, prompts and bank files. A separate build typically has
 a different digest. Omit `--verify` to obtain a new report. A stale
 receipt or failed control exits 2 and publishes no score. Eight samples
 on one host cannot establish a model or language ranking.
+
+## Choose the next task to sample
+
+[confidence.py](confidence.py) reads saved outcomes offline. Run these commands
+from this directory. The first command accepts the exact published
+[results](results.json) and pairs the raw and formatter columns. The second
+recomputes the report and checks every byte.
+
+```sh
+python3 -ISB confidence.py --archived-suite < results.json > report.json
+python3 -ISB confidence.py --archived-suite --verify report.json < results.json
+```
+
+All eight original failures and eight formatter passes remain visible. Each
+task and model has only one answer. A raw score of 0/1 gives a 95% Wilson
+interval of 0 to 0.793451, so this sample cannot support a model ranking.
+
+For new attempts use `python3 -ISB confidence.py < attempts.json`. This example
+writes a reproducible input with two measurements and a missing task.
+
+```sh
+python3 -SB - <<'PY' > attempts.json
+import json
+from confidence import INPUT_SCHEMA, inventory_digest
+tasks, models = ["parse", "sum"], ["local"]
+samples = [
+    dict(id="one", task="parse", model="local", status="answered", raw="failed", repaired="passed"),
+    dict(id="two", task="parse", model="local", status="answered", raw="passed", repaired=None),
+]
+print(json.dumps(dict(schema=INPUT_SCHEMA, tasks=tasks, models=models,
+                      inventory=inventory_digest(tasks, models), samples=samples)))
+PY
+```
+
+Each attempt needs a unique ID. Use `refused` or `unavailable` with both
+outcomes null when no answer was scored. Those attempts count toward
+`attempted` and `not_run`. An unmeasured repair is also null. Only measured
+passes and failures enter the interval for that stage. An empty denominator
+produces a null interval. The report lists every task and model pair.
+
+The next-task order favors tasks missing raw measurements for more models,
+then the largest total width of measured raw intervals, then fewer attempts,
+then task name. Repairs never change the order. The digest covers sorted
+inventory names and a separate digest binds all supplied outcomes and IDs.
+Changing input order has no effect. `--max-bytes N` refuses oversized reports
+before output. Input is bounded at 8 MiB and output at 16 MiB.
+
+Intervals assume independent Bernoulli trials under the same conditions.
+Correlated retries, model drift, selective reporting and repeated inspection
+limit interpretation. Use the order to choose further measurements. The
+script cannot authenticate a provider or establish that a task was unseen.

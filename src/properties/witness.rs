@@ -163,6 +163,32 @@ impl Failure {
 
     fn reduce_scalars(&mut self, a: &mut Analyzer<'_>, f: &Function, cap: usize) -> &'static str {
         for position in 0..self.arguments.len() {
+            if let Value::Optional(sample) = &self.arguments[position].1 {
+                let components = sample.components();
+                for index in 0..components {
+                    let candidate = match &self.arguments[position].1 {
+                        Value::Optional(value) => value.without(index),
+                        _ => None,
+                    };
+                    if let Some(next) = candidate {
+                        if let Err(stop) = self.probe(a, f, cap, position, next) {
+                            return stop;
+                        }
+                    }
+                    for bit in (0..64).rev() {
+                        let candidate = match &self.arguments[position].1 {
+                            Value::Optional(value) => value.smaller(index, bit),
+                            _ => None,
+                        };
+                        if let Some(next) = candidate {
+                            if let Err(stop) = self.probe(a, f, cap, position, next) {
+                                return stop;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             for bit in (0..64).rev() {
                 let Some(next) = smaller(&self.arguments[position].1, bit) else {
                     continue;
@@ -195,7 +221,7 @@ fn search<'a>(
         let env: Environment = streams
             .iter_mut()
             .enumerate()
-            .map(|(position, stream)| data::input(f, position, stream, i))
+            .map(|(position, stream)| a.input(f, position, stream, i))
             .collect();
         a.nested_failure = None;
         let case = a.classify(f, env.clone());

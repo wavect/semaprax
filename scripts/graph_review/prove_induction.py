@@ -21,7 +21,12 @@ def tool_ids():
     import induction
     import induction_terms
 
-    for module in (induction, induction_terms, induction_replay, sys.modules[__name__]):
+    for module in (
+        induction,
+        induction_terms,
+        induction_replay,
+        sys.modules[__name__],
+    ):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
@@ -35,12 +40,18 @@ def generate(compiler, source):
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
     graph = review.decode(raw)
-    nodes, templates = call_inventory.inventory(graph)
+    nodes, templates = call_inventory.inventory(
+        graph,
+        allow_bitwise=True,
+        scalar_matches=graph.get("schema") == "semaprax.graph.v16",
+    )
     require(
         not templates
-        and graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15"),
+        and graph["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16"),
         "ordinary scalar module required",
     )
+    bitwise = prove_calls.uses_bitwise(nodes)
     info = dict(
         schema=graph["schema"],
         revision=graph["revision"],
@@ -50,17 +61,22 @@ def generate(compiler, source):
     )
 
     def replay(root, args):
-        return induction_replay.replay(compiler, data, info, nodes, root, args)
+        return induction_replay.replay(
+            compiler, data, info, nodes, root, args, allow_bitwise=bitwise
+        )
 
-    rows = induction.solve(nodes, replay)
+    rows = induction.solve(nodes, replay, allow_bitwise=bitwise)
     require(
-        tool_ids() == tools and regression.file_digest(compiler) == binary, "tool drift"
+        tool_ids() == tools and regression.file_digest(compiler) == binary,
+        "tool drift",
     )
     require(review.read(source, review.MAX_SOURCE) == data, "source drift")
     return dict(
         schema="semaprax.induction.v1",
         authority="none",
-        profile="checked-scalar-lexicographic.v1",
+        profile="checked-scalar-bitwise-lexicographic.v1"
+        if bitwise
+        else "checked-scalar-lexicographic.v1",
         runtime_limits_proved=False,
         status=prove_calls.worst(r["status"] for r in rows),
         input=info,

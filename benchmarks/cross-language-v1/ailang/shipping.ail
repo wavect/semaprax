@@ -1,0 +1,12 @@
+module shipping
+export type Request = { n: int, enabled: bool }
+export pure func step(n: int) -> int
+  requires { n >= 0 }
+  ensures { result >= 0 }
+{ n }
+export pure func total(r: Request) -> int
+  ensures { result >= 0 }
+{ if r.enabled then step(r.n) else 0 }
+export pure func plan(n: int) -> int
+  ensures { result >= 0 }
+{ total({ n: n, enabled: true }) }

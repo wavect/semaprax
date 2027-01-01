@@ -31,12 +31,12 @@ def roots_from_bytes(data):
     return sorted(roots)
 
 
-def checked(data, source, binary):
+def checked(data, source, binary, *, allow_bitwise=False):
     if len(data) > review.MAX_GRAPH:
         raise ValueError("graph exceeds limit")
     # Module policy checks every callable, including disconnected declarations.
     snapshot, graph, nodes = policy.module_inventory(
-        data, source, binary, None, "any", first_root=True
+        data, source, binary, None, "any", first_root=True, allow_bitwise=allow_bitwise
     )
     if not snapshot["complete"]:
         raise ValueError("unsupported callable forms")

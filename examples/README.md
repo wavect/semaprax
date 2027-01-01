@@ -12,6 +12,30 @@ New here? Read the [documentation entry point](../docs/index.md) first, then
 work through the executable [quickstart](../docs/QUICKSTART.md). The
 [CLI guide](../docs/CLI-GUIDE.md) covers the commands used below.
 
+## Build an app from this checkout
+
+Use the compiler and examples from this checkout together. Each guide
+lists its own tools and local checks. A good first experiment is to start
+ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
+
+- **Browser and server.** Start with the [local tracker](request-web/README.md#run-the-full-stack-tracker).
+  Edit `examples/request-web/tracker.spx` to change the forms, actions and
+  server behavior. Keep the account-free demo on private loopback.
+  [List its actions](../scripts/graph_review/VERIFY-ACTIONS.md#try-it)
+  without installing a solver. To see how one missing guarantee can
+  allow two answers, try [reserving stock](../scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together).
+- **Rust.** [Call the shared reducer](request-web/README.md#call-the-same-reducer-from-rust)
+  from a Cargo package. The caller selects `requests.step` from
+  `examples/request-web/requests.spx`. For a calculation that lives in a
+  Rust file, [write it inside `semaprax!`](../crates/semaprax-inline/README.md#write-functions-directly-in-rust).
+  For the reverse direction, [grant a trusted Rust callback](../crates/semaprax-inline/README.md#start-with-rust-callbacks).
+- **Android and iOS.** Use the same `requests.spx` with
+  [Swift and Kotlin bindings](mobile-bindings/README.md#generate-once-for-both-platforms).
+  The [demo apps](mobile-bindings/README.md#build-the-demo-apps) in
+  `examples/mobile-bindings` provide native screens. Look for **Ticket 2
+  complete** on the Android emulator or iOS Simulator. Physical device
+  installation and distribution signing are separate steps.
+
 ## How to read the tables
 
 `semaprax` below means the standalone CLI. From a checkout you can substitute
@@ -25,7 +49,7 @@ CLI instead, and say so.
 - `test` runs a project's declared test modules.
 - `graph` emits the deterministic semantic graph; `context` answers bounded
   queries about one declaration. `graph` succeeded on every `.spx` file listed
-  here. `context` was exercised on `examples/meaning.spx`,
+  in the original command tables. `context` was exercised on `examples/meaning.spx`,
   `examples/ownership.spx` and `examples/refutable_match.spx` only.
 - `build` emits a target package into a directory you name with `-o`.
 
@@ -217,6 +241,7 @@ with paths and values for your input.
 
 | Source | What it does | Command |
 | --- | --- | --- |
+| [Mobile bindings](mobile-bindings/README.md) | Generate typed Swift and Kotlin callers for selected checked scalar functions. | `cargo run --example mobile-bindings -- generate FILE DIRECTORY ID` |
 | `examples/brace_preview.rs` | Preview a missing final brace as JSON without editing the source. Add `--verify REPORT` to replay a saved preview. | `cargo run --example brace_preview -- FILE` |
 | `examples/diagnostic_sarif.rs` | Emit a SARIF 2.1.0 report for one source file. | `cargo run --example diagnostic_sarif -- FILE` |
 | `examples/property_witness.rs` | Reduce a property counterexample or replay it with `--verify REPORT`. The JUnit formatter lives in `examples/property_witness/junit.rs`. | `cargo run --example property_witness -- FILE ID` |
@@ -235,7 +260,7 @@ commands; this table says which toolchain is needed and links there.
 | `examples/calculator-web` | A browser shell that calls the generated scalar package by stable ID and renders normalized semantic failures | Standalone CLI is enough: `semaprax build examples/calculator-project/semaprax.toml --target web -o /absolute/out/web` → `built project web package …`. Then follow the directory's [README](calculator-web/README.md) | [Wasm Scalar Exports v1](../docs/WASM-SCALAR-EXPORTS-V1.md) |
 | `examples/webapp` | Workboard generates a task tracker’s browser UI and local server from one source file | `semaprax webapp examples/webapp/workboard.spx -o /absolute/out/app` | [Workboard](webapp/README.md) |
 | `examples/calculator-rust` | Three separate Cargo consumers of a generated safe-Rust SDK: direct exports, a host-implemented callback, and the six Project exports | Cargo-driven, not a `semaprax` subcommand; the setup package and its environment variables are in the directory's [README](calculator-rust/README.md). `examples/calculator-rust/callback.spx` itself checks (`semaprax check examples/calculator-rust/callback.spx`), but `run` reports `error[SPX-B103]: native Rust imports are unavailable for the ordinary native target` | [Native Rust Interop v1](../docs/NATIVE-RUST-INTEROP-V1.md) |
-| `examples/owned-data-rust` | A single-file owned-byte API (`examples/owned-data-rust/owned_data.spx`) plus the Cargo setup and consumer packages for its generated safe-Rust SDK | The `.spx` subject alone runs: `semaprax run examples/owned-data-rust/owned_data.spx` → `0`. SDK generation is the Cargo setup package in this directory, not a `semaprax` subcommand | [Public Owned Data API v1](../docs/PUBLIC-OWNED-DATA-API-V1.md) |
+| `examples/owned-data-rust` | A Rust consumer of three owned-byte exports from one SEMAPRAX file | Use `semaprax-native-rust-sdk preview-owned` and `owned`, then run the [consumer offline](owned-data-rust/README.md) | [Standalone owned-data SDK](../docs/NATIVE-RUST-INTEROP-V1.md#standalone-owned-data-from-stdin) |
 | `examples/frame-payload-web` | A Node and browser npm consumer that pins stable-ID access through `runtime.functions[...]` and replays the shared corpus | Use the private `semaprax-full` for the `--target npm` route the directory's [README](frame-payload-web/README.md) documents. The standalone CLI does emit something for this manifest — `semaprax build examples/frame-payload-project/semaprax.toml --target npm -o /absolute/out/npm` → `built Project v2 npm package …` — but that output announces itself as a Project v2 package, not the Project v8 owned-data package this consumer reads | [Public Owned Data API v1](../docs/PUBLIC-OWNED-DATA-API-V1.md) |
 | `examples/frame-payload-rust` | A safe-Rust consumer of the generated owned-data SDK, reading the same corpus through Serde | Needs the private `semaprax-full`: the standalone CLI answers `build --target rust is unavailable in the standalone crates.io package; use the unpublished semaprax-full toolchain CLI`. Commands are in the directory's [README](frame-payload-rust/README.md) | [Public Owned Data API v1](../docs/PUBLIC-OWNED-DATA-API-V1.md) |
 | `examples/embedding-api` | A standalone Rust consumer of the public `semaprax::embedding_api` facade, covering checked source, canonical formatting, graph rendering, warnings, malformed input and API-major refusal | `cargo run --locked --offline` from the directory; see its [README](embedding-api/README.md) | [Embedding API v1](../docs/EMBEDDING-API-V1.md) |

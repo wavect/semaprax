@@ -16,6 +16,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 
+#[cfg(unix)]
+#[path = "command_policy/deadline.rs"]
+mod deadline;
 #[path = "command_policy/policy_wasm.rs"]
 mod policy_wasm;
 #[path = "command_policy/recording.rs"]
@@ -100,6 +103,7 @@ struct Policy {
     publication: Release,
     files: Option<Files>,
     clock: Option<Clock>,
+    flow: Option<host::flow::Policy>,
 }
 
 struct Plan {
@@ -107,6 +111,7 @@ struct Plan {
     granted: [bool; 6],
     files: Option<Files>,
     fixed_ms: Option<i64>,
+    flow: Option<host::flow::Policy>,
     entry: String,
     budget: HostedCommandBudget,
     publication: HostedPublicationPolicy,
@@ -183,6 +188,11 @@ fn named(value: &Value, root: bool) -> bool {
                 field.as_array().is_some_and(|rows| {
                     rows.len() <= 256 && rows.iter().all(|row| row.is_object() && named(row, false))
                 })
+            } else if root && key == "flow" {
+                field.is_object()
+                    && field["release"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().all(Value::is_object))
             } else if root && key == "files" {
                 field.as_object().is_some_and(|files| {
                     files.iter().all(|(key, field)| match field {
@@ -262,6 +272,7 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
         granted: caps,
         files: policy.files,
         fixed_ms,
+        flow: policy.flow,
         entry: policy.entry,
         budget,
         publication,
@@ -301,7 +312,16 @@ pub(crate) fn run_with_policy(
     let ExecutionInput::Source(path) = &options.input else {
         return Err(refuse("single source required"));
     };
+    if let Some(_ms) = policy.deadline_ms {
+        #[cfg(unix)]
+        return deadline::run(options, policy, _ms);
+        #[cfg(not(unix))]
+        return Err(refuse("command deadlines require Unix process groups"));
+    }
     let plan = plan(policy)?;
+    if plan.flow.is_some() && policy.journal.is_some() {
+        return Err(refuse("flow incomplete for journal capture or replay"));
+    }
     // A replay takes its arguments, stdin and fuel from the recording, and each
     // passes the checks below like live input.
     let mut replayed = match &policy.journal {
@@ -338,7 +358,16 @@ pub(crate) fn run_with_policy(
         return Err(refuse("expected a regular source file for preview"));
     }
     let (source, text) = checked_with_text(path, options.json)?;
-    let mut program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
+    let mut program = if let Some(flow) = &plan.flow {
+        flow.resolve(&source, &plan.entry).map_err(|error| {
+            refuse(match error {
+                host::flow::Denial::Denied => "flow denied",
+                _ => "flow incomplete",
+            })
+        })?
+    } else {
+        hir::resolve(&source).map_err(|errors| report(&errors, options.json))?
+    };
     if !plan.granted[5] && program.permits.iter().any(|permit| permit == CLOCK_READ) {
         return Err(refuse(
             "the program permits clock.read, which is not granted",
@@ -902,9 +931,9 @@ fn child_status(stderr: &[u8]) -> Option<String> {
 }
 
 fn run_native(path: &std::path::Path, input: &HostedCommandInput) -> std::io::Result<Transcript> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     // The line adapter reads the entire bounded snapshot before writing.
-    let mut child = Command::new(path)
+    let mut child = super::super::native_child::command(path, &[])
         .args(&input.arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

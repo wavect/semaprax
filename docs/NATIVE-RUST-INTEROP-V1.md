@@ -36,11 +36,48 @@ non-entry, monomorphic scalar functions whose result is `i64` or `bool`; the
 selected indexed profile also admits direct `Result<i64, i64>` pass-through.
 `unit` is admitted only as a Rust-import result. Their acyclic transitive closure is at
 most 256 functions and may reach only selected Rust imports. Calls from a
-contract, including through a helper, are rejected. The agent context, review,
+contract, including through a helper, are rejected. The generic agent context, review,
 impact, and target-evidence projections still reject `SPX-G218` because each
 omits import nodes by construction; the module Graph and the workspace/Project
 graph represent these declarations under `semaprax.graph.v25`. Wasm rejects
 `SPX-W114`; ordinary callable routes remain closed by `SPX-B104`.
+
+## Inspect a manual Rust callback
+
+Before implementing a host method, inspect its exact `@id` in the saved
+SEMAPRAX source. For example, the Rust method `double` implements a
+SEMAPRAX function named `twice`. Its sibling `adjust` can report a status.
+
+```sh
+semaprax context examples/calculator-rust/functions/math.spx host.adjust --max-bytes 2048
+```
+
+For a manual `import rust fn` without `from`, this query selects
+`semaprax.native-rust-callback-context.v1`. The library entry point is
+`rust_api_context::native_rust_callback_context_json`. A display name does
+not select a callback. Project manifests and selected Rust API imports keep
+their separate context routes. The CLI accepts only `--max-bytes` for this
+view. The input must pass ordinary whole-module verification and resolution.
+No Cargo invocation, host call, API index or SDK build is needed.
+
+The JSON object binds `module` and the canonical graph `revision` to an
+`interface_id`, `import_id` and source `name`. Each ordered parameter carries
+its name, type identity, ownership mode and consumption on failure. The
+result gives the graph type and ownership mode. The report includes
+`effects`, `required_authority` and the full `failure` model. For example,
+`host.adjust` requires `host.math` and has status domain `host.math.v1`.
+These facts grant no authority.
+
+`callers` lists distinct direct function and template IDs in ascending order,
+including calls nested inside arguments. It reports source declarations,
+without multiplying entries for generic instantiations or repeated calls.
+`caller_count` counts all direct callers. Only a suffix of the list may be
+omitted, indicated by `truncated`. The effective `budget.max_bytes` is the
+smaller of the requested limit and 4,096. The CLI accepts the ordinary
+context range of 2,048 through 16,777,216 bytes. `budget.used_bytes` counts
+UTF-8 bytes including the envelope and excluding the final CLI newline.
+If the mandatory facts cannot fit, the request fails with `SPX-G004`.
+The bound applies to the reply. Verification still reads the complete input.
 
 ## Canonical documents and digests
 
@@ -100,7 +137,9 @@ u64: code bits 0–31, class 32–39, retry bit 40, reserved zero bits 41–47, 
 domain ordinal 48–63. Zero is success. Ordinal 65533 is
 `semaprax.native-rust-semantics.v1`, 65534 is host, and 65535 is adapter;
 selected status domains occupy sorted ordinals 1..N. Semantic codes are neg/add/
-sub/mul/div/rem = 1..6. Contract pre/post codes are 1/2. Results are caller-owned,
+sub/mul/div/rem = 1..6 and invalid shift count = 7. Contract pre/post codes
+are 1/2. Regenerate the C and Rust sides together because an older decoder
+rejects semantic code 7. Results are caller-owned,
 uninitialized, and written only after complete success.
 
 Context `SPXNRCTX1` stores ABI version, size, userdata, imports-table pointer,
@@ -469,6 +508,225 @@ data grants no permission to build or call a host. Publication takes the
 original inputs again and performs its own checks. Projects, indexed
 bindings and owned-data packages are outside this preview.
 
+## Preview a Project Rust SDK
+
+`preview_project_native_rust_sdk(manifest_path: &Path)` returns
+`Result<ProjectNativeRustSdkPreview, Vec<Diagnostic>>` for the same
+non-indexed Project v1 inputs as `build_project_native_rust_sdk`.
+It reads the authenticated Project snapshot, derives and verifies the
+canonical subject and uses the linked program for bounded Phase A.
+Descriptor replay checks the module, subject digest, current target and
+canonical selection before rendering the same signatures described above.
+The snapshot is rechecked before a successful return. A Project profile
+retains the standalone builder's `SPX-J114` refusal.
+
+Run `semaprax-native-rust-sdk preview-project --manifest-path <path> [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
+The manifest and linked program determine the selections. The default text
+appends the Project and workspace revisions, subject digest and descriptor
+digest to the signature listing. JSON uses
+`semaprax.project-native-rust-sdk-preview.v1` with `capabilities`,
+`descriptor_digest`, `exports`, `imports`, `module`, `project_revision`,
+`schema`, `subject_digest`, `target_triple` and `workspace_revision`.
+The two revisions identify the Project and its workspace separately.
+The subject is target-neutral and the descriptor binds the current target.
+There is no single `source_revision`. The Rust template modes emit the same
+fail-closed stubs as the single-source command. Repeated or conflicting
+options, source selections, index inputs and output paths are usage errors
+(`SPX-B112`, exit 2). Admission failures return exit 1 with empty stdout.
+
+Preview neither discovers tools nor runs linked code. It publishes no
+package and grants no import capabilities. A later build reauthenticates
+its inputs and must still satisfy tool, linking and publication checks.
+
+## Preview the generated Rust API
+
+Use `preview --rust-api` or `preview-project --rust-api` to look up the
+Rust names for a verified selection before building a package. This
+read-only view starts with `Rust API <module> <target> sha256:<hex>`.
+The digest identifies the descriptor. The next line lists capabilities
+in brackets. Export lines precede import lines, each group in stable ID
+order. See the [calculator output](../examples/calculator-rust/README.md#look-up-rust-names-before-building).
+
+- Each export gives its ID, [named argument struct](#named-arguments),
+  fields, result type and [batch function](#batch-calls). For a bound
+  of three crossings per call, `crossings<=3 fresh<=1365` means a fresh
+  SDK can cover 1,365 calls within its 4,096 crossings. When the
+  [call plan](#preview-argument-names-and-crossing-bounds) gives a null
+  bound, the line ends with `crossings=? fresh=?`. Preview reserves
+  no crossings.
+- Each import gives its ID, callback field, argument struct, fields,
+  result type and either `failure=status(<domain>)` or `failure=infallible`.
+  If short names collide, every import uses `QualifiedCallbacks.<encoded>` and
+  `callback_args::<encoded>` under the [qualified naming rules](#imports-that-share-a-name).
+- Fields use generated Rust names in parameter order, as in
+  `{left:i64, right:i64}`. Empty structs appear as `{}`.
+
+The Rust functions `preview_native_rust_sdk_rust_api` and
+`preview_project_native_rust_sdk_rust_api` take the same arguments as
+their [call plan counterparts](#preview-argument-names-and-crossing-bounds)
+and return `Result<String, Vec<Diagnostic>>` without a trailing LF.
+The CLI appends one LF.
+
+## Preview argument names and crossing bounds
+
+Both scalar preview commands accept `--call-plan`. They emit one compact
+JSON object and LF. The Rust functions
+`preview_native_rust_sdk_call_plan_json` and
+`preview_project_native_rust_sdk_call_plan_json` take the corresponding
+preview arguments and return `Result<String, Vec<Diagnostic>>` without
+the LF. The existing text, host module and signature JSON formats are
+unchanged. See the [calculator example](../examples/calculator-rust/README.md#check-capacity-before-calling-rust).
+
+The schema is `semaprax.native-rust-sdk-call-plan.v1`. Its `module`,
+`target_triple`, `capabilities` and `descriptor_digest` identify the same
+verified selection as the signature preview. A single source also has
+`source_revision`. A linked Project has `project_revision`,
+`workspace_revision` and `subject_digest`. No helper bodies appear.
+
+- `exports` and `imports` follow stable ID order. Each row gives the
+  `id`, `result` wire type and ordered `parameters`. A parameter gives
+  the generated Rust position (`rust`), exact source name (`source`)
+  and wire `type`. Treat source names as data. Use the generated signature
+  for Rust syntax. Imports include `failure_domain`, null if infallible.
+- `crossing_limit` is 4,096. An export's `crossings_upper` includes one
+  Rust entry and one for each possible Rust callback. The analysis walks
+  verified scalar bodies. It counts every call's arguments and adds a
+  helper's callback count at each occurrence. Calling a helper internally
+  costs no extra entry. Contracts cannot reach Rust imports. The selected
+  graph is acyclic and loops are outside this profile.
+- The sum includes both branches and both lazy operands. This can
+  overestimate a path. A sum above the SDK limit yields JSON `null`.
+  It means the analysis cannot certify a sufficient budget for this
+  export. A particular invocation may still fit.
+- Use the plan for estimates. The [generated preflight](#check-capacity-before-dispatch)
+  checks the bound for the actual SDK at the call site. A preview
+  reserves nothing and grants no capabilities.
+
+## Check capacity before dispatch
+
+Non-indexed scalar source and Project SDKs generate a `preflight` module.
+Each export gets its encoded name and, when eligible, the same short name
+as the SDK method. Supply the mutable SDK first, followed by the usual
+arguments. For example, `preflight::apply(&mut sdk, 20)` checks the bound
+for [calculator.apply](../examples/calculator-rust/functions/math.spx).
+The builder carries bounds from the verified call graph into the facade
+in stable ID order. The package digest covers these functions. No client
+estimate or saved preview enters the build.
+
+The return type is `Result<T, preflight::PreflightError>`. Two errors
+guarantee that the wrapper did not enter the export, run a callback or
+consume a crossing.
+
+- `Insufficient { required, remaining }` gives the conservative upper
+  bound and the current capacity, both as `u32`. Equality permits entry.
+- `Inconclusive` means the builder could not certify a bound within
+  4,096 crossings. Both refusals can occur on a path that would fit.
+
+Otherwise the wrapper calls the ordinary checked method once. Only
+actual crossings count. `Call(NativeRustSdkCallError)` preserves the
+method error. Host effects may already have occurred. There is no
+rollback, automatic retry or guarantee of contract or host success.
+Existing SDK methods remain available with their original behavior.
+The [boundary regression](../scripts/opt3466.sh) checks a full bridge
+and an inconclusive estimate in the same generated package.
+
+### Checked callbacks
+
+Non-indexed scalar source and Project SDKs generate `checked_callback`
+with the same encoded export names and eligible short aliases as
+`preflight`. For the [mixed calculator](../examples/calculator-rust/README.md#check-capacity-for-each-iterator-item),
+`checked_callback::apply(&mut sdk)` returns
+`impl FnMut(i64) -> Result<i64, preflight::PreflightError> + '_`.
+The closure borrows the SDK exclusively and accepts the export's positional
+arguments in descriptor order. A zero-argument export yields `FnMut()`.
+
+Creating the closure reserves no crossings. Each invocation delegates to
+the corresponding `preflight` function using the current budget. The
+ordinary `sdk.apply_callback()` forwards directly to the SDK method and
+can exhaust capacity after a host effect. A checked callback's
+`Insufficient` or `Inconclusive` refusal prevents dispatch for that
+invocation only. Earlier effects persist, and `Call` can still report
+a failure after dispatch.
+
+### Named arguments
+
+Non-indexed scalar source and Project packages expose a `named` module.
+Every selected export has a public struct under its encoded method name
+and the same short alias as the preflight function when one is available.
+Use braces even for zero arguments. For example,
+`named::divide { right: 2, left: 84 }.call(&mut sdk)` returns `Ok(42)`
+in the [calculator example](../examples/calculator-rust/README.md#pass-arguments-by-name).
+The equivalent encoded name is `named::spx_calculator_dot_divide`.
+
+The struct takes one field per parameter in the replayed descriptor.
+A name starting with an ASCII letter and containing only ASCII letters,
+digits and underscores passes through when it is a plain Rust identifier
+admitted by the SDK. Rust keywords, `union`, `macro_rules`, `raw`, `safe`,
+`auto`, `default`, names starting with `spx_` and other rejected spellings
+use `spx_` followed by lowercase hexadecimal UTF-8 bytes. For example,
+`dyn` becomes `spx_64796e`, and a literal `spx_64796e` becomes
+`spx_7370785f363437393665`. Renaming a parameter changes its Rust
+field even if the stable export ID and positional types stay the same.
+
+Construction only stores the values. The consuming `call` method reads
+them in descriptor order and invokes the encoded preflight function on
+the supplied SDK. It returns the same `Result<T, preflight::PreflightError>`
+and makes no extra crossings. Insufficient capacity or an inconclusive
+bound prevents dispatch. A dispatched call can still fail after effects.
+Existing positional methods remain available. The outer facade and
+package digest include the new module. The private ABI stays unchanged.
+
+In local macOS SDKs generated at `b0c3b8448`, the named module
+occupies 2,518 of 16,641 bytes of `src/lib.rs` for the six-export
+calculator, both standalone and linked. It occupies 463 of 10,549
+bytes for the single-export mixed callback example. These are source
+sizes from a builder linked against the `53471376b` compiler library.
+
+### Batch calls
+
+Non-indexed scalar source and Project SDKs expose `batch::<export>`
+under the same encoded names and eligible aliases as `preflight`.
+Pass one mutable SDK and a borrowed slice of [named arguments](#named-arguments).
+The [calculator example](../examples/calculator-rust/README.md#batch-calls)
+returns `Result<Vec<i64>, batch::BatchError<i64>>`.
+
+An empty slice always succeeds with an empty vector. For a nonempty
+slice the SDK checks capacity before allocating results or dispatching.
+It divides the remaining crossings by the verified upper bound per call,
+rounding down. The two capacity errors consume no crossings.
+
+- `Inconclusive` means the export has no certified bound within the limit.
+- `Insufficient { requested: usize, maximum: u32 }` gives the slice length
+  and how many calls the current budget can guarantee. Equality fits.
+
+The SDK dispatches ordinary checked calls in slice order and charges only
+actual crossings. Success returns all results in order. The first failure
+stops dispatch and returns `Call { completed: Vec<T>, error: NativeRustSdkCallError }`
+with the successful prefix and the original error. Even the failing call
+may have changed host state. The SDK neither rolls back effects nor retries.
+
+#### Reuse a result slice
+
+The same non-indexed scalar source and Project SDKs expose
+`batch_into::<export>(&mut sdk, &items, &mut output)` with the same encoded
+names, aliases and named arguments as `batch`. Pass an initialized
+`&mut [T]` for the export's result type. The function returns
+`Result<(), batch_into::BatchError>` without allocating a result vector.
+
+The SDK first checks the output length. A short slice returns
+`OutputTooShort { requested: usize, available: usize }` with the input
+and output lengths. Empty input always returns `Ok(())`. Otherwise the
+same whole-batch capacity check can return `Inconclusive` or
+`Insufficient { requested: usize, maximum: u32 }`. All three refusals
+leave output untouched, consume no crossings and make no host calls.
+
+Each checked call writes its result only after success, in input order.
+On success, `output[..items.len()]` holds the results and any extra slots
+retain their values. On `Call { completed: usize, error: NativeRustSdkCallError }`,
+`output[..completed]` holds the successful prefix and `output[completed..]`
+is unchanged. The error is the original call error. Actual crossing charges
+and host effects still apply, including those of the failing call.
+
 ## Public Native Rust SDK v1 Phase C
 
 The unpublished builder crate exposes the narrow Rust API
@@ -511,6 +769,26 @@ FFI module contains reviewed unsafe code. The bridge remains opaque,
 same-thread, non-reentrant, and `!Send`/`!Sync`, with the private depth, call,
 panic, capability, and success-only result-publication rules unchanged.
 
+The generated scalar package exports
+`remaining_crossings(&sdk) -> u32`. This read-only function reads the
+bridge's own counter. An independent SDK starts with 4,096 crossings.
+Entering an export costs one. Each invoked import costs one more. A
+contract failure, callback error or contained panic does not refund the
+crossings already taken. A refused crossing cannot run its body. Earlier
+callbacks within that same operation may have run. The count reserves
+nothing and grants no capability.
+
+An application can check a known upper bound before starting a multi-step
+operation. For example, [calculator.apply](../examples/calculator-rust/functions/math.spx)
+uses three crossings on success. With two left, the export and the first
+callback can run before the second callback fails with `AdapterRejected`.
+Avoid automatic retries. If control flow can vary, a positive count alone
+does not guarantee completion. The query is a package function, so a user
+export named `remaining_crossings` still has its ordinary method and
+eligible `exports::` entry. The generated safe Rust file, outer facade
+and their manifest digests change. The descriptor, C ABI and private
+FFI bytes keep their existing contracts.
+
 Standalone and non-indexed scalar Project SDKs also offer short export
 methods that forward to the encoded methods. For example, stable ID
 `calculator.callback.apply` admits `sdk.apply(19, 22)`. Only the final
@@ -526,7 +804,8 @@ with one public field per import. Each field takes a function or borrowing
 `FnMut` with that import's parameter types and closed
 `NativeRustSdkImportResult<T>` result. An import-free host is `Callbacks {}`.
 The adapter adds no boxing, allocation or blanket implementation.
-If any import is ambiguous or ineligible, implement the existing trait.
+If any import is ambiguous or ineligible, use the
+[qualified fields](#imports-that-share-a-name) or implement the existing trait.
 Encoded methods remain available in all cases. Short methods and callback
 fields add no descriptor rows or ABI symbols. The authenticated package
 includes the changed facade bytes. Indexed packages keep their existing
@@ -546,6 +825,21 @@ separately. The [mixed source example](../examples/calculator-rust/functions/mat
 and [Rust implementation](../examples/calculator-rust/functions/main.rs)
 exercise both signatures.
 
+When there is at least one import and all import names qualify, a non-indexed
+SDK also generates `RustHost`. Each method takes `&mut self` and the selected
+scalar arguments in order. The return type and status mapping are identical
+to those of `Functions`. An implementation supplies every method. There are
+no default callbacks. The renderer uses explicit trait dispatch even if the
+host has an inherent method with the same name.
+
+`bind_host(&mut host)` returns a `BoundHost<'_, H>` implementing
+`NativeRustSdkImports` for `H: RustHost + ?Sized`. This includes a borrowed
+`dyn RustHost`. The adapter holds an exclusive borrow without allocating or
+copying the host. Pass it to `NativeRustSdk::new` with the exact capability
+list. The adapter grants no capabilities and uses the existing checked call
+and panic boundary. A failed call does not roll back host side effects.
+Neither the descriptor nor the preview formats change.
+
 For one or more eligible imports, `Functions::with_state` consumes the
 function fields and borrows one caller-owned Rust value exclusively. The
 resulting `StatefulFunctions` implements `NativeRustSdkImports` when every
@@ -561,12 +855,212 @@ return access to the caller's state, including effects that preceded a
 failure. Preview v1 continues to show the ordinary `Functions` bounds.
 Prepend the mutable receiver to each of those bounds for this adapter.
 
+`Callbacks::with_state` provides the same exclusive borrow for the full
+callback interface whenever the host fields are eligible and nonempty.
+The returned `StatefulCallbacks` takes the preview's `Callbacks` bounds
+with `&mut S` prepended to each argument list. Each method returns
+`NativeRustSdkImportResult<T>` directly. A `HostFailure` stops the call even
+for an infallible import. A status requires a declared failure domain and
+the `Import` class. The bridge supplies the domain and rejects other
+classes. A panic or failure skips later calls in the expression. Earlier
+host mutations remain visible when the SDK releases the borrow.
+
+### Imports that share a name
+
+A non-indexed source or Project SDK with at least one import and no
+complete set of short field names provides `QualifiedFunctions` and
+`QualifiedCallbacks`. For **every** import, the field name is the exact
+encoded method from `NativeRustSdkImports`. Use the manifest's import
+`method` or the method in the checked preview declaration. For example,
+`left.read` and `right.read` give `spx_left_dot_read` and
+`spx_right_dot_read`. No winner is selected. Even an unrelated field
+uses its full encoding. This also applies to an export/import collision
+or an import whose tail is a Rust keyword.
+
+The two types have the same closure bounds, status mapping and capability
+checks as `Functions` and `Callbacks`, respectively. Calling `with_state`
+produces `StatefulQualifiedFunctions` or `StatefulQualifiedCallbacks`
+with the same exclusive borrow. The short adapters and `RustHost` remain
+absent in this case. If all imports have usable short names, the SDK
+keeps the existing short types and omits the qualified ones.
+
+Preview v1's `host` field still describes only short names. It is
+`null` for these imports. The [calculator example](../examples/calculator-rust/README.md#bind-two-imports-with-the-same-name)
+uses both qualified adapters. The generated facade and its authenticated
+digest change for these selections. The descriptor and FFI stay the same.
+
+### Named callback arguments
+
+Non-indexed scalar source and Project SDKs with imports expose a
+`callback_args` module. Each import has an argument struct under its
+encoded method name, such as `callback_args::spx_host_dot_double`.
+Short aliases such as `callback_args::double` appear only when **all**
+imports have usable short host names. For [qualified hosts](#imports-that-share-a-name),
+use the encoded name for both the host field and the argument type.
+
+The struct has one field per parameter, with the same
+[escaping rules](#named-arguments) as exported argument records. Renaming
+a parameter changes its Rust field name. A zero-argument callback receives
+an empty struct. The [calculator example](../examples/calculator-rust/README.md#read-callback-arguments-by-name)
+uses both adapters.
+
+- `bind` passes the record to a closure. `bind_with_state` passes a
+  mutable state reference first, then the record. Attach that state to
+  the host with `.with_state(&mut state)`.
+- Both adapters return the closure's result unchanged. The chosen host
+  constrains its type, including `Result<T, ImportError>` for a fallible
+  `Functions` field or `NativeRustSdkImportResult<T>` for a `Callbacks` field.
+
+Binding adds no heap allocation or crossings. The same bridge enforces
+capabilities, status conversion and panic handling. Trait methods and
+the `--rust-host`, `--rust-callbacks` and `--rust-state` templates keep
+positional arguments.
+
+### Signed extrema and magnitude
+
+Scalar exports admit the checked compiler identities `core.num.i64_min`,
+`core.num.i64_max` and `core.num.i64_abs` with their
+[language signatures](NUMERIC-FUNCTIONS-V1.md). Each adds zero crossings.
+Both arguments of an extremum are evaluated once, left to right, before
+the comparison. The magnitude operation checks the signed minimum before
+negation. That failure uses `semaprax.arithmetic.v1` code 8 in the language
+and the existing nonretryable negation status in the Rust bridge
+(`semaprax.native-rust-semantics.v1`, class `Semantic`, code 1).
+No result is published after failure. Replay independently reconstructs
+the comparison, guard and status from resolved identities.
+
+The [inline method syntax](../crates/semaprax-inline/README.md#bound-a-signed-value)
+generates the same calls. Nullary functions sharing an extrema name
+remain ordinary declarations.
+
+### Scalar bitwise expressions
+
+Scalar exports support the [seven signed word operations](NUMERIC-FUNCTIONS-V1.md#bit-operators).
+The SDK recognizes the reserved compiler identities after type checking.
+Complement takes one argument. Binary operands run once from left to
+right. Each operation adds zero host crossings. Calls in its operands
+retain their costs, permissions and failure order.
+
+Shift counts must be between 0 and 63 inclusive. The bridge checks the
+count after evaluating both operands and returns a nonretryable
+`Semantic` error with code 7 for an invalid count. This represents the
+language's `semaprax.convert.v1` code 1 in the native Rust status domain.
+No result is published on failure. The generated C shifts unsigned words,
+implements sign fill explicitly for `>>` and copies the resulting bits
+into an `int64_t`. Artifact replay reconstructs the guards and operations
+from the HIR identities.
+
+The [inline example](../examples/calculator-rust/inline-functions/shift.rs)
+replaces any of eight bytes and specifies which bits must stay unchanged.
+Use [inline proof verification](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)
+to check the embedded functions. Run `bash scripts/opt3526.sh --shift-only`
+for both that caller and the [failure cases](../examples/calculator-rust/inline-functions/shift-errors.rs).
+
+### Computed match selectors in inline Rust
+
+The [inline helper](../crates/semaprax-inline/README.md#match-a-computed-value)
+lowers a computed scalar selector to one immutable binding immediately
+before its conditional chain. It evaluates at the selected branch only.
+Each pattern reads the same result. A selector error precedes every guard
+and arm. The expression contributes its ordinary checked callback costs
+and effects once. The declaration matcher binds the authored selector.
+Generated temporary names have no Rust source location and no public
+ABI identity.
+
+The helper accepts [signed integer ranges](../crates/semaprax-inline/README.md#match-a-range).
+Each interval contributes one case. The lower bound is inclusive.
+The upper comparison is `<` for `..` and `<=` for `..=`. A one-sided
+pattern (`..b`, `..=b`, `a..`) emits only the written comparison.
+The helper uses the missing signed extreme for overlap checking alone.
+Bare `..` is invalid. No comparison adjusts the endpoint at run time.
+A group joins the individual pattern tests with
+lazy disjunction before evaluating its guard. The helper rejects empty
+intervals and overlaps with alternatives in the same arm or an earlier
+unguarded arm.
+
+A [parenthesized match](../crates/semaprax-inline/README.md#use-a-match-in-an-expression)
+on a named scalar also works inside an expression. The helper expands it
+in place to a grouped conditional with expression arms. Evaluation of a
+preceding operand can fail or skip the match before any guard runs.
+Block arms and computed selectors require the existing tail or local
+binding form. The original patterns remain in the Rust matcher. Generated
+control tokens and duplicate selector reads have no Rust source location.
+
+The inline [`matches!` expression](../crates/semaprax-inline/README.md#test-membership-in-a-pattern)
+accepts a named scalar and one group of up to 32 disjoint alternatives.
+It lowers to parenthesized comparisons and a single lazy guard.
+An optional trailing comma is accepted. A computed selector, scalar
+wildcard, binding or arbitrary macro is rejected. No Rust macro resolution takes
+place. The matcher retains the authored tokens. Diagnostics can map
+the first selector read, endpoints and guard to their original spans.
+Repeated reads and generated operators have no independent Rust span.
+
+[Tuple membership](../crates/semaprax-inline/README.md#test-several-values-together)
+accepts two to eight distinct named scalars with matching pattern arity.
+A field is a nonempty group of disjoint alternatives of one type or a
+wildcard. Each position must be constrained somewhere and have consistent
+types. Two rows overlap if their fields intersect in every position.
+Reject overlapping rows and count each literal, range or wildcard toward
+the shared limit of 32. The helper combines fields with lazy conjunction,
+rows with lazy disjunction and applies one optional guard to the group.
+There is no tuple value in the SDK or change to the wire types.
+
+A [whole predicate](../crates/semaprax-inline/README.md#match-cases-in-a-contract)
+in `requires` or `ensures` can match a named scalar. The helper uses
+the same pattern tests and lazy guards. A computed selector or a braced
+arm is rejected before SDK generation. Expression arms must satisfy
+the usual Boolean and purity checks for contracts. The expansion
+introduces no locals and grants no callback authority.
+
+An [immutable local](../crates/semaprax-inline/README.md#reuse-a-match-result)
+can take a complete match as its initializer. The selector binding, if
+needed, precedes the user binding in the same block. It follows all
+earlier statements. The user binding receives the selected arm's value
+once, after any guard and arm effects. Failure prevents the binding and
+all subsequent statements. The existing checked SDK handles the lowered
+conditionals and locals. The native ABI and grants are unchanged.
+
+### File-backed Rust declarations
+
+The [Cargo helper](../crates/semaprax-inline/README.md#share-a-semaprax-file)
+accepts `source file;` when the trusted caller supplies one explicit module.
+The marker grants no file access. The helper uses the same standalone
+scalar SDK stdin route, requested exports, imports and capabilities as
+the literal form. The generated matcher checks the module bytes in
+addition to the Rust declaration. The native ABI remains unchanged.
+
+For a single shared pure entry point, file-backed source preview accepts
+`--expect-export ID`. It checks the Rust selection before SDK admission
+and withholds source if the declaration contains any other export, import
+or capability. The [combined check](../examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check)
+uses this condition to compare the Rust selection to the mobile and Web
+export. It makes no claim about Rust execution.
+
+### Call errors and free exports
+
 The generated admission and call errors, and `ImportError` when present,
 implement `Display` and `std::error::Error`. A Rust caller can use `?`
 with a boxed standard error and downcast it to recover the exact failure.
 Match on the typed value to make retry decisions. Display text omits
 arguments and panic payloads. A caught panic does not roll back effects
 already performed by a host function.
+
+A non-indexed scalar SDK with no selected imports and no capabilities
+also emits an `exports` module if at least one direct export name is
+eligible. Each such name is a free function with the same arguments and
+result payload as the direct method. This applies to single-source and
+Project packages. An ambiguous or ineligible name keeps its encoded
+method only. The preview formats still describe the underlying methods.
+
+Each invocation constructs a fresh `NativeRustSdk::new(Functions {}, &[])`
+and calls the encoded method. No host state is shared and no capabilities
+are inferred. Reuse an explicit SDK to avoid repeated admission in a hot
+loop. The free function returns `Result<T, exports::Error>`.
+`Error::Admission(NativeRustSdkAdmissionError)` and
+`Error::Call(NativeRustSdkCallError)` retain the original errors, including
+the complete semantic status. Display delegates to the inner error and
+`std::error::Error::source` returns it. This convenience API changes no
+native ABI or failure mapping.
 
 Each eligible direct export also offers a synchronous `<name>_callback()`
 method unless the resulting name matches any selected ID tail or starts
@@ -693,8 +1187,100 @@ path-, source-, and tool-output-free. A Project with a profile is refused with
 rust`. The builder remains the sole owner of fresh-child admission, held-path
 authentication, tool execution, and publication.
 
+#### Standalone owned data from stdin
+
+Use the [owned-byte consumer](../examples/owned-data-rust/README.md) to
+preview the Rust methods and build their SDK from the same source.
+
+```text
+semaprax-native-rust-sdk preview-owned --stdin --export <id> ... [--diagnostic-json]
+semaprax-native-rust-sdk owned --stdin --export <id> ... [--diagnostic-json] --output <fresh-absolute-path>
+```
+
+Supply 1–32 unique export IDs in sorted order, one `--export` per ID.
+Both commands accept up to 16 MiB of UTF-8 on stdin. The optional
+`--diagnostic-json` requests redacted diagnostics on stderr. Both JSON
+reports include `source_digest`, the `sha256:` digest of the exact input
+bytes, and `descriptor_digest` for the checked interface.
+
+- `preview-owned` accepts no output path. Its schema is
+  `semaprax.standalone-owned-rust-sdk-preview.v1`. Each entry in
+  `exports` contains `id` and `signature`. The latter is the exact generated
+  method declaration up to the first opening brace, of the form
+  `pub fn …(&mut self,…)->Result<…,CallError>`.
+- `owned` publishes to a fresh absolute path. Its receipt uses schema
+  `semaprax.standalone-owned-rust-sdk-result.v1` and adds `crate_name`,
+  `manifest_digest` and `target_triple` to the two digests.
+
+This is standalone v8 evidence only. The Project, workspace and graph
+slots carry synthetic values bound to stdin with separate digest domains.
+Each is the lowercase `sha256:` digest of the ASCII domain
+`semaprax.standalone-owned-rust-sdk.v1`, NUL, the slot name (`project`,
+`workspace` or `graph`), NUL and the full ASCII `source_digest` including
+its prefix. They confer no Project authority. Preview replays the
+descriptor without checking native tools or emitting a provider. The
+build checks provider generation, target and publication separately.
+Invalid flags, duplicate IDs and unordered selections return `SPX-B112`
+and exit 2 before reading stdin. The scalar callback and capability
+options are unavailable on both routes.
+
+The source builder uses the descriptor-bound v8 provider for `i64`,
+`bool`, `usize`, `Bytes`, `Option<Bytes>` and `Result<Bytes, i64>`
+results together. It still publishes standalone evidence. The older
+`build_native_rust_owned_data_sdk` compatibility entry point keeps its
+owned-byte result restriction. For the input mapping and nested error
+types see [Public Owned Data API v1](PUBLIC-OWNED-DATA-API-V1.md).
+
+#### Standalone UTF-8 results from stdin
+
+Select the matching pair of commands when a method needs to return a
+Rust `String`. Use the same input limit, sorted export list and fresh
+destination rules as [standalone owned data](#standalone-owned-data-from-stdin).
+
+```text
+semaprax-native-rust-sdk preview-owned-utf8 --stdin --export <id> ... [--diagnostic-json]
+semaprax-native-rust-sdk owned-utf8 --stdin --export <id> ... [--diagnostic-json] --output <fresh-absolute-path>
+```
+
+The [v10 closure rules](PUBLIC-OWNED-UTF8-API-V1.md) admit a literal
+or a direct call to a retained function for a `string` result. A String
+intrinsic such as `string_from_str` gives `SPX-J113`. Each result preserves
+its exact UTF-8 length, including embedded NUL. The same selection can
+return binary values as `Vec<u8>` and accept borrowed text or bytes.
+The combined borrowed input and individual owned result limits are
+65,536 bytes each. A byte vector never passes through a text decoder.
+
+Preview and build use `semaprax.standalone-owned-utf8-rust-sdk-preview.v1`
+and `semaprax.standalone-owned-utf8-rust-sdk-result.v1` with the same fields
+as the v8 reports. Synthetic subject slots use the separate domain
+`semaprax.standalone-owned-utf8-rust-sdk.v1` and the slot encoding above.
+The provider binds the exact v10 descriptor. The lower package checks
+that binding and verifies `no_project_v10_activation` in
+`semaprax.native-rust-owned-utf8-sdk.json`. These commands confer no
+Project authority and require no workspace manifest.
+
+With the native tools configured and a private absolute `TMPDIR`, run
+`python3 scripts/opt3585.py /absolute/path/to/semaprax-native-rust-sdk`
+to compare the preview with the package and run the offline Rust caller.
+
+#### Propagate owned SDK errors in Rust
+
+The descriptor-bound v8 owned-data and v10 UTF-8 SDKs implement
+`Display` and `std::error::Error` for `CallError`. The legacy unbound v8
+compatibility entry point keeps its original generated bytes.
+A Rust function returning
+`Result<T, Box<dyn std::error::Error + Send + Sync>>` can use `?` on
+construction and calls. The boxed error retains the concrete type for
+downcasting to `CallError`. The SDK and inline session remain thread-bound.
+
+For a SEMAPRAX `Result<Bytes, i64>`, choose `T = Result<Vec<u8>, i64>`.
+One `?` propagates only the outer SDK failure. A domain error remains
+an ordinary return value, as shown in the [inline caller](../crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error).
+
+#### Standalone scalar SDK from stdin
+
 For one standalone source, use
-`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] --output <fresh-absolute-path>`.
+`semaprax-native-rust-sdk source --stdin --export <id> [--import <id>] [--capability <id>] [--diagnostic-json] --output <fresh-absolute-path>`.
 The options may appear in any order. Supply `--stdin` and `--output` once
 each. Repeat the selection options once per ID, with 1–32 exports, 0–32
 imports and 0–64 capabilities. Each value is one argument of 1–128 ASCII
@@ -718,12 +1304,22 @@ failure after publication reports `SPX-I233` and cannot undo the build.
 See the [callback consumer](../examples/calculator-rust/README.md).
 
 To inspect that same single-source selection, use
-`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--json]`.
+`semaprax-native-rust-sdk preview --stdin --export <id> [--import <id>] [--capability <id>] [--diagnostic-json] [--json | --rust-host | --rust-callbacks | --rust-state | --rust-named | --call-plan | --rust-api]`.
 This command shares the source selection, UTF-8 input bounds, diagnostic
 label and redacted error rules above. It accepts neither an output path
-nor a manifest. It calls `preview_native_rust_sdk` once without starting
+nor a manifest. It prepares the selected preview once without starting
 native tools or staging files. The default report shows the current host
 target, module, required capabilities and Rust signatures by stable ID.
+
+For either stdin command, supply `--diagnostic-json` once to receive a
+redacted diagnostic on stderr for rejected input or a builder refusal.
+Success output and the choice of preview report are unchanged. The record
+is one compact JSON object plus LF with ordered keys `code` (the first
+diagnostic code), `schema` (`semaprax.native-rust-sdk-diagnostic.v1`) and
+`span`. The span is `null` without a usable stdin location. Otherwise its
+ordered keys `end` and `start` give the exclusive end and inclusive start
+as zero-based UTF-8 byte offsets in the original input. No source excerpt,
+filename or tool output is included. Option and stream errors remain text.
 
 Supply `--json` once for one compact UTF-8 object plus LF. The schema is
 `semaprax.native-rust-sdk-preview.v1`. Its keys in order are
@@ -736,6 +1332,71 @@ contain `callback`, `direct`, `encoded` and `id`. Import rows contain
 Unavailable optional signatures, domains and host objects are JSON
 `null`. Lists follow canonical selection order. A successful preview
 cannot be used to authorize a later build.
+
+Supply `--rust-host` once to print an editable Rust module plus LF. The
+module defines `pub struct Host;` and implements `NativeRustSdkImports` from
+`semaprax_generated_native_rust_sdk`. It uses the checked encoded method
+signatures in canonical order, including when short names collide. Each stub
+ignores its arguments and returns `NativeRustSdkImportResult::HostFailure`.
+An empty import selection generates an empty trait implementation. No
+source body, capability grant or host execution is included. The caller
+must separately build the SDK for the same selection and explicitly admit
+capabilities.
+
+Supply `--rust-callbacks` to generate an editable module with
+`pub fn callbacks() -> impl NativeRustSdkImports`. The factory returns
+`Callbacks` with one typed closure per selected import, in canonical
+order. It uses the SDK's checked Rust field names and scalar argument
+and result types. Closure parameters are positional (`arg_0`, `arg_1`, …).
+Every unedited body returns `NativeRustSdkImportResult::HostFailure`,
+including for an import with no declared status domain. The factory
+grants no capabilities. Pass its result to `NativeRustSdk::new` with
+the exact grants for the selection.
+
+The factory requires at least one import and a complete set of usable
+names. A missing, reserved or ambiguous field name, or an empty selection,
+produces `SPX-B112` with exit 1 and empty stdout. Use `--rust-host` in
+those cases. Both preview commands apply the usual source or Project
+checks before rendering a template.
+
+Supply `--rust-state` to print an editable module whose callbacks borrow
+a single mutable Rust value. It defines an empty `State` with `Default`
+and a factory with this signature.
+
+```rust
+pub fn callbacks(state: &mut State) -> impl NativeRustSdkImports + '_
+```
+
+The generated factory uses `Callbacks` when every field has a usable
+short name and [`QualifiedCallbacks`](#imports-that-share-a-name) otherwise.
+Every closure takes `state: &mut State` before its checked positional
+arguments, even when there are no other arguments. Each body initially
+returns `NativeRustSdkImportResult::HostFailure`. The factory calls
+`.with_state(state)`. The SDK holds an exclusive borrow, and effects
+remain visible to the caller once the borrow ends. An empty import
+selection gives `SPX-B112` with exit 1 and empty stdout. See the
+[editable example](../examples/calculator-rust/README.md#generate-callbacks-that-share-state).
+
+Supply `--rust-named` to print an editable module with
+`pub fn callbacks() -> impl NativeRustSdkImports`. It uses
+[`callback_args`](#named-callback-arguments) to read each checked field
+with its Rust type. The factory uses `Callbacks` when every short name is
+available and `QualifiedCallbacks` with encoded names otherwise. An import
+without parameters gets `let _ = args;`. Every unedited callback returns
+`NativeRustSdkImportResult::HostFailure`. Selecting no imports gives
+`SPX-B112` with exit 1 and empty stdout.
+
+Both preview commands append one LF. The Rust functions
+`preview_native_rust_sdk_named_callbacks` and
+`preview_project_native_rust_sdk_named_callbacks` take the same arguments
+as their [call plan counterparts](#preview-argument-names-and-crossing-bounds)
+and return `Result<String, Vec<Diagnostic>>` without the LF. See the
+[calculator edits](../examples/calculator-rust/README.md#generate-callbacks-with-named-inputs).
+
+Choose at most one of `--json`, `--rust-host`, `--rust-callbacks`, `--rust-state`,
+`--rust-named`, [`--rust-api`](#preview-the-generated-rust-api) and
+[`--call-plan`](#preview-argument-names-and-crossing-bounds). Repeating
+or combining modes, or passing one to a build, is a usage error (`SPX-B112`, exit 2).
 
 An explicitly selected Rust API index uses `indexed-project --manifest-path
 <path> --selections <json-file> --output <fresh-absolute-path>`. The selection

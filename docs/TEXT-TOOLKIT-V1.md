@@ -137,6 +137,11 @@ server's format decide the same way: a file that the nearest `semaprax.toml`
 above it lists as a source gets the text with the functions, any other file
 the short text.
 
+For a standalone file that should keep the full definitions, use
+[`semaprax fmt --explicit <file.spx>`](CANONICAL-COMMENTS-V1.md#explicit-source-formatting).
+Add `--check` to verify that spelling after a semantic patch. Ordinary
+`fmt --check` still expects the shorter spelling when it can omit a function.
+
 With its functions the text of `string_split` is about 860 bytes and that of
 `string_lines` about 830, plus the module name in each identity (measured for
 module `app.t`; no tokenizer was at hand for a token count). That is the cost
@@ -311,11 +316,23 @@ Provided by the same rule as [split and lines](#split-and-lines).
   `text.count(part)` is the second, on a text the source spells.
   `text.count("\n")` counts the line ends, as `wc -l` does.
 
+### Strip a literal prefix or suffix
+
+`string_strip_prefix(text, prefix)` and `string_strip_suffix(text, suffix)`
+borrow both inputs as `str` and return a new owned `string`. Each removes
+one matching literal at the indicated end. A nonmatching or empty literal
+returns the text unchanged. The method spellings are `text.strip_prefix(prefix)`
+and `text.strip_suffix(suffix)`.
+
+For example, stripping `"ab"` from the start of `"abab"` gives `"ab"`.
+`trim_start` and `trim_end` would remove every leading or trailing character
+in the set, leaving an empty string in this example.
+
 ### Unicode scalar positions
 
 A scalar ordinal starts at zero. Each combining mark counts separately.
-The functions borrow `text` as `str`, scan from the start and return an
-`i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
+The functions borrow `text` as `str` and scan from the start. The
+position lookups return an `i64`. Their [method spellings](METHOD-CALLS-V1.md) work on a known
 `string` or `str`. No import or vector of characters is needed.
 
 | Call | Result |
@@ -323,14 +340,22 @@ The functions borrow `text` as `str`, scan from the start and return an
 | `string_scalar_at(text, ordinal)` | Unicode scalar value at the given ordinal, or −1 if absent |
 | `string_byte_offset(text, ordinal)` | UTF-8 byte offset of the scalar, or the byte length for the boundary just after the last scalar |
 | `string_find_scalar(text, needle, from)` | Ordinal of the first matching `char` at or after `from`, or −1 if absent |
+| `string_substring(text, start, end)` | New string from the half-open scalar interval, with each bound clipped to `[0, count]`. Reversed bounds give an empty string |
+| `string_char_at_or(text, index, fallback)` | New string containing the scalar at `index`, or the entire borrowed `fallback` if absent |
 
-Both position arguments have type `i64`. A negative position or one
-beyond the end returns −1. At the end, only the byte offset exists.
+The ordinal arguments have type `i64`. For the three position lookups, a
+negative position or one beyond the end returns −1. At the end, only the byte offset exists.
 For example, `"".byte_offset(0)` returns 0 and `"".scalar_at(0)`
 returns −1. In `"Aé🙂éé"`, ordinal 2 holds the scalar 128578, ordinal
 3 starts at byte 7, and searching for `'é'` from ordinal 2 returns 5.
 The decomposed accent at ordinal 4 does not form a match with the
-preceding letter.
+preceding letter. For example, `"Aé🙂".substring(1, 3)` returns `"é🙂"`.
+`"Aé🙂".substring(3, 1)` returns `""`, and `"Aé".char_at_or(2, "none")`
+returns `"none"`. Negative and out-of-range indices select the fallback.
+
+Both string-returning helpers take borrowed `str` inputs and return owned
+`string` values. Arguments are evaluated left to right, including the fallback
+when the index is present. `string_slice` keeps its byte-based behavior.
 
 The compiler [provides these functions as source](#split-and-lines).
 Each uses a text loop and can return early. For a complete traversal,
@@ -708,6 +733,23 @@ exhaust the steps of `semaprax test`. A run under `--policy` has a
 [fixed budget](HOSTED-COMMAND-BUDGETS-V1.md): 1,000,000 unless `--max-steps`
 names another.
 
+### Reusing overlapping searches
+
+Ordinary unmetered native code can keep two integers for one
+`string_find` site per loop. Both strings must already be in scope as
+immutable owners with their own storage. The loop entry resets the pair.
+No pointers or string bytes are saved. The caller still evaluates every
+argument on each visit. Mutable strings, views and strings bound inside
+the loop use ordinary search.
+
+If the first hit from byte `p` is at `h`, every start in `[p, h]` has the
+same first hit. A miss covers all later starts. For a start before `p`,
+only starts strictly before `p` need a new search. Including up to
+`needle_length - 1` bytes beyond that boundary covers every match crossing
+it. If that search misses, the old answer still applies. Moving past a hit
+starts a fresh search. Invalid offsets and empty needles use the ordinary
+checked operation and leave the pair unchanged.
+
 ### Flags that grant
 
 A single file reads below the current directory and nothing else. Three flags
@@ -730,6 +772,13 @@ permit the module lacks is refused. A module that permits `fs.write` or
 `process.environment.read` does not start without the flag, and the refusal
 names it. Each refusal is one line on stderr, before `main` starts, with
 status 2.
+
+For files and Project programs, `run --native` clears the child environment and
+passes only variables named by validated `--allow-env` flags that are set in
+the CLI's environment. An empty value stays empty and an unset name stays
+absent. Values pass through as raw bytes for the runtime to validate. Grant
+loader or runtime settings with care, since they can affect the process
+before `main` starts. On Windows the CLI retains `SystemRoot` for startup.
 
 A path names a file in such a directory by beginning with the directory as the
 flag writes it (a `/` at the end of the flag does not count), then `/`: with
@@ -760,8 +809,8 @@ protection against another process that may write in the directory.
 An executable built from a file that permits `fs.write` or
 `process.environment.read` takes the same flags before its own arguments, with
 `--` after the last flag. An executable built from any other file does not take
-`--allow-read`; `run --native` does. A Web package and a Project do not take
-the flags, and Windows has none of them.
+`--allow-read`; `run --native` does. These flags also apply to a [Project program](PROJECT-PROGRAM-V1.md#rules).
+A Web package does not take them, and Windows has none of them.
 
 ### Read the clock
 

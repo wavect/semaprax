@@ -28,6 +28,32 @@ def recursive():
 
 
 class InductionReplayTests(unittest.TestCase):
+    def test_bitwise_opt_in_preserves_recursive_frames_and_limits(self):
+        nodes = recursive()
+        nodes["f"]["body"]["then"] = expr(
+            "call",
+            "i64",
+            id="word-site",
+            callee="core.num.i64_bit_xor",
+            args=[integer(-1), integer(1)],
+        )
+        with self.assertRaises((KeyError, ValueError)):
+            replay.concrete(nodes, "f", ["2"])
+        found = replay.concrete(nodes, "f", ["2"], allow_bitwise=True)
+        self.assertEqual(found["failure"]["stack"], ["f", "f", "f"])
+        self.assertEqual(
+            found["failure"]["sites"], ["recursive-site", "recursive-site"]
+        )
+        self.assertEqual(found["failure"]["phase"], "ensures")
+        with patch.object(replay, "MAX_STEPS", 1):
+            self.assertIsNone(replay.concrete(nodes, "f", ["2"], allow_bitwise=True))
+        with patch.object(replay, "MAX_EVENTS", 0):
+            self.assertIsNone(replay.concrete(nodes, "f", ["2"], allow_bitwise=True))
+        with self.assertRaises(ValueError):
+            replay.replay(
+                None, b"", {}, nodes, "f", ["2"], variants=True, allow_bitwise=True
+            )
+
     def test_recursive_failure_preserves_frames_and_sites(self):
         found = replay.concrete(recursive(), "f", ["2"])
         self.assertEqual(found["failure"]["stack"], ["f", "f", "f"])

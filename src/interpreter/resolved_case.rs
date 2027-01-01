@@ -258,6 +258,7 @@ pub(super) fn evaluate_contract_trace(
     max_steps: usize,
     max_events: usize,
     max_bytes: usize,
+    source_profile: super::SourceProfile,
 ) -> Result<(PreparedResolvedEvaluation, super::contract_trace::Collector), Vec<Diagnostic>> {
     let (result, trace) = evaluate_resolved_i64_function_traced(
         program,
@@ -266,7 +267,7 @@ pub(super) fn evaluate_contract_trace(
         false,
         PreparedCancellation::Never,
         ResolvedFunctionProfile::Legacy,
-        Some((max_events, max_bytes)),
+        Some((max_events, max_bytes, source_profile)),
     )?;
     Ok((result, trace.expect("trace requested")))
 }
@@ -278,7 +279,7 @@ fn evaluate_resolved_i64_function_traced(
     entrypoint_only: bool,
     cancellation: PreparedCancellation<'_>,
     profile: ResolvedFunctionProfile,
-    trace_limit: Option<(usize, usize)>,
+    trace_limit: Option<(usize, usize, super::SourceProfile)>,
 ) -> Result<
     (
         PreparedResolvedEvaluation,
@@ -342,7 +343,12 @@ fn evaluate_resolved_i64_function_traced(
         )]);
     }
 
-    let mut admitted = profile.admitted(program);
+    let mut admitted = match trace_limit {
+        Some((_, _, source_profile)) => {
+            super::admitted_resolved_functions_with_profile(program, source_profile)
+        }
+        None => profile.admitted(program),
+    };
     if automatic_case {
         admitted.insert(entry.id.as_str(), entry);
     }
@@ -361,7 +367,7 @@ fn evaluate_resolved_i64_function_traced(
             .spawn_scoped(scope, || {
                 super::observation::adopt(observed);
                 super::evaluation_stack::adopt(refusal);
-                if let Some((limit, bytes)) = trace_limit {
+                if let Some((limit, bytes, _)) = trace_limit {
                     super::contract_trace::begin(limit, bytes);
                 }
                 let mut evaluator = Evaluator::new_prepared(

@@ -362,6 +362,8 @@ pub(super) fn search<'a>(
                     .then_some(REASON_UNSUPPORTED_RESULT_TYPE)
             })
             .or_else(|| a.scan_function_contracts_and_body(f))
+    } else if optional::Shape::select(a.program, f).is_some() {
+        a.admit(f)
     } else {
         // The admission of the bulk report: `match`, `?`, variants and a
         // `Result` or `Option` result go to the reference interpreter.
@@ -385,6 +387,54 @@ pub(super) fn search<'a>(
     if let Some(reason) = deferred {
         result["observation"] = json!({"outcome":"deferred","reason":reason});
         return result;
+    }
+    if let Some(shape) = a.calling.as_ref().and_then(|c| c.optional.clone()) {
+        // This is one original parameter, irrespective of how many scalar
+        // slots the checked caller uses to construct it.
+        let product = shape.boolean_product();
+        let param = &f.params[shape.position()];
+        let mut cases = options.max_cases;
+        result["mode"] = json!("sample");
+        if let Some((size, at)) = &product {
+            cases = cases.min(*size);
+            result["domains"] = json!([{
+                "parameter": param.name, "type": data::result_type_text(&param.ty),
+                "min": at(0).render(), "max": at(size - 1).render(),
+                "excluded": [], "size": size.to_string()
+            }]);
+            result["total"] = json!(size.to_string());
+            if cases == *size {
+                result["mode"] = json!("product");
+            }
+        }
+        let mut streams: Vec<_> = (0..f.params.len())
+            .map(|position| parameter_stream_seed(options.seed, index, position))
+            .collect();
+        let mut observation = json!({"outcome":"no_counterexample_observed"});
+        for i in 0..cases {
+            let env = match &product {
+                Some((size, at)) => {
+                    // For a smaller budget spread distinct ranks across both
+                    // endpoints. One case takes rank zero. A full pass uses i.
+                    let rank = i * (size - 1) / (cases - 1).max(1);
+                    vec![(param.name.clone(), at(rank))]
+                }
+                None => streams
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(position, stream)| a.input(f, position, stream, i))
+                    .collect(),
+            };
+            if let Some(detail) = counts.observe(a, f, env, cap) {
+                observation = detail;
+                break;
+            }
+        }
+        result["complete"] = json!(
+            product.is_some_and(|(size, _)| counts.attempted == size)
+                && observation["outcome"] != "deferred"
+        );
+        return finish(counts, result, observation);
     }
     let (domains, residual) = infer(f);
     let total = if domains.iter().any(|d| d.size() == 0) {
@@ -424,6 +474,10 @@ pub(super) fn search<'a>(
     }
     result["complete"] =
         json!(exhaustive == Some(counts.attempted as u128) && observation["outcome"] != "deferred");
+    finish(counts, result, observation)
+}
+
+fn finish(counts: Counts, mut result: Json, observation: Json) -> Json {
     if let Some(audit) = &counts.audit {
         result["mutations"] = audit.report();
     }

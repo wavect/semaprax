@@ -180,8 +180,8 @@ semaprax interpret <file> --function <stable-id> --contract-trace [--max-bytes N
 ```
 
 This separate route selects a checked zero-argument `i64` function in the
-legacy resolved evaluator. It takes no `--arg` values. It cannot be combined
-with `interpret-strings`. It bounds the source snapshot and its final recheck
+legacy resolved evaluator. It takes no `--arg` values. The separate [internal strings trace](INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+uses a distinct schema. The ordinary trace bounds the source snapshot and its final recheck
 at 1 MiB. The selector may occupy at most 512 bytes. The evaluator's existing
 fuel, depth, failure selection and left-to-right rules still apply.
 
@@ -410,6 +410,14 @@ matched repeatedly in loops and reused afterwards without cleanup leaves.
 `tests/language/owned_string_loops_v2.rs` compares this behavior with native
 C11 and retains non-Copy scrutinee and hostile ownership refusals. The
 selected boundary, envelope schema, and callee-signature profiles are unchanged.
+
+The interpreter also admits a value-mode single-arm record match with a scalar
+result when its scrutinee has an exact authored monomorphic flat Copy record
+type. The record has one through eight fields, each `bool` or `Option<bool>`,
+with at least one optional field. The arm names the record and binds its
+fields as in `match p { Policy { primary, backup, admin } => admin, }`.
+This admission is interpreter-only and does not widen other record patterns,
+payload types or backend profiles.
 
 ### Copy `Result` and `Option` propagation
 

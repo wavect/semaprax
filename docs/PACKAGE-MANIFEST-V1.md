@@ -79,14 +79,14 @@ optional table is omitted when it would be empty.
 
 | Table | Keys | Presence | Meaning |
 | --- | --- | --- | --- |
-| `[package]` | `name`, `version`, `profile` | required | Package identity. `name` matches `[a-z][a-z0-9-]*` within 64 bytes. `version` is canonical Semantic Versioning text within 128 bytes and is always present. `profile` selects one profile contract from the table below; omitting it selects the scalar contract. |
+| `[package]` | `name`, `version`, `minimum-compiler`, `profile` | required | Package identity. `name` matches `[a-z][a-z0-9-]*` within 64 bytes. `version` is canonical Semantic Versioning text within 128 bytes and is always present. [`minimum-compiler`](#minimum-compiler-version) is optional. `profile` selects one profile contract from the table below; omitting it selects the scalar contract. |
 | `[modules]` | `entry`, `sources`, `tests` | required | Source modules. `entry` and the single `tests` module are bounded module names and must differ. `sources` lists 2 to 16 strictly byte-sorted canonical relative `.spx` paths. |
 | `[exports]` | `web` | required | Exported semantic interfaces: 1 to 32 strictly byte-sorted stable IDs, or an empty list for an `owned-data-api.v1` internal library. For a command profile it contains exactly the command function. |
 | `[command]` | `function`, `input` | required for command profiles, forbidden otherwise | Entry point of a command profile. `input` is required exactly when the profile fixes an input contract. |
 | `[capabilities]` | `required` | required for command profiles, forbidden otherwise | Required capabilities. Each command profile fixes the exact list. |
 | `[dependencies]` | one `name = "range"` row per dependency | optional | Dependency requirements. Names are dotted lowercase package identities (`[a-z][a-z0-9._-]*` of at most 128 bytes with non-empty `.`-separated segments, e.g. `examples.meaning`), strictly byte-sorted, matching the resolver package identity; ranges use only `=x.y.z`, `~x.y.z`, or `^x.y.z` with canonical `u32` components, the grammar of [Offline Semantic Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). At most 64 rows. `semaprax resolve` selects them against a content-addressed cache ([Project Dependency Resolution v1](PROJECT-DEPENDENCY-RESOLUTION-V1.md)). |
 | `[dependency-policy]` | `minimum-age-days`, `allow-young` | optional, needs `[dependencies]` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) that `semaprax resolve` applies and Project commands require. `minimum-age-days` is a bare whole number from 1 to 3650, the only value without quotes. `allow-young` is an optional list of `"<package>@<x.y.z>: <reason>"`, byte-sorted by package and version; each reason has 1 to 200 bytes. |
-| `[dependency-sources]` | one `name = "relative.subject.json"` row per supplied package | optional | Exact scalar SEMAPRAX package closure. At most four strictly byte-sorted rows name canonical project-relative Subject-v3 files; roots and every selected transitive package are required. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
+| `[dependency-sources]` | one `name = "relative.subject.json"` row per supplied package | optional | Exact scalar SEMAPRAX package closure. At most four strictly byte-sorted rows name canonical project-relative Subject-v3 or v4 files; roots and every selected transitive package are required. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
 | `[rust-dependencies]` | one `name = ["=x.y.z", "feature", ...]` row per crate | optional | Exact Cargo inputs for the generated scalar Native Rust SDK. At most 32 rows; names, features, and rows are canonical and collision-checked. See [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md). |
 | `[interfaces]` | one `interface.id = "implementation.id"` row per binding | optional | At most 32 rows, byte-sorted by interface id. The Project is refused (`SPX-J146`) unless each implementation's contract is at least as strong as its interface's. |
 | `[targets]` | `matrix` | optional | Target matrix: a non-empty, strictly byte-sorted subset of `native64` and `wasm32`. Absent means every target is admitted. |
@@ -107,6 +107,32 @@ Ordinary
 `semaprax fmt <file>|<dir>|semaprax.toml [--check]` formats only the selected
 source files and never rewrites the manifest. Frozen assignment layouts remain
 strictly canonical.
+
+### Minimum compiler version
+
+Place `minimum-compiler` after the package version and before any profile.
+
+```toml
+[package]
+name = "calculator"
+version = "1.0.0"
+minimum-compiler = "0.15.0"
+```
+
+Table layouts v1 and v2 accept one canonical SemVer 2.0.0 version within
+128 bytes. A release meets the requirement of its prerelease. Numeric
+prerelease identifiers compare numerically, so `rc.11` follows `rc.2`.
+Build metadata survives canonical formatting and has no effect on ordering.
+Omitting the key leaves the manifest bytes unchanged. Frozen whole-file
+layouts have no such key.
+
+The compiler checks its own package version when it parses the manifest,
+before reading dependency contents, running the project or writing a
+resolution or build output. `SPX-J147` reports both versions. Invalid
+version text gives `SPX-J100`. The requirement applies to the project
+whose manifest is being read. A [Subject-v4 declaration](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler)
+sets the minimum for a direct or transitive dependency. A Subject-v3
+dependency carries no declared minimum.
 
 ### Reserved tables and keys
 
@@ -198,7 +224,7 @@ normalization.
 `[dependencies]` has two explicit sources. Compiler-bundled `std.*` packages at
 version `0.1.0` are range-checked and linked from the immutable built-in
 inventory. Ordinary packages require `[dependency-sources]`, whose exact held
-Subject-v3 closure is replayed and resolved for every declared target before
+Subject-v3 or v4 closure is replayed and resolved for every declared target before
 its embedded sources enter the workspace. `[rust-dependencies]` is separate:
 it contributes exact dependencies and deterministic re-exports only to a
 scalar Project's generated Native Rust SDK. Neither route performs implicit
@@ -250,6 +276,15 @@ reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 
 ## Diagnostics
 
+For table headers, malformed assignments and dependency ranges, `check`
+points to the line in the selected `semaprax.toml`. With `--json`, start
+and end are UTF-8 byte offsets, and line and column start at one.
+A duplicate table or key points to the second declaration and includes
+the first as a related location. A malformed assignment does not echo
+its value. Canonical layout hints for parsed manifests retain their
+first-difference preview. An unavailable manifest reports `SPX-J102`
+before parsing. See the [focused checks](../scripts/test-manifest-locations.py).
+
 | Code | Meaning |
 | --- | --- |
 | `SPX-J100` | Manifest grammar: missing or mistyped required key, foreign profile facts, dependency or target grammar, or non-canonical bytes (with a first-differing-line `help`). |
@@ -258,8 +293,12 @@ reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 | `SPX-J121` | A dependency is not in the bundled standard-library inventory or its range excludes the bundled version. |
 | `SPX-J122` | A CLI build target outside the declared `[targets] matrix`. |
 | `SPX-J123` | An ordinary local SEMAPRAX dependency subject or its complete per-target closure fails replay or resolution. |
+| `SPX-J147` | The project requires a newer SEMAPRAX compiler. |
 
 ## Evidence and nonclaims
+
+`tests/project.rs::minimum_compiler` covers both layouts, admission,
+refusals and unchanged files after a failed command.
 
 `tests/project.rs::package_manifest_v1` pins: the lowering of all thirteen
 profiles against their frozen equivalents, including `is_vN` and the

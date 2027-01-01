@@ -1,0 +1,17 @@
+[package]
+name = "semaprax-request-client"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[workspace]
+members = ["bridge"]
+resolver = "2"
+
+[[bin]]
+name = "request-client"
+path = "consumer.rs"
+
+[dependencies]
+request-bridge = { path = "bridge" }

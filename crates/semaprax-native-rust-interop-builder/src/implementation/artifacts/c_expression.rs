@@ -242,6 +242,47 @@ fn note_c_expression_scratch(
     Ok(())
 }
 
+// Operands have already been evaluated in source order. Never shift a
+// signed value or let C evaluate an invalid constant shift, even in dead code.
+fn write_word(
+    out: &mut impl std::fmt::Write,
+    name: &str,
+    operator: &str,
+    args: &[String],
+) -> Result<(), Diagnostic> {
+    let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
+    match (operator, args) {
+        ("min" | "max", [a, b]) => {
+            let comparison = if operator == "min" { "<=" } else { ">=" };
+            write!(out, "int64_t {name}=(({a}){comparison}({b})?({a}):({b}));").map_err(full)
+        }
+        ("abs", [a]) => write!(out, "int64_t {name}=({a});if({name}==INT64_MIN)return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(1);if({name}<0){name}=-{name};").map_err(full),
+        ("~", [a]) => write!(out, "int64_t {name}=~({a});").map_err(full),
+        ("&" | "|" | "^", [a, b]) => {
+            write!(out, "int64_t {name}=(({a}) {operator} ({b}));").map_err(full)
+        }
+        ("<<" | ">>" | ">>>", [a, b]) => {
+            write!(out, "if((uint64_t)({b})>=UINT64_C(64))return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(7);uint64_t n_{name}=(uint64_t)({b})&UINT64_C(63);uint64_t bits_{name}=").map_err(full)?;
+            match operator {
+                "<<" => write!(out, "(uint64_t)({a}) << n_{name}"),
+                ">>>" => write!(out, "(uint64_t)({a}) >> n_{name}"),
+                _ => write!(
+                    out,
+                    "({a})<0?~((~(uint64_t)({a})) >> n_{name}):((uint64_t)({a}) >> n_{name})"
+                ),
+            }
+            .map_err(full)?;
+            // Transfer the exact bits without an out-of-range signed cast.
+            write!(
+                out,
+                ";int64_t {name};memcpy(&{name},&bits_{name},sizeof({name}));"
+            )
+            .map_err(full)
+        }
+        _ => Err(b111()),
+    }
+}
+
 fn write_c_expression_arguments(
     lines: &mut CExpressionLineArena,
     arguments: &[String],
@@ -519,7 +560,9 @@ fn c_expression_linear(
                         .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                     Some(name)
                 };
-                write!(lines, "if({condition}){{")
+                // Test the checked boolean once. Wrapping a generated equality
+                // directly in if(...) triggers Clang's -Wparentheses-equality.
+                write!(lines, "if(0!=({condition})){{")
                     .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                 frames.push(CExpressionFrame::IfThen(else_branch, name));
                 frames.push(CExpressionFrame::Enter(then_branch));
@@ -621,7 +664,18 @@ fn c_expression_linear(
                     if !source.is_empty() {
                         arguments.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if *ty != ResolvedType::I64
+                            || source.len() != arguments[start..].len()
+                            || source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = format!("tmp_{}", *temporary_count);
+                        *temporary_count += 1;
+                        write_word(lines, &name, operator, &arguments[start..])?;
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         write!(
                             lines,
                             "status=spxnr1_f_{}(ctx",
@@ -1031,11 +1085,11 @@ fn c_expr_iterative(
                 contexts[then_context] = Vec::new();
                 contexts[else_context] = Vec::new();
                 if let Some(name) = name {
-                    contexts[context].push(format!("if({condition}){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
+                    contexts[context].push(format!("if(0!=({condition})){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
                     results.push(name);
                 } else {
                     contexts[context].push(format!(
-                        "if({condition}){{{then_lines}}}else{{{else_lines}}}"
+                        "if(0!=({condition})){{{then_lines}}}else{{{else_lines}}}"
                     ));
                     results.push("INT64_C(0)".to_owned());
                 }
@@ -1096,7 +1150,19 @@ fn c_expr_iterative(
                     if !call_args.is_empty() {
                         args.push(results.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if let Some(operator) = word_operator(callee) {
+                        if *ty != ResolvedType::I64
+                            || call_args.len() != args.len()
+                            || call_args.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = allocate_temporary(temporary_count, &mut temporary_names);
+                        let mut line = String::new();
+                        write_word(&mut line, &name, operator, &args)?;
+                        contexts[context].push(line);
+                        results.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(
                             "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",
                             c_expression_hash(mode, callee),

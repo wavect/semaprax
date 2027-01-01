@@ -2,6 +2,18 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [rounding example](rounding.md) compares a real-number proof with
+the machine result when adding one to 2⁵³.
+
+The [manifest contract](manifest_names.md) checks whether every name
+in a bounded list has the required prefix and records the first failure.
+
+The [application timings](warm/README.md) separate first launch and repeated
+work for Unicode text, record validation and list aggregation.
+
+The [collection pipeline](pipeline/README.md) compares `std/list` with
+a separately packaged SEMAPRAX provider and consumer-supplied callbacks.
+
 The [SPX validation bank](model-bank/README.md) scores saved model outputs
 on the structured input task with public and hidden projects.
 

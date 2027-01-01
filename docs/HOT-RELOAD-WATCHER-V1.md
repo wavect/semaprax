@@ -85,6 +85,13 @@ With `--human`, the invocation line reports the returned integer, normalized
 failure domain and code with a known explanation, exhausted step budget,
 exceeded call-depth bound or cancellation boundary. It includes the number
 of steps used. A language failure alone leaves the active generation intact.
+On a depth denial, the human line includes the refused function name and
+identity when recorded, plus the declaration path, line and column when
+authenticated against that invocation’s active revision. This bounded,
+escaped context can identify an imported callee even after trace truncation.
+It uses no new file reads or second execution. It does not change JSONL,
+trace bytes, execution equality or the step budget.
+
 The authenticated source-Agent lane retains its existing refusal of `invoke`.
 
 ### Editor transport

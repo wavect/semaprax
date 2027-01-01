@@ -31,6 +31,13 @@ nothing here claims hosted browser execution of an `i32`, `u8`, `char`, `f32`,
 or `f64` export. Those fixtures are unchanged and byte-identical across the
 widening, so the job's existing green result still stands for what it covers.
 
+A scalar function body can use [`f64_from_i64`](LANGUAGE-ERGONOMICS-V1.md#numeric-semantics).
+The compiler lowers it to signed `f64.convert_i64_s` in the existing aggregate
+emitter, rounding once to nearest with ties to even. This introduces no
+host import or ABI conversion. Public exports still refuse the checked
+inverse with `SPX-W116`. The [package regression](../scripts/test-package-float-conversion.py)
+covers the signed endpoints and rounding across 2⁵³.
+
 ## Purpose and command
 
 The profile makes selected SEMAPRAX scalar functions callable from an ordinary
@@ -53,6 +60,10 @@ unambiguously. The ordinary separated spelling remains valid for all other IDs.
 
 This is a build profile, not a package manager, Component Model interface, or
 general JavaScript/TypeScript interoperability layer.
+
+The [request tracker](../examples/request-web/README.md) uses the
+generated TypeScript declarations in a browser and checks the package
+revision against a module proof and a separate result uniqueness check.
 
 ## Admission
 

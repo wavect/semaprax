@@ -60,6 +60,25 @@ pub(super) fn text_list(state: &mut u64, case_index: usize) -> std::sync::Arc<[S
         .collect()
 }
 
+/// Fixed boolean vectors precede seeded vectors without consuming the stream.
+pub(super) const BOOL_LISTS: [&[bool]; 7] = [
+    &[],
+    &[false],
+    &[true],
+    &[false, true],
+    &[true, false],
+    &[false, false],
+    &[true, true],
+];
+
+pub(super) fn bool_list(state: &mut u64, case_index: usize) -> std::sync::Arc<[bool]> {
+    if let Some(fixed) = BOOL_LISTS.get(case_index) {
+        return (*fixed).into();
+    }
+    let count = splitmix64(state) % 17;
+    (0..count).map(|_| splitmix64(state) & 1 == 1).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

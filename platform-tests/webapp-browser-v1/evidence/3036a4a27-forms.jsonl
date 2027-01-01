@@ -1,0 +1,2 @@
+{"path":"task/new","requests":6,"bodyBytes":7183,"reads":[{"path":"/api/member","bytes":111},{"path":"/api/milestone","bytes":76},{"path":"/api/project","bytes":232},{"path":"/api/session","bytes":109},{"path":"/api/sprint","bytes":85},{"path":"/api/task","bytes":6570}]}
+{"path":"task/1/edit","requests":6,"bodyBytes":7183,"reads":[{"path":"/api/member","bytes":111},{"path":"/api/milestone","bytes":76},{"path":"/api/project","bytes":232},{"path":"/api/session","bytes":109},{"path":"/api/sprint","bytes":85},{"path":"/api/task","bytes":6570}]}

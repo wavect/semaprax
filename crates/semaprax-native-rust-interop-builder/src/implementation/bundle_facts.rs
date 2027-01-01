@@ -111,8 +111,12 @@ impl PendingBundleFacts {
         Ok(())
     }
 
-    pub(super) fn finish(self) -> NativeRustInteropBundleFacts {
+    pub(super) fn finish(
+        self,
+        crossing_bounds: [u16; MAX_EXPORTS],
+    ) -> NativeRustInteropBundleFacts {
         NativeRustInteropBundleFacts {
+            crossing_bounds,
             output_directory: self.output_directory,
             object_path: self.object_path,
             descriptor_path: self.descriptor_path,
@@ -222,6 +226,12 @@ pub(super) fn exact_child_path(
 }
 
 impl NativeRustInteropBundleFacts {
+    /// Canonical export positions. Unavailable or over-budget slots are
+    /// MAX_CALLS_PER_BRIDGE + 1 and must never authorize dispatch. Only
+    /// the trailing slots outside the selection are zero.
+    pub(crate) fn crossing_bounds(&self) -> &[u16; MAX_EXPORTS] {
+        &self.crossing_bounds
+    }
     pub(crate) fn output_directory(&self) -> &Path {
         &self.output_directory
     }

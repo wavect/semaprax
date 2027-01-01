@@ -2,6 +2,10 @@ name: OPT source controls
 on:
   workflow_dispatch:
     inputs:
+      parallel_folds:
+        description: Run the four countdown pair tests and export their benchmark C
+        type: boolean
+        default: false
       native_web:
         description: With checked_word, run only the native callback and browser projection
         type: boolean
@@ -58,8 +62,62 @@ on:
 permissions:
   contents: read
 jobs:
+  parallel-folds:
+    if: inputs.parallel_folds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Check only bounded pair folds
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RUSTC="$(rustup which rustc)"
+          export CLANG="$(readlink -f "$(command -v clang)")"
+          export SEMAPRAX_ARCHIVER="$(readlink -f /usr/bin/ar)"
+          node --version
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo test --locked --offline --color never -p semaprax --test language -- \
+            printing_web::scoped_pair::countdown_pair_ --test-threads=1 --format pretty \
+            2>&1 | tee "$RUNNER_TEMP/folds.log"
+          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/folds.log"
+      - name: Record complete portable C for the two local benchmark arms
+        shell: bash
+        run: |
+          set -euo pipefail
+          libs=(target/debug/deps/libsemaprax-*.rlib)
+          test "${#libs[@]}" = 1
+          dir=benchmarks/bend2-law-v1
+          rustc --edition 2021 "$dir/emit_fold.rs" -L dependency=target/debug/deps \
+            --extern "semaprax=${libs[0]}" -o "$RUNNER_TEMP/emit-fold"
+          cd "$dir/fixtures/parallel-fold-v1"
+          mkdir "$RUNNER_TEMP/fold-units"
+          for name in plain pair; do
+            "$RUNNER_TEMP/emit-fold" "$name.spx" > "$RUNNER_TEMP/fold-units/$name.c"
+            sha256sum "$name.spx" "$RUNNER_TEMP/fold-units/$name.c"
+          done
+          grep -Fq 'spx_status = spx_scoped_pair(spx_ctx,' "$RUNNER_TEMP/fold-units/pair.c"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fold-units-${{ github.sha }}
+          path: ${{ runner.temp }}/fold-units/*.c
+          if-no-files-found: error
+          retention-days: 7
+
   controls:
-    if: ${{ !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
+    if: ${{ !inputs.parallel_folds && !inputs.checked_word && inputs.codec_pair == 'skip' && !inputs.carrier_checks && !inputs.registered_old && !inputs.original_cap && !inputs.original_receivers && !inputs.pure_helpers && !inputs.catalog_sidecars }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -645,9 +703,17 @@ jobs:
         id: tools
         run: |
           set -eu
-          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
-          echo "CLANG=$(readlink -f "$(command -v clang)")" >> "$GITHUB_ENV"
-          echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
+          rustc_path=$(rustup which rustc)
+          clang_path=$(readlink -f "$(command -v clang)")
+          archiver_path=$(readlink -f /usr/bin/ar)
+          for tool in "$rustc_path" "$clang_path" "$archiver_path"; do
+            test -f "$tool" && test -x "$tool" || exit 1
+          done
+          {
+            echo "RUSTC=$rustc_path"
+            echo "CLANG=$clang_path"
+            echo "SEMAPRAX_ARCHIVER=$archiver_path"
+          } >> "$GITHUB_ENV"
           cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Generate TeamDesk and Workboard from their SEMAPRAX modules
         id: app
@@ -680,12 +746,70 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/sdk.log"
-          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults --test-threads=1 --format pretty 2>&1 | tee "$log"
-          test "$(grep -Fc 'test result: ok. 2 passed; 0 failed;' "$log")" = 1
-          grep -F 'test result: ok. 4 passed; 0 failed;' "$log"
-          grep -F 'direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures ... ok' "$log"
-          grep -F 'test result: ok. 7 passed; 0 failed;' "$log"
-          grep -F 'test source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse ... ok' "$log"
+          cases=(
+            direct_sdk_ preview_native_rust_sdk_ source_cli:: preview_cli_ preview_cli:: project_preview::
+            preflight_sdk_ named_sdk_ callback_args_sdk_
+            closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly
+            command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults
+          )
+          cargo test --offline --locked --color never -p semaprax-native-rust-interop --lib --bin semaprax-native-rust-sdk --test project_sdk_cli --no-fail-fast -- "${cases[@]}" --test-threads=1 --format pretty 2>&1 | tee "$log"
+          required=(
+            closed_parser_rejects_arity_duplicates_unknowns_and_missing_values_exactly
+            command_surface_is_single_call_bounded_and_has_no_tool_or_process_defaults
+            preview_cli::call_plan_binds_source_names_and_counts_each_reachable_occurrence
+            preview_cli::call_plan_keeps_exact_limit_and_marks_one_more_inconclusive
+            preview_cli::call_plan_refuses_conflicts_and_unadmitted_selection_before_publication
+            preview_cli::named_template_source_binds_fields_in_checked_order_without_tools
+            preview_cli::named_template_source_refuses_empty_hosts_conflicts_and_builds
+            preview_cli::preview_cli_mixed_and_collision_without_tools
+            preview_cli::preview_cli_refuses_authority_bytes_and_extra_flags
+            preview_cli::preview_cli_rust_callbacks_refuse_other_modes_and_builds
+            preview_cli::preview_cli_rust_callbacks_use_only_complete_checked_fields_without_tools
+            preview_cli::preview_cli_rust_state_binds_every_field_to_the_checked_host
+            preview_cli::preview_cli_rust_state_refuses_empty_hosts_other_modes_and_builds
+            preview_cli::rust_api_binds_checked_identity_and_canonical_order_without_tools
+            preview_cli::rust_api_distinguishes_exact_capacity_from_inconclusive_bounds
+            preview_cli::rust_api_escapes_fields_and_qualifies_all_imports_on_one_collision
+            preview_cli::rust_api_refuses_conflicts_builds_and_missing_grants
+            project_preview::named_template_project_binds_checked_imports_without_tools
+            project_preview::named_template_project_refuses_empty_hosts_conflicts_and_builds
+            project_preview::project_call_plan_binds_linked_names_positions_and_crossings_without_tools
+            project_preview::project_call_plan_rejects_conflicting_modes_builds_and_unsupported_profiles
+            project_preview::project_preview_authenticates_the_linked_calculator_without_tools
+            project_preview::project_preview_rejects_bad_manifests_profiles_and_modes_before_output
+            project_preview::project_preview_rust_callbacks_require_friendly_imports_without_tools
+            project_preview::project_preview_rust_state_borrows_short_and_qualified_callbacks_without_tools
+            project_preview::project_preview_rust_state_rejects_empty_conflicting_and_build_modes
+            project_preview::rust_api_project_binds_stable_export_order_to_the_linked_descriptor
+            project_preview::rust_api_project_rejects_duplicate_conflicting_and_build_modes
+            project_preview::rust_api_project_uses_generated_fields_and_qualifies_colliding_tails
+            public_sdk::package::direct_tests::callback_args_sdk_binds_each_import_in_descriptor_order_with_and_without_state
+            public_sdk::package::direct_tests::callback_args_sdk_escapes_fields_and_never_grants_partial_aliases
+            public_sdk::package::direct_tests::callback_args_sdk_rolls_back_invalid_imports_and_byte_overflow
+            public_sdk::package::direct_tests::direct_sdk_budget_does_not_shadow_an_export
+            public_sdk::package::direct_tests::direct_sdk_qualified_hosts_use_every_encoded_field_only_when_needed
+            public_sdk::package::direct_tests::direct_sdk_unsafe_or_ambiguous_names_keep_encoded_api_only
+            public_sdk::package::direct_tests::direct_sdk_zero_single_and_multiple_callbacks_forward_exact_signatures
+            public_sdk::package::direct_tests::named_sdk_escapes_colliding_fields_and_omits_ambiguous_aliases
+            public_sdk::package::direct_tests::named_sdk_forwards_declared_fields_in_order_only_through_preflight
+            public_sdk::package::direct_tests::named_sdk_refuses_repeated_fields_and_rolls_back_one_byte_over_limit
+            public_sdk::package::direct_tests::preflight_sdk_batch_replays_bounds_fields_and_rollback
+            public_sdk::package::direct_tests::preflight_sdk_requires_exact_bounds_and_omits_ambiguous_aliases
+            public_sdk::package::direct_tests::preflight_sdk_wraps_each_encoded_export_and_preserves_direct_names
+            public_sdk::package::preview::tests::preview_native_rust_sdk_matches_mixed_package_and_omissions
+            public_sdk::package::preview::tests::preview_native_rust_sdk_refuses_invalid_intent_without_build
+            source_cli::configured_source_callback_binds_published_manifest_and_refuses_reuse
+            source_cli::source_refuses_invalid_input_and_unknown_selections_without_disclosure
+            source_cli::source_requires_explicit_disjoint_bounded_selections
+            source_cli::tests::source_reads_at_most_one_byte_past_limit
+            source_cli::tests::source_selection_counts_are_bounded_per_kind
+          )
+          for name in "${required[@]}"; do
+            if [[ $(grep -Fxc "test $name ... ok" "$log") != 1 ]]; then
+              echo "Expected exactly one passing result for $name" >&2
+              exit 1
+            fi
+          done
       - name: Run a locked standalone Rust consumer through the generated native callback
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
@@ -732,12 +856,17 @@ jobs:
             test "$status" = 1
             grep -F "error[${check#*:}]" "$WORK/$check.log"
           done
+          bash scripts/opt3435.sh "$PWD/target/debug/semaprax-native-rust-sdk" "$deps" "$WORK/host"
+          bash scripts/opt3483.sh "$PWD/target/debug/semaprax-native-rust-sdk" "$WORK/named-callbacks"
 
       - name: Check row transformations, presentation and the unmodified Project inputs
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: |
           set -euo pipefail
           cases=(
+            webapp::tests::tables::
+            webapp::tests::schema_body_requires_both_exact_source_digests
+            webapp::tests::rust_api_does_not_publish_when_source_changes_during_rendering
             webapp::tests::dashboard::
             webapp::tests::actions::
             webapp::tests::changes::
@@ -753,8 +882,56 @@ jobs:
             report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
           )
           log="$RUNNER_TEMP/recheck.log"
-          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --nocapture --format pretty 2>&1 | tee "$log"
-          grep -F 'test result: ok. 34 passed; 0 failed;' "$log"
+          cargo test --offline --locked --color never -p semaprax --lib -- "${cases[@]}" --test-threads=1 --show-output --format pretty 2>&1 | tee "$log"
+          required=(
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_binds_the_entire_fresh_module_before_any_attachments
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_is_paid_without_heap_or_a_short_success
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_limits_the_inventory_and_parameters_before_traversal
+            literal_format::tests::helper_layout::generated::retained::lowering::worker::image::census::preplan_census_rejects_nested_duplicate_contract_and_unsupported_sites
+            project::build::tests::native_law_selection_refuses_hidden_sources_on_owned_cold_and_cached_routes
+            project::build::tests::revision_construction::ordinary_project_revision_preserves_changed_source_refusals
+            project::build::tests::revision_construction::ordinary_project_revision_requires_same_restored_owner_slot_path_and_bytes
+            project::build::tests::revision_construction::ordinary_project_revision_reuses_construction_only_and_preserves_replay
+            project::build::tests::unchanged_frontend_build_performs_no_hidden_source_reparse
+            semantic_workspace::tests::ordinary_project_revision_replay_refuses_resealed_stale_facts
+            source_reflows_merge::constructor_stage::report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_early_and_late
+            webapp::tests::actions::action_inputs_follow_parameter_order_and_never_replace_stored_bindings
+            webapp::tests::actions::action_inputs_refuse_mistyped_fields_noncanonical_names_and_authority
+            webapp::tests::actions::actions_bind_row_fields_check_preconditions_and_keep_scalar_contracts
+            webapp::tests::actions::actions_keep_prototype_names_as_own_keys_and_can_end_in_view
+            webapp::tests::actions::actions_refuse_account_mutations_shadowing_and_unsupported_shapes
+            webapp::tests::changes::changes_match_the_declared_variant_and_canonical_owner
+            webapp::tests::changes::changes_refuse_incompatible_fields_hidden_dependencies_and_ambiguous_routes
+            webapp::tests::changes::changes_require_a_named_action_and_preserve_the_storage_projection
+            webapp::tests::changes::shared_changes_run_once_in_literal_order_then_keep_current_fields
+            webapp::tests::dashboard::dashboard_allows_constants_and_leaves_scalar_summary_unchanged
+            webapp::tests::dashboard::dashboard_binds_only_aggregate_inputs_and_preserves_every_stored_descriptor
+            webapp::tests::dashboard::dashboard_rejects_ambiguous_or_unavailable_values
+            webapp::tests::dashboard::dashboard_rejects_presentation_leaks_and_nonliteral_bodies
+            webapp::tests::defaults::defaults_cannot_select_references_workflow_states_or_floats
+            webapp::tests::defaults::defaults_preserve_exact_signed_literals_and_data_keys
+            webapp::tests::defaults::defaults_refuse_unsupported_literals_roles_and_dependencies
+            webapp::tests::defaults::editable_defaults_are_only_create_form_metadata
+            webapp::tests::forms::a_scalar_form_is_still_computed_and_a_record_alone_is_stored
+            webapp::tests::forms::forms_refuse_ambiguous_names_accounts_and_dynamic_labels
+            webapp::tests::forms::labels_follow_the_record_while_storage_keeps_its_order
+            webapp::tests::projects_entities_rules_computed_and_helpers
+            webapp::tests::rust_api_does_not_publish_when_source_changes_during_rendering
+            webapp::tests::schema_body_requires_both_exact_source_digests
+            webapp::tests::tables::table_order_and_subset_leave_storage_actions_and_clients_unchanged
+            webapp::tests::tables::table_refuses_invalid_labels_fields_owners_and_indirect_construction
+            webapp::tests::tables::table_scalar_and_unpaired_record_keep_their_ordinary_meanings
+            webapp::tests::the_language_card_web_example_projects
+            webapp::tests::views::typed_view_evaluates_once_in_authored_order_and_stays_out_of_storage
+            webapp::tests::views::view_is_opt_in_even_for_a_record_and_computed_field_with_those_names
+            webapp::tests::views::view_refuses_ambiguous_relationships_and_unsupported_shapes
+          )
+          for name in "${required[@]}"; do
+            if [[ $(grep -Fxc "test $name ... ok" "$log") != 1 ]]; then
+              echo "Expected exactly one passing result for $name" >&2
+              exit 1
+            fi
+          done
 
   checked-word:
     if: inputs.checked_word && !inputs.native_web
@@ -1074,7 +1251,8 @@ jobs:
             test "$(grep -Fxc "test $name ... ok" "$log")" = 1
           done
           # Capture the exact input of the real compiler, preserving argv and status.
-          export REAL_CLANG="$(command -v clang)"
+          REAL_CLANG="$(command -v clang)"
+          export REAL_CLANG
           export C_OUTPUT="$RUNNER_TEMP/format.c"
           mkdir "$RUNNER_TEMP/capture"
           cat > "$RUNNER_TEMP/capture/clang" <<'WRAPPER'

@@ -169,13 +169,16 @@ impl Parser {
             // Only a text receiver reaches this match, so a class method of
             // the same name never brings the function in.
             (
-                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end",
+                "split" | "ends_with" | "count" | "trim_chars" | "trim_start" | "trim_end"
+                | "strip_prefix" | "strip_suffix",
                 [other],
             ) => {
                 let name = match method {
                     "split" => super::text_spellings::split::SPLIT,
                     "count" => super::text_spellings::words::COUNT,
                     "ends_with" => super::text_spellings::joined::ENDS_WITH,
+                    "strip_prefix" => super::text_spellings::joined::STRIP_PREFIX,
+                    "strip_suffix" => super::text_spellings::joined::STRIP_SUFFIX,
                     "trim_chars" => "string_trim_chars",
                     "trim_start" => "string_trim_start",
                     _ => "string_trim_end",
@@ -199,10 +202,14 @@ impl Parser {
                 let args = vec![receiver.clone(), ordinal.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
-            ("find_scalar", [needle, from]) => {
-                let name = super::text_spellings::ordinals::FIND_SCALAR;
+            ("find_scalar" | "substring" | "char_at_or", [first, second]) => {
+                let name = match method {
+                    "substring" => super::text_spellings::ordinals::SUBSTRING,
+                    "char_at_or" => super::text_spellings::ordinals::CHAR_AT_OR,
+                    _ => super::text_spellings::ordinals::FIND_SCALAR,
+                };
                 self.strings.text_methods.read(name, span);
-                let args = vec![receiver.clone(), needle.clone(), from.clone()];
+                let args = vec![receiver.clone(), first.clone(), second.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
             ("repeat", [count]) => {

@@ -1,0 +1,22 @@
+module scan;
+
+@id("scan.main")
+fn main() -> i64 {
+    let mut line = "a";
+    for i in 0..14 {
+        let copy = string_from_str(string_as_str(line));
+        line += copy;
+    }
+    line += "\n";
+    let copy = string_from_str(string_as_str(line));
+    let text = string_concat(line, copy);
+    let delimiter = "\n";
+    let mut total = 0;
+    let mut count = 32771;
+    while count > 0 {
+        count = count - 1;
+        let found = string_find(text, delimiter, count);
+        total = total + if found < 0 { 32770 } else { found };
+    }
+    total
+}

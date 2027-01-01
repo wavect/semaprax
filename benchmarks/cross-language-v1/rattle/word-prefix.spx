@@ -1,0 +1,41 @@
+module prefix;
+
+@id("prefix.differs")
+fn differs(a: i64, b: i64, index: i64) -> bool
+    requires index >= 0 && index < 8
+    ensures result == (i64_bit_and(i64_ushr(a, index * 8), 255) != i64_bit_and(i64_ushr(b, index * 8), 255))
+{
+    i64_bit_and(i64_ushr(i64_bit_xor(a, b), index * 8), 255) != 0
+}
+
+@id("prefix.match")
+fn matching(a: i64, b: i64) -> i64
+    requires a != b
+    ensures result >= 0 && result < 8
+    ensures i64_bit_and(i64_bit_xor(a, b), i64_bit_not(i64_shl(-1, result * 8))) == 0
+    ensures differs(a, b, result)
+{
+    let different = i64_bit_xor(a, b);
+    if i64_bit_and(different, 4294967295) != 0 {
+        if i64_bit_and(different, 65535) != 0 {
+            if i64_bit_and(different, 255) != 0 { 0 } else { 1 }
+        } else if i64_bit_and(different, 16777215) != 0 {
+            2
+        } else {
+            3
+        }
+    } else if i64_bit_and(different, 281474976710655) != 0 {
+        if i64_bit_and(different, 1099511627775) != 0 { 4 } else { 5 }
+    } else if i64_bit_and(different, 72057594037927935) != 0 {
+        6
+    } else {
+        7
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 7
+{
+    matching(0, -9223372036854775808)
+}

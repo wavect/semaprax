@@ -1,9 +1,11 @@
 """Checked source, complete Z3 discharge and concrete witness replay."""
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,43 @@ fn main() -> i64
 
 
 class Selection(unittest.TestCase):
+    def test_batch_refuses_drift_before_publication(self):
+        from unittest.mock import patch
+        import graph_batch
+
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work).resolve()
+            first, last = folder / "first", folder / "last"
+            tool = folder / "tool"
+            for changed in (first, last, tool):
+                with self.subTest(changed=changed.name):
+                    for path in (first, last, tool):
+                        path.write_bytes(b"before")
+
+                    def change(*args):
+                        changed.write_bytes(b"after!")
+                        return {"status": "proved"}
+
+                    with (
+                        patch.object(verify, "tool_ids", return_value={}),
+                        patch.object(graph_batch, "CompiledGraphs") as graphs,
+                        patch.object(
+                            verify, "_analyze", return_value={"status": "proved"}
+                        ),
+                        patch.object(verify, "_isolated_item", side_effect=change),
+                    ):
+                        graphs.return_value.take.return_value = (b"{}", "unused")
+                        with self.assertRaisesRegex(
+                            ValueError, "tool drift|source drift"
+                        ):
+                            verify.generate_batch(tool, [first, last])
+                        graphs.assert_called_once()
+
+    def test_batch_count_limits_before_compilation(self):
+        for size in (0, 1, 17):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "2 to 16"):
+                verify.generate_batch(Path("unused"), [Path("unused")] * size)
+
     def test_self_and_mutual_calls(self):
         def fn(*names):
             return dict(
@@ -65,6 +104,177 @@ class Selection(unittest.TestCase):
             verify.render(report, True, len(compact) - 1)
         with self.assertRaisesRegex(ValueError, "stale receipt"):
             verify.render(report, True, 2048, compact)
+
+
+class VerdictProjection(unittest.TestCase):
+    def test_verdict_exact_single_batch_receipt_and_budget(self):
+        first = dict(
+            engine="induction",
+            status="refuted",
+            functions=[
+                dict(id="a", status="proved"),
+                dict(id="b", status="refuted"),
+                dict(id="c", status="incomplete"),
+            ],
+            templates=[
+                dict(id="t1", status="incomplete"),
+                dict(id="t2", status="proved"),
+            ],
+        )
+        second = dict(
+            engine="calls",
+            status="incomplete",
+            functions=[dict(id="d", status="incomplete")],
+            templates=[],
+        )
+        batch = dict(
+            schema="semaprax.graph-contract-batch.v1",
+            status="refuted",
+            authority="none",
+            runtime_limits_proved=False,
+            tools={},
+            items=[first, second],
+        )
+        bad = dict(
+            engine="induction",
+            status="refuted",
+            functions=3,
+            templates=2,
+            unproved=[["b", "refuted"], ["c", "incomplete"], ["t1", "incomplete"]],
+        )
+        pending = dict(
+            engine="calls",
+            status="incomplete",
+            functions=1,
+            templates=0,
+            unproved=[["d", "incomplete"]],
+        )
+        for report, items in ((first, [bad]), (batch, [bad, pending])):
+            with self.subTest(report=report):
+                raw = verify.review.encode(report)
+                expected = dict(
+                    schema="semaprax.graph-contract-verdict.v1",
+                    authority="none",
+                    runtime_limits_proved=False,
+                    status="refuted",
+                    full=verify.review.digest(raw),
+                    items=items,
+                )
+                wire = verify.render(
+                    report, False, verify.review.MAX_REPORT, raw, verdict=True
+                )
+                self.assertEqual(json.loads(wire), expected)
+                self.assertEqual(
+                    verify.render(report, False, len(wire), raw, verdict=True), wire
+                )
+                with self.assertRaisesRegex(ValueError, "response limit"):
+                    verify.render(report, False, len(wire) - 1, raw, verdict=True)
+                for stale in (raw + b" ", wire):
+                    with self.assertRaisesRegex(ValueError, "stale"):
+                        verify.render(
+                            report, False, verify.review.MAX_REPORT, stale, verdict=True
+                        )
+
+    def test_verdict_cli_exit_status_and_compact_conflict(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as work:
+            args = [
+                "verify_contracts.py",
+                "--compiler",
+                "/unused",
+                "--scratch",
+                work,
+                "--source",
+                "/unused",
+                "--verdict",
+            ]
+            for status, exit_code in (("proved", 0), ("refuted", 3), ("incomplete", 4)):
+                report = dict(engine="calls", status=status, functions=[], templates=[])
+                output = io.BytesIO()
+                with (
+                    self.subTest(status=status),
+                    patch.object(sys, "argv", args),
+                    patch.object(sys, "stdout", SimpleNamespace(buffer=output)),
+                    patch.object(verify, "generate", return_value=report),
+                ):
+                    self.assertEqual(verify.main(), exit_code)
+                self.assertEqual(json.loads(output.getvalue())["status"], status)
+            with (
+                patch.object(sys, "argv", args + ["--compact"]),
+                patch.object(sys, "stderr", io.StringIO()),
+                self.assertRaises(SystemExit) as error,
+            ):
+                verify.main()
+            self.assertEqual(error.exception.code, 2)
+
+
+@unittest.skipUnless(importlib.util.find_spec("z3"), "Z3 required")
+class VariantRank(unittest.TestCase):
+    def test_payload_order_padding_and_adjacent_scalar(self):
+        import induct_variants
+        import variant_calls
+        import z3
+
+        def bv(n):
+            return z3.BitVecVal(n, 64)
+
+        node = {"params": [{"type_id": "State"}, {"type_id": "i64"}]}
+        types = {
+            "State": (
+                None,
+                {
+                    "Pair": {"z_outer": "i64", "flag": "bool", "a_inner": "i64"},
+                    "Single": {"only": "i64"},
+                    "Empty": {"enabled": "bool"},
+                },
+            )
+        }
+        fields = {
+            "z_outer": bv(5),
+            "flag": z3.BoolVal(True),
+            "a_inner": bv(9),
+            "only": bv(-7),
+            "enabled": z3.BoolVal(False),
+        }
+        for tag, expected in ((0, [5, 9, 3]), (1, [7, 0, 3]), (2, [0, 0, 3])):
+            with self.subTest(tag=tag):
+                case_fields = dict(fields)
+                if tag != 0:
+                    case_fields.update(z_outer=bv(-5), a_inner=bv(-9), only=bv(7))
+                value = variant_calls.Value(bv(tag), case_fields)
+                result = induct_variants.rank(node, [value, bv(3)], types)
+                self.assertEqual(
+                    [z3.simplify(x).as_signed_long() for x in result], expected
+                )
+
+        empty_types = {"State": (None, {"Empty": {"enabled": "bool"}})}
+        value = variant_calls.Value(bv(0), {"enabled": z3.BoolVal(True)})
+        result = induct_variants.rank(node, [value, bv(3)], empty_types)
+        self.assertEqual([z3.simplify(x).as_signed_long() for x in result], [0, 3])
+
+    def test_lexicographic_descent_requires_nonnegative_equal_width(self):
+        import induct_variants
+        import z3
+
+        def bv(n):
+            return z3.BitVecVal(n, 64)
+
+        cases = (
+            ([2, 1, 4], [1, 9, 4], True),
+            ([2, 1, 4], [1, -1, 4], False),
+            ([-1, 1, 4], [-2, 9, 4], False),
+            ([1, 9, 4], [2, 0, 4], False),
+            ([2, 1, 4], [2, 1, 4], False),
+        )
+        for before, after, expected in cases:
+            with self.subTest(before=before, after=after):
+                formula = induct_variants.descent(
+                    list(map(bv, before)), list(map(bv, after))
+                )
+                self.assertEqual(z3.is_true(z3.simplify(formula)), expected)
+        self.assertIsNone(induct_variants.descent([bv(1)], [bv(0), bv(0)]))
+        self.assertIsNone(induct_variants.descent([], []))
 
 
 @unittest.skipUnless(
@@ -108,6 +318,297 @@ class Installed(unittest.TestCase):
         self.assertFalse(data["runtime_limits_proved"])
         self.assertEqual(data["authority"], "none")
         return data
+
+    def test_batch_receipt_status_and_refusals(self):
+        sources = [LONG, LONG.replace("n - 1", "n - 0"), LONG.replace("n - 1", "n - 2")]
+        paths = [self.root / f"batch-{i}.spx" for i in range(len(sources))]
+        for path, source in zip(paths, sources):
+            path.write_text(source)
+
+        def batch(files, code, *extra):
+            cmd = [
+                sys.executable,
+                "-I",
+                "-B",
+                verify.__file__,
+                "--compiler",
+                os.environ["SPX"],
+                "--scratch",
+                self.root,
+                "--batch",
+                *files,
+                "--variant-induction",
+                *extra,
+            ]
+            p = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120)
+            self.assertEqual(p.returncode, code, (p.stderr, p.stdout[-900:]))
+            if code == 2:
+                self.assertEqual(p.stdout, b"")
+                self.assertIn(b"verification refused", p.stderr)
+                return
+            self.assertEqual(p.stderr, b"")
+            report = json.loads(p.stdout)
+            self.assertEqual(p.stdout, verify.review.encode(report))
+            self.assertEqual(
+                report["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code]
+            )
+            self.assertEqual(report["authority"], "none")
+            self.assertFalse(report["runtime_limits_proved"])
+            return report
+
+        incomplete = batch(paths[:2], 4)
+        self.assertEqual(
+            [row["status"] for row in incomplete["items"]], ["proved", "incomplete"]
+        )
+        report = batch(paths, 3)
+        self.assertEqual(report["schema"], "semaprax.graph-contract-batch.v1")
+        self.assertEqual(
+            [row["status"] for row in report["items"]],
+            ["proved", "incomplete", "refuted"],
+        )
+        for source, code, row in zip(sources, (0, 4, 3), report["items"]):
+            standalone = self.run_check(source, code, "--variant-induction")
+            self.assertEqual(standalone.pop("tools"), report["tools"])
+            self.assertEqual(row, standalone)
+
+        receipt = self.root / "batch-receipt.json"
+        raw = verify.review.encode(report)
+        receipt.write_bytes(raw)
+        self.assertEqual(batch(paths, 3, "--verify", receipt), report)
+        brief = batch(paths, 3, "--verify", receipt, "--compact")
+        self.assertEqual(brief["full"], verify.review.digest(raw))
+        self.assertEqual(
+            [row["status"] for row in brief["items"]],
+            ["proved", "incomplete", "refuted"],
+        )
+        for full, compact in zip(report["items"], brief["items"], strict=True):
+            standalone = verify.review.encode(dict(full, tools=report["tools"]))
+            self.assertEqual(compact["full"], verify.review.digest(standalone))
+        batch([paths[1], paths[0], paths[2]], 2, "--verify", receipt)
+        batch(paths, 2, "--compact", "--max-bytes", "1")
+        invalid = self.root / "invalid.spx"
+        invalid.write_text("not a valid program")
+        batch([paths[0], invalid], 2)
+
+    def test_bitwise_word_helper_batch_and_checked_argument(self):
+        library = (HERE.parents[1] / "std/num-overflow/src/overflow.spx").read_text()
+        helper = library.split('@id("std.num.overflow.wrapping_mul_add_u32")', 1)[1]
+        helper = (
+            '@id("std.num.overflow.wrapping_mul_add_u32")'
+            + helper.split("\n@id(", 1)[0]
+        )
+        source = (
+            "module word;\n\n"
+            + helper
+            + """
+
+@id("word.caller")
+fn caller(x: i64) -> i64
+    ensures result >= 0 && result <= 4294967295
+{
+    wrapping_mul_add_u32(x, -1, 3)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result >= 0 && result <= 4294967295
+{
+    caller(7)
+}
+"""
+        )
+        standalone = self.run_check(source)
+        self.assertEqual(standalone["engine"], "calls")
+        rows = {row["id"]: row for row in standalone["functions"]}
+        self.assertEqual(
+            rows["std.num.overflow.wrapping_mul_add_u32"]["dependencies"], []
+        )
+        self.assertEqual(
+            rows["word.caller"]["dependencies"],
+            ["std.num.overflow.wrapping_mul_add_u32"],
+        )
+        self.assertEqual(rows["app.main"]["dependencies"], ["word.caller"])
+
+        brief = verify.render(standalone, True, 2048)
+        self.assertEqual(json.loads(brief)["engine"], "calls")
+
+        paths = [self.root / "word-a.spx", self.root / "word-b.spx"]
+        for path in paths:
+            path.write_text(source)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                verify.__file__,
+                "--compiler",
+                os.environ["SPX"],
+                "--scratch",
+                self.root,
+                "--batch",
+                *paths,
+            ],
+            cwd=self.root,
+            capture_output=True,
+            timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, (proc.stderr, proc.stdout[-900:]))
+        self.assertEqual(proc.stderr, b"")
+        batch = json.loads(proc.stdout)
+        self.assertEqual(batch["status"], "proved")
+        self.assertEqual(standalone.pop("tools"), batch["tools"])
+        for item in batch["items"]:
+            self.assertEqual(item, standalone)
+
+    def test_bitwise_argument_replays_at_helper_and_caller(self):
+        bad = """module word;
+
+@id("word.checked")
+fn checked(x: i64) -> i64
+    requires x == 9223372036854775807
+    ensures result == 0
+{
+    i64_bit_and(x + 1, 0)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 0
+{
+    checked(9223372036854775807)
+}
+"""
+        report = self.run_check(bad, 3)
+        self.assertEqual(report["engine"], "calls")
+        row = next(row for row in report["functions"] if row["id"] == "word.checked")
+        failure = next(o for o in row["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["args"], ["9223372036854775807"])
+        self.assertEqual(failure["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(failure["replay"]["status"]["code"], 1)
+
+        caller = next(row for row in report["functions"] if row["id"] == "app.main")
+        failed = next(o for o in caller["obligations"] if o["status"] == "refuted")
+        self.assertEqual(
+            failed["replay"]["failure"]["stack"], ["app.main", "word.checked"]
+        )
+
+    def test_bitwise_nested_postcondition_failure(self):
+        report = self.run_check(
+            source := """module word;
+@id("word.flip")
+fn flip(x: i64) -> i64 ensures result == x { i64_bit_xor(x, 1) }
+@id("app.main")
+fn main() -> i64 ensures result == 0 { i64_bit_or(flip(0), 0) }
+""",
+            3,
+        )
+        row = next(r for r in report["functions"] if r["id"] == "app.main")
+        self.assertEqual(row["dependencies"], ["word.flip"])
+        failure = next(
+            o["replay"] for o in row["obligations"] if o["status"] == "refuted"
+        )
+        self.assertEqual(failure["mode"], "interpreter_trace")
+        self.assertEqual(failure["failure"]["stack"], ["app.main", "word.flip"])
+        self.assertEqual(failure["failure"]["phase"], "ensures")
+        self.assertEqual(failure["status"]["code"], 2)
+        recursive = self.run_check(
+            source.replace("i64_bit_xor(x, 1)", "i64_bit_xor(flip(x), 1)"), 4
+        )
+        self.assertEqual(recursive["engine"], "induction")
+        flip = next(r for r in recursive["functions"] if r["id"] == "word.flip")
+        self.assertTrue(
+            any(o["reason"] == "rank rejected" for o in flip["obligations"])
+        )
+
+    def test_bitwise_recursive_induction_and_masked_overflow(self):
+        source = """module word;
+@id("word.down")
+fn down(n: i64) -> i64
+    requires n >= 0
+    ensures result == 0
+{
+    if n == 0 { 0 } else { i64_bit_and(i64_bit_or(down(n - 1), 0), i64_bit_xor(0, -1)) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 0 { down(3) }
+"""
+        report = self.run_check(source)
+        self.assertEqual(report["engine"], "induction")
+        down = next(r for r in report["functions"] if r["id"] == "word.down")
+        self.assertTrue(
+            any(
+                o["phase"] == "decrease"
+                and o["status"] == "proved"
+                and o["reason"] == "strict descent"
+                for o in down["obligations"]
+            )
+        )
+        stalled = self.run_check(source.replace("down(n - 1)", "down(n)"), 4)
+        down = next(r for r in stalled["functions"] if r["id"] == "word.down")
+        self.assertTrue(
+            any(o["reason"] == "rank rejected" for o in down["obligations"])
+        )
+        self.assertNotIn("replay", down)
+
+        bad = source.replace(
+            "if n == 0 { 0 }",
+            "if n == 0 { i64_bit_and(9223372036854775807 + n + 1, 0) }",
+        )
+        failed = self.run_check(bad, 3)
+        down = next(r for r in failed["functions"] if r["id"] == "word.down")
+        self.assertEqual(down["replay"]["args"], ["0"])
+        self.assertEqual(down["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(down["replay"]["status"]["code"], 1)
+
+        contract_call = source.replace(
+            "requires n >= 0", "requires n >= 0 && i64_bit_and(n, 1) >= 0"
+        )
+        self.assertEqual(self.run_check(contract_call)["status"], "proved")
+        nested_user_call = (
+            contract_call.replace("i64_bit_and(n, 1)", "i64_bit_and(identity(n), 1)")
+            + '\n@id("word.identity") fn identity(x: i64) -> i64 ensures result == x { x }\n'
+        )
+        self.run_check(nested_user_call, 2)
+
+    def test_bitwise_recursive_summary_contract_and_receipt(self):
+        source = """module word;
+@id("word.mask")
+fn mask(n: i64, x: i64) -> i64
+    requires n >= 0 && x >= 0 && i64_bit_and(x, 1) >= 0
+    ensures result == i64_bit_and(x, 255)
+    ensures result >= 0 && result <= 255 && i64_bit_or(result, i64_bit_xor(0, 0)) == result
+{
+    if n == 0 { i64_bit_and(x, 255) } else { mask(n - 1, x) }
+}
+@id("app.main")
+fn main() -> i64 ensures result == 123 { mask(3, 123) }
+"""
+        report = self.run_check(source)
+        self.assertEqual(report["engine"], "induction")
+        self.assertTrue(all(row["status"] == "proved" for row in report["functions"]))
+        receipt = self.root / "bitwise-induction-receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        self.assertEqual(self.run_check(source, 0, "--verify", receipt), report)
+        self.run_check(source + "\n", 2, "--verify", receipt)
+
+        false_summary = source.replace(
+            "ensures result == i64_bit_and(x, 255)",
+            "ensures result == i64_bit_and(x, 127)",
+        )
+        failed = self.run_check(false_summary, 3)
+        row = next(r for r in failed["functions"] if r["id"] == "word.mask")
+        self.assertEqual(row["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(row["replay"]["failure"]["phase"], "ensures")
+        self.assertEqual(row["replay"]["status"]["code"], 2)
+
+        unsafe_contract = source.replace(
+            "ensures result >= 0 && result <= 255 && i64_bit_or(result, i64_bit_xor(0, 0)) == result",
+            "ensures n != 0 || i64_bit_and(result + 9223372036854775807 + 1, 0) == 0",
+        )
+        failed = self.run_check(unsafe_contract, 3)
+        row = next(r for r in failed["functions"] if r["id"] == "word.mask")
+        self.assertEqual(row["replay"]["mode"], "interpreter_trace")
+        self.assertEqual(row["replay"]["status"]["code"], 1)
 
     def test_variant_and_exact_replay(self):
         ok = self.run_check(VARIANT)
@@ -332,6 +833,80 @@ fn main() -> i64
         )
         self.run_check(LONG, 2, "--verify", receipt)
         self.run_check(CALLS, 2, "--variant-induction")
+
+    def test_variant_grid_induction_and_failures(self):
+        grid = (HERE / "variant-grid.spx").read_text()
+        mode = "--variant-induction"
+        report = self.run_check(grid, 0, mode)
+        scan = next(r for r in report["functions"] if r["id"] == "grid.scan")
+        self.assertEqual(scan["rank"], [0])
+        calls = [o for o in scan["obligations"] if o["phase"] == "decrease"]
+        self.assertEqual([o["reason"] for o in calls], ["strict descent"] * 2)
+        self.assertEqual(len({o["clause"] for o in calls}), 2)
+        receipt = self.root / "grid-proof"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(
+            grid, 0, mode, "--verify", receipt, "--compact", "--max-bytes", "2048"
+        )
+        self.assertEqual(brief["full"], verify.review.digest(receipt.read_bytes()))
+        self.run_check(
+            grid.replace("columns: 3", "columns: 2"), 2, mode, "--verify", receipt
+        )
+
+        # A nondecreasing inner counter, a larger outer counter with a smaller
+        # inner one, and a negative rank must all block the caller's proof.
+        for change in (
+            grid.replace("c - 1", "c"),
+            grid.replace(
+                "rows: r, mark: m, columns: c - 1", "rows: 1, mark: m, columns: c - 1"
+            ),
+            grid.replace("c >= 0", "c >= -1"),
+        ):
+            with self.subTest(change=change):
+                blocked = self.run_check(change, 4, mode)
+                for row in blocked["functions"]:
+                    self.assertEqual(row["status"], "incomplete")
+                    self.assertNotIn("replay", row)
+                self.assertTrue(
+                    any(
+                        o["reason"] == "rank rejected"
+                        for row in blocked["functions"]
+                        for o in row["obligations"]
+                    )
+                )
+
+        bad = self.run_check(grid.replace("c - 1", "c - 2"), 3, mode)
+        scan = next(r for r in bad["functions"] if r["id"] == "grid.scan")
+        evidence = scan["replay"]
+        self.assertEqual(evidence["args"][0]["fields"]["grid.columns"], "1")
+        self.assertEqual(evidence["failure"]["phase"], "requires")
+        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+
+    def test_variant_grid_mutual_edges(self):
+        grid = (HERE / "variant-grid.spx").read_text()
+        prefix, rest = grid.split('@id("grid.scan")')
+        scan, main = rest.split('@id("app.main")')
+        # Each step crosses functions. Resetting the second coordinate
+        # on the outer step is valid in both directions of the cycle.
+        mutual = (
+            prefix
+            + '@id("grid.scan")'
+            + scan.replace("=> scan(", "=> next(")
+            + '@id("grid.next")'
+            + scan.replace("fn scan(", "fn next(")
+            + '@id("app.main")'
+            + main
+        )
+        mode = "--variant-induction"
+        report = self.run_check(mutual, 0, mode)
+        for row in report["functions"]:
+            if row["id"] != "app.main":
+                self.assertEqual(row["component"], ["grid.next", "grid.scan"])
+                self.assertEqual(
+                    sum(o["reason"] == "strict descent" for o in row["obligations"]), 2
+                )
+        stalled = self.run_check(mutual.replace("r - 1", "r", 1), 4, mode)
+        self.assertTrue(all(r["status"] == "incomplete" for r in stalled["functions"]))
 
     def test_variant_induction_checks_descent_and_false_alarms(self):
         incomplete = self.run_check(

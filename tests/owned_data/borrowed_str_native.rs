@@ -43,6 +43,7 @@ fn native_borrowed_str_is_length_aware_utf8_and_cleanup_inert_at_o0_o2() {
     assert!(!generated.contains("spx_string_drop"));
     assert!(!generated.contains("strstr("));
     assert!(generated.contains("Fixed-capacity KMP"));
+    assert!(generated.contains("memchr("));
     assert!(generated.contains("uint16_t prefix[SPX_BORROWED_STR_MAX_BYTES]"));
     assert!(!generated.contains("memcmp(value.data + offset"));
 
@@ -62,6 +63,11 @@ int main(void) {{
     bool observed = false;
     if ({contains}(&context, value, embedded, &observed) != SPX_STATUS_SUCCESS || !observed) return 11;
     if ({contains}(&context, value, suffix, &observed) != SPX_STATUS_SUCCESS || !observed) return 12;
+    const uint8_t one_nul[] = {{0}}, one_b[] = {{'b'}}, absent[] = {{'z'}};
+    spx_str_v1 nul = {{one_nul, 1}}, b = {{one_b, 1}}, missing = {{absent, 1}};
+    if ({contains}(&context, value, nul, &observed) != SPX_STATUS_SUCCESS || !observed) return 18;
+    if ({contains}(&context, value, b, &observed) != SPX_STATUS_SUCCESS || !observed) return 19;
+    if ({contains}(&context, value, missing, &observed) != SPX_STATUS_SUCCESS || observed) return 20;
     if ({starts}(&context, value, empty, &observed) != SPX_STATUS_SUCCESS || !observed) return 13;
     int64_t length = INT64_C(-1);
     if ({len}(&context, value, &length) != SPX_STATUS_SUCCESS || length != INT64_C(6)) return 14;
@@ -112,12 +118,32 @@ int main(void) {{
         contains = symbol("text.contains"),
     );
 
+    let invalid_utf8_probe = format!(
+        r#"
+int main(void) {{
+    struct spx_status_entry entries[16]; struct spx_context context = {{0}};
+    if (!spx_context_init(&context, UINT64_C(9), entries, UINT32_C(16), NULL, NULL, NULL)) return 10;
+    const uint8_t malformed[] = {{'a', 0xff}}, byte[] = {{'a'}};
+    spx_str_v1 value = {{malformed, 2}}, needle = {{byte, 1}};
+    bool observed = false;
+    (void){contains}(&context, value, needle, &observed);
+    return 0;
+}}
+"#,
+        contains = symbol("text.contains"),
+    );
     for optimization in ["-O0", "-O2"] {
         let executed = execute(&generated, &probe, optimization);
         assert!(
             executed.status.success(),
             "borrowed Str native probe failed at {optimization}: {:?}",
             executed.status.code()
+        );
+
+        let malformed = execute(&generated, &invalid_utf8_probe, optimization);
+        assert!(
+            !malformed.status.success(),
+            "malformed UTF-8 reached search at {optimization}"
         );
 
         let overflow = execute(&generated, &overflow_probe, optimization);

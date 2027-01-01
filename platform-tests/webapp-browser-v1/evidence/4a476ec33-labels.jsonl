@@ -1,0 +1,5 @@
+{"path":"task/new","requests":2,"bodyBytes":369,"reads":[{"path":"/api/session","bytes":109},{"path":"/api/~labels","bytes":260}]}
+{"path":"task/1/edit","requests":3,"bodyBytes":620,"reads":[{"path":"/api/session","bytes":109},{"path":"/api/task/1","bytes":251},{"path":"/api/~labels","bytes":260}]}
+{"path":"team","requests":2,"bodyBytes":184,"reads":[{"path":"/api/session","bytes":109},{"path":"/api/team","bytes":75}]}
+{"path":"task","requests":3,"bodyBytes":6939,"reads":[{"path":"/api/session","bytes":109},{"path":"/api/task","bytes":6570},{"path":"/api/~labels","bytes":260}]}
+{"path":"task/1","requests":6,"bodyBytes":986,"reads":[{"path":"/api/comment","bytes":2},{"path":"/api/session","bytes":109},{"path":"/api/task/1","bytes":251},{"path":"/api/task/1/history","bytes":362},{"path":"/api/time_entry","bytes":2},{"path":"/api/~labels","bytes":260}]}

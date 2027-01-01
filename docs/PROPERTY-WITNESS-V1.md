@@ -31,6 +31,13 @@ attempted, including filtered and trapping cases. This outcome includes
 `passed`, `filtered` and `runtime` counts and the number of `ensures` clauses. This cannot prove correctness
 or even the existence of an admissible input.
 
+For a single [optional or flat record input](PROPERTY-TESTS-V1.md#optional-inputs),
+ordinary witness search uses the bulk cases. Guided search uses those cases
+except for its finite bool/optional-bool product described in
+[guided search](PROPERTY-GUIDED-V1.md). Both retain the original value during reduction. Replay with the source,
+ID, seed and limits that produced the receipt. The record spelling
+describes the input and is outside the scalar `interpret --arg` interface.
+
 For the first false postcondition, retain both its zero-based `case_index` and
 the first false `ensures_index`. Visit parameters once in declaration order.
 For i64, i32 and u8, try subtracting each power of two from the current magnitude
@@ -40,10 +47,10 @@ inputs unchanged. Each probe must satisfy every guard, complete the body, and
 first fail the same clause. Only then replace the tuple and result. This greedy
 pass can miss smaller witnesses, especially for interacting inputs.
 
-For a text, `Vec<i64>` or borrowed `Vec<string>`, first try the empty value,
+For a text, `Vec<i64>`, `Vec<bool>` or borrowed `Vec<string>`, first try the empty value,
 then remove ever shorter runs of characters or elements. Try `a` for each
 remaining character of a text, zero or a smaller magnitude for each integer,
-or the empty string for each nonempty element of a text list. List elements
+`false` for each `true`, or the empty string for each nonempty element of a text list. List elements
 remain in their original order. With such a parameter the whole
 pass repeats until nothing changes. No single character or element of a result
 with `pass_complete` can then be removed.

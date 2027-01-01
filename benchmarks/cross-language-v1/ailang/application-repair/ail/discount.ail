@@ -1,0 +1,2 @@
+module discount
+export pure func discounted(total: int) -> bool = total > 100

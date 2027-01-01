@@ -22,6 +22,14 @@ use type @id("shop.row") from shop.core as Row;
 permit { process.args.read, process.stdout.write }
 ```
 
+A same-provider group is an authoring shorthand, for example
+`use function from shop.core { "shop.make" as make, "shop.total" as total };`.
+The kind (`function`, `type`, or `protocol`) applies to every item. Each
+quoted string is the complete persistent ID, each item needs an explicit
+`as` alias, and a final comma is optional. Groups contain 1–64 items and the provider name has at most 256 UTF-8 bytes. The formatter
+expands them into the ordinary one-per-line imports above, retaining comments.
+Identity, alias collisions, visibility and provider checks are unchanged.
+
 ## What stays the same
 
 A Project that the scalar contract links, and each Project with a `profile`,
@@ -78,6 +86,92 @@ duplicates, reach the subsequent checks in their original order.
 - What a single file cannot do, a dependency cannot do here either: `file_read`,
   which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
   the `permit`. `file_read_text` works.
+
+## Lock and inspect a joined program
+
+In the [bundled pipeline](../benchmarks/cross-language-v1/ailang/pipeline/bundled),
+run these commands from the directory containing `semaprax.toml`.
+
+```sh
+semaprax lock . --write
+semaprax lock . --verify
+semaprax package instances . std.list.map --page-size 1
+```
+
+The same commands work with an independent provider. Use the template's
+persistent ID, such as `gc.map`, even when the import has a local alias.
+Projects admitted by the scalar linker retain the original
+[Project Lock](PROJECT-LOCK-V1.md) and [image](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md)
+wire formats. Only ordinary scalar-profile linker refusals `SPX-G172` and
+`SPX-G174` allow the joined linker to try. All source, type, effect and
+ownership checks still apply.
+
+### Program Lock v1
+
+`lock .` prints the exact bytes that `--write` stages beside the manifest
+as `semaprax.lock`. The envelope has schema `semaprax.program-lock.v1`,
+a canonical JSON payload, its byte length and a SHA-256 digest framed by
+the schema and a zero byte, then the little-endian u64 length. The 1 MiB
+file limit and staged writer are shared with Project Lock v1.
+
+- The payload binds the compiler version, the exact held manifest, all
+  consumer and resolved source bytes, package coordinates, verified
+  Subject-v3 digests, exact subject files and required policy pins. This
+  includes the selected bundled sources. Paths are relative to the project.
+- It binds the entry program and the whole checked program containing
+  the test roots separately. Both graph digests include checked calls,
+  concrete generic instances, callback references and cleanup. The report
+  also identifies permits, manifest capabilities, Web exports, test main,
+  cases and laws.
+- `--verify` repeats resolution and checking and compares exact bytes.
+  A stale payload or modified envelope gives `SPX-J123`. An unreadable,
+  malformed JSON or foreign-schema lock gives `SPX-J124`. Invalid inputs
+  can fail earlier with their own diagnostic. Held paths and files are
+  rechecked before the operation and on return. Drift after a successful
+  publication gives `SPX-J103`.
+- Verification is explicit. The lock grants no capabilities and makes no
+  claim about execution, interface compatibility or proof. The separate
+  contract lock, interface and comparison commands keep their own scopes.
+
+### Verify list calls in a locked entry
+
+`semaprax verify --contracts semaprax.toml --list-laws` takes the
+[solver and scratch options](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-map-and-filter-lengths).
+It regenerates the joined lock and requires byte equality. The host retains
+the lock and program inputs through verification and replay. It compares
+the canonical entry projection with the checked entry graph and provides
+the exact entry map and filter bindings to the solver. A test-only binding
+can invalidate a stale lock but receives no entry proof. The result covers
+the selected list laws and does not attest to unrelated program behavior.
+
+### Program Instances v1
+
+`semaprax.program-instances.v1` identifies the template's source module,
+path and line. Its `lock_digest` is recomputed from held inputs even when
+there is no lock file. Each row gives the derived instance ID, ordered
+type identity keys, effects and separate `entry` and `test` flags.
+Entry roots include main and Web exports. Test roots include test main,
+cases and laws. These flags describe structural reachability. An untaken
+branch may contribute a call.
+
+`callback_targets` groups exact bindings by root and call context. Each
+binding pairs a zero-based argument position with a persistent target ID.
+The traversal follows directly named functions, immutable local aliases
+and forwarded callback parameters. Computed or unresolved callable flow,
+closures and unsupported intrinsic calls can give `SPX-G227`. A reachable
+function with a compatible type alone supplies no evidence of a binding.
+`--require` checks the exact template and instance in the entry closure.
+A test-only instance fails that check.
+
+Results are sorted by instance ID. Use `--cursor` with the returned
+`next_cursor`, the same template and the same page size. Cursors bind
+the offset and lock digest. Stale or mismatched cursors give `SPX-G229`.
+Page size is 1 to 128, default 32, with a 1 MiB CLI report ceiling.
+Each traversal allows up to 4,096 states and 131,072 visited expressions.
+The inventory supplies no image handles or execution authority.
+
+Focused regressions live in [generic callback dependencies](../tests/project/generic_callback_dependency.rs)
+and [joined instances](../tests/project/joined_instances.rs).
 
 ## Tests
 
@@ -158,3 +252,17 @@ literal form.
 
 The editor, the semantic workspace and the Project graph commands still show
 the scalar refusal for such a Project.
+
+## Inspect the joined graph
+
+Run `semaprax graph --joined PROJECT` with a directory or manifest to inspect
+the checked program including its dependency and test modules. The ordinary
+`graph PROJECT` command keeps its workspace behavior. The joined route
+returns a single `semaprax.joined-project-graph.v1` document with `project`,
+`revision`, `scope` set to `all_joined_modules`, `source_authority` and
+`target_execution` both false, and the checked `graph`. For example,
+`graph.option_instances` records the template, callback, concrete types and
+instance for [Option adapters](FUNCTION-VALUES-V2.md#static-option-callbacks).
+The revision belongs to the loaded project. Graph identities grant no
+permission to edit source or execute code. A failed load, graph refusal
+or document larger than 16 MiB produces no partial document.

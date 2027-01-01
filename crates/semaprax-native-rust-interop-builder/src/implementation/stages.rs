@@ -280,7 +280,7 @@ pub(super) fn prepare_phase_b(
     spec_bytes: &[u8],
     output: &Path,
 ) -> Result<PreparedPhaseB, BundleBuildError> {
-    let prepared = prepare_native_rust_interop_bounded(program, spec_bytes)?;
+    let prepared = phase_a::prepare_source_for_bundle(program, spec_bytes)?;
     prepare_phase_b_from_prepared(prepared, output, None, None)
 }
 
@@ -481,7 +481,7 @@ pub(super) fn build_prepared_phase_b_bounded(
         let _ = discard_run_stage(&parent_authority, &stage, &publish_files);
         return Err(carriers.error(error));
     }
-    let bundle_facts = pending_facts.finish();
+    let bundle_facts = pending_facts.finish(prepared.crossing_bounds);
     let publication: Result<NativeRustInteropBundleFacts, PhaseBLocalError> = (|| {
         parent_authority.recheck_local()?;
         stage.recheck_local()?;

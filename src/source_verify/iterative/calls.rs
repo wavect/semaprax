@@ -2,7 +2,7 @@
 //! the ownership transfers at each call boundary.
 
 use crate::ast::program_source::FunctionRef;
-use crate::ast::{Expr, ExprKind, Function, ImportResult, ParamMode, Span, Type};
+use crate::ast::{Expr, ExprKind, Function, ImportResult, ParamMode, Type};
 use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
@@ -1003,15 +1003,15 @@ impl IterativeVerifier<'_, '_, '_> {
     pub(super) fn omitted_type_arguments(
         &mut self,
         target: &FunctionRef<'_>,
-        args: &[Expr],
+        call: &Expr,
         scope: usize,
-        span: Span,
     ) -> Option<Vec<Type>> {
-        let inferred = crate::source_verify::generic_inference::arguments_ref(
+        let span = call.span;
+        let inferred = crate::source_verify::generic_inference::arguments_for_call(
             self.program,
             self.current,
             target,
-            args,
+            call,
             &self.scopes[scope].bindings,
             self.functions,
             self.types,

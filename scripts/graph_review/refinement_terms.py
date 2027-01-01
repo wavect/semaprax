@@ -25,12 +25,12 @@ def _symbol(name, kind):
     return z3.Bool(name) if kind == "bool" else z3.BitVec(name, 64)
 
 
-def lower(node):
+def lower(node, *, allow_bitwise=False):
     """Align arguments by position. Keep the candidate answer free of the body."""
-    return _lower(node, body_terms.Lowerer())
+    return _lower(node, body_terms.Lowerer(allow_bitwise=allow_bitwise))
 
 
-def lower_calls(nodes, root):
+def lower_calls(nodes, root, *, allow_bitwise=False, folds=None):
     """Lower a root and its checked direct calls with shared resource limits."""
     import call_terms
 
@@ -39,7 +39,12 @@ def lower_calls(nodes, root):
             type(nodes) is dict and type(root) is str and root in nodes,
             "invalid functions",
         )
-        worker = call_terms.Lowerer(nodes)
+        if folds:
+            import fold_contracts
+
+            worker = fold_contracts.Lowerer(nodes, folds, allow_bitwise=allow_bitwise)
+        else:
+            worker = call_terms.Lowerer(nodes, allow_bitwise=allow_bitwise)
         worker.stack.append(root)
         return _lower(nodes[root], worker)
     except (KeyError, TypeError, IndexError, RecursionError, z3.Z3Exception) as exc:

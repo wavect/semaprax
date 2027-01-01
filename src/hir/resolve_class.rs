@@ -151,6 +151,13 @@ impl Resolver<'_, '_> {
                 .source_functions_with_id(owner.as_str())
                 .find(|candidate| !candidate.payload().type_parameters.is_empty())
             {
+                if super::generic_result::option_slot(
+                    ty,
+                    owner,
+                    template.payload().type_parameters.len(),
+                ) {
+                    return Ok(OwnershipMode::Value);
+                }
                 if super::generic_variant::slot(
                     &self.declarations,
                     ty,

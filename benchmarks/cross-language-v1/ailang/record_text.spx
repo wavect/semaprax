@@ -1,0 +1,37 @@
+module record_text;
+
+@id("record_text.input")
+record Input {
+    @id("record_text.input.title")
+    title: Option<string>,
+}
+
+@id("record_text.control")
+fn control(d: own Input) -> bool
+    ensures result == true
+{
+    match own d {
+        Input { title } => match own title {
+            Some(text) => text != "éclair" || string_starts_with(text, "é"),
+            None => true,
+        },
+    }
+}
+
+@id("record_text.faulty")
+fn faulty(d: own Input) -> bool
+    ensures result == true
+{
+    match own d {
+        Input { title } => match own title {
+            Some(text) => text != "éclair" || string_starts_with(text, "e"),
+            None => true,
+        },
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

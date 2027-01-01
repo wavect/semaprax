@@ -28,18 +28,50 @@ pub(super) fn separate<'p>(
     let mut presentations = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     let mut forms = BTreeMap::new();
+    let mut tables = BTreeMap::new();
     let mut defaults = BTreeMap::new();
+    let mut controls = BTreeMap::new();
+    let mut hints = BTreeMap::new();
+    let mut rule_messages = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
         } else if function.name.ends_with("_form") {
             (Presentation::Form, "_form", "Form", super::forms::HELP)
+        } else if function.name.ends_with("_table") {
+            (
+                Presentation::Table,
+                "_table",
+                "Table",
+                super::forms::TABLE_HELP,
+            )
         } else if function.name.ends_with("_defaults") {
             (
                 Presentation::Defaults,
                 "_defaults",
                 "Defaults",
                 super::defaults::HELP,
+            )
+        } else if function.name.ends_with("_controls") {
+            (
+                Presentation::Controls,
+                "_controls",
+                "Controls",
+                super::forms::CONTROLS_HELP,
+            )
+        } else if function.name.ends_with("_hints") {
+            (
+                Presentation::Hints,
+                "_hints",
+                "Hints",
+                super::forms::HINTS_HELP,
+            )
+        } else if function.name.ends_with("_errors") {
+            (
+                Presentation::Errors,
+                "_errors",
+                "Errors",
+                super::forms::ERRORS_HELP,
             )
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
@@ -78,10 +110,12 @@ pub(super) fn separate<'p>(
         let Some(owner) = owners.next() else {
             return Err(error("no matching entity"));
         };
+        let locked =
+            role == Presentation::Defaults && *name == format!("{}LockedDefaults", owner.name);
         if owners.next().is_some()
             || owner.path != path
             || default_policy_kind(&function.name).is_some()
-            || *name != format!("{}{record_suffix}", owner.name)
+            || (!locked && *name != format!("{}{record_suffix}", owner.name))
             || !arguments.is_empty()
             || owner.fields.iter().any(|field| field.name == role.label())
         {
@@ -124,26 +158,61 @@ pub(super) fn separate<'p>(
             return Err(error("a second convention shadows the presentation record"));
         }
         if role == Presentation::Defaults {
-            defaults.insert(
+            let fields = super::defaults::project(function, owner, record, locked)?;
+            let locked_fields = locked.then(|| {
+                record
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            });
+            defaults.insert(owner.path.clone(), (fields, locked_fields));
+        }
+        let options = match role {
+            Presentation::Controls => Some(&mut controls),
+            Presentation::Hints => Some(&mut hints),
+            Presentation::Errors => Some(&mut rule_messages),
+            _ => None,
+        };
+        if let Some(options) = options {
+            options.insert(
                 owner.path.clone(),
-                super::defaults::project(function, owner, record)?,
+                super::forms::field_options(function, owner, record, role, help)?,
             );
         }
-        if role == Presentation::Form {
-            forms.insert(
-                owner.path.clone(),
-                super::forms::project(function, owner, record)?,
-            );
+        if matches!(role, Presentation::Form | Presentation::Table) {
+            let labels = super::forms::project(function, owner, record, role)?;
+            if role == Presentation::Table {
+                tables.insert(owner.path.clone(), labels);
+            } else {
+                forms.insert(owner.path.clone(), labels);
+            }
         }
         hidden.insert(name.as_str());
         presentations.insert(function.name.as_str(), role);
     }
     entities.retain_mut(|e| {
-        if let Some(fields) = defaults.remove(&e.path) {
+        if let Some((fields, locked)) = defaults.remove(&e.path) {
             e.defaults = fields;
+            if let Some(names) = locked {
+                e.summary.push(format!("locked({names})"));
+            }
+        }
+        if let Some(fields) = controls.remove(&e.path) {
+            e.controls = fields;
+        }
+        if let Some(fields) = hints.remove(&e.path) {
+            e.hints = fields;
+        }
+        if let Some(fields) = rule_messages.remove(&e.path) {
+            e.rule_messages = fields;
         }
         if let Some(fields) = forms.remove(&e.path) {
             e.form = fields;
+        }
+        if let Some(fields) = tables.remove(&e.path) {
+            e.table = fields;
         }
         !hidden.contains(e.name.as_str()) && !changes.contains(e.name.as_str())
     });
@@ -207,4 +276,68 @@ pub(super) fn isolated(
         }
     }
     Ok(())
+}
+
+#[derive(Clone, Default)]
+pub(super) struct WindowFields {
+    pub(super) columns: BTreeSet<String>,
+    pub(super) workflows: BTreeSet<String>,
+}
+
+// Bind both directions before client selection removes modules. Keep the same table
+// and first three board tags as runtime.js, without parsing emitted JS.
+pub(super) fn bind_reference_labels(entities: &mut [Entity], windows: Vec<WindowFields>) {
+    let targets: BTreeMap<_, _> = entities
+        .iter()
+        .enumerate()
+        .map(|(index, e)| {
+            (
+                e.path.clone(),
+                (index, !e.fields.iter().any(|f| f.ty == super::Ty::Str)),
+            )
+        })
+        .collect();
+    let mut incoming: Vec<Vec<_>> = entities.iter().map(|_| Vec::new()).collect();
+    for (entity, window) in entities.iter_mut().zip(windows) {
+        let mut shown = window.columns;
+        let all = shown.is_empty();
+        if !all && entity.view.is_none() {
+            for step in window.workflows {
+                for f in entity
+                    .fields
+                    .iter()
+                    .filter(|f| {
+                        f.name != step
+                            && (f.reference.is_some() || matches!(f.ty, super::Ty::Enum(_)))
+                    })
+                    .take(3)
+                {
+                    shown.insert(f.name.clone());
+                }
+            }
+        }
+        for f in &entity.fields {
+            if let Some(target) = &f.reference {
+                // Unlike window labels, links include every stored reference in schema order.
+                incoming[targets[target].0].push(super::IncomingLink {
+                    entity: entity.path.clone(),
+                    field: f.name.clone(),
+                    id_label: targets[&entity.path].1,
+                });
+                if all || shown.contains(&f.name) {
+                    entity.window_labels.push(super::WindowLabel {
+                        field: f.name.clone(),
+                        target: target.clone(),
+                        id_label: targets[target].1,
+                    });
+                }
+            }
+        }
+        entity
+            .window_labels
+            .sort_by_key(|item| targets[&item.target].0);
+    }
+    for (entity, groups) in entities.iter_mut().zip(incoming) {
+        entity.incoming = groups;
+    }
 }

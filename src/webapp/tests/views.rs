@@ -21,7 +21,8 @@ fn task_view(name: string, amount: i64, open: bool) -> TaskView {
 
 #[test]
 fn typed_view_evaluates_once_in_authored_order_and_stays_out_of_storage() {
-    let path = write_temp("view-order", &format!("{ENTITY}{VIEW}"));
+    let source = format!("{ENTITY}{VIEW}");
+    let path = write_temp("view-order", &source);
     let projected = generate(&path).unwrap();
     let plain = generate(&write_temp("view-plain", ENTITY)).unwrap();
     let js = schema(&projected);
@@ -30,7 +31,8 @@ fn typed_view_evaluates_once_in_authored_order_and_stays_out_of_storage() {
     assert_eq!(projected.api, plain.api);
     assert_eq!(projected.files[1..], plain.files[1..]);
     assert!(!js.contains("TaskView") && !js.contains("task_view"));
-    assert!(js.contains("function f_label(p_amount) { return rt.fromI64(rt.add(p_amount, 1n)); }"));
+    let helper = "function f_label(p_amount) { return rt.fromI64(rt.add(p_amount, 1n)); }\n";
+    assert_eq!(js.matches(helper).count(), 1);
     assert_eq!(js.matches("f_label(r.amount)").count(), 1);
     let view = concat!(
         ",\n    view: (r) => { const view_badge = (r.open ? \"active\" : \"closed\"); ",
@@ -42,11 +44,10 @@ fn typed_view_evaluates_once_in_authored_order_and_stays_out_of_storage() {
     // Except for the new helper and callback, even the generated field,
     // rule, computed, and policy descriptors are identical.
     assert_eq!(
-        js.split_once("export const app")
-            .unwrap()
-            .1
-            .replace(view, ""),
-        schema(&plain).split_once("export const app").unwrap().1
+        schema_body(&projected, &source)
+            .replacen(helper, "", 1)
+            .replacen(view, "", 1),
+        schema_body(&plain, ENTITY)
     );
 }
 

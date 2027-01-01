@@ -20,8 +20,18 @@ try {
     const response = await fetch(base + "/api/session/csrf", { headers: sid ? { cookie: sid } : {} });
     seed = response.headers.get("set-cookie").split(";")[0]; token = (await response.json()).token;
   };
-  const call = (method, route, body, csrf = token) => fetch(base + "/api/" + route, { method, headers: { cookie: [sid, seed].filter(Boolean).join("; "), "x-csrf-token": csrf, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = (method, route, body, csrf = token, pin) => fetch(base + "/api/" + route, { method, headers: { ...(pin === undefined ? {} : { "x-semaprax-session": pin }), cookie: [sid, seed].filter(Boolean).join("; "), "x-csrf-token": csrf, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  async function sessionPin() {
+    const response = await call("GET", "session");
+    assert.equal(response.status, 200);
+    const pin = response.headers.get("x-semaprax-session");
+    assert.match(pin, /^[a-f0-9]{64}$/);
+    assert.ok(!sid || pin !== sid.slice(4));
+    assert.notEqual(pin, token);
+    return pin;
+  }
   await refresh();
+  const setup = await sessionPin();
   assert.equal((await call("POST", "account", { name: "owner", password: "long-password" }, "")).status, 403);
   assert.equal((await call("POST", "account", { name: "owner", password: "long-password" })).status, 201);
   assert.equal((await call("GET", "booking")).status, 401);
@@ -30,6 +40,35 @@ try {
   assert.equal((await call("POST", "booking", { room: 1, start: 0, end: 10 })).status, 403, "pre-login token is stale");
   await refresh();
   assert.equal((await call("POST", "booking", { room: 1, start: 0, end: 10 })).status, 201);
+  const first = await sessionPin();
+  assert.notEqual(first, setup);
+  assert.equal((await call("GET", "booking", undefined, token, setup)).status, 401);
+  assert.equal((await call("GET", "booking", undefined, token, first)).status, 200);
+  assert.equal((await call("GET", "booking", undefined, token, "malformed")).status, 401);
+  assert.equal((await call("DELETE", "booking/1", undefined, "", first)).status, 403);
+
+  // The same account can sign in again. Its new cookie must not accept
+  // a precondition from the earlier session, even with fresh CSRF.
+  const second = await call("POST", "session", { login: "owner", password: "long-password" });
+  assert.equal(second.status, 200);
+  sid = second.headers.get("set-cookie").split(";")[0];
+  await refresh();
+  const live = await sessionPin();
+  assert.notEqual(live, first);
+  const original = await (await call("GET", "booking/1/history")).text();
+  const booking = { room: 2, start: 5, end: 9 };
+  for (const [method, route, body] of [
+    ["GET", "booking/1"], ["GET", "booking/1/history"], ["GET", "booking?format=csv"],
+    ["GET", "audit"], ["POST", "booking", booking], ["PUT", "booking/1", booking],
+    ["DELETE", "booking/1"], ["DELETE", "session"],
+  ]) {
+    const stale = await call(method, route, body, token, first);
+    assert.equal(stale.status, 401, method + " " + route);
+    assert.equal(stale.headers.has("set-cookie"), false);
+  }
+  assert.equal(await sessionPin(), live);
+  assert.equal(await (await call("GET", "booking/1/history")).text(), original);
+  assert.equal((await (await call("GET", "booking")).json()).length, 1);
   const before = fs.readFileSync(path.join(data, "db.json"), "utf8");
   assert.equal((await call("POST", "booking", { room: 1, start: 9, end: 12 })).status, 400);
   assert.equal(fs.readFileSync(path.join(data, "db.json"), "utf8"), before, "rejected constraint must leave persistent rows unchanged");
@@ -39,7 +78,17 @@ try {
   for (let n = 0; n < 5; n++) assert.equal((await call("POST", "session", { login: "unknown", password: "bad" })).status, 401);
   const limited = await call("POST", "session", { login: "unknown", password: "bad" });
   assert.equal(limited.status, 429); assert.equal(limited.headers.get("retry-after"), "60");
-  assert.equal((await call("DELETE", "session")).status, 204);
+  const bound = await call("DELETE", "session", undefined, token, live);
+  assert.equal(bound.status, 204);
+  assert.equal(bound.headers.has("set-cookie"), false, "late response must not clear a newer cookie");
+  assert.equal((await call("GET", "session")).status, 401);
+  assert.equal((await call("GET", "booking", undefined, token, live)).status, 401);
+  // An unbound client still receives cookie expiry.
+  sid = response.headers.get("set-cookie").split(";")[0];
+  await refresh();
+  const legacy = await call("DELETE", "session");
+  assert.equal(legacy.status, 204);
+  assert.match(legacy.headers.get("set-cookie"), /Max-Age=0/);
   assert.equal((await call("GET", "booking")).status, 401);
 } finally {
   if (child.exitCode === null) { const stopped = new Promise((resolve) => child.once("exit", resolve)); child.kill("SIGTERM"); await stopped; }

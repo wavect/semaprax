@@ -10,4 +10,4 @@ sources = ["src/examples.spx", "src/random.spx", "src/tests.spx"]
 tests = ["std.random.tests"]
 
 [exports]
-web = ["std.random.advance", "std.random.next_seed", "std.random.normalize_seed", "std.random.sample_below"]
+web = ["std.random.advance", "std.random.next_seed", "std.random.normalize_seed", "std.random.range_state", "std.random.range_supported", "std.random.range_value", "std.random.sample_below", "std.random.sample_bool", "std.random.sample_f64"]

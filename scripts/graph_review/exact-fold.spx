@@ -1,0 +1,32 @@
+module folds;
+
+@id("folds.fold")
+fn fold(seed: i64) -> i64
+    requires seed >= 0 && seed < 4294967296
+    ensures result >= 0 && result < 4294967296
+{
+    let mut acc = seed;
+    let mut count = 12000000;
+    while count > 0 {
+        count -= 1;
+        acc = (acc * 31 + count) % 4294967296;
+    }
+    acc
+}
+
+@id("folds.exact")
+fn exact(seed: i64) -> i64
+    requires seed >= 0 && seed < 4294967296
+    ensures result == i64_bit_and(seed * 2087100417 + 4161258112, 4294967295)
+{
+    fold(seed)
+}
+
+@id("folds.main")
+fn main() -> i64
+    ensures result == 2552465940
+{
+    let a = exact(1);
+    let b = exact(17);
+    (a * 3 + b) % 4294967296
+}

@@ -1,0 +1,60 @@
+Repair two checkout predicates in this multi-file application. Adults have age at least 18. Discounts apply when the total is at least 100. The public case (18, 100) must return 3 where bit 0 means adult and bit 1 means discount. Return only a JSON object with exactly "adult" and "discounted" string fields containing replacement expressions for the two function bodies. Use a boolean literal or compare the parameter with an unsigned decimal integer from 0 through 255, with one space on either side of the comparison operator. No tools, explanation or other edits. One reply of at most 4096 UTF-8 bytes.
+
+--- semaprax.toml ---
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "repair-checkout"
+version = "0.1.0"
+
+[modules]
+entry = "checkout.app"
+sources = ["src/age.spx", "src/app.spx", "src/discount.spx", "src/tests.spx"]
+tests = ["checkout.tests"]
+
+[exports]
+web = ["checkout.main"]
+
+--- src/app.spx ---
+module checkout.app;
+use function @id("checkout.adult") from checkout.age as adult;
+use function @id("checkout.discounted") from checkout.discount as discounted;
+
+@id("checkout.result")
+fn checkout_flags(age: i64, total: i64) -> i64
+{
+    if adult(age) { 1 } else { 0 } + if discounted(total) { 2 } else { 0 }
+}
+
+@id("checkout.main")
+fn main() -> i64
+{
+    checkout_flags(18, 100)
+}
+
+--- src/age.spx ---
+module checkout.age;
+
+@id("checkout.adult")
+fn adult(age: i64) -> bool
+{
+    age > 18
+}
+
+--- src/discount.spx ---
+module checkout.discount;
+
+@id("checkout.discounted")
+fn discounted(total: i64) -> bool
+{
+    total > 100
+}
+
+--- src/tests.spx ---
+module checkout.tests;
+
+@id("checkout.tests.main")
+fn main() -> i64
+{
+    0
+}

@@ -197,6 +197,198 @@ fn descriptor_and_generated_source_replay_reject_every_bound_family() {
 }
 
 #[test]
+fn word_calls_preserve_host_crossings_and_reject_operator_substitution() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    let source = SOURCE.replace(
+        "host_add(left, right) + right",
+        "i64_bit_xor(i64_bit_and(host_add(left, right), right), i64_bit_or(left, right))",
+    );
+    let program = crate::parse(&source, Path::new("word.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let (prepared, crossings) =
+        phase_a::prepare_source_call_plan(&program, render_spec(&spec).as_bytes()).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+    let replay = |c: &str| {
+        replay_generated_exact(
+            &spec,
+            &closure,
+            &prepared.exports,
+            &prepared.imports,
+            &prepared.generated_header,
+            c,
+            &prepared.generated_rust,
+            &prepared.private_ffi_source,
+        )
+    };
+    let c = &prepared.generated_c;
+    replay(c).unwrap();
+    // One export entry plus one host call, even inside three word operations.
+    assert_eq!(crossings[0], 2);
+    for (before, after) in [(" & ", " | "), (" | ", " ^ "), (" ^ ", " & ")] {
+        let changed = c.replacen(before, after, 1);
+        assert_ne!(changed, *c);
+        assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+    }
+
+    let unsupported = SOURCE.replace(
+        "host_add(left, right) + right",
+        "host_add(left, right) + i64_from_char('a')",
+    );
+    let program = crate::parse(&unsupported, Path::new("shift.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let errors = prepare_native_rust_interop(&program, render_spec(&spec).as_bytes())
+        .err()
+        .unwrap();
+    assert_eq!(errors[0].code, "SPX-B107");
+}
+
+#[test]
+fn signed_extrema_preserve_crossings_and_reject_replay_mutations() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    for expression in [
+        "i64_abs(i64_min(host_add(left, right), i64_max(left, right)))",
+        "if left > 0 { i64_max(i64_abs(host_add(left, right)), right) } else { i64_min(left, right) }",
+    ] {
+        let source = SOURCE.replace("host_add(left, right) + right", expression);
+        let program = crate::parse(&source, Path::new("extrema.spx")).unwrap();
+        spec.source_revision = Some(domain_digest(
+            SOURCE_DOMAIN,
+            crate::format::canonical(&program).as_bytes(),
+        ));
+        let (prepared, crossings) =
+            phase_a::prepare_source_call_plan(&program, render_spec(&spec).as_bytes()).unwrap();
+        let resolved = hir::resolve(&program).unwrap();
+        let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+        let replay = |c: &str| replay_generated_exact(
+            &spec, &closure, &prepared.exports, &prepared.imports, &prepared.generated_header,
+            c, &prepared.generated_rust, &prepared.private_ffi_source,
+        );
+        let c = &prepared.generated_c;
+        replay(c).unwrap();
+        assert_eq!(crossings[0], 2);
+        let guard = c.split(';').find(|s| s.contains("==INT64_MIN") && s.contains("UINT32_C(1)"))
+            .expect("checked absolute value guard");
+        let changed = c.replacen(guard, &guard.replacen("UINT32_C(1)", "UINT32_C(8)", 1), 1);
+        assert_ne!(changed, *c);
+        assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+        for (old, new) in [("<=", ">="), (">=", "<=")] {
+            let statement = c.split(';').find(|s| s.contains("int64_t tmp_") && s.contains(old) && s.contains('?'))
+                .expect("extrema comparison");
+            let changed = c.replacen(statement, &statement.replacen(old, new, 1), 1);
+            assert_ne!(changed, *c);
+            assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+        }
+    }
+}
+
+#[test]
+fn word_shifts_preserve_host_crossings_and_reject_mutations() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    let source = SOURCE.replace(
+        "host_add(left, right) + right",
+        "i64_ushr(i64_shr(i64_shl(i64_bit_not(host_add(left, right)), 1), 2), 3)",
+    );
+    let program = crate::parse(&source, Path::new("word-shifts.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let (prepared, crossings) =
+        phase_a::prepare_source_call_plan(&program, render_spec(&spec).as_bytes()).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+    let replay = |c: &str| {
+        replay_generated_exact(
+            &spec,
+            &closure,
+            &prepared.exports,
+            &prepared.imports,
+            &prepared.generated_header,
+            c,
+            &prepared.generated_rust,
+            &prepared.private_ffi_source,
+        )
+    };
+    let c = &prepared.generated_c;
+    replay(c).unwrap();
+    assert_eq!(crossings[0], 2); // One export and one host import.
+
+    // Change the selected guard status within its own statement, rather than
+    // an unrelated runtime status or a different shift in the prelude.
+    let guard = c
+        .split(';')
+        .find(|s| s.contains(">=UINT64_C(64)") && s.contains("UINT32_C(7)"))
+        .expect("shift count guard and status");
+    let changed = c.replacen(guard, &guard.replacen("UINT32_C(7)", "UINT32_C(6)", 1), 1);
+    assert_ne!(changed, *c);
+    assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+
+    // Restrict operator edits to generated result temporaries, not status
+    // packing or any runtime helper. Each mutation preserves valid C text.
+    for (before, after) in [("<<", ">>"), (">>", "<<"), ("~", "!")] {
+        let expression = c
+            .split(';')
+            .find(|s| {
+                (s.contains("int64_t tmp_") || s.contains("uint64_t bits_tmp_"))
+                    && s.contains(before)
+            })
+            .expect("word operation temporary");
+        let changed = c.replacen(expression, &expression.replacen(before, after, 1), 1);
+        assert_ne!(changed, *c);
+        assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+    }
+}
+
+#[test]
+fn equality_guard_generation_and_exact_replay_reject_inverted_comparison() {
+    let (original, spec_source) = fixture();
+    let mut spec = parse_spec(&original, spec_source.as_bytes()).unwrap();
+    let source = SOURCE.replace(
+        "host_add(left, right) + right",
+        "if left == right { host_add(left, right) } else { host_add(left, right) + right }",
+    );
+    let program = crate::parse(&source, Path::new("equality-guard.spx")).unwrap();
+    spec.source_revision = Some(domain_digest(
+        SOURCE_DOMAIN,
+        crate::format::canonical(&program).as_bytes(),
+    ));
+    let prepared = prepare_native_rust_interop(&program, render_spec(&spec).as_bytes()).unwrap();
+    let resolved = hir::resolve(&program).unwrap();
+    let (closure, _) = selected_closure(&resolved, &spec.exports).unwrap();
+    let replay = |c: &str| {
+        replay_generated_exact(
+            &spec,
+            &closure,
+            &prepared.exports,
+            &prepared.imports,
+            &prepared.generated_header,
+            c,
+            &prepared.generated_rust,
+            &prepared.private_ffi_source,
+        )
+    };
+    let c = &prepared.generated_c;
+    replay(c).unwrap();
+    // Invert only the source comparison, leaving the outer C truth test intact.
+    let (_, branch) = c.split_once("if(0!=(").unwrap();
+    let (condition, _) = branch.split_once(")){").unwrap();
+    let offset = c.len() - branch.len() + condition.find(" == ").unwrap() + 1;
+    let mut changed = c.clone();
+    changed.replace_range(offset..offset + 1, "!");
+    assert_eq!(replay(&changed).unwrap_err().code, "SPX-B111");
+}
+
+#[test]
 fn exact_replayers_reject_every_generated_and_descriptor_byte_substitution() {
     let (program, spec_source) = fixture();
     let prepared = prepare_native_rust_interop(&program, spec_source.as_bytes()).unwrap();
@@ -416,6 +608,37 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 &rustc,
                 &prepared.target.triple,
             );
+            // Retain every pre-accessor vector. Only the exact inserted line
+            // and its manifest entry can differ from the original projection.
+            const ACCESSOR: &str = "#[allow(dead_code)]pub(crate) fn remaining_crossings(&self)->u32{4096u32.saturating_sub(self.calls)}\n";
+            assert_eq!(prepared.generated_rust.matches(ACCESSOR).count(), 1);
+            let previous_rust = prepared.generated_rust.replacen(ACCESSOR, "", 1);
+            let mut previous_files = files;
+            previous_files[4].1 = previous_rust.as_bytes();
+            let previous_manifest = render_manifest(
+                &prepared,
+                &previous_files,
+                "/authenticated/clang",
+                "clang version 20.1.0",
+                &rustc,
+                &prepared.target.triple,
+            );
+            assert_raw_kat(
+                "semaprax_native_rust_interop.rs",
+                prepared.generated_rust.as_bytes(),
+                2_201,
+                "sha256:44b4761b408daee43e4401d47e6605eef821b0e4215ca4cdc123b178e101624b",
+            );
+            assert_raw_kat(
+                "semaprax.native-rust-interop.json",
+                manifest.as_bytes(),
+                3_493,
+                "sha256:404e35c94a71612057ce1181d1d33cd3bb43d7a71e7b4b1190c9ce8eb08c91ea",
+            );
+            assert_eq!(
+                independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, manifest.as_bytes()),
+                "sha256:3aaa69fae0498b4b9e8850a04e901671ec8b401b90c5d16949cd4e9ddbd50e61"
+            );
             assert_raw_kat(
                 "descriptor.json",
                 prepared.descriptor.as_bytes(),
@@ -423,8 +646,8 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 "sha256:603c609409a2e35ee524481aa2225c6f0c6557dbff7d9650df8057daebcf173c",
             );
             assert_raw_kat(
-                "semaprax.native-rust-interop.json",
-                manifest.as_bytes(),
+                "previous semaprax.native-rust-interop.json",
+                previous_manifest.as_bytes(),
                 3_493,
                 "sha256:e8652276a9ea4489c5758aaa1e24456c9b3be96538384a125c8f41fb714b73ca",
             );
@@ -441,8 +664,8 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 "sha256:1f1640553fe746b0c2baef87b76ce1013ee2ac9f8ee1bc9209dae6b4ccbb3e61",
             );
             assert_raw_kat(
-                "semaprax_native_rust_interop.rs",
-                prepared.generated_rust.as_bytes(),
+                "previous semaprax_native_rust_interop.rs",
+                previous_rust.as_bytes(),
                 2_100,
                 "sha256:b75eb57f911ea274cd1ae5fb1a4b789f58008613d027c94d904c90d3085e2d62",
             );
@@ -461,7 +684,7 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 descriptor_domain
             );
             assert_eq!(
-                independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, manifest.as_bytes()),
+                independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, previous_manifest.as_bytes()),
                 "sha256:4fbab384e26a272eb02166bc02aeb59f03cabfc92d5d547854b124d7eaf813bf"
             );
             assert!(replay_manifest_bytes_exact(

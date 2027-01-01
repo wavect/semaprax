@@ -1,4 +1,4 @@
-//! Independent HIR admission for one owned Result<Bytes,E> generic carrier.
+//! Independent HIR admission for owned Result relays and Copy Option factories.
 use super::{DeclarationId, OwnershipMode, ResolvedFunctionTemplate, ResolvedType};
 
 pub(crate) fn slot(ty: &ResolvedType, owner: &DeclarationId, count: usize) -> bool {
@@ -206,4 +206,101 @@ pub(crate) fn copy_signature(function: &super::ResolvedFunction) -> bool {
             .params
             .iter()
             .all(|parameter| parameter.ownership == OwnershipMode::Value)
+}
+
+/// Keep Copy options independent from the owned Result slot. In particular
+/// this type must never select the owning expression or parameter mode.
+pub(crate) fn option_slot(ty: &ResolvedType, owner: &DeclarationId, count: usize) -> bool {
+    count == 1
+        && matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if declaration.as_str() == crate::prelude::OPTION_ID
+            && matches!(arguments.as_slice(), [ResolvedType::TypeParameter {
+                owner: parameter_owner, index: 0
+            }] if parameter_owner == owner))
+}
+
+/// Authenticate the whole template, including the direct use of the sole
+/// parameter. The expression validator separately checks paths and scope.
+pub(crate) fn option_factory(template: &ResolvedFunctionTemplate) -> bool {
+    use super::ResolvedExprKind;
+    if !option_slot(
+        &template.return_type,
+        &template.id,
+        template.type_parameters.len(),
+    ) || !template.effects.is_empty()
+        || template.body.ty != template.return_type
+        || template.body.ownership != OwnershipMode::Value
+    {
+        return false;
+    }
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return false;
+    };
+    let ResolvedExprKind::ConstructVariant {
+        variant,
+        case,
+        fields,
+    } = &tail.kind
+    else {
+        return false;
+    };
+    if !statements.is_empty()
+        || variant.as_str() != crate::prelude::OPTION_ID
+        || tail.ty != template.return_type
+        || tail.ownership != OwnershipMode::Value
+    {
+        return false;
+    }
+    match (case.as_str(), template.params.as_slice(), fields.as_slice()) {
+        (crate::prelude::OPTION_NONE_ID, [], []) => true,
+        (crate::prelude::OPTION_SOME_ID, [parameter], [field]) => {
+            parameter.ownership == OwnershipMode::Value
+                && matches!(&parameter.ty, ResolvedType::TypeParameter { owner, index: 0 } if owner == &template.id)
+                && field.field.as_str() == crate::prelude::OPTION_SOME_VALUE_ID
+                && field.value.ty == parameter.ty
+                && field.value.ownership == OwnershipMode::Value
+                && matches!(&field.value.kind, ResolvedExprKind::Place(place)
+                    if place.root == parameter.id && place.projections.is_empty())
+        }
+        _ => false,
+    }
+}
+
+/// A single, direct value match. Case, field and arm identities are
+/// authenticated by the template match validator in the caller's scope.
+pub(crate) fn option_match(template: &ResolvedFunctionTemplate) -> bool {
+    use super::{ResolvedExprKind, ResolvedMatchMode};
+    let [input, rest @ ..] = template.params.as_slice() else {
+        return false;
+    };
+    let scalar = |ty: &ResolvedType| {
+        crate::vec_ops::resolved_element_is_admitted(ty)
+            || matches!(ty, ResolvedType::TypeParameter { owner, index: 0 } if owner == &template.id)
+    };
+    if !option_slot(&input.ty, &template.id, template.type_parameters.len())
+        || input.ownership != OwnershipMode::Value
+        || !template.effects.is_empty()
+        || !scalar(&template.return_type)
+        || !rest
+            .iter()
+            .all(|p| p.ownership == OwnershipMode::Value && scalar(&p.ty))
+    {
+        return false;
+    }
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return false;
+    };
+    let ResolvedExprKind::Match {
+        mode: ResolvedMatchMode::Value,
+        scrutinee,
+        ..
+    } = &tail.kind
+    else {
+        return false;
+    };
+    statements.is_empty()
+        && scrutinee.ty == input.ty
+        && scrutinee.ownership == OwnershipMode::Value
+        && matches!(&scrutinee.kind, ResolvedExprKind::Place(place)
+            if place.root == input.id && place.projections.is_empty())
 }

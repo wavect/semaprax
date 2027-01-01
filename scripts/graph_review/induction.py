@@ -1,6 +1,7 @@
 """Build and discharge finite induction obligations over checked function graphs."""
 
 from regression import require
+from call_eval import BITWISE
 import call_proof
 import induction_terms
 from body_proof import _check
@@ -18,23 +19,41 @@ def calls(value):
             yield from calls(sub)
 
 
-def inventory(nodes):
+def inventory(nodes, *, allow_bitwise=False):
+    builtins = BITWISE if allow_bitwise else frozenset()
+    require(not (builtins & nodes.keys()), "ambiguous builtin identity")
     require(0 < len(nodes) <= 32, "callable count")
     reach = {key: {key} for key in nodes}
     sites = set()
     edges = {}
     for key, node in sorted(nodes.items()):
         edges[key] = []
-        require(
-            not any(calls([node["requires_graph"], node["ensures_graph"]])),
-            "calls in contracts",
-        )
-        for site, target in calls(node["body"]):
+        # Pure word operations do not introduce contract dependencies.
+        # Walk their operands too, so no user call hides inside a mask.
+        for site, target in calls([node["requires_graph"], node["ensures_graph"]]):
             require(
-                type(site) is str and site and site not in sites and target in nodes,
+                type(target) is str and target in builtins,
+                "calls in contracts",
+            )
+            require(
+                type(site) is str and site and site not in sites,
                 "invalid call identity",
             )
             sites.add(site)
+        for site, target in calls(node["body"]):
+            require(
+                type(site) is str
+                and site
+                and site not in sites
+                and type(target) is str
+                and (target in nodes or target in builtins),
+                "invalid call identity",
+            )
+            sites.add(site)
+            # Builtin identities are still unique sites. The walker visits
+            # their arguments, including any recursive calls, independently.
+            if target in builtins:
+                continue
             edges[key].append((site, target))
             reach[key].add(target)
     # Finite transitive closure. The cap bounds both time and space.
@@ -72,11 +91,26 @@ def plan(key, node, edges, members):
     )
 
 
-def local(nodes, row, replay, *, lower=None):
+def local(
+    nodes, row, replay, *, variant_profile=None, allow_bitwise=False, rank_prefix=None
+):
     key = row["id"]
     node = nodes[key]
     try:
-        terms, edges = (lower or induction_terms.lower)(nodes, key)
+        if variant_profile is None:
+            terms, edges = induction_terms.lower(
+                nodes, key, allow_bitwise=allow_bitwise, rank_prefix=rank_prefix
+            )
+        else:
+            import induct_variants
+
+            terms, edges = induct_variants.lower(
+                nodes,
+                key,
+                variant_profile.types,
+                allow_bitwise=allow_bitwise,
+                rank_prefix=rank_prefix,
+            )
     except (
         ValueError,
         TypeError,
@@ -92,7 +126,11 @@ def local(nodes, row, replay, *, lower=None):
     require(
         len(by_site) == len(edges)
         and sorted((e["site"], e["target"]) for e in edges)
-        == sorted(calls(node["body"])),
+        == sorted(
+            (site, target)
+            for site, target in calls(node["body"])
+            if not allow_bitwise or target not in BITWISE
+        ),
         "edge coverage drift",
     )
     require(
@@ -134,7 +172,15 @@ def local(nodes, row, replay, *, lower=None):
         else:
             predicate, safe = terms.post[index]
             goal = z3.And(safe, predicate)
-        state, args = _check(assumptions + [z3.Not(goal)], terms.args)
+        # Carried payloads introduce guarded equalities between whole words.
+        # Select SMT up front for these postconditions. Never retry unknowns.
+        state, args = _check(
+            assumptions + [z3.Not(goal)],
+            terms.args,
+            direct_smt=variant_profile is not None
+            and rank_prefix is not None
+            and phase == "ensures",
+        )
         if state == "unknown":
             ob.update(status="incomplete", reason="solver unknown")
             return
@@ -163,11 +209,30 @@ def local(nodes, row, replay, *, lower=None):
         row["reason"] = "missing guarantee"
 
 
-def solve(nodes, replay, *, lower=None):
-    edges, component, reach = inventory(nodes)
+def solve(
+    nodes, replay, *, variant_profile=None, allow_bitwise=False, rank_prefix=None
+):
+    require(
+        rank_prefix is None or (type(rank_prefix) is int and 1 <= rank_prefix <= 4),
+        "invalid rank prefix",
+    )
+    require(not allow_bitwise or variant_profile is None, "invalid induction profile")
+    if variant_profile is not None:
+        # Keep inventory, edge coverage and symbolic lowering on one profile.
+        allow_bitwise = variant_profile.allow_bitwise
+    edges, component, reach = inventory(nodes, allow_bitwise=allow_bitwise)
     rows = {k: plan(k, nodes[k], edges[k], component[k]) for k in sorted(nodes)}
     for row in rows.values():
-        local(nodes, row, replay, lower=lower)
+        if rank_prefix is not None:
+            row["rank"] = row["rank"][:rank_prefix]
+        local(
+            nodes,
+            row,
+            replay,
+            variant_profile=variant_profile,
+            allow_bitwise=allow_bitwise,
+            rank_prefix=rank_prefix,
+        )
     # An SCC is valid only when every local step in the entire dependency
     # closure is valid. Snapshot before updating any caller.
     incomplete = {k for k, r in rows.items() if r["status"] != "conditional"}

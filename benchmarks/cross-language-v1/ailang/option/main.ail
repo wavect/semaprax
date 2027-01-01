@@ -1,0 +1,15 @@
+module option_example
+import std/io (println)
+import std/option (Option, Some, None, map, flatMap, filter, getOrElse)
+
+pure func positive(x: int) -> bool = x > 0
+pure func choose(flag: bool) -> Option[int] = if flag then Some(42) else None
+pure func keep(x: int) -> bool = x > 10
+pure func small(x: int) -> bool = x < 10
+
+export func main() -> () ! {IO} {
+  let good = getOrElse(filter(keep, flatMap(choose, map(positive, Some(5)))), 7) in
+  let empty = getOrElse(filter(keep, flatMap(choose, map(positive, Some(-5)))), 7) in
+  let dropped = getOrElse(filter(small, flatMap(choose, map(positive, Some(5)))), 9) in
+  println(show(if good == 42 && empty == 7 && dropped == 9 then 42 else -1))
+}

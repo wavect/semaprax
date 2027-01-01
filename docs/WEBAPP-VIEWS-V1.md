@@ -1,6 +1,6 @@
 # Typed webapp views v1
 
-Status: Local example pending focused compiler and browser verification.
+Status: Local example with focused compiler and Chromium checks.
 
 Audience: Developers generating the Workboard application.
 
@@ -9,6 +9,9 @@ SEMAPRAX module. Its records and functions describe the stored data, sign-in
 rule, workflow, write policy and presentation. The compiler generates the
 browser and server. Change the module and generate again to change the view.
 There is no HTML or JavaScript to maintain.
+
+This example runs on loopback. The [Workboard browser tests](../platform-tests/webapp-browser-v1/tests/workboard.spec.mjs)
+exercise the generated UI and server together, including edits from two tabs.
 
 ## Try Workboard
 
@@ -156,7 +159,7 @@ fn task_action_complete(points: i64, stage: Stage) -> TaskChanges
 
 Define a pure `<entity>_action_<verb>` function on a stored entity other
 than the account. Use snake case for the entity path and verb. Bind
-parameters to stored fields by name and type. Return a direct record
+row parameters to stored fields by name and type. Return a direct record
 literal of the entity itself or a paired `<Entity>Changes` record.
 
 Declare each field that an action will replace with its exact stored name
@@ -167,21 +170,21 @@ action needs to receive or copy the title. The changes record has no
 collection, route or independent constraints. Keep invariants on the
 stored entity. The server validates the entire resulting row.
 
-Preconditions and field expressions use the
+Preconditions, field expressions and postconditions use the
 same checked expression subset as other webapp functions. The compiler
 emits the available routes in `webapp --api`. An existing scalar
 `task_action_cost` still defines a computed field.
 
 The button previews the operation on the readable row. A failed
 precondition, overflow, invalid step or denied proposal disables it.
-When activated, the button posts just `{}` to the named route, for
+Actions without inputs post just `{}` to the named route, for
 example `POST /api/task/1/actions/complete`. The client uses the same
 session and CSRF exchange as the edit form. It cannot supply replacement
 fields or choose the actor. A lost response requires checking current
 state before another attempt. The client never automatically retries.
 
-The server checks access again after reading the body and applies the
-operation to the latest stored row. A concurrent change can therefore
+The server checks access again after reading the body. By default it
+applies the operation to the latest stored row. A concurrent change can
 affect the result. For example, **Add point** adds one to the latest
 value. It does not send an old title or reset an intervening edit.
 The normal update checks still apply, including row invariants, references,
@@ -190,6 +193,126 @@ result. A checked failure returns HTTP 400 without committing a row.
 A successful update publishes one row and its normal update history
 entry. These operations cover one existing row per request. There is
 no cross-table transaction, background job or arbitrary code endpoint.
+
+### Accept a typed argument
+
+Workboard uses this function to increase a task estimate by a chosen
+amount. The compiler generates the amount control, a local preview
+of whether submission is allowed, and a server handler.
+
+```spx
+fn task_action_add_points(points: i64, stage: Stage, review: Stage, input_amount: i64) -> TaskChanges
+    requires stage == Stage::Open {}
+    requires input_amount > 0
+{
+    TaskChanges {
+        points: points + input_amount,
+        stage: stage,
+        review: review,
+    }
+}
+```
+
+Open an unfinished task, enter `2` under **Amount** and choose **Add points**.
+The browser posts `{"input_amount":2}` to
+`/api/task/1/actions/add_points` for task 1. If another tab has already
+increased the estimate from three to four, the new total is six. Zero
+fails the precondition. Checked overflow also leaves the row unchanged.
+
+The compiler binds a parameter matching a stored field to that field.
+This takes precedence even for names starting with `input_`. A type
+mismatch is an error. For other parameters, use `input_` followed by
+lowercase snake case. The suffix must start with a letter. Names `id`,
+`*_id`, `me`, `my_*`, `actor` and `password` are reserved. Inputs are
+by-value `i64`, `f64`, `bool`, `char`, `string` or payload-free variants.
+
+`semaprax webapp examples/webapp/workboard.spx --api` lists the exact
+keys and wire types. Send a flat JSON object with each input once.
+Numbers must be JSON numbers. Strings, single Unicode characters and
+variant names use JSON strings. A boolean uses `true` or `false`.
+Missing, extra, repeated or mistyped arguments return HTTP 400. Session,
+CSRF and row permissions still apply. The history records resulting field
+changes. Inputs themselves add no storage fields.
+
+### Check the proposed result
+
+Use `ensures` to check the relationship between the old row, typed inputs
+and the actual result. For example, an action that increases an estimate
+can also promise to leave the workflow alone.
+
+```spx
+fn task_action_estimate(points: i64, stage: Stage, review: Stage, input_amount: i64) -> TaskChanges
+    requires input_amount > 0
+    ensures result.points == points + input_amount
+    ensures result.stage == stage && result.review == review
+{
+    TaskChanges {
+        points: points + input_amount,
+        stage: stage,
+        review: review,
+    }
+}
+```
+
+The generated browser and server check preconditions first, evaluate
+each initializer once in source order, then check each guarantee in
+declaration order. A direct `result.field` reads the value already
+computed for that field. In a changes record only the declared fields
+are available this way. Omitted stored fields come from the current row
+after the checks. The expression subset supports scalar field reads and
+pure scalar helpers. Passing the whole result record to a helper is
+outside that subset and yields `SPX-WA103`.
+
+A failed guarantee disables the preview. The server independently checks
+the operation on the current row. A failed check returns HTTP 400 before
+the row or its history changes. A successful check still requires the
+usual row validation and permissions. These guarantees run on each
+invocation. For one to eight `i64` or `bool` changes, the
+[action checker](../scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together)
+can check the entire declared input domain and look for two complete
+records that satisfy the same guarantees.
+It can show the failing clause and a small set of inputs to reproduce it.
+
+### Require an unchanged row
+
+Check **Require unchanged row** in the action group to act only on the
+stored values you reviewed. The checkbox covers actions with and without
+inputs. By default it starts unchecked. The tab keeps your choice as you
+navigate between views. A full page reload resets it to unchecked.
+
+With [`--require-row-guards`](WEBAPP-PROJECTION-V3.md#require-row-guards),
+the checkbox stays checked and disabled. Each page load reads the policy
+from the server. An ordinary action request returns HTTP 428 in this mode.
+
+Try this in Workboard with the default policy while signed in as a non-viewer.
+
+1. Create an open task with the default three points. Open its detail
+   page in two tabs. In the first, check **Require unchanged row** and
+   enter `2` under **Amount**.
+2. In the second tab, choose **Add point** and wait for **Points 4**.
+3. In the first tab, choose **Add points**. The server returns HTTP 412.
+   The estimate stays at four and the refused action adds no history entry.
+4. Choose **Compare changes** to see the estimate change from three to
+   four. This read keeps your input and the original row digest. It never
+   updates the action to use the latest values or retries it.
+5. To accept the new estimate, reload the first tab and review **Points 4**.
+   Check **Require unchanged row** again, enter `2` and choose **Add points**.
+   If the row still matches, the estimate becomes six with one new update
+   in history.
+
+For task 1 the browser posts the same `{"input_amount":2}` body to
+`/api/task/1/actions/add_points/guarded`. It sends `X-Semaprax-If-Row`
+with the lowercase hexadecimal SHA-256 digest of the UTF-8 bytes for the
+entity path, one LF and the canonical JSON of the opened row. This includes the ID
+and all stored fields in declaration order, with exact integer tokens.
+A title edit alone can block the action. Restoring the same values matches
+again. Changes to other rows fall outside the check.
+
+The guard grants no permissions. Session, source, CSRF and access checks
+still apply. If Web Crypto cannot compute the digest, the browser sends
+no action request. It never falls back to the ordinary route. A
+[Rust client](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust) can use the
+same guard with a snapshot from the detail response.
 
 ## Dashboard totals
 
@@ -217,11 +340,121 @@ first, third and fourth forms in this table.
 
 Use the exact field spelling and the snake-case variant name. The compiler
 rejects ambiguous inputs, names that shadow stored or computed fields,
-references and computed values. The client computes each input over the
-server-authorized collection before local filtering and pagination.
-An empty sum is zero. An overflowing intermediate sum or a failed
-expression shows **Summary unavailable** on that tile. Other tiles and
-navigation remain usable.
+references and computed values. The generated server computes each input
+over the rows the current reader can see, in stored order before filtering
+or pagination. An empty sum is zero. An overflowing intermediate sum
+or a failed presentation expression shows **Summary unavailable** on
+that tile. Other tiles and navigation remain usable.
+
+### Dashboard response
+
+By default the browser reads `GET /api/~dashboard` once after session discovery.
+The server applies the same session precondition and read policies as
+a collection request. The response has one key for each entity path.
+Every count and sum is a canonical decimal string in the signed 64-bit
+range. Counts are nonnegative. For example, a Workboard reader with
+one visible open task can receive the following response.
+
+```json
+{
+  "member": {"count": "1", "enums": {}},
+  "task": {"inputs": {"count_rows": "1", "count_stage_open": "1", "sum_points": "9007199254740993"}}
+}
+```
+
+A default tile includes the total and an `enums` map from each stored
+enum field to counts for every case, including zeros. A custom tile
+supplies only its declared `inputs`, or `{"error":"overflow"}` if
+aggregation failed. The browser validates the response before replacing
+the page and runs the generated summary function on those inputs.
+Malformed counts or missing tiles leave a retry prompt. The route
+transmits no rows or computed columns. Its work still scales with
+the number of stored rows and aggregate inputs.
+
+### Render the initial dashboard on the server
+
+For an application without accounts, pass `--render-dashboard` when
+starting the generated server. Try the [Dispatch example](../examples/webapp/dispatch.spx)
+on a private loopback port with Node.js 22 or later.
+
+```sh
+ROOT="$(mktemp -d)"
+semaprax webapp examples/webapp/dispatch.spx -o "$ROOT/site"
+node "$ROOT/site/server.mjs" --host 127.0.0.1 --port 0 --data "$ROOT/data" --render-dashboard
+```
+
+Open the printed URL, create a shipment and add parcels for it. Reload
+the home page with JavaScript disabled to read the stage totals and
+weight. A checked weight overflow leaves the stage totals visible.
+Navigation, forms and writes require JavaScript. Keep the listener
+private. Anyone with access to this example can edit the data.
+
+- The flag is off by default. It is rejected for account apps, even
+  during setup, and for offline commands. Account dashboards keep their
+  session checks. The eight generated files remain unchanged on disk.
+- Each GET or HEAD for `/` or `/index.html` computes the dashboard from
+  current data. HTML is served with `Cache-Control: no-store`. The same
+  typed summary definitions supply the page and subsequent browser
+  views. Text and attribute values are escaped. The page includes only
+  aggregate inputs and display text from the dashboard, never the rows.
+- The initial dashboard checks the embedded source and projection
+  digests against the loaded schema. Mismatch requires a reload.
+  The browser validates the embedded aggregate data just like an API
+  response. Invalid input shows a retry prompt. Only an exact match
+  reuses the visible DOM. Otherwise the browser rebuilds the view from
+  the checked values. The public digests identify versions and cannot
+  authenticate the page or its data.
+- The browser consumes that snapshot once. Further dashboard visits use
+  the live API. A URL fragment never reaches the server, so a deep link
+  also incurs the initial computation. The browser discards the snapshot
+  on those routes. `--require-projection` still applies to every ordinary
+  API read and write. The initial HTML is public to callers of the site.
+
+This trades [one fewer request for a larger HTML response](../platform-tests/webapp-browser-v1/README.md#initial-dashboard).
+Use the default for workloads dominated by deep links or expensive
+aggregates. The server scans the rows on every document request.
+
+## Choose table columns
+
+[Repairs](../examples/webapp/repairs.spx) shows the item, stage, remaining
+hours and technician in **List**. Choose **Hours left** to sort all matching
+repairs by the computed value `estimated - spent`, across pages. Choose
+**Assigned to** to sort by the stored technician ID. Each cell links to
+the technician using their display name.
+
+```spx
+record RepairTable {
+    item: string,
+    stage: string,
+    remaining: string,
+    technician_id: string,
+}
+
+fn repair_table() -> RepairTable
+{
+    RepairTable { item: "Item", stage: "Status", remaining: "Hours left", technician_id: "Assigned to" }
+}
+```
+
+Pair a non-account entity with a pure, parameterless `<entity>_table`
+function that directly constructs `<Entity>Table`. Declare one or more
+stored or computed field names on the table record. The declaration
+sets column order, even when the constructor lists labels in another
+order. Computations such as `repair_remaining` can appear later in the module.
+
+Each column has type `string` and a literal heading. Headings render as
+plain text and must be nonblank and unique after collapsing whitespace.
+The browser always puts `id` first and `Actions` last. Both headings are
+reserved in any ASCII letter case. Invalid table declarations produce
+`SPX-WA102`. An indirect constructor produces `SPX-WA103`.
+An unpaired record remains a normal entity. A scalar computation named
+`<entity>_table` keeps its ordinary meaning.
+
+The table only controls presentation. Omitted fields still reach the
+browser in readable rows, and stored strings such as `notes` remain
+searchable. Forms, workflow rules, validation, JSON, CSV order and Rust
+client types stay the same. Apply read policies to control access to rows.
+Without a table declaration **List** shows all columns.
 
 ## Order and label the form
 
@@ -261,6 +494,81 @@ above is still stored as `points: i64` in the second position. Passwords
 and account forms stay under the built-in sign-in convention. A scalar
 `task_form` still defines a computed field.
 
+When a stored string or character contains a line break, the edit form
+uses a multiline control. Browsers display CR and CRLF as LF. If the
+visible value matches the initial text, validation, permissions, preview
+and saving use the original line endings. Changing the text uses the
+control's current value, including any LF line breaks. Clearing the
+control sends an empty value through the usual checks.
+
+## Choose controls and field help
+
+In [Tickets](../examples/webapp/tickets.spx), a new message starts with a
+text area. The note code stays on a single line even though its name
+contains `note`. The contact field requests an email keyboard.
+
+```spx
+record TicketControls {
+    contact: string,
+    message: string,
+    note_code: string,
+}
+
+fn ticket_controls() -> TicketControls
+{
+    TicketControls { contact: "email", message: "multiline", note_code: "text" }
+}
+```
+
+Select any subset of stored string fields. Use `text`, `multiline`,
+`email`, `tel`, `url` or `search`. The last four set the keyboard hint on a
+text input so the browser preserves whitespace. Put validation in the
+record's `requires` clauses. Omitted fields keep their default controls,
+and stored line breaks still take precedence when editing.
+
+For help beside a field, pair `TicketHints` with `ticket_hints()` in the
+same way. Each entry is a nonblank string and can describe any stored
+field, including a checkbox. The browser renders help as plain text and
+links it to the input with `aria-describedby`.
+
+Both pairs are optional. Use a pure, parameterless function returning a
+direct record constructor with literal strings. Neither pair changes the
+stored data or API. Account fields keep the built-in controls and help.
+
+## Explain form validation failures
+
+[Workboard](../examples/webapp/workboard.spx) rejects negative estimates
+with `requires points >= 0`. The form explains how to fix the estimate
+when a user clicks **Create** or **Save**.
+
+```spx
+record TaskErrors {
+    points: string,
+}
+
+fn task_errors() -> TaskErrors
+{
+    TaskErrors { points: "Enter zero or more story points." }
+}
+```
+
+Pair `<RecordName>Errors` with a pure, parameterless `<entity>_errors`
+function. Return a direct record constructor with a nonblank string literal
+for each selected stored field. Account entities cannot use this convention.
+Messages are public, plain text. The form associates the message with the
+control and focuses the first invalid field in display order.
+
+A local row rule reports against its first attributed field. When several
+rules fail for the same configured field, the form shows its explanation
+once. Write a message that covers all such rules. Unconfigured fields
+keep their original rule text. To try both cases, leave the title empty
+and enter `-1` for **Story points**. Change the estimate to `1.5` to see
+the separate integer decoding error.
+
+Only local rule messages change. The server still checks the original
+rules and returns the same API errors. The form also preserves errors from
+decoding, references, uniqueness, workflow steps, permissions and conflicts.
+
 ## Set editable starting values
 
 Workboard starts each new task at three points. Enter a title to see
@@ -293,3 +601,37 @@ These values initialize the create form once, before preview. Editing a
 saved row starts from its stored values. Validation and permissions apply
 as usual. The API still requires every stored field, even when the browser
 supplies a starting value. Defaults add no collection, CSV column or migration.
+
+## Fields updated by actions
+
+Use `<Entity>LockedDefaults` as the result of `<entity>_defaults()` to
+protect a set of stored fields. For example, the
+[request tracker](../examples/request-web/tracker.spx) declares
+
+```spx
+record RequestLockedDefaults {
+    state: i64,
+}
+
+fn request_defaults() -> RequestLockedDefaults
+{
+    RequestLockedDefaults { state: 0 }
+}
+```
+
+The same literal, type and isolation checks as editable defaults apply.
+Choose one defaults record per entity. Every member of the locked record
+is protected. The browser displays disabled controls and sends the full
+row. The API listing marks these fields with `locked(state)` in this example.
+
+- Creation must supply the declared initial values. An ordinary PUT must
+  supply each protected field's current value. The server compares decoded
+  values after reading the body. A difference returns HTTP 400 without a
+  write or audit entry. Stale guarded writes can fail earlier.
+- A named action can change the fields after the usual permission, row
+  and transition checks. Keep allowed changes in the action and enforce
+  valid stored states in the record. A protected field with no action to
+  change it stays fixed for that row's lifetime through the API.
+- This convention leaves deletion, operator restore and migrations unchanged.
+  It does not authenticate users or protect against an operator changing
+  storage. Regenerate and deploy the server together with its schema.

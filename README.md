@@ -31,6 +31,10 @@ inspect contracts, and propose changes tied to the exact revision they read.
 See how to preview formatting, find one error among 33 and tell whether a
 shorter proof report still answers your question.
 
+**Building an app?** [Choose a Web, Rust or mobile example](examples/README.md#build-an-app-from-this-checkout).
+Use the compiler and examples from the same checkout. The source tour
+above pins an earlier revision.
+
 ## Why Semaprax?
 
 Suppose two modules both define a function called `add`. You want an agent
@@ -178,6 +182,10 @@ project. The [language tour](docs/LANGUAGE-TOUR.md) covers the rules through
 committed, compiler-checked examples.
 
 ## For AI coding agents: inspect meaning, then change it
+
+[Set up Codex or Claude Code in a project](docs/AGENT-PROJECT-SETUP.md)
+with one local command. It checks the compiler version and locates a declaration
+before installing the project skill.
 
 Start with the same program, but ask for the representation a tool can use:
 
@@ -379,9 +387,10 @@ semaprax webapp examples/webapp/workboard.spx -o "$WORKBOARD/app"
 node "$WORKBOARD/app/server.mjs" --host 127.0.0.1 --port 0 --data "$WORKBOARD/data" --setup
 ```
 
-Open the printed address. Create an active member with a password and leave
-**viewer** off to finish setup. Keep the server private, as setup grants
-full access until that point.
+Open the printed numeric URL exactly as shown. Keep the
+[loopback setup port](docs/WEBAPP-PROJECTION-V3.md#loopback-setup) private.
+Anyone who can reach it has full access until the first password is saved.
+Create an active member with a password and leave **viewer** off.
 Sign in and create a task. **Complete** runs the checked operation on the
 server. Edit [workboard.spx](examples/webapp/workboard.spx) to change the
 generated application. The [view guide](docs/WEBAPP-VIEWS-V1.md) explains
@@ -430,6 +439,9 @@ ABI, or support for every language feature on every target.
 
 | Start with | Why it is a useful first experiment |
 | --- | --- |
+| [Request tracker](examples/request-web/README.md#run-the-full-stack-tracker) | Generate the UI and local server from one module. Try finishing an old ticket after you start a new one. |
+| [Inline Rust](crates/semaprax-inline/README.md#write-functions-directly-in-rust) | Define a checked function inside `semaprax!` and call it from Rust with `?`. |
+| [Android and iOS](examples/mobile-bindings/README.md#build-the-demo-apps) | Run the same request logic behind two native interfaces. |
 | [Calculator project](examples/calculator-project/semaprax.toml) | Learn multi-file imports, tests, and browser exports without external services. |
 | [Configuration validator](examples/config-validator-project/semaprax.toml) | Explore a small text-processing kernel with explicit input boundaries. |
 | [Binary frame parser](examples/binary-frame-project/semaprax.toml) | Work with indexed bytes, validation, and checksums. |
@@ -507,6 +519,7 @@ reference material, not prerequisites for your first program.
 | --- | --- |
 | `semaprax new <destination>` | Create the built-in starter project in a fresh directory. |
 | `semaprax check <input>` | Check a source file or project. |
+| `semaprax package search` / `semaprax package install` | [Find a pinned source package and create a locked project for offline builds](docs/PACKAGE-SOURCE-CATALOG-V1.md). |
 | `semaprax run <input>` / `semaprax test <project>` | Run a program or its declared project tests. |
 | `semaprax fmt <file> --check` | Check canonical formatting without rewriting the file. |
 | `semaprax graph <input>` | Inspect the semantic graph. |

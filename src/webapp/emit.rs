@@ -26,6 +26,23 @@ fn optional(out: &mut String, name: &str, value: &Option<String>) {
     out.push_str(value.as_deref().unwrap_or("null"));
 }
 
+pub(super) fn descriptor(name: &str, ty: &Ty, reference: Option<&str>) -> String {
+    let kind = match (reference, ty) {
+        (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
+        (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
+        (None, ty) => format!("type: \"{}\"", ty.js_name()),
+    };
+    format!("{{ name: {}, {kind} }}", js_string(name))
+}
+
+pub(super) fn api_field(name: &str, ty: &Ty, reference: Option<&str>) -> String {
+    match (reference, ty) {
+        (Some(target), _) => format!("{name}->{target}"),
+        (None, Ty::Enum(variant)) => format!("{name}:{variant}"),
+        (None, ty) => format!("{name}:{}", ty.js_name()),
+    }
+}
+
 /// The `schema.js` body after its header, and the counts it contains.
 pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Counts) {
     let mut out = String::from("import * as rt from \"./runtime.js\";\n");
@@ -74,14 +91,7 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         let fields: Vec<String> = entity
             .fields
             .iter()
-            .map(|field| {
-                let kind = match (&field.reference, &field.ty) {
-                    (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
-                    (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
-                    (None, ty) => format!("type: \"{}\"", ty.js_name()),
-                };
-                format!("{{ name: {}, {kind} }}", js_string(&field.name))
-            })
+            .map(|field| descriptor(&field.name, &field.ty, field.reference.as_deref()))
             .collect();
         list(&mut out, "fields", &fields);
         list(&mut out, "rules", &entity.rules);
@@ -117,8 +127,20 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if !entity.form.is_empty() {
             list(&mut out, "form", &entity.form);
         }
+        if !entity.table.is_empty() {
+            list(&mut out, "table", &entity.table);
+        }
         if !entity.defaults.is_empty() {
             list(&mut out, "defaults", &entity.defaults);
+        }
+        if !entity.controls.is_empty() {
+            list(&mut out, "controls", &entity.controls);
+        }
+        if !entity.hints.is_empty() {
+            list(&mut out, "hints", &entity.hints);
+        }
+        if !entity.rule_messages.is_empty() {
+            list(&mut out, "ruleMessages", &entity.rule_messages);
         }
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
@@ -135,19 +157,23 @@ pub(super) fn api(model: &Model) -> String {
     let mut out = String::new();
     if let Some((entity, login)) = &model.login {
         out.push_str(&format!(
-            "auth: POST /api/session {{\"login\": <{entity}.{login}>, \"password\"}} (also accepts \"{login}\" as the login key) sets the session cookie; GET /api/session; DELETE /api/session; first run: --setup\n"
+            "auth: POST /api/session {{\"login\": <{entity}.{login}>, \"password\"}} (also accepts \"{login}\" as the login key) sets the session cookie; GET /api/session (signed-in responses include X-Semaprax-Session-Remaining-Ms from 1 to 28800000); DELETE /api/session; GET|DELETE /api/session/all (signed in, X-Semaprax-Session required); DELETE /api/session/others (signed in, X-Semaprax-Session required, keeps this session); POST /api/session/password (--self-service-password, signed in, X-Semaprax-Session required, current_password and new_password, ends all account sessions); first run: --setup\n"
         ));
     }
-    out.push_str("routes: GET|POST /api/<entity>[?q=&<enum field>=&format=csv]; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/audit\n");
+    out.push_str("routes: GET|POST /api/<entity>[?q=&filter.<enum field>=&filter.<bool field>=true|false&filter.<ref field>=positive_i64&format=csv]; GET /api/<entity>/page?limit=N; GET /api/<entity>/window?page=N; GET|PUT|DELETE /api/<entity>/<id>; GET /api/<entity>/<id>/history; GET /api/<entity>/<id>/links[?limit=N]; GET /api/audit; GET /api/~dashboard; GET|HEAD /api/~ready; GET /api/~labels?entity=<entity>\n");
+    out.push_str("For one create per draft, send X-Semaprax-Create-For with the entity path segment on GET /api/session/csrf. Forward X-Semaprax-Create-Ticket on POST /api/<entity>/once. GET /api/<entity>/once with the same ticket and cookies checks whether it has committed so far. With --require-create-ticket the collection POST also requires a ticket (428 if missing). API GETs advertise X-Semaprax-Require-Create-Ticket: 1.\n");
+    out.push_str("links: limit=N (canonical decimal 0..25) returns the readable total and first N labels per field\n");
+    out.push_str(
+        "window: append &labels=page for readable labels of displayed references on this page\n",
+    );
+    if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+        out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");
+    }
     for entity in &model.entities {
         let fields: Vec<String> = entity
             .fields
             .iter()
-            .map(|field| match (&field.reference, &field.ty) {
-                (Some(target), _) => format!("{}->{target}", field.name),
-                (None, Ty::Enum(name)) => format!("{}:{name}", field.name),
-                (None, ty) => format!("{}:{}", field.name, ty.js_name()),
-            })
+            .map(|field| api_field(&field.name, &field.ty, field.reference.as_deref()))
             .collect();
         let policy = |rule: &Option<String>| match rule {
             None => "any",

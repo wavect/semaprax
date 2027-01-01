@@ -54,7 +54,8 @@ fn task_action_reset_view(team_id: i64) -> TaskChanges {
 #[test]
 fn changes_require_a_named_action_and_preserve_the_storage_projection() {
     let plain = generate(&write_temp("unchanged", ENTITY)).unwrap();
-    let partial = generate(&write_temp("partial", &format!("{ENTITY}{CHANGE}"))).unwrap();
+    let source = format!("{ENTITY}{CHANGE}");
+    let partial = generate(&write_temp("partial", &source)).unwrap();
     assert_eq!(plain.counts, partial.counts);
     assert_eq!(plain.counts.rules, 1);
     assert_eq!(plain.files[1..], partial.files[1..]);
@@ -65,12 +66,8 @@ fn changes_require_a_named_action_and_preserve_the_storage_projection() {
     );
     assert_eq!(schema(&partial).matches(action).count(), 1);
     assert_eq!(
-        schema(&partial)
-            .replace(action, "")
-            .lines()
-            .skip(2)
-            .collect::<Vec<_>>(),
-        schema(&plain).lines().skip(2).collect::<Vec<_>>()
+        schema_body(&partial, &source).replacen(action, "", 1),
+        schema_body(&plain, ENTITY)
     );
     let unrelated = format!(
         "{ENTITY}record TaskChanges {{ points: i64, }}

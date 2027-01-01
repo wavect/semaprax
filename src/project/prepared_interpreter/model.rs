@@ -99,13 +99,25 @@ impl Default for PreparedProjectExecutionOptions {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq)]
 pub struct PreparedProjectExecution {
     pub(super) role: ProjectExecutionRole,
     pub(super) outcome: ProjectPreparedExecutionOutcome,
     pub(super) steps_used: usize,
     pub(super) max_steps: usize,
     pub(super) trace: ProjectSourceTrace,
+    pub(super) depth_site: Option<String>,
+}
+
+// Optional human context is outside the identity of the prepared execution.
+impl PartialEq for PreparedProjectExecution {
+    fn eq(&self, other: &Self) -> bool {
+        self.role == other.role
+            && self.outcome == other.outcome
+            && self.steps_used == other.steps_used
+            && self.max_steps == other.max_steps
+            && self.trace == other.trace
+    }
 }
 
 impl PreparedProjectExecution {
@@ -120,6 +132,11 @@ impl PreparedProjectExecution {
     }
     pub const fn max_steps(&self) -> usize {
         self.max_steps
+    }
+    /// Escaped denied declaration for a human report, when recorded by this
+    /// invocation. It does not participate in trace bytes or equality.
+    pub fn depth_site(&self) -> Option<&str> {
+        self.depth_site.as_deref()
     }
     pub const fn trace(&self) -> &ProjectSourceTrace {
         &self.trace

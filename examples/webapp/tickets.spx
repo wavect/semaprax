@@ -1,0 +1,44 @@
+module tickets;
+
+record Ticket {
+    contact: string,
+    message: string,
+    note_code: string,
+    urgent: bool,
+}
+    requires string_contains(contact, "@")
+    requires string_len(message) > 0
+
+record TicketForm {
+    contact: string,
+    message: string,
+    note_code: string,
+    urgent: string,
+}
+
+record TicketControls {
+    contact: string,
+    message: string,
+    note_code: string,
+}
+
+record TicketHints {
+    contact: string,
+    message: string,
+    urgent: string,
+}
+
+fn ticket_form() -> TicketForm
+{
+    TicketForm { contact: "Contact email", message: "Message", note_code: "Note code", urgent: "Urgent" }
+}
+
+fn ticket_controls() -> TicketControls
+{
+    TicketControls { contact: "email", message: "multiline", note_code: "text" }
+}
+
+fn ticket_hints() -> TicketHints
+{
+    TicketHints { contact: "We reply to this address.", message: "Include <b>literal</b> text and line breaks.", urgent: "Use for service outages." }
+}

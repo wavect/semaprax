@@ -13,15 +13,11 @@ pub(super) fn load_snapshot_building<T>(
     })
 }
 
-pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
+pub(super) fn load_snapshot_building_with_controls<R, T, E: SnapshotFailure>(
     manifest_path: &Path,
     access: ProjectHostAccess,
-    build: impl FnOnce(
-        ProjectManifest,
-        Vec<SemanticWorkspaceSource>,
-        usize,
-    ) -> Result<(Arc<ProjectRevision>, T), E>,
-) -> Result<(ProjectSnapshot, T), E> {
+    build: impl FnOnce(ProjectManifest, Vec<SemanticWorkspaceSource>, usize) -> Result<(Arc<R>, T), E>,
+) -> Result<(ProjectSnapshot<R>, T), E> {
     let manifest_selection = DeclaredPathSelection::open(manifest_path, "manifest")?;
     let manifest_path = manifest_selection.canonical_path.clone();
     if manifest_path.file_name().and_then(|name| name.to_str()) != Some(MANIFEST_FILE) {
@@ -48,7 +44,14 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
         .cloned()
         .map(HeldDirectory::open)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut held_manifest = HeldFile::open(manifest_path.clone(), MAX_MANIFEST_BYTES)?;
+    let mut held_manifest =
+        HeldFile::open(manifest_path.clone(), MAX_MANIFEST_BYTES).map_err(|errors| {
+            if errors.iter().all(|e| e.code == "SPX-J102") {
+                authentication("cannot authenticate the selected semaprax.toml")
+            } else {
+                errors
+            }
+        })?;
     if held_manifest.identity != manifest_selection.identity {
         return Err(authentication("Project v1 manifest selection changed while opening").into());
     }
@@ -179,7 +182,8 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
         declared_inputs.push(selection);
     }
     let pins = external_dependencies::pin::verify(&root, &manifest, &dependency_inputs);
-    let dependency_sources = external_dependencies::resolve(&manifest, dependency_inputs)?;
+    let (dependency_sources, installed) =
+        external_dependencies::resolve(&manifest, dependency_inputs)?;
     // The pins of a dependency policy are held after the subjects.
     for (selection, pin) in pins? {
         declared_inputs.push(selection);
@@ -205,7 +209,7 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
         let errors = source_hint::hint_unlisted_module(errors, &root, &declared_sources);
         source_hint::hint_importable_function(errors, &root, &declared_sources)
     };
-    let (map_failure, mapper_controls) = prepare_mapper::<E, (Arc<ProjectRevision>, T), _>(hints);
+    let (map_failure, mapper_controls) = prepare_mapper::<E, (Arc<R>, T), _>(hints);
     let callback_controls = E::build_controls::<T, _>(&build);
     let all_controls = match mapper_controls.checked_add(callback_controls) {
         Some(total) => total,
@@ -221,6 +225,7 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
         held_manifest,
         held_sources,
         held_dependency_sources,
+        installed,
         held_directories,
         published_subject: None,
         request_invalidation: None,

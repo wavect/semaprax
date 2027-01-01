@@ -213,3 +213,14 @@ Canonical text always prints the explicit form, so the graph, the verifiers and
 every backend see constructors they already admit. The shorthand adds no element
 types; [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md) lists the
 `string` payloads. The owning gate is `language::prelude_shorthand`.
+
+## Option callback inputs
+
+In `map(Some(5), positive)` or `map(None, positive)`, a local identified
+`fn positive(x: i64) -> bool` supplies the input type `Option<i64>`.
+This also works for the [static flat map and filter forms](FUNCTION-VALUES-V2.md#static-option-callbacks)
+and aliases of their `std.option` imports. The parser needs the local
+callback signature and the adapter declaration or its exact import ID.
+Existing bindings of `Some` and `None` retain their meaning. Formatting
+writes the explicit constructor. Resolution and type checking still validate
+the import, payload and any explicit type arguments.

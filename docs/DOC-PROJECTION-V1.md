@@ -42,6 +42,59 @@ The command reads a source file and writes stdout. It creates no files,
 uses the input authority of its selected source or Project route. If output is redirected,
 publication is the caller's action.
 
+## Compare two standalone interfaces
+
+```sh
+semaprax doc --diff before.spx after.spx --max-bytes 65536
+```
+
+This command checks both standalone modules and prints one
+`semaprax.interface-diff.v1` JSON line. No ID list or third-party
+interpreter is required. Use the returned `before_digest` as
+`--expect-before sha256:…` on a later comparison to reject a stale baseline.
+Each digest covers the exact source bytes, including whitespace. The
+compiler checks the file identities and bytes again before returning the
+report. These checks detect observed changes. They cannot exclude a
+change that was completely undone between reads.
+
+The interface consists of the module name, permits and declarations
+bearing an explicit `@id`. Functions include ordered parameters, ownership,
+generic parameters, return type, effects and contracts. Records and variants
+include ordered members and payloads. Revision-scoped declarations do
+not become exports. An ordinary body edit or a comment can change a source
+digest while leaving the declared interface unchanged.
+
+Read `verdict` before using `changes`. The most severe finding wins.
+
+| Verdict | Meaning |
+| --- | --- |
+| `breaking` | A declaration disappeared, a name or shape changed, or a permit or effect was added. A new variant case can break an exhaustive match. |
+| `review` | Contracts, invariants, effect order or removals need review. The command does not decide logical implication. |
+| `additive` | Only new declaration identities appeared. |
+| `unchanged` | The compared declarations and module facts are the same. |
+| `unavailable` | One side could not be read, checked or represented, or an input changed. Inspect `side` and `reason`. |
+
+`before` and `after` summarize module names, permits and counts. Module
+changes have top-level reasons. Each changed ID has a row in ID order with
+its reasons, verdict and both interface descriptions. A missing declaration
+is null. These findings do not grant publication authority or establish
+consumer compatibility, binary compatibility or behavioral equivalence.
+
+The supported standalone profile covers functions, records, variants,
+resources, explicit host interfaces, protocols and explicit protocol
+implementations. Host imports are also compared by persistent ID: their
+parameter ownership, result, failure domain, transfer, effects and source
+binding are boundary facts. Resource finalizers and ordered protocol methods
+and bindings are compared structurally. A change does not establish semantic
+or ABI compatibility. Index-selected Rust imports require prepared evidence and
+remain unavailable on this standalone route. Imported modules, agents,
+persistent classes, laws, resumable or session functions and quantified
+function contracts remain unavailable. Each source
+is limited to 1 MiB. A completed comparison exits zero even for breaking
+changes. Unavailability exits one. Invalid arguments or a report above
+the byte budget exit two with empty stdout. The budget counts the final
+newline and defaults to 65,536 bytes, with a maximum of 1 MiB.
+
 ## Retained Project projection (SG-24)
 
 The additive route is `semaprax doc <project> [--module <source-path>] [--json]`.

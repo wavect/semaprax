@@ -1,6 +1,6 @@
 //! Exact project-local SEMAPRAX dependency closure.
 //!
-//! Each manifest row names one local Subject-v3 envelope. We independently
+//! Each manifest row names one local Subject-v3 or v4 envelope. We independently
 //! replay every embedded Report-v2 source, resolve the complete finite set for
 //! every declared target, require every supplied coordinate to be selected,
 //! and then lend only the authenticated source bytes to the ordinary workspace
@@ -21,12 +21,22 @@ pub(super) struct HeldDependencySubject {
     pub(super) bytes: String,
 }
 
+/// Resolution facts confined to the invocation that holds the corresponding
+/// file. The report and source are not retained a second time.
+pub(super) struct Installed {
+    pub coordinate: package_lock_v3::Coordinate,
+    pub subject_digest: String,
+    pub dependencies: Vec<package_lock_v3::DependencyRequirement>,
+    pub capabilities: Vec<String>,
+    pub targets: std::collections::BTreeMap<String, String>,
+}
+
 pub(super) fn resolve(
     manifest: &ProjectManifest,
     inputs: Vec<HeldDependencySubject>,
-) -> Result<Vec<SemanticWorkspaceSource>, Vec<Diagnostic>> {
+) -> Result<(Vec<SemanticWorkspaceSource>, Vec<Installed>), Vec<Diagnostic>> {
     if manifest.dependency_sources().is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     if manifest.project_profile() != super::ProjectProfile::ScalarV1 {
         return Err(failure(
@@ -98,7 +108,10 @@ pub(super) fn resolve(
             allowed_capabilities: manifest.capabilities().to_vec(),
         };
         let options = ResolutionOptions::default();
-        let evidence = package_resolver_v2::generate(&input, &options).map_err(|_| {
+        let evidence = package_resolver_v2::generate(&input, &options).map_err(|errors| {
+            if errors.iter().any(|error| error.code == "SPX-J147") {
+                return errors;
+            }
             failure(format!(
                 "SEMAPRAX dependencies do not resolve for `{target}`"
             ))
@@ -117,11 +130,11 @@ pub(super) fn resolve(
     }
 
     verified.sort_by(|left, right| left.coordinate.cmp(&right.coordinate));
-    Ok(verified.into_iter().map(source).collect())
+    Ok(verified.into_iter().map(source).unzip())
 }
 
 /// The declared targets, or both when the manifest has no `[targets]`.
-fn targets(manifest: &ProjectManifest) -> Vec<String> {
+pub(super) fn targets(manifest: &ProjectManifest) -> Vec<String> {
     manifest.target_matrix().map_or_else(
         || {
             vec![
@@ -133,14 +146,23 @@ fn targets(manifest: &ProjectManifest) -> Vec<String> {
     )
 }
 
-fn source(subject: VerifiedDependencySubject) -> SemanticWorkspaceSource {
-    SemanticWorkspaceSource {
-        path: dependency_path(&subject.subject_digest),
-        source: subject.canonical_source,
-    }
+fn source(subject: VerifiedDependencySubject) -> (SemanticWorkspaceSource, Installed) {
+    (
+        SemanticWorkspaceSource {
+            path: dependency_path(&subject.subject_digest),
+            source: subject.canonical_source,
+        },
+        Installed {
+            coordinate: subject.coordinate,
+            subject_digest: subject.subject_digest,
+            dependencies: subject.dependencies,
+            targets: subject.targets,
+            capabilities: subject.capabilities,
+        },
+    )
 }
 
-fn dependency_path(subject_digest: &str) -> String {
+pub(super) fn dependency_path(subject_digest: &str) -> String {
     let digest = subject_digest
         .strip_prefix("sha256:")
         .unwrap_or(subject_digest);

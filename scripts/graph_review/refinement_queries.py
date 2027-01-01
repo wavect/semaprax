@@ -126,11 +126,27 @@ def _ambiguity(side):
 
 
 def ambiguity(side, proposal=None):
-    """Only an unrestricted search may establish global uniqueness."""
+    """Search after the body has proved over a nonempty admitted domain."""
     _aligned(side, side)
     conditions = _ambiguity(side)
     if proposal is None:
-        return _query("ambiguous", conditions, side.args, side.result)
+        row = _query("ambiguous", conditions, side.args, side.result)
+        if row["status"] == "unknown":
+            # The verified body supplies one permitted result on every
+            # admitted input. Exclude a second one without expanding the
+            # body again. Only the answer changes, never the arguments.
+            other = z3.FreshConst(side.result.sort())
+            permits_other = z3.substitute(side.permits, (side.result, other))
+            status, _ = body_proof._check(
+                [side.domain, side.permits, permits_other, side.result != other],
+                [],
+                direct_smt=True,
+            )
+            # A satisfiable pair has no replayed witness against the real
+            # return. Keep the original inconclusive result in that case.
+            if status == "unsat":
+                row.update(status="unsat", recovered_from="independent_results")
+        return row
     symbols = [*side.args, side.result]
     values = [*proposal["arguments"], proposal["value"]]
     bindings = [

@@ -1,8 +1,10 @@
 module std.num.overflow.examples;
+use function @id("std.num.overflow.advance_affine_u32") from std.num.overflow as advance_affine_u32;
 use function @id("std.num.overflow.add_overflows") from std.num.overflow as add_overflows;
 use function @id("std.num.overflow.saturating_add") from std.num.overflow as saturating_add;
 use function @id("std.num.overflow.wrapping_add") from std.num.overflow as wrapping_add;
 use function @id("std.num.overflow.wrapping_mul") from std.num.overflow as wrapping_mul;
+use function @id("std.num.overflow.wrapping_mul_add_u32") from std.num.overflow as wrapping_mul_add_u32;
 
 @id("std.num.overflow.examples.main")
 fn main() -> i64
@@ -11,5 +13,7 @@ fn main() -> i64
     let capped = saturating_add(max, 1);
     let wrapped = wrapping_add(max, 1);
     let wrapped_product = wrapping_mul(max, 2);
-    if add_overflows(max, 1) && capped == max && wrapped < 0 && wrapped_product == -2 { 0 } else { 1 }
+    let low_word = wrapping_mul_add_u32(4294967295, 2, 3);
+    let advanced = advance_affine_u32(1, 31, 11999999, -1, 12000000);
+    if advanced == 1953391233 && low_word == 1 && add_overflows(max, 1) && capped == max && wrapped < 0 && wrapped_product == -2 { 0 } else { 1 }
 }

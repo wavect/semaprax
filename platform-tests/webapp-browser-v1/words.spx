@@ -1,0 +1,71 @@
+module words;
+
+record Word {
+    value: i64,
+    count: i64,
+}
+
+fn word_and(value: i64) -> i64
+{
+    i64_bit_and(value, 255)
+}
+
+fn word_or(value: i64) -> i64
+{
+    i64_bit_or(value, 1)
+}
+
+fn word_xor(value: i64) -> i64
+{
+    i64_bit_xor(value, -1)
+}
+
+fn word_not(value: i64) -> i64
+{
+    i64_bit_not(value)
+}
+
+fn word_shl(value: i64, count: i64) -> i64
+{
+    i64_shl(value, count)
+}
+
+fn word_shr(value: i64, count: i64) -> i64
+{
+    i64_shr(value, count)
+}
+
+fn word_ushr(value: i64, count: i64) -> i64
+{
+    i64_ushr(value, count)
+}
+
+fn word_lazy(value: i64, count: i64) -> bool
+{
+    count < 0 || count > 63 || i64_shl(value, count) == 0
+}
+
+fn word_first(value: i64, count: i64) -> i64
+{
+    i64_shl(value / 0, count)
+}
+
+fn i64_min() -> i64
+{
+    -7
+}
+
+fn i64_max() -> i64
+{
+    12
+}
+
+fn word_clip(value: i64) -> i64
+{
+    min(max(value, i64_min()), i64_max())
+}
+
+fn word_magnitude(value: i64) -> i64
+{
+    abs(value)
+}

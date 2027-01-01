@@ -5127,6 +5127,98 @@ fn uncertain_reconcile(decision: usize, is_idempotent_handler: bool, attempt: u8
 fn budget_reserve_is_legal(reserved_cost: usize, this_attempt_cost: usize, max_cost: usize) -> bool
 ```
 
+## `std.list`
+
+Package `std/list`, tier `alloc`, status partial. Required project profile: `scalar`. Dependency: `std.list = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.list.map`
+
+```semaprax
+fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
+```
+
+### `std.list.filter`
+
+```semaprax
+fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>
+```
+
+### `std.list.fold`
+
+```semaprax
+fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
+```
+
+### `std.list.range`
+
+```semaprax
+fn range(start: i64, end: i64) -> Vec<i64>
+    requires start > 9223372036837998591 || end <= start + 16777216
+    ensures vec_len<i64>(result) == if start < end { usize_from_i64(end - start) } else { 0usize }
+```
+
+### `std.list.fold_range`
+
+```semaprax
+fn fold_range(start: i64, end: i64, initial: i64, callback: fn(i64, i64) -> i64) -> i64
+    requires start > 9223372036837998591 || end <= start + 16777216
+```
+
+### `std.list.map_to`
+
+```semaprax
+fn map_to<T, U>(values: own Vec<T>, callback: fn(T) -> U) -> Vec<U>
+```
+
+### `std.list.fold_into`
+
+```semaprax
+fn fold_into<T, A>(values: own Vec<T>, initial: A, callback: fn(A, T) -> A) -> A
+```
+
+### `std.list.take`
+
+```semaprax
+fn take<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
+```
+
+### `std.list.drop`
+
+```semaprax
+fn drop<T>(values: borrow Vec<T>, count: usize) -> Vec<T>
+```
+
+### `std.list.contains`
+
+```semaprax
+fn contains<T>(values: borrow Vec<T>, key: T) -> bool
+```
+
+### `std.list.get_or`
+
+```semaprax
+fn get_or<T>(values: borrow Vec<T>, index: usize, fallback: T) -> T
+```
+
+### `std.list.take_map`
+
+```semaprax
+fn take_map<T>(values: borrow Vec<T>, count: usize, callback: fn(T) -> T) -> Vec<T>
+```
+
+### `std.list.take_while`
+
+```semaprax
+fn take_while<T>(values: borrow Vec<T>, predicate: fn(T) -> bool) -> Vec<T>
+```
+
+### `std.list.fold_effect`
+
+```semaprax
+fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64) -> i64
+    uses { callback.step }
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
@@ -6555,6 +6647,21 @@ fn wrapping_mul(left: i64, right: i64) -> i64
     ensures mul_overflows(left, right) || result == left * right
 ```
 
+### `std.num.overflow.wrapping_mul_add_u32`
+
+```semaprax
+fn wrapping_mul_add_u32(left: i64, right: i64, addend: i64) -> i64
+    ensures result >= 0 && result <= 4294967295
+```
+
+### `std.num.overflow.advance_affine_u32`
+
+```semaprax
+fn advance_affine_u32(initial: i64, factor: i64, term: i64, delta: i64, steps: i64) -> i64
+    requires steps >= 0
+    ensures result >= 0 && result <= 4294967295
+```
+
 ### `std.num.overflow.saturating_add`
 
 ```semaprax
@@ -6584,6 +6691,34 @@ fn saturating_abs(value: i64) -> i64
 
 ```semaprax
 fn saturating_mul(left: i64, right: i64) -> i64
+```
+
+## `std.option`
+
+Package `std/option`, tier `core`, status partial. Required project profile: `scalar`. Dependency: `std.option = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.option.map`
+
+```semaprax
+fn map<T, U>(value: Option<T>, callback: fn(T) -> U) -> Option<U>
+```
+
+### `std.option.flat_map`
+
+```semaprax
+fn flat_map<T, U>(value: Option<T>, callback: fn(T) -> Option<U>) -> Option<U>
+```
+
+### `std.option.filter`
+
+```semaprax
+fn filter<T>(value: Option<T>, callback: fn(T) -> bool) -> Option<T>
+```
+
+### `std.option.get_or_else`
+
+```semaprax
+fn get_or_else<T>(value: Option<T>, fallback: T) -> T
 ```
 
 ## `std.path`
@@ -7316,6 +7451,47 @@ fn sample_below(seed: i64, upper: i64) -> i64
     requires seed >= 1 && seed <= 2147483646
     requires upper > 0 && upper <= 2147483647
     ensures result >= 0 && result < upper
+```
+
+### `std.random.range_supported`
+
+```semaprax
+fn range_supported(low: i64, high: i64) -> bool
+```
+
+### `std.random.range_state`
+
+```semaprax
+fn range_state(seed: i64, low: i64, high: i64, attempts: i64) -> i64
+    requires seed >= 1 && seed <= 2147483646
+    requires attempts >= 1 && attempts <= 64
+    ensures result >= -2147483646 && result <= 2147483646
+```
+
+### `std.random.range_value`
+
+```semaprax
+fn range_value(state: i64, low: i64, high: i64) -> i64
+    requires range_supported(low, high)
+    requires state >= 1 && state <= 2147483646
+    requires state - 1 < 2147483646 - 2147483646 % (high - low + 1)
+    ensures result >= low && result <= high
+```
+
+### `std.random.sample_bool`
+
+```semaprax
+fn sample_bool(seed: i64) -> bool
+    requires seed >= 1 && seed <= 2147483646
+```
+
+### `std.random.sample_f64`
+
+```semaprax
+fn sample_f64(seed: i64, low: f64, high: f64) -> f64
+    requires seed >= 1 && seed <= 2147483646
+    requires low < high && low - low == 0.0 && high - high == 0.0
+    ensures result >= low && result < high
 ```
 
 ## `std.test`

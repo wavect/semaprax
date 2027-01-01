@@ -326,11 +326,11 @@ fn replay_c_expression(
                 contexts[then_context] = Vec::new();
                 contexts[else_context] = Vec::new();
                 if let Some(name) = name {
-                    contexts[context].push(format!("if({condition}){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
+                    contexts[context].push(format!("if(0!=({condition})){{{then_lines}{name}={then_value};}}else{{{else_lines}{name}={else_value};}}"));
                     values.push(name);
                 } else {
                     contexts[context].push(format!(
-                        "if({condition}){{{then_lines}}}else{{{else_lines}}}"
+                        "if(0!=({condition})){{{then_lines}}}else{{{else_lines}}}"
                     ));
                     values.push("INT64_C(0)".to_owned());
                 }
@@ -389,7 +389,19 @@ fn replay_c_expression(
                     if !args_source.is_empty() {
                         args.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if word_operator(callee).is_some() {
+                        if args_source.len() != args.len()
+                            || *ty != ResolvedType::I64
+                            || args_source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = next_temporary(temporary_count);
+                        let mut line = String::new();
+                        replay_word(&mut line, &name, callee, &args)?;
+                        contexts[context].push(line);
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         contexts[context].push(format!(
                             "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",
                             replay_symbol_hash(callee),
@@ -524,6 +536,37 @@ fn replay_write_c_arguments(
             .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
     }
     Ok(())
+}
+
+// Reconstruct each intrinsic from its reserved HIR identity, independently
+// of the operator spelling and emission choices in the generator.
+fn replay_word(
+    out: &mut impl std::fmt::Write,
+    name: &str,
+    callee: &str,
+    args: &[String],
+) -> Result<(), Diagnostic> {
+    let full = |_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES);
+    match (callee, args) {
+        ("core.num.i64_min", [a,b]) => write!(out, "int64_t {name}=(({a})<=({b})?({a}):({b}));"),
+        ("core.num.i64_max", [a,b]) => write!(out, "int64_t {name}=(({a})>=({b})?({a}):({b}));"),
+        ("core.num.i64_abs", [a]) => write!(out, "int64_t {name}=({a});if({name}==INT64_MIN)return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(1);if({name}<0){name}=-{name};"),
+        ("core.num.i64_bit_not", [a]) => write!(out, "int64_t {name}=~({a});"),
+        ("core.num.i64_bit_and", [a,b]) => write!(out, "int64_t {name}=(({a}) & ({b}));"),
+        ("core.num.i64_bit_or", [a,b]) => write!(out, "int64_t {name}=(({a}) | ({b}));"),
+        ("core.num.i64_bit_xor", [a,b]) => write!(out, "int64_t {name}=(({a}) ^ ({b}));"),
+        ("core.num.i64_shl" | "core.num.i64_shr" | "core.num.i64_ushr", [a,b]) => {
+            write!(out, "if((uint64_t)({b})>=UINT64_C(64))return (((uint64_t)65533)<<48)|(((uint64_t)1)<<32)|UINT32_C(7);").map_err(full)?;
+            write!(out, "uint64_t n_{name}=(uint64_t)({b})&UINT64_C(63);uint64_t bits_{name}=").map_err(full)?;
+            match callee {
+                "core.num.i64_shr" => write!(out, "({a})<0?~((~(uint64_t)({a})) >> n_{name}):((uint64_t)({a}) >> n_{name})"),
+                "core.num.i64_shl" => write!(out, "(uint64_t)({a}) << n_{name}"),
+                _ => write!(out, "(uint64_t)({a}) >> n_{name}"),
+            }.map_err(full)?;
+            write!(out, ";int64_t {name};memcpy(&{name},&bits_{name},sizeof({name}));")
+        }
+        _ => return Err(b111()),
+    }.map_err(full)
 }
 
 fn replay_c_expression_linear_independent(
@@ -754,7 +797,7 @@ fn replay_c_expression_linear_independent(
                         .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                     Some(name)
                 };
-                write!(lines, "if({condition}){{")
+                write!(lines, "if(0!=({condition})){{")
                     .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                 frames.push(ReplayCExpressionFrame::FinishThen(else_branch, name));
                 frames.push(ReplayCExpressionFrame::Evaluate(then_branch));
@@ -856,7 +899,18 @@ fn replay_c_expression_linear_independent(
                     if !source.is_empty() {
                         arguments.push(values.pop().ok_or_else(b111)?);
                     }
-                    if *ty == ResolvedType::Unit {
+                    if word_operator(callee).is_some() {
+                        if source.len() != arguments[start..].len()
+                            || *ty != ResolvedType::I64
+                            || source.iter().any(|arg| arg.ty != ResolvedType::I64)
+                        {
+                            return Err(b111());
+                        }
+                        let name = format!("tmp_{}", *temporary_count);
+                        *temporary_count += 1;
+                        replay_word(lines, &name, callee, &arguments[start..])?;
+                        values.push(name);
+                    } else if *ty == ResolvedType::Unit {
                         write!(lines, "status=spxnr1_f_{}(ctx", replay_symbol_hash(callee))
                             .map_err(|_| b109("max_generated_c_bytes", MAX_GENERATED_C_BYTES))?;
                         if start < arguments.len() {
@@ -1081,7 +1135,7 @@ fn replay_c_expression_recursive_reference(
                 let _ =
                     replay_c_expression(else_branch, imports, temporary_count, &mut else_lines)?;
                 lines.push(format!(
-                    "if({condition}){{{}}}else{{{}}}",
+                    "if(0!=({condition})){{{}}}else{{{}}}",
                     then_lines.join(""),
                     else_lines.join("")
                 ));
@@ -1100,17 +1154,32 @@ fn replay_c_expression_recursive_reference(
             let else_value =
                 replay_c_expression(else_branch, imports, temporary_count, &mut else_lines)?;
             lines.push(format!(
-                "if({condition}){{{}{name}={then_value};}}else{{{}{name}={else_value};}}",
+                "if(0!=({condition})){{{}{name}={then_value};}}else{{{}{name}={else_value};}}",
                 then_lines.join(""),
                 else_lines.join("")
             ));
             Ok(name)
         }
         ResolvedExprKind::Call { callee, args, .. } => {
+            let operator = word_operator(callee.as_str());
+            if operator.is_some()
+                && (expression.ty != ResolvedType::I64
+                    || args.iter().any(|arg| arg.ty != ResolvedType::I64))
+            {
+                return Err(b111());
+            }
             let args = args
                 .iter()
                 .map(|arg| replay_c_expression(arg, imports, temporary_count, lines))
                 .collect::<Result<Vec<_>, _>>()?;
+            if operator.is_some() {
+                let name = format!("tmp_{}", *temporary_count);
+                *temporary_count += 1;
+                let mut line = String::new();
+                replay_word(&mut line, &name, callee.as_str(), &args)?;
+                lines.push(line);
+                return Ok(name);
+            }
             if expression.ty == ResolvedType::Unit {
                 lines.push(format!(
                     "status=spxnr1_f_{}(ctx{}{});if(status!=0)return status;",
@@ -1165,7 +1234,7 @@ pub(super) fn replay_c_exact(
     }
     replay.text("};\nstatic spxnr_status_v1 spxnr_adapter(uint32_t code){return (((uint64_t)65535)<<48)|(((uint64_t)4)<<32)|code;}\nstatic spxnr_status_v1 spxnr_validate(const spxnr_context_v1 *ctx){if(!ctx||((uintptr_t)ctx%_Alignof(spxnr_context_v1))!=0)return spxnr_adapter(1);if(ctx->abi_version!=1||ctx->size!=sizeof(*ctx)||ctx->reserved!=0)return spxnr_adapter(1);if(!ctx->imports||((uintptr_t)ctx->imports%_Alignof(spxnr_imports_v1))!=0)return spxnr_adapter(2);if(ctx->imports->abi_version!=1||ctx->imports->size!=sizeof(*ctx->imports))return spxnr_adapter(2);if(memcmp(ctx->capabilities_digest,spxnr_capabilities,32)!=0)return spxnr_adapter(3);if(ctx->call_depth>=32)return spxnr_adapter(7);return 0;}\n");
     if !imports.is_empty() {
-        replay.text("static int spxnr_status_canonical(spxnr_status_v1 status){if(status==0)return 1;uint32_t code=(uint32_t)status;uint8_t class_=(uint8_t)(status>>32);uint8_t retry=(uint8_t)((status>>40)&1);uint8_t reserved=(uint8_t)((status>>41)&0x7f);uint16_t domain=(uint16_t)(status>>48);if(code==0||reserved!=0||domain==0)return 0;if(domain==65533)return retry==0&&((class_==1&&code>=1&&code<=6)||(class_==2&&code>=1&&code<=2));");
+        replay.text("static int spxnr_status_canonical(spxnr_status_v1 status){if(status==0)return 1;uint32_t code=(uint32_t)status;uint8_t class_=(uint8_t)(status>>32);uint8_t retry=(uint8_t)((status>>40)&1);uint8_t reserved=(uint8_t)((status>>41)&0x7f);uint16_t domain=(uint16_t)(status>>48);if(code==0||reserved!=0||domain==0)return 0;if(domain==65533)return retry==0&&((class_==1&&code>=1&&code<=7)||(class_==2&&code>=1&&code<=2));");
     }
     let domains = imports
         .iter()

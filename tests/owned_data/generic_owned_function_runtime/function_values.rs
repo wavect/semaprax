@@ -281,3 +281,46 @@ fn generic_closure_empty_map_skips_callback_and_helper_failure_settles_live_vect
     );
     collections::run_source(&failure, 1);
 }
+
+#[test]
+fn inferred_nested_callback_pipeline_matches_all_backends() {
+    let source = format!(
+        r#"{}
+@id("test.inc") fn increment(x: i64) -> i64 {{ x + 1 }}
+@id("test.even") fn even(x: i64) -> bool {{ x % 2 == 0 }}
+@id("test.add") fn add(a: i64, b: i64) -> i64 {{ a + b }}
+@id("app.main") fn main() -> i64 {{
+    fold(filter(map(range(0, 7), increment), even), 0, add)
+}}
+"#,
+        include_str!("../../../std/list/src/list.spx")
+    );
+    collections::run_source_value(&source, 12);
+    // The second callback fails with input and partial output owners live.
+    // The allocator and Wasm registry must be empty after each invocation.
+    let failing = source.replace("{ x + 1 }", "requires x != 1 { x + 1 }");
+    assert_ne!(source, failing);
+    collections::run_source(&failing, 1);
+}
+
+#[test]
+fn mixed_callback_failures_release_input_and_partial_output() {
+    let source = format!(
+        r#"{}
+@id("test.even") fn even(x:i64)->bool {{ x % 2 == 0 }}
+@id("test.count") fn count(total:i64, yes:bool)->i64 {{ if yes {{ total + 1 }} else {{ total }} }}
+@id("app.main") fn main()->i64 {{
+    fold_into(map_to(range(0, 5), even), 0, count)
+}}
+"#,
+        include_str!("../../../std/list/src/list.spx")
+    );
+    collections::run_source_value(&source, 3);
+    for failing in [
+        source.replace("->bool {", "->bool requires x != 3 {"),
+        source.replace("->i64 { if yes", "->i64 requires total < 2 { if yes"),
+    ] {
+        assert_ne!(source, failing);
+        collections::run_source(&failing, 1);
+    }
+}

@@ -75,11 +75,13 @@ binding disambiguates existing inner projections that retain template IDs.
 | `callers` | Exact instance-qualified direct call occurrences in retained ordinary functions and concrete instances, grouped by caller and source region. Template-only calls are not counted as concrete executions; occurrence counts are not dynamic execution counts. |
 | `relationships` | Whole-Project profile admission and retained entry/test instance inventories matched by concrete identity. Project admission does not assert that this instance is admitted in an executable closure. Template export selection is separately descriptive and does not establish a concrete exported ABI, emitted artifact or execution. |
 
-Generic-function imports remain rejected by the existing source admission
-boundary. A local generic template can reference an already admitted imported
-monomorphic function; that does not create a foreign generic template. Neither
-an absent instance nor a missing caller edge proves absence of runtime use,
-external consumers or future instantiations.
+The [package CLI](UNIFIED-CLI-V1.md#semaprax-package) exposes this
+inventory for local and [imported portable functions](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function).
+An imported instance belongs to the provider template. The consumer may
+give it another local name. The image can retain instances that only
+tests reach. Use `--require` to check the entry program separately.
+An absent instance or missing caller edge cannot rule out external
+consumers or future instantiations.
 
 Generic-to-generic calls are no longer categorically rejected. The implemented
 [explicit-forwarding contract](GENERIC-EXPLICIT-FORWARDING-V1.md) admits its

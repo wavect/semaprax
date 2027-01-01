@@ -1,0 +1,318 @@
+// @common
+
+impl<'a> Outgoing<'a> {
+    /// Bind an ordinary request or confirm an existing pin without replacing it.
+    /// Supply the pin from the session that produced the view being acted on.
+    pub fn with_session<'b>(self, pin: &'b str) -> Result<Outgoing<'b>>
+    where
+        'a: 'b,
+    {
+        sessions::validate_pin(pin)?;
+        let header = ("X-Semaprax-Session", pin);
+        if self.session.is_some_and(|existing| existing != header) {
+            return Err(Error::InvalidSession);
+        }
+        let mut bound: Outgoing<'b> = self;
+        bound.session = Some(header);
+        Ok(bound)
+    }
+}
+
+/// Session headers bind a request to the signed-in user. The transport
+/// supplies that user's cookie and, for writes, a matching CSRF token.
+pub mod sessions {
+    use super::{decode_json, Error, Object, Outgoing, Request, Result};
+    use super::{Response, SendError};
+    use ::std::{ops::AsyncFnOnce, time::Duration};
+
+    /// Only the two identity fields. Access to account rows is independent.
+    pub struct Account {
+        pub id: i64,
+        pub login: String,
+    }
+
+    fn account(_: &Request<Account>, bytes: &[u8]) -> Result<Account> {
+        #[derive(::serde::Deserialize)]
+        struct Identity {
+            id: i64,
+// @login
+            login: String,
+        }
+        let Object(identity) = decode_json::<Object<Identity>>(bytes)?;
+        if identity.id <= 0 {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(Account { id: identity.id, login: identity.login })
+    }
+
+    /// The account and deadline come from the same signed-in response.
+    pub struct Discovery {
+        account: Account,
+        binding: Binding,
+    }
+
+    impl Discovery {
+        pub fn account(&self) -> &Account {
+            &self.account
+        }
+
+        /// Confirm both values against an independently expected account.
+        pub fn for_account(self, id: i64, login: &str) -> Result<Binding> {
+            if self.account.id != id || self.account.login != login {
+                return Err(Error::InvalidSession);
+            }
+            Ok(self.binding)
+        }
+    }
+
+    /// Return every occurrence of the pin and deadline fields alongside
+    /// the ordinary response. Keep cookies and CSRF tokens in the transport.
+    pub type DiscoveryReply = (Response, Vec<(String, String)>);
+
+    fn finish_discovery<E>(
+        request: &Request<Account>,
+        result: Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let (response, headers) = result.map_err(SendError::Transport)?;
+        let response = super::received(Ok(response))?;
+        let binding = Binding::from_headers(
+            response.status,
+            headers.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+        )?;
+        let account = request.decode(response.status, &response.body)?;
+        Ok(Discovery { account, binding })
+    }
+
+    pub fn discover_with<E>(
+        send: impl FnOnce(Outgoing<'_>) -> Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let request = Request::read("/api/session".into(), account);
+        finish_discovery(&request, send(request.outgoing(None)))
+    }
+
+    pub async fn discover_with_async<E>(
+        send: impl AsyncFnOnce(Outgoing<'_>) -> Result<DiscoveryReply, E>,
+    ) -> Result<Discovery, SendError<E>> {
+        let request = Request::read("/api/session".into(), account);
+        finish_discovery(&request, send(request.outgoing(None)).await)
+    }
+
+    /// Headers from one signed-in GET /api/session. Check the account
+    /// body separately. This carries no cookie or authority of its own.
+    pub struct Binding {
+        pin: String,
+        remaining: Duration,
+    }
+
+    impl Binding {
+        /// Pass every occurrence. Duplicate, combined or absent values fail.
+        pub fn from_headers<'a>(
+            status: u16,
+            headers: impl IntoIterator<Item = (&'a str, &'a str)>,
+        ) -> Result<Self> {
+            if status != 200 {
+                return Err(Error::Status(status));
+            }
+            let mut pin = None;
+            let mut remaining = None;
+            for (name, value) in headers {
+                let field = if name.eq_ignore_ascii_case("X-Semaprax-Session") {
+                    &mut pin
+                } else if name.eq_ignore_ascii_case("X-Semaprax-Session-Remaining-Ms") {
+                    &mut remaining
+                } else {
+                    continue;
+                };
+                if field.replace(value).is_some() {
+                    return Err(Error::InvalidResponse);
+                }
+            }
+            let pin = pin.ok_or(Error::InvalidResponse)?;
+            validate_pin(pin).map_err(|_| Error::InvalidResponse)?;
+            let text = remaining.ok_or(Error::InvalidResponse)?;
+            if text.len() > 8 || text.starts_with('0') || !text.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Error::InvalidResponse);
+            }
+            let ms = text.parse::<u64>().map_err(|_| Error::InvalidResponse)?;
+            if !(1..=28_800_000).contains(&ms) {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(Self { pin: pin.to_owned(), remaining: Duration::from_millis(ms) })
+        }
+
+        pub fn pin(&self) -> &str {
+            &self.pin
+        }
+
+        /// Duration advertised at discovery, never a refreshed lifetime.
+        pub fn remaining_at_check(&self) -> Duration {
+            self.remaining
+        }
+
+        /// Measure elapsed time from before sending discovery. The server
+        /// still checks the session and can refuse it before the deadline.
+        pub fn bind<'a>(&'a self, out: Outgoing<'a>, elapsed: Duration) -> Result<Outgoing<'a>> {
+            if elapsed >= self.remaining {
+                return Err(Error::InvalidSession);
+            }
+            out.with_session(self.pin())
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq, ::serde::Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    pub struct Summary {
+        pub active: u64,
+        pub issued_at: u64,
+        pub expires_at: u64,
+    }
+
+    fn summary(_: &Request<Summary>, bytes: &[u8]) -> Result<Summary> {
+        const MAX_SAFE: u64 = (1 << 53) - 1;
+        let Object(value) = decode_json::<Object<Summary>>(bytes)?;
+        if !(1..=MAX_SAFE).contains(&value.active)
+            || value.expires_at > MAX_SAFE
+            || value.expires_at.checked_sub(value.issued_at) != Some(28_800_000)
+        {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(value)
+    }
+
+    const ALL: &str = "/api/session/all";
+
+    pub(super) fn validate_pin(pin: &str) -> Result<()> {
+        if pin.len() != 64 || !pin.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(Error::InvalidSession);
+        }
+        Ok(())
+    }
+
+    fn bind<T>(
+        pin: &str,
+        path: &str,
+        parse: fn(&Request<T>, &[u8]) -> Result<T>,
+    ) -> Result<Request<T>> {
+        validate_pin(pin)?;
+        let mut request = Request::read(path.into(), parse);
+        request.session = Some(pin.to_owned());
+        Ok(request)
+    }
+
+    pub fn review(pin: &str) -> Result<Request<Summary>> {
+        bind(pin, ALL, summary)
+    }
+// @writer
+    const CURRENT: &str = "/api/session";
+    const PASSWORD: &str = "/api/session/password";
+    const OTHERS: &str = "/api/session/others";
+
+    /// The transport supplies CSRF and handles the returned session cookie.
+    /// Keep the request body private. It contains the password.
+    pub fn sign_in(login: &str, password: &str) -> Result<Request<Account>> {
+        #[derive(::serde::Serialize)]
+        struct Credentials<'a> {
+            login: &'a str,
+            password: &'a str,
+        }
+        fn signed_in(request: &Request<Account>, bytes: &[u8]) -> Result<Account> {
+            #[derive(::serde::Deserialize)]
+            struct Sent {
+                login: String,
+            }
+            let Object(sent) = decode_json::<Object<Sent>>(
+                request.body.as_deref().ok_or(Error::InvalidResponse)?,
+            )?;
+            let value = account(request, bytes)?;
+            if value.login != sent.login {
+                return Err(Error::InvalidResponse);
+            }
+            Ok(value)
+        }
+        if password.len() < 8 {
+            return Err(Error::InvalidBody);
+        }
+        let body = super::encode(&Credentials { login, password })?;
+        let mut request = Request::read(CURRENT.into(), signed_in);
+        request.method = "POST";
+        request.body = Some(body);
+        Ok(request)
+    }
+
+    fn mutation(pin: &str, method: &'static str, path: &str) -> Result<Request<()>> {
+        let mut request = bind(pin, path, |_, body| {
+            body.is_empty().then_some(()).ok_or(Error::InvalidResponse)
+        })?;
+        request.method = method;
+        request.status = 204;
+        Ok(request)
+    }
+
+    /// Revoke this pinned session only. The transport must supply CSRF.
+    pub fn end_current(pin: &str) -> Result<Request<()>> {
+        mutation(pin, "DELETE", CURRENT)
+    }
+
+    pub fn end_all(pin: &str) -> Result<Request<()>> {
+        mutation(pin, "DELETE", ALL)
+    }
+
+    pub fn end_others(pin: &str) -> Result<Request<()>> {
+        mutation(pin, "DELETE", OTHERS)
+    }
+
+    /// Requires --self-service-password on the server. Keep the body private.
+    /// After an uncertain response check the session instead of replaying the POST.
+    pub fn change_password(
+        pin: &str,
+        current_password: &str,
+        new_password: &str,
+    ) -> Result<Request<()>> {
+        #[derive(::serde::Serialize)]
+        struct Change<'a> {
+            current_password: &'a str,
+            new_password: &'a str,
+        }
+        let mut request = mutation(pin, "POST", PASSWORD)?;
+        if current_password.len() < 8 || new_password.len() < 8 || current_password == new_password {
+            return Err(Error::InvalidBody);
+        }
+        request.body = Some(super::encode(&Change { current_password, new_password })?);
+        Ok(request)
+    }
+
+    pub(super) fn committed(method: &str, path: &str, body: &[u8]) -> Option<Error> {
+        // The single-session endpoint predates the committed flag.
+        // Require its own exact error object, only for this DELETE.
+        if (method, path) == ("DELETE", CURRENT) {
+            #[derive(::serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct SignOut {
+                error: String,
+            }
+            let Object(f) = decode_json::<Object<SignOut>>(body).ok()?;
+            return (f.error == "session change committed; restart repairs persistence mirrors")
+                .then_some(Error::CurrentSessionEnded);
+        }
+        #[derive(::serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Failure {
+            error: String,
+            committed: bool,
+        }
+        let Object(f) = decode_json::<Object<Failure>>(body).ok()?;
+        match (method, path, f.committed, f.error.as_str()) {
+            ("DELETE", ALL, true, "sessions ended; restart repairs persistence mirrors") => {
+                Some(Error::SessionsEnded)
+            }
+            ("DELETE", OTHERS, true, "other sessions ended; restart repairs persistence mirrors") => {
+                Some(Error::OtherSessionsEnded)
+            }
+            ("POST", PASSWORD, true, "mutation committed; persistence mirror recovery required") => {
+                Some(Error::PasswordChanged)
+            }
+            _ => None,
+        }
+    }
+// @common
+}

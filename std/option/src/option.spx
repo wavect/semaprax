@@ -1,0 +1,25 @@
+module std.option;
+
+@id("std.option.map")
+fn map<T, U>(value: Option<T>, callback: fn(T) -> U) -> Option<U>
+{
+    match value { Option::Some { value: item } => Option<U>::Some { value: callback(item) }, Option::None {} => Option<U>::None {}, }
+}
+
+@id("std.option.flat_map")
+fn flat_map<T, U>(value: Option<T>, callback: fn(T) -> Option<U>) -> Option<U>
+{
+    match value { Option::Some { value: item } => callback(item), Option::None {} => Option<U>::None {}, }
+}
+
+@id("std.option.filter")
+fn filter<T>(value: Option<T>, callback: fn(T) -> bool) -> Option<T>
+{
+    match value { Option::Some { value: item } => if callback(item) { Option<T>::Some { value: item } } else { Option<T>::None {} }, Option::None {} => Option<T>::None {}, }
+}
+
+@id("std.option.get_or_else")
+fn get_or_else<T>(value: Option<T>, fallback: T) -> T
+{
+    match value { Option::Some { value: item } => item, Option::None {} => fallback, }
+}

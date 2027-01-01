@@ -2,13 +2,14 @@
 
 import z3
 import body_terms
+from call_eval import BITWISE, BITWISE_ARITY
 import call_terms
 
 require = body_terms.require
 
 
-def inspect(expr, forbidden_result=None):
-    """Reject calls and optional result references in a bounded graph subtree."""
+def inspect(expr, forbidden_result=None, *, allow_bitwise=False):
+    """Check calls and optional result references in a bounded graph subtree."""
     todo = [expr]
     count = 0
     while todo:
@@ -16,7 +17,27 @@ def inspect(expr, forbidden_result=None):
         count += 1
         require(count <= 4096, "contract inspection limit")
         if type(item) is dict:
-            require(item.get("kind") != "call", "call in contract")
+            require(item.get("kind") != "call_instance", "call in contract")
+            if item.get("kind") == "call":
+                args = item.get("args")
+                require(
+                    allow_bitwise
+                    and type(item.get("callee")) is str
+                    and item["callee"] in BITWISE
+                    and type(item.get("id")) is str
+                    and bool(item["id"])
+                    and item.get("type_id") == "i64"
+                    and item.get("ownership_mode") == "value"
+                    and type(args) is list
+                    and len(args) == BITWISE_ARITY[item["callee"]]
+                    and all(
+                        type(arg) is dict
+                        and arg.get("type_id") == "i64"
+                        and arg.get("ownership_mode") == "value"
+                        for arg in args
+                    ),
+                    "call in contract",
+                )
             if item.get("kind") == "place" and forbidden_result is not None:
                 place = item.get("place")
                 require(
@@ -39,14 +60,31 @@ def result_place(e, result_id):
 
 
 class Lowerer(call_terms.Lowerer):
-    def __init__(self, nodes, root):
-        super().__init__(nodes)
+    def __init__(self, nodes, root, *, allow_bitwise=False, rank_prefix=None):
+        require(type(nodes) is dict, "invalid functions")
+        require(
+            not allow_bitwise or not (BITWISE & nodes.keys()),
+            "ambiguous builtin identity",
+        )
+        super().__init__(nodes, allow_bitwise=allow_bitwise)
+        require(
+            rank_prefix is None or (type(rank_prefix) is int and 1 <= rank_prefix <= 4),
+            "invalid rank prefix",
+        )
+        self.rank_prefix = rank_prefix
         self.root = root
         self.edges = []
         self.markers = []
 
     def expr(self, e, env, expected, depth=0):
         if type(e) is not dict or e.get("kind") != "call":
+            return super().expr(e, env, expected, depth)
+        if (
+            self.allow_bitwise
+            and type(e.get("callee")) is str
+            and e["callee"] in BITWISE
+        ):
+            require(type(e.get("id")) is str and e["id"], "invalid call identity")
             return super().expr(e, env, expected, depth)
         self.count += 1
         require(
@@ -90,19 +128,22 @@ class Lowerer(call_terms.Lowerer):
             "missing summary",
         )
         for item in pre + post:
-            inspect(item)
+            inspect(item, allow_bitwise=self.allow_bitwise)
         summary = post[0]
         require(
             type(summary) is dict
             and summary.get("kind") == "binary"
-            and summary.get("op") == "=="
+            and (
+                summary.get("op") == "=="
+                or (expected == "i64" and summary.get("op") in (">=", "<="))
+            )
             and summary.get("type_id") == "bool"
             and summary.get("ownership_mode") == "value"
             and result_place(summary.get("left"), result["id"]),
             "invalid summary",
         )
         rhs = summary["right"]
-        inspect(rhs, result["id"])
+        inspect(rhs, result["id"], allow_bitwise=self.allow_bitwise)
         values, safety = [], []
         for arg, param in zip(e["args"], target["params"]):
             require(
@@ -123,6 +164,15 @@ class Lowerer(call_terms.Lowerer):
                 safety.extend((safe, value))
             value, safe = self.expr(rhs, scope, expected, depth + 1)
             safety.append(safe)
+            if summary["op"] != "==":
+                # A different free word at each call. Clamping covers every
+                # permitted result, even at signed extrema, without a new
+                # assumption that could hide a failed bound or descent.
+                candidate = z3.FreshConst(value.sort())
+                allowed = (
+                    candidate >= value if summary["op"] == ">=" else candidate <= value
+                )
+                value = z3.If(allowed, candidate, value)
         finally:
             self.bindings = old
         caller = self.nodes[self.root]
@@ -135,7 +185,17 @@ class Lowerer(call_terms.Lowerer):
             v for p, v in zip(target["params"], values) if p["type_id"] == "i64"
         ]
         descent = None
-        if caller_rank and len(caller_rank) == len(target_rank):
+        # Select the same prefix at every site. A short signature must
+        # never silently reduce the requested number of coordinates.
+        width = self.rank_prefix
+        if width is not None:
+            caller_rank = caller_rank[:width]
+            target_rank = target_rank[:width]
+        if (
+            caller_rank
+            and len(caller_rank) == len(target_rank)
+            and (width is None or len(caller_rank) == width)
+        ):
             natural = [x >= 0 for x in caller_rank + target_rank]
             decrease = [
                 z3.And(
@@ -151,7 +211,7 @@ class Lowerer(call_terms.Lowerer):
         return value, z3.And(*safety, marker)
 
 
-def lower(nodes, root):
+def lower(nodes, root, *, allow_bitwise=False, rank_prefix=None):
     try:
         require(
             type(nodes) is dict and type(root) is str and root in nodes, "invalid root"
@@ -162,8 +222,10 @@ def lower(nodes, root):
             clauses = node[name]
             require(type(clauses) is list and len(clauses) <= 8, "invalid clauses")
             for clause in clauses:
-                inspect(clause)
-        worker = Lowerer(nodes, root)
+                inspect(clause, allow_bitwise=allow_bitwise)
+        worker = Lowerer(
+            nodes, root, allow_bitwise=allow_bitwise, rank_prefix=rank_prefix
+        )
         terms = worker.function(root)
         safety = terms.body[1]
         all_true = [(marker, z3.BoolVal(True)) for marker in worker.markers]

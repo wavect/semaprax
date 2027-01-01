@@ -77,12 +77,12 @@ pub(in crate::wasm) fn uses(program: &ResolvedProgram) -> bool {
             .any(expression_or_signature_uses)
 }
 /// Map bodies use the additive aggregate adapter behind the established
-/// scalar-only boundary; programs without collections retain frozen refusal.
+/// scalar-only boundary. Scalar programs can also convert i64 to f64.
 pub(in crate::wasm) fn validate_scalar_route(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     if uses(program) {
         string_runtime::refuse_unimplemented_collections(program)
     } else {
-        crate::string_ops::refuse_collections_for_wasm(program)
+        crate::string_ops::check_wasm_conversions(program, true)
     }
 }
 pub(super) fn import_types(

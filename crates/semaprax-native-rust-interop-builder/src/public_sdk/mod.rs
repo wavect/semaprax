@@ -614,6 +614,7 @@ mod borrowed_input;
 mod build;
 pub use affine_callback::{prepare_native_rust_affine_callback, NativeAffineCallbackProjection};
 mod borrowed_callback;
+mod call_plan;
 mod callback;
 pub use borrowed_callback::{
     prepare_native_rust_borrowed_callback, NativeBorrowedCallbackProjection,
@@ -682,12 +683,20 @@ pub use indexed::{
     build_indexed_scalar_native_rust, build_indexed_scalar_native_rust_sdk, IndexedScalarBuild,
 };
 pub use indexed_multiple::{build_indexed_scalars_native_rust_sdk, IndexedScalarSelection};
-pub use owned_data::build_native_rust_owned_data_sdk;
-pub use package::preview::{
-    preview_native_rust_sdk, NativeRustSdkExport, NativeRustSdkHostField, NativeRustSdkImport,
-    NativeRustSdkPreview,
+pub use owned_data::{
+    build_native_rust_owned_data_sdk, build_standalone_v10_rust_sdk, build_standalone_v8_rust_sdk,
 };
-pub use project::{build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk};
+pub use package::preview::{
+    preview_native_rust_sdk, preview_native_rust_sdk_call_plan_json,
+    preview_native_rust_sdk_named_callbacks, preview_native_rust_sdk_rust_api, NativeRustSdkExport,
+    NativeRustSdkHostField, NativeRustSdkImport, NativeRustSdkPreview,
+};
+pub use project::{
+    build_authenticated_project_native_rust_sdk, build_project_native_rust_sdk,
+    preview_project_native_rust_sdk, preview_project_native_rust_sdk_call_plan_json,
+    preview_project_native_rust_sdk_named_callbacks, preview_project_native_rust_sdk_rust_api,
+    ProjectNativeRustSdkPreview,
+};
 pub use serde_projection::{prepare_serde_record_projection, SerdeRecordProjection};
 
 #[cfg(test)]

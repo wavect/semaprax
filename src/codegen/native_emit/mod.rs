@@ -242,26 +242,21 @@ fn emit_fixed_byte_array_declarations(
 )]
 pub(super) fn emit_native_prelude(
     output: &mut impl COutput,
-    resource_abi: &native_resource::NativeResourceAbi,
+    abi: &native_resource::NativeResourceAbi,
     program: &ResolvedProgram,
 ) {
-    emit_native_prelude_inner(
-        output,
-        resource_abi,
-        program,
-        ScalarRuntime::Public,
-        false,
-        StringRuntimeSelection::FROZEN,
-    );
+    let strings = StringRuntimeSelection::FROZEN;
+    let runtime = ScalarRuntime::Public;
+    emit_native_prelude_inner(output, abi, program, runtime, false, strings, false);
 }
 fn emit_native_prelude_profile(
     output: &mut impl COutput,
-    resource_abi: &native_resource::NativeResourceAbi,
+    abi: &native_resource::NativeResourceAbi,
     program: &ResolvedProgram,
     strings: StringRuntimeSelection,
 ) {
     let runtime = ScalarRuntime::profile(strings == NativeOutputProfile::Legacy.string_runtime());
-    emit_native_prelude_inner(output, resource_abi, program, runtime, false, strings);
+    emit_native_prelude_inner(output, abi, program, runtime, false, strings, false);
 }
 fn emit_native_prelude_without_public_failure(
     output: &mut impl COutput,
@@ -277,6 +272,7 @@ fn emit_native_prelude_without_public_failure(
         ScalarRuntime::Core,
         command_carriers,
         strings,
+        false,
     );
 }
 fn emit_native_prelude_inner(
@@ -286,6 +282,7 @@ fn emit_native_prelude_inner(
     runtime: ScalarRuntime,
     command_carriers: bool,
     strings: StringRuntimeSelection,
+    pair_scope: bool,
 ) {
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
@@ -306,6 +303,7 @@ fn emit_native_prelude_inner(
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
         nodes: crate::recursive_variants::program_uses(program),
         selected_final_utf8: strings.selected_final_utf8,
+        pair_scope,
     }
     .emit(output);
     output.push_str(&resource_abi.declarations);
@@ -321,10 +319,7 @@ fn emit_native_prelude_inner(
         output.push_str(NATIVE_U8_RUNTIME_C);
         narrow_remainder::emit_runtime(output, program);
     }
-    if usize_math {
-        // Gate portable u64 usize helpers so programs without usize retain exact bytes.
-        output.push_str(NATIVE_USIZE_RUNTIME_C);
-    }
+    usize_math.emit(output);
     if owned_carrier::needs_string_runtime(program, strings) {
         if strings.selected_final_utf8 {
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
@@ -357,11 +352,14 @@ fn emit_native_prelude_inner(
         output.push_str(&text_allocation::constructors(strings, operations));
     }
     let breadth = program_uses_string_ops_v2(program, strings.include_instances);
-    let toolkit = strings.length_delimited
-        && text_toolkit::program_uses_text_toolkit(program, strings.include_instances);
+    let (toolkit, find) = text_toolkit::usage(program, strings);
     let reads = string_reads::program_reads_views(program, strings.include_instances);
-    if (breadth && strings.length_delimited) || toolkit || reads {
+    let resource_search = needs_borrowed_str && strings.resource_strings;
+    if (breadth && strings.length_delimited) || toolkit || reads || resource_search {
         output.push_str(include_str!("text_search.c"));
+    }
+    if (breadth && strings.length_delimited) || reads {
+        output.push_str(include_str!("text_count.c"));
     }
     if breadth {
         output.push_str(if strings.length_delimited {
@@ -376,7 +374,7 @@ fn emit_native_prelude_inner(
     float_functions::emit_runtime(output, program);
     literal_format::emit_runtime(output, program, strings);
     if toolkit {
-        text_toolkit::emit_runtime(output, strings);
+        text_toolkit::emit_runtime(output, strings, find);
     }
     if reads {
         output.push_str(string_reads::RUNTIME_C);
@@ -630,9 +628,7 @@ fn program_uses_string_ops_v2(program: &ResolvedProgram, include_instances: bool
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in string_runtime_functions(program, include_instances) {
         pending.push(&function.body);
-        for contract in function.requires.iter().chain(&function.ensures) {
-            pending.push(contract);
-        }
+        pending.extend(function.requires.iter().chain(&function.ensures));
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
@@ -701,11 +697,14 @@ fn program_uses_borrowed_str(program: &ResolvedProgram, include_instances: bool)
 }
 
 /// Select checked arithmetic and loop guards, including instances and closure bodies.
-fn arithmetic_profile(program: &ResolvedProgram) -> (bool, bool, bool, bool) {
+fn arithmetic_profile(
+    program: &ResolvedProgram,
+) -> (bool, narrow_remainder::UsizeRuntime, bool, bool) {
     use hir::ResolvedStatement::{LexicalWhile, While};
     use BinaryOp::{Add, Div, Mul, Rem, Sub};
     let closures = closure::enabled(program);
-    let (mut byte, mut size, mut loops, mut word) = (closures, closures, false, false);
+    let (mut byte, mut loops, mut word) = (closures, false, false);
+    let mut size = narrow_remainder::UsizeRuntime::new(closures);
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in string_runtime_functions(program, true) {
         pending.push(&function.body);
@@ -715,7 +714,7 @@ fn arithmetic_profile(program: &ResolvedProgram) -> (bool, bool, bool, bool) {
         if let ResolvedExprKind::Binary { op, left, right } = &expression.kind {
             if matches!(op, Add | Sub | Mul | Div | Rem) {
                 byte |= left.ty == ResolvedType::U8;
-                size |= left.ty == ResolvedType::Usize;
+                size.observe(*op, left, right);
                 word |= left.ty == ResolvedType::U32;
             }
             pending.push(left);
@@ -1390,9 +1389,7 @@ static __attribute__((unused)) bool spx_string_contains(const char *value, const
     return spx_text_search_v1(value, value_len, needle, needle_len, 0) != UINT64_MAX;
 }
 static __attribute__((unused)) int64_t spx_string_len_chars(const char *value) {
-    uint64_t length = spx_string_length_v10(value), count = UINT64_C(0);
-    for (uint64_t offset = UINT64_C(0); offset < length; ++offset)
-        if ((((const uint8_t *)value)[offset] & UINT8_C(0xc0)) != UINT8_C(0x80)) ++count;
+    uint64_t count = spx_utf8_count_v1(value, spx_string_length_v10(value));
     if (count > (uint64_t)INT64_MAX) spx_runtime_invariant_failure("string character length overflow");
     return (int64_t)count;
 }
@@ -1510,6 +1507,7 @@ static __attribute__((unused)) bool spx_str_contains(
     spx_str_require_valid(needle);
     if (needle.len == UINT64_C(0)) return true;
     if (needle.len > value.len) return false;
+    if (needle.len == 1) return memchr(value.data, needle.data[0], (size_t)value.len) != NULL;
 
     /* Fixed-capacity KMP: every byte advances or shortens the matched prefix. */
     uint16_t prefix[SPX_BORROWED_STR_MAX_BYTES];
@@ -2396,6 +2394,7 @@ struct CEmitter<'a, O: COutput> {
     bytes_plan: Option<native_bytes::NativeBytesView<'a>>,
     cleanup_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
+    find_interval: Option<(ExpressionId, String)>,
     active_expression: Option<ExpressionId>,
     contract_labels: &'a HashMap<ExpressionId, String>,
     borrowed_aggregate_bytes: HashMap<(ValueId, Vec<DeclarationId>), String>,

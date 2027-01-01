@@ -170,7 +170,10 @@ pub(super) fn generic_instance_arguments_are_admitted(
         ) || (super::super::generic_collection::vector_signature(template)
             && super::super::generic_collection::vector_element(&program.declarations, arguments));
     }
-    if super::super::generic_variant::profile(program, template) {
+    if super::super::generic_variant::profile(program, template)
+        || super::super::generic_result::option_factory(template)
+        || super::super::generic_result::option_match(template)
+    {
         return super::super::generic_variant::arguments(arguments);
     }
     if super::super::generic_result::profile(template) {

@@ -11,15 +11,20 @@ authors, and compiler contributors.
 `semaprax resolve` bridges a project's declared `[dependencies]`
 ([Package Manifest v1](PACKAGE-MANIFEST-V1.md)) to the offline
 [Resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md): it reads a local
-content-addressed cache of Semantic Package Subject-v3 envelopes, deterministically
+content-addressed cache of Semantic Package Subject-v3 or v4 envelopes, deterministically
 selects one version per package that satisfies the manifest's ranges and their
 transitive requirements, and prints the resolver's evidence, which embeds an
 [Offline Semantic Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). Reading the cache is an explicit effect of `resolve`; `check`, `build`, `run`,
 and `test` never touch it. With a `[dependency-policy]` they read the
 [pinned resolution](DEPENDENCY-COOLDOWN-V1.md#project-commands). A scalar project can vendor the selected complete
-Subject-v3 closure under `[dependency-sources]`; ordinary Project routes then
+Subject-v3 or v4 closure under `[dependency-sources]`; ordinary Project routes then
 independently replay and resolve those exact held files as specified by
 [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md).
+
+[Subject-v4 requirements](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler)
+apply to the full selected closure before writing or verifying a pin.
+Review resolves both sides under the same rule. A selected future
+requirement stops resolution with `SPX-J147` and leaves the pin intact.
 
 ## Command
 
@@ -47,7 +52,7 @@ options are refused and the output is unchanged.
 ## Content-addressed cache
 
 The cache is a directory. Each package version is one file `<hex>.json` holding
-a Subject-v3 envelope whose `digest` field is `sha256:<hex>`; the file name is
+a Subject-v3 or v4 envelope whose `digest` field is `sha256:<hex>`; the file name is
 the subject's own digest, so the store is content-addressed and a misfiled or
 tampered subject is rejected before resolution. `resolve` loads every `.json`
 file (at most 64, the resolver's catalog bound), in digest order, so the result

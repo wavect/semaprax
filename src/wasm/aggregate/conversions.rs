@@ -40,11 +40,19 @@ pub(in crate::wasm) fn validate_public_profile(
     program: &ResolvedProgram,
     public: bool,
 ) -> Result<(), Diagnostic> {
+    validate_export_conversions(program, public, false)
+}
+
+pub(in crate::wasm) fn validate_export_conversions(
+    program: &ResolvedProgram,
+    public: bool,
+    signed_to_float: bool,
+) -> Result<(), Diagnostic> {
     if public
         && (program_uses_float_conversion(program)
             || text_toolkit::selected(program).contains(&StringOp::FromUtf8))
     {
-        crate::string_ops::refuse_collections_for_wasm(program)?;
+        crate::string_ops::check_wasm_conversions(program, signed_to_float)?;
     }
     Ok(())
 }

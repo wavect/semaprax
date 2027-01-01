@@ -1,0 +1,39 @@
+{
+  "node": "v24.15.0",
+  "arch": "arm64",
+  "platform": "darwin",
+  "projects": 64,
+  "bytes": 14479,
+  "before": {
+    "visits": {
+      "task": 786432,
+      "expense": 32768
+    },
+    "samplesMs": [
+      8.336,
+      8.687,
+      8.532,
+      8.38,
+      8.613,
+      8.353,
+      8.364
+    ],
+    "medianMs": 8.38
+  },
+  "after": {
+    "visits": {
+      "task": 4096,
+      "expense": 512
+    },
+    "samplesMs": [
+      2.277,
+      1.405,
+      1.397,
+      1.357,
+      1.325,
+      1.49,
+      1.44
+    ],
+    "medianMs": 1.405
+  }
+}

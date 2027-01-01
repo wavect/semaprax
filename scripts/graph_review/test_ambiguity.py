@@ -74,6 +74,44 @@ class Installed(unittest.TestCase):
         self.assertEqual(guarded["status"], "not_a_witness")
         self.assertFalse(guarded["query"]["checks"]["admitted"])
 
+    def test_bitwise_helper_unique_and_demonstrated_ambiguity(self):
+        helper = '\n@id("rates.mask")\nfn mask(v: i64) -> i64 { i64_bit_and(v, 255) }\n'
+        exact = source((), ("result == invert(x)",), "invert(x)")
+        exact += (
+            '\n@id("rates.invert")\nfn invert(v: i64) -> i64 { i64_bit_xor(v, -1) }\n'
+        )
+        unique = self.run_audit(exact, 0, "--bitwise")
+        self.assertEqual(unique["status"], "unique")
+        self.assertEqual(unique["profile"], "pure-bool-i64-calls-bitwise.v1")
+        weak = source((), ("result >= 0 && result <= 255",), "mask(x)") + helper
+        report = self.run_audit(
+            weak, 3, "--bitwise", "--arg", "0", "--answer", "1", "--demonstrate"
+        )
+        self.assertEqual(report["status"], "ambiguous")
+        self.assertEqual(report["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(report["query"]["checks"]["actual"], "0")
+        self.assertEqual(report["second"]["proof"]["status"], "proved")
+        self.assertEqual(
+            report["second"]["observation"]["evidence"]["outcome"]["value"], "1"
+        )
+        self.assertEqual(self.file.read_bytes(), weak.encode())
+        self.assertEqual(
+            report["snapshot"]["dependencies"],
+            report["second"]["snapshot"]["dependencies"],
+        )
+
+    def test_bitwise_nested_helper_shift_fault(self):
+        text = source((), ("result == 0 || shifted(result) == 1",), "0")
+        text += '\n@id("rates.shifted")\nfn shifted(v: i64) -> i64 { i64_shl(1, v) }\n'
+        report = self.run_audit(text, 4, "--bitwise", "--arg", "0", "--answer", "64")
+        self.assertEqual(report["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(report["status"], "not_a_witness")
+        check = report["query"]["checks"]["check"]
+        self.assertEqual(check["status"], "fault")
+        self.assertEqual(check["domain_id"], "semaprax.convert.v1")
+        self.assertEqual(check["code"], 1)
+        self.assertEqual(check["failure"]["function"], "rates.shifted")
+
     def test_boolean_and_scalar_validation(self):
         boolean = source((), ("result == false || result == true",), "false").replace(
             "x: i64) -> i64", "x: bool) -> bool"

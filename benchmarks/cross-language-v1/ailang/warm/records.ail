@@ -1,0 +1,27 @@
+module records
+import std/io (println)
+import std/list (range, foldl)
+
+type Row = { quantity: int, price: int, enabled: bool }
+
+pure func validate(row: Row) -> int =
+  if row.enabled && row.quantity >= 1 && row.quantity <= 100 && row.price >= 20
+  then row.quantity * row.price else 0
+
+pure func accumulate(total: int, i: int) -> int =
+  let row = { quantity: i % 113, price: i % 547, enabled: i % 5 != 0 } in
+  total + validate(row)
+
+pure func validateRows(seed: int) -> int =
+  foldl(accumulate, 0, range(0, 8192 + seed))
+
+export func main() -> () ! {IO} {
+  println("ready");
+  println(show(validateRows(0)));
+  println(show(validateRows(1)));
+  println(show(validateRows(2)));
+  println(show(validateRows(3)));
+  println(show(validateRows(4)));
+  println(show(validateRows(5)));
+  println(show(validateRows(6)))
+}

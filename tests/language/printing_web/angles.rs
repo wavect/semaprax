@@ -812,3 +812,40 @@ fn divisors_of_every_i64() {
         }
     }
 }
+
+#[test]
+fn circle_functions_keep_their_graph_and_skip_unused_polynomials() {
+    use semaprax::graph;
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+
+    let source = r#"module angles;
+@id("cost.sin") fn sine(x: f64) -> f64 { f64_sin(x) }
+@id("cost.cos") fn cosine(x: f64) -> f64 { f64_cos(x) }
+@id("cost.tan") fn tangent(x: f64) -> f64 { f64_tan(x) }
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let path = Path::new("angles.spx");
+    let program = parse(source, path).unwrap();
+    let canonical = formatted(source, path).unwrap();
+    let again = parse(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&program), format::canonical(&again));
+    let bytes = graph::to_json(&program).unwrap();
+    assert_eq!(graph::to_json(&again).unwrap(), bytes);
+    let doc: serde_json::Value = serde_json::from_str(&bytes).unwrap();
+    for name in ["f64_sin", "f64_cos", "f64_tan"] {
+        let id = format!("angles.{name}");
+        assert!(doc["nodes"].as_array().unwrap().iter().any(|node| {
+            node["id"] == id && node["name"] == name && node["persistent"] == true
+        }));
+    }
+
+    // At 0.5 there is no argument reduction. Evaluating both polynomials
+    // cost 184 steps for sine and 189 for cosine before #3530.
+    let fixture = super::Fixture::new(&canonical);
+    let options = InterpreterOptions::new(1_048_576, 180).unwrap();
+    for id in ["cost.sin", "cost.cos"] {
+        let result = interpret(&fixture.source, id, &["0.5".into()], &options).unwrap();
+        assert!(result.returned, "{id}: {}", result.envelope);
+    }
+    fixture.cleanup();
+}

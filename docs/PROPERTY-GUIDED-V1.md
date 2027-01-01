@@ -8,7 +8,8 @@ Use `--guided` when a narrow precondition filters out the usual scalar lattice.
 This opt-in command checks one explicit function ID. The ordinary
 [property report](PROPERTY-TESTS-V1.md) and [property witness
 example](PROPERTY-WITNESS-V1.md) retain their existing formats and streams.
-It takes `i64`, `i32`, `u8`, `usize` and `bool` parameters; the ordinary
+It takes `i64`, `i32`, `u8`, `usize` and `bool` parameters or one
+[optional or flat record input](PROPERTY-TESTS-V1.md#optional-inputs). The ordinary
 report also generates text and lists. To inspect a passing implementation for underconstrained results, use
 [alternate result checks](PROPERTY-MUTATIONS-V1.md). To compare concrete
 executions, run the [backend matrix](../scripts/verification_audit/MATRIX.md).
@@ -46,10 +47,34 @@ returns 3 for the confirmed violation. Only the shell redirection writes a file.
 The compiler checks the module, selects an explicit ID and applies the
 admission of the ordinary report: a body with a `match`, a `?` or a variant
 construction and a `Result` or `Option` result are evaluated by the reference
-interpreter. Guided inputs are restricted to at most 64 by-value `i64`, `i32`,
+interpreter. Guided scalar inputs are restricted to at most 64 by-value `i64`, `i32`,
 `u8`, `usize` and `bool` parameters. `--mutate-results` keeps the scalar
 analyzer and `i64` and `bool`. A
 zero-argument function has one candidate. Unsupported analysis is deferred.
+
+For a single `Option<bool>`, or one admitted flat record of one to eight
+fields containing only `bool` and `Option<bool>`, guided search uses the
+exact finite product. A bool ranges from `false` to `true`. An optional bool
+ranges from `None` through `Some(false)` to `Some(true)`. The rightmost field
+varies fastest. The reported domain minimum and maximum are whole parameter
+values, and `total` is the exact product size.
+
+When the product fits `--max-cases`, guided search visits its values in
+order until completion, the first counterexample or a deferral.
+Otherwise it remains an incomplete sample of unique ranks
+`floor(i * (total - 1) / (budget - 1))` for `i` from zero to `budget - 1`.
+A one-case budget selects rank zero. Other admitted optional and record inputs
+use the ordinary sample sequence, with `mode: "sample"`, empty `domains`,
+`total: null` and `complete: false`. Strict mode returns 3 on a
+counterexample and 4 for passing incomplete samples. Exhaustion establishes
+coverage only for this finite input domain under the reference interpreter.
+Mutation audit remains restricted to its original scalar inputs.
+
+The [permissions example](../benchmarks/cross-language-v1/ailang/permissions.md)
+has two optional booleans and one required boolean. A budget of 18 covers
+every combination. With 17 the control stays inconclusive.
+
+For scalar inputs, use the following search.
 
 * Start with every value of the parameter's type. Intersect all
   `requires` clauses and their top-level `&&` terms. Recognize direct parameter

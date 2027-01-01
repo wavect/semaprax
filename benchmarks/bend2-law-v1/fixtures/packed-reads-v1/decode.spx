@@ -1,0 +1,58 @@
+module packed;
+
+@id("packed.scan")
+fn scan(data: borrow Slice<u8>) -> i64
+{
+    let mut acc = 17usize;
+    let mut count = 1000000usize;
+    while count > 0usize {
+        let width = if count % 2usize == 0usize { 2usize } else { 4usize };
+        let word = match byte_read_le(data, count % 29usize, width) {
+            Option::Some { value } => value,
+            None => 0usize,
+        };
+        acc = (acc + word % 65521usize) % 1000003usize;
+        count -= 1usize;
+    }
+    acc
+}
+
+@id("packed.main")
+fn main() -> i64
+{
+    let data = [
+        11u8,
+        48u8,
+        85u8,
+        122u8,
+        159u8,
+        196u8,
+        233u8,
+        14u8,
+        51u8,
+        88u8,
+        125u8,
+        162u8,
+        199u8,
+        236u8,
+        17u8,
+        54u8,
+        91u8,
+        128u8,
+        165u8,
+        202u8,
+        239u8,
+        20u8,
+        57u8,
+        94u8,
+        131u8,
+        168u8,
+        205u8,
+        242u8,
+        23u8,
+        60u8,
+        97u8,
+        134u8,
+    ];
+    scan(array_as_slice(data))
+}

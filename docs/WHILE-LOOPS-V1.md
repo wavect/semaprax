@@ -307,6 +307,43 @@ remain `SPX-U101`–`SPX-U106`.
   per-iteration condition re-evaluation; checked operations jump to the
   shared epilogue on failure exactly as straight-line code does. O0/O2
   outputs are observably identical.
+  For [small scalar countdown folds](BEND2-REVIEW.md#automatic-lowering-of-scalar-countdown-folds)
+  the unmetered legacy emitter can put two iterations in sibling C scopes.
+  Each step tests the condition before the decrement and checks the call
+  status before assigning the accumulator. An odd last iteration exits at
+  the second condition. Metered loops keep the single-step form.
+  A separate [affine specialization](BEND2-REVIEW.md#specializing-the-same-two-folds)
+  applies only to unmetered, monomorphic legacy output for a pure
+  [bounded fold](SCOPED-PAIR-V1.md#bounded-countdown-folds). Scalar
+  preconditions and postconditions accepted by the worker profile remain
+  in place. The shortcut follows successful preconditions. Postconditions
+  check the computed result before publication, including when a formula
+  replaces the loop. The emitter derives its own guards independently of
+  any source guarantee or proof receipt.
+  After the decrement the update must be `acc = (acc * k + term) % m`,
+  with nonnegative literal `k` and positive signed `i64` literal `m`.
+  The term can be the counter or a nonnegative `i64` literal, including
+  zero. Its upper bound is `max(initial_count - 1, 0)` for the counter
+  and the literal itself for a [fixed increment](BEND2-REVIEW.md#fixed-increments-on-both-compilers).
+  The emitter checks that `(m - 1) * k + upper_bound` fits in signed
+  64 bits before reducing any term. Each remainder stays below `m`,
+  so this bound applies on every step. Repeated squaring at emission
+  time computes a scale and offset below `m`. Two products of residues
+  and a residue fit in the emitter's unsigned 128-bit intermediate.
+
+  At runtime the [wide product](BEND2-REVIEW.md#wide-countdown-products)
+  uses portable C11. If `scale * (m - 1) + offset` fits in `uint64_t`,
+  the generated code directly reduces `scale * seed + offset`.
+  Otherwise it starts with `sum = offset`, `term = seed` and `bits = scale`.
+  If the low bit is set, add the term to the sum. Double the term,
+  then shift the bits right. Reduce every addition modulo `m`.
+  Both operands are below `m`, so their sum is below 2⁶⁴.
+  Each step preserves `sum + bits * term` modulo `m`, and the bits
+  reach zero within 63 steps. The reduced sum fits in `i64`.
+
+  With no trace, the original count and a seed in `[0, m)`, the
+  calculation sets the final accumulator and zeroes the count.
+  Otherwise the original checked loop runs with its original inputs.
 - **Wasm**: `block $exit { loop $top { <cond> i32.eqz br_if 1 <body> drop
   br 0 } }`; failures use the same host imports/traps as straight-line code.
 - **Interpreter**: per-node fuel charging bounds every iteration; exhaustion

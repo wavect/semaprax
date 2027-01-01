@@ -1237,12 +1237,18 @@ pub(crate) fn text_toolkit_wasm_refusal(op: StringOp) -> crate::diagnostic::Diag
     )
 }
 
-/// Every Core Wasm lane refuses String Collections v1 and Conversions v1 up
-/// front with the one stable `SPX-W116` diagnostic, naming the first such
-/// operation in authored order, before any lane-specific admission can report a less
-/// specific profile error.
+/// Frozen profiles refuse collection and conversion operations in authored order.
 pub(crate) fn refuse_collections_for_wasm(
     program: &crate::hir::ResolvedProgram,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    check_wasm_conversions(program, false)
+}
+
+/// Only the scalar export adapter can select the already checked aggregate
+/// lowering of the total signed-to-float operation. Keep other refusals in order.
+pub(crate) fn check_wasm_conversions(
+    program: &crate::hir::ResolvedProgram,
+    signed_to_float: bool,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let mut pending = Vec::new();
     for function in program.functions.iter().chain(
@@ -1258,7 +1264,10 @@ pub(crate) fn refuse_collections_for_wasm(
     while let Some(expression) = pending.pop() {
         if let crate::hir::ResolvedExprKind::Call { callee, .. } = &expression.kind {
             if let Some(op) = by_id(callee.as_str()).filter(|op| {
-                op.is_collection() || (op.is_conversion() && !op.is_integer_conversion())
+                op.is_collection()
+                    || (op.is_conversion()
+                        && !op.is_integer_conversion()
+                        && !(signed_to_float && *op == StringOp::F64FromI64))
             }) {
                 return Err(text_toolkit_wasm_refusal(op).placed(expression.span));
             }

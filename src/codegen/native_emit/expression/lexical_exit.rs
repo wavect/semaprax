@@ -1,4 +1,8 @@
 //! Certificate-bound lexical routes; generated labels confer no authority.
+mod affine;
+mod coefficients;
+mod countdown;
+
 use super::*;
 use crate::ast::LexicalExitKind;
 use crate::cleanup_plan::ExitContinuation;
@@ -342,6 +346,69 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         })
     }
 
+    fn emit_affine_prefix(&mut self, condition: &ResolvedExpr, body: &ResolvedExpr) {
+        let Some(affine::Fold {
+            acc,
+            counter,
+            count,
+            multiplier,
+            modulus,
+            addend,
+        }) = affine::recognize(self.function, condition, body)
+        else {
+            return;
+        };
+        let (Some(acc), Some(counter)) = (self.variables.get(acc), self.variables.get(counter))
+        else {
+            return;
+        };
+        if acc.ty != ResolvedType::I64 || counter.ty != ResolvedType::I64 {
+            return;
+        }
+        let (acc, counter) = (acc.name.clone(), counter.name.clone());
+        let count = match count {
+            affine::Count::Literal(n) => n,
+            affine::Count::Runtime { max_steps } => {
+                self.emit_runtime_affine(&acc, &counter, multiplier, modulus, addend, max_steps);
+                return;
+            }
+        };
+        let (scale, offset) = coefficients::coefficients(count, multiplier, modulus, addend);
+        // On success the ordinary loop immediately exits. Other seeds and
+        // traced executions take the original checked path without changes.
+        self.line("/* checked affine countdown */");
+        self.line(&format!("if (spx_ctx->trace == NULL && {counter} == INT64_C({count}) && {acc} >= 0 && {acc} < INT64_C({modulus})) {{"));
+        self.indent += 1;
+        // A safe source step need not imply a safe product with the
+        // composed scale. Keep the single expression whenever it fits.
+        if scale
+            .checked_mul(modulus - 1)
+            .and_then(|v| v.checked_add(offset))
+            .is_some()
+        {
+            self.line(&format!("{acc} = (int64_t)((UINT64_C({scale}) * (uint64_t){acc} + UINT64_C({offset})) % UINT64_C({modulus}));"));
+        } else {
+            // Sum + bits * term is invariant modulo m. Both operands of
+            // each addition are residues, so even their double fits u64
+            // (m <= INT64_MAX). The scale has at most 63 bits.
+            self.line("/* wide affine product */");
+            self.line(&format!("uint64_t spx_affine_term = (uint64_t){acc};"));
+            self.line(&format!("uint64_t spx_affine_sum = UINT64_C({offset});"));
+            self.line(&format!("for (uint64_t spx_affine_bits = UINT64_C({scale}); spx_affine_bits != 0; spx_affine_bits >>= 1) {{"));
+            self.indent += 1;
+            self.line(&format!("if (spx_affine_bits & UINT64_C(1)) spx_affine_sum = (spx_affine_sum + spx_affine_term) % UINT64_C({modulus});"));
+            self.line(&format!(
+                "spx_affine_term = (spx_affine_term + spx_affine_term) % UINT64_C({modulus});"
+            ));
+            self.indent -= 1;
+            self.line("}");
+            self.line(&format!("{acc} = (int64_t)spx_affine_sum;"));
+        }
+        self.line(&format!("{counter} = INT64_C(0);"));
+        self.indent -= 1;
+        self.line("}");
+    }
+
     pub(super) fn emit_while(
         &mut self,
         condition: &ResolvedExpr,
@@ -389,39 +456,70 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         && item.resume.is_none()
                 })
             });
+        let unmetered_scalar = self.output_profile == NativeOutputProfile::Legacy
+            && !self.semantic_metered
+            && matches!(self.execution, FunctionExecutionId::Monomorphic(_))
+            && self.function.cleanup_plan.lexical_control.is_none();
+        if unmetered_scalar {
+            self.emit_affine_prefix(condition, body);
+        }
+        let paired = unmetered_scalar
+            && countdown::eligible(self.function, condition, body, |callee| {
+                self.functions
+                    .contains_key(&FunctionExecutionId::Monomorphic(callee.clone()))
+            });
+        let previous_find = self.find_interval.take();
+        if unmetered_scalar && !paired {
+            self.find_interval = self.begin_find_interval(body);
+        }
         self.line("for (;;) {");
         self.indent += 1;
         if has_continue {
             let label = self.lexical_loop_label(&target, true)?;
             self.label(&label);
         }
-        let condition_value = self.emit_expr(condition)?;
-        self.require_type(&condition_value.ty, &ResolvedType::Bool, "while condition")?;
-        self.emit_loop_condition_scope_exit(condition)?;
-        self.line(&format!("if (!({})) break;", condition_value.code));
-        self.semantic_charge(
-            crate::cleanup_plan::ExecutionBoundaryKind::LoopIteration,
-            &condition.id,
-        )?;
-        let previous = self.iterator_true_match.take();
-        self.iterator_true_match = certificate
-            .and_then(|item| {
-                crate::hir::iterator_loop::true_body_match(condition, body, &item.latch)
-            })
-            .map(|value| value.id.clone());
-        let body_result = self.emit_expr(body);
-        self.iterator_true_match = previous;
-        let body_value = body_result?;
-        if matches!(body_value.ty, ResolvedType::String) {
-            return Err(backend_error(
-                "discarding an owned string has no admitted native lowering",
-            ));
-        }
-        if body_value.ty != ResolvedType::Never {
-            self.line(&format!("(void)({});", body_value.code));
+        // A C compound statement introduces no break target. The two
+        // sibling scopes can reuse iteration-local temporaries because this
+        // shape declares no bindings, labels, loans or cleanup obligations.
+        // Each step uses the ordinary output sink and pays its full cost.
+        let first_local = self.next_local;
+        for _ in 0..if paired { 2 } else { 1 } {
+            if paired {
+                self.line("{");
+                self.next_local = first_local;
+            }
+            let condition_value = self.emit_expr(condition)?;
+            self.require_type(&condition_value.ty, &ResolvedType::Bool, "while condition")?;
+            self.emit_loop_condition_scope_exit(condition)?;
+            self.line(&format!("if (!({})) break;", condition_value.code));
+            self.semantic_charge(
+                crate::cleanup_plan::ExecutionBoundaryKind::LoopIteration,
+                &condition.id,
+            )?;
+            let previous = self.iterator_true_match.take();
+            self.iterator_true_match = certificate
+                .and_then(|item| {
+                    crate::hir::iterator_loop::true_body_match(condition, body, &item.latch)
+                })
+                .map(|value| value.id.clone());
+            let body_result = self.emit_expr(body);
+            self.iterator_true_match = previous;
+            let body_value = body_result?;
+            if matches!(body_value.ty, ResolvedType::String) {
+                return Err(backend_error(
+                    "discarding an owned string has no admitted native lowering",
+                ));
+            }
+            if body_value.ty != ResolvedType::Never {
+                self.line(&format!("(void)({});", body_value.code));
+            }
+            if paired {
+                self.line("}");
+            }
         }
         self.indent -= 1;
         self.line("}");
+        self.find_interval = previous_find;
         if has_break {
             let label = self.lexical_loop_label(&target, false)?;
             self.label(&label);

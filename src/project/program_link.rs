@@ -30,9 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{
-    load_snapshot_building, ProjectHostAccess, ProjectManifest, ProjectProfile, TEST_CASE_PREFIX,
-};
+use super::{ProjectHostAccess, ProjectManifest, ProjectProfile, TEST_CASE_PREFIX};
 use crate::ast::{Function, ModuleUse, ModuleUseKind, ParamMode, Program, Span, Type};
 use crate::ast::{TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
@@ -40,7 +38,10 @@ use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+pub(super) mod contracts;
+pub(super) mod evidence;
 mod exports;
+mod inventory;
 mod names;
 mod testing;
 mod unreached;
@@ -85,6 +86,7 @@ struct Layout {
 }
 
 struct Part {
+    module: String,
     path: String,
     /// The bytes and the line breaks before the module.
     bytes: usize,
@@ -307,6 +309,42 @@ impl Layout {
         Some((part.path.clone(), moved))
     }
 
+    /// One provider may have several local aliases. Recover only the spelling
+    /// at this call, while the span still addresses the joined source and the
+    /// module's checked name map is available.
+    fn locate_calls(&self, mut errors: Vec<Diagnostic>, names: &[Names]) -> Vec<Diagnostic> {
+        for error in &mut errors {
+            if error.code != "SPX-T225" {
+                continue;
+            }
+            let Some(span) = error.span.filter(|span| span.line > 0) else {
+                continue;
+            };
+            let Some(call) = self.text.get(span.start..span.end) else {
+                continue;
+            };
+            let Some((word, _)) = call.split_once(['<', '(']) else {
+                continue;
+            };
+            let local = word.trim();
+            let module = self.parts.partition_point(|part| part.lines < span.line);
+            let Some(joined) = names
+                .get(module.saturating_sub(1))
+                .and_then(|n| n.values.get(local))
+            else {
+                continue;
+            };
+            error.message = error
+                .message
+                .replace(&format!("`{joined}`"), &format!("`{local}`"))
+                .into();
+            if let Some(help) = &mut error.help {
+                *help = help.replace(&format!("`{joined}<"), &format!("`{local}<"));
+            }
+        }
+        self.locate(errors)
+    }
+
     fn locate(&self, errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
         errors
             .into_iter()
@@ -340,37 +378,40 @@ impl Layout {
 /// checked their paths and their canonical text; the program is verified from
 /// the bytes read here.
 fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
-    let mut held = None;
-    let loaded = load_snapshot_building(
+    with_held_program(manifest_path, |_, program| Ok(program))
+}
+
+struct Inputs {
+    manifest: ProjectManifest,
+    sources: Vec<SemanticWorkspaceSource>,
+}
+
+fn with_held_program<T>(
+    manifest_path: &Path,
+    operation: impl FnOnce(&mut super::ProjectSnapshot<Inputs>, ProjectProgram) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
+    let (snapshot, ()) = super::snapshot_building::load_snapshot_building_with_controls(
         manifest_path,
         ProjectHostAccess::Generic,
-        |manifest, sources| {
-            held = Some((manifest, sources));
-            Err::<(Arc<super::ProjectRevision>, ()), Vec<Diagnostic>>(Vec::new())
+        |manifest, mut sources, _| {
+            if manifest.project_profile() != ProjectProfile::ScalarV1
+                || !manifest.law_sources().is_empty()
+                || !manifest.rust_async_exports().is_empty()
+            {
+                return Err(Refusal::new());
+            }
+            // The modules of `std.*` are in the compiler, those of other packages in
+            // the files that the manifest lists.
+            super::standard_dependencies::extend_sources(&manifest, &mut sources)?;
+            Ok::<_, Refusal>((Arc::new(Inputs { manifest, sources }), ()))
         },
-    );
-    if let Err(errors) = loaded {
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-    }
-    let Some((manifest, mut sources)) = held else {
-        return Err(Refusal::new());
-    };
-    if manifest.project_profile() != ProjectProfile::ScalarV1
-        || !manifest.law_sources().is_empty()
-        || !manifest.rust_async_exports().is_empty()
-    {
-        return Err(Refusal::new());
-    }
-    // The modules of `std.*` are in the compiler, those of other packages in
-    // the files that the manifest lists.
-    super::standard_dependencies::extend_sources(&manifest, &mut sources)?;
-    let root = std::fs::canonicalize(manifest_path)
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
-    link_sources(&manifest, &sources, root)
+    )?;
+    super::with_snapshot_operation(snapshot, |held| {
+        let inputs = &held.revision;
+        let program = link_sources(&inputs.manifest, &inputs.sources, held.root.clone())?;
+        held.recheck()?;
+        operation(held, program)
+    })
 }
 
 fn link_sources(
@@ -427,12 +468,12 @@ fn link_sources(
         |diagnostics: &[Diagnostic]| diagnostics.iter().any(|item| item.severity.is_error());
     let analysis = crate::verify::analyze(&whole);
     if failed(&analysis.diagnostics) {
-        return Err(layout.locate(analysis.diagnostics));
+        return Err(layout.locate_calls(analysis.diagnostics, &names));
     }
     let checked = analysis.resolved.ok_or_else(Refusal::new)?;
     let selected = crate::verify::verify(&program);
     if failed(&selected) {
-        return Err(layout.locate(selected));
+        return Err(layout.locate_calls(selected, &names));
     }
     Ok(ProjectProgram {
         name: manifest.name().to_owned(),
@@ -553,6 +594,7 @@ fn parse<'a>(
             })
             .collect();
         layout.parts.push(Part {
+            module: program.module.clone(),
             path: source.path.clone(),
             bytes,
             lines,
@@ -951,6 +993,15 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
     })
 }
 
+fn symbolic_callback_effect(function: &Function, effect: &str) -> bool {
+    effect.strip_prefix("callback.").is_some_and(|name| {
+        function
+            .params
+            .iter()
+            .any(|param| param.name == name && matches!(param.ty, Type::Function { .. }))
+    })
+}
+
 /// Each module states its own authority, and the entry module states that of
 /// the program: the own modules `reached` permit no more, and what they use of
 /// a dependency needs no more.
@@ -962,10 +1013,9 @@ fn check_authority(
     for module in modules {
         let program = &module.program;
         for function in program.functions.iter().chain(methods(program)) {
-            let missing = function
-                .effects
-                .iter()
-                .find(|effect| !program.permits.contains(effect));
+            let missing = function.effects.iter().find(|effect| {
+                !symbolic_callback_effect(function, effect) && !program.permits.contains(effect)
+            });
             if let Some(effect) = missing {
                 return Err(vec![Diagnostic::error(
                     "SPX-G172",
@@ -1000,10 +1050,9 @@ fn check_authority(
             .iter()
             .filter(|function| names.contains(&function.name));
         for function in functions.chain(methods(program)) {
-            let missing = function
-                .effects
-                .iter()
-                .find(|effect| !entry.permits.contains(effect));
+            let missing = function.effects.iter().find(|effect| {
+                !symbolic_callback_effect(function, effect) && !entry.permits.contains(effect)
+            });
             if let Some(effect) = missing {
                 return Err(vec![Diagnostic::error(
                     "SPX-G172",

@@ -72,7 +72,9 @@ host imports, cleanup schemas, and public descriptors remain unchanged. This
 profile does not admit owning captures, capturing another callable, nested
 anonymous closures, public callable ABI, or a consuming iterator protocol.
 The separately implemented iterator protocols do not change this closure
-profile's creation or invocation meaning.
+profile's creation or invocation meaning. The [static alias rule](CLOSURES-V1.md)
+resolves direct calls in nongeneric functions before capture analysis.
+It adds no callable slot to the environment.
 
 ## Required evidence
 

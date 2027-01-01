@@ -456,3 +456,128 @@ the pinned offline tokenizers from the repository root.
 R=benchmarks/cross-language-v1/rattle
 python3 -IB "$R/indexed_context.py" --recount "$R/indexed-context-tokens.json" | cmp - "$R/indexed-context-tokens.json"
 ```
+
+## Tagged answers
+
+The [scalar prefix review](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+asks whether another count would pass the same contract. The
+[AILANG comparison](../../../docs/AILANG-THIRTY-SIXTH-REVIEW.md) checks
+functions over tagged values. Combining those questions gives a new
+SEMAPRAX test. Can the contract permit a different case or payload even
+when every function passed verification?
+
+[Run the checker](../../../scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-variant-answer)
+or reproduce both observations with [variant_unique.py](variant_unique.py).
+Use a private scratch directory, an absolute compiler path, a Python
+environment with Z3 5.5.0.0 and one with tiktoken 0.12.0 and the pinned
+local vocabulary. Set `TIKTOKEN_CACHE_DIR` to that cache.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_unique.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Some guarantee | Decision | Source tokens | Full tokens | Verified verdict tokens | Verdict bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `n == x` | Ambiguous at zero | 233 | 2,383 | 112 | 350 |
+| `n == x && x != 0` | Unique | 238 | 2,346 | 106 | 345 |
+
+Local arm64 macOS measurement with cached compiler SHA-256
+`9e42ffeed496ce8291851722d920187dafa83d1de8011d0edf0440b9831e1084`.
+Each verdict required a byte-exact replay of the full receipt. Counts
+use `cl100k_base` on complete UTF-8 bytes including digests. The verdict
+omits the witness. These numbers measure response size for two SEMAPRAX
+contracts. Neither Rattle nor AILANG ran in this experiment.
+
+## Grouped variant cases
+
+Can a shorter match keep the same guarantees? The
+[classifier](../../../scripts/graph_review/variant-groups.spx) groups
+Red, Green and Blue under one guard. Its postcondition names each color
+separately. The [measurement](variant_groups.py) expands the group in a
+private copy and formats all inputs with the same compiler. Each correct
+module proved six obligations across the classifier and its caller.
+Changing only the Green arm from 1 to 2 failed the classifier's guarantee
+for Green with the flag set. A fresh interpreter wrapper reproduced it.
+
+Use the [environment above](#tagged-answers) with both encodings cached.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_groups.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Canonical input | Source bytes | Source tokens | Full receipt tokens | Verified verdict tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Shared guard | 694 | 211 | 2,118 / 2,139 | 89 / 90 |
+| Separate guards | 760 | 226 | 2,108 / 2,130 | 98 / 98 |
+| Wrong Green arm | 760 | 226 | 2,691 / 2,728 | 106 / 109 |
+
+The [local arm64 macOS record](variant-group-tokens.json) binds each
+source, compiler graph, full proof report and verified verdict. Counts
+use cl100k_base then o200k_base, including digests and final newlines.
+Source counts agreed across encodings. Grouping saved 15 input tokens.
+The two successful full reports each used 4,829 bytes and their verdicts
+each used 293 bytes. Different digests can change token counts even when
+byte counts match. Each verdict required exact replay. These are
+SEMAPRAX source and response sizes. No competing compiler ran here.
+
+## Tagged word results
+
+A guarantee can fix the tag and still leave a payload ambiguous. The
+[low-byte function](../../../scripts/graph_review/variant-words.spx)
+always returns `Some` with the low eight bits of its signed input. The
+first guarantee allows either those bits or zero. The second requires
+those bits exactly. Removing the second guarantee leaves the same body
+and both functions still prove. For input 191 the concrete evaluator
+reproduced `Some(191)` and accepted `Some(0)` under the weaker contract.
+The exact contract rules out any second result for every signed input.
+
+Use the [environment above](#tagged-answers) with both encodings cached.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/variant_words.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Guarantee | Source tokens | Full bytes | Full tokens | Verdict bytes | Verdict tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact | 196 | 5,179 | 2,256 / 2,278 | 347 | 114 / 114 |
+| Allows zero | 158 | 5,226 | 2,269 / 2,294 | 352 | 113 / 115 |
+
+The [driver](variant_words.py) formats private copies, checks the
+alternative independently against the low byte, and requires byte-exact
+replay before counting a verdict. The [local macOS record](variant-word-tokens.json)
+includes the compiler digest, graph identities and full witness. Token
+counts cover the complete UTF-8 output in cl100k_base then o200k_base.
+The compact verdict omits the witness. This measures SEMAPRAX response
+size only. No competing compiler ran here.
+
+## Recursive answers
+
+The [Rattle review](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md) asked
+whether a contract determines a single result. Apply that question to the
+[tagged countdown](../../../docs/AILANG-THIRTY-SIXTH-REVIEW.md) using
+the [shift version](../../../scripts/graph_review/variant-bit-countdown.spx).
+A single Boolean in the postcondition decides whether Idle may become
+Tick(0). Both versions prove the function and its caller by induction.
+The weaker version permits two answers for Idle. This is a difference
+in the promises a caller can use. The executable body stays identical.
+
+```sh
+"$TOKEN_PYTHON" -IB benchmarks/cross-language-v1/rattle/recursive_answers.py \
+  --compiler "$SPX" --proof-python "$PYTHON" --scratch "$TMPDIR"
+```
+
+| Contract | Source tokens | Full bytes | Full tokens | Verdict bytes | Verdict tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Preserves Idle | 305 | 5,772 | 2,447 / 2,473 | 348 | 108 / 109 |
+| Also allows Tick(0) | 305 | 5,982 | 2,509 / 2,540 | 353 | 115 / 117 |
+
+The [driver](recursive_answers.py) formats both private copies, checks
+the answer pair and verifies each full receipt before counting tokens.
+The [local record](recursive-answer-tokens.json) includes the compiler
+and graph digests and both proposed results. Counts use tiktoken
+0.12.0 with cl100k_base followed by o200k_base. The verdict omits the
+pair and binds the full receipt. This measures local SEMAPRAX report
+size. No competing compiler ran in this experiment.

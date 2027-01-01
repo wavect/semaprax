@@ -54,7 +54,7 @@ semaprax verify <subject> <change> <capsule.json>
 semaprax verify <manifest> <image.json>
 ```
 
-The last operand is always the capsule to replay. The front reads it once,
+For these evidence routes, the last operand is always the capsule to replay. The front reads it once,
 takes its top-level string `schema`, and selects the verifier that owns that
 schema for that operand count. It then hands the same paths, unchanged and in
 the same order, to that verifier, which re-reads and independently replays
@@ -105,6 +105,97 @@ beyond reading `schema`, does not apply, publish, or lock anything, and does
 not introduce a new evidence format. Evidence capsules still carry no
 authority ([AGENTS.md](https://github.com/wavect/semaprax/blob/main/AGENTS.md)); a passing `verify` is proof data for the
 route that owns it, nothing more.
+
+### Inspect the locked contract source
+
+`semaprax verify --contract-source semaprax.toml` prints the checked scalar
+entry as a `semaprax.contract-source.v1` JSON object with `authority` set to
+`none`. Its `project` binding is the one used by locked scalar proofs.
+The `source` field discloses the projected application and provider code.
+It is intended for local tools such as [backend replay](../scripts/verification_audit/BACKENDS.md).
+The command requires the existing valid lock, validates the projected graph
+and rechecks the held inputs before returning. It runs no solver or backend.
+Refusal exits 2. A successful projection alone proves no contracts.
+
+### Find a body for a fault trial
+
+`semaprax verify --fault-targets FILE` takes one module or the locked
+scalar `semaprax.toml`. The output is `semaprax.fault-targets.v1` with
+`authority` set to `none`, SHA-256 of exact source bytes in `source`, graph
+`revision` and `targets` sorted by declaration ID. Each row gives the explicit
+`id` and UTF-8 byte offsets from `start` inclusive to `end` exclusive for
+the braced body. For a project the offsets cover the contract projection
+and the response also includes the `project` binding. The source limit is
+1 MiB and the response limit is 4 MiB. Refusal exits 2. Discovery alone
+does not establish eligibility for a proof. See [body selection](../scripts/graph_review/VERIFY-CONTRACTS.md#choose-a-body-by-stable-id)
+and [coverage by generic instance](../scripts/graph_review/VERIFY-CONTRACTS.md#challenge-a-generic-implementation).
+
+### Verify contracts in one source module
+
+```sh
+semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXISTING_DIR [--full|--explain] [--replay RECEIPT] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]
+```
+
+Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
+and an existing private scratch parent. The compiler carries its own
+checker and performs no dependency downloads or PATH lookup. The default
+JSON summary lists functions and their verification status. Use `--full`
+for a replayable report and `--replay RECEIPT` to compare a fresh report
+against the exact prior bytes before printing the requested projection.
+Use `--explain` to include up to eight replayed failures in the summary.
+These can disclose input values. The verifier process has a 120,000 ms
+deadline by default. Set `--timeout-ms` to an integer from 1 to 300,000.
+A timeout or oversized response exits 2 without publishing a proof.
+
+Use [`--faults MANIFEST`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-whether-contracts-reject-known-bugs)
+to check known incorrect bodies against proved scalar contracts. Works on
+standalone and locked scalar entries. `--strict-coverage` requires a
+rejected fault for every concrete proof root. A surviving fault exits 4.
+Use this mode separately from exercise, list laws and record ranks.
+
+Use [`--exercise`](../scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+to compare predictions with the interpreter. Supported inputs include
+scalar countdowns, flat records and flat Copy variants. Acyclic records
+can carry `i64`, `bool`, `string` and an `Option` of any of these types.
+The runtime witness limit is 256 UTF-8 bytes per text field. Scalar roots
+in the same module also receive their own coverage rows.
+A pure unary function taking an `i64`, a `bool` or a flat tuple of these
+types can [return a tuple](TUPLES-V1.md#prove-the-order-of-a-result).
+The receipt includes each field ID and its expected value in order.
+For a recursive Copy variant module, `--variant-induction` selects the same
+guarded induction engine as the graph checker. Repeat that option on replay.
+It applies to standalone modules and excludes list laws, record ranks and
+fault injection. `--exercise-limit N`
+sets a total of 1 through 128 executions, default 32. `--strict-coverage`
+requires coverage of each proved concrete function. A disagreement exits 3.
+Exercise and list laws are separate profiles.
+
+Add `--exercise-seed N` to mix reproducible property samples with boundary
+cases. Use a canonical unsigned decimal integer from 0 to 18446744073709551615
+and repeat it on replay. The full receipt and summary bind the seed as a
+decimal string, sampling policy and digest of the compiler's draws.
+Preconditions, proof scope and execution limits still apply.
+
+Use [`--list-laws`](../scripts/graph_review/VERIFY-CONTRACTS.md#prove-map-and-filter-lengths)
+to check length and capacity for concrete map and filter calls. This option
+has separate summary and receipt schemas and excludes `--record-rank`.
+Use the same option for replay.
+
+For [mutually recursive record functions](../scripts/graph_review/VERIFY-CONTRACTS.md#choose-rank-fields-for-a-recursive-group),
+repeat `--record-rank` with the explicit function and field IDs for each
+member. Field order within each function sets lexicographic priority.
+Use the same selections for replay.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Proved within the reported scope |
+| 2 | Refused input, tool error or stale receipt |
+| 3 | Refuted |
+| 4 | Incomplete, including unsupported declarations |
+
+[Contract verification](../scripts/graph_review/VERIFY-CONTRACTS.md)
+describes the admitted profiles. The result carries no authority and
+covers only the checked module and the listed obligations.
 
 ## `semaprax agent`
 
@@ -223,16 +314,50 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
+semaprax package catalog --out DIR --issued N --expires N SUBJECT...
+semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]
+semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]
 semaprax package report <file> [--max-bytes N]
 semaprax package lock <subject.json>... [--max-bytes N]
 semaprax package resolve <subject.json>... --require <package>:<range> [--require ...] --target <native64|wasm32> [--allow-capability <capability>]... [--max-bytes N]
 ```
 
-`package` is the 1.0 namespace over the offline package routes. Each
-subcommand is rewritten to its long-form command (`package-report`,
-`package-lock`, `package-resolve`) with the same operands and re-enters the
-dispatcher, so stdout, stderr, and status are the owning route's own; the
-grammar, bounds, and diagnostics of [Package Report v1](PACKAGE-REPORT-V1.md),
+Use the [source catalog workflow](PACKAGE-SOURCE-CATALOG-V1.md) for a
+fresh consumer. Choose an independent raw index digest and a trusted time
+in Unix seconds. Only the HTTPS form requires and accepts `--allow-network`.
+`install` creates a new locked project. It exposes no package executables.
+
+`package subject` packages one self-contained source file as a verified
+[Subject v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). It derives the package
+name from the checked module and uses the caller's exact version. The
+[Report v2](PACKAGE-REPORT-V2.md) includes the canonical source. The
+command supplies empty dependency and capability lists and emits exact
+envelope bytes on stdout without a final newline. Redirect them to a
+fresh file. With `--minimum-compiler` the command emits a
+[Subject v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler)
+that carries that explicit SemVer requirement. Use these subjects with
+`semaprax resolve` and Project commands. The command performs no
+publication or dependency acquisition.
+See [import a generic function](PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
+for a working example.
+
+`package instances` reads a directory or manifest and emits the existing
+[function instance inventory](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md)
+as one JSON line. The CLI default is 32 rows per page with a 1 MiB ceiling.
+Use a page size from 1 to 128 and pass the previous `next_cursor` with
+the same page size. Selection covers retained instances, including test
+code. Use `--require` with an exact `instance_id` to require membership
+in the linked entry program for that template, independently of the page.
+A missing template or required instance gives `SPX-G227`. An out-of-range
+page size gives `SPX-G228` and a stale cursor gives `SPX-G229`.
+Verify the project lock explicitly when using a pinned deployment.
+
+The original `report`, `lock` and `resolve` subcommands each use their
+long-form command (`package-report`, `package-lock`, `package-resolve`)
+with the same operands and return its stdout, stderr and status. The
+grammar, bounds and diagnostics of [Package Report v1](PACKAGE-REPORT-V1.md),
 [Offline Package Lock v1](OFFLINE-PACKAGE-LOCK-V1.md), and
 [Offline Package Resolver v1](OFFLINE-PACKAGE-RESOLVER-V1.md) are unchanged.
 The usage recovery hint printed after a rejected invocation names the verb

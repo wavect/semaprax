@@ -1,0 +1,16 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "consumer"
+version = "0.1.0"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = ["consumer.main"]
+
+[dependencies]
+std.list = "^0.1.0"

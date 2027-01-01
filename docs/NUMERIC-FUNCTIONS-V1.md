@@ -96,6 +96,28 @@ Operators of one level group from the left.
 - `&` before a value or a type is not an operator. It keeps `SPX-P002`; pass the
   name alone.
 
+### A fixed low-word multiplier
+
+For a fixed multiplier of 31, the following expression returns the
+unsigned low word of the mathematical `acc × 31 + n` for any two signed
+`i64` inputs. Use it when writing a small standalone module.
+
+```semaprax
+let mask = 4294967295;
+(acc & mask) * 31 + (n & mask) & mask
+```
+
+The two input masks bound the product and sum by 31 × (2³² − 1) and
+32 × (2³² − 1) respectively. Both fit in `i64`. Replacing either
+operand by its low word preserves the residue, and the final mask
+selects that residue. Masking only the final result would leave a
+checked overflow at `acc = 9223372036854775807`.
+
+This bound depends on the multiplier. For an arbitrary signed factor
+use [`std.num.overflow.wrapping_mul_add_u32`](STANDARD-LIBRARY-V1.md#low-word-multiply-add).
+The [standalone comparison](BEND2-REVIEW.md#fixed-multiplier-source-cost)
+measures the cost of the two spellings.
+
 ## Ordering and magnitude on `i64`
 
 | Name | Persistent identity | Signature | Meaning |
@@ -266,12 +288,38 @@ are the same on every engine.
   no function can repair.
 - `f64_sin(f64_pi())` is `1.2246467991473532e-16`, the right value for that
   argument, which is not exactly `pi`.
-- **Cost on the interpreter:** about 190 steps for a sine up to `pi / 4`, 260 up to
+- **Cost on the interpreter:** about 155 steps for a sine up to `pi / 4`, 235 up to
   a million and 900 to 1,450 above; 470 for `f64_atan2`, 640 for `f64_asin`; 60 to
   390 for the hyperbolic functions.
 - The source also brings `f64_circle_part`, `f64_two_over_pi_digit`,
   `f64_angle_of_legs`, `f64_other_leg`, `f64_eighth_angle` and their `_low` parts,
   which are not meant to be called by name.
+
+#### Measuring angle reduction
+
+After reducing the angle to a quarter turn and a remainder, sine and cosine
+evaluate only the polynomial needed in that quadrant. Tangent still uses both
+polynomials and their compensation terms. The extra selection costs interpreter
+steps for tangent. For example, a call through a one-argument wrapper gave the
+following counts in [the focused replay](../scripts/opt3530.py) for #3530.
+Each pair shows the count at `4d0a2360d` followed by the count at `fd2b565af`.
+
+| Input | Sine | Cosine | Tangent |
+| --- | ---: | ---: | ---: |
+| 0.5 | 184 → 153 | 189 → 164 | 273 → 288 |
+| 1.0 | 250 → 225 | 253 → 222 | 341 → 356 |
+| 3.0 | 254 → 223 | 259 → 234 | 342 → 357 |
+| 4.5 | 254 → 229 | 258 → 227 | 344 → 359 |
+| 1000000.0 | 253 → 230 | 258 → 241 | 342 → 365 |
+| 1.0e22 | 958 → 941 | 962 → 939 | 1048 → 1071 |
+
+All 18 interpreter results matched bit for bit. The native replay on macOS
+arm64 starts at `x = 1.0` and repeats `x = f(x) * 0.5 + 0.3` one million
+times. After one warmup per executable, ten alternating pairs gave median
+nanoseconds per turn of 27.36 → 26.68 for sine, 26.95 → 26.89 for cosine,
+and 53.93 → 54.45 for tangent. This includes process launch and printing the
+final value, which matched for each pair. The timings overlap. They establish
+neither a general native speedup nor a ranking against another language.
 
 ### Statistics of a vector
 

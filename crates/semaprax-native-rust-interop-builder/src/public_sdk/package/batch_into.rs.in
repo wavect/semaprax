@@ -1,0 +1,44 @@
+/// Reuse initialized result storage. Only successfully returned values replace slots.
+pub mod batch_into{
+#![forbid(unsafe_code)]
+#[derive(Debug,Eq,PartialEq)]
+pub enum BatchError{
+OutputTooShort{requested:usize,available:usize},
+Inconclusive,
+Insufficient{requested:usize,maximum:u32},
+Call{completed:usize,error:super::NativeRustSdkCallError},
+}
+impl ::core::fmt::Display for BatchError{
+fn fmt(&self,f:&mut ::core::fmt::Formatter<'_>)->::core::fmt::Result{
+match self{
+Self::OutputTooShort{requested,available}=>write!(f,"requested {requested} results, buffer has {available} slots"),
+Self::Inconclusive=>f.write_str("crossing estimate exceeds the SDK limit"),
+Self::Insufficient{requested,maximum}=>write!(f,"requested {requested} calls, capacity covers {maximum}"),
+Self::Call{completed,error}=>write!(f,"batch failed after {completed} completed calls ({error})"),
+}
+}}
+impl ::std::error::Error for BatchError{
+fn source(&self)->Option<&(dyn ::std::error::Error+'static)>{
+match self{Self::Call{error,..}=>Some(error),_=>None}
+}}
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
+pub fn $method<H:super::NativeRustSdkImports>(
+sdk:&mut super::NativeRustSdk<H>,items:&[super::named::$method],output:&mut [$ty]
+)->Result<(),BatchError>{
+if items.is_empty(){return Ok(())}
+if output.len()<items.len(){
+return Err(BatchError::OutputTooShort{requested:items.len(),available:output.len()})
+}
+spx_admit_batch!(sdk,items,$cost);
+for (completed,(_item,slot)) in items.iter().zip(output).enumerate(){
+match sdk.$method($(_item.$field),*){
+Ok(value)=>*slot=value,
+Err(error)=>return Err(BatchError::Call{completed,error}),
+}
+}
+Ok(())
+}
+}}
+spx_scalar_exports!();
+}

@@ -128,6 +128,24 @@ impl<'v, 'p> Resolver<'v, 'p> {
             &function.payload().return_type,
             function.payload().span,
         )?;
+        if let Some(first) = function.payload().params.first() {
+            if matches!(&first.ty, crate::ast::Type::Named { name, .. } if name == "Option")
+                && super::generic_result::option_slot(
+                    &self.resolve_function_type_ref(function, &first.ty, first.span)?,
+                    &self.declarations.held_identity(&function.payload().stable_id),
+                    function.payload().type_parameters.len(),
+                )
+            {
+                return Ok(super::generic_variant::arguments(arguments));
+            }
+        }
+        if super::generic_result::option_slot(
+            &result_type,
+            &self.declarations.held_identity(&function.payload().stable_id),
+            function.payload().type_parameters.len(),
+        ) {
+            return Ok(super::generic_variant::arguments(arguments));
+        }
         if super::generic_result::slot(
             &result_type,
             &self

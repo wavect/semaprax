@@ -1,0 +1,18 @@
+Repair two checkout predicates in this multi-file application. Adults have age at least 18. Discounts apply when the total is at least 100. The public case (18, 100) must return 3 where bit 0 means adult and bit 1 means discount. Return only a JSON object with exactly "adult" and "discounted" string fields containing replacement expressions for the two function bodies. Use a boolean literal or compare the parameter with an unsigned decimal integer from 0 through 255, with one space on either side of the comparison operator. No tools, explanation or other edits. One reply of at most 4096 UTF-8 bytes.
+
+--- app.ail ---
+module app
+import std/io (println)
+import age (adult)
+import discount (discounted)
+pure func checkout_flags(age: int, total: int) -> int =
+  (if adult(age) then 1 else 0) + (if discounted(total) then 2 else 0)
+export func main() -> () ! {IO} { println(show(checkout_flags(18, 100))) }
+
+--- age.ail ---
+module age
+export pure func adult(age: int) -> bool = age > 18
+
+--- discount.ail ---
+module discount
+export pure func discounted(total: int) -> bool = total > 100

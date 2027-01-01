@@ -238,6 +238,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &["std.bytes"],
     },
     BundledPackage {
+        name: "std.list",
+        path: "dependencies/std.list/0.1.0/list.spx",
+        source: include_str!("../../std/list/src/list.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.log",
         path: "dependencies/std.log/0.1.0/log.spx",
         source: include_str!("../../std/log/src/log.spx"),
@@ -282,6 +288,12 @@ const PACKAGES: &[BundledPackage] = &[
         name: "std.num.overflow",
         path: "dependencies/std.num.overflow/0.1.0/overflow.spx",
         source: include_str!("../../std/num-overflow/src/overflow.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.option",
+        path: "dependencies/std.option/0.1.0/option.spx",
+        source: include_str!("../../std/option/src/option.spx"),
         dependencies: &[],
     },
     BundledPackage {

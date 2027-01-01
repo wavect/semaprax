@@ -3,12 +3,15 @@ use super::*;
 impl GraphView<'_> {
     pub(super) fn static_text(&self) -> bool {
         match self {
-            Self::Module { static_text } | Self::Context { static_text, .. } => *static_text,
+            Self::Library { static_text }
+            | Self::Module { static_text }
+            | Self::Context { static_text, .. } => *static_text,
         }
     }
 }
 pub(super) fn view_json(view: &GraphView<'_>) -> String {
     match view {
+        GraphView::Library { .. } => r#"{"kind":"library"}"#.to_owned(),
         GraphView::Module { .. } => "{\"kind\":\"module\"}".to_owned(),
         GraphView::Context {
             root,

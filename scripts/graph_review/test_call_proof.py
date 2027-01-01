@@ -25,6 +25,131 @@ class ProofTests(unittest.TestCase):
         ]
         return f
 
+    def test_unknown_can_only_recover_a_concrete_counterexample(self):
+        import z3
+
+        check = call_proof.fails_at_domain_input
+        x = z3.BitVec("x", 64)
+        b = z3.Bool("b")
+        self.assertTrue(check([x < 0, b], [x, b], [str(-(1 << 63)), "true"]))
+        self.assertFalse(check([x != 0, x == 0], [x], ["0"]))
+        self.assertFalse(check([x == 0, b], [x], ["0"]))
+        self.assertFalse(check([z3.Or(x == 0, b)], [x], ["0"]))
+        self.assertFalse(check([b], [b], ["false"]))
+        for text in ("-0", "00", "true", str(1 << 63), str(-(1 << 63) - 1)):
+            self.assertFalse(check([x == x], [x], [text]))
+        for candidate, status in [("0", "refuted"), ("1", "incomplete")]:
+            f = self.checked(binary("/", integer(1), place("x")))
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[("sat", [candidate]), ("unknown", None)],
+            ) as solver:
+                row = call_proof.prove({"f": f}, "f", reuse_domain=True)
+                self.assertEqual(row["status"], status)
+                self.assertEqual(solver.call_count, 2)
+        with patch.object(
+            call_proof,
+            "_check",
+            side_effect=[("sat", ["0"]), ("unsat", None), ("unknown", None)],
+        ):
+            row = call_proof.prove(
+                {"f": self.checked(integer(1))}, "f", reuse_domain=True
+            )
+            self.assertEqual(row["obligations"][-1]["status"], "refuted")
+
+    def test_direct_postcondition_retry_preserves_order_and_query(self):
+        f = self.checked()
+        f["ensures_graph"].append(dict(boolean(False), id="later"))
+        for retry, expected in [
+            (("unknown", None), ["incomplete", "blocked"]),
+            (("unsat", None), ["proved", "refuted"]),
+        ]:
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[
+                    ("sat", ["0"]),
+                    ("unsat", None),
+                    ("unknown", None),
+                    retry,
+                    ("sat", ["0"]),
+                ],
+            ) as solver:
+                row = call_proof.prove(
+                    {"f": f}, "f", reuse_domain=True, retry_ensures=True
+                )
+            self.assertEqual([o["status"] for o in row["obligations"][-2:]], expected)
+            first, second = solver.call_args_list[2:4]
+            self.assertIs(first.args[0], second.args[0])
+            self.assertIs(first.args[1], second.args[1])
+            self.assertEqual(second.kwargs, {"direct_smt": True})
+
+    def test_direct_body_retry_keeps_the_same_safety_goal(self):
+        for retry, expected in [
+            (("unknown", None), ["incomplete", "blocked"]),
+            (("unsat", None), ["proved", "proved"]),
+            (("sat", ["0"]), ["refuted", "blocked"]),
+        ]:
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[("sat", ["0"]), ("unknown", None), retry, ("unsat", None)],
+            ) as solver:
+                row = call_proof.prove({"f": self.checked()}, "f", retry_body=True)
+            self.assertEqual([o["status"] for o in row["obligations"][1:]], expected)
+            first, second = solver.call_args_list[1:3]
+            self.assertIs(first.args[0], second.args[0])
+            self.assertIs(first.args[1], second.args[1])
+            self.assertEqual(second.kwargs, {"direct_smt": True})
+
+    def test_split_body_safety_requires_all_parts(self):
+        import z3
+        import call_terms
+        import body_terms
+
+        f = self.checked()
+        f["requires_graph"] = [dict(boolean(True), id="guard")]
+        terms = call_terms.lower({"f": f}, "f")
+        first, second = z3.Bools("a b")
+        goal = z3.And(first, z3.Implies(first, second))
+
+        def lower(ns, key):
+            return body_terms.Terms(
+                terms.args, terms.pre, (terms.body[0], goal), terms.post
+            )
+
+        for last, expected in [
+            (("unknown", None), "incomplete"),
+            (("sat", ["0"]), "refuted"),
+            (("unsat", None), "proved"),
+        ]:
+            with patch.object(
+                call_proof,
+                "_check",
+                side_effect=[
+                    ("unsat", None),
+                    ("sat", ["0"]),
+                    ("unknown", None),
+                    ("unknown", None),
+                    ("unsat", None),
+                    last,
+                    ("unsat", None),
+                ],
+            ) as solver:
+                row = call_proof.prove({"f": f}, "f", lower=lower, retry_body=True)
+            self.assertEqual(row["status"], expected)
+            whole, _, left, right = solver.call_args_list[2:6]
+            for part, term in zip((left, right), goal.children()):
+                self.assertEqual(len(part.args[0]), 2)
+                self.assertIs(part.args[0][0], whole.args[0][0])
+                self.assertTrue(z3.eq(part.args[0][-1], z3.Not(term)))
+                self.assertIs(part.args[1], whole.args[1])
+                self.assertEqual(part.kwargs, {"direct_smt": True})
+            if expected != "proved":
+                self.assertEqual(row["obligations"][2]["stopped_at_part"], 1)
+                self.assertEqual(row["obligations"][3]["status"], "blocked")
+
     def test_domain_and_core(self):
         f = self.checked()
         f["requires_graph"] = [

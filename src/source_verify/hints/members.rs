@@ -100,9 +100,35 @@ pub(in crate::source_verify) fn method(
     ))
 }
 
+pub(in crate::source_verify) fn field_declaration(error: Diagnostic, name: &str) -> Diagnostic {
+    if super::super::diagnostics::reserved_identifier(name) {
+        error.with_help(format!(
+            "`{name}` is reserved. Choose an unused name such as `{name}_`, keep any explicit `@id` and update field uses."
+        ))
+    } else {
+        error
+    }
+}
+
+pub(in crate::source_verify) fn field<'a>(
+    error: Diagnostic,
+    name: &str,
+    declared: Option<&[FieldDeclaration]>,
+    supplied: impl ExactSizeIterator<Item = &'a str>,
+) -> Diagnostic {
+    let mut diagnostic = spelling(error, name, declared, supplied);
+    if super::super::diagnostics::reserved_identifier(name) {
+        let advice = diagnostic.help.take().unwrap_or_else(|| {
+            format!("Use the declared field name. If defining it, choose an unused spelling such as `{name}_`.")
+        });
+        diagnostic.help = Some(format!("`{name}` is reserved. {advice}"));
+    }
+    diagnostic
+}
+
 /// In constructors and patterns, look at the entire written list. A field
 /// appearing later in the source is just as unavailable as an earlier one.
-pub(in crate::source_verify) fn field<'a>(
+fn spelling<'a>(
     error: Diagnostic,
     name: &str,
     declared: Option<&[FieldDeclaration]>,

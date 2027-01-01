@@ -306,11 +306,14 @@ pub(super) fn check_type_identities<'p>(
                     ));
                 }
                 if !source_identifier(&field.name) {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-S110",
-                        format!("`{}` is not a valid field identifier", field.name),
-                        field.name_span,
+                    diagnostics.push(crate::source_verify::hints::members::field_declaration(
+                        error(
+                            program,
+                            "SPX-S110",
+                            format!("`{}` is not a valid field identifier", field.name),
+                            field.name_span,
+                        ),
+                        &field.name,
                     ));
                 }
                 if !field_names.insert(field.name.as_str())
@@ -473,11 +476,14 @@ pub(super) fn check_type_identities<'p>(
                         ));
                     }
                     if !source_identifier(&field.name) {
-                        diagnostics.push(error(
-                            program,
-                            "SPX-S110",
-                            format!("`{}` is not a valid case field identifier", field.name),
-                            field.name_span,
+                        diagnostics.push(crate::source_verify::hints::members::field_declaration(
+                            error(
+                                program,
+                                "SPX-S110",
+                                format!("`{}` is not a valid case field identifier", field.name),
+                                field.name_span,
+                            ),
+                            &field.name,
                         ));
                     }
                     if !field_names.insert(field.name.as_str())

@@ -36,19 +36,41 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
     return evidence
 
 
-def _checked_graph(info, nodes, root, item, variants, profile):
+def _checked_graph(
+    info, nodes, root, item, variants, profile, *, allow_bitwise=False, folds=None
+):
     require(
         info["schema"]
         in (
             "semaprax.graph.v10",
             "semaprax.graph.v14",
             "semaprax.graph.v15",
+            "semaprax.graph.v16",
+            "semaprax.graph.v17",
             "semaprax.graph.v34",
-            *(("semaprax.graph.v16",) if variants else ()),
         ),
         "unsupported graph schema",
     )
-    worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
+    if variants and allow_bitwise:
+        require(
+            info["schema"] in call_inventory.VARIANT_WORD_SCHEMAS,
+            "invalid variant word profile",
+        )
+    if folds:
+        import fold_replay
+
+        require(
+            not variants and profile is None and info["schema"] == "semaprax.graph.v15",
+            "invalid fold replay",
+        )
+        worker = fold_replay.Evaluator(nodes, folds)
+    elif profile is not None:
+        require(profile.allow_bitwise == allow_bitwise, "invalid variant word profile")
+        worker = profile.worker(nodes)
+    elif allow_bitwise:
+        worker = call_eval.BitwiseEvaluator(nodes)
+    else:
+        worker = call_eval.Evaluator(nodes)
     expected = call_eval.evaluate(nodes, root, item["args"], worker=worker)
     failure = expected["failure"]
     require(
@@ -138,8 +160,29 @@ def _checked_graph(info, nodes, root, item, variants, profile):
     return evidence, expected
 
 
-def replay(compiler, source, info, nodes, root, item, *, variants=False, profile=None):
-    evidence, expected = _checked_graph(info, nodes, root, item, variants, profile)
+def replay(
+    compiler,
+    source,
+    info,
+    nodes,
+    root,
+    item,
+    *,
+    variants=False,
+    profile=None,
+    allow_bitwise=False,
+    folds=None,
+):
+    evidence, expected = _checked_graph(
+        info,
+        nodes,
+        root,
+        item,
+        variants,
+        profile,
+        allow_bitwise=allow_bitwise,
+        folds=folds,
+    )
     evidence.pop("mode")
     node = nodes[root]
     structured = profile is not None and profile.structured(node)
@@ -168,7 +211,11 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False, profile
         probe = work / "probe.spx"
         probe.write_bytes(source)
         first = None
-        if not generic and not structured:
+        if (
+            not generic
+            and not structured
+            and all(p["type_id"] != "usize" for p in node["params"])
+        ):
             first = regression.evaluate(
                 compiler,
                 work,
@@ -184,8 +231,18 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False, profile
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
+        scalar_matches = info["schema"] == "semaprax.graph.v16" and not variants
+        if scalar_matches:
+            require(
+                profile is None and graph.get("schema") == "semaprax.graph.v16",
+                "invalid scalar match profile",
+            )
         wrapped_nodes, _ = call_inventory.inventory(
-            graph, variants=variants, variant_calls=profile is not None
+            graph,
+            variants=variants,
+            variant_calls=profile is not None,
+            allow_bitwise=allow_bitwise,
+            scalar_matches=scalar_matches,
         )
         if profile is not None:
             profile.check_layouts(graph)

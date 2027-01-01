@@ -103,11 +103,28 @@ authority to change the source or admit a build.
    and zero dropped events. A graph-only observation cannot finish a
    refutation in this command.
 
+## Recheck an admitted input
+
+For an ordinary scalar call, a satisfiable domain check provides one
+input. If Z3 later returns unknown on body safety or a guarantee, the
+checker can substitute that input into the entire counterexample query.
+All earlier assumptions must hold and the new obligation must fail.
+The checker accepts only a closed Boolean and bitvector expression that
+simplifies to true within the 8,192-node inspection bound. It still
+requires the [usual replay](call_replay.py). An inconclusive or passing
+input leaves the result incomplete. It cannot prove a universal property.
+This step issues no second solver query.
+
 ## Limits
 
-The supported inputs are module graphs v10, v14, v15 and v34, explicit
+The supported inputs are module graphs v10, v14, v15, v16 and v34, explicit
 persistent declarations and acyclic, pure, by-value Boolean and signed
 64-bit expressions in the [scalar subset](BODY_PROOF.md#limits-and-trust).
+The v16 path admits [guarded scalar matches](VERIFY-CONTRACTS.md#guarded-scalar-matches).
+On v10, v15 and v16, using [checked word operations](VERIFY-CONTRACTS.md#scalar-word-helpers)
+(including signed minimum, maximum and checked magnitude) selects
+`pure-bool-i64-bitwise-concrete.v1`. The interpreter must reproduce
+failures in masked operands too.
 Unsupported expressions and cycles stay incomplete. Invalid inventories
 are refused. There are at most 32 callable and template rows combined,
 128 obligations, four arguments, four type arguments, eight requirements

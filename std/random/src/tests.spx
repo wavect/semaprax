@@ -2,7 +2,12 @@ module std.random.tests;
 use function @id("std.random.advance") from std.random as advance;
 use function @id("std.random.next_seed") from std.random as next_seed;
 use function @id("std.random.normalize_seed") from std.random as normalize_seed;
+use function @id("std.random.range_supported") from std.random as range_supported;
+use function @id("std.random.range_state") from std.random as range_state;
+use function @id("std.random.range_value") from std.random as range_value;
 use function @id("std.random.sample_below") from std.random as sample_below;
+use function @id("std.random.sample_bool") from std.random as sample_bool;
+use function @id("std.random.sample_f64") from std.random as sample_f64;
 
 @id("std.random.tests.normalization")
 fn normalization() -> bool
@@ -22,13 +27,47 @@ fn sequence() -> bool
 @id("std.random.tests.advancement")
 fn advancement() -> bool
 {
-    advance(1, 0) == 1 && advance(1, 1) == 16807 && advance(1, 2) == 282475249 && advance(1, 5) == 1144108930
+    advance(1, 0) == 1 && advance(1, 1) == 16807 && advance(1, 2) == 282475249 && advance(1, 5) == 1144108930 && advance(1, 100000) == 46831694 && advance(2147483646, 0) == 2147483646 && advance(2147483646, 16) == 1009961144 && advance(2147483646, 100000) == 2100651953 && advance(123456789, 99999) == 314510130 && advance(123456789, 100000) == 1014499643
+}
+
+@id("std.random.tests.advance_matches_stream")
+fn advance_matches_stream() -> bool
+{
+    let mut first = 1;
+    let mut last = 2147483646;
+    let mut middle = 123456789;
+    let mut steps = 0;
+    let mut matches = true;
+    while steps <= 20 {
+        matches = matches && advance(1, steps) == first && advance(2147483646, steps) == last && advance(123456789, steps) == middle;
+        first = next_seed(first);
+        last = next_seed(last);
+        middle = next_seed(middle);
+        steps = steps + 1;
+        steps <= 20
+    }
+    matches
 }
 
 @id("std.random.tests.sampling")
 fn sampling() -> bool
 {
     sample_below(1, 10) == 7 && sample_below(16807, 10) == 9 && sample_below(1, 1) == 0 && sample_below(2147483646, 100) == 40
+}
+
+@id("std.random.tests.range_sampling")
+fn range_sampling() -> bool
+{
+    let rejected = range_state(2147483646, -10, 1073741813, 1);
+    let retry = range_state(2147483646, -10, 1073741813, 2);
+    let accepted = range_state(2147483646, -10, 1073741813, 3);
+    range_supported(-10, -10) && range_supported(-10, 1073741813) && range_supported(-2147483645, 0) && !range_supported(-2147483646, 0) && !range_supported(1, 0) && !range_supported(-9223372036854775807 - 1, 9223372036854775807) && range_state(1, 1, 0, 1) == 0 && range_state(1, -2147483646, 0, 1) == 0 && range_state(1, -5, -5, 1) == 16807 && range_value(16807, -5, -5) == -5 && rejected == -2147466840 && retry == -1865008398 && accepted == 524833574 && range_value(accepted, -10, 1073741813) == 524833563 && range_state(0 - retry, -10, 1073741813, 1) == accepted && range_supported(9223372036854775807, 9223372036854775807) && range_value(16807, 9223372036854775807, 9223372036854775807) == 9223372036854775807 && next_seed(2147466840) == 1865008398 && next_seed(1865008398) == accepted
+}
+
+@id("std.random.tests.scalar_sampling")
+fn scalar_sampling() -> bool
+{
+    !sample_bool(1) && sample_bool(2147483646) && sample_f64(1, 0.0, 1.0) == 16806.0 / 2147483646.0 && sample_f64(2147483646, 1.0, 1.0000000000000002) == 1.0
 }
 
 @id("std.random.tests.main")
@@ -39,5 +78,8 @@ fn main() -> i64
     failed = failed + if sequence() { 0 } else { 2 };
     failed = failed + if advancement() { 0 } else { 4 };
     failed = failed + if sampling() { 0 } else { 8 };
+    failed = failed + if advance_matches_stream() { 0 } else { 16 };
+    failed = failed + if range_sampling() { 0 } else { 32 };
+    failed = failed + if scalar_sampling() { 0 } else { 64 };
     failed
 }

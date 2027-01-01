@@ -271,7 +271,7 @@ pub(super) fn native(path: &Path, options: &HttpsOptions) -> Result<(), u8> {
     let scratch = compile_native(&source)?;
     let mut execute = || -> std::io::Result<_> {
         let (host, child) = UnixStream::pair()?;
-        let mut process = Command::new(scratch.path())
+        let mut process = native_child::command(scratch.path(), &[])
             .stdin(Stdio::from(OwnedFd::from(child)))
             .spawn()?;
         let served = serve(host, &mut provider);

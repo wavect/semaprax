@@ -137,3 +137,79 @@ inventory. The released implementation's current classification is HOSTED GREEN.
 snapshots and their generic/loop construction. Owning captures, general iterator
 interfaces and public callable ABI remain unfinished; scalar captures are no
 longer a wholly future feature.
+
+## Static callback effects
+
+When the same helper should accept both a pure function and one that writes
+output, put `callback.` followed by the parameter name in the helper's
+`uses` clause. State the actual effects at the call site.
+
+```semaprax
+module demo.callback;
+permit { process.stdout.write }
+
+@id("demo.apply")
+fn apply(f: fn(i64) -> i64, x: i64) -> i64
+    uses { callback.f }
+{
+    f(x)
+}
+
+@id("demo.next")
+fn next(x: i64) -> i64 { x + 1 }
+
+@id("demo.print")
+fn show(x: i64) -> i64 uses { process.stdout.write } { println("out"); x }
+
+@id("demo.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let log = show;
+    apply(log, apply(next, 1)) - 2
+}
+```
+
+The `next` instance is pure. The `show` instance requires
+`process.stdout.write`. The usual module, entry and host permission checks
+still apply. A symbolic parameter grants no authority. A plain function
+parameter without the marker still accepts only pure values.
+
+Use one callback parameter on an ordinary monomorphic helper, with at most
+eight parameters total. The helper may also take scalar values and
+borrow vectors of those scalars. The callback receives only scalar values.
+Both functions return scalars, and both require
+explicit identities. Invoke the parameter directly in the body. An immutable,
+unannotated alias in the outer caller block may name one target before use.
+An ordinary caller with an explicit identity may also bind an immutable choice
+between two direct named candidates, for example
+`let chosen = if flag { next } else { show }; apply(chosen, x)`.
+The condition is evaluated once at the binding. Each use selects the matching
+instance using that saved boolean. The callback cannot escape or be forwarded.
+The caller needs the union of both candidates' effects, and the ordinary
+module, entry and host permission checks still apply. A function parameter
+shadows a top-level function of the same name inside the helper. Other computed
+targets, forwarding, escaping aliases, callback calls in contracts and extra
+helper effects are outside this profile.
+Invalid rows and unresolved callback arguments produce `SPX-E160`.
+
+In a single file, a caller that omits its `uses` list inherits the effects of
+the named target or both alternatives. The usual module permissions still
+apply. A written `uses` list on the caller must cover the callback effects.
+A missing permission at the helper call names the helper and target, such
+as `apply(emit)`. Inference cannot supply a missing host grant.
+
+Source formatting retains the helper and all aliases. The compiler checks
+the body with a pure parameter even when unused. For each distinct target
+it also checks a private instance with an ordinary direct call, evaluated
+left to right. Erasure removes only a statically resolved name. The program
+may generate at most 64 instances covering at most 1 MiB of helper source.
+A choice copies the call subtree into two arms. The compiler counts the
+expressions in each subtree before copying, including earlier expansions,
+and sums their source span lengths. It refuses more than 16,384 copied
+expressions or 1 MiB in cumulative span lengths with `SPX-E160`.
+
+The source graph lists `effect_instances` by template, callback, instance
+identity and concrete effects. For a choice, its then-candidate row also carries
+an optional `choices` array recording the caller identity, binding, both callback
+identities and their sorted effect union. Markdown and JSON documentation show
+the instances and the explicit choice under the template. The symbolic declaration does not define a
+public callback ABI.

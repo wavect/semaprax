@@ -125,3 +125,58 @@ uses bounded solver calls, trusts the checked lowering and excludes general
 recursion. The optional source transformation requires a recognized
 [multiline layout](../scripts/graph_review/REFINEMENT.md#demonstrate-the-alternative).
 The review commands do not change compiler acceptance or authorize an edit.
+
+## Eight-byte words
+
+On 30 December 2026 we repeated the [two-byte experiment](#how-to-reproduce-the-experiment)
+across all eight bytes. The [Rattle discussion](https://github.com/anthropics/rattle/issues/1505)
+describes the weaker guarantee as intentional. A compressor may use any
+valid prefix. A client computing the first differing byte needs the longest
+one. Both contracts have legitimate uses.
+
+The [SEMAPRAX fixture](../benchmarks/cross-language-v1/rattle/word-prefix.spx)
+accepts every pair of distinct signed 64-bit words. Their bit patterns
+cover the same domain as two unequal unsigned words. Byte zero is the
+least significant byte. The body uses a tree of constant masks over the
+XOR. The contract checks a variable-length prefix and requires a different
+byte at the reported position. Its range check comes first, so each shift
+count lies between 0 and 56. This checks an independently written
+SEMAPRAX implementation. It makes no claim about the generated code or
+proof system in Rattle.
+
+The [runner](../benchmarks/cross-language-v1/rattle/word_prefix.py) removes
+only `ensures differs(a, b, result)` in a private copy. Under the original
+contract the checker proved the selected function and ruled out a second
+answer. Under the weaker contract it found an additional permitted result
+while the actual returns stayed identical. The runner checks the shorter
+answer independently using two little-endian byte arrays.
+
+For 0 and −9,223,372,036,854,775,808 only the highest bit differs. The
+original body returned 7. A second private body returned 0 for that pair,
+satisfied the weaker contract and preserved all other admitted returns.
+The interpreter checked both answers. The proof and uniqueness checks
+trust the scalar graph translation and Z3 with the ordinary
+[query limits](../scripts/graph_review/REFINEMENT.md#what-a-witness-means).
+
+Run from the repository root using the [local solver setup](../scripts/graph_review/BODY_PROOF.md#run).
+Omit `--tokens` for byte counts and digests alone.
+
+```sh
+"$PYTHON" -IB benchmarks/cross-language-v1/rattle/word_prefix.py \
+  --compiler "$SPX" --scratch "$SCRATCH" --tokens
+```
+
+| Local artifact | Bytes | o200k_base tokens |
+| --- | ---: | ---: |
+| Weaker source | 1,153 | 426 |
+| Source requiring the longest prefix | 1,187 | 435 |
+| Uniqueness receipt | 6,441 | 2,864 |
+| Paired comparison | 12,596 | 4,949 |
+| Second implementation and evidence | 8,867 | 3,747 |
+| Verified brief for that demonstration | 677 | 231 |
+
+Measured with compiler SHA-256 `9e42ffeed496ce8291851722d920187dafa83d1de8011d0edf0440b9831e1084`
+and fixture SHA-256 `14b5e76b46484d011ac652adff45f42e9f7cbe72b7e372381c2e91cd92e1d765`
+for [#3648](https://github.com/wavect/semaprax/issues/3648). The brief
+binds the full receipt. Rechecking requires the full bytes and the same
+source and tools. The historical two-byte figures above are unchanged.

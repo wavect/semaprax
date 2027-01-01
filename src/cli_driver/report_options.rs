@@ -276,24 +276,50 @@ pub(super) fn openapi_number(option: &str, value: &str) -> Result<usize, u8> {
 
 #[path = "report_options/guided.rs"]
 mod guided;
+#[path = "report_options/instances.rs"]
+mod instances;
 
 pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
+    if args.get(2).is_some_and(|s| s == "--instance") {
+        return instances::run(&path, &args[2..]);
+    }
     if args.get(2).is_some_and(|s| s == "--guided") {
         return guided::run(&path, &args[3..]);
     }
-    // `--strict` takes no value: a deferred function or a case that exceeded
-    // the call depth fails the run after the report is printed.
-    let strict = args.iter().skip(2).any(|argument| argument == "--strict");
-    let plain: Vec<String> = args
-        .iter()
-        .enumerate()
-        .filter(|(index, argument)| *index < 2 || *argument != "--strict")
-        .map(|(_, argument)| argument.clone())
-        .collect();
+    let mut strict = false;
+    let mut brief = false;
+    let mut plain = args[..2].to_vec();
+    let mut rest = args[2..].iter();
+    while let Some(option) = rest.next() {
+        match option.as_str() {
+            "--strict" => strict = true,
+            "--brief" if brief => {
+                eprintln!("duplicate properties option `--brief`");
+                return Err(2);
+            }
+            "--brief" => brief = true,
+            _ => {
+                plain.push(option.clone());
+                // Leave each value with its option, even a malformed value.
+                plain.extend(rest.next().cloned());
+            }
+        }
+    }
     let options = property_options(&plain)?;
     let report = properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
-    println!("{report}");
+    if brief {
+        let compact = brief_properties(&report)
+            .filter(|text| text.len() <= options.max_bytes)
+            .ok_or_else(|| {
+                eprintln!("cannot render bounded properties summary");
+                2
+            })?;
+        println!("{compact}");
+    } else {
+        println!("{report}");
+    }
+    // Always decide from the original report, including truncated coverage.
     let failures = if strict {
         properties::strict_failures(&report)
     } else {
@@ -307,6 +333,39 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
     } else {
         Err(1)
     }
+}
+
+/// Project only the live bounded report. In particular, keep the exact
+/// failing input and result, including empty strings and nested carriers.
+fn brief_properties(report: &str) -> Option<String> {
+    use serde_json::{json, Value};
+
+    let mut full: Value = serde_json::from_str(report).ok()?;
+    let functions = full.get_mut("functions")?.as_array_mut()?;
+    for function in functions {
+        let fields = function.as_object_mut()?;
+        if let Some(ensures) = fields.get_mut("ensures") {
+            *ensures = Value::from(ensures.as_array()?.len());
+        }
+        fields.retain(|key, value| match key.as_str() {
+            "stable_id" | "outcome" | "reason" | "ensures" | "cases_attempted"
+            | "discharged_cases" | "filtered_cases" | "runtime_failures" | "runtime_reasons"
+            | "boundary_cases" | "boundary_held" => true,
+            "counterexample" => !value.is_null(),
+            _ => false,
+        });
+    }
+    Some(
+        json!({
+            "schema": "semaprax.properties-brief.v1",
+            "sha256": full["source"]["sha256"],
+            "seed": full["seed"],
+            "summary": full["summary"],
+            "truncation": full["truncation"],
+            "functions": full["functions"].take(),
+        })
+        .to_string(),
+    )
 }
 
 pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTestOptions, u8> {

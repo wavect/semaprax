@@ -213,6 +213,7 @@ fn every_public_declaration_has_a_std_identity_contracts_examples_and_conformanc
                         ) => vec!["fs.write".into()],
                         ("std.env", _) => vec!["process.environment.read".into()],
                         ("std.process", "std.process.run") => vec!["process.execute".into()],
+                        ("std.list", "std.list.fold_effect") => vec!["callback.step".into()],
                         _ => vec![],
                     };
                 assert_eq!(
@@ -562,6 +563,16 @@ fn every_library_module_is_self_contained_when_vendored() {
         assert!(manifest.contains(&format!("entry = \"{entry}\"")));
         assert!(manifest.contains(&format!("tests = [\"{tests}\"]")));
         std::fs::write(project.join("semaprax.toml"), manifest).unwrap();
+        if matches!(package.module.as_str(), "std.list" | "std.option") {
+            // Callback templates use the joined program route for both entries.
+            use crate::standalone_cli::{cli, stderr, stdout};
+            let example = cli(&project, &["run", "."]);
+            assert!(example.status.success(), "{}", stderr(&example));
+            assert_eq!(stdout(&example), "0\n");
+            let suite = cli(&project, &["test", "."]);
+            assert!(suite.status.success(), "{}", stderr(&suite));
+            continue;
+        }
         project::with_authenticated_project(&project.join("semaprax.toml"), |snapshot| {
             snapshot.check()?;
             let options = project::ProjectExecutionOptions::default();

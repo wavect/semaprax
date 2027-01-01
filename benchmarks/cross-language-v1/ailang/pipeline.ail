@@ -1,0 +1,17 @@
+module pipeline
+import std/io (println)
+import std/list (range, map, filter, foldl)
+
+pure func increment(x: int) -> int = x + 1
+pure func even(x: int) -> bool = x % 2 == 0
+pure func add(acc: int, x: int) -> int = acc + x
+pure func pipeline(n: int) -> int =
+  foldl(add, 0, filter(even, map(increment, range(0, n))))
+
+export func main() -> () ! {IO} {
+  let zero = pipeline(0) in
+  let small = pipeline(7) in
+  let large = pipeline(1024) in
+  println(show(if zero == 0 && small == 12 && large == 262656
+    then zero + small + large else -1))
+}

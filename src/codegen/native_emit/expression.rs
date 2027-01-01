@@ -2334,6 +2334,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         {
             return self.emit_str_comparison(op, left, right, result_type);
         }
+        let reduction = super::narrow_remainder::bounded_sum(op, left, right);
         let left = self.emit_expr(left)?;
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
             && self.program.is_payload_free_variant(&left.ty)
@@ -2513,13 +2514,35 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 BinaryOp::Sub => "spx_rt_usize_sub",
                 BinaryOp::Mul => "spx_rt_usize_mul",
                 BinaryOp::Div => "spx_rt_usize_div",
+                BinaryOp::Rem if reduction.is_some() => "spx_rt_large_sum_rem",
                 BinaryOp::Rem => "spx_rt_usize_rem",
                 _ => unreachable!("usize arithmetic operation was matched above"),
             };
+            if let Some(limit) = reduction {
+                // Both operands have been evaluated and the addition checked.
+                // A sum below twice the modulus needs at most one subtraction.
+                let sum = &left.code;
+                let modulus = &right.code;
+                self.line(&format!(
+                    "if ({sum} < UINT64_C({limit})) {{ /* spx_bounded_remainder */"
+                ));
+                self.indent += 1;
+                self.line(&format!(
+                    "{temporary} = {sum} >= {modulus} ? {sum} - {modulus} : {sum};"
+                ));
+                self.line("spx_status = SPX_STATUS_SUCCESS;");
+                self.indent -= 1;
+                self.line("} else {");
+                self.indent += 1;
+            }
             self.line(&format!(
                 "spx_status = {helper}(spx_ctx, {}, {}, &{temporary});",
                 left.code, right.code
             ));
+            if reduction.is_some() {
+                self.indent -= 1;
+                self.line("}");
+            }
             self.emit_operation_failure_check()?;
         } else if matches!(
             op,

@@ -40,11 +40,19 @@ pub(super) struct Entity {
     pub(super) fields: Vec<Field>,
     pub(super) rules: Vec<String>,
     pub(super) computed: Vec<String>,
+    pub(super) computed_fields: Vec<Field>,
     pub(super) view: Option<String>,
     pub(super) dashboard: Option<String>,
     pub(super) form: Vec<String>,
+    pub(super) table: Vec<String>,
+    pub(super) window_labels: Vec<WindowLabel>,
+    pub(super) incoming: Vec<IncomingLink>,
     pub(super) defaults: Vec<String>,
+    pub(super) controls: Vec<String>,
+    pub(super) hints: Vec<String>,
+    pub(super) rule_messages: Vec<String>,
     pub(super) actions: Vec<String>,
+    pub(super) action_inputs: Vec<(String, Vec<Field>)>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -55,6 +63,20 @@ pub(super) struct Entity {
     /// Plain-text facts for `webapp --api`: computed names with types,
     /// key fields, and workflow fields.
     pub(super) summary: Vec<String>,
+}
+
+#[derive(Debug)]
+pub(super) struct IncomingLink {
+    pub(super) entity: String,
+    pub(super) field: String,
+    pub(super) id_label: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct WindowLabel {
+    pub(super) field: String,
+    pub(super) target: String,
+    pub(super) id_label: bool,
 }
 
 pub(super) struct Model {
@@ -86,7 +108,11 @@ enum Kind {
 pub(super) enum Presentation {
     View,
     Form,
+    Table,
     Defaults,
+    Controls,
+    Hints,
+    Errors,
     Summary,
 }
 
@@ -95,14 +121,20 @@ impl Presentation {
         match self {
             Self::View => "view",
             Self::Form => "form",
+            Self::Table => "table",
             Self::Defaults => "defaults",
+            Self::Controls => "controls",
+            Self::Hints => "hints",
+            Self::Errors => "errors",
             Self::Summary => "summary",
         }
     }
 
     pub(super) fn field_type(self, name: &str) -> Option<Ty> {
         match (self, name) {
-            (Self::Form, _) => Some(Ty::Str),
+            (Self::Form | Self::Table | Self::Controls | Self::Hints | Self::Errors, _) => {
+                Some(Ty::Str)
+            }
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -360,15 +392,29 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    let mut windows = vec![views::WindowFields::default(); entities.len()];
     for (function, index, suffix, kind) in &classified {
-        if matches!(kind, Kind::Presentation(Presentation::Defaults))
-            && Some(*index) == account_entity
+        if let Kind::Step(field) = kind {
+            windows[*index].workflows.insert(field.clone());
+        }
+        if let Kind::Presentation(
+            role @ (Presentation::Defaults
+            | Presentation::Controls
+            | Presentation::Hints
+            | Presentation::Errors),
+        ) = kind
         {
-            errors.push(shape_error(
-                format!("account defaults `{}` are not supported", function.name),
-                function.name_span,
-                "set defaults only on non-account entities",
-            ));
+            if Some(*index) == account_entity {
+                errors.push(shape_error(
+                    format!(
+                        "account {} `{}` are not supported",
+                        role.label(),
+                        function.name
+                    ),
+                    function.name_span,
+                    &format!("set {} only on non-account entities", role.label()),
+                ));
+            }
         }
         if matches!(kind, Kind::Presentation(Presentation::Form)) && Some(*index) == account_entity
         {
@@ -377,6 +423,40 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 function.name_span,
                 "customize forms only on non-account entities",
             ));
+        }
+        if matches!(kind, Kind::Presentation(Presentation::Table)) {
+            if Some(*index) == account_entity {
+                errors.push(shape_error(
+                    format!("account table `{}` is not supported", function.name),
+                    function.name_span,
+                    "customize tables only on non-account entities",
+                ));
+            } else {
+                // Check the literal keys only after classifying every function.
+                // Computations can follow the table in the source.
+                let owner = &entities[*index];
+                let columns: std::collections::BTreeSet<_> = owner
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .chain(
+                        signatures
+                            .iter()
+                            .filter(|s| s.entity == *index && s.ty.is_some())
+                            .map(|s| s.name.as_str()),
+                    )
+                    .collect();
+                for column in Translator::constructor(function, "table")? {
+                    windows[*index].columns.insert(column.name.clone());
+                    if !columns.contains(column.name.as_str()) {
+                        errors.push(shape_error(
+                            format!("unknown table column `{}`", column.name),
+                            column.name_span,
+                            forms::TABLE_HELP,
+                        ));
+                    }
+                }
+            }
         }
         if matches!(kind, Kind::Presentation(Presentation::Summary))
             && Some(*index) == account_entity
@@ -522,17 +602,15 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
             Kind::Action { verb, partial } => translator
                 .action(function, &bound, &entity.fields, *partial)
-                .map(|body| {
-                    entity.actions.push(format!(
-                        "{{ name: {}, apply: {body} }}",
-                        translate::js_string(verb)
-                    ));
-                    entity.summary.push(format!(
-                        "action POST /api/{}/<id>/actions/{verb} {{}}",
-                        entity.path
-                    ));
-                }),
-            Kind::Presentation(Presentation::Form | Presentation::Defaults) => Ok(()),
+                .map(|body| actions::emit(entity, verb, &bound, &body)),
+            Kind::Presentation(
+                Presentation::Form
+                | Presentation::Table
+                | Presentation::Defaults
+                | Presentation::Controls
+                | Presentation::Hints
+                | Presentation::Errors,
+            ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
             }
@@ -566,12 +644,27 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             }
             Kind::Computed => translator
                 .computed(function, suffix, &bound)
-                .map(|computed| {
-                    let ty = scalar(&function.return_type, &enums)
+                .and_then(|computed| {
+                    // The translator's checked result also admits a borrowed
+                    // string view. Keep the existing plain listing independent.
+                    let Some(ty) = translator.scalar(&function.return_type) else {
+                        return Err(vec![shape_error(
+                            format!("computed field `{suffix}` must return a webapp scalar"),
+                            function.name_span,
+                            FIELD_TYPE_HELP,
+                        )]);
+                    };
+                    let label = scalar(&function.return_type, &enums)
                         .map(|ty| ty.js_name().to_owned())
                         .unwrap_or_default();
-                    entity.summary.push(format!("{suffix}:{ty}"));
+                    entity.summary.push(format!("{suffix}:{label}"));
+                    entity.computed_fields.push(Field {
+                        name: suffix.clone(),
+                        ty,
+                        reference: None,
+                    });
                     entity.computed.push(computed);
+                    Ok(())
                 }),
             Kind::Key => translator.body(function, &bound).map(|(body, fields)| {
                 entity.summary.push(format!("unique({})", fields.join(",")));
@@ -753,6 +846,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     if !errors.is_empty() {
         return Err(errors);
     }
+    views::bind_reference_labels(&mut entities, windows);
     Ok(Model {
         helpers: translator.helpers(),
         enums,
@@ -880,18 +974,21 @@ fn bind(
                     )
                 });
             }
-            if entity
-                .fields
-                .iter()
-                .any(|f| f.name == param.name && f.ty == ty)
-            {
-                let js = format!("r.{}", param.name);
+            let stored = entity.fields.iter().find(|f| f.name == param.name);
+            let field = stored.is_some_and(|f| f.ty == ty);
+            // A stored action parameter can never become a caller input,
+            // even when its declared type mismatches the field.
+            let input = matches!(kind, Kind::Action { .. })
+                && stored.is_none()
+                && actions::input_name(&param.name);
+            if field || input {
+                let base = if field { "r" } else { "inputs" };
                 return Some((
                     Bound {
                         name: param.name.clone(),
-                        js,
+                        js: format!("{base}.{}", param.name),
                         ty,
-                        field: true,
+                        field,
                     },
                     None,
                 ));
@@ -1003,6 +1100,9 @@ fn param_help(
         );
     }
     let mut options = typed(&entity.fields);
+    if matches!(kind, Kind::Action { .. }) {
+        options.push("input_<snake_case_name> by value (webapp scalar or enum, no stored name, id, *_id, actor, me, my_* or password)".to_owned());
+    }
     if matches!(kind, Kind::CanRead | Kind::CanWrite) {
         match account {
             Some(account) => {

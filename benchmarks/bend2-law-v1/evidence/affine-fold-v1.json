@@ -1,0 +1,380 @@
+{
+  "authority": false,
+  "baseline": {
+    "sha256": "d2189c44789bc71b3e62e376ea9aaa5e5e0a6faf2d1cf0be78e94a1dcb5bcf4a",
+    "size": 6875
+  },
+  "baseline_emitter": "b65ee905f3d05541260776505ee939edfa72f86b",
+  "bend_revision": "6dda2093ab084e21529e1906b3d0e55b8b5ebe50",
+  "bendrts": "--threads 2",
+  "builds": {
+    "pair.spx": {
+      "binary": {
+        "sha256": "143b87a981630d7192d9141864cc89ffd4ee9bcd42368340deba59dd0e47a897",
+        "size": 35256
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "arm1.c",
+        "-o",
+        "arm1"
+      ],
+      "source": {
+        "sha256": "feca455c94156939b283b2a2cfb1a48a17032c6837a30ff08f176a7bb8503d10",
+        "size": 342
+      },
+      "translation_unit": {
+        "sha256": "2a486f7249da11a3c24d58abfe3387ca8b2309b31c1d093d5019dda3993016cc",
+        "size": 42855
+      }
+    },
+    "plain.spx": {
+      "binary": {
+        "sha256": "3d5e7350d709458cea9e43e62b9f494350942a24e48fddaee65966e8bddca78b",
+        "size": 33432
+      },
+      "clang_argv": [
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-tautological-compare",
+        "-pthread",
+        "arm0.c",
+        "-o",
+        "arm0"
+      ],
+      "source": {
+        "sha256": "f48e22a194d19b8ac8ac08040fc061d90e7730106f82bf0cc163483433c566af",
+        "size": 339
+      },
+      "translation_unit": {
+        "sha256": "b2e768314052ae2e9a989bd341ef673f6be87efd9fad22376067f0141bb605ab",
+        "size": 34638
+      }
+    }
+  },
+  "clang": {
+    "sha256": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "size": 118928
+  },
+  "controls": "7 values, 3 overflows, right failure and left precedence passed",
+  "driver": {
+    "sha256": "930be340de2613922ce798bdd48a47fd07595eb2b69e1408441e8def7c48d15c",
+    "size": 6067
+  },
+  "emitter": {
+    "sha256": "3f8f213239bda880827b48991e50ae0b1081e8f95e676fb19fc0f134bcedaa55",
+    "size": 55702312
+  },
+  "emitter_revision": "50164836becefa2389a84146bd0ef32e01ed365d",
+  "expected": "2552465940\n",
+  "leaves": [
+    1953391233,
+    987259537
+  ],
+  "machine": "arm64",
+  "os": "macOS-26.5.1-arm64-arm-64bit",
+  "probe": {
+    "sha256": "611f26f06a2061aa390806d72246f89f8409f1ac133d022cd2ce23b5ccd97b84",
+    "size": 2712
+  },
+  "results": {
+    "parallel": {
+      "baseline": {
+        "max_ns": 31199833,
+        "median_ns": 24340916.5,
+        "min_ns": 23272125
+      },
+      "bend": {
+        "max_ns": 13871542,
+        "median_ns": 13547229.0,
+        "min_ns": 12592584
+      },
+      "specialized": {
+        "max_ns": 3868791,
+        "median_ns": 3200854.0,
+        "min_ns": 2551250
+      }
+    },
+    "serial": {
+      "baseline": {
+        "max_ns": 49163042,
+        "median_ns": 40459166.5,
+        "min_ns": 40149667
+      },
+      "bend": {
+        "max_ns": 23363625,
+        "median_ns": 22498458.5,
+        "min_ns": 22433291
+      },
+      "specialized": {
+        "max_ns": 3516333,
+        "median_ns": 2881958.5,
+        "min_ns": 2249416
+      }
+    }
+  },
+  "samples": [
+    {
+      "block": -1,
+      "elapsed_ns": 52089125,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": -1,
+      "elapsed_ns": 347108667,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": -1,
+      "elapsed_ns": 43120208,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 49163042,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 3516333,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 22597125,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 40287291,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 22443541,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 3083333,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 2249416,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 40631042,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 22547917,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 2546416,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 22449000,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 40228000,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 22433291,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 42400875,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 2825292,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 23363625,
+      "shape": "serial",
+      "variant": "bend"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 2938625,
+      "shape": "serial",
+      "variant": "specialized"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 40149667,
+      "shape": "serial",
+      "variant": "baseline"
+    },
+    {
+      "block": -1,
+      "elapsed_ns": 32942542,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": -1,
+      "elapsed_ns": 315113333,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": -1,
+      "elapsed_ns": 25105291,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 31199833,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 3503000,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 0,
+      "elapsed_ns": 13440500,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 24859042,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 13653958,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 1,
+      "elapsed_ns": 3167583,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 2551250,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 23822791,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": 2,
+      "elapsed_ns": 13871542,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 3234125,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 12592584,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 3,
+      "elapsed_ns": 23797208,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 13808000,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 25492292,
+      "shape": "parallel",
+      "variant": "baseline"
+    },
+    {
+      "block": 4,
+      "elapsed_ns": 3868791,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 13114917,
+      "shape": "parallel",
+      "variant": "bend"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 2790250,
+      "shape": "parallel",
+      "variant": "specialized"
+    },
+    {
+      "block": 5,
+      "elapsed_ns": 23272125,
+      "shape": "parallel",
+      "variant": "baseline"
+    }
+  ],
+  "schema": "semaprax.affine-fold.native.v1"
+}

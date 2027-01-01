@@ -626,11 +626,7 @@ pub(super) fn build_project_native_rust_sdk_inner(
     subject: &ProjectSdkSubject,
     output: &Path,
 ) -> Result<NativeRustSdkBundle, PublicBuildError> {
-    let options = NativeRustSdkOptions {
-        exports: subject.exports.iter().map(|fact| fact.id.clone()).collect(),
-        imports: subject.imports.clone(),
-        capabilities: subject.capabilities.clone(),
-    };
+    let options = subject.options();
     build_sdk_inner(
         SdkInput::Project {
             program,
@@ -1013,12 +1009,29 @@ fn build_sdk_inner(
             )),
             _ => None,
         };
-        let sources = render_package_sources(
+        let include_preflight = indexed.is_none();
+        let mut sources = render_package_sources(
             &descriptor_facts,
             &options.capabilities,
             rust_dependencies,
             indexed,
         );
+        if include_preflight {
+            // Both the held descriptor and the phase A bounds use the authenticated
+            // selection's stable ID order. Bind the wrappers into the package digest.
+            package::render_preflight(
+                &mut sources.lib_rs,
+                &descriptor_facts,
+                inner_facts.crossing_bounds(),
+            )?;
+            // Source names and argument order come from this same held descriptor.
+            package::render_callback_args(&mut sources.lib_rs, &descriptor_facts)?;
+            package::render_calls(
+                &mut sources.lib_rs,
+                &descriptor_facts,
+                inner_facts.crossing_bounds(),
+            )?;
+        }
         Ok((
             descriptor,
             inner_manifest,

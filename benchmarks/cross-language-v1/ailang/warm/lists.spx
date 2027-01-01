@@ -1,0 +1,76 @@
+module lists;
+
+@id("lists.increment")
+fn increment(value: i64) -> i64 { value + 1 }
+
+@id("lists.even")
+fn even(value: i64) -> bool { value % 2 == 0 }
+
+@id("lists.add")
+fn add(left: i64, right: i64) -> i64 { left + right }
+
+@id("lists.map")
+fn map(values: own Vec<i64>) -> Vec<i64> {
+    let length = values.len();
+    let mut output = vec_with_capacity<i64>(length);
+    let mut index = 0usize;
+    while index < length {
+        output = vec_push<i64>(output, increment(values[index]));
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("lists.filter")
+fn filter(values: own Vec<i64>) -> Vec<i64> {
+    let length = values.len();
+    let mut output = vec_with_capacity<i64>(length);
+    let mut index = 0usize;
+    while index < length {
+        let item = values[index];
+        let kept = if even(item) { output = vec_push<i64>(output, item); true } else { false };
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("lists.fold")
+fn fold(values: own Vec<i64>) -> i64 {
+    let length = values.len();
+    let mut total = 0;
+    let mut index = 0usize;
+    while index < length {
+        total = add(total, values[index]);
+        index = index + 1usize;
+        index < length
+    }
+    total
+}
+
+@id("lists.pipeline")
+fn pipeline(seed: usize) -> i64 {
+    let n = 4096usize + seed;
+    let mut values = vec_with_capacity<i64>(n);
+    let mut index = 0usize;
+    while index < n {
+        values = vec_push<i64>(values, i64_from_usize(index));
+        index = index + 1usize;
+        index < n
+    }
+    fold(filter(map(values)))
+}
+
+@id("lists.main")
+fn main() -> i64 {
+    println("ready");
+    println(pipeline(0usize));
+    println(pipeline(1usize));
+    println(pipeline(2usize));
+    println(pipeline(3usize));
+    println(pipeline(4usize));
+    println(pipeline(5usize));
+    println(pipeline(6usize));
+    0
+}

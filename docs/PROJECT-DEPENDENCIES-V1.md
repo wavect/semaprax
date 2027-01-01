@@ -16,7 +16,7 @@ ambient network access.
 ## SEMAPRAX package closure
 
 `[dependencies]` remains the version-range root set. A build consumes ordinary
-packages only when `[dependency-sources]` names project-relative Subject-v3
+packages only when `[dependency-sources]` names project-relative Subject-v3 or v4
 JSON files:
 
 ```text
@@ -73,6 +73,115 @@ the Project's 16 MiB source budget, and declared plus dependency sources share
 the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
+
+## Verify calls to a locked provider
+
+Use [contract verification on a locked entry](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-locked-dependency)
+to check a pure scalar caller and its linked helper bodies. The receipt
+lists each covered function by module and persistent ID. For generic
+helpers it also lists every checked substitution. The proof covers those
+concrete calls only. To verify the example below, give the identity helper
+`ensures result == value`, declare `ensures result == 42` on both
+`answer` and a `main` returning its value, then regenerate the subject and
+lock. The imported instances appear separately as `i64` and `bool` in
+`project.instances` on the proof receipt.
+
+## Import a generic function
+
+Give a reusable function a persistent identity. Save this provider as
+`identity.spx` outside the consumer's listed modules.
+
+```text
+module acme.generic;
+
+@id("acme.generic.identity")
+fn identity<T>(value: T) -> T
+{
+    value
+}
+
+@id("acme.generic.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+From the consumer directory, create a fresh dependency file. The shell
+opens the redirection target before the compiler runs. Avoid overwriting
+an existing working file.
+
+```sh
+mkdir -p vendor
+semaprax package subject identity.spx --version 1.0.0 > vendor/acme-generic.subject.json
+```
+
+To declare a minimum compiler for consumers, append
+`--minimum-compiler 0.15.0` after the version argument and before
+redirection. This emits [Subject-v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v4-minimum-compiler).
+The source-file command reads no producer manifest. Specify the requirement
+explicitly even when your own project declares one. Without the option,
+the command emits the same Subject-v3 bytes as before.
+
+In `semaprax.toml`, select that exact file and a compatible range.
+
+```toml
+[dependencies]
+acme.generic = "^1.0.0"
+
+[dependency-sources]
+acme.generic = "vendor/acme-generic.subject.json"
+```
+
+The consumer imports by provider module and function ID. A local alias
+does not change the provider's identity. This module calls the same
+function at two concrete types.
+
+```text
+module consumer.api;
+use function @id("acme.generic.identity") from acme.generic as identity;
+
+@id("consumer.answer")
+fn answer() -> i64
+{
+    let number = identity<i64>(41);
+    let enabled = identity<bool>(true);
+    if enabled { number + 1 } else { 0 }
+}
+```
+
+Call `consumer.answer` from the application entry point. The
+[complete runnable fixture](../scripts/test-package-subject.py)
+includes the manifest, entry, tests and a scalar Web export.
+Format the consumer, create its lock once and verify it before use.
+
+```sh
+semaprax fmt .
+semaprax lock . --write
+semaprax lock . --verify
+semaprax package inspect . --provider acme.generic
+semaprax package instances . acme.generic.identity
+semaprax run .
+```
+
+The imported body must be self-contained and effect-free for this route.
+Parameters are passed by value. Signatures use Copy scalars and direct
+type parameters. A call to a provider-local helper or a caller declaration
+that captures a builtin name prevents a portable import. Each concrete
+call still goes through ordinary type, ownership and target checks.
+
+Report v2 classifies the template as `generic_function` under
+`unproven_exports`. The checked source in Subject v3 supplies the template
+to the Project linker. Project graph v8 tracks its imported identity.
+The [instance list](SEMANTIC-IMAGE-FUNCTION-INSTANCES-V1.md) binds
+the resulting substitutions to the provider path and Project revision.
+Only the monomorphic `consumer.answer` crosses the scalar Web ABI.
+This route does not establish a generic foreign calling convention.
+
+For imports with internal owned vectors and scalar callbacks, see
+[lock and inspect a joined program](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program).
+The same commands select the program evidence schemas after the scalar
+linker declines the wider signature.
 
 ## Rust crate inputs
 
@@ -162,6 +271,7 @@ can perform more operations than one adapter method exposes.
 | `SPX-J100` | A dependency table, exact Rust version, feature, name, order, or path violates the canonical manifest grammar. |
 | `SPX-J101` | A dependency inventory or byte budget exceeds its bound. |
 | `SPX-J121` | A dependency without an ordinary subject is not in the bundled standard-library inventory, or its range excludes the bundled version. |
+| `SPX-J147` | A selected dependency or the project requires a newer compiler. |
 | `SPX-J123` | The held ordinary subject inventory, replay, target resolution, selected closure, or package identity fails closed. |
 
 ## Evidence and nonclaims

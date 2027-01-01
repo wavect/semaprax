@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 51 packages are listed in `std/packages.json`:
-  eleven `core`, twenty-nine `portable`, five `alloc`, three `hosted`, one
+- Status: versioned reference; 56 packages are listed in `std/packages.json`:
+  twelve `core`, thirty `portable`, eight `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -40,6 +40,111 @@ closures already exist. They are not a completed `std.iter` package or a general
 Iterator interface. Linked Agent migration and durable recovery likewise exist
 under their own runtime contracts; running ordinary `std.agent` functions on
 native/Wasm does not execute Agent stages on those backends.
+
+## Transform an optional value
+
+Add `std.option = "^0.1.0"` under `[dependencies]` and omit the profile.
+The [consumer](../benchmarks/cross-language-v1/ailang/option/compact.spx)
+uses the same operations on the interpreter, native and Web targets.
+
+- `map(Some(5), positive)` calls `positive(5)` once and wraps its result.
+  The output payload can differ from the input.
+- `flat_map(value, choose)` uses the returned Option directly.
+- `filter(value, keep)` keeps the payload if the predicate holds.
+- `get_or_else<i64>(value, 7)` uses 7 for an absent value. Both arguments
+  are evaluated in order before the call, including the fallback.
+
+The first three skip their callback on `None` and propagate its failures on
+`Some`. Use a [named, pure callback](FUNCTION-VALUES-V2.md#static-option-callbacks)
+with an explicit identity. Inspect its concrete types with
+`semaprax graph --joined .`.
+
+## Integer ranges and list pipelines
+
+Add `std.list = "^0.1.0"` under `[dependencies]` and omit the package
+profile. The [example consumer](../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
+imports the four functions by stable ID. The [joined program](PROJECT-PROGRAM-V1.md)
+checks the imported templates together with their callers. Only the scalar
+entry crosses the Web boundary. Use the [program lock and instance query](PROJECT-PROGRAM-V1.md#lock-and-inspect-a-joined-program)
+to replay the resolved sources or inspect concrete callback bindings.
+
+The following operations borrow `Vec<T>` for the duration of a call. They
+accept the [Copy scalar types](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
+The input stays available to the caller. The element type can be inferred
+from the vector or supplied explicitly, for example `take<bool>(flags, 2usize)`.
+The existing i64 calls keep the same names and argument order.
+
+- `take(values, count)` returns a new vector with the first `count` elements.
+  `drop(values, count)` returns the remaining elements. Counts are `usize`
+  and saturate at the input length. Both preserve order and duplicates.
+- `contains(values, key)` uses the element type's checked equality and stops
+  at the first match. A missing key returns false.
+- `get_or(values, index, fallback)` returns the element at a zero-based
+  `usize` index, or the fallback when the index is outside the vector.
+  The fallback argument is evaluated before the call. The [lookup proof](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
+  checks the concrete i64 instance through length eight.
+- `take_map(values, count, callback)` allocates for the smaller of count
+  and length. It calls a pure `fn(T) -> T` once for each selected element
+  from left to right. At zero it never invokes the callback. A failing
+  callback beyond the prefix has no effect on the result. See the
+  [measured comparison with a loop and eager mapping](../benchmarks/cross-language-v1/ailang/warm/PREFIX.md).
+- `take_while(values, predicate)` reserves room for the input length and
+  copies elements in order until the first false result. The stopping
+  element is tested once and omitted. Empty input calls no predicate.
+  Both prefix operations stop on the first failure and discard the private
+  output. A preceding eager `map` still calls its callback for the entire
+  input and can therefore fail outside the requested prefix.
+
+Use `fold_effect(values, initial, step)` to run a
+[statically named callback](FUNCTION-VALUES-V1.md) on a borrowed
+`Vec<i64>`. The compiler checks the concrete effects of `step` at each
+call. Normal caller and module permissions apply, including the
+[single-file output rules](PRINTLN-V1.md).
+The helper's symbolic `uses { callback.step }` grants no authority.
+The ordinary `fold` still takes only pure callbacks.
+
+The first call receives the initial accumulator and the first element.
+Each later call receives the previous result and the next element.
+An empty input returns the initial value unchanged. The first failure
+stops iteration. No callback runs for a later element. A failure cannot
+undo effects already delivered to the host. On failure, native and
+interpreter stdout retain the written prefix. Web output publishes
+only after a successful call. See the [example and backend
+checks](../scripts/test-list-effects.py) and [authority checks](../scripts/test-list-effect-authority.py).
+
+The range and consuming operations work as follows.
+
+- `range(start, end)` produces the ascending i64 values in `[start, end)`.
+  Equal or reversed endpoints produce an empty vector. The precondition
+  rejects spans above the [Copy vector limit](OWNED-BOUNDED-VEC-V1.md#how-much-a-vector-holds)
+  of 16,777,216 before subtraction or allocation. Short-circuiting avoids
+  adding that limit to a start too close to the largest i64. Successful
+  results check their exact length. Execution still needs sufficient steps
+  and memory.
+- `fold_range(start, end, initial, callback)` visits the same ascending
+  i64 interval with the same span limit. The callback takes the current
+  i64 accumulator and the next i64 item. Empty or reversed ranges return
+  `initial`. The traversal allocates no vector and stops at the first
+  failure. For example, `fold_range(1, 4, 0, append_digit)` returns 123
+  when `append_digit(total, item)` computes `total * 10 + item`.
+  Use this operation explicitly for a single-pass reduction. An eager
+  `map` may fail on its second element before `filter` sees its first,
+  so combining those callbacks can change the selected failure.
+- `map` consumes the vector and applies a pure same-type scalar callback
+  once per item in order. `filter` consumes the vector and keeps items whose
+  pure predicate succeeds, preserving order. `fold` consumes the vector
+  and passes the accumulator first, starting with the supplied initial value.
+  Empty inputs invoke no callbacks. The first failure stops the traversal.
+  The generic signatures constrain the callback and ownership. Order and
+  callback counts are behavioral obligations tested by the conformance
+  suite and pipeline, without quantified postconditions.
+- Use `map_to<T, U>` when the result type changes and `fold_into<T, A>`
+  when the accumulator has its own type. Both consume the input and follow
+  the same order, empty-input and failure rules. With `even(i64) -> bool`
+  and `count_true(i64, bool) -> i64`, the expression
+  `fold_into(map_to(range(0, 5), even), 0, count_true)` returns 3.
+  The explicit type lists are `map_to<i64, bool>` and `fold_into<bool, i64>`.
+  Both type positions use the [Copy scalar profile](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
 
 ## Library architecture
 
@@ -274,7 +379,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | Module | Required scope | Status |
 | --- | --- | --- |
 | `std.core` | Option, Result, ordering, equality, ranges, conversion, and core traits/interfaces | Partial: `i64` ordering as `-1`/`0`/`1`, extrema, clamping, range membership, `bool` conversions and connectives; compiler-owned scalar conversion includes checked `u8_from_i64` and exact `char_from_u8`; `Option` and `Result` remain compiler-owned |
-| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, [least common multiple and its fit check](NUMERIC-FUNCTIONS-V1.md#nonnegative-least-common-multiple), checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication. Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
+| `std.num` | Checked, wrapping, saturating, and conversion operations | Partial. `std.num` provides sign, absolute value, parity, Euclidean division and remainder, [signed ratio rounding](../examples/std-num-ratio-consumer/README.md), greatest common divisor, [least common multiple and its fit check](NUMERIC-FUNCTIONS-V1.md#nonnegative-least-common-multiple), checked power, integer square root, digit count, power-of-two test and floor logarithms in base 2 and 10. `std.num.overflow` provides overflow predicates and wrapping and saturating addition, subtraction, negation, absolute value and multiplication, plus [low-word multiply-add](#low-word-multiply-add) and [affine skip-ahead](#skipping-steps). Checked arithmetic is the language default. `wrapping_mul` gives exact two's-complement results at `i64::MIN`, `i64::MAX` and every sign combination. |
 | `std.iter` | Iterators, adapters, folds, collection, and ranges | Missing as a standard-library package. Private consuming scalar/Bytes iterators, loops, map/filter/fold and scalar-snapshot closures are implemented separately. A general public iterator interface, associated types, lifetime rules and supported package surface remain required |
 | `std.mem` | Ownership helpers, regions, arenas, boxes, shared immutable values | Partial: authenticated transparent wrappers for compiler-owned `Box<T>` `new`, synchronous `get`, and consuming `into_inner` over exactly eight Copy scalars, with explicit conformance and no public exports; regions, arenas, shared immutable values, allocator interfaces, owned payloads, and broader ownership helpers remain Missing |
 | `std.collections` | Vector, deque, map, set, heap, and fixed-capacity collections | Partial: authenticated transparent wrappers for `with_capacity`, `push`, `reserve_exact`, `set`, `clear`, `len`, `capacity`, and `get` over exactly the eight Owned Bounded Vec v1 Copy scalars have focused local Project/package evidence, explicit conformance instantiations, generated catalogs, and no public exports; `push`, `reserve_exact`, `set`, and `clear` consume and return the one owner, while every broader collection operation remains Missing |
@@ -291,7 +396,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.env.policy` | Effect-free environment name and assignment policy | Partial: additive sibling package holding the policy a caller would otherwise reimplement - a portable name predicate (non-empty, no `=` or NUL, not digit-initial, POSIX portable character set), a value predicate (no NUL, otherwise arbitrary bytes, no UTF-8 claim), and a `NAME=VALUE` assignment cursor splitting at the first `=`. It is a sibling package rather than more of `std.env` because the completion gate requires every `std.env` function to declare `process.environment.read`, and these functions read no environment; declaring that effect would over-claim a capability they never exercise. Broader Everyday environment support remains Missing |
 | `std.process` | Bounded process launch, pipes, exit, and settlement | Partial: private `process-io.v1` composition now executes the example, conformance, and bundled consumer commands on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm. Additive effect-free policy classifies an existing settlement value as a normal exit or a signal termination - the only two kinds the termination encoding defines - and extracts an exit code only where the classification says the process exited normally. A deadline expiry is deliberately not a settlement class: it is a call-level failure that prevents an output from being constructed at all, so no settlement value ever carries it. Argument admissibility and argv counting complete the policy; only `std.process.run` still carries `process.execute`. The historical five-case physical Darwin witness passed, covering registered launch, pipe/deadline and settlement behavior; the admitted release regression corpus is HOSTED GREEN, while broader physical-provider, public and general process support remain open |
 | `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, saturating duration addition, pure UTC calendar conversion and fixed-offset day indices. Duration types, clock reads, instants, sleeps, and timers are Missing |
-| `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, bounded advancement, and sampling below an upper bound; stateful generators, unbiased range sampling, byte filling, and capability-gated secure randomness are Missing |
+| `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, [bounded logarithmic advancement](#skipping-steps), and [bounded range, boolean and floating-point sampling](../std/random/README.md). Byte filling and host randomness remain open |
 | `std.net` | Addresses, DNS, TCP, UDP, and explicit target support | Partial: pure helpers and the v1 TCP client operations now have a hosted-only bind/accept extension; native/Wasm service ABI, structured addresses, DNS policy, and UDP are Missing |
 | `std.tls` | Vetted provider-backed TLS interface and certificate policy | Partial: the explicit Rust host supports authenticated outbound TLS 1.2/1.3 and server-side TLS with caller-installed certificate/key policy; source-level server TLS and native-C11/Wasm lanes are Missing |
 | `std.http` | HTTP request/response types, client and server interfaces, streaming, and limits | Partial: allocation-free HTTP/1.x parsing helpers remain portable; hosted source, Core Wasm, and the Project v13 npm/Web lane can call bounded `https_get`, and `examples/https-project` reads a typed status code and body length out of a borrowed view of its canonical bytes; the explicit Rust host exposes the typed HTTP/1.1/2 response, redirects, pooling, and body limits. The Project v13 `https-command-io.v1` profile emits a libcurl-backed native C11 executable with embedded roots. A `[dependencies]` import of this package under the frozen Project v13 manifest, an owned typed response record, a server parser, HTTP/3, and the browser-Fetch adapter are Missing |
@@ -334,6 +439,63 @@ saturating half of `std.num`. Stable identities follow the module:
 `std.num.overflow.wrapping_add`. Ordering is the `i64` triple `-1`, `0`, `1`
 until variants cross the Project boundary; `std.core.ordering.less` and its
 siblings name the values.
+
+### Low-word multiply-add
+
+[`std.num.overflow.wrapping_mul_add_u32(left, right, addend)`](../std/num-overflow/src/overflow.spx)
+accepts three signed `i64` values. It returns the unique integer in
+[0, 2³² − 1] congruent to the mathematical `left × right + addend`
+modulo 2³². For example, `wrapping_mul_add_u32(-6, 7, -9)` returns
+4,294,967,245. Ordinary multiplication and addition remain checked.
+A mask applied after a failing multiplication cannot recover its low bits.
+
+Let M = 2³² and H = 2³¹. Masking the first and third operands gives
+a and c in [0, M − 1]. For the masked second operand r, flipping bit 31
+and subtracting H gives b = r when r < H and b = r − M otherwise.
+Thus −H ≤ b ≤ H − 1. Each replacement preserves the operand modulo M.
+
+The product lies between −(M − 1)H and (M − 1)(H − 1). Adding c
+keeps the lower bound and raises the upper bound to (M − 1)H.
+Since (M − 1)H = 9,223,372,034,707,292,160 < 2⁶³, every intermediate
+fits in a signed `i64`. The final mask selects the required residue.
+
+### Skipping steps
+
+Use [`std.num.overflow.advance_affine_u32(initial, factor, term, delta, steps)`](../std/num-overflow/src/overflow.spx)
+when only the final value matters. Start with x = initial and t = term.
+Each step computes x = factor × x + t, then t = t + delta, all modulo
+2³². All five arguments are signed `i64`. The step count must be
+nonnegative. Zero steps returns the low word of the initial value.
+For example, `advance_affine_u32(1, 31, 11999999, -1, 12000000)`
+returns 1,953,391,233 in 24 loop iterations.
+
+To see why, write the current block as
+T(x,t) = (a × x + b × t + c, t + d). The initial coefficients are
+(factor, 1, 0, delta). Applying T twice gives coefficients
+(a², (a + 1)b, (a + 1)c + bd, 2d). All products and sums use
+[`wrapping_mul_add_u32`](#low-word-multiply-add). If the remaining
+count is odd, apply T once to the current pair. Square T and halve the
+count, rounding down. The pair obtained by applying the remaining
+blocks is unchanged, since T raised to 2k + 1 is k applications of
+T² after one application of T. The even case skips that first
+application. At count zero the current pair is final. Even the maximum
+signed step count needs only 63 iterations.
+
+[`std.random.advance(seed, steps)`](../std/random/src/random.spx) skips
+ahead in a deterministic Park–Miller stream. Seeds remain in
+[1, 2147483646] and steps in [0, 100000]. Use this stream for repeatable
+simulation. It provides no secure randomness.
+
+With p = 2147483647, one step multiplies by 16807 modulo p. This agrees
+with `next_seed` because p = 16807 × 127773 + 2836. The loop preserves
+`current × factor^remaining ≡ seed × 16807^steps (mod p)` by consuming
+the odd factor, squaring and halving. Multiplication of two positive
+residues modulo this prime preserves a nonzero residue. Products stay
+below 2⁶². Zero steps therefore returns the seed unchanged and the
+largest admitted jump needs 17 iterations.
+
+See the [local timing comparison](../benchmarks/bend2-law-v1/ADVANCE.md)
+for workloads and limitations.
 
 ### Admission limits that shape packages today
 

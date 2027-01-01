@@ -1,0 +1,26 @@
+module status;
+
+// Common successes return 1, other 2xx codes return 2 and all others return 0.
+@id("status.classify")
+fn classify(code: i64) -> i64
+    ensures result == if code == 200 || code == 201 || code == 204 {
+        1
+    } else if code >= 200 && code <= 299 {
+        2
+    } else {
+        0
+    }
+{
+    match code { 200 | 201 | 204 => 1, n if n >= 200 && n <= 299 => 2, _ => 0, }
+}
+
+@id("status.main")
+fn main() -> i64
+    ensures result == 1
+{
+    if classify(200) == 1 && classify(201) == 1 && classify(204) == 1 && classify(202) == 2 && classify(299) == 2 && classify(199) == 0 && classify(300) == 0 && classify(-9223372036854775808) == 0 && classify(9223372036854775807) == 0 {
+        1
+    } else {
+        0
+    }
+}

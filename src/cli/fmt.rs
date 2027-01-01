@@ -1,6 +1,7 @@
 //! The `fmt` invocation grammar and its run.
 //!
 //! `semaprax fmt <file>|<dir>|semaprax.toml [--check]` formats source files.
+//! `semaprax fmt --explicit <file.spx> [--check]` keeps the full Project spelling.
 //! `semaprax fmt --manifest <semaprax.toml> [--check]` canonicalizes a valid
 //! table manifest's layout without changing its meaning.
 
@@ -60,6 +61,7 @@ fn human_path(path: &Path) -> String {
 pub(crate) enum FmtInput {
     Source(PathBuf),
     Compact(PathBuf),
+    Explicit(PathBuf),
     Project(PathBuf),
     Manifest(PathBuf),
 }
@@ -72,18 +74,22 @@ pub(crate) struct FmtOptions {
 
 pub(crate) fn parse(args: &[String]) -> Result<FmtOptions, u8> {
     if let [flag, path, tail @ ..] = args {
-        if flag == "--compact" {
+        if flag == "--compact" || flag == "--explicit" {
             let file = PathBuf::from(path);
             let check = matches!(tail, [opt] if opt == "--check");
             if path.starts_with('-')
                 || file.extension().is_none_or(|ext| ext != "spx")
                 || (!tail.is_empty() && !check)
             {
-                eprintln!("fmt --compact requires <file.spx> [--check]");
+                eprintln!("fmt {flag} requires <file.spx> [--check]");
                 return Err(2);
             }
             return Ok(FmtOptions {
-                input: FmtInput::Compact(file),
+                input: if flag == "--explicit" {
+                    FmtInput::Explicit(file)
+                } else {
+                    FmtInput::Compact(file)
+                },
                 check,
             });
         }
@@ -182,11 +188,16 @@ fn records(sources: &[PathBuf]) -> ProjectRecords {
     ProjectRecords::of(texts.iter().map(String::as_str))
 }
 
-/// The text every format route prints for the file at `path`: what its
+/// The default text for the file at `path`: what its
 /// Project admits, or the short text of a file that belongs to none.
 pub(crate) fn formatted_at(source: &str, path: &Path) -> Result<String, Diagnostic> {
+    format_file(source, path, false)
+}
+
+fn format_file(source: &str, path: &Path, explicit: bool) -> Result<String, Diagnostic> {
     match project_of(path) {
         Some(sources) => semaprax::formatted_among(source, path, &records(&sources)),
+        None if explicit => semaprax::formatted_in_project(source, path),
         None => semaprax::formatted(source, path),
     }
 }
@@ -200,8 +211,11 @@ pub(crate) fn run(
 ) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
     let compact = matches!(input, FmtInput::Compact(_));
+    let explicit = matches!(input, FmtInput::Explicit(_));
     let (paths, manifest) = match input {
-        FmtInput::Source(path) | FmtInput::Compact(path) => (vec![path], None),
+        FmtInput::Source(path) | FmtInput::Compact(path) | FmtInput::Explicit(path) => {
+            (vec![path], None)
+        }
         FmtInput::Project(manifest_path) => {
             let (paths, bytes) = project_sources(&manifest_path, &report)?;
             (paths, Some(bytes))
@@ -242,7 +256,7 @@ pub(crate) fn run(
         // A Project admits the explicit text only.
         let mut canonical = match &among {
             Some(records) => semaprax::formatted_among(&source, &path, records),
-            None => formatted_at(&source, &path),
+            None => format_file(&source, &path, explicit),
         }
         .map_err(|error| report(&[error]))?;
         if compact {
@@ -495,8 +509,19 @@ mod tests {
             ]))
             .unwrap()
         );
+        assert_eq!(
+            parse(&strings(&["--explicit", "source.spx", "--check"])).unwrap(),
+            FmtOptions {
+                input: FmtInput::Explicit(PathBuf::from("source.spx")),
+                check: true,
+            }
+        );
         for malformed in [
             &[][..],
+            &["--explicit"][..],
+            &["--explicit", "semaprax.toml"][..],
+            &["--explicit", "--compact", "source.spx"][..],
+            &["--explicit", "source.spx", "--check", "--check"][..],
             &["--check"][..],
             &["--unknown"][..],
             &["source.spx", "extra"][..],
@@ -529,6 +554,35 @@ mod tests {
     const CANONICAL_TABLE_MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"fmt-layout\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"fmt.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"fmt.tests\"]\n\n[exports]\nweb = [\"fmt.app.main\"]\n";
 
     const NONCANONICAL_TABLE_MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[modules]\ntests = [\"fmt.tests\"]\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nentry = \"fmt.app\"\n\n[package]\nversion = \"0.1.0\"\nname = \"fmt-layout\"\n\n[exports]\nweb = [\"fmt.app.main\"]\n";
+
+    #[test]
+    fn explicit_file_keeps_project_record_modes_and_comments() {
+        let (root, _) = scratch_manifest("explicit", CANONICAL_TABLE_MANIFEST);
+        let src = root.join("src");
+        std::fs::create_dir(&src).unwrap();
+        let data = r#"module fmt.tests;
+@id("fmt.tests.person") record Person { @id("fmt.tests.name") name: string, @id("fmt.tests.age") age: i64, }
+"#;
+        let main = r#"module fmt.app;
+use type @id("fmt.tests.person") from fmt.tests as Person;
+
+// Preserve this note.
+@id("fmt.app.age")
+fn age(p: Person) -> i64 { p.age }
+"#;
+        let app = src.join("app.spx");
+        let sibling = src.join("tests.spx");
+        std::fs::write(&app, main).unwrap();
+        std::fs::write(&sibling, data).unwrap();
+        let options = parse(&strings(&["--explicit", app.to_str().unwrap()])).unwrap();
+        run(options, Output::Human, |errors| panic!("{errors:?}")).unwrap();
+        let text = std::fs::read_to_string(&app).unwrap();
+        assert!(text.contains("fn age(p: borrow Person)"), "{text}");
+        assert_eq!(text.matches("// Preserve this note.").count(), 1);
+        assert_eq!(text, formatted_at(main, &app).unwrap());
+        assert_eq!(std::fs::read_to_string(sibling).unwrap(), data);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn manifest_formatter_checks_without_writing_then_emits_exact_canonical_layout() {

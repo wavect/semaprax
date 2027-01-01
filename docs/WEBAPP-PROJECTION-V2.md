@@ -15,6 +15,9 @@ pure functions, checked by the ordinary verifier, translated with the v1
 expression subset and semantics, and failing closed with `SPX-WA102`. The
 agent-facing summary is `semaprax help language web`.
 
+For a machine-readable route inventory and typed Rust requests, see the
+[Webapp client v1 guide](WEBAPP-CLIENT-V1.md).
+
 ## Conventions
 
 A function named `<entity>_<suffix>` belongs to that entity (v1 prefix
@@ -60,32 +63,54 @@ runtime files implement:
 - **Keys:** a duplicate value is a 400 naming the key's fields. The
   account's sign-in field is always unique. Candidate or stored-row key
   evaluation failures reject with the field and trap category; undecodable
-  input fields skip their dependent keys.
+  input fields skip their dependent keys. For a valid snapshot the loader
+  evaluates each key once per row. It records the earliest row for each
+  value and [rechecks the first affected row](../platform-tests/webapp-browser-v1/README.md#stored-key-validation)
+  with the ordinary key diagnostic order if it detects a duplicate or trap.
 - **Workflows:** rows are created in the variant's first case. An update
   that changes the field must pass the step. The UI offers only allowed next
   states.
 - **Rollups:** computed over all rows by the server, independent of what the
   viewer may read. A failing rollup (overflow, or an error in the child's
   computed field) marks only the computed fields that read it as errors.
+  Collection JSON and CSV first select readable parents that match the
+  request. For each distinct child table and reference field they then
+  traverse the child rows once in stored iteration order, updating the
+  selected parents by exact integer ID. This order matters for floating
+  sums and checked integer overflow. An aggregate stops at its first
+  failure even if later terms could bring the sum back into range.
+  Slots belong to this request only. A detail read still reduces the
+  matching children of one parent directly.
 - **Accounts:** sign-in by login field and password. The canonical request key
   is `login`; the declared account login field is an equivalent key, so an
   `email` login field also accepts `{"email": value, "password": value}`.
   If both keys are present, canonical `login` wins. Passwords are stored
   only as scrypt hashes (N=16384, r=8, p=1, 16-byte salt) in a separate
-  `auth.json` (mode 0600) and compared in constant time. An unknown login
-  still hashes, so it takes the same time. Sessions use a 32-byte random
+  `auth.json` (mode 0600) and compared in constant time. Unknown logins
+  use the same [bounded password derivation](WEBAPP-PROJECTION-V3.md#sign-in-and-csrf).
+  Sessions use a 32-byte random
   token in an HttpOnly, SameSite=Strict cookie, and the server keeps only
-  its SHA-256. A session ends when its row is deleted or can no longer sign
-  in. All failures return one generic 401.
-- **First run:** `node server.mjs --setup` serves unauthenticated requests
-  with every permission until any account has a password. Without `--setup`,
-  an empty system returns 401.
+  its SHA-256 digest, account ID and issue time. [Sessions expire after
+  eight hours](WEBAPP-PROJECTION-V3.md#session-lifetime). Deleting the account,
+  replacing its password or making it ineligible for sign-in ends its sessions.
+  All sign-in credential failures return one generic 401.
+  Passwords use at least eight UTF-8 bytes without Unicode normalization.
+  [Self-service password changes](WEBAPP-PROJECTION-V3.md#change-your-password)
+  require an explicit server opt-in and end all sessions for that account.
+- **First run:** On a trusted machine, run `node server.mjs --setup` and
+  open the [printed loopback URL](WEBAPP-PROJECTION-V3.md#loopback-setup).
+  If no account has a password at startup, anyone who can reach the server
+  has every permission until the first password commits. A failed write
+  leaves setup open. Once closed, setup stays closed for that process even
+  if the last account is deleted. Without `--setup`, an empty system returns
+  401.
 - **Permissions:** unreadable rows are absent from lists, CSV, the dashboard,
   and reference selects, and requesting one is 404. A forbidden write is 403.
   A create checks the new row, an update checks the old and the new row, and
-  a delete checks the old row. After reading a mutation body the server resolves
-  the current principal and row again, then validates and commits without an
-  intervening await. The UI hides actions the account cannot take. Row-aware
+  a delete checks the old row. After reading a mutation body and again after
+  any password derivation, the server resolves the current principal and row.
+  Final validation and commit run without an intervening await.
+  The UI hides actions the account cannot take. Row-aware
   write policies gain a compiler-derived `create(u)` preview with `true`,
   `false`, or `null` for unknown prospective row values. Only definitely false
   hides the New action; unknown permits opening the ordinary validated form,
@@ -101,7 +126,7 @@ runtime files implement:
   values. Password changes are logged only as `changed`.
   `GET /api/<entity>/<id>/history` returns one row's entries. `GET /api/audit`
   returns all of them to accounts that may write the account entity.
-- **CSV:** `GET /api/<entity>?format=csv` honours `q` and enumeration filters.
+- **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum, boolean and reference filters.
   It writes an `id` column, then the fields, then the computed fields, with
   RFC 4180 quoting. A leading `=`, `+`, `-`, `@`, tab, or carriage return
   that is not a plain number is prefixed with `'`, so spreadsheets do not run
@@ -135,14 +160,149 @@ every name and type that is valid in that position: the entity's fields,
 `me` and `my_<field>` in policies, and every rollup over the actual child
 entities.
 
+## Filter a collection or CSV
+
+`GET /api/task?q=review&filter.stage=Open` returns the full list of
+readable matches. Add `&format=csv` to export the same selection.
+The search covers stored strings. Use `filter.<field>` for any stored
+enum, even one named `q` or `format`. For example,
+`?format=csv&filter.q=Open&filter.format=Closed` exports rows matching
+both enum fields. A bare `q` always selects text search and
+`format=csv` always selects the CSV representation.
+
+For a stored `bool`, use the explicit field name with lowercase `true`
+or `false`. For example, TeamDesk's `GET /api/invoice?filter.paid=false`
+returns readable unpaid invoices. Omit the filter to include both values.
+The browser offers all three choices and uses the same selection for
+CSV. A bare `paid=false` on the full list or CSV is ignored for compatibility.
+Empty values, `0`, `1`, mixed case, duplicate keys and explicit filters
+on computed booleans return HTTP 400. The server applies all filters to
+readable rows before determining the page, total or reference labels.
+
+To list expenses for project 27 in TeamDesk, request
+`GET /api/expense?filter.project_id=27`. Combine references such as
+`filter.project_id=27&filter.member_id=4` to require both matches.
+The server compares the stored ID on each readable expense. It does
+not need to load the project or disclose its label. An inaccessible
+project can still be referenced by a readable expense. A valid ID
+with no matching readable rows returns an empty selection.
+
+Only fields marked `ref` in the API accept this ID filter. Use decimal
+digits from 1 through 9223372036854775807 without leading zeros.
+A sign, space, fraction, empty value, overflow or an explicit filter
+on an ordinary integer such as `day` gives HTTP 400. A bare
+`project_id=27` is ignored on lists and exports. Use the explicit
+`filter.` prefix on every route.
+
+On full lists, the original bare field spelling still works for
+ordinary enums such as `stage=Open`. If an enum is named `format`,
+bare values other than `csv` retain the legacy filter behavior.
+Malformed query pairs, bad UTF-8 or escapes, duplicate keys, two
+spellings of the same filter and invalid namespaced fields or cases
+return HTTP 400. The full collection still ignores unknown bare field
+names. Use the namespaced spelling to catch mistakes.
+
+## Read a page of records
+
+Use `GET /api/task/page?limit=25&filter.stage=Open&q=review` to fetch up to
+25 readable open tasks containing “review”. The general path is
+`/api/{entity}/page`. It accepts a required `limit` from 1 through 100,
+an optional exclusive `after` row ID, an optional `q` for case-insensitive
+substring search over stored strings and optional `filter.<field>` keys
+for stored enum, boolean and reference fields. All filters must match. Case names are exact.
+Both numbers use positive decimal digits without leading zeros. The ID
+must fit a signed 64-bit integer. Encode query components as UTF-8. A
+literal plus is `%2B` and an unescaped plus means a space. Unknown or
+repeated keys, missing equals signs, bad escapes, invalid UTF-8 and
+out-of-range values produce HTTP 400. This route serves JSON only.
+
+A successful page has exactly two fields, `rows` and `next_after`. Rows
+are ordered by increasing ID. The server filters by permission, cursor
+and query before deciding whether there is another match. When there is,
+`next_after` is the last returned ID as an exact integer. Otherwise it is
+`null`, including for an empty page or a full final page. Repeat the query
+with that ID as `after`. The ID need not still exist. Avoid converting it
+through a floating-point number. Each read checks the current session
+and state independently. Concurrent changes to eligibility can affect
+later pages. No snapshot or total row count is promised.
+
+The server considers at most `limit + 1` matching parent rows at a time
+and computes rollups for the returned page only. It can still scan the
+entire table. Row size, child scans and response bytes have no additional
+bound here. The original JSON list and CSV export keep their existing
+ordering, filters and full-collection semantics. The
+[Rust client](WEBAPP-CLIENT-V1.md#read-a-page-from-rust) exposes this
+route through typed filters.
+
+## Read a browser list page
+
+The [generated Rust client](WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)
+uses this same route with typed sort columns and filters.
+
+Use `GET /api/task/window?page=2&filter.stage=Open&sort=points&dir=desc`
+for the second group of up to 25 readable open tasks ranked by points.
+The default result has exactly three fields. For example, an empty result is
+`{"page":1,"total":0,"rows":[]}`. The server counts readable matches
+before slicing and clamps the requested page to the last available one.
+Every read sees current data. Edits can move rows between requests.
+
+The general route is `GET /api/{entity}/window`. Supply `page` as a
+decimal integer from 1 through 2147483647 without leading zeroes.
+The optional `q` and `filter.<field>` follow the cursor rules above.
+Use `sort` with `id`, a stored field or a computed field. Only a sorted
+request accepts `dir`, either `asc` (default) or `desc`. Invalid, repeated
+or unknown parameters return HTTP 400.
+
+Append [`&labels=page`](WEBAPP-PROJECTION-V3.md#labels-for-one-list-page)
+to include a fourth field with the readable labels for displayed
+references. No other `labels` value is valid on this route.
+
+The default order and all ties follow collection order. Sorts compare
+numeric values including exact integer IDs, booleans with false first,
+and strings, characters and enum names by UTF-16 code unit. Computed
+failures tie after valid results in ascending order and before them
+in descending order.
+
+The server scans the collection for the count. Without sorting it keeps
+up to 25 matching parents. For any sorted window, the selector
+keeps at most
+`min(readable matches, 25 × requested page)` candidates. For example,
+page four needs at most 100 candidates even if 10,000 rows match.
+A deep request can still retain every match. No allocation uses the
+requested page number as its initial size.
+
+For a [computed sort without rollups](../platform-tests/webapp-browser-v1/README.md#computed-column-window-selection),
+the server evaluates the selected field once per match for ranking and
+encodes the returned rows normally. On entities with rollups, computed
+sorts keep parent references and reduction slots for every match.
+After reducing the children, the server projects one parent at a time
+and keeps only the best candidates and their keys for the requested prefix.
+Other requests calculate rollups only for returned rows. The existing all-child
+rollup rule still applies. The candidate bound covers selection only.
+The database stays resident and response bytes and labels can be large.
+
+### Browser search timing
+
+The generated list waits for 200 ms without another nonempty search edit
+before requesting page one. Press Enter to apply pending text immediately.
+Clearing the search or changing a valid filter also applies immediately.
+During input method composition, the browser waits for the committed text
+even if another filter changes.
+
+As soon as an edit starts, the old rows, paging controls and CSV action
+become unavailable. Leaving the view invalidates the timer. Requests
+already sent may still reach the server, but stale responses cannot
+replace a newer view. The delay applies only to the browser. Direct HTTP
+and Rust client requests are unchanged.
+
 ## Authority
 
 As in v1, the projection only reads its source and writes the output
-directory. The server reads and writes only its data directory and opens no
-outbound connection. The self-test is the one exception that starts a child
-process: it re-runs the same server file. The session cookie has no `Secure`
-flag, because the server speaks plain HTTP. Put it behind TLS for anything
-but loopback.
+directory. The server writes only to its data directory and opens no
+outbound connection during ordinary service. The self-test starts a child
+process running the same server file. Use plain HTTP only for private
+loopback development. [Direct HTTPS](WEBAPP-PROJECTION-V3.md#direct-https)
+also reads operator-selected certificate and key files and sets Secure cookies.
 
 ## Non-claims
 

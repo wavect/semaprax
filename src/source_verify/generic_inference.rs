@@ -27,6 +27,35 @@ impl EvidenceBudget {
     }
 }
 
+pub(super) fn arguments_for_call(
+    program: &dyn ProgramSource,
+    current: &FunctionRef<'_>,
+    target: &FunctionRef<'_>,
+    call: &Expr,
+    bindings: &HashMap<String, Binding>,
+    functions: &crate::source_verify::function_map::FunctionMap<'_>,
+    types: &TypeTable<'_>,
+) -> Option<Vec<Type>> {
+    let ExprKind::Call { args, .. } = &call.kind else {
+        return None;
+    };
+    let mut budget = EvidenceBudget::default();
+    infer_arguments(
+        program,
+        current,
+        target,
+        args,
+        bindings,
+        functions,
+        types,
+        &mut budget,
+        0,
+        Some(call),
+    )
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
 pub(super) fn arguments_ref(
     program: &dyn ProgramSource,
     current: &FunctionRef<'_>,
@@ -47,6 +76,7 @@ pub(super) fn arguments_ref(
         types,
         &mut budget,
         0,
+        None,
     )
 }
 
@@ -86,6 +116,7 @@ fn infer_arguments(
     types: &TypeTable<'_>,
     budget: &mut EvidenceBudget,
     depth: usize,
+    call: Option<&Expr>,
 ) -> Option<Vec<Type>> {
     if target.payload().type_parameters.is_empty() || args.len() != target.payload().params.len() {
         return None;
@@ -98,11 +129,8 @@ fn infer_arguments(
         .map(|(index, parameter)| (parameter.name.as_str(), index))
         .collect::<HashMap<_, _>>();
     let mut inferred = vec![None; target.payload().type_parameters.len()];
-    for (formal, expression) in target.payload().params.iter().zip(args) {
-        let actual = evidence(
-            program, current, expression, bindings, functions, types, budget, depth,
-        )?;
-        let mut pending = vec![(&formal.ty, &actual)];
+    let unify = |formal: &Type, actual: &Type, inferred: &mut [Option<Type>]| {
+        let mut pending = vec![(formal, actual)];
         while let Some((formal, actual)) = pending.pop() {
             if let Type::Named { name, arguments } = formal {
                 if arguments.is_empty() {
@@ -130,19 +158,46 @@ fn infer_arguments(
                     return None;
                 }
                 pending.extend(aa.iter().zip(ba));
+            } else if let (
+                Type::Function {
+                    parameters: a,
+                    result: ar,
+                },
+                Type::Function {
+                    parameters: b,
+                    result: br,
+                },
+            ) = (formal, actual)
+            {
+                if a.len() != b.len() {
+                    return None;
+                }
+                pending.extend(a.iter().zip(b));
+                pending.push((ar, br));
             } else if formal != actual {
                 return None;
             }
         }
+        Some(())
+    };
+    for (formal, expression) in target.payload().params.iter().zip(args) {
+        let actual = evidence(
+            program, current, expression, bindings, functions, types, budget, depth,
+        )?;
+        unify(&formal.ty, &actual, &mut inferred)?;
+    }
+    if inferred.iter().any(Option::is_none) {
+        let expected = current.expected_result(call?)?;
+        unify(&target.payload().return_type, expected, &mut inferred)?;
     }
     inferred.into_iter().collect()
 }
 
 /// The result of an operation of the language, where the call alone decides it: a
-/// length, an element of a vector whose type the call spells, or a scalar.
+/// length, a typed vector allocation or push, a typed element read, or a scalar.
 pub(crate) fn operation_result(name: &str, type_arguments: &[Type], arity: usize) -> Option<Type> {
     use crate::vec_ops::VecOp;
-    if let (Some(op @ (VecOp::Len | VecOp::Get)), [element]) =
+    if let (Some(op @ (VecOp::Len | VecOp::Get | VecOp::WithCapacity | VecOp::Push)), [element]) =
         (crate::vec_ops::by_name(name), type_arguments)
     {
         return (arity == op.arity()).then(|| op.ast_return_type(element));
@@ -246,7 +301,21 @@ fn evidence(
         ExprKind::Float64(_) => Type::F64,
         ExprKind::Bool(_) => Type::Bool,
         ExprKind::String(_) => Type::String,
-        ExprKind::Var(name) => bindings.get(name)?.ty.clone(),
+        // The parser preserves explicit vec_of<T> as a checked expansion
+        // marker. Its element type supplies evidence, not ownership or item
+        // validity; ordinary checking still visits the complete expansion.
+        ExprKind::VecConstructor { count, .. } => {
+            let steps = usize::try_from(*count).ok()?.checked_add(1)?;
+            budget.nodes = budget.nodes.checked_add(steps)?;
+            if budget.nodes > MAX_EVIDENCE_NODES {
+                return None;
+            }
+            crate::ast::vec_constructor::return_type(expression)?
+        }
+        ExprKind::Var(name) => match bindings.get(name) {
+            Some(binding) => binding.ty.clone(),
+            None => super::declared_type::function_value_signature(functions.get(name)?.payload())?,
+        },
         // A field of a named value. A row of a traversal lends its fields under
         // other types and gives no evidence.
         ExprKind::Project { base, field, .. }
@@ -369,7 +438,7 @@ fn evidence(
                 return Some(target.payload().return_type.clone());
             } else if type_arguments.is_empty() {
                 infer_arguments(
-                    program, current, target, args, bindings, functions, types, budget, next,
+                    program, current, target, args, bindings, functions, types, budget, next, None,
                 )?
             } else if type_arguments.len() != target.payload().type_parameters.len() {
                 return None;
@@ -398,28 +467,6 @@ fn generic_arguments_are_admitted(
         || crate::box_ops::source_arguments_are_admitted_ref(program, target, arguments)
 }
 
-// Ordinary callers retain their AST input contracts; live projected callers
-// use the explicit siblings above and never erase an alias before admission.
-#[cfg(test)]
-pub(super) fn arguments(
-    program: &dyn ProgramSource,
-    current: &Function,
-    target: &Function,
-    args: &[Expr],
-    bindings: &HashMap<String, Binding>,
-    functions: &crate::source_verify::function_map::FunctionMap<'_>,
-    types: &TypeTable<'_>,
-) -> Option<Vec<Type>> {
-    arguments_ref(
-        program,
-        &FunctionRef::ordinary(current),
-        &FunctionRef::ordinary(target),
-        args,
-        bindings,
-        functions,
-        types,
-    )
-}
 #[cfg(test)]
 #[allow(
     dead_code,

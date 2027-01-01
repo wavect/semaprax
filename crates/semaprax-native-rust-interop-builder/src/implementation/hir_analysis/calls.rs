@@ -3,6 +3,32 @@
 
 use super::*;
 
+fn valid_word_call(expression: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Call {
+        callee,
+        type_arguments,
+        instance,
+        args,
+        ..
+    } = &expression.kind
+    else {
+        return false;
+    };
+    expression.ty == ResolvedType::I64
+        && expression.ownership == OwnershipMode::Value
+        && type_arguments.is_empty()
+        && instance.is_none()
+        && args.len()
+            == if matches!(callee.as_str(), "core.num.i64_bit_not" | "core.num.i64_abs") {
+                1
+            } else {
+                2
+            }
+        && args
+            .iter()
+            .all(|arg| arg.ty == ResolvedType::I64 && arg.ownership == OwnershipMode::Value)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::implementation) fn call_digest(
     direction: &str,
@@ -98,7 +124,13 @@ pub(in crate::implementation) fn visit_calls(
                     return Err(b107("scalar value signature required"))
                 }
                 ResolvedExprKind::Call { callee, .. } => {
-                    functions.insert(callee.clone());
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expression) {
+                            return Err(b107("scalar value signature required"));
+                        }
+                    } else {
+                        functions.insert(callee.clone());
+                    }
                 }
                 ResolvedExprKind::NativeRustImportCall(call) => {
                     imports.insert(call.import.clone());
@@ -355,14 +387,20 @@ pub(in crate::implementation) fn expression_call_site_census(
                     return Err(b107("scalar value signature required"))
                 }
                 ResolvedExprKind::Call { callee, .. } => {
-                    census.function_sites = census
-                        .function_sites
-                        .checked_add(1)
-                        .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
-                    census.function_id_bytes = census
-                        .function_id_bytes
-                        .checked_add(callee.as_str().len())
-                        .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expression) {
+                            return Err(b107("scalar value signature required"));
+                        }
+                    } else {
+                        census.function_sites = census
+                            .function_sites
+                            .checked_add(1)
+                            .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                        census.function_id_bytes = census
+                            .function_id_bytes
+                            .checked_add(callee.as_str().len())
+                            .ok_or_else(|| b109("max_builder_bytes", MAX_BUILDER_BYTES))?;
+                    }
                 }
                 ResolvedExprKind::NativeRustImportCall(call) => {
                     census.import_sites = census
@@ -514,4 +552,141 @@ pub(super) fn direct_calls(
         functions.extend(contract_functions);
     }
     Ok((functions, imports))
+}
+
+// The value above the bridge limit means inconclusive, never a sufficient
+// number of crossings. Even a shallow, acyclic call DAG can expand enormously.
+const INCONCLUSIVE: u16 = MAX_CALLS_PER_BRIDGE as u16 + 1;
+
+// Keep failures allocation-free for bundle construction. Only the explicit
+// call-plan preview materializes these diagnostics.
+pub(in crate::implementation) enum CrossingError {
+    Descriptor,
+    Unsupported,
+    Depth,
+    ExpressionDepth,
+}
+
+impl CrossingError {
+    pub(in crate::implementation) fn diagnostic(self) -> Diagnostic {
+        match self {
+            Self::Descriptor => b108(),
+            Self::Unsupported => b107("unsupported call plan expression"),
+            Self::Depth => b109("max_call_depth", MAX_CALL_DEPTH),
+            Self::ExpressionDepth => b109(
+                "max_semantic_expression_depth",
+                MAX_SEMANTIC_EXPRESSION_DEPTH,
+            ),
+        }
+    }
+}
+
+pub(in crate::implementation) fn unknown_crossings(exports: usize) -> [u16; MAX_EXPORTS] {
+    let mut bounds = [0; MAX_EXPORTS];
+    bounds[..exports.min(MAX_EXPORTS)].fill(INCONCLUSIVE);
+    bounds
+}
+
+/// After selected_closure and scalar validation. Contract calls
+/// cannot reach an import (including transitively). Only the body can cross.
+/// The selected closure is ID-sorted. Each sweep finishes
+/// at least the next dependency depth, without expanding repeated callees.
+pub(in crate::implementation) fn crossing_bounds(
+    closure: &[&ResolvedFunction],
+    exports: &[String],
+) -> Result<[u16; MAX_EXPORTS], CrossingError> {
+    let mut bounds = [0; MAX_EXPORTS];
+    if closure.len() > MAX_CLOSURE_FUNCTIONS || exports.len() > bounds.len() {
+        return Err(CrossingError::Descriptor);
+    }
+    let mut memo = [None; MAX_CLOSURE_FUNCTIONS];
+    for _ in 0..MAX_CALL_DEPTH {
+        let mut complete = true;
+        for (index, function) in closure.iter().enumerate() {
+            if memo[index].is_none() {
+                memo[index] = body_crossings(&function.body, closure, &memo)?;
+                complete &= memo[index].is_some();
+            }
+        }
+        if complete {
+            for (bound, id) in bounds.iter_mut().zip(exports) {
+                let index = closure
+                    .binary_search_by(|function| function.id.as_str().cmp(id.as_str()))
+                    .map_err(|_| CrossingError::Descriptor)?;
+                // Only entry through the Rust bridge pays for the export.
+                let imports = memo[index].ok_or(CrossingError::Descriptor)?;
+                *bound = imports.saturating_add(1).min(INCONCLUSIVE);
+            }
+            return Ok(bounds);
+        }
+    }
+    Err(CrossingError::Depth)
+}
+
+// One fixed positional stack, irrespective of call depth or block width.
+// C lowering stages each import/helper result once. Count both arms of an
+// if and both lazy operands, even if execution would skip a subtree.
+fn body_crossings(
+    root: &ResolvedExpr,
+    closure: &[&ResolvedFunction],
+    memo: &[Option<u16>; MAX_CLOSURE_FUNCTIONS],
+) -> Result<Option<u16>, CrossingError> {
+    let mut frames = [(root, 0usize); MAX_SEMANTIC_EXPRESSION_DEPTH + 1];
+    let mut depth = 0usize;
+    let mut total = 0u16;
+    loop {
+        let (expr, mut cursor) = frames[depth];
+        if cursor == 0 {
+            let cost = match &expr.kind {
+                ResolvedExprKind::NativeRustImportCall(_) => 1,
+                ResolvedExprKind::Call { callee, .. } => {
+                    if word_operator(callee.as_str()).is_some() {
+                        if !valid_word_call(expr) {
+                            return Err(CrossingError::Descriptor);
+                        }
+                        0
+                    } else {
+                        let index = closure
+                            .binary_search_by(|function| function.id.cmp(callee))
+                            .map_err(|_| CrossingError::Descriptor)?;
+                        let Some(count) = memo[index] else {
+                            return Ok(None);
+                        };
+                        count
+                    }
+                }
+                ResolvedExprKind::Int(_)
+                | ResolvedExprKind::Bool(_)
+                | ResolvedExprKind::Place(_)
+                | ResolvedExprKind::Unary { .. }
+                | ResolvedExprKind::Binary { .. }
+                | ResolvedExprKind::If { .. } => 0,
+                ResolvedExprKind::Block { statements, .. }
+                    if statements.iter().all(|statement| {
+                        matches!(
+                            statement,
+                            ResolvedStatement::Let { .. } | ResolvedStatement::Assign { .. }
+                        )
+                    }) =>
+                {
+                    0
+                }
+                // Never assume a newly admitted form executes children once.
+                _ => return Err(CrossingError::Unsupported),
+            };
+            total = total.saturating_add(cost).min(INCONCLUSIVE);
+        }
+        if let Some((_, child)) = resolved_expression_child(expr, &mut cursor) {
+            if depth == MAX_SEMANTIC_EXPRESSION_DEPTH {
+                return Err(CrossingError::ExpressionDepth);
+            }
+            frames[depth].1 = cursor;
+            depth += 1;
+            frames[depth] = (child, 0);
+        } else if depth == 0 {
+            return Ok(Some(total));
+        } else {
+            depth -= 1;
+        }
+    }
 }

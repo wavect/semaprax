@@ -37,6 +37,14 @@ evaluation and sticky-arithmetic-failure rules. Native lowers the value to
 arithmetic and comparisons. Conversion to a physical address or Wasm `i32`
 offset is never implicit and occurs only after a checked length/range proof.
 
+Native C can reduce `(acc + (word % k)) % m` with either order of the
+addends when the moduli are positive literals, `k <= m`, `m` is not a
+power of two and doubling `m` fits. It evaluates the operands in source
+order and checks the addition before testing the sum. Below `2 * m`
+it subtracts `m` once if needed. Other sums use ordinary remainder.
+An overflowing addition still fails even when the mathematical remainder
+would fit.
+
 `[u8; N]` is a fixed-size, inline, Copy array. `N` is a canonical unsigned
 decimal source constant in `0..=65536`; it is part of the type identity.
 Array literals are either an explicit byte inventory such as
@@ -124,7 +132,12 @@ there is no signed conversion or sentinel value.
 
 The operation borrows the current authenticated view and does not allocate a
 byte buffer or transfer ownership. Native code checks the current view before
-reading; Core-Wasm uses the existing byte host operations and adds no host ABI.
+reading. Hosted C with known little-endian byte order, at least 64-bit
+`size_t` and exact 16-, 32- and 64-bit unsigned types may copy exactly 2,
+4 or 8 bytes into the low end of a zeroed word with `memcpy`. The start
+need not be aligned. All other cases retain scalar assembly after the
+same bounds check. Core-Wasm uses the existing byte host operations
+and adds no host ABI.
 The exact compiler-owned `Option<usize>` result has ordinary Copy metadata and
 layout. This addition does not widen public export signatures. The cross-backend regression compares dynamic
 widths and indices, empty and derived views, and high-bit words against an

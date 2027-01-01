@@ -692,11 +692,13 @@ def try_dense_v24(overlay, page, compress):
 
 def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     dense_v28 = 'V28_SCHEMA' in overlay and schema == overlay['V28_SCHEMA']
-    if not dense_v28 and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
+    dense_v29 = 'V29_SCHEMA' in overlay and schema == overlay['V29_SCHEMA']
+    dense_v30 = 'V30_SCHEMA' in overlay and schema == overlay['V30_SCHEMA']
+    if not (dense_v28 or dense_v29 or dense_v30) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('Dense V24/V28 and V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24/V28/V29/V30 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -709,16 +711,28 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     assert page.get('schema') == overlay['V20_SCHEMA']
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
-    def dense_references():
+    def dense_references(encoder='try_encode_v28'):
         # Both initial packing and byte-for-byte replay must choose the
-        # first V28 stream that fits the existing one-page limit.
-        for iterations in (20, 100, 200):
-            compact = overlay['try_encode_v28'](
+        # first dense stream that fits the existing one-page limit.
+        # Reserve the expensive final pass for a page that would otherwise
+        # overflow. Existing streams must replay at their original setting.
+        for iterations in (20, 100, 200, 800):
+            compact = overlay[encoder](
                 page, lambda data, count=iterations: compress(
                     data, numiterations=count, blocksplittingmax=0))
             if compact is not None:
                 return compact
         return None
+
+    if dense_v30:
+        compact = dense_references('try_encode_v30')
+        assert compact is not None, 'v30 missing fields or over page cap'
+        return compact
+
+    if dense_v29:
+        compact = dense_references('try_encode_v29')
+        assert compact is not None, 'v29 missing fields or over page cap'
+        return compact
 
     if dense_v28:
         # A committed V28 page must re-encode byte for byte with the same
@@ -967,7 +981,14 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     # Older checkouts only expose V23. For current pages, group digest bytes
     # before compression so ordinary source updates have room under the cap.
     encode_v24 = ov.get('try_encode_v24')
-    encoded = encode_v24(v20) if encode_v24 is not None else None
+    # A changed dense page advances to differential columns. An unchanged
+    # page returned above without rewriting its historical representation.
+    if 'V30_SCHEMA' in ov and wire['schema'] in (ov['V29_SCHEMA'], ov['V30_SCHEMA']):
+        encoded = encode_overlay_page(ov, v20, ov['V30_SCHEMA'])
+    elif 'V29_SCHEMA' in ov and wire['schema'] in (ov['V28_SCHEMA'], ov['V29_SCHEMA']):
+        encoded = encode_overlay_page(ov, v20, ov['V29_SCHEMA'])
+    else:
+        encoded = encode_v24(v20) if encode_v24 is not None else None
     if encoded is None and 'try_encode_v25' in ov:
         encoded = ov['try_encode_v25'](v20)
     if encoded is None:

@@ -121,6 +121,7 @@ struct Pass<'a> {
     /// The functions of this file that one declaration describes; `None` for
     /// a name declared more than once.
     functions: BTreeMap<String, Option<Signature>>,
+    option_hints: super::protocol_bounds::OptionHints,
     classes: callees::Classes,
     payloads: choices::Payloads,
     texts: text_copies::TextFields,
@@ -161,6 +162,7 @@ impl Parser {
         let mut pass = Pass {
             parser: self,
             functions,
+            option_hints: super::protocol_bounds::OptionHints::new(program),
             classes: callees::classes(program),
             payloads: choices::payloads(program),
             texts: text_copies::text_fields(program),
@@ -1016,6 +1018,17 @@ impl Pass<'_> {
                         .and_then(|argument| self.certain(argument))
                     {
                         type_arguments.push(ty);
+                    }
+                }
+                if let [input, Expr {
+                    kind: ExprKind::Var(target),
+                    ..
+                }] = args.as_mut_slice()
+                {
+                    if let Some(ty) = self.option_hints.expected(name, target) {
+                        if self.scope.get(name).is_none() && self.scope.get(target).is_none() {
+                            self.short_outcome(input, Some(&ty));
+                        }
                     }
                 }
                 let params = self.expected(name, type_arguments);

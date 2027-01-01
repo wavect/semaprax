@@ -42,12 +42,14 @@ def tool_ids():
             builtins.Z3_LIB_DIRS = previous
     import body_proof
     import body_terms
+    import call_eval
     import preview_worker
 
     tools = against.tool_ids()
     for path in (
         Path(__file__),
         Path(body_terms.__file__),
+        Path(call_eval.__file__),
         Path(preview_worker.__file__),
         Path(body_proof.__file__),
         Path(body_replay.__file__),
@@ -84,7 +86,9 @@ def snapshot(compiler, data):
     return info, nodes
 
 
-def _snapshot(compiler, data, expected_compiler=None, *, graphs=None):
+def _snapshot(
+    compiler, data, expected_compiler=None, *, graphs=None, allow_bitwise=False
+):
     if graphs is not None:
         from graph_batch import CompiledGraphs
 
@@ -97,7 +101,9 @@ def _snapshot(compiler, data, expected_compiler=None, *, graphs=None):
         graph, binary = review.compile_snapshot(compiler, data)
     else:
         graph, binary = review.compile_snapshot(compiler, data, expected_compiler)
-    info, nodes, extra = impact.checked(graph, data, binary)
+    info, nodes, extra = impact.checked(
+        graph, data, binary, allow_bitwise=allow_bitwise
+    )
     require(
         0 < len(nodes) <= MAX_FUNCTIONS and set(nodes) == set(info["functions"]),
         "invalid function inventory or module too large",
@@ -215,6 +221,7 @@ def _generate(
     session_compiler=None,
     session_tools=None,
     graphs=None,
+    allow_bitwise=False,
 ):
     """Keep the original graph and its checked inventory for edit alignment."""
     require(
@@ -227,12 +234,16 @@ def _generate(
         ),
         "invalid session compiler",
     )
+    require(
+        not allow_bitwise or (baseline is None and cache is None),
+        "invalid bitwise profile",
+    )
     tools = tool_ids() if session_tools is None else session_tools
     import body_proof
 
     data = review.read(source, review.MAX_SOURCE)
     info, raw, checked = (
-        _snapshot(compiler, data)
+        _snapshot(compiler, data, allow_bitwise=allow_bitwise)
         if session_compiler is None
         else _snapshot(compiler, data, session_compiler, graphs=graphs)
     )
@@ -254,7 +265,7 @@ def _generate(
     remaining = review.MAX_REPORT
     for identity, node in sorted(nodes.items()):
         row = (
-            body_proof.prove(node)
+            body_proof.prove(node, allow_bitwise=allow_bitwise)
             if cache is None
             else cache.prove(scope, identity, node)
         )
@@ -269,7 +280,13 @@ def _generate(
         for item in row["obligations"]:
             if item["status"] == "refuted":
                 item["replay"] = body_replay.replay(
-                    compiler, data, info["revision"], info["compiler"], node, item
+                    compiler,
+                    data,
+                    info["revision"],
+                    info["compiler"],
+                    node,
+                    item,
+                    allow_bitwise=allow_bitwise,
                 )
         remaining -= len(review.encode(row))
         require(remaining >= 0, "proof report too large")
@@ -359,7 +376,12 @@ def main():
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        result = generate(args.compiler, args.source, args.baseline)
+        result, _, _ = _generate(
+            args.compiler,
+            args.source,
+            args.baseline,
+            allow_bitwise=args.baseline is None,
+        )
         wire = render(result, args.compact, args.max_bytes, prior)
         sys.stdout.buffer.write(wire)
         return EXIT[result["status"]]

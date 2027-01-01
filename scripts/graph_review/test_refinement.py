@@ -125,6 +125,54 @@ class Decisions(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "stale"):
                 r.render(doc, 4096, stale)
 
+    def test_standalone_verdict_keeps_unknown_without_witnesses(self):
+        rows = queries(
+            added_result="sat", lost_input="unknown", changed_return="unknown"
+        )
+        for row in rows:
+            if row["status"] == "sat":
+                row.update(
+                    arguments=["secret-witness"],
+                    value="private-result",
+                    checks={"detail": "private"},
+                )
+        doc = dict(
+            schema="semaprax.contract-refinement.v1",
+            authority="none",
+            profile="pure-bool-i64-calls-bitwise.v1",
+            root="sample.root",
+            signature={},
+            status="breaking",
+            violations=["added_result"],
+            queries=rows,
+            policy=policy(),
+            proofs={"before": {"status": "proved"}, "after": {"status": "proved"}},
+            observations=[{"private": "do-not-project"}],
+        )
+        full = r.render(doc)
+        wire = r.render(doc, verdict=True)
+        expected = dict(
+            schema="semaprax.contract-refinement-verdict.v1",
+            full=r.review.digest(full),
+            authority="none",
+            profile=doc["profile"],
+            root=doc["root"],
+            status="breaking",
+            policy=doc["policy"],
+            violations=["added_result"],
+            proofs={"before": "proved", "after": "proved"},
+            unknown=[row["name"] for row in rows if row["status"] == "unknown"],
+        )
+        self.assertEqual(json.loads(wire), expected)
+        self.assertNotIn("scope", json.loads(wire))
+        for hidden in (b"secret-witness", b"private-result", b"do-not-project"):
+            self.assertNotIn(hidden, wire)
+        self.assertEqual(r.render(doc, len(wire), full, verdict=True), wire)
+        with self.assertRaises(ValueError):
+            r.render(doc, len(wire) - 1, verdict=True)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            r.render(doc, len(wire), full + b" ", verdict=True)
+
     @unittest.skipUnless(importlib.util.find_spec("z3"), "local z3-solver required")
     def test_snapshot_and_tool_drift(self):
         with tempfile.TemporaryDirectory() as name:
@@ -278,6 +326,159 @@ class Installed(unittest.TestCase):
             self.run_pair(old, new, 3, "--same-return")["violations"],
             ["changed_return"],
         )
+
+    def test_bitwise_masked_range_uniqueness_and_replay(self):
+        body = "i64_bit_and(x, 255)"
+        exact = source((), ("result == i64_bit_and(x, 255)",), body)
+        loose = source((), ("result >= 0", "result <= 255"), body)
+        self.assertIn(b"unsupported call target", self.run_pair(exact, exact, 2))
+        exact_report = self.run_pair(exact, exact, 0, "--bitwise", "--require-unique")
+        self.assertEqual(exact_report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(exact_report["status"], "compatible")
+        report = self.run_pair(exact, loose, 3, "--bitwise", "--require-unique")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(report["violations"], ["added_result", "after_ambiguous"])
+        rows = {q["name"]: q for q in report["queries"]}
+        self.assertEqual(rows["changed_return"]["status"], "unsat")
+        self.assertEqual(
+            rows["added_result"]["checks"]["before"]["check"]["status"], "rejected"
+        )
+        receipt = self.work / "receipt"
+        receipt.write_bytes(r.review.encode(report))
+        brief = self.run_pair(
+            exact,
+            loose,
+            3,
+            "--bitwise",
+            "--require-unique",
+            "--verify",
+            receipt,
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["profile"], report["profile"])
+        self.assertEqual(brief["evidence"], r.review.digest(receipt.read_bytes()))
+        ambiguity = rows["after_ambiguous"]
+        self.assertEqual(ambiguity["status"], "sat")
+        actual = int(ambiguity["checks"]["after"]["actual"])
+        self.assertEqual(actual, int(ambiguity["arguments"][0]) & 255)
+        self.assertNotEqual(int(ambiguity["value"]), actual)
+        observation = report["observations"][ambiguity["observation"]]
+        for side in ("before", "after"):
+            self.assertEqual(observation[side]["kind"], "returned")
+            self.assertEqual(
+                int(observation[side]["evidence"]["outcome"]["value"]), actual
+            )
+
+    def test_bitwise_changed_return_and_option_conflicts(self):
+        contract = ("result >= 0", "result <= 255")
+        old = source((), contract, "i64_bit_and(x, 255)")
+        new = source((), contract, "i64_bit_and(i64_bit_xor(x, 1), 255)")
+        report = self.run_pair(old, new, 3, "--bitwise", "--same-return")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        self.assertEqual(report["violations"], ["changed_return"])
+        changed = next(q for q in report["queries"] if q["name"] == "changed_return")
+        self.assertEqual(changed["status"], "sat")
+        x = int(changed["arguments"][0])
+        self.assertEqual(int(changed["checks"]["before"]["actual"]), x & 255)
+        self.assertEqual(int(changed["checks"]["after"]["actual"]), (x ^ 1) & 255)
+        observation = report["observations"][changed["observation"]]
+        for side in ("before", "after"):
+            self.assertEqual(observation[side]["kind"], "returned")
+            self.assertEqual(
+                observation[side]["evidence"]["outcome"]["value"],
+                changed["checks"][side]["actual"],
+            )
+        combined = self.run_pair(old, new, 3, "--bitwise", "--calls", "--same-return")
+        self.assertEqual(combined["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.run_pair(old, new, 2, "--bitwise", "--source", self.old)
+
+    def test_shift_profile_and_receipt_cannot_be_substituted(self):
+        text = source(
+            ("x >= 0 && x < 64",),
+            ("result == i64_shl(-1, x)",),
+            "i64_shl(i64_bit_not(0), x)",
+        )
+        report = self.run_pair(text, text, 0, "--bitwise", "--require-unique")
+        self.assertEqual(report["profile"], "pure-bool-i64-bitwise.v1")
+        receipt = self.work / "words"
+        receipt.write_bytes(r.review.encode(report))
+        self.run_pair(
+            text,
+            text,
+            2,
+            "--bitwise",
+            "--calls",
+            "--require-unique",
+            "--verify",
+            receipt,
+        )
+
+    def test_cycle_in_shift_count_is_still_a_dependency(self):
+        text = source((), ("result == 0",), "i64_shl(0, rate(x))")
+        doc = self.run_pair(text, text, 4, "--bitwise", "--calls")
+        self.assertEqual(doc["status"], "incomplete")
+        self.assertEqual(
+            doc["snapshots"]["before"]["dependencies"]["cycle"],
+            ["rates.rate", "rates.rate"],
+        )
+
+    def test_bitwise_calls_shift_signedness_dependency_and_replay(self):
+        old = """module rates;
+@id("rates.helper")
+fn helper(x: i64) -> i64 ensures result == x { x }
+@id("rates.rate")
+fn rate(x: i64) -> i64 requires x == -1 ensures true { i64_shr(helper(x), 1) }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        new = old.replace("i64_shr(helper(x), 1)", "i64_ushr(helper(x), 1)")
+        self.run_pair(old, new, 2, "--calls", "--same-return")
+        report = self.run_pair(old, new, 3, "--bitwise", "--calls", "--same-return")
+        self.assertEqual(report["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(report["violations"], ["changed_return"])
+        changed = next(q for q in report["queries"] if q["name"] == "changed_return")
+        self.assertEqual(changed["arguments"], ["-1"])
+        self.assertEqual(changed["checks"]["before"]["actual"], "-1")
+        self.assertEqual(changed["checks"]["after"]["actual"], "9223372036854775807")
+        for side in ("before", "after"):
+            deps = report["snapshots"][side]["dependencies"]
+            self.assertEqual(deps["edges"]["rates.rate"], ["rates.helper"])
+            self.assertEqual(
+                deps["paths"]["rates.helper"], ["rates.rate", "rates.helper"]
+            )
+            self.assertTrue(
+                all(not name.startswith("core.num.") for name in deps["paths"])
+            )
+        receipt = self.work / "calls-bitwise-receipt"
+        receipt.write_bytes(r.review.encode(report))
+        brief = self.run_pair(
+            old,
+            new,
+            3,
+            "--bitwise",
+            "--calls",
+            "--same-return",
+            "--verify",
+            receipt,
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["profile"], "pure-bool-i64-calls-bitwise.v1")
+        self.assertEqual(brief["evidence"], r.review.digest(receipt.read_bytes()))
+        bad = old.replace(
+            "ensures result == x { x }", "ensures true { i64_shl(x, 64) }"
+        )
+        failed = self.run_pair(old, bad, 3, "--bitwise", "--calls")
+        self.assertEqual(failed["status"], "refuted")
+        replay = next(
+            o["replay"]
+            for o in failed["proofs"]["after"]["obligations"]
+            if o["status"] == "refuted"
+        )
+        self.assertEqual(replay["mode"], "interpreter_trace")
+        self.assertEqual(replay["failure"]["function"], "rates.helper")
+        self.assertEqual(replay["status"]["domain_id"], "semaprax.convert.v1")
+        self.assertEqual(replay["status"]["code"], 1)
 
     def test_disjoint_and_guard_sites(self):
         old = source(("x < 0",))

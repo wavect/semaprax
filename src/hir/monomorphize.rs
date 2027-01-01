@@ -881,6 +881,7 @@ pub(super) fn materialize_template_expr(
             case,
             fields,
         } if super::generic_result::profile(template)
+            || super::generic_result::option_factory(template)
             || super::generic_variant::symbolic_slot(
                 &expression.ty,
                 &template.id,

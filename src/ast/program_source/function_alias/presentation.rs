@@ -47,6 +47,38 @@ impl<'a> FunctionRef<'a> {
             None => &self.payload.name,
         }
     }
+    /// Only a direct initializer or the function's own tail supplies a
+    /// declared result. Identify the exact node, including zero-argument
+    /// calls and ASTs with shared synthetic spans. Neither name nor source
+    /// position is sufficient. Only incomplete argument vectors ask for this.
+    pub(crate) fn expected_result(&self, call: &crate::ast::Expr) -> Option<&'a crate::ast::Type> {
+        use crate::ast::{ExprKind, Statement};
+        let body = self.body();
+        if let ExprKind::Block { tail, .. } = &body.kind {
+            if std::ptr::eq(tail.as_ref(), call) {
+                return Some(&self.payload.return_type);
+            }
+        }
+        let mut pending = vec![body];
+        let mut remaining = 4096usize;
+        while let Some(node) = pending.pop() {
+            if let ExprKind::Block { statements, .. } = &node.kind {
+                for statement in statements {
+                    remaining = remaining.checked_sub(1)?;
+                    if let Statement::Let { declared, value, .. } = statement {
+                        if std::ptr::eq(value, call) {
+                            return declared.as_ref();
+                        }
+                    }
+                }
+            }
+            for child in node.children() {
+                remaining = remaining.checked_sub(1)?;
+                pending.push(child);
+            }
+        }
+        None
+    }
     /// Original declaration name; local binding lookup continues to use name().
     pub(crate) fn declaration_name(&self) -> &'a str {
         &self.payload.name

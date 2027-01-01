@@ -1,0 +1,19 @@
+module folds;
+
+@id("folds.fold")
+fn fold(seed: i64, steps: i64) -> i64 {
+    let mut acc = seed;
+    let mut count = steps;
+    while count > 0 {
+        count = count - 1;
+        acc = (acc * 31 + count) % 1000003;
+    }
+    acc
+}
+
+@id("folds.main")
+fn main() -> i64 {
+    let a = fold(1, 9000001);
+    let b = fold(17, 700007);
+    fold(a, 5000003 + b)
+}

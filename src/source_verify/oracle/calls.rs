@@ -979,8 +979,8 @@ pub(super) fn oracle_call(
         }
         let inferred_arguments;
         let type_arguments = if type_arguments.is_empty() {
-            inferred_arguments = crate::source_verify::generic_inference::arguments(
-                program, current, target.payload(), args, variables, functions, types,
+            inferred_arguments = crate::source_verify::generic_inference::arguments_for_call(
+                program, &crate::ast::program_source::FunctionRef::ordinary(current), &target, expr, variables, functions, types,
             );
             if super::matching::in_loop_scope()
                 && inferred_arguments.as_deref().is_some_and(|inferred| {
@@ -1010,7 +1010,7 @@ pub(super) fn oracle_call(
                     ),
                     expr.span,
                 )
-                .with_help(hints::generic_call_help(name)),
+                .with_help(hints::generic_call_help(name, &target.payload().type_parameters, type_arguments.len())),
             );
             return None;
         }

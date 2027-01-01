@@ -1,0 +1,27 @@
+pub mod named{
+#![forbid(unsafe_code)]
+#![allow(non_camel_case_types,non_snake_case)]
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
+pub struct $method{$(pub $field:$input,)*}
+impl $method{
+pub fn call<H:super::NativeRustSdkImports>(self,sdk:&mut super::NativeRustSdk<H>)
+->::core::result::Result<$ty,super::preflight::PreflightError>{
+super::preflight::$method(sdk,$(self.$field),*)
+}
+}
+}}
+spx_scalar_exports!();
+}
+/// Borrow one export. Check the current crossing budget on every invocation.
+pub mod checked_callback{
+#![forbid(unsafe_code)]
+macro_rules! spx_export {
+($method:ident,$ty:ty,$cost:expr;$($arg:ident $field:ident:$input:ty),*)=>{
+pub fn $method<H:super::NativeRustSdkImports>(sdk:&mut super::NativeRustSdk<H>)
+->impl ::core::ops::FnMut($($input),*)->::core::result::Result<$ty,super::preflight::PreflightError> + '_{
+move |$($arg),*|super::preflight::$method(sdk,$($arg),*)
+}
+}}
+spx_scalar_exports!();
+}

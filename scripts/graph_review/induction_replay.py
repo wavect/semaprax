@@ -118,14 +118,19 @@ class Evaluator(call_eval.Evaluator):
             self.phase, self.index = old
 
 
-def concrete(nodes, root, args):
+class BitwiseEvaluator(call_eval.BitwiseEvaluator, Evaluator):
+    """Use independent bitwise evaluation with induction's execution bounds."""
+
+
+def concrete(nodes, root, args, *, allow_bitwise=False):
+    require(type(allow_bitwise) is bool, "invalid bitwise profile")
     # caller checks spelling and scalar ranges before parsing.
     body_replay.caller(b"", nodes[root], args)
     values = [
         arg == "true" if p["type_id"] == "bool" else int(arg)
         for p, arg in zip(nodes[root]["params"], args)
     ]
-    worker = Evaluator(nodes)
+    worker = BitwiseEvaluator(nodes) if allow_bitwise else Evaluator(nodes)
     try:
         worker.call(root, values)
         return None
@@ -139,13 +144,19 @@ def concrete(nodes, root, args):
         )
 
 
-def replay(compiler, source, info, nodes, root, args, *, variants=False):
+def replay(
+    compiler, source, info, nodes, root, args, *, variants=False, allow_bitwise=False
+):
     require(
-        info["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
-        or (variants and info["schema"] == "semaprax.graph.v16"),
+        type(allow_bitwise) is bool and not (variants and allow_bitwise),
+        "invalid bitwise profile",
+    )
+    require(
+        info["schema"]
+        in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v16"),
         "unsupported schema",
     )
-    expected = concrete(nodes, root, args)
+    expected = concrete(nodes, root, args, allow_bitwise=allow_bitwise)
     if expected is None:
         return None
     failure = expected["failure"]
@@ -179,7 +190,18 @@ def replay(compiler, source, info, nodes, root, args, *, variants=False):
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
-        wrapped_nodes, _ = call_inventory.inventory(graph, variants=variants)
+        scalar_matches = info["schema"] == "semaprax.graph.v16" and not variants
+        if scalar_matches:
+            require(
+                graph.get("schema") == "semaprax.graph.v16",
+                "invalid scalar match profile",
+            )
+        wrapped_nodes, _ = call_inventory.inventory(
+            graph,
+            variants=variants,
+            allow_bitwise=allow_bitwise,
+            scalar_matches=scalar_matches,
+        )
         require(
             selector in wrapped_nodes
             and all(

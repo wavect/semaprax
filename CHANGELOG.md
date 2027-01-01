@@ -1,3 +1,1222 @@
+## Check interface changes and more contract inputs
+
+- Compare [host and protocol boundaries](docs/DOC-PROJECTION-V1.md) by
+  stable identity, including failure domains, finalizers and bindings (#3971).
+- Generate [property cases](docs/PROPERTY-TESTS-V1.md) for pairs and
+  nested records alongside scalar arguments (#3928).
+- Check `i32`, `u8` and `usize` in acyclic scalar and locked generic
+  proofs (#3893). Check Unicode scalar ordinals on paths that fix the text
+  to a bounded value (#3955).
+- Reproduce local [project skill discovery](docs/AGENT-PROJECT-SETUP.md#check-discovery-in-local-clients)
+  with the Codex and Claude Code inventories (#3941).
+
+## Group imports, replay typed vectors and check tuple guarantees
+
+- [Grouped imports](docs/PROJECT-PROGRAM-V1.md) expand to individual stable
+  identities under the existing formatter and resolver (#3878).
+- [Property tests](docs/PROPERTY-TESTS-V1.md#text-and-lists) now generate
+  owned and borrowed lists of i32, u8, usize, char, f32 and f64 (#3929).
+- Check which fields of a [tuple result](scripts/graph_review/VERIFY-CONTRACTS.md#does-a-record-contract-permit-two-results)
+  a contract leaves open (#3940). The text proof profile now handles
+  computed character byte offsets. Scalar ordinals remain open (#3955).
+- Unix command deadlines share a bounded shutdown allowance across pipe
+  closure and reaping (#3961). Native runs isolate the worker's temporary
+  root and report retained scratch when ownership is uncertain (#3960).
+
+## Transform optional values with checked callbacks
+
+- [std.option](docs/STANDARD-LIBRARY-V1.md#transform-an-optional-value) adds
+  map, flat map, filter and eager fallback. Named callbacks let callers omit
+  type arguments and use `Some(x)` or `None` directly (#3844, #3980).
+- [Inspect the joined graph](docs/PROJECT-PROGRAM-V1.md#inspect-the-joined-graph)
+  to see which callback a project selected, including test modules (#3979).
+
+## Check a proposed package against its consumers
+
+- [Package impact](docs/PACKAGE-SOURCE-CATALOG-V1.md#check-consumers-before-publishing)
+  rechecks a proposed subject against explicit locked projects and reports
+  call sites, retained generic instances and compiler refusals (#3908).
+- Corrected the quick reference and diagnostic help for generic ordering.
+  Integer instances work. Boolean ordering fails with SPX-T208 (#3978).
+
+## Check proof tools and compiler bytes concurrently
+
+- The contract session overlaps independent identity reads on startup and
+  after each proof. Each reply still requires a complete comparison of the
+  live executable and a fresh tool inventory. See the [square measurements](benchmarks/cross-language-v1/ailang/contract-overlap.md)
+  for latency and peak memory (#3957).
+
+## Keep source history within the existing page limit
+
+- Source custody retries dense V29 compression in a fixed order (#3973).
+  V30 packs repeated reference indices separately. Both readers restore
+  the V29 frame before applying the existing checks. Page and expanded
+  size limits are unchanged (#3974).
+
+## Review one dependency update before publishing a candidate
+
+- [`package update`](docs/PACKAGE-SOURCE-CATALOG-V1.md#review-a-package-update)
+  adds or updates an exact root in a locked project, preserves other
+  direct roots and checks all targets and any publication cooldown.
+  Approval binds the proposed change to the original files and writes
+  a new project directory (#3942).
+
+## Compare checked module interfaces
+
+- [`semaprax doc --diff`](docs/DOC-PROJECTION-V1.md#compare-two-standalone-interfaces)
+  compares two standalone modules by stable ID. It reports changed
+  record fields, variant cases, signatures, effects and contracts. It
+  also accepts a baseline digest to detect stale reviews (#3970).
+
+## Inspect locked source packages offline
+
+- [Package inspection](docs/PACKAGE-SOURCE-CATALOG-V1.md#inspect-installed-packages-offline)
+  shows the installed dependency graph and the selected provider’s
+  signatures, effects and contracts (#3944). Joined lock and instance
+  commands reuse coordinates verified during the same invocation (#3882).
+
+## Check confidential inputs before command execution
+
+- The optional [flow policy](docs/COMMAND-FLOW-V1.md) blocks unreviewed output
+  after a protected read, including indirect calls and branch decisions.
+  The host can also guard file and network commands and model requests.
+  Reviews do not replace ordinary capability checks (#3896).
+
+## Verify conversions and single-precision calculations
+
+- The [floating-point checker](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)
+  models signed integer conversions, reports the first executed conversion
+  failure and respects lazy guards (#3967).
+- Binary32 arithmetic rounds after each operation. Binary64 proofs also
+  cover square root, floor, ceiling, truncation and absolute value (#3968).
+
+## Check floating-point guarantees after rounding
+
+- [Verify binary64 contracts](scripts/graph_review/VERIFY-CONTRACTS.md#verify-binary64-contracts)
+  with IEEE arithmetic and checked interpreter replay. Witnesses preserve
+  signed zeros and subnormals. NaNs are represented by class (#3895).
+
+## Verify quantified contracts over UTF-8 names
+
+- [Check a text list](scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-list-of-utf-8-names)
+  with `forall` or `exists` over at most eight entries. The interpreter
+  replays counterexamples and reports the first failing iteration (#3904).
+- Guards and preconditions protect text-list reads in the body. Removing a
+  required guard exposes a replayed body fault before postconditions (#3966).
+
+## Use signed integers in floating-point package calculations
+
+- [Public scalar Web exports](docs/WASM-SCALAR-EXPORTS-V1.md) now support
+  `f64_from_i64`. Deterministic sampling uses it directly (#3964).
+- A caller without a written `uses` list can inherit effects through a
+  [callback choice](docs/FUNCTION-VALUES-V1.md#static-callback-effects).
+  Errors name the helper and target (#3965).
+
+## Choose a callback at runtime and check every possible effect
+
+- A [callback binding](docs/FUNCTION-VALUES-V1.md#static-callback-effects)
+  can select between two named functions once and invoke the chosen one
+  through a helper. Graph and documentation show the effect union (#3945).
+- [Manifest errors](docs/PACKAGE-MANIFEST-V1.md#diagnostics) locate invalid
+  assignments and duplicate keys, including the first declaration (#3935).
+- [Deterministic sampling](std/random/README.md) supports inclusive integers,
+  booleans and half-open floating-point intervals. Bounded rejection draws
+  preserve the last state for retries (#3963).
+
+## Reduce memory retained between contract checks
+
+- The [verification session](benchmarks/cross-language-v1/ailang/contract-startup.md)
+  keeps a private scratch copy of the compiler and checks the live executable
+  on every edit. Startup overlaps that copy with solver imports (#3957).
+
+## Limit a hosted command and its children
+
+- Unix `run --policy` accepts [`--deadline-ms`](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+  across nested calls, input, compilation and execution. A timeout discards
+  buffered output and stops the worker group (#3821).
+
+## Compose local functions and verify text lookups
+
+- A closure can [call a named function through a local alias](docs/CLOSURES-V1.md)
+  and keep a snapshot of scalar state (#3817).
+- [Prove UTF-8 map lookups and replacements](scripts/graph_review/VERIFY-CONTRACTS.md#verify-utf-8-map-keys)
+  and replay failures with the exact input map (#3946).
+- Trace checked calls with internal string arguments using
+  [`interpret-strings --contract-trace`](docs/INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+  (#3958).
+
+## Recheck contracts during editing
+
+- [Verify successive edits](scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file)
+  to a single file with `--session --full`. Each source digest gets a fresh
+  check and an ordinary replayable receipt (#3859).
+
+## Prove computed text and checked positions
+
+- [Compare constructed UTF-8 strings](scripts/graph_review/VERIFY-CONTRACTS.md#computed-text-and-byte-positions)
+  by exact bytes and check that concatenation respects the length limit (#3953).
+- Verify search offsets, slices and literal-offset character reads. Replay
+  the first invalid range or split scalar in the interpreter (#3954).
+
+## Verify literal searches and resolve callback names
+
+- [Verify UTF-8 suffix and containment claims](scripts/graph_review/VERIFY-CONTRACTS.md#literal-text-searches)
+  over record inputs and replay failing examples (#3950).
+- A callback parameter can share a name with a printing function without
+  inheriting that function's output permissions (#3952).
+
+## Fold with an authorized callback
+
+- [Fold a borrowed list of integers](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  with a named callback. Each call site needs the callback's permissions.
+  Pure folds keep their existing type and effect checks (#3880).
+
+## Transform a list prefix
+
+- [Borrow lists of Copy scalars](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  for slicing, membership and fallback lookup. The i64 lookup proof now
+  checks the concrete generic instance (#3948).
+- Stop at a count with `take_map` or at the first false predicate with
+  `take_while`. Later elements run no callbacks (#3949).
+
+## Read and slice borrowed lists
+
+- [Take, drop, search and read with a fallback](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  on i64 vectors. [Verify the fallback](scripts/graph_review/VERIFY-CONTRACTS.md#verify-list-lookup)
+  for every index on lists up to eight elements long (#3899).
+- Check every vector element and owner transition before accepting a
+  replayed list counterexample (#3947).
+
+## Check map contracts
+
+- [Verify signed key lookups and updates](scripts/graph_review/VERIFY-CONTRACTS.md#verify-map-lookups-and-updates)
+  with bounded cardinality, checked indexing and interpreter replay. The
+  grouped count example covers both equal and distinct input keys (#3858).
+
+## Pass a named effect through a reusable helper
+
+- A [static callback parameter](docs/FUNCTION-VALUES-V1.md#static-callback-effects)
+  carries the selected function's effect set into the caller. Source graphs and
+  declaration documentation identify each concrete instance (#3892).
+
+## Find a package and rebuild offline
+
+- [Create, search and install a pinned source catalog](docs/PACKAGE-SOURCE-CATALOG-V1.md).
+  The compiler verifies the selected source packages, checks the new
+  consumer and replays its lock before exposing the output (#3824).
+- Pin one private CA for a source registry invocation. The catalog pin
+  and explicit network grant remain mandatory (#3943).
+
+## Set up a project for Codex or Claude Code
+
+- [Install and inspect a local skill](docs/AGENT-PROJECT-SETUP.md) with
+  a selected compiler and an exact declaration ID. Removal preserves
+  local edits and unrelated settings (#3891).
+
+## Verify tuple results
+
+- [Prove tuple projections and destructuring](docs/TUPLES-V1.md#prove-the-order-of-a-result)
+  for two through four integer or boolean fields. The interpreter replays
+  swapped results and the first arithmetic fault (#3898).
+- [Replay a tuple case](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  through a single call and ordered comparisons on the interpreter, native
+  and Core Wasm targets (#3938).
+
+## Exercise optional fields and mixed modules
+
+- [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  now distinguish absent, empty and multibyte text in flat records. Scalar
+  helpers in the same module also run against their proved contracts
+  (#3931, #3936).
+- [Backend audits](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  use the generated Web runtime for text records and report unsupported
+  imports separately from malformed responses (#3937).
+
+## Check proved functions with reproducible interior inputs
+
+- [Contract exercises](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  accept `--exercise-seed N` to add generated cases to boundary and solver
+  inputs. The interpreter and backend audit replay the same selection (#3932).
+
+## Replay structured proof cases across backends
+
+- [Compare checked calls](scripts/verification_audit/BACKENDS.md#replay-a-proved-input-on-all-three-targets)
+  on the interpreter, native and Core Wasm for ranked records and Copy
+  variants. Refused builds now include a recovery hint without printing
+  compiler output (#3930, #3933).
+
+## Check recursive proofs against the interpreter
+
+- [Verify contracts with `--exercise`](scripts/graph_review/VERIFY-CONTRACTS.md#check-proofs-against-the-interpreter)
+  now compares concrete predictions for scalar countdowns, ranked record
+  helpers and Copy variants. `--variant-induction` selects guarded variant
+  induction. Disagreements retain both the first input and a bounded
+  attempt to reduce it (#3911).
+
+## Map and fold across scalar types
+
+- [`std.list.map_to` and `std.list.fold_into`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  let a callback change element type or use a different accumulator.
+  Inference now accepts typed `vec_push` results. A failed generic call
+  shows the local import alias and every type parameter in declaration
+  order (#3879, #3920, #3921, #3926).
+- [Property tests](docs/PROPERTY-TESTS-V1.md#text-and-lists) generate,
+  reduce and replay owned and borrowed boolean vectors (#3923).
+
+## Fold an integer range directly
+
+- [`std.list.fold_range`](docs/STANDARD-LIBRARY-V1.md#integer-ranges-and-list-pipelines)
+  applies a checked callback in ascending order without constructing an
+  intermediate vector. Existing eager pipelines keep their evaluation
+  order (#3917, #3919).
+
+## Declare the minimum compiler version
+
+- [Set `minimum-compiler`](docs/PACKAGE-MANIFEST-V1.md#minimum-compiler-version)
+  in a project's package table. Incompatible commands report the required
+  and running versions before writing outputs. Use `package subject`
+  with `--minimum-compiler` to bind a requirement for direct and
+  transitive consumers (#3839, #3915).
+
+## Share a generic function between packages
+
+- [Package a source file](docs/PROJECT-DEPENDENCIES-V1.md#import-a-generic-function)
+  with `semaprax package subject`. A second project can import a portable
+  function by stable ID and use it at several scalar types.
+  `semaprax package instances` lists the checked substitutions and can
+  require an exact instance in the entry program (#3815, #3870, #3871).
+
+## Prove alternating helpers and upgrade shared Web apps
+
+- [Choose rank fields](scripts/graph_review/VERIFY-CONTRACTS.md#choose-rank-fields-for-a-recursive-group)
+  for mutually recursive record functions. Each call must decrease under
+  its own path condition. The verifier reports which sites passed (#3862).
+- [Upgrade a local SQLite deployment](docs/WEBAPP-PROJECTION-V3.md#upgrade-a-shared-database)
+  from a verified online backup. A competing write invalidates the plan.
+  Restore and upgrade both require users to sign in again (#3860).
+
+## Count Unicode scalars in eight-byte groups
+
+- [Native character counts](docs/STRING-OPS-V1.md#counting-scalars-in-native-text)
+  share one implementation for length-delimited strings and borrowed
+  views. On a local mixed-text workload the median fell from 4.253 to
+  3.380 ms. [Bend measured 15.151 ms](docs/BEND2-REVIEW.md#counting-unicode-scalars)
+  on the same input (#3797–#3799).
+
+## Read failed contracts at the call site
+
+- [Explain a check](scripts/graph_review/VERIFY-CONTRACTS.md#explain-a-failed-check)
+  for a SEMAPRAX file or a module embedded in Rust. See the failing
+  helper, clause and inputs. Direct scalar and Web comparisons show
+  the values from concrete replay (#3794–#3796).
+
+## Find Web actions without a solver
+
+- [List actions](scripts/graph_review/VERIFY-ACTIONS.md#try-it) with
+  `--list-actions`. See parameters, result fields and missing IDs.
+  Compiler errors now include the code and source location when
+  available (#3791, #3792).
+
+## Check coordinated Web changes
+
+- [Reserve stock](scripts/graph_review/VERIFY-ACTIONS.md#check-several-fields-together)
+  shows how to verify several fields together. The checker names
+  the first failing initializer or displays two complete records
+  when a guarantee leaves a choice open (#3788–#3790).
+
+## Verify Web actions before launching the app
+
+- [Check all named actions](scripts/graph_review/VERIFY-ACTIONS.md)
+  or choose a persistent ID. The checker verifies a single-field
+  change and asks whether the contract permits a second result.
+  The tracker passed all 15 obligations and three uniqueness checks
+  (#3782–#3785).
+- `--explain` identifies the failing contract and names the inputs.
+  The tracker’s incorrect Finish call reproduces with state 5 and
+  ticket 1. The full report preserves the solver’s original example
+  (#3786, #3787).
+
+## Check Web actions before saving
+
+- [Row actions](docs/WEBAPP-VIEWS-V1.md#check-the-proposed-result)
+  support postconditions on the fields they return. The generated
+  browser and server check the same proposal (#3779).
+- The [request tracker](examples/request-web/README.md#run-the-full-stack-tracker)
+  now checks that each action applies its intended event. The regression
+  wires Finish to Cancel and checks that no write occurs (#3780, #3781).
+
+## Check Android shrinking and iOS relaunch
+
+- The [Android demo](examples/mobile-bindings/README.md#android) has
+  a local R8 build. The emulator test checks the exact TextView and
+  rejects duplicate or conflicting results on both launches (#3776, #3777).
+- The [iOS demo check](examples/mobile-bindings/README.md#ios) requires
+  two distinct process IDs and a readable screen between launches (#3778).
+
+## Reuse overlapping native searches
+
+- [Native `string_find`](docs/TEXT-TOOLKIT-V1.md#reusing-overlapping-searches)
+  can reuse a previous hit or miss inside a loop over two immutable strings.
+  A new loop invocation starts with no saved result (#3775).
+- In a [repeat of the delimiter comparison](docs/BEND2-REVIEW.md#reusing-overlapping-searches),
+  median process time fell from 9.149 to 2.613 ms. Bend PR 2407 took
+  8.447 ms on the same overlapping searches (#3774).
+
+## Check one export across four clients
+
+- [Combined verification](examples/mobile-bindings/README.md#include-a-rust-host-in-the-export-check)
+  compares the Rust selection with Web, Swift and Kotlin using one scalar
+  proof. The request example's replay used 88 tokens, down from 198 for
+  the two separate responses (#3772, #3773).
+
+## Share one SEMAPRAX module with a Rust application
+
+- [Cargo and preview](crates/semaprax-inline/README.md#share-a-semaprax-file)
+  accept an explicitly selected `.spx` file. Rust rejects an old matcher
+  after the module changes (#3769, #3770).
+- The [request client](examples/request-web/README.md#call-the-same-reducer-from-rust)
+  shares the Web and mobile reducer. Proof replay checks both the Rust
+  declaration and the selected module (#3771).
+
+## Check mobile app startup after termination
+
+- The [SwiftUI demo](examples/mobile-bindings/README.md#ios) displayed
+  the checked ticket result on both launches in iOS 26.5 Simulator (#3766).
+- The [Android demo](examples/mobile-bindings/README.md#android) passed
+  a force-stop and relaunch on API 35. Both platforms now exit explicitly
+  on mismatched test identities under macOS Bash 3.2 (#3767, #3768).
+
+## Search for a delimiter without building a prefix table
+
+- Native length-delimited String operations and borrowed text use
+  bounded `memchr` for one byte, including NUL (#3763).
+- [Resource-output commands](docs/PROJECT-MANIFEST-V28.md#resource-output)
+  use constant-space linear search for borrowed text. This removes
+  the quadratic fallback on allocation failure (#3764).
+- The [delimiter benchmark](docs/BEND2-REVIEW.md#single-byte-delimiters)
+  fell from 72.014 to 7.466 ms at the median on arm64 macOS. Bend PR 2407
+  took 7.194 ms and used 37 more source tokens (#3765).
+
+## Verify generated Web and mobile files together
+
+- The [shared export check](examples/mobile-bindings/README.md#verify-a-shared-web-and-mobile-export)
+  replays a module proof and scalar uniqueness, compares the Web and
+  mobile projections and rejects changed files even when their manifest
+  has matching hashes (#3761).
+
+## Check scalar contracts and unique results together
+
+- [Module verification](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-scalar-answer)
+  now checks scalar uniqueness for ordinary source and inline Rust.
+  The request example used 110 o200k_base tokens for the combined replay
+  verdict, down from 210 across two verdicts (#3759, #3760).
+- [Scalar induction](scripts/graph_review/INDUCTION.md#induction-rule)
+  accepts a signed lower or upper bound as the first guarantee and
+  checks callers against every result the bound permits (#3762).
+
+## Call scalar functions from Swift and Kotlin
+
+- The [mobile bindings example](examples/mobile-bindings/README.md)
+  generates typed callers and a shared C11 implementation. Both arm64
+  callers handled checked failures and made successful subsequent calls
+  on virtual devices (#3752–#3754).
+- The same example packages verified bindings for SwiftPM and Android.
+  Separate consumers ran on the iOS simulator and Android emulator,
+  including an R8-shrunk Kotlin caller (#3755, #3756).
+- The [demo apps](examples/mobile-bindings/README.md#build-the-demo-apps)
+  use those packages. The installed Android app displayed the expected
+  result on an emulator. Xcode built an unsigned arm64 iOS app (#3757, #3758).
+
+## Check native requests on mobile targets
+
+- [Android and iOS](examples/request-web/MOBILE.md) ran the same generated
+  scalar C11 on arm64 virtual devices. Both selected the ticket precondition
+  for ticket zero and returned 10 for the valid sequence (#3750).
+
+## Keep large Web integers exact on older engines
+
+- Generated sites preserve numeric tokens when JSON revivers lack source
+  context. The mobile Chromium check follows a maximum ticket through
+  completion, reload, editing and a stale cancellation (#3751).
+
+## Reserve Web fields for named actions
+
+- The [full-stack request tracker](examples/request-web/README.md#run-the-full-stack-tracker)
+  uses a locked default to prevent edits from rolling back the last
+  accepted ticket. The server checks the initial state on creation and
+  compares ordinary updates with the current row (#3747, #3748).
+
+## Use signed words on both sides of a Web app
+
+- The [Web projection](docs/WEBAPP-PROJECTION-V1.md#expression-subset-and-semantics)
+  translates ten checked integer operations for the browser and server.
+  Sites without these operations omit the helpers (#3745, #3746).
+
+## Prove and run a browser request reducer
+
+- [The request tracker](examples/request-web/README.md) ignores stale
+  completions and reused tickets. It links two proof receipts to the
+  generated Web package and exercises its TypeScript API in Chromium.
+  The verifier can now resolve additional word postconditions and
+  uniqueness queries under the existing per-query limits (#3740–#3744).
+
+## Reduce repeat Web requests
+
+- [Private caching for pinned Web sites](docs/WEBAPP-PROJECTION-V3.md#reuse-pinned-assets-between-visits)
+  saved three requests per return visit in Chromium while displaying
+  current data. A new deployment fetched the new files (#3738, #3739).
+
+## Check several inputs in one inline Rust pattern
+
+- [Tuple membership](crates/semaprax-inline/README.md#test-several-values-together)
+  supports ranges, wildcard fields and a lazy guard in expressions and
+  contracts. A linked retry policy matched Rust on 182 inputs (#3736, #3737).
+
+## Prove loops whose count depends on a previous call
+
+- The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#caller-supplied-loop-counts)
+  proves bounded modular countdowns with two inputs and checks exact
+  caller results. Known result bounds can settle a comparison while
+  preserving failures in either operand (#3733–#3735).
+
+## Speed up checked loops with caller-supplied counts
+
+- Native code can evaluate [modular countdowns](docs/BEND2-REVIEW.md#caller-supplied-counts)
+  in logarithmic time when the seed and count satisfy the arithmetic
+  bounds. Other inputs keep the original checked loop (#3731, #3732).
+
+## Start fetching pinned browser modules earlier
+
+- [Pinned pages](platform-tests/webapp-browser-v1/README.md#start-loading-imports-with-the-application)
+  advertise both dependencies of `app.js` in the HTML. Chromium fetched
+  them in parallel with the application script (#3730).
+
+## Keep browser assets on one Web deployment
+
+- [`--pin-assets`](docs/WEBAPP-PROJECTION-V3.md#keep-browser-files-on-one-deployment)
+  checks generated files at startup and serves the browser modules and
+  stylesheet under one projection digest. A stale page offers a reload
+  if the deployment changes while it loads (#3728, #3729).
+
+## Use a match inside an inline Rust expression
+
+- [Parenthesized scalar matches](crates/semaprax-inline/README.md#use-a-match-in-an-expression)
+  can supply a value to arithmetic and calls. The linked examples
+  exercise callback order and a checked overflow (#3726, #3727).
+
+## Prove recursion with signed data
+
+- [Choose the decreasing columns](scripts/graph_review/VERIFY-CONTRACTS.md#carry-signed-data-through-a-countdown)
+  in a Copy variant. A countdown can preserve negative data and prove
+  a unique result for every admitted input (#3723–#3725).
+
+## Clear private views when a tab hides
+
+- Account apps can opt in to [`--clear-on-hide`](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-when-the-tab-hides).
+  Switching tabs discards drafts and passwords. **Check session** reads
+  the current account before showing data again (#3721, #3722).
+
+## Test scalar patterns inside inline Rust expressions
+
+- Use [`matches!`](crates/semaprax-inline/README.md#test-membership-in-a-pattern)
+  with literals, ranges and a lazy guard in bodies or contracts.
+  The [proof example](scripts/graph_review/VERIFY-CONTRACTS.md#membership-in-rust)
+  catches a one-code error at a range endpoint (#3719, #3720).
+
+## Sample optional fields in property checks
+
+- [Optional inputs](docs/PROPERTY-TESTS-V1.md#optional-inputs) distinguish
+  missing values from present zero and empty text. The
+  [worked example](benchmarks/cross-language-v1/ailang/optional-field.md)
+  shows the same failing record in the bulk report, guided search and
+  individual witness. Passing samples stay inconclusive (#3717, #3718).
+
+## Reduce checked running sums in native code
+
+- [Packed integer decoding](docs/BEND2-REVIEW.md#reducing-the-running-checksum)
+  took 3.677 ms at the median on arm64 macOS, down from 5.586 ms.
+  The executable grew by 848 bytes. The fast path checks the sum
+  before using one subtraction (#3715, #3716).
+
+## Check whether a recursive contract determines the answer
+
+- Combine [variant induction and result uniqueness](scripts/graph_review/VERIFY-CONTRACTS.md#unique-results-after-induction)
+  to check two proposed answers without expanding recursive calls.
+  The [countdown example](benchmarks/cross-language-v1/rattle/README.md#recursive-answers)
+  exposes a weaker guarantee with the same source token count (#3711–#3713).
+- [Signed division proofs](scripts/graph_review/BODY_PROOF.md) use comparisons
+  for dividends of 1 and −1 while retaining all operand checks (#3714).
+
+## Match cases in inline Rust contracts
+
+- Write [guarded cases](crates/semaprax-inline/README.md#match-cases-in-a-contract)
+  in `requires` and `ensures`. The [proof example](scripts/graph_review/VERIFY-CONTRACTS.md#match-predicates-in-rust)
+  catches a one-value error at a range endpoint (#3709, #3710).
+
+## Check a Web submission after losing the reply
+
+- The generated browser and [Rust client](docs/WEBAPP-CLIENT-V1.md#create-once-from-rust)
+  can [check a create ticket](docs/WEBAPP-PROJECTION-V3.md#check-a-submission-without-resending-it)
+  without repeating the write. A pending request can still commit after
+  a negative check (#3706–#3708).
+
+## Check signed bounds across Rust and SEMAPRAX
+
+- [Inline methods](crates/semaprax-inline/README.md#bound-a-signed-value)
+  and the native scalar SDK now support signed minimum, maximum and
+  checked magnitude. The graph verifier proves saturation and variable
+  clamps and replays incorrect cutoffs (#3700–#3702, #3704, #3705).
+- [Choose the countdown parameters](scripts/graph_review/VERIFY-CONTRACTS.md#choose-the-countdown-parameters)
+  with `--rank-prefix` to prove recursion that carries unrelated signed
+  data. The default still checks every signed coordinate (#3703).
+
+## Verify grouped cases in variant matches
+
+- [Contract verification](scripts/graph_review/VERIFY-CONTRACTS.md#group-cases-under-one-guard)
+  now handles payload-free alternatives and guarded wildcards for local
+  Copy variants and calls. The classifier used 211 source tokens with a
+  shared guard and 226 with separate arms. A wrong second arm produced
+  a replayable postcondition failure (#3687–#3689).
+
+## Sign out one Web session from Rust
+
+- Generated `--sessions` writers can call `end_current` to end only the
+  displayed session. Readers and writers can [check a session deadline](docs/WEBAPP-CLIENT-V1.md#check-the-session-deadline-in-rust)
+  and attach the matching pin before dispatch. The caller still manages
+  cookies, CSRF, account checks and elapsed time (#3685, #3686).
+
+## Clear private Web views at session expiry
+
+- A signed-in session lookup now includes its remaining lifetime.
+  [Open tabs](docs/WEBAPP-PROJECTION-V3.md#expiry-in-an-open-tab)
+  discard private rows and drafts at the deadline and offer a session
+  check. Regenerate and deploy the server and browser together. A suspended
+  tab may clear late (#3682–#3684).
+
+## Match one-sided integer ranges in Rust
+
+- [Inline matches](crates/semaprax-inline/README.md#match-a-range)
+  accept `..end`, `..=end` and `start..`. The linked classifier checks
+  both signed extremes. A [contract check](scripts/graph_review/VERIFY-CONTRACTS.md#signed-range-matches)
+  catches a one-character endpoint edit at zero (#3680, #3681).
+
+## Prove and accelerate countdowns with fixed increments
+
+- Checked native folds can now skip repeated modular updates that add
+  a nonnegative literal. The [graph checker](scripts/graph_review/FOLD-PROOF.md)
+  independently derives the result. A [comparison with Bend](docs/BEND2-REVIEW.md#fixed-increments-on-both-compilers)
+  checks the same two folds, serial and paired (#3677–#3679).
+
+## Clear private Web views when a session changes in another tab
+
+- [Account apps](docs/WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
+  now ask other open tabs to check their session after a browser login,
+  logout or password change. This discards unsaved drafts. Delivery is
+  best effort. The browser never retries a write on receipt (#3674–#3676).
+
+## Reuse a match result inside Rust
+
+- [Bind a match to a local](crates/semaprax-inline/README.md#reuse-a-match-result)
+  in `semaprax!` and use the result in later statements. Computed selectors
+  run once. A linked Rust example checks callback order and a second
+  [example](scripts/graph_review/VERIFY-CONTRACTS.md#match-results-in-local-bindings)
+  proves the score for every signed input (#3672, #3673).
+
+## Check whether a contract determines a variant result
+
+- [Verify a unique answer](scripts/graph_review/VERIFY-CONTRACTS.md#check-for-a-second-variant-answer)
+  with `--unique-result ID`. The checker found that both None and Some(0)
+  meet the example contract at zero. Adding five source tokens made the
+  answer unique across the full signed input range (#3670, #3671).
+
+## Compare a wide countdown with Bend
+
+- [Four matched programs](docs/BEND2-REVIEW.md#the-same-wide-countdown-on-both-compilers)
+  returned the same answer across 36 executions. On arm64 macOS,
+  SEMAPRAX used 126 tokens and 2.510 ms median in the serial case
+  versus 174 tokens and 89.163 ms for Bend. The token comparison now
+  checks the complete sample inventory before reporting (#3668, #3669).
+
+## Specialize wider checked countdowns
+
+- The native C11 emitter now handles [wide countdown products](docs/BEND2-REVIEW.md#wide-countdown-products)
+  when each source step fits in signed 64 bits. The two-fold example
+  with a 48-bit modulus took 2.357 ms median versus 80.898 ms on the
+  earlier local build. Direct signed iteration and both first-step
+  overflow cases passed (#3666, #3667).
+
+## Reduce repeat Web transfers
+
+- Start the generated server with [`--revalidate-assets`](docs/WEBAPP-PROJECTION-V1.md#revalidate-fixed-assets-on-each-visit)
+  to reuse unchanged scripts and CSS after a server check. Flags with
+  client rendering and Brotli used 1,891 body bytes on reload versus
+  33,512 on first load. HTML, schema and API responses keep `no-store`
+  (#3664, #3665).
+
+## Match signed intervals inside Rust
+
+- [Bounded ranges](crates/semaprax-inline/README.md#match-a-range) support
+  inclusive or exclusive upper limits, alternatives and guards. Five HTTP
+  status bands took 82 tokens versus 104 for the equivalent conditional
+  chain with identical emitted source and SDK API (#3662, #3663).
+
+## Match computed values in inline Rust
+
+- [Match a callback or calculation](crates/semaprax-inline/README.md#match-a-computed-value)
+  directly in `semaprax!`. The selector runs once before any guard.
+  [Check a pure classifier](scripts/graph_review/VERIFY-CONTRACTS.md#computed-scalar-matches)
+  across the full signed word domain and replay a selector edit
+  (#3660, #3661).
+
+## Compare countdown results and guarantees
+
+- [Review a fixed countdown](scripts/graph_review/REFINEMENT.md#review-affine-countdowns)
+  with `--affine`. Prove a unique answer across 32-bit seeds or check
+  which changes to a helper alter a caller's return. Concrete examples
+  still require direct iteration and interpreter replay (#3658, #3659).
+
+## Reduce browser asset transfer
+
+- Generated servers now offer Brotli when requested for the three
+  fixed browser assets. [Flags measurements](platform-tests/webapp-browser-v1/README.md#cold-dashboard-transfer)
+  include the complete set of response bodies in both dashboard modes
+  (#3656, #3657).
+
+## Serve a Web dashboard in the first HTML response
+
+- [Dispatch](examples/webapp/dispatch.spx) shows shipment stages and
+  checked parcel weights before browser scripts run. Enable
+  [`--render-dashboard`](docs/WEBAPP-VIEWS-V1.md#render-the-initial-dashboard-on-the-server)
+  for apps without accounts. The browser checks both deployment digests
+  and reuses a matching dashboard without a second request (#3654, #3655).
+
+## Require a ticket for each Web create
+
+- After upgrading clients, add [`--require-create-ticket`](docs/WEBAPP-PROJECTION-V3.md#require-a-create-ticket)
+  to the server command. The generated browser and typed Rust ticket
+  builder support this policy. Collection POSTs without a ticket still
+  work by default (#3653).
+
+## Shorter review results
+
+- Request [a verdict](scripts/graph_review/REFINEMENT.md#request-only-a-verdict)
+  for a comparison or ambiguity audit with `--verdict`. The output
+  retains unresolved queries and the full receipt digest (#3652).
+
+## Review contracts directly in Rust files
+
+- [Compare embedded modules](scripts/graph_review/REFINEMENT.md#review-embedded-semaprax-in-rust)
+  or demonstrate a second permitted result from one Rust file. Replay
+  checks the host even when only a Rust comment changed (#3649, #3650).
+- The inline proof regression now checks a signed shift, a replayed
+  postcondition failure and malformed syntax separately (#3651).
+
+## Compare signed word contracts
+
+- [Compare a helper call inside a shift](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)
+  with `--calls --bitwise`. Check one source with `--source FILE --bitwise`.
+  Standalone body proofs distinguish invalid counts from failures in
+  the operands (#3645–#3647).
+- [Prove the longest matching prefix](docs/RATTLE-TWENTY-EIGHTH-REVIEW.md#eight-byte-words)
+  for two distinct 64-bit patterns. A private implementation demonstrates
+  the shorter answer permitted by dropping one guarantee (#3648).
+
+## Use checked shifts in Rust
+
+- [Pack a byte from safe Rust](examples/calculator-rust/inline-functions/shift.rs)
+  with `<<`, `>>`, `~` and `i64_ushr` inside `semaprax!`. The native SDK
+  uses semantic code 7 for an invalid shift count. Regenerate both sides
+  of the bridge together (#3643, #3644).
+
+## Prove packed word operations
+
+- [Verify a byte replacement](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  with checked shifts and complement. Scalar call and induction proofs now
+  cover all seven word operations and replay invalid shift counts against
+  the interpreter (#3641, #3642).
+
+## Recover an interrupted Web edit
+
+- [Compare a submitted edit](docs/WEBAPP-PROJECTION-V3.md#review-a-write-after-an-interrupted-request)
+  with stored values without losing later typing or sending another write.
+  Unconfirmed account updates clear the password and discard the editor
+  before the browser checks the session again (#3639, #3640).
+
+## Guarded dispatch in inline Rust
+
+- [Group cases and guard them](crates/semaprax-inline/README.md#dispatch-on-a-scalar)
+  inside `semaprax!`. A matching group evaluates its guard once. A false
+  guard allows the next arm to run. A failed callback stops the call (#3638).
+
+## Prove inline SEMAPRAX
+
+- [Check embedded scalar contracts](scripts/graph_review/VERIFY-CONTRACTS.md#prove-semaprax-inside-a-rust-file)
+  directly from a Rust file. Receipts bind the entire file, the admitted
+  SEMAPRAX source and the selected tools. Contracted pure shorthand now
+  specifies the generated entry’s zero return (#3637).
+
+## Scalar match proofs
+
+- [Verify a guarded match](scripts/graph_review/VERIFY-CONTRACTS.md#guarded-scalar-matches)
+  across direct calls and recursion. The standalone proof commands also
+  handle signed word operations in these expressions (#3634, #3635).
+- If Z3 returns unknown, the scalar call checker can [recheck an admitted
+  input](scripts/graph_review/CALL_PROOF.md#recheck-an-admitted-input) and
+  confirm a failure through the interpreter (#3636).
+
+## Scalar dispatch in Rust
+
+- [Match a callback result](crates/semaprax-inline/README.md#dispatch-on-a-scalar)
+  inside `semaprax!` with integer or boolean cases and a fallback. Only
+  the chosen arm runs. Editor locations follow nested cases (#3633).
+
+## Web create retries
+
+- [Return to a draft](docs/WEBAPP-PROJECTION-V3.md#one-create-per-draft)
+  after a lost reply without creating the same row twice. The generated
+  browser retains a single-use ticket for that draft (#3631).
+- [Rust clients](docs/WEBAPP-CLIENT-V1.md#create-once-from-rust) can
+  keep the typed ticket with the draft and send it through synchronous
+  and asynchronous transports (#3632).
+
+## Contracts on bounded loops
+
+- The [module verifier](scripts/graph_review/VERIFY-CONTRACTS.md#bounded-affine-loops)
+  now checks preconditions, loop results and caller guarantees for
+  bounded affine countdowns. A refutation requires concrete replay (#3629).
+- [Native folds](docs/BEND2-REVIEW.md#keeping-contracts-on-the-optimized-loop)
+  retain the guarded optimization with scalar contracts. Precondition
+  failures skip the calculation and failed guarantees prevent result
+  publication (#3630).
+
+## Exact fold results
+
+- The unmetered native compiler now [specializes bounded affine folds](docs/BEND2-REVIEW.md#specializing-the-same-two-folds)
+  when it can rule out signed overflow. Tracing and out-of-range seeds
+  keep the checked loop (#3628).
+- [Prove the result of a scalar countdown](scripts/graph_review/FOLD-PROOF.md)
+  for every seed in its residue interval. The checker rejects possible
+  signed overflow and can replay a saved proof (#3627).
+
+## Parallel countdown folds
+
+- Use [`parallel`](docs/SCOPED-PAIR-V1.md#bounded-countdown-folds) to
+  compute two independent fixed-length scalar folds. Each child has its
+  own counter and accumulator. The native emitter rechecks both loops
+  before dispatching and preserves left-first failure order (#3625).
+
+## Contract verdicts for agents
+
+- Use [`--verdict`](scripts/graph_review/VERIFY-CONTRACTS.md#request-a-small-verdict)
+  to identify unproved functions and templates without reading every
+  obligation. Two recursive proofs took 120 response tokens (#3624).
+
+## Native countdown loops
+
+- The native C11 emitter now generates two checked steps per loop for
+  [small scalar countdown folds](docs/BEND2-REVIEW.md#automatic-lowering-of-scalar-countdown-folds).
+  Both word examples ran in about half the time on the measured arm64 Mac
+  with unchanged source and executable size (#3620, #3621, #3622).
+
+## Induction over bitwise expressions
+
+- [Prove recursive scalar functions](scripts/graph_review/INDUCTION.md)
+  with the standalone command and the module checker. Both check calls
+  inside bitwise expressions and replay concrete failures (#3623).
+
+- State exact masked results in recursive scalar contracts. The verifier
+  checks the summary on every admitted input and rejects references to
+  the result inside its own definition (#3619).
+
+- [Verify a recursive scalar body](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  with AND, OR or XOR. User calls inside the operands still require
+  verified dependencies and strict descent on recursive edges (#3618).
+
+## Bitwise expressions in Rust
+
+- [Use signed AND, OR and XOR](examples/calculator-rust/inline-functions/word.rs)
+  in an inline SEMAPRAX function. The native SDK checks both operands,
+  preserves the first failure and accounts for nested Rust calls (#3615, #3617).
+
+## Web account sessions
+
+- [End other sessions](docs/WEBAPP-PROJECTION-V3.md#review-and-end-all-sessions)
+  from the generated browser or Rust writer client. The current cookie
+  keeps its original expiry. Other accounts stay signed in (#3616).
+
+## Contracts across word helpers
+
+- [Verify a scalar module](scripts/graph_review/VERIFY-CONTRACTS.md#scalar-word-helpers)
+  that calls helpers using signed AND, OR and XOR. A failed nested
+  guarantee now carries the interpreter trace through the caller (#3611).
+
+## Bitwise contract comparisons
+
+- [Compare masked results](scripts/graph_review/REFINEMENT.md#compare-bitwise-results)
+  with `refinement.py --bitwise`. Check whether the candidate permits
+  extra answers or actually returns a different value. Replay verifies
+  concrete witnesses against the checked graphs and interpreter (#3609).
+
+## Logarithmic skip-ahead
+
+- [Jump to the final value](docs/STANDARD-LIBRARY-V1.md#skipping-steps)
+  of a low-word affine recurrence with `advance_affine_u32`. The existing
+  `std.random.advance` also skips ahead in logarithmic time while keeping
+  its seed and step bounds (#3607, #3608).
+
+## Bitwise body proofs
+
+- The [standalone body checker](scripts/graph_review/BODY_PROOF.md#checked-bitwise-arithmetic)
+  can now prove checked calculations with signed 64-bit AND, OR and XOR.
+  A live regression proves the standard multiply-add against a separate
+  32-bit specification (#3606).
+
+## Low-word multiply-add
+
+- [`std.num.overflow.wrapping_mul_add_u32`](docs/STANDARD-LIBRARY-V1.md#low-word-multiply-add)
+  computes the low 32 bits of a product plus an addend for any three
+  signed `i64` inputs, including inputs whose full product overflows (#3604).
+
+## Batch contract verification
+
+- [Verify two to sixteen independent modules](scripts/graph_review/VERIFY-CONTRACTS.md#check-independent-files-together)
+  with one graph request. The batch preserves individual witnesses,
+  shares tool identities and rechecks every input on replay (#3603).
+
+## Multi-field induction
+
+- The opt-in [contract checker](scripts/graph_review/VERIFY-CONTRACTS.md#induction-over-variant-payloads)
+  now proves nested countdowns over flat Copy variants, including
+  mutually recursive steps. Constant signed offsets use direct overflow
+  bounds. See the [proof comparison and limits](docs/RECURSION-COMPARISON.md)
+  for the evidence (#3601, #3602).
+
+## Inline Rust preview memory
+
+- `semaprax-inline preview --source` and `--bindings` now drain unused
+  SDK reports without retaining them. Both still require the SDK to
+  accept the complete input before publishing output (#3600).
+
+## Web deployment checks
+
+- Generated HTTP and HTTPS servers can [require the deployed projection](docs/WEBAPP-PROJECTION-V3.md#require-the-deployed-projection)
+  with `--require-projection`. Upgrade API callers first. The browser
+  sends the digest automatically. Rust clients opt in with
+  `--pin-projection` (#3599).
+
+## Pairwise checks on Web writes
+
+- A live edit now checks only pairs containing the changed row. On 1,024
+  [bookings](platform-tests/webapp-browser-v1/README.md#pairwise-checks-on-live-writes)
+  the median successful edit took 15.18 ms locally, down from 56.17 ms.
+  Startup, migration and recovery still check all pairs (#3597).
+
+## Web session enforcement
+
+- Account apps can [require the displayed session](docs/WEBAPP-PROJECTION-V3.md#require-a-session-pin)
+  for reads, writes and sign-out with `--require-session-pin`. Upgrade
+  clients first. The default stays compatible with existing clients (#3595).
+- Rust clients generated with `--sessions` can
+  [attach a pin](docs/WEBAPP-CLIENT-V1.md#bind-an-outgoing-request-to-a-session)
+  using `outgoing.with_session(pin)?`. A conflicting pin fails locally (#3596).
+
+## Inline SEMAPRAX in Rust libraries
+
+- Use `pub mod` or `pub(crate) mod` in `semaprax!` to choose which Rust
+  callers can access a module. Existing modules stay private (#3593).
+- [Create a library and caller](crates/semaprax-inline/README.md#share-the-module-through-a-rust-library)
+  with `semaprax-inline new my-library --helper PATH --library`. The library
+  binds a Rust callback. The binary supplies the runtime grant (#3594).
+
+## Required row guards in Web apps
+
+- Start the generated server with
+  [`--require-row-guards`](docs/WEBAPP-PROJECTION-V3.md#require-row-guards)
+  to reject unguarded edits, deletes and actions. The browser detects the
+  policy and locks the action checkbox. The default stays optional (#3592).
+
+## Rust error propagation for owned calls
+
+- Use [`?` with inline sessions and free functions](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)
+  in apps returning boxed Rust errors. Call failures retain their concrete
+  type. Domain errors remain part of the return value (#3591).
+
+## Web lists sorted by aggregates
+
+- [Project windows](platform-tests/webapp-browser-v1/README.md#project-windows-sorted-by-expenses)
+  retain only the requested prefix of ranked candidates after reducing
+  child rows. The first page keeps at most 25 candidates (#3590).
+
+## Review Web migrations before deployment
+
+- Plans show enum edits and count changed values in retained fields (#3588).
+  Offline migration failures give a JSON code and recovery hint without
+  exposing paths or row values (#3589).
+- [Rehearse a schema change](docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory)
+  from a session-free backup with `--plan-migration`. Use `--migrate-from`
+  to repeat the checks and write the reviewed result to a fresh directory.
+  The original data and backup remain unchanged (#3587).
+
+## Standalone UTF-8 Rust SDKs
+
+- In an inline `owned;` block, [return a Rust string](crates/semaprax-inline/README.md#return-checked-utf-8-text)
+  from a literal or a direct call. Both free functions and session methods
+  preserve embedded NUL and Unicode (#3586).
+- [Preview or build a Rust SDK](docs/NATIVE-RUST-INTEROP-V1.md#standalone-utf-8-results-from-stdin)
+  with checked `String` results alongside byte vectors and scalars. The
+  separate UTF-8 commands preserve the v8 byte interface (#3585).
+
+## Password changes in generated Web apps
+
+- Rust clients generated with `--sessions` can call
+  [`change_password`](docs/WEBAPP-CLIENT-V1.md#manage-sessions-from-rust)
+  in write mode. A committed change with a mirror failure returns
+  `Error::PasswordChanged` so clients can avoid replaying the request (#3584).
+- Operators can enable `--self-service-password` so signed-in users can
+  change their own password from **Sessions**. Each change verifies the
+  current password and ends all sessions for that account (#3582).
+- Account passwords accept supplementary Unicode characters. An isolated
+  surrogate can no longer match the replacement character during login (#3583).
+
+## Shared Rust state in inline callbacks
+
+- [Borrow one host](crates/semaprax-inline/README.md#share-mutable-host-state-across-callbacks)
+  with `state crate::Host;` and `connect(&mut host, grants)`. Rust checks
+  exclusive access across the connected methods and closures. Only the local
+  bindings report includes the host type (#3581).
+
+## Computed Web table columns
+
+- [Sorting by a computed field](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)
+  on an entity without rollups keeps only the best rows through the requested
+  page. Equal keys and failures retain collection order (#3580).
+
+## Web form progress
+
+- [Create and Save](docs/WEBAPP-PROJECTION-V3.md#pending-operations)
+  now disable the submitted fields while the browser waits. Failed saves
+  that leave the draft open restore editing (#3579).
+
+## Inline Rust diagnostics and builder I/O
+
+- [Editor diagnostics](crates/semaprax-inline/README.md#preview-the-inline-rust-api)
+  locate authored tokens inside `Some`, `Ok` and `Err` payloads (#3577).
+  Cargo drains both builder outputs during source transfer and bounds the
+  diagnostic bytes retained by both build and preview (#3578).
+
+## Optional and fallible bytes in inline Rust
+
+- [Return optional bytes or a domain error](crates/semaprax-inline/README.md#return-optional-bytes-or-a-domain-error)
+  from an inline `owned;` function. A Rust caller can use `?` to propagate
+  the native call error and handle `None` or `Err(code)` separately (#3576).
+
+## Offline Web recovery
+
+- Generated servers print the SHA-256 of each exported snapshot. Use
+  [offline restore](docs/WEBAPP-PROJECTION-V3.md#restore-a-private-copy)
+  to check the saved digest and restore into a fresh directory without
+  starting a writer in the backup (#3573).
+
+- Recovery checks audit fields, password redaction and missing credentials
+  for surviving accounts with password changes (#3574). Startup refuses
+  malformed UTF-8 in stored records before serving them (#3575).
+
+## Bounded Rust page decoding
+
+- [Rust Web clients](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)
+  reject excess rows before decoding them, using the requested cursor
+  limit or 25 rows for a window. No new dependencies are required (#3488).
+
+## Rust callback templates with named inputs
+
+- Use `--rust-named` with `preview` or `preview-project` to
+  [generate editable callbacks](examples/calculator-rust/README.md#generate-callbacks-with-named-inputs)
+  with typed field reads, even when import names collide (#3484).
+
+## Named arguments for Rust callbacks
+
+- [Read import parameters by name](examples/calculator-rust/README.md#read-callback-arguments-by-name)
+  with `callback_args` in non-indexed scalar SDKs. Closures can borrow
+  shared state. Renaming a parameter changes its Rust field name (#3483).
+
+## Review conflicting Web edits
+
+- After a stale save on a non-account form, choose
+  [Compare changes](docs/WEBAPP-PROJECTION-V1.md#output) to see which
+  stored values changed since you opened the row. The comparison keeps
+  your draft and never retries the save (#3482).
+
+## Web command option handling
+
+- A missing title or output path before a Web option now exits with
+  status 2. Previously, `-o --rust-client` could write an application
+  into a directory named `--rust-client` (#3481).
+
+## Compact Rust Web API reference
+
+- [Look up Rust names](docs/WEBAPP-CLIENT-V1.md#look-up-rust-names)
+  with `semaprax webapp app.spx --rust-api`. Add `--entity task` to see
+  the selected types, filters, computed fields and action inputs (#3480).
+
+## Native Rust calls with named arguments
+
+- [Name the operands of an export](examples/calculator-rust/README.md#pass-arguments-by-name)
+  in a source or Project scalar SDK. Named calls check crossing capacity
+  before dispatch. Parameter renames change the corresponding Rust fields (#3479).
+
+## Sorted windows for Rust Web clients
+
+- [Read up to 25 rows and the exact readable total](docs/WEBAPP-CLIENT-V1.md#read-a-sorted-window-from-rust)
+  using typed filters and sort columns. Rust clients check page clamping,
+  row counts and adjacent ordering. Exhaustive matches on `client::Error`
+  need the new `InvalidPage` case (#3478).
+
+## Smaller generated Rust clients
+
+- [Share row and list definitions](docs/WEBAPP-CLIENT-V1.md#sharing-row-and-list-definitions)
+  across Web entities. The full TeamDesk client saves 1,088 o200k_base
+  tokens with identical task-only and member-only output (#3477).
+
+## Async Rust Web clients
+
+- [Borrow an async transport](docs/WEBAPP-CLIENT-V1.md#borrow-an-async-transport)
+  for reads, actions and guarded writes. The generated client checks
+  source and row preconditions and leaves I/O to the caller (#3476).
+
+## Typed Web table columns
+
+- [Choose and label list columns](docs/WEBAPP-VIEWS-V1.md#choose-table-columns)
+  in SEMAPRAX. The [Repairs example](examples/webapp/README.md#repairs)
+  sorts by computed hours and links to technicians (#3474).
+- Web projection tests now check both source digests before comparing
+  schemas from distinct inputs (#3475).
+
+## Shared Rust callback state
+
+- Use [`preview --rust-state`](examples/calculator-rust/README.md#generate-callbacks-that-share-state)
+  or `preview-project --rust-state` to generate editable closures
+  that borrow one Rust value. The template handles colliding names
+  and refuses calls until the developer supplies the bodies (#3473).
+
+## Native Rust imports with matching names
+
+- [Bind each library by its full import ID](examples/calculator-rust/README.md#bind-two-imports-with-the-same-name)
+  using `QualifiedFunctions` or `QualifiedCallbacks`. Both support
+  closures that borrow one mutable Rust value (#3472).
+
+## Rust Web request memory
+
+- [Limit the JSON buffer](platform-tests/webapp-browser-v1/README.md#rust-request-buffer)
+  while building requests. Oversized bodies still report an invalid field
+  if one occurs later in the input (#3471).
+
+## Web list pages
+
+- Tables, cards and boards now load [up to 25 rows](docs/WEBAPP-PROJECTION-V2.md#read-a-browser-list-page)
+  with the exact count of readable matches. Search and sort apply to all
+  matches. CSV still exports every match (#3470).
+
+## Web enum decoding in Rust
+
+- Match borrowed case strings and [share conversion code](docs/WEBAPP-CLIENT-V1.md#sharing-enum-conversions)
+  across enums. The full TeamDesk client saves 2,486 o200k_base tokens.
+  The single-enum Workboard client grows by 189 (#3469).
+
+## Rust transport for Web clients
+
+- Use [one callback](docs/WEBAPP-CLIENT-V1.md#use-one-rust-transport)
+  for reads, actions and guarded writes. `send_with` and `snapshot_with`
+  distinguish a changed deployment from a stale row and preserve
+  the transport error without retrying (#3468).
+
+## Web detail pages
+
+- [Incoming links](docs/WEBAPP-PROJECTION-V3.md#incoming-links)
+  display only matching readable IDs and labels. Opening one milestone
+  no longer downloads all task descriptions (#3467).
+
+## Native Rust SDK call budgets
+
+- Use [preflight](examples/calculator-rust/README.md#check-capacity-before-dispatch)
+  to check the whole call's crossing budget before the first Rust
+  callback can change state. Ordinary methods keep their behavior (#3466).
+
+## Web source preconditions
+
+- The browser requests an explicit reload when the server runs a different
+  [SEMAPRAX source revision](docs/WEBAPP-PROJECTION-V3.md#application-source-changes).
+  Generated Rust requests expose [the same header](docs/WEBAPP-CLIENT-V1.md#check-the-deployed-source).
+  An enforcing server refuses a stale request before executing any action
+  or changing a session (#3465).
+
+## Web display labels
+
+- [Group reference labels](docs/WEBAPP-PROJECTION-V3.md#display-labels)
+  for selectors, links and audit entries. The generated TeamDesk task
+  form fetches just IDs and names for four target collections in one
+  request after session discovery (#3463).
+- [Read display labels from Rust](docs/WEBAPP-CLIENT-V1.md#read-display-labels-from-rust)
+  with `task::labels()` and the same session and read policies (#3464).
+
+## Named Rust callbacks and smaller Web clients
+
+- Generate [typed Rust closures](examples/calculator-rust/README.md#start-with-named-rust-callbacks)
+  with `preview --rust-callbacks` or `preview-project --rust-callbacks`.
+  Unedited closures return `HostFailure` (#3462).
+- [Share request definitions](docs/WEBAPP-CLIENT-V1.md#sharing-request-definitions)
+  across generated Rust modules. The full TeamDesk client uses 34.85%
+  fewer o200k_base tokens. Its task-only output is unchanged (#3461).
+
+## Web dashboard and collection exports
+
+- A [dashboard](docs/WEBAPP-VIEWS-V1.md#dashboard-response) fetches
+  counts and checked summary inputs in one read after session discovery.
+  The server applies read policies before computing totals (#3458).
+- Fields named `q` and `format` now have [unambiguous filters](docs/WEBAPP-PROJECTION-V2.md#filter-a-collection-or-csv)
+  in full JSON lists and CSV downloads. Generated Rust clients reuse
+  typed filters for [both formats](docs/WEBAPP-CLIENT-V1.md#filter-and-export-from-rust)
+  and paged reads (#3459, #3460).
+
+## Native Rust SDK call planning
+
+- `preview --call-plan` and `preview-project --call-plan` [map Rust argument positions](docs/NATIVE-RUST-INTEROP-V1.md#preview-argument-names-and-crossing-bounds)
+  to source names and estimate each export's maximum use of the shared
+  crossing budget (#3457).
+
+## Guarded Web edits from Rust
+
+- [Start a draft from a detail response](docs/WEBAPP-CLIENT-V1.md#edit-a-row-from-rust)
+  and forward the generated row precondition to detect conflicting edits
+  on replacement or deletion (#3456).
+
+## Smaller Web clients
+
+- Repeat `--entity` on [Web API reports and Rust clients](docs/WEBAPP-CLIENT-V1.md#select-entities)
+  to include only the records you use. The compiler checks the entire
+  application before selecting records (#3454, #3455).
+
+## Web collection reads
+
+- The [page endpoint](docs/WEBAPP-PROJECTION-V2.md#read-a-page-of-records)
+  returns up to 100 readable records in ID order. The [Rust client](docs/WEBAPP-CLIENT-V1.md#read-a-page-from-rust)
+  supports typed filters and validates each continuation (#3451, #3452).
+- Generated forms skip the full entity list when a create needs no local
+  key check or self-reference. Edits can fetch a single row (#3453).
+
+## Native Rust SDK reuse
+
+- Scalar Rust callers can inspect `remaining_crossings(&sdk)` before a
+  series of callbacks. The [calculator example](examples/calculator-rust/README.md#check-capacity-before-calling-rust)
+  covers a partially executed call and compares SDK reuse with repeated
+  admission (#3449, #3450).
+
+## Web application clients
+
+- [Webapp client v1](docs/WEBAPP-CLIENT-V1.md) exposes the checked HTTP
+  contract through `webapp --api --json` and generates typed Rust requests
+  with `webapp --rust-client`. The consuming program supplies credentials
+  and transport (#3446, #3447).
+
 ## Project context and JSON boundaries
 
 - [Indexed Project context](docs/AGENT-CONTEXT-V2.md#indexed-project-edges)

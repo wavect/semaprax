@@ -20,7 +20,6 @@ use crate::source_verify::scope::{
 use crate::source_verify::type_table::effective_record_fields;
 use crate::source_verify::IterativeVerifier;
 use std::collections::HashSet;
-
 #[cfg(test)]
 mod enter_before_components;
 #[cfg(test)]
@@ -233,18 +232,19 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if crate::typed_holes::is_hole_name(name) {
                     self.diagnostics.push(self.hole(scope, expression));
                 } else if value.is_none() && !self.recovery.reads_refused(scope, name) {
-                    self.diagnostics.push(hints::with_optional_help(
+                    self.diagnostics.push(super::effectful_callback::explain(
+                        self.frames.last(),
+                        self.functions,
+                        name,
                         error(
                             self.program,
                             "SPX-T202",
                             format!("unknown value `{name}` in `{}`", self.current.name()),
                             expression.span,
                         ),
-                        hints::variant_shorthand_help(name).map(str::to_owned),
                     ));
                 }
-                // Preserve every real binding/ownership check above before
-                // attaching a separate expected-type refusal view to this read.
+                // Check real bindings and ownership before applying recovery.
                 let refused = value.is_some() && self.recovery.reads_value(scope, name, expression);
                 self.values.push(if refused { None } else { value });
             }
@@ -875,7 +875,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         let inferred_arguments;
                         let type_arguments = if type_arguments.is_empty() {
                             inferred_arguments =
-                                self.omitted_type_arguments(target, args, scope, expression.span);
+                                self.omitted_type_arguments(target, expression, scope);
                             inferred_arguments.as_deref().unwrap_or(type_arguments)
                         } else {
                             type_arguments
@@ -886,7 +886,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 "SPX-T225",
                                 format!("generic function `{name}` expects {} explicit type arguments, received {}", target.payload().type_parameters.len(), type_arguments.len()),
                                 expression.span,
-                            ).with_help(hints::generic_call_help(name)));
+                            ).with_help(hints::generic_call_help(name, &target.payload().type_parameters, type_arguments.len())));
                             return None;
                         }
                         if !generic_function_arguments_are_admitted(target.payload(), type_arguments, self.types)

@@ -33,6 +33,21 @@ next depth. An explicitly typed or monomorphic call continues to supply its
 declared result without inspecting its arguments for inference. Ordinary
 checking still visits all arguments, including nested omitted calls there.
 
+A typed vector constructor supplies its vector type. For example,
+`map(vec_of<i64>(1, 2), increment)` and
+`map(vec_with_capacity<i64>(0usize), increment)` both infer `map<i64>`
+for an `i64` increment function. The evidence walk authenticates the
+constructor expansion and charges one node for its allocation and one
+per push in addition to the constructor. Ordinary checking still visits
+the items in source order. The allocation or an item can fail before the
+callback runs.
+
+A lexical callable binding or an eligible monomorphic, effect-free scalar
+function reference supplies its callable signature. The solver matches each
+parameter and the result structurally, preserving conflicts and requiring a
+complete vector. A lexical binding shadows a function with the same name.
+Ordinary checking still determines callable validity and argument ownership.
+
 A field of a named value supplies its declared type, so `count(team.scores)` is
 `count<i64>(team.scores)` when the field is a `Vec<i64>`. A field of a traversal row
 supplies none, because the row lends some fields under another type.
@@ -53,7 +68,7 @@ source spelling does not establish owner identity.
 The inferred vector must satisfy the existing explicit forwarding predicate.
 Permutation, repetition, differing arity and admitted concrete arguments retain
 their exact meaning. Inference adds no composite symbolic mapping operands,
-constraints, return-context inference, or implicit ownership conversion.
+constraints or implicit ownership conversion.
 
 Before concrete template checking, the source forwarding precheck derives
 omitted vectors from lexical type facts and authenticates them just as it does
@@ -62,9 +77,15 @@ must be derived from declared or supported static type facts. Unknown facts do
 not justify a guessed vector. A shadowing declaration removes the previous
 binding even when its replacement type cannot be derived. The row of a traversal
 of a `Vec` of scalars or of a type parameter has the element type, and a position
-is `usize`; other loop binders and every pattern binder hide outer facts without
-a new type. Calls depending on those unknown
-facts retain the explicit-vector requirement. The precheck traverses at most
+is `usize`. Other loop binders hide the outer fact. Pattern binders first
+hide the outer fact in their own arm. A by-value `Option::Some` supplies
+the payload type. A complete record pattern supplies the declared scalar
+and direct parameter types after substitution, including aliases in nested
+patterns. The walk shares a 4,096-field budget across a pattern and stops
+at 128 record levels. A missing, repeated or unknown field, mismatched
+record or duplicate binding publishes no record facts. A borrowed owner
+does not become a by-value argument. Unknown facts still require explicit
+type arguments. Ordinary pattern checking continues to reject shadowing. The precheck traverses at most
 128 lexical expression levels and rejects omitted generic calls left beyond
 that boundary, while existing explicit mappings retain their ordinary check. The unchanged call graph still rejects direct,
 indirect and transitive generic cycles. Every existing admitted substitution is
@@ -74,6 +95,81 @@ Neither the source precheck nor HIR evidence collection checks or evaluates
 expressions speculatively. A binding's type grants no permission to reuse a
 moved owner. Argument evaluation and staging remain left to right; ownership
 transfers at the same checked boundary as an explicit call.
+
+## Declared result evidence
+
+The local extension in #3819 consults the expected type only after every
+argument has supplied consistent evidence and some parameters remain
+unknown. A direct function body tail may use the declared return type.
+A direct initializer may use the declared type of its own `let` or
+`let mut`. For example, `let xs: Vec<i64> = with_capacity(2usize);`
+selects the same specialization as `with_capacity<i64>(2usize)`.
+
+Both passes identify the exact call node in the caller's body, including a
+zero-argument call. A bounded lookup inspects up to 4,096 statements and
+child edges for local declarations. Source and HIR unify the result
+independently, retaining the usual parameter ownership and admission
+checks. A mismatched carrier, conflicting binding, missing slot or exhausted
+lookup cannot justify an omitted vector. The usual `SPX-T225` applies.
+Explicit vectors keep their existing checks. This rule does not propagate
+an expected type through a parent call, a branch or an assignment. It does
+not extend signature admission on its own.
+
+## Generic Option constructors
+
+The private constructor profile in #3837 accepts two pure factory shapes.
+
+```spx
+@id("infer.none") fn none<T>() -> Option<T> { Option<T>::None {} }
+@id("infer.some") fn some<T>(v: T) -> Option<T> { Option<T>::Some { value: v } }
+```
+
+The function and parameter names are arbitrary. A single parameter of the
+type system ranges over `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64` and
+`bool`. The body is a block with no statements and one direct constructor.
+The empty case takes no arguments. The populated case forwards its single
+by-value parameter unchanged. HIR checks the prelude case and field identities,
+the parameter owner and index, the source of the value and the ownership mode.
+Every admitted substitution is checked. A string or owned payload, a different
+expression for the field, or additional computation falls outside this profile.
+
+`let a: Option<bool> = none();` and the direct tail of a function returning
+`Option<i64>` both determine the payload of `none()`. A bare `let a = none();`
+still requires a type. The constructor profile grants no public aggregate ABI support.
+
+## Generic matches on Copy inputs
+
+A pure function can inspect a by-value `Option<T>` and return a scalar.
+The first argument supplies the matched value. Other arguments can pass
+scalars, including a fallback of type `T`. The match must be the whole
+body with explicit unguarded cases. Both arms are checked for every
+admitted payload. The Some binding may supply evidence to a nested call.
+
+```spx
+@id("infer.identity") fn identity<U>(value: U) -> U { value }
+@id("infer.choose") fn choose<T>(x: Option<T>, fallback: T) -> T {
+    match x {
+        Option::Some { value: item } => identity(item),
+        Option::None {} => fallback,
+    }
+}
+```
+
+For a flat Copy record, the sole parameter can be a record of `T` and
+the function returns `T`. The declaration must have one type parameter,
+one to eight scalar or parameter fields and no invariant. The single
+by-value pattern binds every field. The admitted concrete arguments are
+`i64` and `bool`. HIR checks both substitutions against the field declarations,
+then authenticates every binding in its own arm. The interpreter checks the
+concrete field inventory before exposing any value. This does not admit
+these records as vector elements.
+
+```spx
+@id("infer.cell") record Cell<T> { @id("infer.cell.value") value: T, }
+@id("infer.contents") fn contents<T>(cell: Cell<T>) -> T {
+    match cell { Cell { value: item } => identity(item), }
+}
+```
 
 ## Graph, roots and replay
 

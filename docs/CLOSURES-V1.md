@@ -37,6 +37,22 @@ change the captured snapshot. Owning values, borrowed views, function values,
 resource fields, and projected capture places are excluded. Capture expressions
 are not authored: each is exactly one unprojected scalar place read.
 
+An immutable local alias can name the target of an ordinary direct call.
+For example, after `let op = inc;`, the body of
+`let f = fn(x: i64) -> i64 { op(x) + offset };` calls the checked
+`inc` declaration and snapshots only `offset`. The source keeps the alias.
+The closure graph records the target identity. A returned closure needs
+no reference to the creator's frame.
+
+This resolution applies to a top-level local initializer or final closure
+expression in a nongeneric function. The earlier alias must be an
+unannotated, immutable local bound directly to one explicitly identified,
+pure scalar function. Both names must be unambiguous. Nested closures,
+a mutable alias, shadowing and a target chosen at runtime do not qualify.
+The original binding is still checked. Ordinary call and cycle checks
+apply to the resolved body. The [composition regression](../scripts/test-closure-composition.py)
+checks aliases, returned closures and snapshots.
+
 The body admits scalar literals, local bindings and mutation, ordinary scalar
 operators, conditionals, bounded while loops, and calls to eligible ordinary
 local scalar functions. Body-local owning allocations, nested anonymous

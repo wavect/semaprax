@@ -1,0 +1,27 @@
+module countdown;
+
+@id("countdown.type")
+record Countdown {
+    @id("countdown.count")
+    count: i64,
+    @id("countdown.enabled")
+    enabled: bool,
+}
+
+@id("countdown.down")
+fn down(d: Countdown) -> bool
+    requires d.count >= 0
+    ensures result == d.enabled
+{
+    if d.count == 0 {
+        d.enabled
+    } else {
+        down(Countdown { count: d.count - 1, enabled: d.enabled })
+    }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if (down(Countdown { count: 3, enabled: true })) { 1 } else { 0 }
+}

@@ -601,11 +601,28 @@ pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     previous[right.len()]
 }
 
-/// A generic function called without its explicit type arguments.
-pub(super) fn generic_call_help(name: &str) -> String {
-    format!(
-        "call it as `{name}<i64>(…)`, with the type that `T` has here: the arguments do not decide it"
-    )
+/// Preserve declaration order even when inference failed on a later parameter.
+pub(super) fn generic_call_help(
+    name: &str,
+    parameters: &[crate::ast::TypeParameterDeclaration],
+    received: usize,
+) -> String {
+    let names = parameters
+        .iter()
+        .map(|parameter| parameter.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let action = if received == 0 {
+        "inference could not determine a consistent type for every parameter"
+    } else {
+        "supply the complete list of types in declaration order"
+    };
+    if parameters.len() == 1 {
+        return format!(
+            "{action}. Specify the type of `{names}` in `{name}<{names}>(…)`. For `{names} = i64` use `{name}<i64>(…)`"
+        );
+    }
+    format!("{action}. Replace each parameter in `{name}<{names}>(…)` with its type")
 }
 
 /// A generic type named without its type arguments, in a signature or a
@@ -1232,6 +1249,21 @@ pub(super) fn missing_effect_ref(
     } else {
         format!("{uses}, and {}", permit_line(program, effect))
     };
+    let authored = callee
+        .starts_with("_spx_bound_")
+        .then(|| {
+            let functions = program.functions();
+            let instance = functions.iter().find(|f| f.name == callee)?;
+            let (template, target) = instance
+                .stable_id
+                .strip_suffix(']')?
+                .split_once("#callback[")?;
+            let helper = functions.iter().find(|f| f.stable_id == template)?;
+            let callback = functions.iter().find(|f| f.stable_id == target)?;
+            Some(format!("{}({})", helper.name, callback.name))
+        })
+        .flatten();
+    let callee = authored.as_deref().unwrap_or(callee);
     error(
         program,
         "SPX-E102",

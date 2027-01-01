@@ -30,16 +30,45 @@ static int reject_without_mutation(spx_context_v1 *context, uint64_t handle) {
     return 0;
 }
 
+static int metadata_reset(const spx_context_v1 *context) {
+#if defined(SPX_OWNED_DATA_TESTING)
+    if (context->fault != UINT32_C(0)) return 0;
+#endif
+    return context->marker == SPX_OWNED_DATA_CONTEXT_MARKER
+        && context->invocation == UINT64_C(0)
+        && context->next_slot == UINT32_C(0) && context->live_slots == UINT32_C(0);
+}
+
+static int untouched_slots(const spx_context_v1 *context, unsigned char poison) {
+    // Unissued slots can contain invalid pointer and bool representations.
+    // Inspect only the array's object representation, never those fields.
+    const unsigned char *bytes = (const unsigned char *)&context->slots;
+    size_t start = (size_t)context->next_slot * sizeof(context->slots[0]);
+    for (size_t i = start; i < sizeof(context->slots); ++i) {
+        if (bytes[i] != poison) return 0;
+    }
+    return 1;
+}
+
 int main(void) {
     uint64_t size = spx_owned_data_context_size_v1();
     spx_context_v1 *first = malloc((size_t)size);
     spx_context_v1 *second = malloc((size_t)size);
     if (first == NULL || second == NULL) return 10;
+    memset(first, 0xa5, (size_t)size);
+    memset(second, 0x5a, (size_t)size);
     if (spx_owned_data_context_init_v1(first, size) != 0
         || spx_owned_data_context_init_v1(second, size) != 0) return 11;
+    if (!metadata_reset(first) || !metadata_reset(second)) return 34;
+    if (!untouched_slots(first, 0xa5) || !untouched_slots(second, 0x5a)) return 35;
+    if (reject_without_mutation(first, UINT64_C(0x2001))
+        || reject_without_mutation(second, UINT64_C(0x3000))) return 36;
     uint64_t first_handle = UINT64_C(0), second_handle = UINT64_C(0);
     if (issue(first, UINT8_C(17), &first_handle)
         || issue(second, UINT8_C(29), &second_handle)) return 12;
+    if (first->next_slot != 1 || first->live_slots != 1
+        || second->next_slot != 1 || second->live_slots != 1) return 37;
+    if (!untouched_slots(first, 0xa5) || !untouched_slots(second, 0x5a)) return 38;
     if (first_handle == second_handle) return 13;
     if (reject_without_mutation(first, second_handle)
         || reject_without_mutation(second, first_handle)) return 14;
@@ -50,6 +79,8 @@ int main(void) {
 
     // Reuse precisely the same allocation, not merely another fresh context.
     if (spx_owned_data_context_init_v1(first, size) != 0) return 17;
+    if (!metadata_reset(first) || reject_without_mutation(first, first_handle)
+        || reject_without_mutation(first, second_handle)) return 39;
     uint64_t reincarnated = UINT64_C(0);
     if (issue(first, UINT8_C(43), &reincarnated) || reincarnated == first_handle) return 18;
     if (reject_without_mutation(first, first_handle)

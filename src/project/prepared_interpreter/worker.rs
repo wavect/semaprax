@@ -386,7 +386,17 @@ fn finish_execution(
     origins: &std::collections::BTreeMap<String, FunctionOrigin>,
 ) -> Result<PreparedProjectExecution, Vec<Diagnostic>> {
     let (outcome, trace) = super::trace::render(revision, role, options, evaluated, origins)?;
+    // call_frame clears the thread-local denial at depth zero. Consume this
+    // request's denial here on the same worker, before a replacement can
+    // switch revisions. Never infer a callee from the bounded trace.
+    let depth_site = match outcome {
+        super::ProjectPreparedExecutionOutcome::CallDepthExceeded => {
+            crate::project::execution::cases::depth_site(revision)
+        }
+        _ => None,
+    };
     Ok(PreparedProjectExecution {
+        depth_site,
         role,
         steps_used: trace.steps_used(),
         max_steps: options.max_steps,

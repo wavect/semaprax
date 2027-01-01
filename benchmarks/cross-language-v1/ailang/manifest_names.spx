@@ -1,0 +1,7 @@
+module manifest.names;
+@id("manifest.valid")
+fn valid(names: borrow Vec<string>) -> bool
+    requires names.len() <= 8usize
+    ensures forall name in names: str_starts_with(name, str"pkg-")
+{ true }
+@id("app.main") fn main() -> i64 ensures result == 0 { 0 }

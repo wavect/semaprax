@@ -5,6 +5,8 @@
 //! the invocation returns successfully; every failure outcome carries empty
 //! bytes.
 
+pub mod flow;
+
 use crate::diagnostic::Diagnostic;
 use crate::environment_snapshot::EnvironmentSnapshot;
 use crate::hir::ResolvedProgram;

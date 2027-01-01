@@ -19,6 +19,7 @@ pub(super) struct StatusRuntimeProfile {
     /// Recursive Variants v1: the blocks that hold the nodes.
     pub(super) nodes: bool,
     pub(super) selected_final_utf8: bool,
+    pub(super) pair_scope: bool,
 }
 
 /// Append the caller-provided, invocation-local status arena and its selected context fields.
@@ -29,6 +30,7 @@ pub(super) fn emit_status_runtime(output: &mut impl COutput) {
 impl StatusRuntimeProfile {
     pub(super) fn emit(&self, output: &mut impl COutput) {
         assert!(self.vec_authority || !(self.vec_fields || self.owned_iterator));
+        let pair = if self.pair_scope { PAIR_SCOPE } else { EMPTY };
         let list = if self.immutable_list { LIST } else { EMPTY };
         let nodes = if self.nodes { NODES } else { EMPTY };
         let boxed = if self.box_authority { BOX } else { EMPTY };
@@ -73,6 +75,7 @@ impl StatusRuntimeProfile {
             list.declaration,
             nodes.declaration,
             final_utf8.declaration,
+            pair.declaration,
             "struct spx_context {\n",
             final_utf8.fields,
             CONTEXT_FIELDS,
@@ -81,8 +84,10 @@ impl StatusRuntimeProfile {
             boxed.fields,
             vec.fields,
             borrowed.fields,
+            pair.fields,
             ZERO_CHECK,
             final_utf8.zero_check,
+            pair.zero_check,
             "        context->call_depth == UINT32_C(0)",
             list.zero_check,
             nodes.zero_check,
@@ -111,6 +116,24 @@ const EMPTY: ContextExtension = ContextExtension {
     declaration: "",
     fields: "",
     zero_check: "",
+    initialize: "",
+};
+
+// Only the standalone POSIX wrapper can install this pointer. A worker
+// constructs a new canonical context, so it never inherits the binding.
+const PAIR_SCOPE: ContextExtension = ContextExtension {
+    declaration: r#"#if !defined(SPX_NO_ENTRY_WRAPPER) && (defined(__unix__) || defined(__APPLE__)) && !defined(_WIN32)
+#define SPX_PAIR_SCOPE 1
+#endif
+"#,
+    fields: r#"#ifdef SPX_PAIR_SCOPE
+    struct spx_pair_scope *pair_scope;
+#endif
+"#,
+    zero_check: r#"#ifdef SPX_PAIR_SCOPE
+        context->pair_scope == NULL &&
+#endif
+"#,
     initialize: "",
 };
 

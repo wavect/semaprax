@@ -117,6 +117,8 @@ mod dependency_cooldown_v1;
 mod dependency_fixture;
 #[path = "project/dependency_resolution_v1.rs"]
 mod dependency_resolution_v1;
+#[path = "project/package_inspect.rs"]
+mod package_inspect;
 #[path = "project/developer_loop.rs"]
 mod developer_loop;
 #[path = "project/draft_expression_catalog.rs"]
@@ -131,6 +133,8 @@ mod flat_owned_record_api;
 mod flat_owned_record_interpreter;
 #[path = "project/frontend_cache.rs"]
 mod frontend_cache;
+#[path = "project/generic_callback_dependency.rs"]
+mod generic_callback_dependency;
 #[path = "project/generic_owned_dependency_runtime.rs"]
 mod generic_owned_dependency_runtime;
 #[path = "project/hole_fill_suggestions.rs"]
@@ -139,6 +143,8 @@ mod hole_fill_suggestions;
 mod hole_navigation;
 #[path = "project/hot_reload_cli.rs"]
 mod hot_reload_cli;
+#[path = "project/joined_instances.rs"]
+mod joined_instances;
 #[path = "project/language_command_native.rs"]
 mod language_command_native;
 #[path = "project/line_command_native.rs"]
@@ -180,6 +186,8 @@ mod manifest_v8;
 mod match_arm_returns;
 #[path = "project/method_imports.rs"]
 mod method_imports;
+#[path = "project/minimum_compiler.rs"]
+mod minimum_compiler;
 #[path = "project/native_law_v1.rs"]
 mod native_law_v1;
 #[path = "project/native_publication.rs"]

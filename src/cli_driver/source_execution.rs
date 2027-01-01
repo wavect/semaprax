@@ -31,13 +31,11 @@ pub(super) use command_policy::{print_case, run_with_policy};
 
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
-    if args[0] == "interpret" {
-        if failure_site::selected(args) {
-            return failure_site::run(args, &path);
-        }
-        if let Some(filtered) = contract_trace_options(args)? {
-            return run_contract_trace(&filtered, &path);
-        }
+    if args[0] == "interpret" && failure_site::selected(args) {
+        return failure_site::run(args, &path);
+    }
+    if let Some(filtered) = contract_trace_options(args)? {
+        return run_contract_trace(&filtered, &path);
     }
     let (function, arguments, options) = interpret_options(args)?;
     let interpret = if args[0] == "interpret-strings" {
@@ -120,8 +118,13 @@ pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8>
         eprintln!("contract trace requires a zero-argument function");
         return Err(2);
     }
-    let (envelope, returned) = interpreter::contract_trace::run(path, &function, &options)
-        .map_err(|errors| report(&errors, false))?;
+    let trace = if args[0] == "interpret-strings" {
+        interpreter::contract_trace::run_internal_strings
+    } else {
+        interpreter::contract_trace::run
+    };
+    let (envelope, returned) =
+        trace(path, &function, &options).map_err(|errors| report(&errors, false))?;
     println!("{envelope}");
     if returned {
         Ok(())
@@ -617,7 +620,7 @@ fn run_native_program(
     let scratch = compile_native(&c_source)?;
     // The program takes its flags before its arguments, and opens the
     // directories and reads the named variables itself.
-    let status = Command::new(scratch.path())
+    let status = native_child::command(scratch.path(), &grants.env)
         .args(grants.arguments())
         .args(arguments)
         .status()
@@ -1417,59 +1420,48 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
     Ok(())
 }
 
-/// `webapp <file> [-o|--output dir] [--title text]`: project a verified module into a
-/// generated full-stack web application (Web Application Projection v1).
+#[path = "source_execution/webapp_report.rs"]
+mod webapp_report;
+
 pub(super) fn webapp_command(args: &[String]) -> Result<(), u8> {
-    let mut source = None;
-    let mut output = None;
-    let mut title = None;
-    let mut api = false;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-o" | "--output" if output.is_none() && index + 1 < args.len() => {
-                output = Some(PathBuf::from(&args[index + 1]));
-                index += 1;
+    use webapp_report::app_value;
+    if args.first().is_some_and(|arg| arg == "--new") {
+        return webapp_report::starter(&args[1..]);
+    }
+    let (mut source, mut output, mut title) = (None, None, None);
+    let mut flags = webapp_report::Selectors::default();
+    let (mut entities, mut args) = (Vec::new(), args.iter().map(String::as_str));
+    while let Some(arg) = args.next() {
+        match arg {
+            "-o" | "--output" if output.is_none() => {
+                output = Some(PathBuf::from(app_value(args.next())?))
             }
-            "--title" if title.is_none() && index + 1 < args.len() => {
-                title = Some(args[index + 1].clone());
-                index += 1;
+            "--title" if title.is_none() => title = Some(app_value(args.next())?),
+            "--entity" => entities.push(webapp_report::operand(args.next())?),
+            "--new" => return Err(webapp_report::usage()),
+            "--verify-site" if flags.verify.is_none() => {
+                flags.verify = Some(webapp_report::operand(args.next())?)
             }
-            "--api" if !api => api = true,
+            "--api" if !flags.api => flags.api = true,
+            "--json" if !flags.json => flags.json = true,
+            "--read-only" if !flags.read_only => flags.read_only = true,
+            "--sessions" if !flags.sessions => flags.sessions = true,
+            "--pin-projection" if !flags.pin => flags.pin = true,
+            "--rust-client" | "--rust-api" | "--graph" if flags.mode.is_none() => {
+                flags.mode = Some(arg)
+            }
             option if option.starts_with('-') || source.is_some() => {
                 eprintln!("unknown or repeated webapp option `{option}`");
                 return Err(2);
             }
             path => source = Some(PathBuf::from(path)),
         }
-        index += 1;
     }
-    let Some(source) = source else {
-        eprintln!("usage: semaprax webapp <file> [-o|--output dir] [--title text] [--api]");
-        return Err(2);
-    };
-    let mut options = semaprax::webapp::ProjectionOptions::default();
-    if let Some(title) = title {
-        options = options
-            .with_title(title)
-            .map_err(|error| report(&[error], false))?;
+    let source = source.ok_or_else(webapp_report::usage)?;
+    if flags.is_report() || !entities.is_empty() {
+        return webapp_report::print(&source, flags, output.is_some(), title, &entities);
     }
-    let projection = semaprax::webapp::generate_with_options(&source, &options)
-        .map_err(|errors| report(&errors, false))?;
-    if api {
-        print!("{}", projection.api);
-        return Ok(());
-    }
-    let output = output.unwrap_or_else(|| PathBuf::from("webapp"));
-    semaprax::webapp::write(&output, &projection).map_err(|error| report(&[error], false))?;
-    println!(
-        "webapp {} -> {}: {}\nrun: node {}",
-        source.display(),
-        output.display(),
-        projection.counts.summary(),
-        output.join("server.mjs").display()
-    );
-    Ok(())
+    webapp_report::generate(&source, output, title, flags.api)
 }
 
 /// Already parsed options; route selection precedes ordinary checking/loading.

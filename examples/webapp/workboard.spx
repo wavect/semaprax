@@ -52,6 +52,10 @@ record TaskDefaults {
     points: i64,
 }
 
+record TaskErrors {
+    points: string,
+}
+
 fn member_account(email: string, active: bool) -> bool
 {
     active
@@ -99,6 +103,13 @@ fn task_action_add_point(points: i64, stage: Stage, review: Stage) -> TaskChange
     TaskChanges { points: points + 1, stage: stage, review: review }
 }
 
+fn task_action_add_points(points: i64, stage: Stage, review: Stage, input_amount: i64) -> TaskChanges
+    requires (stage == Stage::Open {})
+    requires input_amount > 0
+{
+    TaskChanges { points: points + input_amount, stage: stage, review: review }
+}
+
 fn task_summary(count_rows: i64, count_stage_open: i64, sum_points: i64) -> TaskSummary
 {
     TaskSummary { title: "Open tasks", value: count_stage_open, detail: string_concat(string_from_i64(count_rows), string_concat(if count_rows == 1 { " task · " } else { " tasks · " }, string_concat(string_from_i64(sum_points), " points"))), highlight: count_stage_open > 0 }
@@ -112,4 +123,9 @@ fn task_form() -> TaskForm
 fn task_defaults() -> TaskDefaults
 {
     TaskDefaults { points: 3 }
+}
+
+fn task_errors() -> TaskErrors
+{
+    TaskErrors { points: "Enter zero or more story points." }
 }

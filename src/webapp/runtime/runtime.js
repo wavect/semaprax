@@ -24,9 +24,30 @@ export const mul = (a, b) => chk(a * b);
 export const div = (a, b) => chk(a / nz(b));
 export const rem = (a, b) => { nz(b); if (a === MIN && b === -1n) throw new Trap("overflow"); return a % b; };
 export const neg = (a) => chk(-a);
-const enc = new TextEncoder();
-export const len = (s) => BigInt(enc.encode(s).length);
-export const lenChars = (s) => { let n = 0n; for (const _ of s) n++; return n; };
+// Count exactly in Number on the supported engines, then convert once.
+// Even three bytes per UTF-16 unit is below their safe integer limit.
+const nonASCII = /[^\x00-\x7f]/, highSurrogate = /[\ud800-\udbff]/;
+export function len(s) {
+  if (!nonASCII.test(s)) return BigInt(s.length);
+  let bytes = s.length;
+  for (let i = 0; i < s.length; i++) {
+    const cp = s.codePointAt(i);
+    if (cp < 0x80) continue;
+    // A pair costs four bytes for two units. An unpaired surrogate
+    // becomes U+FFFD and costs three bytes for one, like TextEncoder.
+    bytes += cp < 0x800 ? 1 : 2;
+    if (cp > 0xffff) i++;
+  }
+  return BigInt(bytes);
+}
+export function lenChars(s) {
+  if (!highSurrogate.test(s)) return BigInt(s.length);
+  let count = s.length;
+  for (let i = 0; i < s.length; i++) {
+    if (s.codePointAt(i) > 0xffff) { count--; i++; }
+  }
+  return BigInt(count);
+}
 export const isEmpty = (s) => s.length === 0;
 export const contains = (s, t) => s.includes(t);
 export const startsWith = (s, t) => s.startsWith(t);
@@ -42,24 +63,45 @@ class Raw { constructor(source) { this.source = source; } }
 // JSON numeric tokens stay distinguishable from form controls, whose values
 // are decimal strings decoded by the browser before it serializes a request.
 export const isJSONNumber = (value) => value instanceof Raw || typeof value === "number";
-// JSON.parse that keeps number source text (exact big ints) where the engine supports it.
-export const parseJSON = (text) =>
-  JSON.parse(text, (k, v, ctx) => (typeof v === "number" && ctx && typeof ctx.source === "string" ? new Raw(ctx.source) : v));
+// Older WebViews don't expose the original number to a JSON reviver.
+// Validate first, so rewriting a token can never make bad JSON acceptable.
+// Tag every string value as well as every number. Keys stay unchanged, even
+// when escaped or repeated. The second parse handles escapes and nesting.
+const sourceTokens = JSON.parse("0", (_, value, ctx) => ctx?.source) === "0";
+function parseWithTags(text) {
+  JSON.parse(text);
+  const tagged = text.replace(/"(?:[^"\\]|\\.)*"(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (token, key) => key ? token : token[0] === '"' ? '"s' + token.slice(1) : '"n' + token + '"');
+  return JSON.parse(tagged, (_, v) => typeof v !== "string" ? v
+    : v[0] === "n" ? new Raw(v.slice(1)) : v.slice(1));
+}
+export const parseJSON = sourceTokens
+  ? text => JSON.parse(text, (_, v, ctx) => typeof v === "number" ? new Raw(ctx.source) : v)
+  : parseWithTags;
 
 const BAD_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const INT_ERR = "must be an integer within the signed 64-bit range";
 function toInt(v) {
-  let s;
-  if (v instanceof Raw) s = v.source;
-  else if (typeof v === "string") s = v;
-  else if (typeof v === "number") { if (!Number.isSafeInteger(v)) return null; return BigInt(v); }
-  else return null;
-  if (!/^-?\d+$/.test(s)) {
-    const n = v instanceof Raw ? Number(s) : NaN;
-    if (!Number.isSafeInteger(n)) return null;
-    s = String(n);
-  }
-  const n = BigInt(s);
+  if (typeof v === "number") return Number.isSafeInteger(v) ? BigInt(v) : null;
+  const wire = v instanceof Raw;
+  const s = wire ? v.source : v;
+  if (typeof s !== "string" || (!wire && !/^-?\d+$/.test(s))) return null;
+  // JSON.parse already checked the token grammar. Move the decimal point
+  // exactly, never rounding a fractional proposal through binary64.
+  const negative = s.startsWith("-");
+  const exp = s.search(/[eE]/);
+  const mantissa = s.slice(negative ? 1 : 0, exp < 0 ? s.length : exp);
+  const dot = mantissa.indexOf(".");
+  const digits = mantissa.replace(".", "").replace(/^0+/, "");
+  if (!digits) return 0n;
+  const exponent = exp < 0 ? 0 : Number(s.slice(exp + 1));
+  if (!Number.isSafeInteger(exponent)) return null;
+  const length = digits.length + exponent - (dot < 0 ? 0 : mantissa.length - dot - 1);
+  // Only zeroes may be discarded, and no exponent can force allocation
+  // of more than 19 digits for conversion, even for an oversized token.
+  if (length < 1 || length > 19 || /[1-9]/.test(digits.slice(length))) return null;
+  const magnitude = BigInt(digits.slice(0, length).padEnd(length, "0"));
+  const n = negative ? -magnitude : magnitude;
   return n >= MIN && n <= MAX ? n : null;
 }
 function toFloat(v) {
@@ -101,15 +143,16 @@ export const encValue = (f, v, strInts) => {
     default: return JSON.stringify(v);
   }
 };
-// Run computed fields: {name: value | {error: code}}. A throwing field never crashes.
+// The sort key and the wire column must select the same failure.
+export function computedValue(column, row) {
+  try {
+    const value = column.value(row);
+    return column.type === "float" && !Number.isFinite(value) ? { error: "non_finite" } : value;
+  } catch (e) { return { error: e instanceof Trap ? e.code : "error" }; }
+}
 export function evalComputed(ent, row) {
   const out = Object.create(null);
-  for (const c of ent.computed || []) {
-    try {
-      const v = c.value(row);
-      out[c.name] = c.type === "float" && !Number.isFinite(v) ? { error: "non_finite" } : v;
-    } catch (e) { out[c.name] = { error: e instanceof Trap ? e.code : "error" }; }
-  }
+  for (const column of ent.computed || []) out[column.name] = computedValue(column, row);
   return out;
 }
 // Encode a row as JSON text. ints are written from BigInt digits (exact). opts: {computed, strInts}.
@@ -126,6 +169,10 @@ export function toJSON(ent, row, opts = {}) {
   }
   return "{" + parts.join(",") + "}";
 }
+// Bind the stored row, including its exact integer id, to this entity.
+// Computed values (including rollups), passwords and UI state stay out.
+export const rowMatchInput = (ent, row) => ent.path + "\n" + toJSON(ent, row);
+
 // Failed rules as [{field, message: rule text}]; a rule fails when its test returns false or throws.
 // Rules touching a field in `bad` (undecodable) are skipped.
 export function evalRules(ent, row, bad = new Set()) {
@@ -151,7 +198,9 @@ export function synthesizeRow(ent, enums, refs, budget = 20000, opt = {}) {
     if (s !== "" && !lits.includes(s)) lits.push(s);
   }
   const more = opt.vary ? [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((i) => [...lits.flatMap((l) => [l + "abcd" + i, "abcd" + i + l + "x.io"]), "abcd" + i]) : [];
+  const locked = new Map((ent.defaults || []).filter(d => d.locked).map(d => [d.name, d.value]));
   const cand = (f) => {
+    if (locked.has(f.name)) return [locked.get(f.name)];
     if (Object.hasOwn(fixed, f.name)) return [fixed[f.name]];
     switch (f.type) {
       case "string": return [...new Set(["", ...lits.flatMap((l) => [l + "abcd", "abcd" + l + "x.io"]), "ab", "abc", "abcd", "abcdefgh", ...more])];
@@ -218,6 +267,31 @@ const keyVal = (k, r) => {
   try { return { value: k.value(r) }; }
   catch (e) { return { error: e instanceof Trap ? e.code : "error" }; }
 };
+// A stored row is compared with the whole table, including later rows.
+// Report the first member of a duplicate pair. A trap anywhere affects
+// even the first candidate. Keys are pure, so only the earliest affected
+// row needs the full diagnostic pass in keyErrors.
+export function firstKeyConflict(keys, rows) {
+  let first = rows.size;
+  for (const key of keys) {
+    const seen = new Map();
+    let index = 0;
+    for (const row of rows.values()) {
+      const result = keyVal(key, row);
+      if (result.error) return 0;
+      const value = result.value;
+      // Map treats NaN as equal to itself, whereas keyErrors uses ===.
+      if (!Number.isNaN(value)) {
+        const previous = seen.get(value);
+        if (previous === undefined) seen.set(value, index);
+        else if (previous === 0) return 0;
+        else first = Math.min(first, previous);
+      }
+      index++;
+    }
+  }
+  return first;
+}
 // A failed constraint evaluation is never evidence of uniqueness.
 export function keyErrors(keys, row, others, bad = new Set()) {
   const out = [];
@@ -225,7 +299,9 @@ export function keyErrors(keys, row, others, bad = new Set()) {
     if (k.fields.some((f) => bad.has(f))) continue;
     const v = keyVal(k, row), field = k.fields[0] ?? "";
     if (v.error) { out.push({ field, message: `key ${k.name} failed: ${v.error}` }); continue; }
-    for (const o of others) {
+    // Take a fresh iterator for each key. The server owns a Map, the
+    // browser owns an array, and neither needs to copy the whole table.
+    for (const o of others instanceof Map ? others.values() : others) {
       if (o.id === row.id) continue;
       const w = keyVal(k, o);
       if (w.error) { out.push({ field, message: `stored key ${k.name} failed: ${w.error}` }); break; }
@@ -247,33 +323,211 @@ export function stepErrors(ent, enums, row, old, bad = new Set()) {
   }
   return out;
 }
+const initial = (u) => u.kind === "sum" && u.type === "float" ? 0 : 0n;
+const failure = (e) => e instanceof Trap ? e.code : "error";
+function accumulate(u, acc, v) {
+  if (v !== null && typeof v === "object") throw new Trap(v.error);
+  if (u.kind === "count") return v === true ? acc + 1n : acc;
+  return u.type === "float" ? acc + v : add(acc, v);
+}
+function failedRollup(row, name, code) {
+  Object.defineProperty(row, name, { enumerable: true, get() { throw new Trap(code); } });
+}
+
 // Copy of `row` with every rollup of `ent` set. kids(path) -> {ent, rows: iterable}. A failed aggregate
 // (overflow, child computed error) is a property that throws its Trap, so only computed fields reading it fail.
 export function withRollups(ent, row, kids) {
   const r = Object.assign(Object.create(null), row);
   for (const u of ent.rollups || []) {
     try { r[u.name] = rollup(u, row.id, kids(u.child)); }
-    catch (e) { const code = e instanceof Trap ? e.code : "error"; Object.defineProperty(r, u.name, { enumerable: true, get() { throw new Trap(code); } }); }
+    catch (e) { failedRollup(r, u.name, failure(e)); }
   }
   return r;
 }
 function rollup(u, id, k) {
   const stored = !u.field || k.ent.fields.some((f) => f.name === u.field);
-  let acc = u.kind === "sum" && u.type === "float" ? 0 : 0n;
+  let acc = initial(u);
   for (const c of k.rows) {
     if (c[u.via] !== id) continue;
-    let v = true;
-    if (u.field) { v = stored ? c[u.field] : evalComputed(k.ent, c)[u.field]; if (v !== null && typeof v === "object") throw new Trap(v.error); }
-    if (u.kind === "count") { if (v === true) acc += 1n; }
-    else acc = u.type === "float" ? acc + v : add(acc, v);
+    const v = !u.field ? true : stored ? c[u.field] : evalComputed(k.ent, c)[u.field];
+    acc = accumulate(u, acc, v);
   }
   return acc;
 }
 
-// Unsigned UTF-8 lexicographic order; JavaScript's UTF-16 order differs for supplementary scalars.
+export function withCollectionRollups(ent, rows, kids) {
+  if (!rows.length || !ent.rollups?.length) return rows;
+  return rows.map(rollupProjector(ent, rows, kids));
+}
+
+// One request, selected parents only. Each reference streams all children
+// in their original order, including those hidden from the viewer. A slot
+// is numeric until its first failure; never resume that reduction.
+// Project one parent at a time so ranking need not retain all projected rows.
+export function rollupProjector(ent, rows, kids) {
+  const groups = new Map(), selected = new Map();
+  for (const u of ent.rollups) {
+    if (!groups.has(u.child)) groups.set(u.child, new Map());
+    const refs = groups.get(u.child);
+    if (!refs.has(u.via)) refs.set(u.via, []);
+    refs.get(u.via).push(u);
+  }
+  for (const row of rows) {
+    const slots = Object.create(null);
+    for (const u of ent.rollups) slots[u.name] = initial(u);
+    selected.set(row.id, slots);
+  }
+  for (const [child, refs] of groups) for (const [via, measures] of refs) {
+    try {
+      const k = kids(child);
+      const plan = measures.map((u) => ({
+        u, computed: u.field && !k.ent.fields.some((f) => f.name === u.field),
+      }));
+      for (const c of k.rows) {
+        const slots = selected.get(c[via]);
+        if (!slots) continue;
+        let values;
+        for (const { u, computed } of plan) {
+          const acc = slots[u.name];
+          if (typeof acc === "object") continue;
+          try {
+            // Generated computed fields are pure. Share this child's results
+            // only while visiting it, and only if a live measure needs them.
+            if (computed) values ??= evalComputed(k.ent, c);
+            const v = !u.field ? true : computed ? values[u.field] : c[u.field];
+            slots[u.name] = accumulate(u, acc, v);
+          } catch (e) { slots[u.name] = { error: failure(e) }; }
+        }
+      }
+    } catch (e) {
+      // A broken child source affects this reference, not unrelated groups.
+      for (const slots of selected.values()) for (const u of measures)
+        if (typeof slots[u.name] !== "object") slots[u.name] = { error: failure(e) };
+    }
+  }
+  return (row) => {
+    const r = Object.assign(Object.create(null), row), slots = selected.get(row.id);
+    for (const u of ent.rollups) {
+      const value = slots[u.name];
+      if (typeof value === "object") failedRollup(r, u.name, value.error);
+      else r[u.name] = value;
+    }
+    return r;
+  };
+}
+
+// UTF-8 byte order is scalar order. Compare only through the first
+// difference. Preserve TextEncoder's U+FFFD for an isolated surrogate.
+function scalarAt(s, index) {
+  const cp = s.codePointAt(index);
+  return cp >= 0xd800 && cp <= 0xdfff ? 0xfffd : cp;
+}
+
 export function compareStrings(a, b) {
-  const encoder = new TextEncoder(), left = encoder.encode(a), right = encoder.encode(b);
-  const shared = Math.min(left.length, right.length);
-  for (let i = 0; i < shared; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
-  return left.length < right.length ? -1 : left.length > right.length ? 1 : 0;
+  const shared = Math.min(a.length, b.length);
+  for (let i = 0; i < shared; i++) {
+    const left = a.charCodeAt(i), right = b.charCodeAt(i);
+    if (left === right && (left < 0xd800 || left > 0xdbff)) continue;
+    const x = scalarAt(a, i), y = scalarAt(b, i);
+    if (x !== y) return x < y ? -1 : 1;
+    // Equal scalars consume the same number of UTF-16 code units.
+    if (x > 0xffff) i++;
+  }
+  return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
+}
+
+// Local board switches must use the same reference set as the table.
+export const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some((s) => s.field === f.name));
+export const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
+  (f.type === "enum" || f.type === "ref")).slice(0, 3);
+
+export function windowReferences(e) {
+  const refs = e.fields.filter((f) => f.type === "ref");
+  if (!e.table || !refs.length) return refs;
+  const displayed = new Set(e.table.map((c) => c.name));
+  for (const field of workflowFields(e)) {
+    for (const tag of boardTags(e, field)) displayed.add(tag.name);
+  }
+  return refs.filter((f) => displayed.has(f.name));
+}
+
+// Group in schema order, then visit IDs in page and field order. A Map
+// preserves first use and supplies ranks for validating a readable subset.
+export function windowTargets(entities, refs, rows) {
+  const targets = new Map(refs.map((f) => [f.ref, new Map()]));
+  for (const row of rows) for (const f of refs) {
+    const ids = targets.get(f.ref), id = row[f.name];
+    if (!ids.has(id)) ids.set(id, ids.size);
+  }
+  return entities.filter((e) => targets.has(e.path)).map((entity) => ({ entity, ids: targets.get(entity.path) }));
+}
+
+// Validate the full envelope before publishing the route. An arithmetic
+// failure is local to a summary, but a malformed response cannot be trusted.
+export function dashboardData(data, { entities, enums }) {
+  const require = (ok) => { if (!ok) throw new Error("invalid dashboard"); };
+  const keys = (o, names) => require(o && typeof o === "object" && !Array.isArray(o) &&
+    !isJSONNumber(o) && Object.keys(o).length === names.length && names.every((k) => Object.hasOwn(o, k)));
+  const integer = (text, signed = false) => {
+    require(typeof text === "string" && /^(?:0|-?[1-9][0-9]{0,18})$/.test(text));
+    const n = BigInt(text);
+    require(n >= (signed ? -9223372036854775808n : 0n) && n <= 9223372036854775807n);
+    return n;
+  };
+  keys(data, entities.map((e) => e.path));
+  return entities.map((e) => {
+    const tile = data[e.path];
+    if (!e.dashboard) {
+      keys(tile, ["count", "enums"]);
+      const total = integer(tile.count), fields = e.fields.filter((f) => f.type === "enum");
+      keys(tile.enums, fields.map((f) => f.name));
+      for (const f of fields) {
+        const values = enums[f.enum], counts = tile.enums[f.name];
+        keys(counts, values);
+        require(values.reduce((sum, key) => sum + integer(counts[key]), 0n) === total);
+      }
+      return tile;
+    }
+    if (tile?.error === "overflow") {
+      keys(tile, ["error"]);
+      return null;
+    }
+    keys(tile, ["inputs"]);
+    keys(tile.inputs, e.dashboard.inputs.map((i) => i.name));
+    const inputs = Object.create(null);
+    for (const { name, kind } of e.dashboard.inputs) inputs[name] = integer(tile.inputs[name], kind === "sum");
+    if (inputs.count_rows !== undefined) {
+      const subtotals = new Map();
+      for (const { name, kind, field } of e.dashboard.inputs) {
+        if (kind !== "bool" && kind !== "case") continue;
+        const n = (subtotals.get(field) ?? 0n) + inputs[name];
+        require(n <= inputs.count_rows);
+        subtotals.set(field, n);
+      }
+    }
+    return inputs;
+  });
+}
+
+function dashboardTile(h, enums, e, inputs) {
+  const open = h("a", { href: "#/" + e.path }, e.name);
+  if (!e.dashboard) {
+    return h("div", {}, h("h3", {}, open), h("p", { class: "big" }, inputs.count),
+      e.fields.filter((f) => f.type === "enum").map((f) => h("div", {},
+        h("p", {}, h("strong", {}, f.name)),
+        enums[f.enum].map((c) => h("p", {}, `${c}: ${inputs.enums[f.name][c]}`)))));
+  }
+  try {
+    if (!inputs) throw new Trap("overflow");
+    const summary = e.dashboard.render(inputs);
+    return h("div", { class: "summary" + (summary.highlight ? " is-highlighted" : "") },
+      h("div", { class: "view-line" }, h("h2", {}, summary.title), open),
+      h("p", { class: "big" }, summary.value), summary.detail && h("p", {}, summary.detail));
+  } catch {
+    return h("div", { class: "summary" }, h("h3", {}, open), h("p", { role: "status" }, "Summary unavailable"));
+  }
+}
+
+export function dashboardView(h, { app, enums, entities }, tiles) {
+  return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(h, enums, e, tiles[i]))));
 }

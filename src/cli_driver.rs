@@ -37,6 +37,8 @@ mod help_dispatch;
 mod hot_reload;
 #[path = "cli_driver/lint.rs"]
 mod lint;
+#[path = "cli_driver/native_child.rs"]
+mod native_child;
 #[cfg(test)]
 #[path = "cli/native_output_tests.rs"]
 mod native_output_tests;
@@ -353,6 +355,13 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             graph_batch::run()
         }
         CommandId::Graph => {
+            if let [flag, project] = &args[1..] {
+                if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
+                    let output = cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
+                    println!("{output}");
+                    return Ok(());
+                }
+            }
             let path = cli::graph::parse(&args[1..])?;
             if let Some(output) =
                 cli::graph::project_output(&path).map_err(|errors| report(&errors, false))?
@@ -365,8 +374,20 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{output}");
             Ok(())
         }
+        CommandId::Doc if args.get(1).is_some_and(|s| s == "--diff") => {
+            cli::doc::diff(&args[2..])
+        }
         CommandId::Doc | CommandId::JsonCodec => {
             cli::json_codec::dispatch(command_id, &args[1..], |errors| report(errors, false))
+        }
+        CommandId::Verify if args.get(1).is_some_and(|s| s == "--fault-targets") => {
+            cli::verify::fault_targets::run(&args[2..])
+        }
+        CommandId::Verify if args.get(1).is_some_and(|s| s == "--contract-source") => {
+            cli::verify::contracts::source(&args[2..])
+        }
+        CommandId::Verify if args.get(1).is_some_and(|s| s == "--contracts") => {
+            cli::verify::contracts::run(&args[2..])
         }
         CommandId::Verify => {
             let options = cli::verify::parse(&args[1..])?;
@@ -384,6 +405,15 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             cli::change::run(preview, |errors| report(errors, false))
         }
         CommandId::Package => {
+            match args.get(1).map(String::as_str) {
+                Some("catalog" | "search" | "install" | "update" | "impact") => {
+                    return cli::package::sources(&args[1..])
+                }
+                Some("subject") => return supply_chain::package_subject(&args[2..]),
+                Some("inspect") => return cli::package::inspect(&args[2..]),
+                Some("instances") => return supply_chain::package_instances(&args[2..]),
+                _ => {}
+            }
             let rewritten = cli::package::long_form(&args[1..])?;
             run(rewritten, host)
         }

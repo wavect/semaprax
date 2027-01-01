@@ -1,0 +1,42 @@
+module edge;
+
+variant Mode {
+    Open,
+    Closed,
+    dyn,
+    spx_64796e,
+}
+
+record Client {
+    dyn: i64,
+    spx_64796e: bool,
+    label: string,
+    marker: char,
+    weight: f64,
+    mode: Mode,
+}
+
+fn client_double(dyn: i64) -> i64
+{
+    dyn * 2
+}
+
+record ClientChanges {
+    weight: f64,
+    mode: Mode,
+}
+
+fn client_action_union(input_weight: f64, input_mode: Mode) -> ClientChanges
+{
+    ClientChanges {
+        weight: input_weight,
+        mode: input_mode,
+    }
+}
+
+record Probe {
+    search: Mode,
+    spx_736561726368: Mode,
+    q: Mode,
+    format: Mode,
+}

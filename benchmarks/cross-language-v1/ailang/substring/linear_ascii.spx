@@ -1,0 +1,11 @@
+module scan;
+
+@id("scan.main")
+fn main() -> i64 {
+    let text = "abcdefgh".repeat(256);
+    let mut seen = 0;
+    for c in text {
+        seen = seen + 1;
+    }
+    seen
+}

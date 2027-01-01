@@ -1,0 +1,7 @@
+module checkout.discount;
+
+@id("checkout.discounted")
+fn discounted(total: i64) -> bool
+{
+    total > 100
+}

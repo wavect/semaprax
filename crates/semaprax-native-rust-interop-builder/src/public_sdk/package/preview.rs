@@ -1,4 +1,4 @@
-//! Single-source, current-host projection. No prepared artifact leaves Phase A.
+//! Current-host signature projection. No prepared artifact leaves Phase A.
 use super::*;
 
 /// Descriptive signatures only. A build checks its original inputs again.
@@ -46,10 +46,197 @@ pub fn preview_native_rust_sdk(
     source_path: &Path,
     options: NativeRustSdkOptions,
 ) -> Result<NativeRustSdkPreview, Vec<Diagnostic>> {
+    let preview = source_signatures(source, source_path, options)?;
+    let facts = preview.descriptor;
+    let (exports, imports) = signatures(&facts);
+    Ok(NativeRustSdkPreview {
+        module: facts.module,
+        source_revision: facts.source_revision,
+        descriptor_digest: preview.digest,
+        target_triple: facts.target,
+        capabilities: preview.capabilities,
+        exports,
+        imports,
+    })
+}
+
+fn source_signatures(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<call_plan::PreviewFacts, Vec<Diagnostic>> {
+    let (preview, ()) = source_preview(source, source_path, options, |program, spec| {
+        crate::implementation::prepare_native_rust_interop(program, spec).map(|p| (p, ()))
+    })?;
+    Ok(preview)
+}
+
+/// Render one editable, fail-closed Rust callback module without running tools.
+pub fn preview_native_rust_sdk_named_callbacks(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    named_callbacks(&source_signatures(source, source_path, options)?.descriptor)
+}
+
+// Use the checked descriptor directly. Neither preview strings nor raw source
+// spellings are Rust tokens. The full selection determines every host name.
+pub(in crate::public_sdk) fn named_callbacks(
+    facts: &DescriptorFacts,
+) -> Result<String, Vec<Diagnostic>> {
+    if facts.imports.is_empty() {
+        return Err(vec![sdk_error(
+            "Named callbacks require at least one import",
+        )]);
+    }
+    validate_callback_args(facts).map_err(|error| vec![error])?;
+    let aliases = host_names(facts);
+    let host = if aliases.is_some() {
+        "Callbacks"
+    } else {
+        "QualifiedCallbacks"
+    };
+    let mut output = format!(
+        "use semaprax_generated_native_rust_sdk::{{callback_args, {host}, NativeRustSdkImportResult, NativeRustSdkImports}};\n\npub fn callbacks() -> impl NativeRustSdkImports {{\n    {host} {{\n"
+    );
+    for (i, import) in facts.imports.iter().enumerate() {
+        let name = aliases
+            .as_ref()
+            .map_or(import.public_method.as_str(), |names| names[i]);
+        writeln!(
+            output,
+            "        {name}: callback_args::{name}::bind(|args| -> NativeRustSdkImportResult<{}> {{",
+            import.result.rust()
+        ).expect("writing generated Rust cannot fail");
+        if import.parameters.is_empty() {
+            output.push_str("            let _ = args;\n");
+        }
+        for param in &import.parameters {
+            writeln!(
+                output,
+                "            let _: {} = args.{};",
+                param.ty.rust(),
+                named_field(&param.name)
+            )
+            .expect("writing generated Rust cannot fail");
+        }
+        output.push_str("            NativeRustSdkImportResult::HostFailure\n        }),\n");
+    }
+    output.push_str("    }\n}");
+    Ok(output)
+}
+
+/// Inspect named calls, batch capacity and callback fields without building an SDK.
+/// The returned text has no final newline.
+pub fn preview_native_rust_sdk_rust_api(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    let (preview, counts) = source_preview(
+        source,
+        source_path,
+        options,
+        crate::implementation::prepare_source_call_plan,
+    )?;
+    rust_api(preview, counts)
+}
+
+fn rust_fields(params: &[Parameter]) -> String {
+    params
+        .iter()
+        .map(|p| format!("{}:{}", named_field(&p.name), p.ty.rust()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+// Bind the same names and bounds as the generated modules. Host aliases
+// depend on the complete selection, even for an unrelated third import.
+pub(in crate::public_sdk) fn rust_api(
+    preview: call_plan::PreviewFacts,
+    counts: [u16; MAX_EXPORTS],
+) -> Result<String, Vec<Diagnostic>> {
+    use semaprax::diagnostic::terminal_field;
+    let facts = &preview.descriptor;
+    validate_bounds(facts, &counts)
+        .and_then(|_| validate_named(facts))
+        .and_then(|_| validate_callback_args(facts))
+        .map_err(|error| vec![error])?;
+    let mut output = format!(
+        "Rust API {} {} {}\ncapabilities [{}]",
+        terminal_field(&facts.module),
+        facts.target,
+        preview.digest,
+        preview.capabilities.join(", ")
+    );
+    for (export, bound) in facts.exports.iter().zip(counts) {
+        let name = direct_name(facts, &export.id).unwrap_or(&export.public_method);
+        write!(
+            output,
+            "\nexport {} named::{name} {{{}}} -> {} batch::{name} ",
+            export.id,
+            rust_fields(&export.parameters),
+            export.result.rust()
+        )
+        .expect("writing to a String cannot fail");
+        if bound == INCONCLUSIVE {
+            output.push_str("crossings=? fresh=?");
+        } else {
+            let fresh = crate::implementation::MAX_CALLS_PER_BRIDGE as u16 / bound;
+            write!(output, "crossings<={bound} fresh<={fresh}")
+                .expect("writing to a String cannot fail");
+        }
+    }
+    let aliases = host_names(facts);
+    for (i, import) in facts.imports.iter().enumerate() {
+        let (host, name) = match &aliases {
+            Some(names) => ("Callbacks", names[i]),
+            None => ("QualifiedCallbacks", import.public_method.as_str()),
+        };
+        write!(
+            output,
+            "\nimport {} {host}.{name} callback_args::{name} {{{}}} -> {} failure=",
+            import.id,
+            rust_fields(&import.parameters),
+            import.result.rust()
+        )
+        .expect("writing to a String cannot fail");
+        match &import.failure_domain {
+            Some(domain) => write!(output, "status({})", terminal_field(domain))
+                .expect("writing to a String cannot fail"),
+            None => output.push_str("infallible"),
+        }
+    }
+    Ok(output)
+}
+
+/// Preview source parameter names and a conservative crossing bound per
+/// selected export. Returns compact JSON without a trailing newline.
+pub fn preview_native_rust_sdk_call_plan_json(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+) -> Result<String, Vec<Diagnostic>> {
+    let (preview, counts) = source_preview(
+        source,
+        source_path,
+        options,
+        crate::implementation::prepare_source_call_plan,
+    )?;
+    preview.call_plan(counts, None)
+}
+
+fn source_preview<T>(
+    source: &str,
+    source_path: &Path,
+    options: NativeRustSdkOptions,
+    prepare: call_plan::Prepare<crate::ast::Program, T>,
+) -> Result<(call_plan::PreviewFacts, T), Vec<Diagnostic>> {
     let program = build::check_source(source, source_path)?;
     let (options, target) = build::selection(options).map_err(|e| vec![e])?;
     let (revision, spec) = build::source_spec(&program, target, &options).map_err(|e| vec![e])?;
-    let prepared = crate::implementation::prepare_native_rust_interop(&program, spec.as_bytes())?;
+    let (prepared, extra) = prepare(&program, spec.as_bytes())?;
     let facts = descriptor::parse_descriptor(
         prepared.descriptor().as_bytes(),
         &program.module,
@@ -58,20 +245,33 @@ pub fn preview_native_rust_sdk(
         &options,
     )
     .map_err(|e| vec![e])?;
+    Ok((
+        call_plan::PreviewFacts {
+            descriptor: facts,
+            digest: prepared.descriptor_digest().to_owned(),
+            capabilities: options.capabilities,
+        },
+        extra,
+    ))
+}
+
+pub(in crate::public_sdk) fn signatures(
+    facts: &DescriptorFacts,
+) -> (Vec<NativeRustSdkExport>, Vec<NativeRustSdkImport>) {
     let exports = facts
         .exports
         .iter()
         .map(|export| {
-            let direct = direct_name(&facts, &export.id);
+            let direct = direct_name(facts, &export.id);
             NativeRustSdkExport {
                 id: export.id.clone(),
                 encoded: export_signature(export, None),
                 direct: direct.map(|name| export_signature(export, Some(name))),
-                callback: direct.and_then(|name| callback_signature(&facts, name, export)),
+                callback: direct.and_then(|name| callback_signature(facts, name, export)),
             }
         })
         .collect();
-    let names = host_names(&facts);
+    let names = host_names(facts);
     let imports = facts
         .imports
         .iter()
@@ -87,15 +287,7 @@ pub fn preview_native_rust_sdk(
             }),
         })
         .collect();
-    Ok(NativeRustSdkPreview {
-        module: facts.module,
-        source_revision: facts.source_revision,
-        descriptor_digest: prepared.descriptor_digest().to_owned(),
-        target_triple: facts.target,
-        capabilities: options.capabilities,
-        exports,
-        imports,
-    })
+    (exports, imports)
 }
 
 #[cfg(test)]

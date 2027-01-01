@@ -8,13 +8,13 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding};
 use crate::source_verify::declared_type::{
-    check_declared_type, check_ownership_mode_ref, function_reaches, function_reaches_any,
+    check_ownership_mode_ref, function_reaches, function_reaches_any,
     generic_function_arguments_are_forwarded, generic_function_contains_nested_owned_record_slot,
     generic_function_expression_is_direct_scalar, generic_function_has_owned_record_composition,
     generic_function_owned_record_slot, generic_function_refused_expression,
     generic_function_signature_slot, generic_plain,
 };
-use crate::source_verify::declared_type::{declared_collection::reject_function, generic_result};
+use crate::source_verify::declared_type::{declared_collection::reject_function, generic_copy_match, generic_result};
 use crate::source_verify::diagnostics::{
     error, invalid_stable_id, reject_native_unit_value, reject_reserved_host_id,
     require_bool_with_signature_ref, source_identifier,
@@ -342,6 +342,9 @@ pub(super) fn check_function_declarations<'p>(
                 types,
             );
             let owned_result = generic_result::profile(function.payload());
+            let copy_match = generic_result::option_match(function.payload())
+                || generic_copy_match::profile(function.payload(), types);
+            let copy_profile = copy_match || generic_result::option_factory(function.payload());
             let collection = crate::source_verify::declared_type::generic_collection::profile(
                 function.payload(),
             );
@@ -349,7 +352,7 @@ pub(super) fn check_function_declarations<'p>(
                 let owned_record =
                     generic_function_owned_record_slot(function.payload(), &param.ty, types);
                 if !((param.mode == ParamMode::Value
-                    && (generic_function_signature_slot(&param.ty, &parameter_names)
+                    && (copy_match || generic_function_signature_slot(&param.ty, &parameter_names)
                         || (collection
                             && crate::source_verify::declared_type::generic_collection::callback(
                                 function.payload(),
@@ -392,6 +395,7 @@ pub(super) fn check_function_declarations<'p>(
                 }
             }
             if !owned_result
+                && !copy_profile
                 && !variant
                 && !collection
                 && !generic_function_signature_slot(
@@ -449,6 +453,7 @@ pub(super) fn check_function_declarations<'p>(
                 types,
                 function.body(),
             ) || generic_result::body(function.payload(), function.body())
+                || copy_profile
             {
                 None
             } else {
@@ -570,6 +575,7 @@ pub(super) fn check_generic_function_cycles_with_types<'p>(
     reason = "Run the same controls against independent receivers."
 )]
 mod traversal_scope;
+mod match_scope;
 use traversal_scope::static_binding;
 const MAX_STATIC_MAPPING_DEPTH: usize = 128;
 /// Carries the lexical scope, declaration table, and bounded traversal state
@@ -632,8 +638,8 @@ fn check_omitted_generic_mappings(
             if target.payload().type_parameters.is_empty() || !type_arguments.is_empty() {
                 return;
             }
-            let inferred = crate::source_verify::generic_inference::arguments_ref(
-                program, current, &target, args, bindings, functions, types,
+            let inferred = crate::source_verify::generic_inference::arguments_for_call(
+                program, current, &target, expression, bindings, functions, types,
             );
             if !inferred.as_ref().is_some_and(|arguments| {
                 generic_function_arguments_are_forwarded(
@@ -866,7 +872,7 @@ fn check_omitted_generic_mappings(
             }
         }
         ExprKind::Match {
-            scrutinee, arms, ..
+            mode, scrutinee, arms,
         } => {
             check_omitted_generic_mappings(
                 program,
@@ -881,6 +887,9 @@ fn check_omitted_generic_mappings(
             for arm in arms {
                 let mut arm_scope = bindings.clone();
                 clear_pattern_bindings(&arm.pattern, &mut arm_scope);
+                match_scope::bind(
+                    program, current, *mode, scrutinee, &arm.pattern, bindings, &mut arm_scope, functions, types,
+                );
                 if let Some(guard) = &arm.guard {
                     check_omitted_generic_mappings(
                         program,
@@ -1023,32 +1032,27 @@ pub(super) fn check_function_bodies<'p>(
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
-        let type_parameters = template
-            .payload()
-            .type_parameters
+        let type_parameters = template.payload().type_parameters
             .iter()
             .map(|parameter| parameter.name.as_str())
             .collect::<HashSet<_>>();
         let return_frontier = diagnostics.len();
-        check_declared_type(
+        crate::source_verify::declared_type::check_declared_type_in_profile(
             program,
             &template.payload().return_type,
             template.payload().span,
             types,
             &type_parameters,
             diagnostics,
+            generic_result::option_factory(template.payload()),
         );
         let return_unknown = diagnostics[return_frontier..]
             .iter()
             .any(|diagnostic| diagnostic.code == "SPX-T001");
         for param in &template.payload().params {
-            check_declared_type(
-                program,
-                &param.ty,
-                param.span,
-                types,
-                &type_parameters,
-                diagnostics,
+            crate::source_verify::declared_type::check_declared_type_in_profile(
+                program, &param.ty, param.span, types, &type_parameters, diagnostics,
+                generic_result::option_match(template.payload()) || generic_copy_match::profile(template.payload(), types),
             );
         }
         if !template.payload().type_parameters.is_empty()

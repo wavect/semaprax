@@ -82,12 +82,12 @@ short-lived children, and neither value is a hard memory cap. A timeout or
 output-limit refusal is incomplete. One run is not a stable performance
 comparison. Retain the output and toolchain provisioning separately.
 
-## Outstanding scope
+## Extended comparison
 
 The [obligation matrix](MATRIX.md) adds sources and a runner for variants, UTF-8,
 nested calls, recursion, collections, generic instances, overflow, other failure
 paths and two applications. It also adds AILANG counterexample replay, partial
-helper controls and separate bounded and assumed categories. None of it has been
-measured yet. Closure of any reproduced SEMAPRAX gaps remains open. The weak guarantee illustrates an underspecified result; a proved
-implementation alone does not show that the contract is unique. Nothing here
-establishes a language-level winner or supports closing #3995.
+helper controls and separate bounded and assumed categories. The [complete rerun](MATRIX.md#all-categories-after-the-fixes)
+decided all 52 SEMAPRAX targets and replayed all reported counterexamples
+from both tools. A weak guarantee can admit more than one implementation.
+Coverage on these pairs does not establish a language-level winner.

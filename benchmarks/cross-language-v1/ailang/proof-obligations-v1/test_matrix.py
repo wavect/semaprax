@@ -186,6 +186,13 @@ class Replay(unittest.TestCase):
         other = [{"name": "d", "sort": "Input", "value": "(mk-Input 7)"}]
         self.assertEqual(self.square(good, other)[0]["status"], "disagreement")
 
+    def test_square_constructor_value_must_match_unique_falsifier(self):
+        replies = [violation(), run(b"0\n"), run(b"1\n"), run(b"0\n")]
+        for n, expected in ((0, "confirmed"), (7, "disagreement")):
+            model = [{"name": "d", "sort": "Input", "value": f"mk_Input({n})"}]
+            result, _ = self.square(replies, model)
+            self.assertEqual((result["reported_count"], result["status"]), (n, expected))
+
     def test_only_the_exact_temporary_warning_is_ignored(self):
         reply = run(b"0\n", stderr=witness.warning(AT))
         self.assertEqual(witness.outcome(reply, AT), {"kind": "returned", "value": 0})
@@ -209,6 +216,116 @@ class Replay(unittest.TestCase):
             row = {"model": [{"name": "x", "sort": "Int", "value": value}]}
             self.assertEqual(witness.scalar_call(source, "step", row), call)
         self.assertIsNone(witness.scalar_call(source, "step", {"model": []}))
+
+
+RECORDED = json.loads(path.with_name("matrix-macos-arm64.json").read_text())["cases"]
+LEAP = "(result == ((((y % 4) == 0) && ((y % 100) != 0)) || ((y % 400) == 0)))"
+FLAGS = ("((((result >= 0) && (result <= 3)) && (((result == 1) || (result == 3)) == (age >= 18)))"
+         " && (((result == 2) || (result == 3)) == (total >= 100)))")
+ZERO = run(b"", 1, b"Error: execution failed: RT001: integer division by zero at division.ail:5:7\n")
+
+
+def fails(file, name, clause, phase="ensures"):
+    return run(b"", 1, f"Error: execution failed: contract violation: {phase} failed in {name} at {file}.ail:4:3: {clause}\n".encode())
+
+
+ADULT = fails("checkout", "adult", "(result == (age >= 18))")
+STEP = fails("shipping", "step", "(n >= 0)", "requires")
+# (case, function) -> (call, replies: witness, unchecked, neighbor[, caller guarantee])
+PAIRS = {
+    ("application_calendar.false", "leap"): (
+        "if leap(500) then 1 else 0", [fails("calendar", "leap", LEAP), run(b"1\n"), run(b"1\n")]),
+    ("application_checkout.false", "checkout_flags"): (
+        "checkout_flags(18, 101)", [ADULT, run(b"2\n"), run(b"3\n"), fails("checkout", "checkout_flags", FLAGS)]),
+    ("failure_path.false", "share"): ("share(0)", [ZERO, ZERO, run(b"100\n")]),
+    ("nested_calls.false", "plan"): ("plan((-1))", [STEP, run(b"-1\n"), run(b"1\n")]),
+    ("nested_calls.false", "total"): ("total({n: (-1), enabled: true})", [STEP, run(b"-1\n"), run(b"1\n")]),
+    ("recursion.false", "down"): (
+        "if down({count: 0, enabled: false}) then 1 else 0",
+        [fails("countdown", "down", "(result == true)"), run(b"0\n"), run(b"1\n")]),
+    ("utf8.false", "faulty"): (
+        'if faulty({title: Some("éclair")}) then 1 else 0',
+        [fails("record_text", "faulty", "(result == true)"), run(b"0\n"), run(b"1\n")]),
+}
+
+
+class RecordedWitnesses(unittest.TestCase):
+    def replay(self, key, replies, **changes):
+        name, function = key
+        case, recorded = CASES[name], RECORDED[name]["ailang"]["functions"][function]
+        row = {"model": recorded["model"], "reason_code": recorded["reason"]} | changes
+        calls = []
+        with tempfile.TemporaryDirectory() as root:
+            def execute(target, checked):
+                calls.append((target.read_text(), checked))
+                return replies[len(calls) - 1]
+            result = witness.replay_scalar(execute, case.ail, function, row, Path(root) / (case.module + ".ail"))
+        return result, calls
+
+    def test_every_recorded_model_replays_with_controls(self):
+        for key, (call, replies) in PAIRS.items():
+            with self.subTest(key):
+                result, calls = self.replay(key, replies)
+                self.assertEqual((result["status"], result["call"]), ("confirmed", call))
+                self.assertEqual([checked for _, checked in calls], [True, False, True, True][:len(replies)])
+                self.assertIn(f"{{ {call} }}", calls[0][0])
+                self.assertEqual(calls[0][0], calls[1][0])
+
+    def test_each_wrong_reply_blocks_confirmation(self):
+        for key, (_, replies) in PAIRS.items():
+            for index in range(len(replies)):
+                for wrong in (run(b"", 1, b"Error: parse failure\n"), run(b"77\n"),
+                              fails(CASES[key[0]].module, "other", "(result == true)")):
+                    with self.subTest(key=key, index=index):
+                        changed = replies[:index] + [wrong] + replies[index + 1:]
+                        want = "disagreement" if index == 0 and wrong["exit"] == 0 else "inconclusive"
+                        self.assertEqual(self.replay(key, changed)[0]["status"], want)
+
+    def test_nested_site_needs_its_clause_phase_and_reason(self):
+        key = ("nested_calls.false", "plan")
+        rest = PAIRS[key][1][1:]
+        for site in (fails("shipping", "step", "(n > 0)", "requires"), fails("shipping", "step", "(result >= 0)"),
+                     fails("shipping", "total", "(n >= 0)", "requires")):
+            self.assertEqual(self.replay(key, [site, *rest])[0]["status"], "inconclusive")
+        self.assertEqual(self.replay(key, PAIRS[key][1], reason_code="counterexample")[0]["status"], "inconclusive")
+        source = CASES[key[0]].ail
+        self.assertTrue(witness.calls_along(source, "plan", ("total", "step")))
+        self.assertFalse(witness.calls_along(source, "plan", ("step",)))
+
+    def test_division_needs_zero_and_the_exact_operator(self):
+        key = ("failure_path.false", "share")
+        rest = PAIRS[key][1][1:]
+        moved = ZERO | {"stderr": ZERO["stderr"].replace(b":5:7", b":5:3")}
+        overflow = run(b"", 1, b"Error: execution failed: overflow\n")
+        for reply in (moved, overflow):
+            self.assertEqual(self.replay(key, [reply, *rest])[0]["status"], "inconclusive")
+        four = [{"name": "parts", "sort": "Int", "value": "4"}]
+        self.assertEqual(self.replay(key, PAIRS[key][1], model=four)[0]["status"], "inconclusive")
+
+    def test_ambiguous_records_are_not_decoded(self):
+        request = CASES["nested_calls.false"].ail
+        for value in ("mk_Request(true, false)", "mk_Request(-1)", "mk_Other(true, -1)", "mk_Request(true, x)",
+                      "{ n: 1 }", "{ n: 1, n: 2 }", "{ n: true, enabled: 1 }"):
+            self.assertIsNone(witness.record(request, "Request", value), value)
+        twins = b"module m\nexport type Pair = { a: int, b: int }\n"
+        self.assertIsNone(witness.record(twins, "Pair", "mk_Pair(1, 2)"))
+        self.assertEqual(witness.record(twins, "Pair", "{ b: 2, a: 1 }"), "{a: 1, b: 2}")
+        text = CASES["utf8.false"].ail
+        for value in (r'(mk_Input (Some "\x41"))', r'(mk_Input (Some "\u{a}"))', r'(mk_Input (Some "\u{22}"))',
+                      "(mk_Input None)"):
+            self.assertIsNone(witness.record(text, "Input", value), value)
+        # A record outside the known pairs is still not replayed.
+        other = request.replace(b"module shipping", b"module other")
+        row = {"model": [{"name": "r", "value": "mk_Request(true, -1)"}]}
+        self.assertEqual(witness.replay_scalar(None, other, "total", row, AT)["status"], "not_replayed")
+
+    def test_clause_structure_ignores_only_redundant_parentheses(self):
+        same = witness.normalized
+        self.assertEqual(same("a && b && c == 1"), same("((a && b) && (c == 1))"))
+        self.assertNotEqual(same("a && (b || c)"), same("a && b || c"))
+        self.assertNotEqual(same("a - (b - c)"), same("a - b - c"))
+        for clause in ("a == b == c", "!a", "f(a)", 'a == "x"', "a,", ""):
+            self.assertIsNone(same(clause), clause)
 
 
 if __name__ == "__main__":

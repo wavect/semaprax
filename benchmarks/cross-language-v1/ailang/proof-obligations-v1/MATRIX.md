@@ -44,6 +44,36 @@ The rerun used the development CLI (`1ec27c20fd90`) with the new verifier
 embedded. Compare decisions only. Its size, build profile and latency differ
 from those of the optimized binary used for the 52-obligation sample.
 
+## All categories after the fixes
+
+The [repeat across all 34 pairs](replay-macos-arm64.json) used the development
+compiler from `b3326dbec4` with the same solver installations and AILANG binary.
+The new [replay checks](witness.py) cover record arguments, failures inside
+a helper, and division by zero at the reported operator. The original source
+hashes, tool digests and per-process observations are in each report.
+
+| Outcome across 52 targets | SEMAPRAX | AILANG |
+| --- | ---: | ---: |
+| Static proof | 34 | 27 |
+| Bounded proof | 2 | 3 |
+| Replayed refutation | 16 | 12 |
+| Unknown | 0 | 3 |
+| Unsupported | 0 | 4 |
+| Runtime check only | 0 | 2 |
+| Assumed helper | 0 | 1 |
+
+Every counterexample reproduced. Neither tool contradicted an expected
+outcome. No SEMAPRAX function remained undecided in this sample. The controls
+again rejected stale and partial evidence. The development compiler took
+14.940 s across the verification processes and peaked at 393.8 MiB leader
+RSS. AILANG took 1.878 s and reached 43.3 MiB. Build profiles, solver versions
+and the work included in verification differ. The timed AILANG command does
+not include the separate interpreter replay.
+
+The square used exhaustive enumeration in that run. A [three-case follow-up](record-constructor-macos-arm64.json)
+also decoded AILANG's `mk_Input(0)` model directly and confirmed the count
+against the unique failing input. These runs cover the matched cases only.
+
 ## Cases
 
 Each category has a true, a false and a weak contract. A weak contract holds
@@ -107,9 +137,13 @@ programs with `ailang run`.
 
 All four are needed for `confirmed`. If AILANG's record model can be read, its
 count must also be 0. Otherwise `reported_count` is null, and the replay confirms
-the failure at 0 without confirming what the solver reported. Other refutations
-replay when every argument is a reported integer or boolean. Text, lists, records
-and generic arguments remain `refuted_unreplayed`.
+the failure at 0 without confirming what the solver reported. The current runner
+also checks the observed single-field constructor syntax. Other cases decode
+integers, booleans and the three observed record shapes. For selected pairs,
+the failing clause and named function, unchecked execution and a passing
+neighbor must all agree. A nested failure must occur on the named path.
+Division by zero must fail even without contract checks. Unrecognized record
+layouts, lists and generic arguments remain unconfirmed.
 
 ## Hostile controls
 
@@ -152,4 +186,4 @@ controls are excluded from the totals. One run cannot rank performance.
 - The focused rerun does not replace the 52-obligation sample. See also
   #3893, #3934, #3939, #3940 and #3955 for related proof scope.
 
-These limits leave #3995 open.
+These results apply only to the listed pairs, tool digests and budgets.

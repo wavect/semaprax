@@ -115,10 +115,20 @@ strictly canonical.
 Place `minimum-compiler` after the package version and before any profile.
 
 ```toml
+schema = "semaprax.manifest.v1"
+
 [package]
 name = "calculator"
-version = "1.0.0"
+version = "0.1.0"
 minimum-compiler = "0.15.0"
+
+[modules]
+entry = "calculator.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+tests = ["calculator.tests"]
+
+[exports]
+web = ["calculator.add", "calculator.divide", "calculator.is-negative", "calculator.multiply", "calculator.not", "calculator.subtract"]
 ```
 
 Table layouts v1 and v2 accept one canonical SemVer 2.0.0 version within

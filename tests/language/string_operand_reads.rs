@@ -532,7 +532,12 @@ fn find_interval_hoists_only_immutable_outer_operands() {
         include_str!("../../benchmarks/bend2-law-v1/find_interval_probe.c"),
     ]
     .join("\n");
-    assert_eq!(fixture.native(&probe, "-O2"), "62253 comparisons\n");
+    let expected_probe = if cfg!(windows) {
+        "62253 comparisons\r\n"
+    } else {
+        "62253 comparisons\n"
+    };
+    assert_eq!(fixture.native(&probe, "-O2"), expected_probe);
     fixture.cleanup();
 }
 

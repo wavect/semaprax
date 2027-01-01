@@ -19,17 +19,52 @@ type Templates<'p> = BTreeMap<&'p str, (&'p Function, usize)>;
 /// The helpers to which each helper forwards its callback.
 type Forwards<'p> = BTreeMap<&'p str, BTreeSet<&'p str>>;
 
-fn marker(f: &Function) -> Option<&str> {
-    f.effects.iter().find_map(|e| e.strip_prefix("callback."))
+// These two pre-existing RI-08 effects belong to declared Rust imports.
+// They remain ordinary effects, subject to the usual authority checks.
+fn native_callback_effect(program: &Program, effect: &str) -> bool {
+    let domain = match effect {
+        "callback.registry" => "semaprax.rich-callback-registry.v1",
+        "callback.result" => "semaprax.callback.result.v1",
+        _ => return false,
+    };
+    program.interfaces.iter().any(|interface| {
+        interface.permits.iter().any(|permit| permit == effect)
+            && interface.imports.iter().any(|import| {
+                import.native_rust
+                    && import.effects == [effect]
+                    && matches!(&import.failure, crate::ast::ImportFailure::Status { domain_id } if domain_id == domain)
+            })
+    })
 }
 
-/// The effects that a helper has whatever its callback does.
-fn own_effects(f: &Function) -> impl Iterator<Item = &String> {
-    f.effects.iter().filter(|e| !e.starts_with("callback."))
+fn symbolic<'a>(program: &Program, f: &Function, effect: &'a str) -> Option<&'a str> {
+    let name = effect.strip_prefix("callback.")?;
+    (f.params
+        .iter()
+        .any(|param| param.name == name && matches!(param.ty, Type::Function { .. }))
+        || !native_callback_effect(program, effect))
+    .then_some(name)
+}
+
+fn marker<'a>(program: &Program, f: &'a Function) -> Option<&'a str> {
+    f.effects
+        .iter()
+        .find_map(|effect| symbolic(program, f, effect))
+}
+
+/// The effects that a helper has whatever its callback does, including
+/// native callback imports authorized independently of the symbolic slot.
+fn own_effects<'a>(program: &'a Program, f: &'a Function) -> impl Iterator<Item = &'a String> {
+    f.effects
+        .iter()
+        .filter(move |effect| symbolic(program, f, effect).is_none())
 }
 
 pub(super) fn present(program: &Program) -> bool {
-    program.functions.iter().any(|f| marker(f).is_some())
+    program
+        .functions
+        .iter()
+        .any(|f| marker(program, f).is_some())
 }
 
 fn error(program: &Program, span: Span, reason: impl Into<String>) -> Diagnostic {
@@ -57,7 +92,7 @@ fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, D
         .position(|p| p.name == name)
         .ok_or_else(bad)?;
     if !ordinary(f)
-        || own_effects(f).count() + 1 != f.effects.len()
+        || own_effects(program, f).count() + 1 != f.effects.len()
         || f.params.len() > 8
         || f.params[slot].mode != ParamMode::Value
         || !matches!(&f.params[slot].ty, Type::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(scalar) && scalar(result))
@@ -246,7 +281,7 @@ impl<'p> Instances<'p, '_> {
                 "callback specializations exceed 64 functions or 1 MiB of function source",
             ));
         }
-        let mut effects: BTreeSet<String> = own_effects(template)
+        let mut effects: BTreeSet<String> = own_effects(self.program, template)
             .chain(&target.effects)
             .cloned()
             .collect();
@@ -272,7 +307,7 @@ impl<'p> Instances<'p, '_> {
         let mut row = serde_json::json!({
             "template_id": template.stable_id, "callback_id": target.stable_id,
             "instance_id": instance.stable_id, "effects": instance.effects,
-            "helper_effects": own_effects(template).collect::<BTreeSet<_>>(),
+            "helper_effects": own_effects(self.program, template).collect::<BTreeSet<_>>(),
             "callback_effects": target.effects.iter().collect::<BTreeSet<_>>(),
         });
         if !links.is_empty() {
@@ -459,7 +494,15 @@ fn lower_with_calls(
     if !present(program) {
         return Ok(None);
     }
-    if program.permits.iter().any(|e| e.starts_with("callback.")) {
+    if program.permits.iter().any(|effect| {
+        effect.strip_prefix("callback.").is_some_and(|name| {
+            !native_callback_effect(program, effect)
+                || program
+                    .functions
+                    .iter()
+                    .any(|f| marker(program, f) == Some(name))
+        })
+    }) {
         return Err(error(
             program,
             program.functions[0].name_span,
@@ -476,7 +519,7 @@ fn lower_with_calls(
                 "ambiguous function name in callback program",
             ));
         }
-        if let Some(name) = marker(f) {
+        if let Some(name) = marker(program, f) {
             templates.insert(f.name.as_str(), (f, template_slot(program, f, name)?));
         }
     }
@@ -490,7 +533,7 @@ fn lower_with_calls(
             // This witness must type-check even if the helper is never called.
             // It keeps its own effects, so a call of the next helper in a
             // chain is checked against the authored `uses`.
-            f.effects.retain(|e| !e.starts_with("callback."));
+            f.effects = own_effects(program, template).cloned().collect();
         }
     }
     let mut known = BTreeMap::new();
@@ -588,7 +631,7 @@ fn lower_with_calls(
             let target = *functions.get(selected).ok_or_else(reject)?;
             if !ordinary(target)
                 || target.params.iter().any(|p| p.mode != ParamMode::Value)
-                || marker(target).is_some()
+                || marker(program, target).is_some()
                 || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))
             {
                 return Err(reject());

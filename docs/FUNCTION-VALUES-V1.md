@@ -319,6 +319,10 @@ fn main() -> i64 uses { process.stdout.write } {
   missing one is `SPX-E102` and names the wrapper. In a single file the two
   output effects are added, as for any function. The effects of the callback
   itself belong to the caller that names it.
+- A Rust interface can grant `callback.registry` or `callback.result` as an
+  ordinary effect through a matching native import and status domain. A helper
+  forwarding `callback.f` must keep the native effect in its own row if it
+  uses the import. A symbolic parameter cannot also claim the granted name.
 - Each helper in the chain gets an instance for each callback. Its effects are
   the union of its own, those of the callback and those of the instances it
   forwards to. Calls in an instance are ordinary direct calls, so evaluation

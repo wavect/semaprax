@@ -221,12 +221,17 @@ impl Sources {
                 read(repository, "src/cli_driver/options.rs"),
                 read(repository, "src/cli_driver/options/tests.rs"),
                 read(repository, "src/cli_driver/report_options.rs"),
+                read(repository, "src/cli_driver/report_options/instances.rs"),
                 read(repository, "src/cli_driver/report_options/guided.rs"),
                 read(repository, "src/cli_driver/report_options/tests.rs"),
                 read(repository, "src/cli_driver/sarif.rs"),
                 read(repository, "src/cli_driver/sarif/render.rs"),
                 [
                     read(repository, "src/cli_driver/source_execution.rs"),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/webapp_report.rs",
+                    ),
                     read(repository, "src/cli_driver/source_execution/web_refusal.rs"),
                     read(repository, "src/cli_driver/source_execution/https.rs"),
                     read(

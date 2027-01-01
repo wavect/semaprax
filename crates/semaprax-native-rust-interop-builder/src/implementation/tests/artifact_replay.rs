@@ -633,11 +633,11 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 "semaprax.native-rust-interop.json",
                 manifest.as_bytes(),
                 3_493,
-                "sha256:404e35c94a71612057ce1181d1d33cd3bb43d7a71e7b4b1190c9ce8eb08c91ea",
+                "sha256:41331ed327b224a5a7207a87635c82d1c21e452a50cb65a4c8f02295bd6f3270",
             );
             assert_eq!(
                 independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, manifest.as_bytes()),
-                "sha256:3aaa69fae0498b4b9e8850a04e901671ec8b401b90c5d16949cd4e9ddbd50e61"
+                "sha256:60b20da57821e55cac211127b75d8370165f4c1cd9de9ada342327220ea91ae1"
             );
             assert_raw_kat(
                 "descriptor.json",
@@ -649,7 +649,7 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 "previous semaprax.native-rust-interop.json",
                 previous_manifest.as_bytes(),
                 3_493,
-                "sha256:e8652276a9ea4489c5758aaa1e24456c9b3be96538384a125c8f41fb714b73ca",
+                "sha256:1e04dc6e865d666b4f69379acc912ffb09fbe669585e6d3a583ee1d44f31b76b",
             );
             assert_raw_kat(
                 "semaprax_native_rust_interop.h",
@@ -657,12 +657,11 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 870,
                 "sha256:3ebdf5567d93b9e24ccdea5a0bb76d83b7bdcc44721e2a65846f83f1c92ace3b",
             );
-            assert_raw_kat(
-                "module.c",
-                prepared.generated_c.as_bytes(),
-                4_124,
-                "sha256:1f1640553fe746b0c2baef87b76ce1013ee2ac9f8ee1bc9209dae6b4ccbb3e61",
-            );
+            const MODULE_C: &str =
+                "sha256:0c9676e31db2e37075c4280d561a4f242940b1ce94d673d19cfd5b7eb5f0a539";
+            const PRIVATE_FFI: &str =
+                "sha256:1e02d44fce8d6b322bd14c6d9fb37cd673cbc50dbf9d26901f8cb04322bee029";
+            assert_raw_kat("module.c", prepared.generated_c.as_bytes(), 4_124, MODULE_C);
             assert_raw_kat(
                 "previous semaprax_native_rust_interop.rs",
                 previous_rust.as_bytes(),
@@ -673,7 +672,7 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
                 "semaprax_native_rust_interop_ffi.rs",
                 prepared.private_ffi_source.as_bytes(),
                 4_719,
-                "sha256:f317bef66a0ac44ba4ba89862ae645383f7d48668277f6a8fa559ada8fc4ff9a",
+                PRIVATE_FFI,
             );
 
             let descriptor_domain =
@@ -685,8 +684,41 @@ fn six_output_artifact_known_answer_vectors_are_frozen() {
             );
             assert_eq!(
                 independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, previous_manifest.as_bytes()),
-                "sha256:4fbab384e26a272eb02166bc02aeb59f03cabfc92d5d547854b124d7eaf813bf"
+                "sha256:51b58640be025f03a5635cc2048a6f3ddf6d9ecb50d74ea068311ab4309ab853"
             );
+            // Only module.c and the private Rust FFI digests moved. Restore
+            // those two entries to authenticate both predecessor manifests.
+            for (current, raw, domain) in [
+                (
+                    &manifest,
+                    "sha256:404e35c94a71612057ce1181d1d33cd3bb43d7a71e7b4b1190c9ce8eb08c91ea",
+                    "sha256:3aaa69fae0498b4b9e8850a04e901671ec8b401b90c5d16949cd4e9ddbd50e61",
+                ),
+                (
+                    &previous_manifest,
+                    "sha256:e8652276a9ea4489c5758aaa1e24456c9b3be96538384a125c8f41fb714b73ca",
+                    "sha256:4fbab384e26a272eb02166bc02aeb59f03cabfc92d5d547854b124d7eaf813bf",
+                ),
+            ] {
+                assert_eq!(current.matches(MODULE_C).count(), 1);
+                assert_eq!(current.matches(PRIVATE_FFI).count(), 1);
+                let historical = current
+                    .replacen(
+                        MODULE_C,
+                        "sha256:1f1640553fe746b0c2baef87b76ce1013ee2ac9f8ee1bc9209dae6b4ccbb3e61",
+                        1,
+                    )
+                    .replacen(
+                        PRIVATE_FFI,
+                        "sha256:f317bef66a0ac44ba4ba89862ae645383f7d48668277f6a8fa559ada8fc4ff9a",
+                        1,
+                    );
+                assert_raw_kat("historical manifest", historical.as_bytes(), 3_493, raw);
+                assert_eq!(
+                    independent_domain_sha256(BUNDLE_DIGEST_DOMAIN, historical.as_bytes()),
+                    domain
+                );
+            }
             assert!(replay_manifest_bytes_exact(
                 &manifest,
                 &prepared,

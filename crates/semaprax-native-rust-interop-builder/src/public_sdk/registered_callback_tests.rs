@@ -15,6 +15,19 @@ permit {callback.registry}
 @id("callback.close") fn close()->i64 uses {callback.registry} {unregister()}
 @id("app.main") fn main()->i64 {0}
 "#;
+#[test]
+fn registered_callback_effect_recognition_requires_the_exact_import_domain() {
+    let foreign = SOURCE.replace(
+        "semaprax.rich-callback-registry.v1",
+        "semaprax.foreign-callback-registry.v1",
+    );
+    let diagnostics = semaprax::check(&foreign, Path::new("registry.spx")).unwrap_err();
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "SPX-E160"
+            && diagnostic.message == "callback rows cannot be granted by a module permit"
+    }));
+}
+
 const FIXTURE: &str = r#"
 use std::sync::atomic::{AtomicU8,Ordering};
 static MODE:AtomicU8=AtomicU8::new(0);

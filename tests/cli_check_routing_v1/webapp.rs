@@ -456,6 +456,14 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
     assert!(plain.contains("GET /api/<entity>/<id>/links[?limit=N]"));
     assert!(plain.contains("links: limit=N (canonical decimal 0..25) returns the readable total and first N labels per field"));
     assert!(plain.contains("task project_id->project"));
+    let create_ticket_guidance = "For one create per draft, send X-Semaprax-Create-For with the entity path segment on GET /api/session/csrf. Forward X-Semaprax-Create-Ticket on POST /api/<entity>/once. GET /api/<entity>/once with the same ticket and cookies checks whether it has committed so far. With --require-create-ticket the collection POST also requires a ticket (428 if missing). API GETs advertise X-Semaprax-Require-Create-Ticket: 1.";
+    assert_eq!(
+        plain
+            .lines()
+            .filter(|line| *line == create_ticket_guidance)
+            .count(),
+        1
+    );
 
     // Comment sorts before Task alphabetically but follows it in the source.
     for selected in [&["task"][..], &["project", "task", "comment"]] {
@@ -499,6 +507,7 @@ fn selected_teamdesk_api_and_rust_keep_verified_wire_dependencies_in_source_orde
             .filter(|line| {
                 let first = line.split_whitespace().next().unwrap();
                 matches!(first, "auth:" | "routes:" | "links:" | "window:")
+                    || *line == create_ticket_guidance
                     || selected.contains(&first)
             })
             .collect();

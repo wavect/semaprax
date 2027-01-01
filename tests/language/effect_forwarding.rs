@@ -301,3 +301,36 @@ permit { process.stdout.write, random.read }
     assert!(shown.contains("`wrap(draw)`"), "{shown}");
     assert!(shown.contains("`random.read`"), "{shown}");
 }
+
+#[test]
+fn forwarding_keeps_native_callback_authority_separate() {
+    let source = r#"module demo.bridge;
+permit { callback.registry }
+@id("callback.host") interface RegistryHost permits { callback.registry } {
+ @id("callback.dispatch") import rust fn dispatch(value:i64)->i64 effects {callback.registry} failure status "semaprax.rich-callback-registry.v1";
+}
+@id("demo.step") fn step(x:i64)->i64 {x}
+@id("demo.direct") fn direct(x:i64)->i64 uses {callback.registry} {dispatch(x)}
+@id("demo.inner") fn inner(f:fn(i64)->i64,x:i64)->i64 uses {callback.f,callback.registry} {f(direct(x))}
+@id("demo.outer") fn outer(f:fn(i64)->i64,x:i64)->i64 uses {callback.f,callback.registry} {inner(f,x)}
+@id("app.main") fn main()->i64 uses {callback.registry} {outer(step,1)}
+"#;
+    let graph = graph_of(source);
+    for id in ["demo.inner", "demo.outer"] {
+        let facts = row(&graph, id, "demo.step");
+        assert_eq!(facts["helper_effects"], json!(["callback.registry"]));
+        assert_eq!(facts["effects"], json!(["callback.registry"]));
+    }
+    for denied in [
+        source.replace("semaprax.rich-callback-registry.v1", "semaprax.other.v1"),
+        source.replace("import rust fn", "import fn"),
+        source.replace("callback.registry", "callback.foreign"),
+        source
+            .replace("callback.f", "callback.registry")
+            .replace("f:fn", "registry:fn"),
+    ] {
+        refused(&denied, "SPX-E160");
+    }
+    let missing = changed(source, "permit { callback.registry }", "");
+    assert!(semaprax::check(&missing, "dispatcher.spx").is_err());
+}

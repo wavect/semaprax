@@ -79,8 +79,10 @@ impl Choices {
             let direct = |branch: &Expr| {
                 let v = named(branch)?;
                 let target = *functions.get(v)?;
-                (!locals.names.contains_key(v) && ordinary(target) && marker(target).is_none())
-                    .then_some(target)
+                (!locals.names.contains_key(v)
+                    && ordinary(target)
+                    && marker(program, target).is_none())
+                .then_some(target)
             };
             let (Some(yes), Some(no)) = (direct(then_branch), direct(else_branch)) else {
                 continue;

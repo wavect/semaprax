@@ -267,19 +267,24 @@ fn main() -> i64 { 0 }
     let expected: &[(&str, &str)] = &[
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
-        ("nested", "unsupported_parameter_type"),
         ("nine", "unsupported_parameter_type"),
         ("constructs", "record_construction"),
     ];
     // A `Result` result and a variant `match` are evaluated by the reference
     // interpreter since #3013; `property_tests_v1/carriers.rs` covers them.
-    for name in ["paired", "maybe", "branching"] {
+    for name in ["paired", "nested", "maybe", "branching"] {
         assert_eq!(
             function_entry(&report, name)["outcome"],
             "analyzed",
             "{name}"
         );
     }
+    assert!(
+        function_entry(&report, "nested")["cases_attempted"]
+            .as_u64()
+            .is_some_and(|count| count > 0),
+        "nested records must exercise the sampler"
+    );
     for (name, reason) in expected {
         let entry = function_entry(&report, name);
         assert_eq!(entry["outcome"], "deferred", "{name}");

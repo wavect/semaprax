@@ -1,6 +1,8 @@
 //! Bounded lexical type facts for checked match patterns.
 use super::*;
-use crate::ast::{MatchMode, RecordMatchPatternField, TypeDeclarationKind};
+use crate::ast::{
+    MatchMode, RecordMatchFieldPattern, RecordMatchPatternField, TypeDeclarationKind,
+};
 
 fn copy_fact(ty: &Type, current: &crate::ast::program_source::FunctionRef<'_>) -> bool {
     crate::source_verify::declared_type::function_value_scalar_type(ty)
@@ -145,5 +147,43 @@ pub(super) fn bind(
             }
         }
         _ => {}
+    }
+}
+
+pub(super) fn clear_pattern_bindings(
+    pattern: &MatchPattern,
+    bindings: &mut HashMap<String, Binding>,
+) {
+    match pattern {
+        MatchPattern::Variant { fields, .. } => {
+            for field in fields {
+                bindings.remove(&field.binding);
+            }
+        }
+        MatchPattern::Record { fields, .. } => {
+            for field in fields {
+                clear_record_pattern_bindings(&field.pattern, bindings);
+            }
+        }
+        MatchPattern::Binding { name, .. } => {
+            bindings.remove(name);
+        }
+        MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } | MatchPattern::Or { .. } => {}
+    }
+}
+fn clear_record_pattern_bindings(
+    pattern: &RecordMatchFieldPattern,
+    bindings: &mut HashMap<String, Binding>,
+) {
+    match pattern {
+        RecordMatchFieldPattern::Binding { name, .. } => {
+            bindings.remove(name);
+        }
+        RecordMatchFieldPattern::Record { fields, .. } => {
+            for field in fields {
+                clear_record_pattern_bindings(&field.pattern, bindings);
+            }
+        }
+        RecordMatchFieldPattern::Wildcard { .. } => {}
     }
 }

@@ -1,0 +1,16 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "matrix-product"
+version = "0.1.0"
+
+[modules]
+entry = "matrix.app"
+sources = ["src/app.spx", "src/product.spx", "src/tests.spx"]
+tests = ["matrix.tests"]
+
+[exports]
+web = ["matrix.app.main"]
+
+[dependencies]
+std.array.view = "^0.1.0"

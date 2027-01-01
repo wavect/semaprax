@@ -167,6 +167,7 @@ the manifest's `web_exports` already selects the surface.
 
 | Example | Teaches | Command (observed) | Reference |
 | --- | --- | --- | --- |
+| `examples/matrix-product` | Multiply floating-point matrices and vectors through checked, strided views | `semaprax test examples/matrix-product` → 14 declared checks passed | [Matrix products](matrix-product/README.md) |
 | `examples/calculator-project` | Project schema v1: three modules, cross-module `use function @id(...)`, a `tests` module and six `web_exports` | `semaprax test examples/calculator-project/semaprax.toml` → `project tests passed`; `run` → `42` | [Project Manifest v1](../docs/PROJECT-MANIFEST-V1.md) |
 | `examples/native-law-project` | Project schema v2 with explicitly selected native law declarations alongside executable source and tests | `semaprax check examples/native-law-project` → verified Project | [Native Law Declarations v1](../docs/NATIVE-LAW-DECLARATIONS-V1.md) |
 | `examples/config-validator-project` | Project schema v2 under the `useful-text-consumer.v1` profile: four modules over borrowed UTF-8 input | `semaprax test examples/config-validator-project/semaprax.toml` → `project tests passed`; `run` → `0` | [Project Manifest v2](../docs/PROJECT-MANIFEST-V2.md), [Useful Text Consumer v1](../docs/USEFUL-TEXT-CONSUMER-V1.md) |

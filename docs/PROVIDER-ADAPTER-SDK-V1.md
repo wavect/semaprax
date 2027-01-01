@@ -71,6 +71,11 @@ integration implements once, plus the shared suite that checks it.
   terminal `Settled`, or a terminal `Failed { failure: ModelFailure, .. }` —
   reusing `live_invocation::model_invoke::ModelFailure` as the one closed
   error-normalization vocabulary, not a second one.
+- Optional `poll_with_progress` lets the source bridge deliver
+  [provisional status captions](SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)
+  under a separate display grant. Adapters implementing only `poll`
+  continue to produce ordinary proposal events. The conformance driver
+  and recording wrapper use that ordinary path.
 - `negotiate(caps, required)`: the *only* function that decides whether a
   declared adapter may be dispatched against. It refuses, unconditionally
   and before any call to `start`: an adapter that declares

@@ -1,3 +1,10 @@
+## Model progress
+
+- [Show provisional status captions](docs/SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)
+  in a checked application before a proposal settles. A display can ask
+  the adapter to stop. Tool authorization still requires the final proposal
+  and a matching settlement (#4035).
+
 ## Owned iterator exits
 
 - [Stream commands](docs/STREAM-OWNED-DATA-COMMAND-V1.md) can retain an

@@ -34,6 +34,7 @@ use super::adapter::{
     AdapterEvent, AdapterInvocationCapability, AdapterPoll, AdapterRequest, ProviderAdapter,
 };
 use super::capability::{negotiate, RequiredCapabilities, StructuredOutputMode};
+use super::progress::DisplayGrant;
 
 mod dispatch;
 mod owned_wait_v8;
@@ -90,6 +91,7 @@ pub struct StreamingSourceProposalAdapter<'a> {
     durable_cancellation: Option<AgentCancellation>,
     durable_deadline_millis: Option<i64>,
     evidence: SourceModelEvidence,
+    display: Option<DisplayGrant<'a>>,
 }
 
 /// Private terminal facts retained only until the caller projects one source
@@ -148,6 +150,7 @@ impl<'a> StreamingSourceProposalAdapter<'a> {
             durable_cancellation: None,
             durable_deadline_millis: None,
             evidence: SourceModelEvidence::default(),
+            display: None,
         }
     }
 
@@ -184,6 +187,7 @@ impl<'a> StreamingSourceProposalAdapter<'a> {
             durable_cancellation: None,
             durable_deadline_millis: None,
             evidence: SourceModelEvidence::default(),
+            display: None,
         })
     }
 
@@ -358,6 +362,14 @@ impl<'a> StreamingSourceProposalAdapter<'a> {
         self.cancellation = Some(cancellation);
         self.clock = Some(clock);
         self.deadline_millis = Some(deadline_millis);
+        self
+    }
+
+    /// Grants a provisional progress display. It changes no proposal, policy
+    /// or evidence rule; a display stop only requests adapter cancellation.
+    #[must_use]
+    pub fn with_progress_display(mut self, display: DisplayGrant<'a>) -> Self {
+        self.display = Some(display);
         self
     }
 

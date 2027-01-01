@@ -62,6 +62,7 @@ pub mod conformance;
 pub mod fixture_adapters;
 pub mod hostile;
 pub mod observation;
+pub mod progress;
 pub mod report;
 pub mod source_bridge;
 pub mod speech;
@@ -86,6 +87,7 @@ pub use observation::{
     ATTEMPT_OBSERVATION_SCHEMA, MAX_OBSERVATION_RENDER_BYTES, MAX_OBSERVED_EVENTS,
     MAX_OBSERVED_METADATA_BYTES, MAX_REPLAY_RESPONSE_BYTES,
 };
+pub use progress::{DisplayControl, DisplayGrant, ProgressPoll};
 pub use report::{ConformanceReport, ReportCaseResult};
 pub use source_bridge::{
     SourceAdapterFactory, SourceModelAttemptQuoter, StreamingSourceProposalAdapter,

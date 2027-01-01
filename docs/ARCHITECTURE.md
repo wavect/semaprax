@@ -1759,6 +1759,13 @@ a domain-separated deployment identity stored in the existing job descriptor.
 Its checked drive verifies descriptor and schema before the existing runtime
 claims work; evaluation uses the retained-call interpreter without adding host
 authority. Imported callable closures remain outside this bounded source route.
+`provider_adapter_sdk/progress` reassembles bounded caption fragments for
+one source model attempt. The host grants a static plain-text vocabulary
+and a synchronous display callback. Only exact matches select a frame.
+The source bridge checks cancellation and live authority before display.
+Captions cannot populate proposal bytes, journal records or effect arguments.
+A stop or blocked display requests cancellation and preserves cost uncertainty.
+
 `provider_adapter_sdk/source_bridge` adapts the ordinary source `ProposalSource`
 with explicit fresh adapter factories, bounded canonical retained context, and
 `streaming_proposal_decode/source` admission against the authoritative source

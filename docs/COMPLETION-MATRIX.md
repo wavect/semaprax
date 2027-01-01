@@ -91,7 +91,10 @@ regressions: checked A→B→C State migration, cumulative accounting, bound sch
 and refusal before redispatch. The bound typed [source-model operation](SOURCE-MODEL-OPERATION-V1.md)
 now also has local ordinary and durable integration gates: decoded proposals
 enter typed authorization, model intent ACK precedes provider start, and
-uncertain/terminal recovery performs no model redispatch. Durable quoted model
+uncertain/terminal recovery performs no model redispatch. The [progress display](SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)
+has a focused offline gate in `agent_runtime_v1` under
+`typed::live_streaming::progress` with a checked view and injected adapter.
+Durable quoted model
 policy accounting remains separate #113 work. The private `repair-tested`
 source-live profile additionally fixes one interpreter candidate-test policy and
 replays its settled observation without new model/effect dispatch; its focused

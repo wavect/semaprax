@@ -172,6 +172,14 @@ pub trait ProviderAdapter {
     /// (`Settled`/`Failed`) result other than that same result again.
     fn poll(&mut self) -> AdapterPoll;
 
+    /// Polls like [`Self::poll`], but may instead return one provisional
+    /// caption fragment. Called only when the host granted a display. An
+    /// adapter must never put private reasoning, secrets or tool arguments
+    /// in a caption. The default reports no captions.
+    fn poll_with_progress(&mut self) -> super::ProgressPoll {
+        super::ProgressPoll::Proposal(self.poll())
+    }
+
     /// Requests cancellation. This is a *request*, never proof: issue
     /// #181's own "Failure and security cases" names "cancellation APIs
     /// vary and often do not prove server cancellation" as a standing risk,

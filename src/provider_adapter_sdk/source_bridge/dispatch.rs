@@ -2,6 +2,9 @@
 //! only its sealed actual Intent permit, never a caller authority callback.
 use super::owned_wait_v8::OwnedModelGuardV8;
 use super::*;
+use crate::provider_adapter_sdk::progress::{
+    CaptionAssembly, CaptionStep, DisplayControl, ProgressPoll,
+};
 impl StreamingSourceProposalAdapter<'_> {
     pub(super) fn check_deadline_live_v8(
         &self,
@@ -198,6 +201,25 @@ impl StreamingSourceProposalAdapter<'_> {
         let mut bytes = Vec::new();
         let mut completed = false;
         let mut usage: Option<(u64, u64, i64)> = None;
+        let mut captions = CaptionAssembly::new();
+        // Cancel, then retain the same redacted evidence and failure fact as
+        // any other refused stream. Usage not yet reported stays unknown.
+        macro_rules! refuse_progress {
+            ($reason:expr, $terminal:expr, $failure:expr, $diagnostics:expr) => {{
+                let failure = $failure;
+                cancel_guarded!(adapter, $reason, failure, bytes.len());
+                self.record(
+                    &adapter_request.request_bytes,
+                    Some(&bytes),
+                    $terminal,
+                    usage.map(|value| value.0),
+                    usage.map(|value| value.1),
+                    usage.map(|value| value.2),
+                );
+                self.dispatch_failure(failure, bytes.len());
+                return Err($diagnostics);
+            }};
+        }
         for _ in 0..MAX_SOURCE_POLLS {
             if let Err(diagnostics) = self.check_deadline_live_v8(source_clock, live) {
                 cancel_guarded!(
@@ -218,7 +240,61 @@ impl StreamingSourceProposalAdapter<'_> {
                 return Err(diagnostics);
             }
             live_guard!(bytes.len());
-            let polled = adapter.poll();
+            let progress = if self.display.is_some() {
+                adapter.poll_with_progress()
+            } else {
+                ProgressPoll::Proposal(adapter.poll())
+            };
+            let polled = match progress {
+                ProgressPoll::Proposal(polled) => polled,
+                ProgressPoll::Caption {
+                    sequence,
+                    utf8,
+                    end,
+                } => {
+                    live_guard!(bytes.len());
+                    let step = match self.display.as_ref() {
+                        Some(display) if !completed => {
+                            captions.accept(display, sequence, &utf8, end)
+                        }
+                        _ => CaptionStep::Refused,
+                    };
+                    let caption = match step {
+                        CaptionStep::Pending => continue,
+                        CaptionStep::Complete(caption) => caption,
+                        CaptionStep::Refused => refuse_progress!(
+                            "source progress refused",
+                            "stream_refused",
+                            SourceAttemptFailure::MalformedResponse,
+                            Self::refusal("source.adapter_stream")
+                        ),
+                    };
+                    // The poll may have outlived the deadline or authority.
+                    if let Err(diagnostics) = self.check_deadline_live_v8(source_clock, live) {
+                        refuse_progress!(
+                            "source cancellation or deadline",
+                            "cancelled_or_timed_out",
+                            self.deadline_failure(),
+                            diagnostics
+                        );
+                    }
+                    live_guard!(bytes.len());
+                    let control = self
+                        .display
+                        .as_mut()
+                        .map_or(DisplayControl::Stop, |display| display.show(caption));
+                    live_guard!(bytes.len());
+                    match control {
+                        DisplayControl::Continue => continue,
+                        DisplayControl::Stop | DisplayControl::Busy => refuse_progress!(
+                            "source display stop",
+                            "cancelled_or_timed_out",
+                            SourceAttemptFailure::Cancelled,
+                            Self::refusal("source.adapter_cancelled")
+                        ),
+                    }
+                }
+            };
             // Retain already-returned, bounded usage as inert observation data.
             // A lost guard still prevents stream processing and another callback.
             if live.is_some() {
@@ -344,6 +420,14 @@ impl StreamingSourceProposalAdapter<'_> {
                         );
                         self.dispatch_failure(SourceAttemptFailure::MalformedResponse, bytes.len());
                         return Err(Self::refusal("source.adapter_stream"));
+                    }
+                    if captions.is_partial() {
+                        refuse_progress!(
+                            "source progress incomplete",
+                            "stream_refused",
+                            SourceAttemptFailure::MalformedResponse,
+                            Self::refusal("source.adapter_stream")
+                        );
                     }
                     completed = true;
                 }

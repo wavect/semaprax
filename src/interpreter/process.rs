@@ -93,12 +93,22 @@ impl Evaluator<'_> {
         {
             return Err(failure(ProcessFailure::CapacityExceeded));
         }
-        let bytes = state
-            .provider
-            .run(&request)
-            .map_err(failure)?
-            .encode(&request)
-            .map_err(failure)?;
+        let bytes = match state.provider.run(&request) {
+            Ok(output) => output.encode(&request).map_err(failure)?,
+            Err(ProcessFailure::TimedOut)
+                if call.operation
+                    == crate::hir::ResolvedHostCommandOperation::ProcessRunChecked =>
+            {
+                // A failed settlement keeps the original sticky timeout. Never
+                // resume source until the provider confirms all children gone.
+                state
+                    .provider
+                    .settle()
+                    .map_err(|_| failure(ProcessFailure::TimedOut))?;
+                Vec::new()
+            }
+            Err(error) => return Err(failure(error)),
+        };
         self.next_byte_allocation = next;
         self.allocated_byte_payload += bytes.len() as u64;
         Ok(Value::Bytes(OwnedBytesValue {

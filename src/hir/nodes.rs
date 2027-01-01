@@ -615,6 +615,7 @@ pub enum ResolvedHostCommandOperation {
     EnvNameUtf8,
     EnvValueUtf8,
     ProcessRun,
+    ProcessRunChecked,
     ClockRead,
     HostRandomBytes,
     HostUuidV4,

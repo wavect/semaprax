@@ -125,9 +125,11 @@ impl Walk<'_> {
                 labels.insert(Source::Network);
             }
 
-            H::ProcessRun | H::ClockRead | H::HostRandomBytes | H::HostUuidV4 => {
-                return Err(Denial::Incomplete)
-            }
+            H::ProcessRun
+            | H::ProcessRunChecked
+            | H::ClockRead
+            | H::HostRandomBytes
+            | H::HostUuidV4 => return Err(Denial::Incomplete),
         }
         Ok(())
     }

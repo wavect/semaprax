@@ -139,7 +139,8 @@ pub(crate) fn validate_operation_profile(
                 ResolvedExprKind::HostCommandCall(call) => {
                     saw_other_host |= !crate::filesystem_ops::is_filesystem(call.operation);
                     match call.operation {
-                        ResolvedHostCommandOperation::ProcessRun => saw_process = true,
+                        ResolvedHostCommandOperation::ProcessRun
+                        | ResolvedHostCommandOperation::ProcessRunChecked => saw_process = true,
                         ResolvedHostCommandOperation::ClockRead => saw_clock = true,
                         random if crate::random_ops::is_random(random) => saw_random = true,
                         env if crate::environment_ops::is_environment(env) => {
@@ -403,6 +404,7 @@ pub(crate) const fn name(op: ResolvedHostCommandOperation) -> &'static str {
         ResolvedHostCommandOperation::HostRandomBytes => crate::random_ops::BYTES_NAME,
         ResolvedHostCommandOperation::HostUuidV4 => crate::random_ops::UUID_NAME,
         ResolvedHostCommandOperation::ProcessRun => crate::process_ops::NAME,
+        ResolvedHostCommandOperation::ProcessRunChecked => crate::process_ops::CHECKED_NAME,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::name(env),
         ResolvedHostCommandOperation::ArgsLen => ARGS_LEN_NAME,
         ResolvedHostCommandOperation::ArgUtf8 => ARG_UTF8_NAME,
@@ -425,6 +427,7 @@ pub(crate) const fn id(op: ResolvedHostCommandOperation) -> &'static str {
         ResolvedHostCommandOperation::HostRandomBytes => crate::random_ops::BYTES_ID,
         ResolvedHostCommandOperation::HostUuidV4 => crate::random_ops::UUID_ID,
         ResolvedHostCommandOperation::ProcessRun => crate::process_ops::ID,
+        ResolvedHostCommandOperation::ProcessRunChecked => crate::process_ops::CHECKED_ID,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::id(env),
         ResolvedHostCommandOperation::ArgsLen => ARGS_LEN_ID,
         ResolvedHostCommandOperation::ArgUtf8 => ARG_UTF8_ID,
@@ -445,7 +448,8 @@ pub(crate) const fn effect(op: ResolvedHostCommandOperation) -> &'static str {
     match op {
         ResolvedHostCommandOperation::ClockRead => crate::clock_ops::EFFECT,
         random if crate::random_ops::is_random(random) => crate::random_ops::EFFECT,
-        ResolvedHostCommandOperation::ProcessRun => crate::process_ops::EFFECT,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => crate::process_ops::EFFECT,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::EFFECT,
         ResolvedHostCommandOperation::ArgsLen | ResolvedHostCommandOperation::ArgUtf8 => {
             ARGS_READ_EFFECT
@@ -467,7 +471,8 @@ pub(crate) const fn failure(op: ResolvedHostCommandOperation) -> CommandIoFailur
     match op {
         ResolvedHostCommandOperation::ClockRead => CommandIoFailure::Infallible,
         random if crate::random_ops::is_random(random) => CommandIoFailure::Status,
-        ResolvedHostCommandOperation::ProcessRun => CommandIoFailure::Status,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => CommandIoFailure::Status,
         env if crate::environment_ops::is_environment(env) => CommandIoFailure::Status,
         ResolvedHostCommandOperation::ArgsLen | ResolvedHostCommandOperation::StderrWrite => {
             CommandIoFailure::Infallible
@@ -499,7 +504,8 @@ pub(crate) const fn status_metadata(
             domain: crate::random_ops::STATUS_DOMAIN,
             codes: &crate::random_ops::STATUS_CODES,
         }),
-        ResolvedHostCommandOperation::ProcessRun => Some(CommandIoStatusMetadata {
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => Some(CommandIoStatusMetadata {
             domain: crate::process_ops::STATUS_DOMAIN,
             codes: &crate::process_ops::STATUS_CODES,
         }),
@@ -554,7 +560,8 @@ pub(crate) const fn arity(op: ResolvedHostCommandOperation) -> usize {
         ResolvedHostCommandOperation::HostRandomBytes => 1,
         ResolvedHostCommandOperation::StdinStreamOpen => 0,
         ResolvedHostCommandOperation::StdinStreamNext => 1,
-        ResolvedHostCommandOperation::ProcessRun => 8,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => 8,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::arity(env),
         ResolvedHostCommandOperation::ArgsLen | ResolvedHostCommandOperation::StdinRead => 0,
         ResolvedHostCommandOperation::ArgUtf8 | ResolvedHostCommandOperation::StderrWrite => 1,
@@ -574,7 +581,8 @@ pub(crate) fn ast_return_type(op: ResolvedHostCommandOperation) -> Type {
         random if crate::random_ops::is_random(random) => Type::Bytes,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => crate::stdin_stream_ops::ast_reader(),
-        ResolvedHostCommandOperation::ProcessRun => Type::Bytes,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => Type::Bytes,
         env if crate::environment_ops::is_environment(env) => {
             crate::environment_ops::ast_return_type(env)
         }
@@ -599,7 +607,8 @@ pub(crate) fn return_type(op: ResolvedHostCommandOperation) -> ResolvedType {
         random if crate::random_ops::is_random(random) => ResolvedType::Bytes,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => crate::stdin_stream_ops::reader(),
-        ResolvedHostCommandOperation::ProcessRun => ResolvedType::Bytes,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => ResolvedType::Bytes,
         env if crate::environment_ops::is_environment(env) => {
             crate::environment_ops::return_type(env)
         }
@@ -624,7 +633,8 @@ pub(crate) const fn result_ownership(op: ResolvedHostCommandOperation) -> Owners
         random if crate::random_ops::is_random(random) => OwnershipMode::Own,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => OwnershipMode::Own,
-        ResolvedHostCommandOperation::ProcessRun => OwnershipMode::Own,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => OwnershipMode::Own,
         env if crate::environment_ops::is_environment(env) => {
             crate::environment_ops::result_ownership(env)
         }
@@ -667,7 +677,8 @@ pub(crate) const fn admitted_in_while(op: ResolvedHostCommandOperation) -> bool 
         random if crate::random_ops::is_random(random) => false,
         ResolvedHostCommandOperation::StdinStreamOpen => false,
         ResolvedHostCommandOperation::StdinStreamNext => true,
-        ResolvedHostCommandOperation::ProcessRun => false,
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => false,
         env if crate::environment_ops::is_environment(env) => true,
         ResolvedHostCommandOperation::StdoutAppend | ResolvedHostCommandOperation::StderrAppend => {
             true

@@ -1,6 +1,8 @@
 //! Closed, explicitly registered, synchronously settled process launch.
 use crate::ast::{Param, ParamMode, Span, Type};
-use crate::hir::{ResolvedHostCommandOperation as Op, ResolvedType};
+use crate::hir::{self, ResolvedHostCommandOperation as Op, ResolvedProgram, ResolvedType};
+pub(crate) const CHECKED_NAME: &str = "process_run_checked";
+pub(crate) const CHECKED_ID: &str = "core.host.process-run-checked";
 pub(crate) const NAME: &str = "process_run";
 pub(crate) const ID: &str = "core.host.process-run";
 pub(crate) const EFFECT: &str = "process.execute";
@@ -29,13 +31,21 @@ pub(crate) const MAX_WAIT_MILLIS: u64 = crate::process_provider::MAX_TIMEOUT_MS;
 pub(crate) const MAX_OPERATIONS: u64 = crate::process_provider::MAX_RUNS as u64;
 pub(crate) const MAX_TOTAL_BYTES: u64 = crate::process_provider::MAX_TOTAL_BYTES as u64;
 pub(crate) const fn is_process(op: Op) -> bool {
-    matches!(op, Op::ProcessRun)
+    matches!(op, Op::ProcessRun | Op::ProcessRunChecked)
 }
 pub(crate) fn by_name(name: &str) -> Option<Op> {
-    (name == NAME).then_some(Op::ProcessRun)
+    match name {
+        NAME => Some(Op::ProcessRun),
+        CHECKED_NAME => Some(Op::ProcessRunChecked),
+        _ => None,
+    }
 }
 pub(crate) fn by_id(id: &str) -> Option<Op> {
-    (id == ID).then_some(Op::ProcessRun)
+    match id {
+        ID => Some(Op::ProcessRun),
+        CHECKED_ID => Some(Op::ProcessRunChecked),
+        _ => None,
+    }
 }
 pub(crate) fn accepts_ast(index: usize, ty: &Type) -> bool {
     index < 8
@@ -101,6 +111,22 @@ pub(crate) fn program_uses_process(program: &crate::hir::ResolvedProgram) -> boo
             crate::hir::function_value::walk(f, |e| {
                 if let crate::hir::ResolvedExprKind::HostCommandCall(call) = &e.kind {
                     found |= is_process(call.operation);
+                }
+            });
+            found
+        })
+}
+
+pub(crate) fn uses_checked_run(program: &ResolvedProgram) -> bool {
+    program
+        .functions
+        .iter()
+        .chain(program.function_instances.iter().map(|i| &i.function))
+        .any(|function| {
+            let mut found = false;
+            hir::function_value::walk(function, |expr| {
+                if let hir::ResolvedExprKind::HostCommandCall(call) = &expr.kind {
+                    found |= call.operation == hir::ResolvedHostCommandOperation::ProcessRunChecked;
                 }
             });
             found

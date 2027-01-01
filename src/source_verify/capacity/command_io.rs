@@ -19,7 +19,8 @@ pub(super) fn flow(
 ) -> Option<CapacityFlow> {
     let site = path.to_owned();
     match operation {
-        ResolvedHostCommandOperation::ProcessRun => Some(CapacityFlow::BytesCopy {
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => Some(CapacityFlow::BytesCopy {
             site,
             operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::process_ops::output_capacity(

@@ -379,6 +379,16 @@ pub(super) fn program_uses_byte_range(program: &ResolvedProgram) -> bool {
 }
 
 pub(in crate::wasm) fn program_uses_owned_buffer(program: &ResolvedProgram) -> bool {
+    // A settled timeout needs a fresh zero-length owner even if the source
+    // constructs its inputs entirely from borrowed slices.
+    if program
+        .permits
+        .iter()
+        .any(|p| p == crate::process_ops::EFFECT)
+        && crate::process_ops::uses_checked_run(program)
+    {
+        return true;
+    }
     super::executable_functions(program)
         .iter()
         .any(|(function, _)| {

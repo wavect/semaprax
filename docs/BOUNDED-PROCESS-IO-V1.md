@@ -41,9 +41,38 @@ before capacity is reserved. That reservation is consumed even if launch, I/O
 or settlement fails; it is never refunded. Arithmetic and wire lengths are
 checked before launch.
 
+## Checked timeout recovery
+
+The opt-in `process_run_checked` operation (`core.host.process-run-checked`)
+has the same arguments, owned result type, `process.execute` capability and
+reservation rules as `process_run`. The latter still stops on timeout.
+A checked graph call records
+`timeout = "empty-owned-bytes-only-after-confirmed-settlement"`.
+
+When the provider reports timeout (4), the checked call requires an immediate,
+successful settlement (0) before resuming the caller. It discards any partial
+output and returns an owned byte sequence of length zero. A completed process
+always returns at least 32 bytes, even with empty streams. A failed settlement
+preserves the original timeout failure and prevents another launch. Final
+invocation settlement still runs before publication. No path refunds a
+reservation or retries a tool automatically.
+
+The provider must be able to confirm cleanup at that boundary. Authority
+denial, cancellation, lost ownership, invalid output and other errors remain
+terminal. The interpreter's cancellation error adds no callback status to
+the v1 wire. The host remains responsible for truthful settlement.
+
+`std.process.run_checked` returns an `Output`. Borrow it with `classify` to
+distinguish `Expired`, `Success`, `Nonzero`, `Signalled` and `Invalid`.
+Only completed outputs pass `valid` and have a termination code. An authored
+empty buffer also classifies as `Expired`, so the tag alone cannot attest to
+provider cleanup. See [optional tool](../examples/optional-tool/README.md)
+for the local example and the scope of its focused checks. This addition
+postdates the hosted release baseline above.
+
 ## Result wire
 
-The result is exactly one version-1 little-endian wire:
+A completed process returns exactly one version-1 little-endian wire:
 
 1. `u64` version `1`;
 2. `u64` termination, encoded as `(code << 2) | kind`, where kind `0` is a

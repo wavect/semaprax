@@ -92,12 +92,71 @@ impl Emitter<'_> {
         }
         Ok(())
     }
+    /// Refuse a carrier that is not one tagged, nonzero, live owned-arena token.
+    /// A refused carrier is never dropped: it names no owner this call holds.
+    fn process_owned_handle(&mut self, expr: &ExpressionId, local: u32) -> Result<(), Diagnostic> {
+        self.process_get(local);
+        self.output.extend([0x42, 0x20, 0x88, 0xa7, 0x41]);
+        write_i64(self.output, i32::MIN as i64);
+        self.output.extend([0x71, 0x45]);
+        self.process_get(local);
+        self.output.extend([0x42, 0x20, 0x88, 0xa7, 0x41]);
+        write_i64(self.output, 0x7fff_ffff);
+        self.output.extend([0x71, 0x45, 0x72]);
+        self.process_failure_if(expr, STATUS_INTERNAL_INVALID_TAG, None)?;
+        self.process_get(local);
+        self.output.push(0x10);
+        write_u32(
+            self.output,
+            super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT,
+        );
+        self.process_failure_if(expr, STATUS_INTERNAL_INVALID_TAG, None)
+    }
+    /// Settle a timed-out checked run now. Only a confirmed settlement yields the
+    /// fresh empty owner; the provider out-slot is never read on this path.
+    fn process_settled_timeout(
+        &mut self,
+        expr: &ExpressionId,
+        local: u32,
+    ) -> Result<(), Diagnostic> {
+        let settled = self
+            .plan
+            .command_byte
+            .ok_or_else(|| error("process settlement scratch absent"))?;
+        let zeroed = self
+            .function_indexes
+            .get(&compiler_function(CompilerDeclaration::ByteOperation(
+                ByteOp::Zeroed,
+            )))
+            .copied()
+            .ok_or_else(|| error("checked process run requires the owned-buffer imports"))?;
+        self.output.push(0x10);
+        write_u32(self.output, boundary::SETTLE_IMPORT);
+        self.process_set(settled);
+        self.process_get(settled);
+        self.output.extend([0x41, 7, 0x46]); // settlement failed: timeout stays selected
+        self.process_failure_if(expr, ops::TIMED_OUT as i32, None)?;
+        self.process_get(settled); // any other nonzero status is unknown
+        self.process_failure_if(expr, STATUS_INTERNAL_INVALID_TAG, None)?;
+        self.process_integer(0);
+        self.output.push(0x10);
+        write_u32(self.output, zeroed);
+        self.process_set(local);
+        self.process_owned_handle(expr, local)?;
+        self.process_get(local);
+        self.output.push(0xa7); // a nonzero length is not the timeout value
+        self.process_failure_if(expr, STATUS_INTERNAL_INVALID_TAG, Some(local))?;
+        self.output.extend([0x41, 0]);
+        self.process_set(self.plan.status);
+        Ok(())
+    }
     pub(super) fn emit_process_command_call(
         &mut self,
         expr: &ResolvedExpr,
         args: &[Value],
         local: u32,
         pointer: Pointer,
+        checked: bool,
     ) -> Result<Value, Diagnostic> {
         if args.len() != 8 {
             return Err(error("process request needs eight arguments"));
@@ -257,6 +316,15 @@ impl Emitter<'_> {
         self.process_get(self.plan.status);
         self.output.extend([0x41, 7, 0x4b]);
         self.process_failure_if(&expr.id, STATUS_INTERNAL_INVALID_TAG, None)?;
+        if checked {
+            self.process_get(self.plan.status);
+            self.output
+                .extend([0x41, ops::TIMED_OUT as u8, 0x46, 0x04, 0x40]);
+            // Failure branches in both arms must cross this selector.
+            self.control_depth += 1;
+            self.process_settled_timeout(&expr.id, local)?;
+            self.output.push(0x05);
+        }
         self.process_get(self.plan.status);
         self.output.extend([0x04, 0x40]);
         self.process_get(self.plan.status);
@@ -272,22 +340,7 @@ impl Emitter<'_> {
         self.emit_pointer(pointer);
         self.load_scalar(&ResolvedType::Bytes);
         self.process_set(local);
-        self.process_get(local);
-        self.output.extend([0x42, 0x20, 0x88, 0xa7, 0x41]);
-        write_i64(self.output, i32::MIN as i64);
-        self.output.extend([0x71, 0x45]);
-        self.process_get(local);
-        self.output.extend([0x42, 0x20, 0x88, 0xa7, 0x41]);
-        write_i64(self.output, 0x7fff_ffff);
-        self.output.extend([0x71, 0x45, 0x72]);
-        self.process_failure_if(&expr.id, STATUS_INTERNAL_INVALID_TAG, None)?;
-        self.process_get(local);
-        self.output.push(0x10);
-        write_u32(
-            self.output,
-            super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT,
-        );
-        self.process_failure_if(&expr.id, STATUS_INTERNAL_INVALID_TAG, None)?;
+        self.process_owned_handle(&expr.id, local)?;
         self.process_get(local);
         self.output.extend([0xa7, 0xad]);
         self.process_get(capacity);
@@ -344,6 +397,10 @@ impl Emitter<'_> {
         self.process_get(local);
         self.output.extend([0xa7, 0xad, 0x52]);
         self.process_failure_if(&expr.id, ops::IO_FAILURE as i32, Some(local))?;
+        if checked {
+            self.control_depth -= 1;
+            self.output.push(0x0b);
+        }
         Ok(Value::Scalar {
             local,
             ty: ResolvedType::Bytes,

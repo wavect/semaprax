@@ -1,0 +1,55 @@
+module process.fixture;
+
+permit { process.execute, process.stderr.write, process.stdout.write }
+
+@id("process.completion")
+variant Completion {
+    @id("process.expired")
+    Expired,
+    @id("process.exited")
+    Exited {
+        @id("process.exit.code")
+        code: usize,
+    },
+    @id("process.signalled")
+    Signalled {
+        @id("process.signal.number")
+        number: usize,
+    },
+}
+
+// Only use with the checked operation. A completed tool always returns a
+// validated header, even with no output. A settled timeout has no bytes.
+@id("process.completion-of")
+fn completion(view: borrow Slice<u8>) -> Completion
+    requires byte_len(view) == 0usize || byte_len(view) >= 32usize
+{
+    if byte_len(view) == 0usize { Completion::Expired {} } else { let word = match byte_read_le(view, 8usize, 8usize) { Option::Some { value } => value, Option::None {} => 0usize, }; if word % 4usize == 0usize { Completion::Exited { code: word / 4usize } } else { Completion::Signalled { number: word / 4usize } } }
+}
+
+@id("process.byte-is")
+fn byte_is(data: borrow Slice<u8>, index: usize, expected: u8) -> bool
+{
+    match byte_get(data, index) { Option::Some { value } => value == expected, Option::None {} => false, }
+}
+
+@id("process.run")
+fn run() -> bool
+    uses { process.execute, process.stderr.write, process.stdout.write }
+{
+    let arguments = bytes_zeroed(4usize);
+    let input = bytes_zeroed(0usize);
+    let argv = bytes_as_slice(arguments);
+    let stdin = bytes_as_slice(input);
+    let sent = stdout_append(argv);
+    let errors = stderr_append(argv);
+    let first = process_run_checked(7usize, argv, 4usize, stdin, 0usize, 100usize, 2usize, 2usize);
+    let outcome = completion(bytes_as_slice(first));
+    match outcome { Completion::Expired {} => { let second = process_run_checked(8usize, argv, 4usize, stdin, 0usize, 100usize, 2usize, 2usize); let wire = bytes_as_slice(second); let next = completion(wire); match next { Completion::Exited { code } => code == 7usize && sent == 4usize && errors == 4usize && byte_is(wire, 16usize, 1u8) && byte_is(wire, 24usize, 1u8) && byte_is(wire, 32usize, 65u8) && byte_is(wire, 33usize, 33u8), Completion::Signalled { number: _ } => false, Completion::Expired {} => false, } }, Completion::Exited { code: _ } => false, Completion::Signalled { number: _ } => false, }
+}
+
+@id("process.main")
+fn main() -> i64
+{
+    0
+}

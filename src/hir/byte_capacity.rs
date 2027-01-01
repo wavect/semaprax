@@ -836,7 +836,7 @@ fn byte_capacity_expression_in(
                         }
                     }
                     ResolvedExprKind::HostCommandCall(call) => {
-                        let effect = if call.operation == ResolvedHostCommandOperation::ProcessRun {
+                        let effect = if crate::process_ops::is_process(call.operation) {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
                                 operation: crate::command_io_ops::name(call.operation),

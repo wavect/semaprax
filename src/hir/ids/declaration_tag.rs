@@ -122,6 +122,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::EnvNameUtf8,
             crate::hir::ResolvedHostCommandOperation::EnvValueUtf8,
             crate::hir::ResolvedHostCommandOperation::ProcessRun,
+            crate::hir::ResolvedHostCommandOperation::ProcessRunChecked,
             crate::hir::ResolvedHostCommandOperation::ClockRead,
             crate::hir::ResolvedHostCommandOperation::HostRandomBytes,
             crate::hir::ResolvedHostCommandOperation::HostUuidV4,

@@ -65,7 +65,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     Operation::StdinStreamOpen | Operation::StdinStreamNext => {
                         self.emit_stdin_stream_host(expr, call)?
                     }
-                    Operation::ProcessRun => self.emit_process_command_expr(expr, call)?,
+                    Operation::ProcessRun | Operation::ProcessRunChecked => {
+                        self.emit_process_command_expr(expr, call)?
+                    }
                     Operation::EnvLen | Operation::EnvNameUtf8 | Operation::EnvValueUtf8 => {
                         if !matches!(
                             self.output_profile,
@@ -381,18 +383,30 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         expr: &ResolvedExpr,
         call: &hir::ResolvedHostCommandCall,
     ) -> Result<CValue, Diagnostic> {
+        use hir::ResolvedHostCommandOperation as Operation;
+
+        let helper = match call.operation {
+            Operation::ProcessRun => "spx_host_process_run_v1",
+            Operation::ProcessRunChecked => "spx_host_process_run_checked_v1",
+            _ => {
+                return Err(backend_error(
+                    "non-process operation reached process lowering",
+                ));
+            }
+        };
+        let name = crate::command_io_ops::name(call.operation);
         if self.output_profile != NativeOutputProfile::ProcessCommandIo || call.args.len() != 8 {
-            return Err(backend_error(
-                "process_run requires Process I/O v1 and eight arguments",
-            ));
+            return Err(backend_error(format!(
+                "{name} requires Process I/O v1 and eight arguments"
+            )));
         }
         let mut staged = Vec::with_capacity(8);
         for (index, argument) in call.args.iter().enumerate() {
             let value = self.emit_expr(argument)?;
             if !crate::process_ops::accepts_resolved(index, &value.ty) {
-                return Err(backend_error(
-                    "process_run argument type disagrees with HIR",
-                ));
+                return Err(backend_error(format!(
+                    "{name} argument type disagrees with HIR"
+                )));
             }
             // Freeze each argument before evaluating a later effectful expression.
             let temporary = self.temporary(&value.ty)?;
@@ -407,7 +421,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             .value(&crate::cleanup_plan::StorageId::Temporary(expr.id.clone()))?
             .to_owned();
         self.line(&format!(
-            "spx_status = spx_host_process_run_v1(spx_ctx, {arguments}, &{temporary});"
+            "spx_status = {helper}(spx_ctx, {arguments}, &{temporary});"
         ));
         self.emit_operation_failure_check()?;
         for line in plan.apply_at(&expr.id)?.lines() {

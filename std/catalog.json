@@ -13405,6 +13405,24 @@
           "effects": [],
           "ensures": 0,
           "head": [
+            "variant Completion {",
+            "    Expired,",
+            "    Success,",
+            "    Nonzero,",
+            "    Signalled,",
+            "    Invalid,",
+            "}"
+          ],
+          "id": "std.process.completion",
+          "kind": "variant",
+          "name": "Completion",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
             "fn byte_usize(value: u8) -> usize"
           ],
           "id": "std.process.byte-usize",
@@ -13522,6 +13540,37 @@
           "kind": "function",
           "name": "run",
           "requires": 4
+        },
+        {
+          "description": [],
+          "effects": [
+            "process.execute"
+          ],
+          "ensures": 0,
+          "head": [
+            "fn run_checked(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize, stdout_max: usize, stderr_max: usize) -> Output",
+            "    uses { process.execute }",
+            "    requires timeout_ms >= 1usize && timeout_ms <= 30000usize",
+            "    requires stdout_max <= 65504usize && stderr_max <= 65504usize && stdout_max <= 65504usize - stderr_max",
+            "    requires match borrow argv { Argv { data, count, length } => count <= 16usize && length >= 4usize && length <= byte_len(bytes_as_slice(data)), }",
+            "    requires match borrow stdin { Reader { data, position } => position <= byte_len(bytes_as_slice(data)), }"
+          ],
+          "id": "std.process.run-checked",
+          "kind": "function",
+          "name": "run_checked",
+          "requires": 4
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn classify(output: borrow Output) -> Completion"
+          ],
+          "id": "std.process.classify",
+          "kind": "function",
+          "name": "classify",
+          "requires": 0
         },
         {
           "description": [],

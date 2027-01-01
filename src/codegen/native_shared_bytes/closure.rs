@@ -307,6 +307,10 @@ pub(crate) const CARRIER_SITES: &[(&str, &[Consumer])] = &[
         &[Consumer::HostIo],
     ),
     (
+        "src/codegen/native_emit/process_runtime_checked.c",
+        &[Consumer::HostIo],
+    ),
+    (
         "src/codegen/native_emit/public_generic_bridge.rs",
         &[Consumer::PublicGenericBridge],
     ),

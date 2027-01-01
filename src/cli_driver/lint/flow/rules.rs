@@ -146,6 +146,7 @@ pub(in super::super) static INPUT: Rule = Rule {
         input(At::Host(Op::HttpsPost), "https_post"),
         input(At::Host(Op::HttpsGetRedirect), "https_get_redirect"),
         input(At::Host(Op::ProcessRun), "process_run"),
+        input(At::Host(Op::ProcessRunChecked), "process_run_checked"),
         input(
             At::Function("core.stdin-stream.chunk"),
             "stdin_stream_chunk",
@@ -213,6 +214,18 @@ pub(in super::super) static INPUT: Rule = Rule {
             At::Host(Op::ProcessRun),
             3,
             "process_run",
+            "the input of a command",
+        ),
+        sink(
+            At::Host(Op::ProcessRunChecked),
+            1,
+            "process_run_checked",
+            "a command argument",
+        ),
+        sink(
+            At::Host(Op::ProcessRunChecked),
+            3,
+            "process_run_checked",
             "the input of a command",
         ),
     ],

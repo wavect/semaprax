@@ -110,3 +110,64 @@ pub(super) fn run_conformance() {
         .unwrap();
     }
 }
+
+#[test]
+fn checked_process_package_distinguishes_exit_signal_and_expiry() {
+    let directory = crate::temp_dir::TempDir::new("standard-library-checked-process");
+    std::fs::create_dir_all(directory.join("src")).unwrap();
+    // Use the bundled dependency to check the published type and function IDs.
+    for file in ["examples.spx", "tests.spx"] {
+        std::fs::copy(
+            root().join("std/process/src").join(file),
+            directory.join("src").join(file),
+        )
+        .unwrap();
+    }
+    let source = std::fs::read_to_string(root().join("std/process/semaprax.toml"))
+        .unwrap()
+        .replace("std.process.examples.inspect", "std.process.tests.checked")
+        .replace(
+            "name = \"std-process\"",
+            "name = \"checked-process-consumer\"",
+        )
+        .replace("\"src/process.spx\", ", "")
+        .replace("std.io =", "std.process =");
+    let manifest = directory.join("semaprax.toml");
+    std::fs::write(&manifest, source).unwrap();
+    project::with_authenticated_project(&manifest, |snapshot| {
+        let completed = |termination| {
+            Ok(ProcessOutput {
+                termination,
+                stdout: vec![65],
+                stderr: vec![33],
+            })
+        };
+        for (response, matched, settlements) in [
+            (
+                Err(semaprax::process_provider::ProcessFailure::TimedOut),
+                true,
+                2,
+            ),
+            (completed(ProcessTermination::Exited(0)), true, 1),
+            (completed(ProcessTermination::Exited(7)), true, 1),
+            (completed(ProcessTermination::Exited(9)), false, 1),
+            (completed(ProcessTermination::Signalled(9)), true, 1),
+            (completed(ProcessTermination::Signalled(7)), false, 1),
+        ] {
+            let request = ProcessRequest::from_wire(7, &[0; 4], 4, &[], 0, 100, 2, 2).unwrap();
+            let mut provider =
+                FixtureProcessProvider::new([FixtureProcessStep { request, response }]);
+            let result =
+                snapshot.execute_process_command(&Default::default(), &mut provider, 1_000_000)?;
+            assert!(
+                matches!(result.evaluation.outcome,
+                    CommandEvaluationOutcome::ReturnedBool(value) if value == matched),
+                "{result:?}"
+            );
+            assert_eq!(provider.remaining(), 0);
+            assert_eq!(provider.settlements(), settlements);
+        }
+        Ok(())
+    })
+    .unwrap();
+}

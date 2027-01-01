@@ -69,6 +69,10 @@ pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram)
             .expect("write process constants");
     }
     output.push_str(include_str!("process_runtime.c"));
+    // Programs without the checked form keep their exact earlier C source.
+    if crate::process_ops::uses_checked_run(program) {
+        output.push_str(include_str!("process_runtime_checked.c"));
+    }
 }
 
 pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {

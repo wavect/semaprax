@@ -7736,6 +7736,18 @@ record Output {
 }
 ```
 
+### `std.process.completion`
+
+```semaprax
+variant Completion {
+    Expired,
+    Success,
+    Nonzero,
+    Signalled,
+    Invalid,
+}
+```
+
 ### `std.process.byte-usize`
 
 ```semaprax
@@ -7801,6 +7813,23 @@ fn run(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize, stdout
     requires stdout_max <= 65504usize && stderr_max <= 65504usize && stdout_max <= 65504usize - stderr_max
     requires match borrow argv { Argv { data, count, length } => count <= 16usize && length >= 4usize && length <= byte_len(bytes_as_slice(data)), }
     requires match borrow stdin { Reader { data, position } => position <= byte_len(bytes_as_slice(data)), }
+```
+
+### `std.process.run-checked`
+
+```semaprax
+fn run_checked(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize, stdout_max: usize, stderr_max: usize) -> Output
+    uses { process.execute }
+    requires timeout_ms >= 1usize && timeout_ms <= 30000usize
+    requires stdout_max <= 65504usize && stderr_max <= 65504usize && stdout_max <= 65504usize - stderr_max
+    requires match borrow argv { Argv { data, count, length } => count <= 16usize && length >= 4usize && length <= byte_len(bytes_as_slice(data)), }
+    requires match borrow stdin { Reader { data, position } => position <= byte_len(bytes_as_slice(data)), }
+```
+
+### `std.process.classify`
+
+```semaprax
+fn classify(output: borrow Output) -> Completion
 ```
 
 ### `std.process.header-byte`

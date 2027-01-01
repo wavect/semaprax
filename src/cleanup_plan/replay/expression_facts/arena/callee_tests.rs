@@ -63,6 +63,7 @@ identities!(
     EnvNameUtf8,
     EnvValueUtf8,
     ProcessRun,
+    ProcessRunChecked,
     ClockRead,
     HostRandomBytes,
     HostUuidV4,
@@ -91,7 +92,7 @@ fn every_command_borrows_a_distinct_fixed_identity_without_initialization() {
     });
     assert_eq!((m.allocations, m.reallocations, m.live), (0, 0, 0));
     assert!(!m.invalid);
-    assert_eq!(ALL.len(), 35);
+    assert_eq!(ALL.len(), 38);
 }
 
 // Positive bank at each host dispatch for payment, work accounting, actual

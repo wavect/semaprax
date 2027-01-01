@@ -1,0 +1,7 @@
+module process.tests;
+
+@id("process.tests.main")
+fn main() -> i64
+{
+    0
+}

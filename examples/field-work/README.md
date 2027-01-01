@@ -5,12 +5,13 @@ on macOS arm64 with Node 24.15.0 and optimized compiler digest `e0f1883049eb`.
 The driver recorded 14 observations and synced eight entries over loopback
 in 117 ms. The [browser regression](#run-the-browser-regression) passed
 in headless Chromium 151.0.7922.34 on the same generated site and Wasm
-package. The offline queue used a scripted receiver. There is no
+package. The queue ran against the generated server and a separate
+scripted receiver. There is no
 installable mobile app, no device result and no field pilot.
 
 The [keep-both conflict rule](#rules) passed the domain and synthetic workload
 checks, including interrupted writes, stale decisions and a full queue. The
-browser walkthrough exercises the dashboard and offline queue separately.
+browser walkthrough also checks the conflict against a live loopback server.
 
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
@@ -84,13 +85,19 @@ The script checks that
 - a second supervisor acting on an outdated page is told that the row changed
 - a supervisor and a worker from another team can neither list nor open the rows
 
-It also loads the generated Wasm binding in a blank page. With the browser
-offline it fills the queue, then checks the entries after a reload, a partial
-sync and a damaged record. The queue uses `localStorage` through the test
-scaffolding and a receiver that returns scripted status codes. It is not
-connected to the dashboard server. Use freshly generated WebAssembly output;
-the driver checks the dashboard source digest and shared source rules but does
-not independently authenticate the Wasm package against its source.
+The driver loads the generated Wasm binding and uses `localStorage` on a
+test page in the worker's signed-in session. The generated server commits
+reading 80 before the driver drops the reply. A supervisor corrects the
+row to 85. After reload, an offline attempt and a stale choice leave the
+queue intact. Choosing to keep both moves 80 behind the pending 81.
+The next successful sync leaves 85, 81 and 80 on the server. The dashboard
+shows the corrected and original readings for review.
+
+A separate scripted receiver checks a full offline queue, partial sync,
+reload and a damaged record. Both cases use synthetic data. Use freshly
+generated WebAssembly output. The driver checks the dashboard source digest
+and shared source rules but does not independently authenticate the Wasm
+package against its source.
 
 ## Generate mobile bindings
 

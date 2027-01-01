@@ -153,26 +153,131 @@ async function dashboard(browser) {
         assert.deepEqual((await desk.get(user, "/api/" + entity)).value, []);
       }
     }
+
+    // Ana's queue syncs with this server through the signed-in browser session.
+    // One reply is lost after the commit, and the supervisor then corrects the row.
+    const meter = Number(await create(lead, "assignment", { title: "Read meter", team: 1 }));
+    const member = Number(ids.ana);
+    const spare = Number(await create(lead, "device", { label: "ana queue", member_id: member, team: 1 }));
+    const context = ana.context(), page = watch(await context.newPage(), "live queue"), lost = [];
+    await page.route("**/*", async route => {
+      const { pathname } = new URL(route.request().url()), file = asset(pathname);
+      if (file) return route.fulfill({ contentType: file.type, body: file.body });
+      if (pathname === "/api/observation/once" && lost.length === 0) {
+        lost.push((await route.fetch()).status());
+        return route.abort();
+      }
+      return route.continue();
+    });
+    const reload = async () => {
+      await page.goto(desk.url + "/queue-test");
+      await page.evaluate(openQueue, { assignment: meter, device: spare, member });
+    };
+    const call = (name, ...args) => page.evaluate(([name, args]) => globalThis.queue[name](...args), [name, args]);
+    const record = () => page.evaluate(() => localStorage.getItem("outbox"));
+    const stored = async () => {
+      const reply = await desk.get(lead, "/api/observation?filter.device_id=" + spare);
+      assert.equal(reply.status, 200, reply.text);
+      return reply.value.sort((a, b) => a.sequence - b.sequence);
+    };
+    const versions = rows => rows.map(row => [row.sequence, row.reading]);
+
+    await reload();
+    for (const reading of [80, 81]) assert.equal(await call("capture", reading), "stored");
+    assert.equal(await call("sync"), "retry");
+    assert.deepEqual(lost, [201]);
+    const [sent, ...others] = await stored();
+    assert.deepEqual([sent.sequence, sent.reading, others.length], [0, 80, 0]);
+    const corrected = await desk.put(lead, "/api/observation/" + sent.id, { assignment_id: meter, device_id: spare,
+      member_id: member, team: 1, sequence: 0, reading: 85, condition: "Normal", verdict: "Pending" });
+    assert.equal(corrected.status, 200, corrected.text);
+
+    await reload();
+    assert.equal(await call("sync"), "conflict");
+    const before = await record(), blocked = [[0, 80], [1, 81]];
+    await context.setOffline(true);
+    assert.equal(await call("keepBoth", 0), "retry");
+    await context.setOffline(false);
+    assert.equal(await call("keepBoth", 1), "stale");
+    assert.equal(await record(), before);
+    await reload();
+    assert.deepEqual(await call("waiting"), blocked);
+
+    // The choice is stored before any retry and does not touch the server.
+    assert.equal(await call("keepBoth", 0), "kept");
+    assert.deepEqual(versions(await stored()), [[0, 85]]);
+    await reload();
+    assert.deepEqual(await call("waiting"), [[1, 81], [2, 80]]);
+    assert.equal(await call("keepBoth", 0), "stale");
+    await context.setOffline(true);
+    assert.equal(await call("sync"), "retry");
+    await context.setOffline(false);
+    assert.equal(await call("sync"), "synced");
+    await reload();
+    assert.deepEqual(await call("waiting"), []);
+    const rows = await stored();
+    assert.deepEqual(versions(rows), [[0, 85], [1, 81], [2, 80]]);
+    assert.equal(rows[0].id, sent.id);
+
+    // The supervisor can review both versions in the generated dashboard.
+    await open(north, "observation/" + rows[0].id, "Reading 85");
+    await open(north, "observation/" + rows[2].id, "Reading 80");
+    await open(north, "assignment/" + meter, "Conflict: choose one observation");
   } finally {
     await desk?.stop();
     rmSync(root, { recursive: true, force: true });
   }
 }
 
+// Static files for the blank queue page. Unknown paths return null.
+function asset(path) {
+  if (path === "/queue-test") return { type: "text/html", body: "<!doctype html><title>Queue test</title>" };
+  const name = /^\/web\/([a-z.]+\.(?:js|wasm))$/.exec(path)?.[1];
+  const file = name ? join(web, name) : path === "/test-device.mjs" ? new URL("./test-device.mjs", import.meta.url) : null;
+  if (!file || !existsSync(file)) return null;
+  return { type: name?.endsWith(".wasm") ? "application/wasm" : "text/javascript", body: readFileSync(file) };
+}
+
 // Runs in the page. The record adapter is test scaffolding over localStorage.
-async function openQueue() {
+// With a live identity it uses the page's signed-in session and the server's
+// HTTP contract. Otherwise it posts to the scripted receiver.
+async function openQueue(live) {
   const { instantiateBytes } = await import("/web/semaprax.bindings.js");
   const { openDevice } = await import("/test-device.mjs");
   const { functions } = await instantiateBytes(new Uint8Array(await (await fetch("/web/app.wasm")).arrayBuffer()));
   const storage = { read: () => localStorage.getItem("outbox"), write: text => localStorage.setItem("outbox", text) };
-  const queue = openDevice(functions, storage, { device: 7n, member: 3n, team: 1n });
+  const { assignment, device, member } = live ?? { assignment: 1, device: 7, member: 3 };
+  const queue = openDevice(functions, storage, { device: BigInt(device), member: BigInt(member), team: 1n });
+  const conditions = ["Unknown", "Normal", "Attention"];
+  const pinned = async () => ({ "x-semaprax-session": (await fetch("/api/session")).headers.get("x-semaprax-session") ?? "" });
+  const transport = live ? {
+    submit: async item => {
+      const headers = await pinned();
+      const csrf = await fetch("/api/session/csrf", { headers: { "x-semaprax-create-for": "observation" } });
+      headers["x-csrf-token"] = (await csrf.json()).token;
+      headers["x-semaprax-create-ticket"] = csrf.headers.get("x-semaprax-create-ticket");
+      headers["content-type"] = "application/json";
+      return (await fetch("/api/observation/once", { method: "POST", headers, body: JSON.stringify({
+        assignment_id: Number(item.assignment), device_id: device, member_id: member, team: 1, sequence: Number(item.sequence),
+        reading: Number(item.reading), condition: conditions[Number(item.condition)], verdict: "Pending",
+      }) })).status;
+    },
+    lookup: async sequence => {
+      const reply = await fetch("/api/observation?filter.device_id=" + device, { headers: await pinned() });
+      const row = reply.status === 200 ? (await reply.json()).find(row => BigInt(row.sequence) === sequence) : null;
+      return { status: reply.status, row: row ? { assignment: BigInt(row.assignment_id), reading: BigInt(row.reading),
+        condition: BigInt(conditions.indexOf(row.condition)) } : null };
+    },
+  } : {
+    submit: async () => { try { return (await fetch("/receive", { method: "POST" })).status; } catch { return 0; } },
+    lookup: async () => ({ status: 0, row: null }),
+  };
   globalThis.queue = {
-    capture: (reading, team = 1) => queue.capture({ assignment: 1n, team: BigInt(team), reading: BigInt(reading), condition: 1n }),
+    capture: (reading, team = 1) => queue.capture({ assignment: BigInt(assignment), team: BigInt(team), reading: BigInt(reading), condition: 1n }),
     readings: () => queue.pending().map(item => Number(item.reading)),
-    sync: () => queue.sync({
-      submit: async () => { try { return (await fetch("/receive", { method: "POST" })).status; } catch { return 0; } },
-      lookup: async () => ({ status: 0, row: null }),
-    }),
+    waiting: () => queue.pending().map(item => [Number(item.sequence), Number(item.reading)]),
+    keepBoth: sequence => queue.keepBoth(BigInt(sequence), transport),
+    sync: () => queue.sync(transport),
   };
 }
 
@@ -181,19 +286,15 @@ async function queue(browser) {
   const replies = [201, 503];
   const server = createServer((req, res) => {
     if (req.method === "POST" && req.url === "/receive") return res.writeHead(replies.shift() ?? 201).end();
-    if (req.url === "/") return res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Queue test</title>");
-    const name = /^\/web\/([a-z.]+\.(?:js|wasm))$/.exec(req.url)?.[1];
-    const file = name ? join(web, name) : req.url === "/test-device.mjs" ? new URL("./test-device.mjs", import.meta.url) : null;
-    try {
-      const body = readFileSync(file);
-      res.writeHead(200, { "content-type": name?.endsWith(".wasm") ? "application/wasm" : "text/javascript" }).end(body);
-    } catch { res.writeHead(404).end(); }
+    const file = asset(req.url);
+    if (!file) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": file.type }).end(file.body);
   });
   await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
   const context = await browser.newContext();
   try {
     const page = watch(await context.newPage(), "queue");
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/queue-test`);
     const reload = async () => { await page.reload(); await page.evaluate(openQueue); };
     const readings = () => page.evaluate(() => globalThis.queue.readings());
     const capture = (...args) => page.evaluate(values => globalThis.queue.capture(...values), args);

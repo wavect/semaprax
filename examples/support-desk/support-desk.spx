@@ -1,0 +1,425 @@
+module support_desk;
+
+variant Role {
+    Requester,
+    Agent,
+    Lead,
+    Operator,
+}
+
+variant Stage {
+    Open,
+    Assigned,
+    Resolved,
+}
+
+variant Priority {
+    Normal,
+    High,
+    Urgent,
+}
+
+record Member {
+    email: string,
+    tenant: i64,
+    role: Role,
+    active: bool,
+}
+    requires string_contains(email, "@")
+    requires tenant >= 0
+
+record Ticket {
+    tenant: i64,
+    member_id: i64,
+    subject: string,
+    details: string,
+    priority: Priority,
+    stage: Stage,
+    assignee: i64,
+    resolution: string,
+}
+    requires tenant > 0
+    requires string_len(subject) > 0 && string_len(subject) <= 120
+    requires string_len(details) > 0 && string_len(details) <= 4000
+    requires assignee >= 0
+    requires string_len(resolution) <= 2000
+
+record Reply {
+    tenant: i64,
+    ticket_id: i64,
+    requester: i64,
+    member_id: i64,
+    body: string,
+}
+    requires string_len(body) > 0 && string_len(body) <= 4000
+
+record Note {
+    tenant: i64,
+    ticket_id: i64,
+    member_id: i64,
+    body: string,
+}
+    requires string_len(body) > 0 && string_len(body) <= 4000
+
+record Attachment {
+    tenant: i64,
+    ticket_id: i64,
+    requester: i64,
+    member_id: i64,
+    label: string,
+    file: Bytes,
+}
+
+record TicketChanges {
+    stage: Stage,
+    assignee: i64,
+    resolution: string,
+}
+
+record TicketLockedDefaults {
+    assignee: i64,
+    resolution: string,
+}
+
+record TicketView {
+    title: string,
+    subtitle: string,
+    badge: string,
+    highlight: bool,
+}
+
+record TicketSummary {
+    title: string,
+    value: i64,
+    detail: string,
+    highlight: bool,
+}
+
+record TicketTable {
+    subject: string,
+    priority: string,
+    stage: string,
+    assignee: string,
+    member_id: string,
+}
+
+record TicketForm {
+    tenant: string,
+    member_id: string,
+    subject: string,
+    details: string,
+    priority: string,
+    stage: string,
+    assignee: string,
+    resolution: string,
+}
+
+record TicketControls {
+    details: string,
+}
+
+record TicketHints {
+    tenant: string,
+    member_id: string,
+    assignee: string,
+    resolution: string,
+}
+
+record TicketErrors {
+    tenant: string,
+    subject: string,
+    details: string,
+}
+
+record TicketLive {
+    events: i64,
+}
+
+record ReplyForm {
+    tenant: string,
+    ticket_id: string,
+    requester: string,
+    member_id: string,
+    body: string,
+}
+
+record ReplyControls {
+    body: string,
+}
+
+record ReplyHints {
+    requester: string,
+    member_id: string,
+}
+
+record ReplyErrors {
+    body: string,
+}
+
+record ReplyLive {
+    events: i64,
+}
+
+record NoteForm {
+    tenant: string,
+    ticket_id: string,
+    member_id: string,
+    body: string,
+}
+
+record NoteControls {
+    body: string,
+}
+
+record NoteLive {
+    events: i64,
+}
+
+record AttachmentUploads {
+    file: i64,
+}
+
+record AttachmentLive {
+    events: i64,
+}
+
+fn staff(role: Role) -> bool
+{
+    role == Role::Agent {} || role == Role::Lead {}
+}
+
+fn shared_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (staff(my_role) || requester == me)
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_valid(tenant: i64, role: Role) -> bool
+    requires (role == Role::Operator {}) == (tenant == 0)
+{
+    true
+}
+
+fn member_can_read(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email == my_email || tenant == my_tenant && (staff(my_role) || staff(role)) || my_role == Role::Operator {} && role == Role::Lead {}
+}
+
+fn member_can_write(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email != my_email && (my_role == Role::Operator {} && role == Role::Lead {} || my_role == Role::Lead {} && tenant == my_tenant && role != Role::Operator {})
+}
+
+fn ticket_valid(stage: Stage, assignee: i64, resolution: string) -> bool
+    requires (stage == Stage::Open {}) == (assignee == 0)
+    requires (stage == Stage::Resolved {}) == (string_len(resolution) > 0)
+{
+    true
+}
+
+fn ticket_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Assigned {} || from == Stage::Assigned {} && to != Stage::Assigned {} || from == Stage::Resolved {} && to == Stage::Assigned {}
+}
+
+fn ticket_can_read(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, member_id, me, my_tenant, my_role)
+}
+
+fn ticket_can_write(tenant: i64, member_id: i64, assignee: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (my_role == Role::Lead {} || my_role == Role::Agent {} && (assignee == 0 || assignee == me) || my_role == Role::Requester {} && member_id == me && assignee == 0)
+}
+
+fn ticket_constraint_requester(tenant: i64, member_id: i64, other_member_id: i64, other_member_tenant: i64) -> bool
+{
+    member_id != other_member_id || tenant == other_member_tenant
+}
+
+fn ticket_constraint_assignee(tenant: i64, assignee: i64, other_member_id: i64, other_member_tenant: i64, other_member_role: Role) -> bool
+{
+    assignee != other_member_id || tenant == other_member_tenant && staff(other_member_role)
+}
+
+fn ticket_migrate_priority() -> Priority
+{
+    Priority::Normal {}
+}
+
+fn ticket_action_assign(stage: Stage, input_assignee: i64) -> TicketChanges
+    requires (stage != Stage::Resolved {})
+    requires input_assignee > 0
+{
+    TicketChanges { stage: Stage::Assigned {}, assignee: input_assignee, resolution: "" }
+}
+
+fn ticket_action_release(stage: Stage) -> TicketChanges
+    requires (stage == Stage::Assigned {})
+{
+    TicketChanges { stage: Stage::Open {}, assignee: 0, resolution: "" }
+}
+
+fn ticket_action_resolve(stage: Stage, assignee: i64, input_resolution: string) -> TicketChanges
+    requires (stage == Stage::Assigned {})
+    requires string_len(input_resolution) > 0
+{
+    TicketChanges { stage: Stage::Resolved {}, assignee: assignee, resolution: input_resolution }
+}
+
+fn ticket_action_reopen(stage: Stage, assignee: i64) -> TicketChanges
+    requires (stage == Stage::Resolved {})
+{
+    TicketChanges { stage: Stage::Assigned {}, assignee: assignee, resolution: "" }
+}
+
+fn ticket_defaults() -> TicketLockedDefaults
+{
+    TicketLockedDefaults { assignee: 0, resolution: "" }
+}
+
+fn ticket_view(subject: string, priority: Priority, stage: Stage, assignee: i64) -> TicketView
+{
+    TicketView { title: subject, subtitle: if assignee == 0 { "Unassigned" } else { string_concat("Assigned to member ", string_from_i64(assignee)) }, badge: if (stage == Stage::Open {}) { "Waiting" } else { if (stage == Stage::Assigned {}) { "In progress" } else { "Done" } }, highlight: priority == Priority::Urgent {} && stage != Stage::Resolved {} }
+}
+
+fn ticket_summary(count_rows: i64, count_stage_open: i64, count_stage_assigned: i64) -> TicketSummary
+{
+    TicketSummary { title: "Waiting for an agent", value: count_stage_open, detail: string_concat(string_from_i64(count_stage_assigned), string_concat(" in progress, ", string_concat(string_from_i64(count_rows), " in total"))), highlight: count_stage_open > 0 }
+}
+
+fn ticket_table() -> TicketTable
+{
+    TicketTable { subject: "Subject", priority: "Priority", stage: "Stage", assignee: "Assignee number", member_id: "Requester" }
+}
+
+fn ticket_form() -> TicketForm
+{
+    TicketForm { tenant: "Workspace number", member_id: "Requester", subject: "Subject", details: "Details", priority: "Priority", stage: "Stage", assignee: "Assignee number", resolution: "Resolution" }
+}
+
+fn ticket_controls() -> TicketControls
+{
+    TicketControls { details: "multiline" }
+}
+
+fn ticket_hints() -> TicketHints
+{
+    TicketHints { tenant: "Use the workspace number shown on your member page.", member_id: "Requesters choose themselves.", assignee: "Use Assign or Release on the ticket page.", resolution: "Use Resolve or Reopen on the ticket page." }
+}
+
+fn ticket_errors() -> TicketErrors
+{
+    TicketErrors { tenant: "Enter your workspace number.", subject: "Enter a subject of at most 120 bytes.", details: "Describe the request in at most 4000 bytes." }
+}
+
+fn ticket_live() -> TicketLive
+{
+    TicketLive { events: 256 }
+}
+
+fn reply_can_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn reply_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn reply_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == other_ticket_member_id
+}
+
+fn reply_form() -> ReplyForm
+{
+    ReplyForm { tenant: "Workspace number", ticket_id: "Ticket", requester: "Addressee number", member_id: "Author", body: "Message" }
+}
+
+fn reply_controls() -> ReplyControls
+{
+    ReplyControls { body: "multiline" }
+}
+
+fn reply_hints() -> ReplyHints
+{
+    ReplyHints { requester: "The member number of the requester on the ticket.", member_id: "Choose yourself." }
+}
+
+fn reply_errors() -> ReplyErrors
+{
+    ReplyErrors { body: "Enter a message of at most 4000 bytes." }
+}
+
+fn reply_live() -> ReplyLive
+{
+    ReplyLive { events: 256 }
+}
+
+fn note_can_read(tenant: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && staff(my_role)
+}
+
+fn note_can_write(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && staff(my_role) && member_id == me
+}
+
+fn note_constraint_ticket(tenant: i64, ticket_id: i64, other_ticket_id: i64, other_ticket_tenant: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant
+}
+
+fn note_form() -> NoteForm
+{
+    NoteForm { tenant: "Workspace number", ticket_id: "Ticket", member_id: "Author", body: "Internal note" }
+}
+
+fn note_controls() -> NoteControls
+{
+    NoteControls { body: "multiline" }
+}
+
+fn note_live() -> NoteLive
+{
+    NoteLive { events: 64 }
+}
+
+fn attachment_can_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn attachment_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn attachment_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == other_ticket_member_id
+}
+
+fn attachment_uploads() -> AttachmentUploads
+{
+    AttachmentUploads { file: 262144 }
+}
+
+fn attachment_valid(label: string, file: borrow Slice<u8>) -> bool
+    requires string_len(label) > 0
+    requires byte_len(file) > 0usize
+{
+    true
+}
+
+fn attachment_live() -> AttachmentLive
+{
+    AttachmentLive { events: 64 }
+}

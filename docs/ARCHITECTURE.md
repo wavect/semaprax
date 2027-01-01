@@ -2890,10 +2890,14 @@ command grants with policy limits and takes one input snapshot. It gates
 transcript release for the interpreter, native executable and Core Wasm.
 Policy preview stops after admission, before reading stdin or opening a
 provider. Its receipt grants no authority.
-On Unix, [a policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+[A policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command)
 selects `src/cli_driver/source_execution/command_policy/deadline.rs`.
-It runs the ordinary CLI in a dedicated process group, drains both output
+It runs the ordinary CLI in a dedicated process group on Unix, drains both output
 pipes under a shared deadline and withholds output until settlement.
+On Windows `semaprax-full` supplies the same supervision through
+`PrivateHost::supervise_command`: the platform-sys quarantine's
+`supervised_command/job.rs` creates the worker inside a kill-on-close job. The
+published CLI has no such host and refuses the option there.
 The worker owns the only policy and program input reads.
 The bundled Node host supplies only the command imports. For
 [compiled file reads](HOSTED-COMMAND-BUDGETS-V1.md#file-reads-on-native-and-wasm)

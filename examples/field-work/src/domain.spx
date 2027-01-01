@@ -1,0 +1,194 @@
+module fieldwork.domain;
+
+@id("fieldwork.outbox.next")
+fn outbox_next(state: i64) -> i64
+    requires state >= 0
+{
+    i64_ushr(state, 31)
+}
+
+@id("fieldwork.outbox.acknowledged")
+fn outbox_acknowledged(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 2147483647)
+}
+
+@id("fieldwork.outbox.valid")
+fn outbox_valid(state: i64) -> bool
+{
+    state >= 0 && outbox_next(state) <= 1073741824 && outbox_acknowledged(state) <= outbox_next(state) && outbox_next(state) - outbox_acknowledged(state) <= 8
+}
+
+@id("fieldwork.outbox.pending")
+fn outbox_pending(state: i64) -> i64
+    requires outbox_valid(state)
+    ensures result >= 0 && result <= 8
+{
+    outbox_next(state) - outbox_acknowledged(state)
+}
+
+@id("fieldwork.outbox.can_capture")
+fn outbox_can_capture(state: i64) -> bool
+    requires outbox_valid(state)
+{
+    outbox_pending(state) < 8 && outbox_next(state) < 1073741824
+}
+
+@id("fieldwork.outbox.capture")
+fn outbox_capture(state: i64) -> i64
+    requires outbox_valid(state)
+    requires outbox_can_capture(state)
+    ensures outbox_valid(result)
+    ensures outbox_next(result) == outbox_next(state) + 1
+    ensures outbox_acknowledged(result) == outbox_acknowledged(state)
+{
+    state + 2147483648
+}
+
+@id("fieldwork.outbox.acknowledge")
+fn outbox_acknowledge(state: i64, sequence: i64) -> i64
+    requires outbox_valid(state)
+    requires sequence >= 0 && sequence < outbox_next(state)
+    ensures outbox_valid(result)
+    ensures outbox_next(result) == outbox_next(state)
+    ensures outbox_acknowledged(result) == if sequence == outbox_acknowledged(state) { sequence + 1 } else { outbox_acknowledged(state) }
+{
+    if sequence == outbox_acknowledged(state) { state + 1 } else { state }
+}
+
+@id("fieldwork.outbox.slot")
+fn outbox_slot(sequence: i64) -> i64
+    requires valid_sequence(sequence)
+    ensures result >= 0 && result < 8
+{
+    sequence % 8
+}
+
+@id("fieldwork.entry.valid")
+fn entry_valid(word: i64) -> bool
+{
+    i64_ushr(word, 50) == 1024 && i64_bit_and(i64_ushr(word, 48), 3) <= 2 && i64_bit_and(i64_ushr(word, 24), 16777215) > 0
+}
+
+@id("fieldwork.entry.valid_v1")
+fn entry_valid_v1(word: i64) -> bool
+{
+    word >= 16777216 && word < 281474976710656
+}
+
+@id("fieldwork.entry.pack")
+fn entry_pack(assignment: i64, reading: i64, condition: i64) -> i64
+    requires assignment > 0 && assignment <= 16777215
+    requires valid_reading(reading)
+    requires condition >= 0 && condition <= 2
+    ensures entry_valid(result)
+    ensures entry_assignment(result) == assignment
+    ensures entry_reading(result) == reading
+    ensures entry_condition(result) == condition
+{
+    i64_shl(1, 60) + i64_shl(condition, 48) + i64_shl(assignment, 24) + reading
+}
+
+@id("fieldwork.entry.assignment")
+fn entry_assignment(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(i64_ushr(word, 24), 16777215)
+}
+
+@id("fieldwork.entry.reading")
+fn entry_reading(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(word, 16777215)
+}
+
+@id("fieldwork.entry.condition")
+fn entry_condition(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(i64_ushr(word, 48), 3)
+}
+
+@id("fieldwork.entry.upgrade")
+fn entry_upgrade(word: i64) -> i64
+    requires word == 0 || entry_valid_v1(word) || entry_valid(word)
+    ensures word == 0 || entry_valid(result)
+    ensures !entry_valid(word) || result == word
+{
+    if entry_valid_v1(word) { word + i64_shl(1, 60) } else { word }
+}
+
+@id("fieldwork.entry.matches")
+fn entry_matches(word: i64, assignment: i64, reading: i64, condition: i64) -> bool
+    requires entry_valid(word)
+{
+    entry_assignment(word) == assignment && entry_reading(word) == reading && entry_condition(word) == condition
+}
+
+@id("fieldwork.seal.step")
+fn seal_step(seal: i64, word: i64) -> i64
+    requires seal >= 0 && seal < 2147483647
+    requires word >= 0
+    ensures result >= 0 && result < 2147483647
+{
+    (seal * 1000003 + word % 2147483647) % 2147483647
+}
+
+@id("fieldwork.sync.reply")
+fn sync_reply(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+{
+    match status { 201 => 0, 400 => 1, 401 => 2, 0 | 409 | 429 => 4, n if n >= 500 => 4, _ => 3, }
+}
+
+@id("fieldwork.sync.lookup")
+fn sync_lookup(found: bool, same: bool) -> i64
+    ensures result == 0 || result == 3
+    ensures result != 0 || found && same
+{
+    if found && same { 0 } else { 3 }
+}
+
+@id("fieldwork.valid_reading")
+fn valid_reading(reading: i64) -> bool
+{
+    reading >= 0 && reading <= 16777215
+}
+
+@id("fieldwork.valid_sequence")
+fn valid_sequence(sequence: i64) -> bool
+{
+    sequence >= 0 && sequence < 1073741824
+}
+
+@id("fieldwork.team_allows")
+fn team_allows(row_team: i64, my_team: i64) -> bool
+{
+    row_team >= 1 && row_team == my_team
+}
+
+@id("fieldwork.may_decide")
+fn may_decide(row_team: i64, my_team: i64, supervisor: bool) -> bool
+{
+    supervisor && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.may_submit")
+fn may_submit(row_team: i64, my_team: i64, owner: i64, me: i64, pending: bool) -> bool
+{
+    pending && owner == me && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.main")
+fn main() -> i64
+    ensures result == 2
+{
+    let captured = outbox_capture(outbox_capture(outbox_capture(0)));
+    let first = outbox_acknowledge(captured, 0);
+    let duplicate = outbox_acknowledge(first, 0);
+    let reordered = outbox_acknowledge(duplicate, 2);
+    outbox_pending(reordered)
+}

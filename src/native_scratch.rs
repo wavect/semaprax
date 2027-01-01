@@ -172,8 +172,8 @@ impl Scratch {
 
     /// Remove only an authenticated empty directory. Never consume a child
     /// entry that this owner did not create and retain itself.
-    #[cfg(unix)]
-    #[allow(dead_code)] // Only the Unix CLI supervisor reclaims empty scratch.
+    #[cfg(any(unix, windows))]
+    #[allow(dead_code)] // Only the CLI supervisor reclaims empty scratch.
     pub(super) fn remove_empty(self) -> io::Result<()> {
         self.bind_directory()?;
         self.inventory(false)?;

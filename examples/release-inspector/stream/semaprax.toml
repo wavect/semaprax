@@ -1,0 +1,24 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "release-stream-verifier"
+version = "0.1.0"
+profile = "language-command-io.owned-data.v1"
+
+[modules]
+entry = "release_stream.app"
+sources = ["src/app.spx", "src/sha256.spx", "src/tests.spx"]
+tests = ["release_stream.tests"]
+
+[exports]
+web = ["release_stream.command"]
+
+[command]
+function = "release_stream.command"
+input = "argv-utf8+stdin-stream.v1"
+
+[capabilities]
+required = ["process.args.read", "process.stderr.write", "process.stdin.read", "process.stdout.write"]
+
+[targets]
+matrix = ["native64"]

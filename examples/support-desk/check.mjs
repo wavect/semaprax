@@ -1,0 +1,225 @@
+// End-to-end check of the generated support desk over loopback HTTP.
+//   node check.mjs <site from support-desk.spx> <site from support-desk-v1.spx>
+// It uses synthetic people and a temporary directory, which it removes.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { GUARDS, MULTIPART, SERVE, member, offline, password, start, succeed, upload } from "./client.mjs";
+
+if (process.argv.length !== 4) {
+  console.error("usage: node check.mjs <support-desk site> <support-desk-v1 site>");
+  process.exit(2);
+}
+const [app, v1] = process.argv.slice(2).map((arg) => path.resolve(arg));
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "semaprax-desk-")));
+const at = (name) => path.join(root, name);
+const began = performance.now();
+let desk = null, requests = 0;
+const open = async (...args) => { desk = await start(...args); };
+const close = async () => { if (desk) { requests += desk.requests; await desk.stop(); desk = null; } };
+const expect = async (status, reply) => {
+  const actual = await reply;
+  assert.equal(actual.status, status, actual.text);
+  return actual;
+};
+const created = async (user, entity, row) => (await expect(201, desk.create(user, entity, row))).value.id;
+const hired = (by, row) => created(by, "member", { ...row, password: password(row.email) });
+const hex = (output, name) => new RegExp(`^${name}=([0-9a-f]{64})$`, "m").exec(output)[1];
+
+const OPS = "ops@example.test", LEAD = "lead@one.test", AGENT = "agent@one.test", SECOND = "second@one.test",
+  USER = "user@one.test", PEER = "peer@one.test", RIVAL = "lead@two.test";
+const ticket = (tenant, member_id, subject, rest = {}) =>
+  ({ tenant, member_id, subject, details: "It stopped after the update.", priority: "Normal", stage: "Open", assignee: 0, resolution: "", ...rest });
+const actions = async (user, route) => (await expect(200, desk.get(user, route + "/history"))).value.map((entry) => entry.action);
+
+try {
+  // ---- first release: provision offline, then take one request ----
+  succeed(v1, ["--init-account", "--data", at("v1")], JSON.stringify({ ...member(OPS, 0, "Operator"), password: password(OPS) }));
+  await open(v1, at("v1"), GUARDS);
+  const ops = await desk.signIn(OPS);
+  const leadId = await hired(ops, member(LEAD, 1, "Lead"));
+  await hired(ops, member(RIVAL, 2, "Lead"));
+  // The operator provisions leads and nothing else. It cannot see tickets.
+  await expect(403, desk.create(ops, "member", { ...member("x@one.test", 1, "Agent"), password: password("x") }));
+  const firstLead = await desk.signIn(LEAD);
+  const agentId = await hired(firstLead, member(AGENT, 1, "Agent"));
+  const secondId = await hired(firstLead, member(SECOND, 1, "Agent"));
+  const userId = await hired(firstLead, member(USER, 1, "Requester"));
+  const peerId = await hired(firstLead, member(PEER, 1, "Requester"));
+  const firstUser = await desk.signIn(USER);
+  const { priority: _, ...intake } = ticket(1, userId, "Printer offline");
+  const migrated = await created(firstUser, "ticket", intake);
+  assert.deepEqual((await expect(200, desk.get(ops, "/api/ticket"))).value, []);
+  await close();
+
+  // ---- upgrade into a fresh directory; the old data stays for rollback ----
+  const output = succeed(v1, ["--data", at("v1"), "--backup-to", at("v1-backup"), "--for-migration"]);
+  const receipt = hex(output, "migration_sha256"), rollback = hex(output, "sha256");
+  const input = [at("v1-backup"), "--expect-migration-sha256", receipt];
+  const plan = JSON.parse(succeed(app, ["--plan-migration", ...input]));
+  assert.equal(plan.changed, true);
+  assert.deepEqual(plan.entities.find((entity) => entity.path === "ticket").added, ["priority"]);
+  const apply = (approved) => ["--migrate-from", ...input, "--expect-plan", approved, "--data", at("live")];
+  assert.notEqual(offline(app, apply("0".repeat(64))).status, 0, "an unreviewed plan must not apply");
+  assert.ok(!fs.existsSync(at("live")));
+  succeed(app, apply(plan.plan_sha256));
+
+  // ---- second release: the whole desk ----
+  await open(app, at("live"), SERVE);
+  let lead = await desk.signIn(LEAD), agent = await desk.signIn(AGENT), user = await desk.signIn(USER);
+  const rival = await desk.signIn(RIVAL), peer = await desk.signIn(PEER), second = await desk.signIn(SECOND);
+  const old = `/api/ticket/${migrated}`;
+  assert.equal((await expect(200, desk.get(user, old))).value.priority, "Normal");
+  let screen = await desk.follow(lead);
+  const foreign = await desk.follow(rival);
+
+  // Forged and invalid submissions leave nothing behind.
+  const forged = async (status, by, row) => {
+    await expect(status, desk.create(by, "ticket", row));
+    assert.equal((await desk.get(lead, "/api/ticket")).value.length, 1);
+  };
+  await forged(403, user, ticket(1, leadId, "As somebody else"));
+  await forged(400, user, ticket(2, userId, "Into another workspace"));
+  await forged(400, user, ticket(1, userId, ""));
+  await forged(400, user, ticket(1, userId, "Assign myself", { stage: "Assigned", assignee: userId }));
+  const row = ticket(1, userId, "VPN rejects my login", { priority: "Urgent" });
+  const draft = await desk.prepare(user, "ticket");
+  await expect(401, desk.send("POST", "/api/ticket/once", { ...draft, cookie: draft.cookie.replace(user.sid + "; ", "") }, row));
+  await expect(403, desk.send("POST", "/api/ticket/once", { ...draft, "x-csrf-token": "0".repeat(64) }, row));
+  await expect(401, desk.send("POST", "/api/ticket/once", { ...draft, "x-semaprax-session": lead.pin }, row));
+  await expect(428, desk.send("POST", "/api/ticket", await desk.prepare(user), row));
+
+  // A failed save rolls the whole change back. The same draft then commits
+  // once, and delivering it again changes nothing.
+  const blocker = path.join(at("live"), "state.json.tmp");
+  fs.writeFileSync(blocker, "occupied", { flag: "wx", mode: 0o600 });
+  await expect(500, desk.send("POST", "/api/ticket/once", draft, row));
+  assert.equal((await desk.get(lead, "/api/ticket")).value.length, 1);
+  fs.unlinkSync(blocker);
+  const id = (await expect(201, desk.send("POST", "/api/ticket/once", draft, row))).value.id;
+  await expect(409, desk.send("POST", "/api/ticket/once", draft, row));
+  const { "x-csrf-token": _token, ...check } = draft;
+  assert.deepEqual((await expect(200, desk.fetch("/api/ticket/once", { headers: check }))).value, { committed: true });
+  assert.equal((await desk.get(lead, "/api/ticket")).value.length, 2);
+  const route = `/api/ticket/${id}`;
+  await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.subject === row.subject);
+
+  // Neither another workspace nor another requester can reach the ticket.
+  for (const outsider of [rival, peer]) {
+    assert.deepEqual((await expect(200, desk.get(outsider, "/api/ticket"))).value, []);
+    for (const hidden of [route, route + "/history", route + "/links"]) await expect(404, desk.get(outsider, hidden));
+    await expect(404, desk.send("POST", `${route}/actions/assign/guarded`,
+      { ...(await desk.prepare(outsider)), "x-semaprax-if-row": "0".repeat(64) }, { input_assignee: outsider.id }));
+    assert.equal((await desk.get(outsider, "/api/~dashboard")).value.ticket.inputs.count_rows, "0");
+  }
+  await expect(404, desk.get(rival, `/api/member/${userId}`));
+  // The runtime's audit log spans workspaces, so no role may read it.
+  for (const anyone of [lead, agent, user, rival]) await expect(403, desk.get(anyone, "/api/audit"));
+  await expect(403, desk.put(lead, `/api/member/${leadId}`, member(LEAD, 1, "Lead", false)));
+
+  // Assignment. Only staff of this workspace may hold a ticket.
+  const opened = await desk.tag(lead, route);
+  await expect(403, desk.act(user, id, "assign", { input_assignee: agentId }));
+  await expect(400, desk.act(lead, id, "assign", { input_assignee: userId }));
+  await expect(400, desk.act(lead, id, "assign", { input_assignee: rival.id }));
+  await expect(428, desk.send("POST", `${route}/actions/assign`, await desk.prepare(lead), { input_assignee: agentId }));
+  const race = await Promise.all([lead, agent].map((by) => desk.act(by, id, "assign", { input_assignee: agentId }, opened)));
+  assert.deepEqual(race.map((reply) => reply.status).sort(), [200, 412]);
+  await expect(412, desk.act(lead, id, "assign", { input_assignee: secondId }, opened));
+  await expect(403, desk.act(second, id, "assign", { input_assignee: secondId }));
+  // Existing-row access must not authorize an agent's proposed reassignment.
+  await expect(403, desk.act(agent, id, "assign", { input_assignee: secondId }));
+  assert.equal((await expect(200, desk.get(agent, route))).value.assignee, agentId);
+  await expect(403, desk.put(user, route, { ...row, details: "Changed after assignment" }));
+  await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.assignee === agentId);
+
+  // Discussion, private notes and one file.
+  const reply = (member_id, body, rest = {}) => ({ tenant: 1, ticket_id: id, requester: userId, member_id, body, ...rest });
+  await created(agent, "reply", reply(agentId, "Which client version?"));
+  await created(user, "reply", reply(userId, "Version 7 <b>beta</b>"));
+  await expect(403, desk.create(user, "reply", reply(agentId, "As the agent")));
+  await expect(400, desk.create(agent, "reply", reply(agentId, "Wrong addressee", { requester: peerId })));
+  await expect(400, desk.create(rival, "reply", reply(rival.id, "From outside", { tenant: 2 })));
+  const note = await created(agent, "note", { tenant: 1, ticket_id: id, member_id: agentId, body: "Known beta fault" });
+  await expect(404, desk.get(user, `/api/note/${note}`));
+  await expect(403, desk.create(user, "note", { tenant: 1, ticket_id: id, member_id: userId, body: "x" }));
+  const links = (await expect(200, desk.get(user, route + "/links"))).value;
+  const linked = (entity) => links.find((group) => group.entity === entity).labels.length;
+  assert.deepEqual([linked("reply"), linked("note")], [2, 0]);
+  const bytes = Buffer.from([0, 255, 13, 10, 128, 7]);
+  const file = { tenant: 1, ticket_id: id, requester: userId, member_id: userId, label: "Client log" };
+  const send = async (by, metadata, content) =>
+    desk.send("POST", "/api/attachment/once", await desk.prepare(by, "attachment"), upload(metadata, "client.log", content), MULTIPART);
+  await expect(403, send(user, { ...file, member_id: agentId }, bytes));
+  await expect(400, send(user, file, Buffer.alloc(0)));
+  await expect(413, send(user, file, Buffer.alloc(262145)));
+  const download = `/api/attachment/${(await expect(201, send(user, file, bytes))).value.id}/uploads/file`;
+  assert.deepEqual((await expect(200, desk.get(agent, download))).bytes, bytes);
+  await expect(404, desk.get(rival, download));
+  await expect(404, desk.get(peer, download));
+
+  // A dropped reader resumes from its position without missing a change.
+  screen.close();
+  await expect(400, desk.act(agent, id, "resolve", { input_resolution: "" }));
+  await expect(400, desk.put(agent, route, { ...row, stage: "Resolved", assignee: agentId, resolution: "Skip the action" }));
+  await expect(200, desk.act(agent, id, "resolve", { input_resolution: "Installed version 8" }));
+  screen = await desk.follow(lead, screen.cursor);
+  await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.stage === "Resolved");
+  await expect(200, desk.act(lead, id, "reopen"));
+  await expect(200, desk.act(agent, id, "resolve", { input_resolution: "Installed version 8.1" }));
+  const done = (await expect(200, desk.get(user, route))).value;
+  assert.deepEqual([done.stage, done.assignee, done.resolution], ["Resolved", agentId, "Installed version 8.1"]);
+  // Refused, stale and rolled-back attempts are absent from the history.
+  assert.deepEqual(await actions(user, route), ["create", "update", "update", "update", "update"]);
+
+  // The other workspace saw none of this. Its first event is its own ticket.
+  await created(rival, "ticket", ticket(2, rival.id, "Second workspace"));
+  const first = await foreign.next();
+  assert.equal(first.event, "change");
+  assert.equal(first.data.row.tenant, 2);
+
+  // Search, filters, pages and sorting.
+  for (let n = 1; n <= 27; n++) await created(user, "ticket", ticket(1, userId, `Batch ${n}`));
+  const window = async (query) => (await expect(200, desk.get(lead, "/api/ticket/window?" + query))).value;
+  assert.deepEqual([(await window("page=1&q=batch")).total, (await window("page=2&q=batch")).rows.length], [27, 2]);
+  assert.deepEqual((await window("page=1&filter.stage=Resolved")).rows.map((found) => found.id), [id]);
+  assert.equal((await window("page=1&sort=priority&dir=desc")).rows[0].id, id);
+  await expect(400, desk.get(lead, "/api/ticket/window?page=0"));
+
+  // Disabling an account ends its open session at once.
+  await expect(200, desk.put(lead, `/api/member/${secondId}`, member(SECOND, 1, "Agent", false)));
+  await expect(401, desk.get(second, route));
+  screen.close();
+  foreign.close();
+  await close();
+
+  // ---- restart: sessions survive, pins of the old process do not ----
+  await open(app, at("live"), SERVE);
+  await expect(401, desk.get(user, route));
+  user = await desk.pin(user);
+  const before = (await expect(200, desk.get(user, route))).text;
+  // A backup runs beside the serving writer.
+  const saved = hex(succeed(app, ["--data", at("live"), "--backup-to", at("backup")]), "sha256");
+  await close();
+  assert.notEqual(offline(app, ["--restore-from", at("backup"), "--expect-sha256", "0".repeat(64), "--data", at("bad")]).status, 0);
+  succeed(app, ["--restore-from", at("backup"), "--expect-sha256", saved, "--data", at("restored")]);
+  await open(app, at("restored"), SERVE);
+  await expect(401, desk.get(user, route));
+  user = await desk.signIn(USER);
+  assert.equal((await expect(200, desk.get(user, route))).text, before);
+  assert.deepEqual((await expect(200, desk.get(user, download))).bytes, bytes);
+  await close();
+
+  // ---- rollback: the first release opens its own snapshot again ----
+  succeed(v1, ["--restore-from", at("v1-backup"), "--expect-sha256", rollback, "--data", at("rolled-back")]);
+  await open(v1, at("rolled-back"), GUARDS);
+  user = await desk.signIn(USER);
+  const rows = (await expect(200, desk.get(user, "/api/ticket"))).value;
+  assert.deepEqual(rows.map((kept) => [kept.id, kept.subject, "priority" in kept]), [[migrated, "Printer offline", false]]);
+  await close();
+  console.log(`support-desk-ok requests=${requests} elapsed_ms=${Math.round(performance.now() - began)}`);
+} finally {
+  await close();
+  fs.rmSync(root, { recursive: true, force: true });
+}

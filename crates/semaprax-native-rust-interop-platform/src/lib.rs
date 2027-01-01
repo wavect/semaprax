@@ -13,6 +13,13 @@ pub use doctor::{doctor_version_probe, DoctorProbeError};
 pub use semaprax_native_rust_interop_platform_sys::{
     DoctorOfflineTarget, SettledDoctorObservation, SettledDoctorTool,
 };
+// Takes an ordinary command description and returns owned bytes; no handle or
+// process identity crosses this facade.
+#[cfg(windows)]
+#[doc(hidden)]
+pub use semaprax_native_rust_interop_platform_sys::{
+    run_supervised_command, SupervisedCommandFailure,
+};
 mod doctor_offline_bundle;
 mod doctor_offline_input;
 #[doc(hidden)]

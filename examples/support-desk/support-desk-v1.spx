@@ -1,0 +1,92 @@
+module support_desk;
+
+variant Role {
+    Requester,
+    Agent,
+    Lead,
+    Operator,
+}
+
+variant Stage {
+    Open,
+    Assigned,
+    Resolved,
+}
+
+record Member {
+    email: string,
+    tenant: i64,
+    role: Role,
+    active: bool,
+}
+    requires string_contains(email, "@")
+    requires tenant >= 0
+
+record Ticket {
+    tenant: i64,
+    member_id: i64,
+    subject: string,
+    details: string,
+    stage: Stage,
+    assignee: i64,
+    resolution: string,
+}
+    requires tenant > 0
+    requires string_len(subject) > 0 && string_len(subject) <= 120
+    requires string_len(details) > 0 && string_len(details) <= 4000
+
+record TicketLockedDefaults {
+    assignee: i64,
+    resolution: string,
+}
+
+fn staff(role: Role) -> bool
+{
+    role == Role::Agent {} || role == Role::Lead {}
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_valid(tenant: i64, role: Role) -> bool
+    requires (role == Role::Operator {}) == (tenant == 0)
+{
+    true
+}
+
+fn member_can_read(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email == my_email || tenant == my_tenant && (staff(my_role) || staff(role)) || my_role == Role::Operator {} && role == Role::Lead {}
+}
+
+fn member_can_write(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email != my_email && (my_role == Role::Operator {} && role == Role::Lead {} || my_role == Role::Lead {} && tenant == my_tenant && role != Role::Operator {})
+}
+
+fn ticket_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Open {}
+}
+
+fn ticket_can_read(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (staff(my_role) || member_id == me)
+}
+
+fn ticket_can_write(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (staff(my_role) || member_id == me)
+}
+
+fn ticket_constraint_requester(tenant: i64, member_id: i64, other_member_id: i64, other_member_tenant: i64) -> bool
+{
+    member_id != other_member_id || tenant == other_member_tenant
+}
+
+fn ticket_defaults() -> TicketLockedDefaults
+{
+    TicketLockedDefaults { assignee: 0, resolution: "" }
+}

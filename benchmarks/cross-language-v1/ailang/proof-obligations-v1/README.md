@@ -84,11 +84,10 @@ comparison. Retain the output and toolchain provisioning separately.
 
 ## Outstanding scope
 
-No results have been produced here. Matched variants, UTF-8, nested calls,
-recursion, collections, generic instances, overflow and other failure paths,
-and application-derived obligations remain to be added and measured. AILANG
-counterexample replay, partial-helper-coverage hostile controls, a bounded-proof
-and assumed-helper classification, and closure of any reproduced SEMAPRAX gaps
-remain open. The weak guarantee illustrates an underspecified result; a proved
+The [obligation matrix](MATRIX.md) adds sources and a runner for variants, UTF-8,
+nested calls, recursion, collections, generic instances, overflow, other failure
+paths and two applications. It also adds AILANG counterexample replay, partial
+helper controls and separate bounded and assumed categories. None of it has been
+measured yet. Closure of any reproduced SEMAPRAX gaps remains open. The weak guarantee illustrates an underspecified result; a proved
 implementation alone does not show that the contract is unique. Nothing here
 establishes a language-level winner or supports closing #3995.

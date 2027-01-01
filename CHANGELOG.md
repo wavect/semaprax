@@ -1,3 +1,20 @@
+## Check application workflows and proof coverage
+
+- Run a [support desk](examples/support-desk/README.md) in two local browsers
+  and replay a [field outbox](examples/field-work/README.md) with eight queued
+  observations in a synthetic workload (#3990, #3992).
+- Check large [release archives](examples/release-inspector/stream/README.md)
+  from standard input with a size and digest pin (#3991).
+- Inspect [17 library mappings](scripts/surface_audit/REFERENCE_MODULES.md)
+  and [proposed operating criteria](scripts/verification_audit/OPERATIONAL-WINDOW.md)
+  without a network connection (#3983, #3998).
+- Compare [52 matched obligations](benchmarks/cross-language-v1/ailang/proof-obligations-v1/MATRIX.md),
+  retry inconclusive scalar checks on [concrete inputs](scripts/graph_review/CALL_PROOF.md)
+  and review [measured proof latency](benchmarks/cross-language-v1/ailang/contract-first-proof.md)
+  (#3995, #4005, #3957).
+- Add Windows job supervision for command deadlines to the unpublished
+  full toolchain. The standalone Windows CLI still refuses the option (#3959).
+
 ## Inspect releases, packages and scoped files
 
 - [Audit locked packages](docs/PACKAGE-ADVISORIES-V1.md) using signed

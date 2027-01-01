@@ -532,7 +532,11 @@ on stderr. The [CLI regressions](../tests/useful_data/command_policy_cli.rs)
 exercise minimum-only frames, empty writes, nested limits, redaction,
 denial, publication limits and ordinary execution.
 
-## Limit the whole command on Unix
+## Limit the whole command
+
+Unix hosts support this option in every CLI. Windows supports it in
+`semaprax-full` only, under [the Windows rules](#windows-job-containment).
+Everything else refuses it before the policy is read.
 
 A supervisor can set one wall-clock deadline for a policy run. For example,
 the following gives the echo command five seconds from worker startup
@@ -556,8 +560,9 @@ process group. The worker receives only PATH and TMPDIR from the
 environment, plus a scratch ledger key for a native run. It reads the
 policy and source, takes the usual input snapshot and applies the
 ordinary limits across nested calls. Waiting for input, preflight,
-compilation, the program and the Node adapter consume the same monotonic time allowance. The language clock cannot
-change that allowance. The supervisor buffers each pipe up to 256 KiB
+compilation, the program and the Node adapter consume the same monotonic time
+allowance. Operating-system process creation is synchronous and may itself
+return after that allowance. The language clock cannot change it. The supervisor buffers each pipe up to 256 KiB
 including diagnostics. The smaller language publication limits still
 apply. It releases a completed result only after both pipes close and
 the worker exits. Excess output or abnormal termination fails closed.
@@ -592,12 +597,46 @@ any changed or unexpected file and all scratch of an unconfirmed worker.
 Retention adds `"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or
 a fixed path-free text warning, and does not replace the selected failure. See
 [supervised ownership](NATIVE-SCRATCH-V1.md#supervised-ownership-and-cancellation)
-for the exact rules and limits. Non-Unix hosts refuse the option (#3959).
+for the exact rules and limits.
 The [scratch regressions](../tests/useful_data/command_policy_scratch.rs)
 interrupt compilation and execution through the CLI.
 The [focused regression](../scripts/test-command-deadline.py) exercises
 nested grants, publication denial, blocked input, a loop after a buffered
 write and a stalled Wasm host with a child.
+
+### Windows job containment
+
+Status: implemented, not yet run on a Windows host (#3959). The deadline,
+grants, budgets, pipe limits, receipts and exit codes are those above. These
+points differ:
+
+- The worker is created inside a job object, so no process runs before
+  containment. Compilers, programs and Node join the same job and cannot
+  break away. The job also ends if the supervisor itself is killed.
+- After a result, too, the supervisor ends whatever remains in the job and
+  publishes only once the job is empty. A descendant that keeps an output pipe
+  open delays the result until the deadline, as on Unix.
+- The worker receives PATH, SystemRoot, TEMP and TMP. A native run adds the
+  Visual Studio and Windows SDK location variables that Clang reads, and
+  replaces TEMP and TMP with a private directory.
+- There is no scratch ledger. An interrupted native run keeps its scratch and
+  reports `retained_unconfirmed`, and only an already empty private directory
+  is removed.
+- Process creation and resume are synchronous operating-system calls. A blocked
+  call cannot be preempted by this deadline, so total wall time can exceed it;
+  the worker is created suspended and is not deliberately resumed after expiry.
+- The private toolchain supervisor must be single-threaded while it creates the
+  worker: another thread must not spawn a process while inheritable handles exist.
+- A process that an outside service starts on request, such as through WMI or
+  the task scheduler, is not a member of the job. The job is a lifetime
+  boundary for trusted tools, not a sandbox.
+
+The published `semaprax` CLI refuses the option on Windows, because job objects
+need the unpublished audited platform crate. The
+[job regressions](../crates/semaprax-native-rust-interop-platform-sys/src/supervised_command/job/tests.rs)
+cover settlement, the output limit and a descendant of a live or exited
+worker. The focused regression above runs there with `SPX` set to
+`semaprax-full.exe`, and adds a stalled compiler and Node host with a child.
 
 ## Hosted Rust API
 

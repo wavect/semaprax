@@ -1,0 +1,134 @@
+# Offline field work
+
+Five declared-input tests and a synthetic WebAssembly and server run passed
+on macOS arm64 with Node 24.15.0 and optimized compiler `09c740b724`.
+The driver recorded 11 observations and synced eight entries over loopback
+in 549 ms. There is
+no installable mobile app, no device or browser result, and no field pilot.
+
+A worker records readings without a connection. A bounded outbox keeps
+them on the device until the server confirms each one. A supervisor then
+chooses between competing observations.
+
+| Part | Source |
+| --- | --- |
+| Outbox, entry format, upgrade, sync decisions, team rules | [src/domain.spx](src/domain.spx) |
+| Durable server, sign-in, permissions, dashboard, conflict review | [dashboard.spx](dashboard.spx) |
+| Domain tests | [src/tests.spx](src/tests.spx) |
+| Synthetic workload and test-only device scaffolding | [workload.mjs](workload.mjs), [test-device.mjs](test-device.mjs) |
+
+The Wasm package, its JavaScript bindings, the Swift and Kotlin bindings
+and the dashboard site are generated. Keep them outside the checkout.
+Node, the browser and the file system are platform services.
+
+The synthetic workload and mobile binding recipe use `src/domain.spx`. The
+webapp projection accepts one file, so `dashboard.spx` repeats the last five rules
+of that module. The workload fails if the two copies differ by a byte.
+
+## Run the regression
+
+Run from the repository root with Node.js 22 or later. Set `SPX` to an
+absolute path to the compiler.
+
+```sh
+# Set TMPDIR to private scratch on the external SSD first.
+WORK="$(mktemp -d "${TMPDIR:?set TMPDIR}/field-work.XXXXXX")"
+"$SPX" test examples/field-work
+"$SPX" build examples/field-work/semaprax.toml --target web -o "$WORK/web"
+"$SPX" webapp examples/field-work/dashboard.spx --title "Field work" -o "$WORK/site"
+node examples/field-work/workload.mjs "$WORK/web" "$WORK/site"
+```
+
+The workload starts the generated server on loopback with two synthetic
+teams. The device JavaScript is test scaffolding, not an installable client or
+a second source of application authority. It covers
+
+- airplane mode, a full queue and reopening the device record from disk
+- a lost reply, an early entry, a duplicate and a reused sequence number
+- two writers on one assignment and the supervisor's choice
+- reads and writes from another team, a revoked account and a synthetic 401
+  representing an expired session
+- a replacement device, an interrupted upgrade and a damaged record
+- a server restart
+
+`loopbackSyncMs` is the time for eight sequential entries on loopback. It
+says nothing about a mobile network.
+
+## Generate mobile bindings
+
+The [mobile generator](../mobile-bindings/README.md) takes the same file.
+
+```sh
+cargo build --offline --locked --example mobile-bindings
+"${CARGO_TARGET_DIR:-target}/debug/examples/mobile-bindings" generate \
+  examples/field-work/src/domain.spx "$WORK/mobile" \
+  fieldwork.outbox.valid fieldwork.outbox.can_capture fieldwork.outbox.capture \
+  fieldwork.outbox.next fieldwork.outbox.acknowledged fieldwork.outbox.acknowledge \
+  fieldwork.outbox.pending fieldwork.outbox.slot fieldwork.entry.valid \
+  fieldwork.entry.pack fieldwork.entry.assignment fieldwork.entry.reading \
+  fieldwork.entry.condition fieldwork.entry.upgrade fieldwork.entry.matches \
+  fieldwork.seal.step fieldwork.sync.reply fieldwork.sync.lookup fieldwork.team_allows \
+  fieldwork.may_submit
+```
+
+This produces callable functions. An app still needs its own screens,
+storage and HTTP transport.
+
+## Rules
+
+- **Queue.** At most eight entries wait. A ninth is refused and nothing is
+  evicted. Only the oldest waiting entry can be acknowledged. Repeated and
+  early acknowledgements change nothing.
+- **Durability.** The host must replace the whole record atomically before
+  it reports an entry as stored. A seal over the format, state, device and
+  slots detects accidental damage. It is not a signature.
+- **Replay.** The server keeps one row per device and sequence number. After
+  a refusal the device reads that row back. Matching content counts as
+  acknowledged. Different content stays queued for review.
+- **Authorization.** The server checks the signed-in account on every
+  request. Workers submit their own pending observations. Supervisors
+  decide within their team. The check on the device is only a convenience.
+- **Conflicts.** Both observations are kept. At most one per assignment can
+  be accepted. Reject it before accepting another.
+- **Clocks.** No rule reads a clock, so device clock skew cannot reorder or
+  drop entries.
+
+## Operate and recover
+
+Follow [offline account setup](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
+and [direct HTTPS](../../docs/WEBAPP-PROJECTION-V3.md#direct-https). Create
+the first account with `admin` true and `team` 0. That account creates the
+supervisors and workers. Supervisors create assignments and devices.
+
+- **Lost device.** Set the worker's `active` to false, which ends their
+  sessions. Set a new password before reactivating the account. Register a
+  new device row for the replacement. Entries that never synced are lost
+  with the device.
+- **Refused test record.** Keep the file. The test scaffolding does not
+  overwrite a record it cannot verify.
+- **Device upgrade.** Opening a format 1 record converts it in one write. An
+  interruption leaves the old record, and the next start tries again.
+- **Server upgrade.** Back up, then use the
+  [fresh-directory migration](../../docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory).
+
+## Limits
+
+- Assignments are not stored on the device. The worker needs the assignment
+  number. An observation carries a number and a condition, without text or
+  photos.
+- There is no packaged client or capture UI that signs in and syncs. The
+  JavaScript device code is synthetic test scaffolding, not an application.
+  A browser client would have to share the server's origin.
+- An entry held for review blocks the entries behind it. This slice has no
+  control to correct or discard it on the device.
+- The device record is not encrypted. Browser storage can be cleared and
+  does not promise survival after power loss. The file store in the workload
+  syncs the file but not its directory.
+- Restoring an old device record can reuse sequence numbers. Register a new
+  device instead.
+- A worker can edit or delete their own pending row, and a supervisor any
+  team row. The server's history records each change.
+- Validation runs before the final permission check. A signed-in client can
+  learn that a numeric ID exists in another team, but not its contents.
+- Battery, memory, mobile latency, real browsers and physical Android and
+  iOS hardware are unmeasured. The consented pilot in the issue remains open.

@@ -1,0 +1,195 @@
+module fieldwork.dashboard;
+
+variant Condition {
+    Unknown,
+    Normal,
+    Attention,
+}
+
+variant Verdict {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+record Member {
+    email: string,
+    active: bool,
+    admin: bool,
+    supervisor: bool,
+    team: i64,
+}
+    requires string_contains(email, "@")
+    requires team >= 0
+
+record Assignment {
+    title: string,
+    team: i64,
+}
+    requires string_len(title) > 0
+    requires team >= 1
+
+record Device {
+    label: string,
+    member_id: i64,
+    team: i64,
+}
+    requires string_len(label) > 0
+    requires team >= 1
+
+record Observation {
+    assignment_id: i64,
+    device_id: i64,
+    member_id: i64,
+    team: i64,
+    sequence: i64,
+    reading: i64,
+    condition: Condition,
+    verdict: Verdict,
+}
+    requires team >= 1
+    requires valid_sequence(sequence)
+    requires valid_reading(reading)
+
+record ObservationChanges {
+    verdict: Verdict,
+}
+
+record ObservationView {
+    title: string,
+    subtitle: string,
+    badge: string,
+    highlight: bool,
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_can_read(team: i64, my_admin: bool, my_team: i64) -> bool
+{
+    my_admin || team_allows(team, my_team)
+}
+
+fn member_can_write(team: i64, admin: bool, supervisor: bool, my_admin: bool, my_supervisor: bool, my_team: i64) -> bool
+{
+    my_admin || !admin && !supervisor && may_decide(team, my_team, my_supervisor)
+}
+
+fn assignment_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn assignment_can_write(team: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor)
+}
+
+fn assignment_state(count_observation: i64, count_observation_accepted: i64) -> string
+{
+    if count_observation_accepted > 0 { "Settled" } else { if count_observation > 1 { "Conflict: choose one observation" } else { if count_observation == 1 { "Needs review" } else { "Waiting for an observation" } } }
+}
+
+fn device_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn device_can_write(team: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor)
+}
+
+fn device_constraint_member(member_id: i64, team: i64, other_member_id: i64, other_member_team: i64) -> bool
+{
+    member_id != other_member_id || team == other_member_team
+}
+
+fn observation_key(device_id: i64, sequence: i64) -> string
+{
+    string_concat(string_from_i64(device_id), string_concat(":", string_from_i64(sequence)))
+}
+
+fn observation_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn observation_can_write(team: i64, member_id: i64, verdict: Verdict, me: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor) || may_submit(team, my_team, member_id, me, verdict == Verdict::Pending {})
+}
+
+fn observation_constraint_assignment(assignment_id: i64, team: i64, other_assignment_id: i64, other_assignment_team: i64) -> bool
+{
+    assignment_id != other_assignment_id || team == other_assignment_team
+}
+
+fn observation_constraint_device(device_id: i64, member_id: i64, team: i64, other_device_id: i64, other_device_member_id: i64, other_device_team: i64) -> bool
+{
+    device_id != other_device_id || member_id == other_device_member_id && team == other_device_team
+}
+
+fn observation_constraint_one_accepted(assignment_id: i64, verdict: Verdict, other_observation_assignment_id: i64, other_observation_verdict: Verdict) -> bool
+{
+    assignment_id != other_observation_assignment_id || verdict != Verdict::Accepted {} || other_observation_verdict != Verdict::Accepted {}
+}
+
+fn observation_verdict_step(from: Verdict, to: Verdict) -> bool
+{
+    from != to && to != Verdict::Pending {}
+}
+
+fn observation_accepted(verdict: Verdict) -> bool
+{
+    verdict == Verdict::Accepted {}
+}
+
+fn observation_action_accept(verdict: Verdict) -> ObservationChanges
+    requires (verdict != Verdict::Accepted {})
+{
+    ObservationChanges { verdict: Verdict::Accepted {} }
+}
+
+fn observation_action_reject(verdict: Verdict) -> ObservationChanges
+    requires (verdict != Verdict::Rejected {})
+{
+    ObservationChanges { verdict: Verdict::Rejected {} }
+}
+
+fn observation_view(reading: i64, condition: Condition, verdict: Verdict) -> ObservationView
+{
+    ObservationView { title: string_concat("Reading ", string_from_i64(reading)), subtitle: if (condition == Condition::Attention {}) { "Condition: needs attention" } else { if (condition == Condition::Normal {}) { "Condition: normal" } else { "Condition: not recorded" } }, badge: if (verdict == Verdict::Accepted {}) { "Accepted" } else { if (verdict == Verdict::Rejected {}) { "Rejected" } else { "Needs review" } }, highlight: condition == Condition::Attention {} }
+}
+
+@id("fieldwork.valid_reading")
+fn valid_reading(reading: i64) -> bool
+{
+    reading >= 0 && reading <= 16777215
+}
+
+@id("fieldwork.valid_sequence")
+fn valid_sequence(sequence: i64) -> bool
+{
+    sequence >= 0 && sequence < 1073741824
+}
+
+@id("fieldwork.team_allows")
+fn team_allows(row_team: i64, my_team: i64) -> bool
+{
+    row_team >= 1 && row_team == my_team
+}
+
+@id("fieldwork.may_decide")
+fn may_decide(row_team: i64, my_team: i64, supervisor: bool) -> bool
+{
+    supervisor && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.may_submit")
+fn may_submit(row_team: i64, my_team: i64, owner: i64, me: i64, pending: bool) -> bool
+{
+    pending && owner == me && team_allows(row_team, my_team)
+}

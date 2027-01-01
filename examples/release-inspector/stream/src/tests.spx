@@ -1,0 +1,37 @@
+module release_stream.tests;
+use function @id("release_stream.sha.pair_matches") from release_stream.sha256 as pair_matches;
+
+// SHA-256 of the empty message.
+@id("release_stream.tests.empty")
+fn test_empty() -> i64
+{
+    let message = "";
+    let expected = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    if pair_matches(string_as_str(message), string_as_str(message), string_as_str(expected)) { 0 } else { 1 }
+}
+
+// The 56-byte message pads into a second block; the split is inside a word.
+@id("release_stream.tests.split")
+fn test_split() -> i64
+{
+    let first = "abcdbcdecdefdefgefghfghighi";
+    let second = "jhijkijkljklmklmnlmnomnopnopq";
+    let expected = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+    if pair_matches(string_as_str(first), string_as_str(second), string_as_str(expected)) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.wrong_digest")
+fn test_wrong_digest() -> i64
+{
+    let first = "ab";
+    let second = "c";
+    let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let wrong = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae";
+    if pair_matches(string_as_str(first), string_as_str(second), string_as_str(expected)) && !pair_matches(string_as_str(first), string_as_str(second), string_as_str(wrong)) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.main")
+fn main() -> i64
+{
+    test_empty() + test_split() + test_wrong_digest()
+}

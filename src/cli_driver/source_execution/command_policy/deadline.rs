@@ -1,13 +1,42 @@
 //! Supervise exactly one ordinary policy invocation. The parent never reads
 //! the source, policy or stdin, and performs no second interpretation.
+#[cfg(unix)]
 use super::super::super::native_scratch::Inventory;
-use super::{cli, refuse, CommandPolicy, ExecutionInput, ExecutionOptions};
-use std::io::{self, Read, Write};
+use super::{cli, refuse, CommandPolicy, ExecutionInput, ExecutionOptions, SupervisedCommandHook};
+#[cfg(unix)]
+use std::io::Read;
+use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+#[cfg(unix)]
+use std::process::{Child, Stdio};
+use std::process::{Command, ExitStatus};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+const ENVIRONMENT: &[&str] = &["PATH", "TMPDIR"];
+/// Windows needs its system directory to start a process.
+#[cfg(windows)]
+const ENVIRONMENT: &[&str] = &["PATH", "SystemRoot", "TEMP", "TMP"];
+/// How a native run's Clang finds the Microsoft linker, headers and libraries.
+#[cfg(windows)]
+const NATIVE_ENVIRONMENT: &[&str] = &[
+    "INCLUDE",
+    "LIB",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "UCRTVersion",
+    "UniversalCRTSdkDir",
+    "VCINSTALLDIR",
+    "VCToolsInstallDir",
+    "WindowsSdkDir",
+    "WindowsSDKVersion",
+];
 
 // Language streams have a separate, smaller publication budget. Allow room
 // for escaped diagnostic text or a receipt, with a hard cap on each pipe.
@@ -23,10 +52,40 @@ impl std::fmt::Display for Unconfirmed {
 }
 impl std::error::Error for Unconfirmed {}
 
+#[cfg(unix)]
 fn expired() -> io::Error {
     io::ErrorKind::TimedOut.into()
 }
 
+/// The private temporary root of a native worker. The Unix ledger needs device
+/// and inode identities, so here nothing below the root is attributed: only a
+/// root that the worker itself emptied is removed.
+#[cfg(windows)]
+struct Inventory(super::super::super::native_scratch::Scratch);
+#[cfg(windows)]
+impl Inventory {
+    fn create() -> io::Result<Self> {
+        super::super::super::native_scratch::Scratch::create("unused", None).map(Self)
+    }
+
+    fn attach(&self, command: &mut Command) {
+        let root = self.0.path().parent().expect("scratch leaf has a parent");
+        // The linker does not accept every verbatim path as its temporary
+        // directory. An ordinary drive path names the same object.
+        let plain = root
+            .to_str()
+            .and_then(|path| path.strip_prefix(r"\\?\"))
+            .filter(|path| path.as_bytes().get(1) == Some(&b':'));
+        let root = plain.map_or(root, std::path::Path::new);
+        command.env("TEMP", root).env("TMP", root);
+    }
+
+    fn settle(self, _reclaim: Option<Instant>) -> io::Result<()> {
+        self.0.remove_empty()
+    }
+}
+
+#[cfg(unix)]
 fn collect(
     child: &mut Child,
     end: Instant,
@@ -75,19 +134,12 @@ fn collect(
     Err(expired())
 }
 
-/// `reclaim` is set only after a cancelled worker is reaped, both of its pipes
-/// are closed and no member of its process group remains. It then holds the end
-/// of the one shutdown allowance, which scratch cleanup shares.
-///
-/// Trust boundary: the compiler, the program and their descendants must stay in
-/// this group. A descendant that leaves it is neither seen nor contained.
-fn supervise(
+/// The same invocation without its deadline, for both kinds of supervisor.
+fn worker(
     options: &ExecutionOptions,
     policy: &CommandPolicy,
-    end: Instant,
     scratch: Option<&Inventory>,
-    reclaim: &mut Option<Instant>,
-) -> io::Result<(ExitStatus, [Vec<u8>; 2])> {
+) -> io::Result<Command> {
     let ExecutionInput::Source(source) = &options.input else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
@@ -95,10 +147,17 @@ fn supervise(
     // argument named --deadline-ms cannot select another supervisor.
     let mut command = Command::new(std::env::current_exe()?);
     command.env_clear();
-    for key in ["PATH", "TMPDIR"] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
+    let forward = |command: &mut Command, keys: &[&str]| {
+        for key in keys {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
         }
+    };
+    forward(&mut command, ENVIRONMENT);
+    #[cfg(windows)]
+    if options.native {
+        forward(&mut command, NATIVE_ENVIRONMENT);
     }
     if let Some(inventory) = scratch {
         inventory.attach(&mut command);
@@ -125,6 +184,47 @@ fn supervise(
     if !options.arguments.is_empty() {
         command.arg("--").args(&options.arguments);
     }
+    Ok(command)
+}
+
+/// The host's job holds the worker and every descendant from creation, and no
+/// member can leave it. `reclaim` has no use without an artifact ledger.
+#[cfg(windows)]
+fn supervise(
+    options: &ExecutionOptions,
+    policy: &CommandPolicy,
+    end: Instant,
+    scratch: Option<&Inventory>,
+    supervisor: Option<SupervisedCommandHook>,
+    _reclaim: &mut Option<Instant>,
+) -> io::Result<(ExitStatus, [Vec<u8>; 2])> {
+    let supervisor = supervisor.ok_or(io::ErrorKind::Unsupported)?;
+    let command = worker(options, policy, scratch)?;
+    supervisor(&command, end, LIMIT, SHUTDOWN).map_err(|(error, settled)| {
+        if settled {
+            error
+        } else {
+            io::Error::new(error.kind(), Unconfirmed)
+        }
+    })
+}
+
+/// `reclaim` is set only after a cancelled worker is reaped, both of its pipes
+/// are closed and no member of its process group remains. It then holds the end
+/// of the one shutdown allowance, which scratch cleanup shares.
+///
+/// Trust boundary: the compiler, the program and their descendants must stay in
+/// this group. A descendant that leaves it is neither seen nor contained.
+#[cfg(unix)]
+fn supervise(
+    options: &ExecutionOptions,
+    policy: &CommandPolicy,
+    end: Instant,
+    scratch: Option<&Inventory>,
+    _supervisor: Option<SupervisedCommandHook>,
+    reclaim: &mut Option<Instant>,
+) -> io::Result<(ExitStatus, [Vec<u8>; 2])> {
+    let mut command = worker(options, policy, scratch)?;
     if Instant::now() >= end {
         return Err(expired());
     }
@@ -168,6 +268,7 @@ fn supervise(
     }
 }
 
+#[cfg(unix)]
 fn shutdown_until(
     end: Instant,
     mut reaped: impl FnMut() -> io::Result<bool>,
@@ -191,7 +292,18 @@ fn shutdown_until(
     }
 }
 
-pub(super) fn run(options: &ExecutionOptions, policy: &CommandPolicy, ms: u64) -> Result<(), u8> {
+pub(super) fn run(
+    options: &ExecutionOptions,
+    policy: &CommandPolicy,
+    ms: u64,
+    supervisor: Option<SupervisedCommandHook>,
+) -> Result<(), u8> {
+    #[cfg(windows)]
+    if supervisor.is_none() {
+        return Err(refuse(
+            "command deadlines on Windows require the semaprax-full toolchain CLI",
+        ));
+    }
     cli::help::mark_program_exit_status();
     let end = Instant::now() + Duration::from_millis(ms);
     // The parent retains the root and ledger identities. The worker records
@@ -202,7 +314,14 @@ pub(super) fn run(options: &ExecutionOptions, policy: &CommandPolicy, ms: u64) -
         None
     };
     let mut reclaim = None;
-    let result = supervise(options, policy, end, scratch.as_ref(), &mut reclaim);
+    let result = supervise(
+        options,
+        policy,
+        end,
+        scratch.as_ref(),
+        supervisor,
+        &mut reclaim,
+    );
     let unconfirmed =
         matches!(&result, Err(e) if e.get_ref().is_some_and(|inner| inner.is::<Unconfirmed>()));
     let retained = match scratch {
@@ -279,6 +398,7 @@ mod tests {
         std::fs::remove_dir(a).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn shutdown_waits_for_both_and_bounds_unconfirmed_reaping() {
         let mut polls = 0;

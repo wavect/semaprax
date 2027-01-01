@@ -1,10 +1,45 @@
 # Remove repeated reads and polling from the first proof
 
-Status: implemented, **not yet measured**. The numbers quoted here come from
-the [previous run](contract-overlap.md) and explain the choice of changes.
-Do not cite a speedup until the comparison below has been run and its raw
-samples are committed. [#3957](https://github.com/wavect/semaprax/issues/3957)
-stays open until then.
+Status: the new scheduler improved both edits on the Apple M3 Pro.
+It did **not** shorten the first proof. [#3957](https://github.com/wavect/semaprax/issues/3957)
+remains open. [Every observation](contract-first-proof-macos.json) includes
+the tool identities, all three rotated rounds per lane and separate profiles.
+
+## Measurements
+
+The repeated comparison used the [preceding optimized binary](contract-overlap.md)
+(`e044c7d32032`) and `09c740b724` (`3d14cf2adc75`) in that order for
+default and reverse order for prepared. Both used the same external SSD,
+macOS arm64, opt-level 2, 64 codegen units and LTO off. There were unrelated
+compiler changes between builds. Times are medians in ms. Peaks in MiB
+are the maximum sampled tree and the kernel peak for the leader.
+
+| Sequence | First | Overflow | Repair | Tree | Leader |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier default session | 407.24 | 145.35 | 68.65 | 104.6 | 94.2 |
+| New default session | 417.75 | 114.10 | 48.72 | 110.7 | 94.4 |
+| New default fresh | 314.26 | 353.90 | 304.33 | 178.3 | 162.5 |
+| AILANG alongside new default | 54.84 | 78.65 | 48.81 | 62.9 | 36.4 |
+| Earlier prepared session | 348.94 | 142.37 | 69.80 | 106.8 | 70.6 |
+| New prepared session | 369.50 | 121.14 | 50.39 | 108.1 | 72.7 |
+| New prepared fresh | 253.41 | 299.75 | 248.04 | 180.3 | 145.0 |
+| AILANG alongside new prepared | 49.65 | 71.46 | 49.09 | 37.8 | 35.8 |
+
+The first run (`bench-*`) had opening medians of 404.89 and 338.51 ms in
+the two new sessions, including a separate fresh process that took 1,590 ms.
+That variance motivated the paired control (`paired-*`). The two runs are
+kept separate. All session receipts agreed byte for byte with their fresh
+counterparts and both new configurations agreed across rounds.
+
+In the first instrumented default proof, Python worker imports took 32.57 ms,
+Z3 import 75.50 ms, the background compiler snapshot 103.69 ms, graph
+generation including identity checks 145.56 ms and solver checks 0.83 ms.
+Prepared values were 32.84, 16.54, 47.29, 75.66 and 0.87 ms. These intervals
+overlap. The largest graph or interpreter child in either profile reached
+27.42 MiB by wait4. One timing sample per profile cannot establish causality.
+The original 295.34 ms session and sampled 196.4 MiB tree belong to a
+different run. The new paired session used less sampled memory than that
+historical run but slightly more than the paired control.
 
 ## What changed
 
@@ -62,8 +97,7 @@ fails if any child was not measured. Peaks of separate processes occur at
 different times. Their sum is an upper bound that also counts shared pages
 repeatedly, not a tree measurement. AILANG children are still sampled only.
 
-Commit all rounds, including slower ones, and report the medians of
-each lane alongside executable digests.
+The raw file retains the slower rounds and complete executable digests.
 
 ## Regressions
 

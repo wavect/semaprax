@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "command_policy/deadline.rs"]
 mod deadline;
 #[path = "command_policy/policy_files.rs"]
@@ -55,6 +55,21 @@ const FILE_WRITE: &str = "fs.write";
 const CLOCK_READ: &str = "clock.read";
 const MAX_INPUT: usize = 65536;
 const MAX_POLICY: usize = 65536;
+
+/// Runs one command with the caller's stdin inside an operating-system lifetime
+/// boundary until the instant, with a byte limit for each output stream and a
+/// shutdown allowance. The command's explicit environment is complete. A
+/// failure says whether every process and both pipes are confirmed gone.
+///
+/// The Windows boundary needs the audited platform crate, on which the
+/// published compiler cannot depend, so the private toolchain supplies it.
+pub type SupervisedCommandHook =
+    fn(
+        &std::process::Command,
+        std::time::Instant,
+        u64,
+        std::time::Duration,
+    ) -> Result<(std::process::ExitStatus, [Vec<u8>; 2]), (std::io::Error, bool)>;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -398,7 +413,9 @@ fn permit_every_command_effect(program: &mut hir::ResolvedProgram) -> Result<(),
 pub(crate) fn run_with_policy(
     options: &ExecutionOptions,
     policy: &CommandPolicy,
+    private_host: Option<&super::super::PrivateHost>,
 ) -> Result<(), u8> {
+    let supervisor = private_host.and_then(|private| private.supervise_command);
     let ExecutionInput::Source(path) = &options.input else {
         return Err(refuse("single source required"));
     };
@@ -408,10 +425,14 @@ pub(crate) fn run_with_policy(
         if policy.caps.split(',').any(|name| name == FILE_WRITE) {
             return Err(refuse("fs.write cannot run under --deadline-ms"));
         }
-        #[cfg(unix)]
-        return deadline::run(options, policy, _ms);
-        #[cfg(not(unix))]
-        return Err(refuse("command deadlines require Unix process groups"));
+        #[cfg(any(unix, windows))]
+        return deadline::run(options, policy, _ms, supervisor);
+        #[cfg(not(any(unix, windows)))]
+        let _ = supervisor;
+        #[cfg(not(any(unix, windows)))]
+        return Err(refuse(
+            "command deadlines require Unix process groups or Windows jobs",
+        ));
     }
     let plan = plan(policy)?;
     if plan.flow.is_some() && policy.journal.is_some() {

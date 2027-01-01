@@ -1857,7 +1857,9 @@ For an inconclusive postcondition in the acyclic scalar word profile,
 the checker first tries the known domain input for a concrete failure.
 If still undecided, it retries the complete query once with direct SMT.
 The new solver gets the same time and resource limits. A counterexample
-still requires replay. A second unknown blocks later guarantees. The
+still requires replay. After a second unknown it can [evaluate bounded
+inputs](CALL_PROOF.md#evaluate-inputs-after-an-unknown). If that is also
+inconclusive, later guarantees stay blocked. The
 [request reducer](../../examples/request-web/README.md) checks an earlier
 guarantee before exposing a wrong cancellation at the next clause.
 

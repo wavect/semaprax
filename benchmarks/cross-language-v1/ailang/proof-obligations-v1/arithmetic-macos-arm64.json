@@ -1,0 +1,522 @@
+{
+  "authority": "none",
+  "budgets": {
+    "process_timeout_seconds": 60,
+    "runs_per_case": 1,
+    "stream_limit_bytes": 4194304
+  },
+  "cases": {
+    "application_calendar.false": {
+      "ailang": {
+        "claim": "no_full_proof",
+        "functions": {
+          "days": {
+            "category": "assumed_helper",
+            "reason": "unproved leap",
+            "reported": "verified"
+          },
+          "leap": {
+            "category": "refuted_unreplayed",
+            "model": [
+              {
+                "name": "result",
+                "sort": "Bool",
+                "value": "true"
+              },
+              {
+                "name": "y",
+                "sort": "Int",
+                "value": "500"
+              }
+            ],
+            "reason": "counterexample",
+            "runtime_replay": {
+              "call": "if leap(500) then 1 else 0",
+              "observed": {
+                "clause": "(result == ((((y % 4) == 0) && ((y % 100) != 0)) || ((y % 400) == 0)))",
+                "function": "leap",
+                "kind": "violated",
+                "phase": "ensures"
+              },
+              "status": "inconclusive"
+            }
+          }
+        },
+        "process": {
+          "exit": 1,
+          "leader_wait4_peak_kib": 44384,
+          "sampled_tree_peak_kib": 66080,
+          "stderr_sha256": "sha256:f2cc5d901e7159eece8d2353b54a665b75832a63a38032ea2ea8656f83557843",
+          "stdout_sha256": "sha256:f536bdecca55ab47e5265c52b6397dcd79735440dfbf5ae77e8893523a2e63cb",
+          "wall_ns": 61814792
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "days": null,
+        "leap": false
+      },
+      "contradictions": [],
+      "kind": "false",
+      "semaprax": {
+        "claim": "no_full_proof",
+        "functions": {
+          "days": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:0834dd2d084d23dd62a9812f8db1f42c293a81e4aa5cb6b0f0bbe44dd620aaa9"
+              }
+            ]
+          },
+          "leap": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ec90394caae62a94a8a74fa5b2ab835b7e61ad58ab0d8cce13f01f4cf265b72e"
+              }
+            ]
+          }
+        },
+        "process": {
+          "exit": 3,
+          "leader_wait4_peak_kib": 403056,
+          "sampled_tree_peak_kib": 421056,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:6739398e38b8bbe3982876423c3b7905eb6af935c65388afdd8f1a8f069b2867",
+          "wall_ns": 609552916
+        }
+      },
+      "source": {
+        "ailang": "sha256:9a696c2103744f08fba8bf84f94729ad5c00556159beb3ac3c070e70b55417de",
+        "semaprax": "sha256:6802a1eee3f72827137c5e1b5994b30cfd0cbf7314b099cdd38b0b7c6249e856"
+      }
+    },
+    "application_calendar.true": {
+      "ailang": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 39952,
+          "sampled_tree_peak_kib": 66784,
+          "stderr_sha256": "sha256:f2cc5d901e7159eece8d2353b54a665b75832a63a38032ea2ea8656f83557843",
+          "stdout_sha256": "sha256:defad1811283e52671466fd6afab624569e10286a29701a964dc8c7f42e4ccae",
+          "wall_ns": 56081584
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "days": true,
+        "leap": true
+      },
+      "contradictions": [],
+      "kind": "true",
+      "semaprax": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 402000,
+          "sampled_tree_peak_kib": 417488,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:35db4c1fd4d07d32674c8c5a15afb671c3bb3654f170731b05f3b79579fc73dd",
+          "wall_ns": 424233791
+        }
+      },
+      "source": {
+        "ailang": "sha256:75e34e3d83680532496aab456742369d68c8cf5fb71e8a963d53f80d5f9c9e6e",
+        "semaprax": "sha256:6c06fcffc156d634612a5fb4d3adcd132a55bb685380f67fe9a4312d3e4e0ab2"
+      }
+    },
+    "application_calendar.weak": {
+      "ailang": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 39888,
+          "sampled_tree_peak_kib": 2160,
+          "stderr_sha256": "sha256:f2cc5d901e7159eece8d2353b54a665b75832a63a38032ea2ea8656f83557843",
+          "stdout_sha256": "sha256:c47f8104862017c8979d6a71d3617c47ed8011f65c02e55aa82efed462886787",
+          "wall_ns": 53736792
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "days": true,
+        "leap": true
+      },
+      "contradictions": [],
+      "kind": "weak",
+      "semaprax": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 393248,
+          "sampled_tree_peak_kib": 408448,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:520c56712a7a81d83e85a31de7a6ba78eb067d6ef039bf34f2960ea753d5d306",
+          "wall_ns": 383528875
+        }
+      },
+      "source": {
+        "ailang": "sha256:5a8df23d412cfadc0e37f62b7871034ec67f564f6b838b13c68bf65796078043",
+        "semaprax": "sha256:e1cd648e2cf3f0599d2b544d95fc04d0dc862a4da6da4b1fbc40cf16d609465c"
+      }
+    },
+    "failure_path.false": {
+      "ailang": {
+        "claim": "no_full_proof",
+        "functions": {
+          "share": {
+            "category": "refuted_unreplayed",
+            "model": [
+              {
+                "name": "result",
+                "sort": "Int",
+                "value": "-1"
+              },
+              {
+                "name": "parts",
+                "sort": "Int",
+                "value": "0"
+              }
+            ],
+            "reason": "counterexample",
+            "runtime_replay": {
+              "call": "share(0)",
+              "observed": {
+                "kind": "runtime_failure",
+                "reason": "Error: execution failed: RT001: integer division by zero at $SCRATCH/division.ail:5:7"
+              },
+              "status": "inconclusive"
+            }
+          }
+        },
+        "process": {
+          "exit": 1,
+          "leader_wait4_peak_kib": 40976,
+          "sampled_tree_peak_kib": 2320,
+          "stderr_sha256": "sha256:04ce83133a5592041ed47a642103c0a5c6e31762862bce8f7cd8d0ba788240c5",
+          "stdout_sha256": "sha256:e72d9a03354978c092821caf036700907cf8b523f0f1f07dd5b8aff5d93d50c9",
+          "wall_ns": 49720750
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "share": false
+      },
+      "contradictions": [],
+      "kind": "false",
+      "semaprax": {
+        "claim": "no_full_proof",
+        "functions": {
+          "share": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 4,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:4647425b6b717015f1a6bb755a3e5c4e22baa7bc77a0151cf404de98fee21da2"
+              }
+            ]
+          }
+        },
+        "process": {
+          "exit": 3,
+          "leader_wait4_peak_kib": 392960,
+          "sampled_tree_peak_kib": 411968,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:33c17d9dbbdc94a62e1e5a086846e21344f5b9e2166f54d5bdebf8524d6bfa80",
+          "wall_ns": 450662292
+        }
+      },
+      "source": {
+        "ailang": "sha256:ab9f3be2fa619610426dd03d1eb634f3a424070295b8a1b39bb74322776a6822",
+        "semaprax": "sha256:5c2f5db734ba49bf4795adfe01902f30134a944cc1f2efec50d3dba01f69f944"
+      }
+    },
+    "failure_path.true": {
+      "ailang": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 37360,
+          "sampled_tree_peak_kib": 39264,
+          "stderr_sha256": "sha256:04ce83133a5592041ed47a642103c0a5c6e31762862bce8f7cd8d0ba788240c5",
+          "stdout_sha256": "sha256:eb8169896aa40d8a03c91a8fd36d9af7a34d7682e94eaa9647a85704f97c775c",
+          "wall_ns": 59363333
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "share": true
+      },
+      "contradictions": [],
+      "kind": "true",
+      "semaprax": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 403792,
+          "sampled_tree_peak_kib": 419280,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:fb39a11204ff94d8c9574d33702e9b87dafaad9ad2fb9e5d865ba7fe2a80943d",
+          "wall_ns": 555774458
+        }
+      },
+      "source": {
+        "ailang": "sha256:6fc9a089318ef6a77b22f268a2bb791c98003581aa1c914a1ce64c5027a4d76f",
+        "semaprax": "sha256:cea272a6e66d4fd6389f7154040b3e06d9f3e7c1a92b38b583c204b31f0cbc76"
+      }
+    },
+    "failure_path.weak": {
+      "ailang": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 37168,
+          "sampled_tree_peak_kib": 70208,
+          "stderr_sha256": "sha256:04ce83133a5592041ed47a642103c0a5c6e31762862bce8f7cd8d0ba788240c5",
+          "stdout_sha256": "sha256:5a77e72a39c191c8f4d34d6dab112d005c238e5dd9fc68a87ab2169b1e944ee9",
+          "wall_ns": 50553958
+        }
+      },
+      "bounded": {},
+      "checked_semantics": {
+        "share": true
+      },
+      "contradictions": [],
+      "kind": "weak",
+      "semaprax": {
+        "claim": "all_targets_proved",
+        "functions": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "process": {
+          "exit": 0,
+          "leader_wait4_peak_kib": 394480,
+          "sampled_tree_peak_kib": 409904,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:15dacfb698716bd600295cd70d8fa30bb00b2f14ccfbb4013fdde716c3775ddf",
+          "wall_ns": 380283875
+        }
+      },
+      "source": {
+        "ailang": "sha256:4089e934c691afef332ea22df46dd93479d7f6ab3cfa93708e557d94f88e3406",
+        "semaprax": "sha256:873b16dd1570986cba644fb654cadcdfae619c9bd907b48270c2d6fadbe429e4"
+      }
+    }
+  },
+  "complete_selection": false,
+  "contradictions": [],
+  "controls": {},
+  "schema": "semaprax.matched-obligation-matrix.v1",
+  "selection": [
+    "application_calendar",
+    "failure_path"
+  ],
+  "semaprax_deficits": [],
+  "semaprax_tool_inventory": {
+    "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+    "review": {
+      "action_records.py": "sha256:166b37c15283e22088c3544a94808b10bab2bb7e2955f7fafe6c3ed9933e2736",
+      "against.py": "sha256:1579a909633e5b34df411f93a4090c1ecd4bda1742f13bfea7be91e2efc63bad",
+      "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+      "body_proof.py": "sha256:a20624455567b3e475d95ed2d8fd4be02bdccfd6da8accd1d72e02721bc8d0ff",
+      "body_replay.py": "sha256:47bfddab668ddfea7c7725721d4950b64732cdfabf6ba6961295a4bc4d6131a8",
+      "body_terms.py": "sha256:8dcd5d5fd63362384a12d62192d02a444cdd469d9253cb455b03c6bdb866fcae",
+      "call_eval.py": "sha256:95d04a327bf2ea04d1270ffc5d28b300f5ae19159c163ef8d6239bdbfdbbccbf",
+      "call_inventory.py": "sha256:871682a54746ee2233ccfd1aaa345bb781b1f3739a0d9f764d8c8ecedbc66d3f",
+      "call_proof.py": "sha256:52d06d899e2b3750d8f03ada0c4f036219507eb986db2e2e189886cb0688b5e6",
+      "call_replay.py": "sha256:051fdd8e368685fe54b806d2d3493792477274f536c488a9851d2ceca7aeb592",
+      "call_terms.py": "sha256:14a69672a87e8e81a8cb1aa6ceebcfe118f1ca786add511f3d510ed29414ddf7",
+      "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+      "compiler_reads.py": "sha256:07cd78f4a4e35fa9d130eaf434577af143edb60de4a3272e7aed82b4c65a4616",
+      "compiler_session.py": "sha256:2d91e5d58e40e947e591adcba876c08d66da108ec053bde78e7262bcaf71cc61",
+      "compiler_verify.py": "sha256:7137421a0b5c1ef555c5fa14ed56587756e46ecd4c9eb79396a35fbc902f0c29",
+      "contract_exercise.py": "sha256:3705e59dc93bdb036e49d8ef79570cd5783dd3caa9faf729560807cf35ee3a0c",
+      "contract_explain.py": "sha256:1a9f06e6a3a00faa14ebd63945b30c78be1853fa3ab6bbcbd23be11c2f7cee86",
+      "contract_faults.py": "sha256:be12326b65fe6c0d17b47e983054d536bfe2e532119afe3a47da2e877268e2fd",
+      "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+      "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+      "exercise_induction.py": "sha256:138fa86fe574a978635185078e76bfd0aa8762f2e7d17c206c39879112b8d08a",
+      "exercise_inputs.py": "sha256:3a28a423f393af16d1baa20d2a90f8b55f96a65af6106141372d156aa9a4c7a0",
+      "exercise_record_result.py": "sha256:9bcc08242f6afadf2744159e54e143ad256ea77b14e3c6428e6568b7f8620393",
+      "exercise_record_run.py": "sha256:f5a43a6a544dd0b07de1fb15926c0fee1b5c33bfd681701eb1c0544e4de8caba",
+      "exercise_record_scalar.py": "sha256:c9bb572c1f16bf642726b3c70f07764c04ae7e29c5c01705726b47282f1683b1",
+      "exercise_record_values.py": "sha256:a94c5f57fbbdf570448fe7ace109604c651b65b89950991072a1495f93a0ba23",
+      "exercise_records.py": "sha256:29a26f325a5994807382ded33214ee9c7203a20120c1ce63cf5724fd501c2250",
+      "exercise_sampling.py": "sha256:6897ceab5f3b766763351ab47b4bbfbe4c9f4184ad67ba47da1999f0f3c86316",
+      "exercise_tuple.py": "sha256:9e22b877a66ac1167521d48a87359bd2d80eaab7f0e0f48f38d7452b1ab784fb",
+      "exercise_variants.py": "sha256:e60a8d5b7452d072bb3a77b05bb237007711a4e610ecb174523c6a3b766981ac",
+      "fault_difference.py": "sha256:d94ee38c0d38cdd7766e8ee24308f6b21dd5dd98ba1c4051800366a8ad67f967",
+      "fault_manifest.py": "sha256:38eaa455454660d8b97aa5d7c257e975b90bc022037919553bc20df6e4664fea",
+      "float_contracts.py": "sha256:5749b47592bd9576b1fe072189bc41e343b811bedbb5e3ed338f9ba32f6e00eb",
+      "float_replay.py": "sha256:254ee41ff28801f769458c460da2784ffe2c7961f3cea0d9aa71ebad1a02c25c",
+      "float_terms.py": "sha256:7dbad5bf1ce8c042b41e1b14670efba6e0672ab1844e89408d0a2fa4078d959b",
+      "fold_contracts.py": "sha256:55f7908d0657f367dc057c50a5a5cd745fd514e9b3854a4f2d1c253be490d4e5",
+      "fold_math.py": "sha256:8cd938262a1c9b19d79f5a6610277cb4ca768dd781bf4153439b4590f91237a4",
+      "fold_replay.py": "sha256:ba2377d9425b3d9cbbe226353a92bc7030d59d11b8e2f9fc634e1f66b417e852",
+      "fold_shape.py": "sha256:87d0d7f6564d2c610ca63fadad344fd8670237685583700f0d4c15dacca43402",
+      "graph_batch.py": "sha256:838739f89ecad5d901e5c66350f635840465653e9ae235b15bce2f60b13b0dcc",
+      "impact.py": "sha256:0437a2130066b9408bb47e0a8c97e0cd9b63350c6470a39583ebe1bab1cfecaf",
+      "induct_variants.py": "sha256:2778570b0382df17efa81c42d49609738431b3ceed0f92d52954ec654763bc3d",
+      "induction.py": "sha256:2c4dfcf290fa21dee6851a7d7e53f4589aadd44c325b78d3f8f434b12a84a8f0",
+      "induction_replay.py": "sha256:49f0c91a5bf1109b6c9f49a317dc142db91213912d0ce6e1e6294b374e84956a",
+      "induction_terms.py": "sha256:b1a50f1cb4728f4009c26475411cb6dbbf724d99f23b56d5e8ba301cd2beeae4",
+      "list_clone.py": "sha256:e71e6c192b9635fd96fff5f74250d34ddf20db99fec6e5b750491a3b7d956dc0",
+      "list_contracts.py": "sha256:7528f2e6b84371af2817cfdd51f55144eb49aca8f7cefeb2dc16a97960f2ff5e",
+      "list_law_induction.py": "sha256:7585d0c9498acff403039af126caacd227aeff36d1d178164e2c575ae84d4dde",
+      "list_law_replay.py": "sha256:bce8db3873cf9e7f85207a34bd2e771d0b2e21caa666296634643d1d135a5d04",
+      "list_law_shape.py": "sha256:5d36634392722258057cbcc3e80511e36948500fee6c441a584e7d24721f8b6d",
+      "list_laws.py": "sha256:c575241d89c3e6cdd6b5b6f1b1e9ef7266aa2c9a49a392760d95c69c6e4cb8ef",
+      "list_lookup.py": "sha256:55e834e30f2f953a9aa0154eca1dde19673d25201369b5b658868bca6201feed",
+      "list_replay.py": "sha256:7e10ea83319a8f4c4ad092c74cb51c44e66b87dc4d522af55caacc678f91c73b",
+      "map_contracts.py": "sha256:0b8e330c71a994d03fed06995ab1def063bc6840273b0dbd4da45d69e9a31e54",
+      "map_replay.py": "sha256:7b9baa9b2bea471a1e781e8ec145e6b09d0a031bfd4db02f45fc46de7dc9cfcd",
+      "map_terms.py": "sha256:d3dda8c88c7808676c192fae825481b5b6b0a9afc407ebffe5bd4b5a6c23ee6a",
+      "policy.py": "sha256:dd43461f6c66c6e938389252e2f479bfd64d7c919f425d9c3eb5bed7304a489c",
+      "preview_worker.py": "sha256:580b18b48e9a94dc77362031856208d1aa781e7f9e29a68953cf32d3faccc7f7",
+      "prove_body.py": "sha256:7f539a65f86be323d766dac15213eb916b0b47d11456444a32bfc1e4bb6d708c",
+      "prove_calls.py": "sha256:ed5dff35bb6fba60bc0b5c878eb1c9980b90481d3f956c069062189027cacd13",
+      "prove_induction.py": "sha256:553893afa9f067785d4fdbb692f022b1c201e9c4001b446d763cf4d0000459f6",
+      "range_contracts.py": "sha256:86ef62a5c4bb18e7ccbb6c19847b7e07439412c3471c3d73f86818bd2ea48806",
+      "range_shape.py": "sha256:35546cf82dd1e9cb0d3d2599b2286d5b4cef1b279b56eba8e073df8691236944",
+      "record_contracts.py": "sha256:47d9020670429613798a12d0490df0268e0ef7adedc0e91b71e6ed39a17b5196",
+      "record_induction.py": "sha256:8b7482b28779f50b066a68f75633d40d94c4894b53076646aa0a855253cbb722",
+      "record_replay.py": "sha256:c92ad7f38b05384698f011c0cf53f9b61120b85138e1c33af0cdc000a8c8f9c6",
+      "record_results.py": "sha256:9f416ee8ce88d9d2857437ea510a6f74ea83cc8c3395109fa3d7b729e35bb207",
+      "record_suffix.py": "sha256:df436a6115edb56a2a278b1e361bb5bae618fd9c1a1f6e6ff1f35eff2e374d7e",
+      "record_unique.py": "sha256:e265aafefbccdd4a7fa7b4a141ee4f03d6d516d2e3698b082fef7a1301a64922",
+      "record_utf8.py": "sha256:be25bc40baf8adc444f0b66754799c03882344f32bd8e5e0e85093d6c5ef6376",
+      "regression.py": "sha256:a47ac458c475404b2e62ba29558a318bc24fcfea1245eb5b4ef1d54b39f6733e",
+      "review.py": "sha256:8391b7bd5b448ebd24c9d05661ac246381aa61bcf398cb7f34075162d493f295",
+      "scalar_matches.py": "sha256:507843358ea8a0fd1055f4427034cd2d1a8065574c3630eedd29ca44fa332a1f",
+      "scalar_unique.py": "sha256:d1ee7cffdd177aa4c25b2eae33aaae2a0300d3b0a5c3390a5de1884df27cbf12",
+      "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608",
+      "text_list_contracts.py": "sha256:2c1c8c868f3585211d2b613a2cbf13a8a0a029e0053d7aeae1431ba66b5cd3e9",
+      "tuple_float.py": "sha256:3ec709901dbdc1228600128d544cf1bdcc897bbc6b6732fbc2117e0b4ffe5a3f",
+      "variant_calls.py": "sha256:dec4bce83a61a1f77730c90e3d2365ba07d5eeeddfead3af074463ad58709305",
+      "variant_terms.py": "sha256:25a9f7a30810fa810078c2346a430263ece74fd426e367121671debca8bd0db8",
+      "variant_unique.py": "sha256:1a8618e4340f8adfbe53b4cab17fc75cd9a8a93f7ff562aa0a7e9e35bd0c8cdc",
+      "variant_unique_replay.py": "sha256:c557fe3aedb1dbe2eeabaa781ef33ef29d3a1ed67e2c5abe80bcdf44d851f243",
+      "verify_contracts.py": "sha256:546d7eaa336c2df2c168657f3a97424dc98c86fb5f5a25311909fa1b2d19a919"
+    },
+    "solver": {
+      "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+      "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+      "package": "5.5.0.0",
+      "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+    }
+  },
+  "summary": {
+    "ailang": {
+      "categories": {
+        "assumed_helper": 1,
+        "bounded_proof": 0,
+        "refuted_replayed": 0,
+        "refuted_unreplayed": 2,
+        "runtime_only": 0,
+        "static_proof": 6,
+        "timeout": 0,
+        "tool_error": 0,
+        "unknown": 0,
+        "unsupported": 0
+      },
+      "denominator": 9,
+      "max_leader_peak_kib": 44384,
+      "unmeasured_processes": 0,
+      "verification_wall_ns": 331271209
+    },
+    "semaprax": {
+      "categories": {
+        "assumed_helper": 0,
+        "bounded_proof": 0,
+        "refuted_replayed": 3,
+        "refuted_unreplayed": 0,
+        "runtime_only": 0,
+        "static_proof": 6,
+        "timeout": 0,
+        "tool_error": 0,
+        "unknown": 0,
+        "unsupported": 0
+      },
+      "denominator": 9,
+      "max_leader_peak_kib": 403792,
+      "unmeasured_processes": 0,
+      "verification_wall_ns": 2804036207
+    }
+  },
+  "tools": {
+    "ailang": "sha256:ddc2837c53bb51325b81c0e50191119b86c886bcbf22ca44e13c98ac6721bb10",
+    "ailang_wrapper": "sha256:fb2a2122d1072f2b89525a81ec15f49f0ab36aa3565d72c2493ec2f8c5ca147b",
+    "compare": "sha256:d796c6ab3a246e680e8cd2cb172311dc9bd8fdd3a2a6844cbf31b1ba9e122533",
+    "compiler": "sha256:1ec27c20fd90db25dd9bef1f70c4edf688d331b16368360e557629aa12682179",
+    "matrix": "sha256:c7de2189fe9272a547ba7ca2f3a6ac8f36b8ef325afc0af31ba9d5eeb98688ec",
+    "matrix_cases": "sha256:b65851229a7291fd50945140353e6dacc33a2a6cf58b364d9b26b4d16e7344c9",
+    "meter": "sha256:0dd703c0c071988b5ea33f61dc7084facc0e64a614593b0729601d5777b056a3",
+    "path_z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5",
+    "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+    "verifier_entry": "sha256:546d7eaa336c2df2c168657f3a97424dc98c86fb5f5a25311909fa1b2d19a919",
+    "witness": "sha256:0c88897252dd80362490e07abdbfecef9d8647360c7c83720d323a557f21d52c"
+  },
+  "versions": {
+    "ailang": "AILANG v1.10.0\nCommit: 819838b\nFull:   819838b64e6dfe24e0d2aeba010c2f64966ff70c\nBuilt:  2026-12-29T19:07:39Z\n\nThe AI-First Programming Language\nCopyright (c) 2025-2026",
+    "path_z3": "Z3 version 4.12.5 - 64 bit"
+  }
+}

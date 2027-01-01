@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Opt-in Unix command-policy deadline, output and process cleanup checks."""
+"""Opt-in command-policy deadline, output and process cleanup checks.
 
+SPX is the CLI under test. On Windows it must be semaprax-full, and the
+containment case needs rustc on PATH to build its stalled compiler and host.
+"""
+
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -26,7 +31,46 @@ NESTED = ECHO.replace("stdout_append(view)", "helper(view)").replace(
 )
 
 
+WINDOWS = os.name == "nt"
+# Compiling with the Microsoft linker can take longer than the Unix allowance.
+SETTLES = "25000" if WINDOWS else "10000"
+# Stands in for Clang or Node: records itself and a child, then stalls.
+STALLED_TOOL = """
+use std::process::{id, Command};
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("descendant") {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        return;
+    }
+    let root = std::path::Path::new(r#"@ROOT@"#);
+    let this = std::env::current_exe().unwrap();
+    let mut child = Command::new(this).arg("descendant").spawn().unwrap();
+    std::fs::write(root.join("parent.pid"), id().to_string()).unwrap();
+    std::fs::write(root.join("child.pid"), child.id().to_string()).unwrap();
+    child.wait().unwrap();
+}
+"""
+
+
+def write(path, text):
+    # No newline translation: sources are the same bytes on every host.
+    path.write_bytes(text.encode("utf-8"))
+
+
 def alive(pid):
+    if WINDOWS:
+        # os.kill would end the process. Ask only for the right to wait.
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return False
+        try:
+            return kernel.WaitForSingleObject(handle, 0) == 0x102
+        finally:
+            kernel.CloseHandle(handle)
     try:
         os.kill(pid, 0)
         return True
@@ -35,12 +79,12 @@ def alive(pid):
 
 
 @unittest.skipUnless(
-    os.name == "posix"
+    os.name in ("posix", "nt")
     and SPX
     and Path(SPX).is_absolute()
     and TMPDIR
     and Path(TMPDIR).is_absolute(),
-    "Unix and absolute SPX and TMPDIR required",
+    "Unix or Windows and absolute SPX and TMPDIR required",
 )
 class CommandDeadline(unittest.TestCase):
     def test_nested_success_denial_and_deadline_input(self):
@@ -49,7 +93,7 @@ class CommandDeadline(unittest.TestCase):
         ) as work:
             root = Path(work).resolve()
             source, policy = root / "app.spx", root / "policy.json"
-            source.write_text(NESTED)
+            write(source, NESTED)
             policy.write_text(json.dumps(POLICY))
 
             def command(caps=CAPS, deadline="10000", *extra):
@@ -69,7 +113,7 @@ class CommandDeadline(unittest.TestCase):
             modes = [(), ("--native",), ("--wasm",)]
             for mode in modes:
                 out = subprocess.run(
-                    command(CAPS, "10000", *mode),
+                    command(CAPS, SETTLES, *mode),
                     input=SECRET,
                     cwd=root,
                     capture_output=True,
@@ -79,7 +123,7 @@ class CommandDeadline(unittest.TestCase):
                 self.assertEqual(out.stdout, SECRET * 2)
                 self.assertEqual(out.stderr, b"")
                 denied = subprocess.run(
-                    command("none", "10000", *mode),
+                    command("none", SETTLES, *mode),
                     input=SECRET,
                     cwd=root,
                     capture_output=True,
@@ -202,6 +246,76 @@ class CommandDeadline(unittest.TestCase):
                         process.kill()
                         process.communicate(timeout=5)
 
+    @unittest.skipUnless(WINDOWS and os.environ.get("SPX_PUBLIC"), "Windows public CLI")
+    def test_public_windows_cli_refuses_before_reading_inputs(self):
+        public = Path(os.environ["SPX_PUBLIC"])
+        self.assertTrue(public.is_absolute() and public.is_file())
+        out = subprocess.run(
+            [str(public), "run", "missing.spx", "--caps", "none", "--policy",
+             "missing.json", "--deadline-ms", "1000"],
+            capture_output=True, timeout=15,
+        )
+        self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+        self.assertIn(b"require the semaprax-full toolchain CLI", out.stderr)
+
+    @unittest.skipUnless(WINDOWS, "Windows job containment")
+    def test_windows_job_ends_a_stalled_tool_and_its_child(self):
+        with tempfile.TemporaryDirectory(
+            prefix="command-deadline-job-", dir=TMPDIR
+        ) as work:
+            root = Path(work).resolve()
+            write(root / "app.spx", NESTED)
+            (root / "policy.json").write_text(json.dumps(POLICY))
+            write(root / "stalled.rs", STALLED_TOOL.replace("@ROOT@", str(root)))
+            tools = root / "tools"
+            tools.mkdir()
+            subprocess.run(
+                ["rustc", "stalled.rs", "-o", str(tools / "node.exe")],
+                cwd=root,
+                check=True,
+                timeout=120,
+            )
+            (tools / "clang.exe").write_bytes((tools / "node.exe").read_bytes())
+            scratch = root / "scratch"
+            scratch.mkdir()
+            env = dict(
+                os.environ, PATH=str(tools), TEMP=str(scratch), TMP=str(scratch)
+            )
+            records = [root / "parent.pid", root / "child.pid"]
+            for mode, retained in (("--wasm", False), ("--native", True)):
+                for record in records:
+                    record.unlink(missing_ok=True)
+                # Keep stdin at its end, so only the tool can stall the worker.
+                out = subprocess.run(
+                    [
+                        SPX,
+                        "run",
+                        "app.spx",
+                        "--caps",
+                        CAPS,
+                        "--policy",
+                        "policy.json",
+                        mode,
+                        "--deadline-ms",
+                        "6000",
+                    ],
+                    input=SECRET,
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    timeout=20,
+                )
+                self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+                self.assertIn(b"deadline exceeded", out.stderr)
+                self.assertNotIn(b"termination unconfirmed", out.stderr)
+                self.assertNotIn(SECRET, out.stderr)
+                self.assertNotIn(str(root).encode(), out.stderr)
+                self.assertEqual(b"scratch retained" in out.stderr, retained)
+                # The supervisor settles the job before it reports.
+                pids = [int(record.read_text()) for record in records]
+                self.assertFalse(any(alive(pid) for pid in pids), (mode, pids))
+
+    @unittest.skipIf(WINDOWS, "shell fixture")
     def test_native_interrupted_compiler_retains_unknown_scratch(self):
         with tempfile.TemporaryDirectory(
             prefix="deadline-scratch-", dir=TMPDIR
@@ -265,7 +379,7 @@ class CommandDeadline(unittest.TestCase):
         ) as work:
             root = Path(work).resolve()
             source, policy = root / "app.spx", root / "policy.json"
-            source.write_text(slow)
+            write(source, slow)
             policy.write_text(json.dumps(POLICY))
             checked = subprocess.run(
                 [SPX, "check", str(source)], cwd=root, capture_output=True, timeout=10
@@ -294,6 +408,7 @@ class CommandDeadline(unittest.TestCase):
             self.assertIn(b"deadline exceeded", out.stderr)
             self.assertNotIn(SECRET, out.stderr)
 
+    @unittest.skipIf(WINDOWS, "shell fixture")
     def test_wasm_host_and_its_child_are_reaped(self):
         with tempfile.TemporaryDirectory(
             prefix="command-deadline-node-", dir=TMPDIR

@@ -72,8 +72,7 @@ use source_execution::*;
 #[path = "cli/native_scratch_tests.rs"]
 mod native_scratch_tests;
 /// Explicit private-host hooks supplied only by the unpublished toolchain.
-/// Creates a project and returns the destination as spelled plus the
-/// template it published.
+/// Creates a project; returns the destination as spelled and its template.
 pub type NewProjectHook = fn(&[String]) -> Result<(PathBuf, &'static str), (String, u8)>;
 /// An embedding host's explicit override for cryptographically verifying
 /// bounded offline release material. When absent, the release command uses
@@ -92,6 +91,7 @@ pub type SourceAgentDevHook = fn(
 ) -> Result<(), (String, u8)>;
 #[allow(clippy::type_complexity)]
 pub struct PrivateHost {
+    pub supervise_command: Option<SupervisedCommandHook>,
     pub new_project: NewProjectHook,
     pub source_live: fn(&[String]) -> Result<String, (String, u8)>,
     pub source_agent_dev: Option<SourceAgentDevHook>,
@@ -777,7 +777,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Run => {
             let options = cli::execution::parse_run(&args[1..])?;
             if let Some(policy) = &options.command_policy {
-                return run_with_policy(&options, policy);
+                return run_with_policy(&options, policy, host);
             }
             run_selected_input(&options)
         }

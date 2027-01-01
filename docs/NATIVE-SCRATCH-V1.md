@@ -79,7 +79,9 @@ isolation is claimed.
 
 Status: implemented on Unix for `run --policy --native --deadline-ms`. Its
 regressions have not yet run on a hosted gate, so the hosted evidence above does
-not cover this section.
+not cover this section. Windows has no ledger: its supervisor removes only an
+empty private root and retains everything else
+([Windows rules](HOSTED-COMMAND-BUDGETS-V1.md#windows-job-containment)).
 
 A cancelled worker cannot clean up after itself. The supervisor therefore
 creates a private root with one ledger file and retains both identities. It gives

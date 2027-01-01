@@ -18,7 +18,7 @@ pub(super) mod project_program;
 pub(super) use status_meaning::{failure_sentence, status_meaning};
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
-pub(super) use command_policy::{print_case, run_with_policy};
+pub(super) use command_policy::{print_case, run_with_policy, SupervisedCommandHook};
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
     if args[0] == "interpret" && failure_site::selected(args) {

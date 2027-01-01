@@ -1,0 +1,212 @@
+"""Build the streaming verifier once and compare it with hashlib.
+
+This driver makes inputs, carries bytes and compares results. The program does
+all hashing, pin parsing and reporting itself.
+
+    SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR \
+        [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE]
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import selectors
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
+
+HERE = Path(__file__).resolve().parent
+OLD_LIMIT = 16 * 1024 * 1024
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def build(work):
+    spx = Path(os.environ["SPX"]).resolve()
+    project = work / "project"
+    shutil.copytree(HERE / "src", project / "src")
+    shutil.copyfile(HERE / "semaprax.toml", project / "semaprax.toml")
+    binary = work / "release-stream-verifier"
+    for command in (
+        ["check", "."],
+        ["test", "."],
+        ["build", "--manifest-path", "semaprax.toml", "--target", "native", "--output", binary],
+    ):
+        subprocess.run([spx, *command], cwd=project, check=True, timeout=600)
+    return binary
+
+
+def run(binary, *args, data=b""):
+    return subprocess.run(
+        [binary, *args], input=data, capture_output=True, timeout=600
+    )
+
+
+def run_pieces(binary, data, sizes):
+    """Write short chunks with one deadline, including blocked pipe writes."""
+    if os.name != "posix":
+        raise ValueError("segmented-write regression requires a POSIX pipe")
+    deadline = time.monotonic() + 600
+    with TemporaryFile(dir=binary.parent) as out, TemporaryFile(dir=binary.parent) as err:
+        with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=out, stderr=err, bufsize=0) as child:
+            try:
+                os.set_blocking(child.stdin.fileno(), False)
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdin, selectors.EVENT_WRITE)
+                    at = 0
+                    for size in sizes:
+                        if at == len(data):
+                            break
+                        end = min(at + size, len(data))
+                        while at < end:
+                            left = deadline - time.monotonic()
+                            if left <= 0 or not selector.select(left):
+                                raise subprocess.TimeoutExpired(child.args, 600)
+                            try:
+                                written = os.write(child.stdin.fileno(), data[at:end])
+                            except BlockingIOError:
+                                continue
+                            if written <= 0:
+                                raise OSError("input pipe made no progress")
+                            at += written
+                        time.sleep(0.002)
+                    assert at == len(data), "the pieces must cover the input"
+                child.stdin.close()
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(child.args, 600)
+                child.wait(timeout=left)
+            except BaseException:
+                child.kill()
+                child.wait()
+                raise
+            out.seek(0)
+            err.seek(0)
+            stdout, stderr = out.read(65537), err.read(65537)
+            if len(stdout) > 65536 or len(stderr) > 65536:
+                raise ValueError("program output exceeds the regression bound")
+            return subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+
+
+def report(status, size, digest):
+    return {
+        "schema": "semaprax.stream-verification.v1",
+        "status": status,
+        "bytes": size,
+        "sha256": digest,
+    }
+
+
+def accepted(done, status, size, digest):
+    assert done.returncode == 0 and done.stderr == b"", done
+    assert json.loads(done.stdout) == report(status, size, digest), done
+
+
+def refused(done, status, size, digest):
+    assert done.returncode == 3 and done.stdout == b"", done
+    assert json.loads(done.stderr) == report(status, size, digest), done
+
+
+def regression(binary):
+    source = random.Random(3991)
+    for size in (0, 1, 3, 55, 56, 63, 64, 65, 119, 120, 4095, 4096, 4097, 70_000):
+        data = source.randbytes(size)
+        accepted(run(binary, data=data), "measured", size, sha(data))
+
+    data = source.randbytes(200)
+    accepted(run_pieces(binary, data, [1] * 200), "measured", 200, sha(data))
+    data = source.randbytes(20_000)
+    sizes = [source.randrange(1, 300) for _ in range(20_000)]
+    accepted(run_pieces(binary, data, sizes), "measured", 20_000, sha(data))
+
+    data = source.randbytes(OLD_LIMIT + 4097)
+    digest, size = sha(data), len(data)
+    accepted(run(binary, digest, str(size), data=data), "verified", size, digest)
+    flipped = data[:-1] + bytes([data[-1] ^ 1])
+    refused(run(binary, digest, str(size), data=flipped), "digest-mismatch", size, sha(flipped))
+    short = data[:-1]
+    refused(run(binary, digest, str(size), data=short), "size-mismatch", size - 1, sha(short))
+
+    for args in (
+        [digest], [digest, str(size), "x"], [digest.upper(), "1"], [digest[:-1], "1"],
+        ["g" * 64, "1"], [digest, ""], [digest, "-1"], [digest, "01"], [digest, "1x"],
+        [digest, "1" * 16],
+    ):
+        done = run(binary, *args)
+        assert done.returncode == 2 and done.stdout == b"", (args, done)
+        assert done.stderr.startswith(b"usage: "), (args, done)
+
+    if os.name == "posix":
+        handle = os.open(HERE, os.O_RDONLY)
+        try:
+            done = subprocess.run([binary], stdin=handle, capture_output=True, timeout=60)
+        finally:
+            os.close(handle)
+        assert done.returncode == 2 and done.stdout == b"", done
+
+
+def real_archive(binary, path, digest, size):
+    """Use the supplied pin. On macOS/Linux measure only the verifier process."""
+    args = [binary, digest, str(size)]
+    peak = "unmeasured"
+    with path.open("rb") as archive:
+        started = time.monotonic()
+        if sys.platform in ("darwin", "linux"):
+            # Avoid reading or buffering the archive in the parent. Use files
+            # for the two small reports so a stalled pipe cannot block wait4.
+            with TemporaryFile(dir=binary.parent) as out, TemporaryFile(dir=binary.parent) as err:
+                with subprocess.Popen(args, stdin=archive, stdout=out, stderr=err) as child:
+                    while True:
+                        pid, status, usage = os.wait4(child.pid, os.WNOHANG)
+                        if pid:
+                            child.returncode = os.waitstatus_to_exitcode(status)
+                            break
+                        if time.monotonic() - started > 1800:
+                            child.kill()
+                            raise subprocess.TimeoutExpired(args, 1800)
+                        time.sleep(0.005)
+                    elapsed = time.monotonic() - started
+                    peak = str(usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024))
+                    out.seek(0)
+                    err.seek(0)
+                    done = subprocess.CompletedProcess(args, child.returncode, out.read(4097), err.read(4097))
+        else:
+            done = subprocess.run(args, stdin=archive, capture_output=True, timeout=1800)
+            elapsed = time.monotonic() - started
+    accepted(done, "verified", size, digest)
+    print(f"verified {size} bytes in {elapsed:.3f} s, peak RSS bytes {peak}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--archive", type=Path, action="append")
+    parser.add_argument("--sha256", action="append")
+    parser.add_argument("--size", type=int, action="append")
+    parser.add_argument("--scratch", required=True, type=Path, help="existing external scratch directory")
+    options = parser.parse_args()
+    given = [options.archive, options.sha256, options.size]
+    if len({len(v or []) for v in given}) != 1:
+        parser.error("--archive, --sha256 and --size go together")
+    if not options.scratch.is_absolute() or not options.scratch.is_dir():
+        parser.error("--scratch must be an existing absolute directory")
+    with TemporaryDirectory(dir=options.scratch, prefix="release-stream-") as scratch:
+        os.environ["TMPDIR"] = scratch
+        binary = build(Path(scratch))
+        regression(binary)
+        if options.archive is not None:
+            for archive, digest, size in zip(*given, strict=True):
+                real_archive(binary, archive, digest, size)
+    print("release stream verifier passed on native C")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run this verifier with Python assertions enabled")
+    main()

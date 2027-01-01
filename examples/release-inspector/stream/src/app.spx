@@ -1,0 +1,108 @@
+module release_stream.app;
+use type @id("release_stream.sha") from release_stream.sha256 as Sha;
+use function @id("release_stream.sha.initial") from release_stream.sha256 as initial;
+use function @id("release_stream.sha.zeros") from release_stream.sha256 as zeros;
+use function @id("release_stream.sha.absorb") from release_stream.sha256 as absorb;
+use function @id("release_stream.sha.rest") from release_stream.sha256 as rest;
+use function @id("release_stream.sha.finish") from release_stream.sha256 as finish;
+use function @id("release_stream.hex.shape") from release_stream.sha256 as digest_shape;
+use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
+use function @id("release_stream.hex") from release_stream.sha256 as to_hex;
+use function @id("release_stream.size") from release_stream.sha256 as parse_size;
+
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+// Exit codes: 0 measured or verified, 2 usage or failed read, 3 mismatch.
+@id("release_stream.pin_ok")
+fn pin_ok() -> bool
+    uses { process.args.read }
+{
+    let digest = arg_utf8(0usize);
+    let size = arg_utf8(1usize);
+    digest_shape(str_as_bytes(digest)) && parse_size(str_as_bytes(size)) >= 0
+}
+
+// Outcomes: 0 measured without a pin, 1 verified, 2 wrong size, 3 wrong digest.
+@id("release_stream.outcome")
+fn outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    if args_len() == 0usize { 0 } else { let wanted = arg_utf8(0usize); let size = arg_utf8(1usize); if parse_size(str_as_bytes(size)) != length { 2 } else { if digest_matches(digest, str_as_bytes(wanted)) { 1 } else { 3 } } }
+}
+
+@id("release_stream.status")
+fn status_text(verdict: i64) -> string
+{
+    match verdict { 0 => "measured", 1 => "verified", 2 => "size-mismatch", _ => "digest-mismatch", }
+}
+
+@id("release_stream.report")
+fn report(digest: Sha, length: i64, verdict: i64) -> string
+{
+    let status = string_concat("{\"schema\":\"semaprax.stream-verification.v1\",\"status\":\"", status_text(verdict));
+    let size = string_concat("\",\"bytes\":", string_from_i64(length));
+    let hash = string_concat(",\"sha256\":\"", to_hex(digest));
+    string_concat(string_concat(status, size), string_concat(hash, "\"}\n"))
+}
+
+// A mismatch report goes to stderr, so stdout holds accepted results only.
+@id("release_stream.publish")
+fn publish(digest: Sha, length: i64) -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let verdict = outcome(digest, length);
+    let text = report(digest, length, verdict);
+    let view = string_as_str(text);
+    let bytes = str_as_bytes(view);
+    if verdict < 2 { let written = stdout_write(bytes); 0 } else { let refused = stderr_write(bytes); 3 }
+}
+
+@id("release_stream.usage")
+fn usage() -> i64
+    uses { process.stderr.write }
+{
+    let message = "usage: release-stream-verifier [SHA256 SIZE] < ARCHIVE\n";
+    let view = string_as_str(message);
+    let written = stderr_write(str_as_bytes(view));
+    2
+}
+
+@id("release_stream.verify")
+fn verify() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let mut reader = stdin_stream_open();
+    let mut hash = initial();
+    let mut low = zeros();
+    let mut high = zeros();
+    let mut length = 0;
+    while !stdin_stream_eof(reader) {
+        let chunk = stdin_stream_chunk(reader);
+        let fill = length % 64;
+        let next_low = rest(low, high, fill, chunk, 0);
+        let next_high = rest(low, high, fill, chunk, 32);
+        hash = absorb(hash, low, high, fill, chunk);
+        length = length + i64_from_usize(byte_len(chunk));
+        low = next_low;
+        high = next_high;
+        reader = stdin_stream_next(reader);
+        0
+    }
+    publish(finish(hash, low, high, length), length)
+}
+
+// The pin is checked before any input is read.
+@id("release_stream.command")
+fn command() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let count = args_len();
+    let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
+    if accepted { verify() } else { usage() }
+}
+
+@id("release_stream.app.main")
+fn main() -> i64
+{
+    0
+}

@@ -16,7 +16,8 @@ profile. The [completion matrix](COMPLETION-MATRIX.md) owns status. The generate
 `semaprax help library all` prints the catalog, and
 `semaprax help library <module|name|stable-id>` selects a compact exact entry
 from its JSON companion. `tests/project.rs::standard_library` is the executable
-gate.
+gate. In a checkout, the [reference module comparison](../scripts/surface_audit/REFERENCE_MODULES.md)
+lists operations, examples and gaps against AILANG's 17 stable modules.
 
 
 ## Released library evidence

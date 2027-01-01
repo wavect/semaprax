@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "field-work"
+version = "0.1.0"
+
+[modules]
+entry = "fieldwork.domain"
+sources = ["src/domain.spx", "src/tests.spx"]
+tests = ["fieldwork.tests"]
+
+[exports]
+web = ["fieldwork.entry.assignment", "fieldwork.entry.condition", "fieldwork.entry.matches", "fieldwork.entry.pack", "fieldwork.entry.reading", "fieldwork.entry.upgrade", "fieldwork.entry.valid", "fieldwork.may_submit", "fieldwork.outbox.acknowledge", "fieldwork.outbox.acknowledged", "fieldwork.outbox.can_capture", "fieldwork.outbox.capture", "fieldwork.outbox.next", "fieldwork.outbox.pending", "fieldwork.outbox.slot", "fieldwork.outbox.valid", "fieldwork.seal.step", "fieldwork.sync.lookup", "fieldwork.sync.reply", "fieldwork.team_allows"]

@@ -1,10 +1,16 @@
 name: OPT checkout and artifact metadata
 on:
   workflow_dispatch:
+    inputs:
+      windows_deadlines:
+        description: Run only the Windows command deadline and job containment checks
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   portability:
+    if: ${{ !inputs.windows_deadlines }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -28,3 +34,43 @@ jobs:
       - name: Verify active LF rules and frozen evidence bytes
         if: ${{ !cancelled() }}
         run: python3 scripts/audit_checkout_eol.py --root .
+  windows-deadlines:
+    if: inputs.windows_deadlines
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      RUST_TEST_THREADS: "1"
+      RUST_MIN_STACK: "16777216"
+    steps:
+      - name: Allow long evidence paths
+        run: git config --system core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Check Windows job, argument and environment handling
+        shell: pwsh
+        run: |
+          cargo test --locked -p semaprax-native-rust-interop-platform-sys --lib supervised_command -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the two command frontends
+        run: cargo build --locked -p semaprax-toolchain -p semaprax --bin semaprax-full --bin semaprax
+      - name: Exercise Windows command deadlines and descendant cleanup
+        shell: pwsh
+        run: |
+          $env:TMPDIR = $env:RUNNER_TEMP
+          $env:SPX = (Resolve-Path target/debug/semaprax-full.exe).Path
+          $env:SPX_PUBLIC = (Resolve-Path target/debug/semaprax.exe).Path
+          python -IB scripts/test-command-deadline.py -v 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/deadline.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($case in @('windows_job_ends', 'public_windows_cli', 'nested_success', 'buffered_prefix')) {
+            if (!(Select-String -Quiet -Path "$env:RUNNER_TEMP/deadline.log" -Pattern "^test_$case.* ok$")) {
+              throw "Windows case $case did not pass"
+            }
+          }

@@ -1,0 +1,282 @@
+// node workload.mjs WEB_PACKAGE DASHBOARD_SITE (Node.js 22+)
+// Replays a synthetic two-team workload against the generated Wasm module and
+// the generated server on loopback. It uses fresh temporary directories.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { openDevice } from "./test-device.mjs";
+
+assert.equal(process.argv.length, 4, "usage: node workload.mjs WEB_PACKAGE DASHBOARD_SITE");
+const [web, site] = process.argv.slice(2).map(path => resolve(path));
+const sourceOf = name => readFileSync(new URL(name, import.meta.url), "utf8");
+const domain = sourceOf("./src/domain.spx"), dashboard = sourceOf("./dashboard.spx");
+
+// The webapp projection takes one file. Keep its copy of the shared rules
+// byte-identical to the module used by the browser and mobile builds.
+function sharedRules(source, end) {
+  const marker = '@id("fieldwork.valid_reading")';
+  assert.equal(source.split(marker).length, 2);
+  const tail = source.slice(source.indexOf(marker));
+  return end ? tail.slice(0, tail.indexOf(end)) : tail;
+}
+const shared = sharedRules(domain, '\n@id("fieldwork.main")');
+assert.ok(shared.includes("fn may_submit("));
+assert.equal(sharedRules(dashboard), shared, "dashboard rules differ from the domain module");
+const schema = await import(pathToFileURL(join(site, "schema.js")));
+assert.equal(schema.sourceDigest, "sha256:" + createHash("sha256").update(dashboard).digest("hex"), "stale dashboard site");
+
+const { instantiateBytes } = await import(pathToFileURL(join(web, "semaprax.bindings.js")));
+const { functions } = await instantiateBytes(readFileSync(join(web, "app.wasm")));
+const refused = (id, ...args) => {
+  const result = functions[id](...args);
+  assert.equal(result.ok, false, id + " accepted invalid input");
+  assert.equal(result.status.domain_id, "semaprax.contract.v1");
+  assert.equal(result.status.code, 1);
+};
+
+const root = mkdtempSync(join(tmpdir(), "semaprax-field-")), data = join(root, "data");
+const password = randomBytes(24).toString("hex");
+const conditions = ["Unknown", "Normal", "Attention"];
+let server;
+
+async function start() {
+  const child = spawn(process.execPath, [join(site, "server.mjs"), "--host", "127.0.0.1", "--port", "0", "--data", data],
+    { stdio: ["ignore", "pipe", "inherit", "ipc"] });
+  server = { child, closed: once(child, "close") };
+  server.base = await new Promise((ok, fail) => {
+    let output = "";
+    const timer = setTimeout(() => fail(new Error("server startup timed out")), 10000);
+    child.once("error", fail);
+    child.once("exit", () => { clearTimeout(timer); fail(new Error("server exited before startup")); });
+    child.stdout.on("data", chunk => {
+      output += chunk;
+      const match = /listening on (http:\/\/127\.0\.0\.1:\d+)\//.exec(output);
+      if (match) { clearTimeout(timer); ok(match[1] + "/api/"); }
+    });
+  });
+}
+
+async function stop() {
+  if (!server) return;
+  const { child, closed } = server;
+  server = undefined;
+  if (child.connected) child.send("semaprax.webapp.stop.v1");
+  const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+  try { await closed; } finally { clearTimeout(timer); }
+}
+
+async function request(method, path, { cookie, body } = {}) {
+  const headers = cookie ? { cookie } : {};
+  if (method !== "GET") {
+    const seed = await request("GET", "session/csrf", { cookie });
+    headers.cookie = [cookie, seed.cookie].filter(Boolean).join("; ");
+    headers["x-csrf-token"] = seed.value.token;
+    headers["content-type"] = "application/json";
+  }
+  const response = await fetch(server.base + path, {
+    method, headers, body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+  const text = await response.text();
+  const json = response.headers.get("content-type")?.startsWith("application/json");
+  return { status: response.status, value: json && text ? JSON.parse(text) : text, cookie: response.headers.get("set-cookie")?.split(";")[0] };
+}
+
+async function expect(status, method, path, options) {
+  const reply = await request(method, path, options);
+  assert.equal(reply.status, status, method + " " + path + ": " + JSON.stringify(reply.value));
+  return reply.value;
+}
+
+async function signIn(email) {
+  const reply = await request("POST", "session", { body: { login: email, password } });
+  assert.equal(reply.status, 200, "sign-in failed for " + email);
+  return reply.cookie;
+}
+
+function fileStorage(path, beforeRename = () => {}) {
+  return {
+    read: () => existsSync(path) ? readFileSync(path, "utf8") : null,
+    write(text) {
+      const stage = path + ".tmp", file = openSync(stage, "w", 0o600);
+      try { writeSync(file, text); fsyncSync(file); } finally { closeSync(file); }
+      beforeRename();
+      renameSync(stage, path);
+    },
+  };
+}
+
+const observation = (worker, device, item) => ({
+  assignment_id: Number(item.assignment), device_id: device, member_id: worker.id, team: worker.team,
+  sequence: Number(item.sequence), reading: Number(item.reading), condition: conditions[Number(item.condition)], verdict: "Pending",
+});
+
+function transport(worker, device, { loseReplies = 0 } = {}) {
+  return {
+    async submit(item) {
+      const reply = await request("POST", "observation", { cookie: worker.cookie, body: observation(worker, device, item) });
+      if (loseReplies > 0) { loseReplies--; return 0; }
+      return reply.status;
+    },
+    async lookup(sequence) {
+      const reply = await request("GET", "observation?filter.device_id=" + device, { cookie: worker.cookie });
+      const row = reply.status === 200 ? reply.value.find(item => BigInt(item.sequence) === sequence) : undefined;
+      return {
+        status: reply.status,
+        row: row ? { assignment: BigInt(row.assignment_id), reading: BigInt(row.reading), condition: BigInt(conditions.indexOf(row.condition)) } : null,
+      };
+    },
+  };
+}
+const airplane = { submit: async () => 0, lookup: async () => ({ status: 0, row: null }) };
+
+try {
+  const account = { active: true, admin: false, supervisor: false, team: 1, password };
+  const first = spawnSync(process.execPath, [join(site, "server.mjs"), "--init-account", "--data", data], {
+    input: JSON.stringify({ ...account, email: "admin@example.test", admin: true, team: 0 }), encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(first.status, 0, first.stderr);
+  await start();
+
+  const admin = { cookie: await signIn("admin@example.test") };
+  const people = {};
+  for (const [name, fields] of Object.entries({
+    north: { supervisor: true }, south: { supervisor: true, team: 2 }, ana: {}, ben: {}, cy: { team: 2 },
+  })) {
+    const row = await expect(201, "POST", "member", { ...admin, body: { ...account, ...fields, email: name + "@example.test" } });
+    people[name] = { id: row.id, team: row.team, cookie: await signIn(row.email) };
+  }
+  const { north, south, ana, ben, cy } = people;
+  const create = async (who, entity, body) => (await expect(201, "POST", entity, { ...who, body: { ...body, team: who.team } })).id;
+  const pump = await create(north, "assignment", { title: "Inspect pump" });
+  const meter = await create(north, "assignment", { title: "Read meter" });
+  const tablet = await create(north, "device", { label: "Ana tablet", member_id: ana.id });
+  const phone = await create(north, "device", { label: "Ben phone", member_id: ben.id });
+  const spare = await create(north, "device", { label: "Ana replacement", member_id: ana.id });
+  await expect(403, "POST", "assignment", { ...ana, body: { title: "Self assigned", team: 1 } });
+  await expect(400, "POST", "device", { ...north, body: { label: "Wrong team", member_id: cy.id, team: 1 } });
+
+  // Airplane mode, a full queue and an application restart.
+  const open = (worker, device, storage = fileStorage(join(root, "device-" + device + ".json"))) =>
+    openDevice(functions, storage, { device: BigInt(device), member: BigInt(worker.id), team: BigInt(worker.team) });
+  const note = (assignment, reading, condition = 1n, team = 1n) => ({ assignment: BigInt(assignment), reading, condition, team });
+  let anaDevice = open(ana, tablet);
+  assert.equal(anaDevice.capture(note(pump, 1n, 1n, 2n)), "not-allowed");
+  for (let i = 0; i < 8; i++) assert.equal(anaDevice.capture(note(i ? meter : pump, BigInt(100 + i))), "stored");
+  assert.equal(anaDevice.capture(note(meter, 999n)), "full");
+  assert.equal(await anaDevice.sync(airplane), "retry");
+  // Model an expired session: no entry may be acknowledged on a 401.
+  const expired = { submit: async () => 401, lookup: async () => ({ status: 401, row: null }) };
+  assert.equal(await anaDevice.sync(expired), "sign-in");
+  assert.equal(anaDevice.pending().length, 8);
+  anaDevice = open(ana, tablet);
+  const queued = anaDevice.pending();
+  assert.deepEqual(queued.map(item => item.reading), [100n, 101n, 102n, 103n, 104n, 105n, 106n, 107n]);
+
+  // The server commits but its reply is lost. Entry 3 arrives early.
+  assert.equal(await anaDevice.sync(transport(ana, tablet, { loseReplies: 1 })), "retry");
+  assert.equal(await transport(ana, tablet).submit(queued[3]), 201);
+  anaDevice = open(ana, tablet);
+  assert.equal(anaDevice.pending().length, 8);
+  const began = performance.now();
+  assert.equal(await anaDevice.sync(transport(ana, tablet)), "synced");
+  const syncMs = Math.round(performance.now() - began);
+  anaDevice.acknowledge(0n);
+  const stored = async () => (await expect(200, "GET", "observation", north)).sort((a, b) => a.id - b.id);
+  let rows = await stored();
+  assert.deepEqual(rows.map(row => row.sequence).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+
+  // A reused sequence with different content stays queued for review.
+  const forked = open(ana, tablet, { read: () => null, write: () => {} });
+  assert.equal(forked.capture(note(pump, 555n)), "stored");
+  assert.equal(await forked.sync(transport(ana, tablet)), "review");
+  assert.equal(forked.pending().length, 1);
+
+  // Two writers. Both observations survive until a supervisor chooses one.
+  const benDevice = open(ben, phone);
+  assert.equal(benDevice.capture(note(pump, 240n, 2n)), "stored");
+  assert.equal(await benDevice.sync(transport(ben, phone)), "synced");
+  rows = await stored();
+  const anaRow = rows.find(row => row.device_id === tablet && row.sequence === 0);
+  const benRow = rows.find(row => row.device_id === phone);
+  const state = async () => (await expect(200, "GET", "assignment/" + pump, north)).state;
+  assert.equal(await state(), "Conflict: choose one observation");
+  const act = (who, status, row, verb) => expect(status, "POST", "observation/" + row.id + "/actions/" + verb, { ...who, body: {} });
+  await act(ben, 403, benRow, "accept");
+  await act(north, 200, anaRow, "accept");
+  await act(north, 400, benRow, "accept");
+  await act(north, 200, anaRow, "reject");
+  await act(north, 200, benRow, "accept");
+  assert.equal(await state(), "Settled");
+  assert.deepEqual((await stored()).filter(row => row.assignment_id === pump).map(row => [row.reading, row.verdict]),
+    [[100, "Rejected"], [240, "Accepted"]]);
+
+  // Another team sees no rows and cannot write as this team.
+  for (const other of [cy, south]) {
+    for (const entity of ["observation", "assignment", "device"]) assert.deepEqual(await expect(200, "GET", entity, other), []);
+    await expect(404, "GET", "observation/" + anaRow.id, other);
+    await expect(404, "GET", "observation/" + anaRow.id + "/history", other);
+    await act(other, 404, anaRow, "accept");
+    const csv = await expect(200, "GET", "observation?format=csv", other);
+    assert.equal(csv.trim().split(/\r?\n/).length, 1);
+  }
+  const forged = observation(ana, tablet, { assignment: pump, sequence: 100, reading: 1, condition: 0 });
+  await expect(403, "POST", "observation", { ...cy, body: forged });
+  await expect(401, "GET", "observation");
+
+  // Revocation stops sync and keeps the unsent entry on the device.
+  const revoke = active => expect(200, "PUT", "member/" + ana.id, { ...north,
+    body: { email: "ana@example.test", active, admin: false, supervisor: false, team: 1 } });
+  assert.equal(anaDevice.capture(note(meter, 300n)), "stored");
+  await revoke(false);
+  assert.equal(await anaDevice.sync(transport(ana, tablet)), "sign-in");
+  assert.equal((await request("POST", "session", { body: { login: "ana@example.test", password } })).status, 401);
+  assert.equal(open(ana, tablet).pending().length, 1);
+  await revoke(true);
+  ana.cookie = await signIn("ana@example.test");
+  assert.equal(await anaDevice.sync(transport(ana, tablet)), "synced");
+
+  // A replacement device resumes a format 1 queue. The upgrade stops once
+  // before publication and must leave the original bytes in place.
+  const path = join(root, "device-" + spare + ".json");
+  const old = [1n, 1n << 31n, BigInt(spare), (BigInt(meter) << 24n) + 77n, 0n, 0n, 0n, 0n, 0n, 0n, 0n];
+  const seal = old.reduce((sum, item) => functions["fieldwork.seal.step"](sum, item).value, 1n);
+  const legacy = JSON.stringify({ format: "1", state: String(old[1]), device: String(spare), slots: old.slice(3).map(String), seal: String(seal) });
+  writeFileSync(path, legacy);
+  assert.throws(() => open(ana, spare, fileStorage(path, () => { throw new Error("power lost"); })), /power lost/);
+  assert.equal(readFileSync(path, "utf8"), legacy);
+  const upgraded = open(ana, spare);
+  assert.deepEqual(upgraded.pending().map(item => [item.assignment, item.reading, item.condition]), [[BigInt(meter), 77n, 0n]]);
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).format, "2");
+  assert.equal(await upgraded.sync(transport(ana, spare)), "synced");
+
+  // Damaged or foreign records are refused and left for recovery.
+  const good = readFileSync(path, "utf8");
+  const damaged = good.replace(/"state":"\d+"/, '"state":"2147483648"');
+  assert.notEqual(damaged, good);
+  writeFileSync(path, damaged);
+  assert.throws(() => open(ana, spare), /seal mismatch/);
+  assert.equal(readFileSync(path, "utf8"), damaged);
+  writeFileSync(path, good);
+  assert.throws(() => open(ben, phone, fileStorage(path)), /another device/);
+
+  refused("fieldwork.outbox.capture", 8n << 31n);
+  refused("fieldwork.outbox.acknowledge", 1n << 31n, 1n);
+  refused("fieldwork.entry.pack", 1n, 16777216n, 0n);
+  refused("fieldwork.entry.upgrade", 5n);
+
+  // Acknowledged observations survive a server restart.
+  rows = await stored();
+  assert.equal(rows.length, 11);
+  await stop();
+  await start();
+  assert.deepEqual(await stored(), rows);
+  console.log(JSON.stringify({ status: "passed", observations: rows.length, loopbackSyncMs: syncMs, entriesSynced: 8 }));
+} finally {
+  await stop();
+  rmSync(root, { recursive: true, force: true });
+}

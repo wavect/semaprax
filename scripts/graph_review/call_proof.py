@@ -1,9 +1,16 @@
 """Obligations over an expanded checked call tree, in execution order."""
 
+from itertools import islice, product
+
 import z3
 
 from body_proof import _check
 import call_terms
+
+MAX_FINITE_INPUTS = 64
+MAX_CANDIDATES = 512
+MAX_QUERY_NODES = 8192
+I64_MIN, I64_MAX = -(1 << 63), (1 << 63) - 1
 
 
 def core(assumptions, clauses, args):
@@ -81,6 +88,137 @@ def fails_at_domain_input(query, args, inputs):
         return False
 
 
+def query_literals(query, args):
+    """Return signed 64-bit literals, or None unless args close the query."""
+    allowed = {arg.get_id() for arg in args}
+    pending, seen, literals = [query], set(), set()
+    while pending:
+        term = pending.pop()
+        if term.get_id() in seen:
+            continue
+        seen.add(term.get_id())
+        if (
+            len(seen) > MAX_QUERY_NODES
+            or not z3.is_app(term)
+            or not (z3.is_bool(term) or z3.is_bv(term))
+            or (
+                term.decl().kind() == z3.Z3_OP_UNINTERPRETED
+                and term.get_id() not in allowed
+            )
+        ):
+            return None
+        if z3.is_bv_value(term) and term.size() == 64:
+            literals.add(term.as_signed_long())
+        pending.extend(term.children())
+    return literals
+
+
+def finite_inputs(assumptions, args):
+    """List every input allowed by literal bounds, or None if there are too many.
+
+    Only comparisons that are top-level conjuncts of an assumption count. Each
+    follows from the assumptions, so an input outside these bounds is excluded.
+    """
+    bounds = {arg.get_id(): [I64_MIN, I64_MAX] for arg in args if z3.is_bv(arg)}
+    flip = {
+        z3.Z3_OP_SLEQ: z3.Z3_OP_SGEQ,
+        z3.Z3_OP_SGEQ: z3.Z3_OP_SLEQ,
+        z3.Z3_OP_SLT: z3.Z3_OP_SGT,
+        z3.Z3_OP_SGT: z3.Z3_OP_SLT,
+        z3.Z3_OP_EQ: z3.Z3_OP_EQ,
+    }
+    pending, seen = list(assumptions), set()
+    while pending:
+        term = pending.pop()
+        if term.get_id() in seen:
+            continue
+        seen.add(term.get_id())
+        if len(seen) > MAX_QUERY_NODES:
+            return None
+        if z3.is_and(term):
+            pending.extend(term.children())
+            continue
+        kind = term.decl().kind()
+        if kind not in flip or term.num_args() != 2:
+            continue
+        left, right = term.arg(0), term.arg(1)
+        if z3.is_bv_value(left):
+            left, right, kind = right, left, flip[kind]
+        if left.get_id() not in bounds or not z3.is_bv_value(right):
+            continue
+        n, bound = right.as_signed_long(), bounds[left.get_id()]
+        if kind in (z3.Z3_OP_SGEQ, z3.Z3_OP_SGT, z3.Z3_OP_EQ):
+            bound[0] = max(bound[0], n + (kind == z3.Z3_OP_SGT))
+        if kind in (z3.Z3_OP_SLEQ, z3.Z3_OP_SLT, z3.Z3_OP_EQ):
+            bound[1] = min(bound[1], n - (kind == z3.Z3_OP_SLT))
+    pools, total = [], 1
+    for arg in args:
+        if z3.is_bool(arg):
+            pool = (False, True)
+        else:
+            low, high = bounds[arg.get_id()]
+            # The domain was satisfiable. Never prove anything from no inputs.
+            if not 0 <= high - low < MAX_FINITE_INPUTS:
+                return None
+            pool = range(low, high + 1)
+        total *= len(pool)
+        if total > MAX_FINITE_INPUTS:
+            return None
+        pools.append(pool)
+    return list(product(*pools))
+
+
+def search_inputs(assumptions, query, args):
+    """Decide an unknown query by evaluation: (state, witness, inputs checked).
+
+    "unsat" requires every input of a finite domain to evaluate to false.
+    Otherwise literals of the query supply candidates, which can only refute.
+    """
+    unknown = "unknown", None, 0
+    if not 1 <= len(args) <= 4:
+        return unknown
+    try:
+        if not all(
+            z3.is_const(arg)
+            and arg.decl().kind() == z3.Z3_OP_UNINTERPRETED
+            and (z3.is_bool(arg) or (z3.is_bv(arg) and arg.size() == 64))
+            # Unsigned parameters carry this suffix and need other bounds.
+            and not str(arg).endswith("u")
+            for arg in args
+        ):
+            return unknown
+        # No bound outside the actual query may narrow a proof.
+        if len(query) != len(assumptions) + 1 or any(
+            not z3.eq(premise, term) for premise, term in zip(assumptions, query)
+        ):
+            return unknown
+        whole = z3.And(*query)
+        literals = query_literals(whole, args)
+        if literals is None:
+            return unknown
+        inputs = finite_inputs(assumptions, args)
+        complete = inputs is not None
+        if not complete:
+            numbers = sorted(literals | {0, 1, -1}, key=lambda n: (abs(n), n < 0))
+            pools = [(False, True) if z3.is_bool(arg) else numbers for arg in args]
+            inputs = islice(product(*pools), MAX_CANDIDATES)
+        checked = 0
+        for values in inputs:
+            checked += 1
+            pairs = [
+                (arg, z3.BoolVal(v) if z3.is_bool(arg) else z3.BitVecVal(v, 64))
+                for arg, v in zip(args, values)
+            ]
+            ground = z3.simplify(z3.substitute(whole, *pairs))
+            if z3.is_true(ground):
+                return "sat", [str(v).lower() for v in values], checked
+            if not z3.is_false(ground):
+                complete = False
+        return "unsat" if complete else "unknown", None, checked
+    except (z3.Z3Exception, TypeError, ValueError):
+        return unknown
+
+
 def prove(
     nodes,
     root,
@@ -89,6 +227,7 @@ def prove(
     reuse_domain=False,
     retry_ensures=False,
     retry_body=False,
+    evaluate_inputs=False,
 ):
     node = nodes[root]
     rows = list(obligations(node))
@@ -158,6 +297,10 @@ def prove(
                     if state != "unsat":
                         row["stopped_at_part"] = part
                         break
+        if evaluate_inputs and state == "unknown" and phase in ("body", "ensures"):
+            state, witness, checked = search_inputs(assumptions, query, terms.args)
+            if state != "unknown":
+                row["inputs_checked"] = checked
         if (
             phase == "body"
             and state == "sat"

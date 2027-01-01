@@ -1,0 +1,1 @@
+{"passed": ["refusal:SPX-O109", "refusal:SPX-O110", "format_roundtrip", "graph_cleanup_order", "interpreter", "native", "wasm_bounded_live_entries"], "schema": "semaprax.ownership-workload.v1", "tools": {"compiler": "sha256:c8b56e201844cd8637fb04ba2fdcfeaf0bd0bffb2c6c7015e0ed9eaf00f0ad26", "node": "sha256:883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a"}}

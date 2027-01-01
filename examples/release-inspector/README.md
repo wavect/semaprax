@@ -1,7 +1,8 @@
 # Release inspector
 
-The [native regression](verify.py) passed locally on macOS arm64 with
-synthetic release archives and the repository lock. It built the executable
+The [native regression](verify.py) passed locally on macOS arm64 with a
+freshly extracted v0.15.0 compiler, synthetic release archives and the
+repository lock. It built the executable
 once and reused it across all cases. The interpreter, a maintainer pilot,
 throughput and peak memory remain untested. The v0.15.0 macOS arm64 archive
 is 43,930,045 bytes and exceeds the current 16 MiB input budget (#3991).
@@ -86,7 +87,36 @@ Sigstore bundles and attestations are not verified; see the
   validate unknown keys, or compare dependency sources. Two locked packages
   with the same name and version but different sources are refused as ambiguous.
 - File access of a single-file program is unavailable on Windows.
-- There is no fetch mode, reusable package or cold-install test.
+- The single-file inspector has no fetch mode or reusable package.
+
+## Cold compiler check
+
+To reproduce the macOS arm64 run, use the [v0.15.0 archive](https://github.com/wavect/semaprax/releases/tag/v0.15.0)
+and a private scratch parent. Run the following in a subshell from the
+repository root. The test driver needs the checkout to make fixtures. The
+released compiler builds the copied source from a fresh directory, with no
+development compiler or package cache on the path.
+
+```sh
+(
+  set -eu
+  release=semaprax-v0.15.0-aarch64-apple-darwin
+  archive="$DOWNLOADS/$release.tar.gz"
+  cold=$(mktemp -d "$SSD_TMP/inspect.XXXXXXXX")
+  test "$(shasum -a 256 "$archive" | cut -c1-64)" = f0ee1e107e3eca786f2184841eede59c193af802502ae0a4dd2a30f54f8bc5d9
+  tar -xOzf "$archive" "$release/semaprax" > "$cold/semaprax"
+  test "$(shasum -a 256 "$cold/semaprax" | cut -c1-64)" = 80e32e311fda463f54b558dc3498d12a30eb2081d4eace413727276ab737936a
+  chmod 700 "$cold/semaprax"
+  mkdir "$cold/home"
+  env -i HOME="$cold/home" PATH=/usr/bin:/bin TMPDIR="$cold" SPX="$cold/semaprax" \
+    "$(command -v python3)" -IB examples/release-inspector/verify.py --native
+)
+```
+
+The archive pin comes from the release asset metadata. The executable pin
+identifies the exact bytes tested. Neither verifies publisher identity.
+The cold check exercised the single-file inspector only. The streaming
+project uses APIs added after that release.
 
 ## Code outside `.spx`
 

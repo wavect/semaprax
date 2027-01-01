@@ -1,0 +1,43 @@
+module audit.ownership_reuse;
+
+@id("audit.leaf")
+record Leaf {
+    @id("audit.leaf.payload")
+    payload: Bytes,
+    @id("audit.leaf.marker")
+    marker: i64,
+}
+
+@id("audit.envelope")
+record Envelope {
+    @id("audit.envelope.left")
+    left: Leaf,
+    @id("audit.envelope.right")
+    right: Leaf,
+}
+
+@id("audit.consume")
+fn consume(value: own Bytes) -> i64
+{
+    1
+}
+
+@id("audit.inspect")
+fn inspect(packet: borrow Envelope) -> i64
+{
+    1
+}
+
+@id("audit.reuse")
+fn reuse(packet: own Envelope) -> i64
+{
+    let first = consume(packet.left.payload);
+    let again = inspect(packet);
+    first + again
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

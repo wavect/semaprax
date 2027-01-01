@@ -1,0 +1,67 @@
+module audit.ownership;
+
+@id("audit.leaf")
+record Leaf {
+    @id("audit.leaf.payload")
+    payload: Bytes,
+    @id("audit.leaf.marker")
+    marker: i64,
+}
+
+@id("audit.envelope")
+record Envelope {
+    @id("audit.envelope.left")
+    left: Leaf,
+    @id("audit.envelope.right")
+    right: Leaf,
+    @id("audit.envelope.trailing")
+    trailing: Bytes,
+}
+
+@id("audit.make")
+fn make() -> Envelope
+{
+    let left = [7u8];
+    let right = [5u8, 6u8];
+    let trailing = [1u8, 2u8, 3u8];
+    Envelope {
+        left: Leaf { payload: bytes_copy(array_as_slice(left)), marker: 1 },
+        right: Leaf { payload: bytes_copy(array_as_slice(right)), marker: 2 },
+        trailing: bytes_copy(array_as_slice(trailing)),
+    }
+}
+
+@id("audit.consume")
+fn consume(value: own Bytes, observed: i64) -> i64
+{
+    observed
+}
+
+@id("audit.discard")
+fn discard(packet: own Envelope) -> i64
+{
+    0
+}
+
+@id("audit.settle")
+fn settle(early: bool, packet: own Envelope) -> i64
+{
+    let left = match byte_get(bytes_as_slice(packet.left.payload), 0usize) {
+        Option::Some { value: byte } => if byte == 7u8 { 7 } else { 0 },
+        Option::None {} => 0,
+    };
+    let first = consume(packet.left.payload, left);
+    if early { return first; }
+    let right = match byte_get(bytes_as_slice(packet.right.payload), 0usize) {
+        Option::Some { value: byte } => if byte == 5u8 { 5 } else { 0 },
+        Option::None {} => 0,
+    };
+    let second = consume(packet.right.payload, right);
+    first * 10 + second
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    settle(true, make()) + settle(false, make()) + discard(make())
+}

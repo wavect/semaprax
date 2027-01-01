@@ -108,7 +108,7 @@ pub(super) fn instance_page(
     options: semaprax::project::ImageFacetOptions,
 ) -> Result<String, Vec<semaprax::diagnostic::Diagnostic>> {
     use semaprax::project::{self, ProjectSemanticImage};
-    project::with_authenticated_project(manifest, |snapshot| {
+    project::joined_instances(manifest, template, required, cursor, options, |snapshot| {
         // The image includes test roots. A caller requesting an executable
         // instance needs the exact template pair in the entry closure.
         if let Some(id) = required {
@@ -129,21 +129,6 @@ pub(super) fn instance_page(
         let image =
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         image.function_instances(image.image_digest(), template, cursor, options)
-    })
-    .or_else(|errors| {
-        if !project::ProjectProgram::may_follow(&errors) {
-            return Err(errors);
-        }
-        project::joined_instances(manifest, template, required, cursor, options).map_err(
-            |mut cause| {
-                // Keep the original portability refusal when a replacement
-                // provider also breaks type checking in the joined linker.
-                if cause.is_empty() || cause.iter().any(|d| d.code.starts_with("SPX-T")) {
-                    cause.extend(errors);
-                }
-                cause
-            },
-        )
     })
 }
 

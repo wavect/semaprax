@@ -111,6 +111,50 @@ function toFloat(v) {
   else if (typeof v === "string" && /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v)) n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+// ---- uploads ----
+// A nominal value, never a string, path or grant. `name` is client data.
+// Only the server and a newly chosen browser file hold `bytes`.
+export class Upload {
+  constructor(name, size, sha256, bytes = null) {
+    Object.assign(this, { name, size, sha256, bytes });
+    Object.freeze(this);
+  }
+}
+export const uploadName = (s) => typeof s === "string" && s !== "" && !/[\x00-\x1f"\x7f-\x9f]/.test(s) &&
+  !BAD_SURROGATE.test(s) && len(s) <= 255n;
+export const uploadText = (v) => `${v.name} (${v.size} bytes, sha256 ${v.sha256})`;
+export const sameValue = (a, b) => a === b || (a instanceof Upload && b instanceof Upload &&
+  a.name === b.name && a.size === b.size && a.sha256 === b.sha256);
+export function uploadView(v) {
+  if (!v?.bytes) throw new Trap("upload_unavailable");
+  return v.bytes;
+}
+export const byteLen = (view) => BigInt(view.length);
+export const byteAt = (view, i) => i < BigInt(view.length) ? view[Number(i)] : undefined;
+// Uploads are immutable. Encode each one once, not on every later save.
+const encoded = new WeakMap();
+function uploadData(v) {
+  let data = encoded.get(v);
+  if (data === undefined) {
+    const bytes = uploadView(v), parts = [];
+    for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    data = btoa(parts.join(""));
+    encoded.set(v, data);
+  }
+  return data;
+}
+function decodeUpload(f, v) {
+  if (v instanceof Upload) return v.size <= Number(f.max) ? v : null;
+  if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Raw) return null;
+  const stored = Object.hasOwn(v, "data"), size = toInt(v.size);
+  if (Object.keys(v).length !== (stored ? 4 : 3) || !uploadName(v.name) || size === null || size < 0n ||
+      size > BigInt(f.max) || typeof v.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(v.sha256)) return null;
+  if (!stored) return new Upload(v.name, Number(size), v.sha256);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0)); } catch { return null; }
+  const upload = new Upload(v.name, Number(size), v.sha256, bytes);
+  return BigInt(bytes.length) === size && uploadData(upload) === v.data ? upload : null;
+}
 // -> [value] on success, [undefined, message] on failure.
 export function decodeValue(f, enums, v) {
   const bad = (m) => [undefined, m];
@@ -121,6 +165,7 @@ export function decodeValue(f, enums, v) {
     case "string": return typeof v === "string" && !BAD_SURROGATE.test(v) ? [v] : bad("must be a string");
     case "char": return typeof v === "string" && !BAD_SURROGATE.test(v) && [...v].length === 1 ? [v] : bad("must be exactly one Unicode character");
     case "enum": { const cases = enums[f.enum] || []; return cases.includes(v) ? [v] : bad("must be one of " + cases.join(", ")); }
+    case "upload": { const u = decodeUpload(f, v); return u ? [u] : bad(`must be a file of at most ${f.max} bytes`); }
   }
   return bad("unsupported field type " + f.type);
 }
@@ -140,6 +185,8 @@ export const encValue = (f, v, strInts) => {
     case "int": case "ref": return strInts ? JSON.stringify(v.toString()) : v.toString();
     case "float": return String(v);
     case "bool": return v ? "true" : "false";
+    // Only storage text carries the contents. Responses carry the descriptor.
+    case "upload": return JSON.stringify({ name: v.name, size: v.size, sha256: v.sha256, ...(strInts && { data: uploadData(v) }) });
     default: return JSON.stringify(v);
   }
 };
@@ -178,7 +225,9 @@ export const rowMatchInput = (ent, row) => ent.path + "\n" + toJSON(ent, row);
 export function evalRules(ent, row, bad = new Set()) {
   const out = [];
   for (const r of ent.rules || []) {
-    if ((r.fields || []).some((f) => bad.has(f))) continue;
+    // A browser has only the descriptor of a stored upload. The server has
+    // the contents and always evaluates these rules.
+    if ((r.fields || []).some((f) => bad.has(f) || (row[f] instanceof Upload && !row[f].bytes))) continue;
     let ok;
     try { ok = r.test(row) === true; } catch { ok = false; }
     if (!ok) out.push({ field: (r.fields && r.fields[0]) || "", message: r.text });

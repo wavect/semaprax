@@ -41,6 +41,7 @@ use crate::semantic_workspace::SemanticWorkspaceSource;
 pub(super) mod contracts;
 pub(super) mod evidence;
 mod exports;
+mod handoff;
 mod inventory;
 mod names;
 mod testing;
@@ -386,6 +387,13 @@ struct Inputs {
     sources: Vec<SemanticWorkspaceSource>,
 }
 
+/// Whether the joined linker takes a Project with this manifest.
+fn joinable(manifest: &ProjectManifest) -> bool {
+    manifest.project_profile() == ProjectProfile::ScalarV1
+        && manifest.law_sources().is_empty()
+        && manifest.rust_async_exports().is_empty()
+}
+
 fn with_held_program<T>(
     manifest_path: &Path,
     operation: impl FnOnce(&mut super::ProjectSnapshot<Inputs>, ProjectProgram) -> Result<T, Refusal>,
@@ -394,10 +402,7 @@ fn with_held_program<T>(
         manifest_path,
         ProjectHostAccess::Generic,
         |manifest, mut sources, _| {
-            if manifest.project_profile() != ProjectProfile::ScalarV1
-                || !manifest.law_sources().is_empty()
-                || !manifest.rust_async_exports().is_empty()
-            {
+            if !joinable(&manifest) {
                 return Err(Refusal::new());
             }
             // The modules of `std.*` are in the compiler, those of other packages in
@@ -406,6 +411,14 @@ fn with_held_program<T>(
             Ok::<_, Refusal>((Arc::new(Inputs { manifest, sources }), ()))
         },
     )?;
+    operate(snapshot, operation)
+}
+
+/// Join the held inputs and lend them to `operation` between two rechecks.
+fn operate<T>(
+    snapshot: super::ProjectSnapshot<Inputs>,
+    operation: impl FnOnce(&mut super::ProjectSnapshot<Inputs>, ProjectProgram) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
     super::with_snapshot_operation(snapshot, |held| {
         let inputs = &held.revision;
         let program = link_sources(&inputs.manifest, &inputs.sources, held.root.clone())?;

@@ -61,7 +61,8 @@ async function api(method, url, pin, body, beginWrite, match, create) {
   // Only session discovery and explicit sign-in start outside a view.
   const unbound = url === "/api/session" && (method === "GET" || method === "POST");
   const headers = unbound ? {} : boundHeaders(pin);
-  if (body) headers["content-type"] = "application/json";
+  // The browser supplies the multipart boundary for a form with files.
+  if (body && typeof body === "string") headers["content-type"] = "application/json";
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await sourceFetch("/api/session/csrf", create && !create.ticket
       ? { headers: { "x-semaprax-create-for": create.path } } : {});
@@ -353,6 +354,7 @@ function labelOf(path, id) {
   return rowLabel(e, r);
 }
 function cell(c, v) {
+  if (c.type === "upload") return `${v.name} (${v.size} bytes)`;
   if (isErr(v)) return h("span", { class: "warn" }, "⚠ " + v.error);
   if (c.type === "ref") return I[c.ref] && I[c.ref].has(v) ? link(`#/${c.ref}/${v}`, labelOf(c.ref, v)) : h("span", { class: ACC ? "mut" : "warn" }, labelOf(c.ref, v));
   if (c.id) return String(v);
@@ -404,15 +406,15 @@ function workflowBoard(e, field, rows) {
 }
 
 // A plain navigation cannot send source or session preconditions. Fetch the exact
-// CSV bytes for this view and keep the download URL local and short lived.
-async function exportCsv(url, filename, current) {
+// bytes for this view and keep the download URL local and short lived.
+async function exportCsv(url, filename, current, what = "CSV") {
   const pin = PIN;
   if (!current()) return;
   try {
     const res = await sourceFetch(url, { headers: boundHeaders(pin) });
     if (!current()) return;
     if (ACC && res.status === 401) return signIn();
-    if (res.status !== 200) throw new Error("CSV unavailable");
+    if (res.status !== 200) throw new Error(what + " unavailable");
     const file = await res.blob();
     if (!current()) return;
     const href = URL.createObjectURL(file);
@@ -421,7 +423,7 @@ async function exportCsv(url, filename, current) {
   } catch (err) {
     if (!current()) return;
     if (err instanceof SourceMismatch) return requireReload();
-    flash("CSV download failed.");
+    flash(what + " download failed.");
   }
 }
 
@@ -818,7 +820,8 @@ function detailView(e, row, links, current) {
     h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
     e.view && customView(e, row),
     rowActions(e, row),
-    h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)))])), back,
+    h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)), c.type === "upload" && [" ", h("button", { type: "button",
+      onclick: () => exportCsv(`/api/${e.path}/${row.id}/uploads/${c.name}`, row[c.name].name, current, "File") }, "Download " + c.name)])])), back,
     h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
 }
 
@@ -969,7 +972,7 @@ function compareChanges(e, opened, current, reapply, submitted) {
       const fields = new Map(e.fields.map((f) => [f.name, f]));
       const changes = [];
       for (const { name, label } of e.form || e.fields) {
-        if (opened[name] === latest[name]) continue;
+        if (rt.sameValue(opened[name], latest[name])) continue;
         const field = fields.get(name);
         changes.push(h("h3", {}, label || name), h("dl", {},
           h("dt", {}, "When opened"), h("dd", {}, rt.encValue(field, opened[name])),
@@ -1004,7 +1007,7 @@ function conflictChoice(field, label, opened, value, latest) {
   const reset = next => {
     value = next;
     mine.checked = stored.checked = false;
-    group.hidden = next === opened || next === latest;
+    group.hidden = rt.sameValue(next, opened) || rt.sameValue(next, latest);
     mine.disabled = stored.disabled = group.hidden || next === undefined;
     text.textContent = next === undefined ? "Check your draft." : rt.encValue(field, next);
   };
@@ -1042,8 +1045,38 @@ function formView(e, row, current, proposal) {
   const hints = new Map(isAcc ? [] : e.hints?.map(({ name, text }) => [name, text]));
   const messages = new Map(isAcc ? [] : e.ruleMessages?.map(({ name, text }) => [name, text]));
   const normalized = new Map();
+  // Chosen files by field, or the reason a choice cannot be submitted yet.
+  const chosen = new Map(), refused = new Map();
+  const chooseFile = async (f) => {
+    const input = ctl[f.name], file = input.files[0];
+    chosen.delete(f.name);
+    refused.delete(f.name);
+    if (file) {
+      refused.set(f.name, "is still being read");
+      let problem = "could not be read";
+      try {
+        if (file.size > Number(f.max)) problem = `must be at most ${f.max} bytes`;
+        else if (!rt.uploadName(file.name)) problem = "has an unsupported file name";
+        else if (!globalThis.crypto?.subtle) problem = "needs localhost or HTTPS";
+        else {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          if (input.files[0] !== file) return;
+          const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+          chosen.set(f.name, new rt.Upload(file.name, bytes.length, hex, bytes));
+          problem = null;
+        }
+      } catch { /* report the fixed message, never a host path */ }
+      if (input.files[0] !== file) return;
+      if (problem) refused.set(f.name, problem);
+      else refused.delete(f.name);
+    }
+    // Refresh the preview and any open comparison with the final choice.
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
   const inputFor = (f) => {
     const v = initial ? initial[f.name] : defaults?.get(f.name);
+    if (f.type === "upload") return h("input", { type: "file", onchange: () => void chooseFile(f) });
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
       const cases = choices.get(f.name) || enums[f.enum];
@@ -1103,6 +1136,8 @@ function formView(e, row, current, proposal) {
     if (hints.size || messages.size) form.querySelector('[aria-invalid="true"]')?.focus();
   };
   const controlValue = ({ name, type }) => {
+    // Without a new choice an edit keeps the stored file.
+    if (type === "upload") return refused.has(name) ? null : chosen.get(name) ?? initial?.[name] ?? null;
     const value = type === "bool" ? ctl[name].checked : ctl[name].value;
     return normalized.has(name) && normalized.get(name) === value ? initial[name] : value;
   };
@@ -1110,6 +1145,7 @@ function formView(e, row, current, proposal) {
     const raw = Object.create(null);
     for (const f of e.fields) raw[f.name] = controlValue(f);
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
+    for (const error of errors) if (refused.has(error.field)) error.message = refused.get(error.field);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
     // Only local row rules have authored explanations. Preserve all
     // other diagnostics, even if they refer to the same field.
@@ -1151,8 +1187,8 @@ function formView(e, row, current, proposal) {
     if (errors.length) return "Check your draft before reapplying edits.";
     const merged = Object.create(null), pending = [], ordered = [];
     for (const { name, label } of e.form || e.fields) {
-      const edited = r[name] !== baseline[name];
-      if (edited && latest[name] !== baseline[name] && r[name] !== latest[name]) {
+      const edited = !rt.sameValue(r[name], baseline[name]);
+      if (edited && !rt.sameValue(latest[name], baseline[name]) && !rt.sameValue(r[name], latest[name])) {
         if (!conflicts.has(name))
           conflicts.set(name, conflictChoice(byName.get(name), label || name, baseline[name], r[name], latest[name]));
         const choice = conflicts.get(name);
@@ -1214,8 +1250,16 @@ function formView(e, row, current, proposal) {
     clearPreview();
     show(errors);
     if (errors.length) return;
-    let body = rt.toJSON(e, { ...r, id: undefined });
+    // Only a file held in this tab has bytes. Each one becomes its own part.
+    const files = e.fields.filter((f) => f.type === "upload" && r[f.name].bytes);
+    let body = rt.toJSON(files.length ? { ...e, fields: e.fields.filter((f) => !files.includes(f)) } : e, { ...r, id: undefined });
     if (pw && pw.value) body = body.slice(0, -1) + ',"password":' + JSON.stringify(pw.value) + "}";
+    if (files.length) {
+      const form = new FormData();
+      form.append("~row", body);
+      for (const f of files) form.append(f.name, new Blob([r[f.name].bytes]), r[f.name].name);
+      body = form;
+    }
     const unlock = lockDraft();
     mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
       if (res.status === 200 || res.status === 201) {
@@ -1252,7 +1296,7 @@ function formView(e, row, current, proposal) {
     // A changed workflow or missing reference can make a select silently
     // pick a different option. Verify the detached form before swapping it in.
     const { r, errors } = draft();
-    if (errors.length || e.fields.some(f => r[f.name] !== proposal[f.name])) return null;
+    if (errors.length || e.fields.some(f => !rt.sameValue(r[f.name], proposal[f.name]))) return null;
   }
   if (preview) {
     form.addEventListener("input", refresh);

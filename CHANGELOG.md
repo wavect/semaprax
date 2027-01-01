@@ -1,3 +1,19 @@
+## Inspect callbacks, plan requests and handle Web uploads
+
+- Inspect computed [joined callback bindings](docs/PROJECT-PROGRAM-V1.md)
+  and navigate their [editor targets](docs/EDITOR-CALL-SITES-V1.md). The
+  module review v2 response reports exact, possible and dynamic targets
+  (#3881, #3828). Reuse held inputs when a scalar link falls back to a
+  joined lock or instance query (#3882).
+- Query [model budgets](docs/MODEL-BUDGET-POLICY-V1.md) through a checked
+  suspension. Recheck the requested reservation before dispatch (#3885).
+- Refuse, observe or follow [HTTPS redirects](docs/HTTPS-CLIENT-IO-V1.md)
+  under host limits. A separate opt-in Rust host bridge isolates in-memory
+  sessions and gives source programs only status and redirect counts
+  (#3905, #3907).
+- Declare bounded [file uploads](docs/WEBAPP-UPLOADS-V1.md) and enable
+  storage explicitly on the generated server (#3951).
+
 ## Run examples and sample variant inputs
 
 - Attach [examples](docs/PROJECT-TEST-CASES-V1.md#adjacent-scalar-examples)

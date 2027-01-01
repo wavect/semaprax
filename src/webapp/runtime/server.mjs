@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -60,6 +60,16 @@ const SELF_PASSWORD = optionsSeen.has("self-service-password");
 const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
 const CLEAR_ON_HIDE = optionsSeen.has("clear-on-hide");
 const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
+// A declared field grants nothing. The operator separately allows storage.
+const ALLOW_UPLOADS = optionsSeen.has("allow-uploads");
+const uploadFields = (ent) => ent.fields.filter((f) => f.type === "upload");
+const HAS_UPLOADS = entities.some((ent) => uploadFields(ent).length);
+if (ALLOW_UPLOADS && !HAS_UPLOADS) usage();
+const { isMultipart, readUpload, STORED_LIMIT } = HAS_UPLOADS ? await import("./uploads.mjs") : {};
+if (HAS_UPLOADS && (SELF || SELF_OFFLINE)) {
+  console.error("self-test cannot synthesize uploads; test this application with its own files");
+  process.exit(2);
+}
 if ((SELF_PASSWORD || REQUIRE_SESSION_PIN || CLEAR_ON_HIDE) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
@@ -190,7 +200,7 @@ function pinAssets() {
   item(S.sourceDigest);
   item(text.slice(end + 1, -footer.length));
   const files = new Map([["schema.js", schema]]);
-  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css"]) {
+  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : [])]) {
     const bytes = read(name);
     item(name);
     item(bytes);
@@ -691,6 +701,33 @@ function readBody(req, res) {
   });
 }
 
+// A refused upload may still be arriving. Answer once, then drop the socket.
+function refuseUpload(req, res, { status, message }) {
+  send(res, status, JSON.stringify({ error: message }), undefined, { connection: "close", ...(status === 503 && { "retry-after": "1" }) });
+  res.once("finish", () => req.destroy());
+}
+function storedUploadBytes(skip) {
+  let total = 0;
+  for (const { ent, rows } of tables.values()) for (const f of uploadFields(ent))
+    for (const row of rows.values()) if (row !== skip) total += row[f.name].size;
+  return total;
+}
+// Client JSON can only repeat the stored descriptor. Contents come from a
+// file part of this request or from the row being replaced.
+function withUploads(ent, input, old, files) {
+  const fields = uploadFields(ent), refused = [];
+  if (!fields.length) return { input, refused };
+  input = Object.assign(Object.create(null), input);
+  for (const f of fields) {
+    const supplied = input[f.name], file = files?.get(f.name), kept = old?.[f.name];
+    if (supplied !== undefined && (file || !kept || !rt.sameValue(rt.decodeValue(f, enums, supplied)[0], kept)))
+      refused.push({ field: f.name, message: "must be sent as a file part" });
+    delete input[f.name];
+    if (file ?? kept) input[f.name] = file ?? kept;
+  }
+  return { input, refused };
+}
+
 // ---- accounts, sessions, permissions ----
 
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
@@ -881,9 +918,12 @@ async function session(req, res) {
 }
 
 // ---- validation, audit, csv ----
-function validate(t, input, old, c) {
+function validate(t, input, old, c, files) {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return { errors: [{ field: "", message: "body must be a JSON object" }] };
+  const checked = withUploads(t.ent, input, old, files);
+  input = checked.input;
   const { row, errors, bad } = rt.decodeRow(t.ent, enums, input);
+  errors.push(...checked.refused);
   for (const f of t.ent.fields) {
     // The shared decoder deliberately accepts decimal strings for browser
     // form controls. At the HTTP boundary, number fields require JSON number
@@ -970,8 +1010,10 @@ function commit(res, undo, entry, ticketConflict) {
 }
 function audit(c, t, id, action, old, now, pwSet) {
   const ch = [];
+  // History records what was stored, never the contents of an upload.
+  const enc = (f, v) => f.type === "upload" ? JSON.stringify(rt.uploadText(v)) : rt.encValue(f, v);
   for (const f of t.ent.fields) {
-    const a = old ? rt.encValue(f, old[f.name]) : "null", b = now ? rt.encValue(f, now[f.name]) : "null";
+    const a = old ? enc(f, old[f.name]) : "null", b = now ? enc(f, now[f.name]) : "null";
     if (a !== b) ch.push(`${JSON.stringify(f.name)}:[${a},${b}]`);
   }
   if (pwSet) ch.push('"password":[null,"changed"]');
@@ -983,7 +1025,7 @@ const csvCell = (s) => {
   if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
 };
-const csvText = (f, v) => (v !== null && typeof v === "object" ? "error:" + v.error : f.type === "bool" ? (v ? "true" : "false") : String(v));
+const csvText = (f, v) => (f.type === "upload" ? rt.uploadText(v) : v !== null && typeof v === "object" ? "error:" + v.error : f.type === "bool" ? (v ? "true" : "false") : String(v));
 function csv(t, rows) {
   const cs = t.ent.computed || [], lines = [["id", ...[...t.ent.fields, ...cs].map((f) => f.name)].map(csvCell).join(",")];
   for (const r of rows) {
@@ -1337,7 +1379,9 @@ async function api(req, res, parts, c) {
   const guarded = parts.length === 5 && parts[4] === "guarded";
   const action = (parts.length === 4 || guarded) && parts[2] === "actions" && t !== accT &&
     req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
-  if ((parts.length > 3 && !action) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
+  const download = parts.length === 4 && parts[2] === "uploads" && req.url === "/api/" + parts.join("/") &&
+    uploadFields(t.ent).find((f) => f.name === parts[3]);
+  if ((parts.length > 3 && !action && !download) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
   let linkLimit;
   if (links) {
@@ -1365,9 +1409,16 @@ async function api(req, res, parts, c) {
     }
     if (ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
   } else {
-    if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
+    if (action ? m !== "POST" : m !== "GET" && (hist || links || download || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (links) return reverseLinks(res, t, id, c, linkLimit);
+    if (download) {
+      // Never render client bytes in this origin or trust a claimed type.
+      const { name, bytes } = cur[download.name];
+      const encoded = encodeURIComponent(name).replace(/['()*]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
+      return send(res, 200, bytes, "application/octet-stream", { "content-length": bytes.length,
+        "content-security-policy": "sandbox; default-src 'none'", "content-disposition": `attachment; filename*=UTF-8''${encoded}` });
+    }
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
@@ -1396,7 +1447,18 @@ async function api(req, res, parts, c) {
     }
   }
   const actor = c.u?.id;
-  const text = await readBody(req, res);
+  // Applications without upload fields never leave the JSON path.
+  const declared = action ? [] : uploadFields(t.ent);
+  let text, files;
+  if (declared.length && isMultipart(req.headers["content-type"])) {
+    if (!ALLOW_UPLOADS) return refuseUpload(req, res, { status: 403, message: "uploads require --allow-uploads" });
+    // An upload is always one ticketed create or one guarded replacement.
+    if (!hasId && ticket === undefined) return refuseUpload(req, res, { status: 428, message: "Supply X-Semaprax-Create-Ticket." });
+    if (hasId && req.headers["x-semaprax-if-row"] === undefined) return refuseUpload(req, res, { status: 428, message: "Read the current row and supply X-Semaprax-If-Row." });
+    const body = await readUpload(req, new Map(declared.map((f) => [f.name, Number(f.max)])), (error) => refuseUpload(req, res, error));
+    if (!body) return;
+    ({ text, files } = body);
+  } else text = await readBody(req, res);
   if (text === null || !currentStore(res)) return;
   let input;
   if (!action) {
@@ -1427,8 +1489,10 @@ async function api(req, res, parts, c) {
         input = rt.parseJSON(proposed);
       } catch { return fail(res, 400, "action unavailable"); }
     }
-    const { row, errors, pw } = validate(t, input, cur, c);
+    const { row, errors, pw } = validate(t, input, cur, c, files);
     if (errors.length) return verrs(res, errors);
+    if (files?.size && storedUploadBytes(cur) + declared.reduce((sum, f) => sum + row[f.name].size, 0) > STORED_LIMIT)
+      return fail(res, 507, "stored uploads exceed 16 MiB");
     // Compare decoded scalar values against the live row after reading the
     // body. Only a declared action can supply a replacement for a locked field.
     if (!action) {

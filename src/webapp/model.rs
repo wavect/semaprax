@@ -7,6 +7,7 @@ mod actions;
 mod dashboard;
 mod defaults;
 mod forms;
+mod uploads;
 mod v3;
 mod views;
 
@@ -65,6 +66,18 @@ pub(super) struct Entity {
     pub(super) summary: Vec<String>,
 }
 
+impl Entity {
+    pub(super) fn has_uploads(&self) -> bool {
+        self.fields.iter().any(|f| matches!(f.ty, Ty::Upload(_)))
+    }
+}
+
+impl Model {
+    pub(super) fn has_uploads(&self) -> bool {
+        self.entities.iter().any(Entity::has_uploads)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct IncomingLink {
     pub(super) entity: String,
@@ -114,6 +127,7 @@ pub(super) enum Presentation {
     Hints,
     Errors,
     Summary,
+    Uploads,
 }
 
 impl Presentation {
@@ -127,6 +141,7 @@ impl Presentation {
             Self::Hints => "hints",
             Self::Errors => "errors",
             Self::Summary => "summary",
+            Self::Uploads => "uploads",
         }
     }
 
@@ -135,6 +150,7 @@ impl Presentation {
             (Self::Form | Self::Table | Self::Controls | Self::Hints | Self::Errors, _) => {
                 Some(Ty::Str)
             }
+            (Self::Uploads, _) => Some(Ty::Int),
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -280,6 +296,15 @@ fn entities_of(
                 ));
                 continue;
             }
+            if field.ty == Type::Bytes {
+                // Zero marks a bound that `<entity>_uploads` must still supply.
+                projected.push(Field {
+                    name: field.name.clone(),
+                    ty: Ty::Upload(0),
+                    reference: None,
+                });
+                continue;
+            }
             match field_type(&field.ty, &field.name, enums, &paths) {
                 Some((ty, reference)) => projected.push(Field {
                     name: field.name.clone(),
@@ -336,6 +361,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
 
     let changes = actions::changes(program, &entities, &enums)?;
     let presentations = views::separate(program, &mut entities, &enums, &changes)?;
+    uploads::require_bounds(program, &entities)?;
 
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
@@ -401,7 +427,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             role @ (Presentation::Defaults
             | Presentation::Controls
             | Presentation::Hints
-            | Presentation::Errors),
+            | Presentation::Errors
+            | Presentation::Uploads),
         ) = kind
         {
             if Some(*index) == account_entity {
@@ -609,7 +636,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 | Presentation::Defaults
                 | Presentation::Controls
                 | Presentation::Hints
-                | Presentation::Errors,
+                | Presentation::Errors
+                | Presentation::Uploads,
             ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
@@ -957,6 +985,10 @@ fn bind(
     let mut rollups = Vec::new();
     let mut errors = Vec::new();
     for (position, param) in function.params.iter().enumerate() {
+        if let Some(view) = uploads::bind(param, kind, entity) {
+            bound.push(view);
+            continue;
+        }
         let ty = scalar(&param.ty, enums).filter(|_| param.mode == ParamMode::Value);
         let resolved = ty.and_then(|ty| {
             if let Kind::Step(field) = kind {
@@ -1072,9 +1104,11 @@ fn param_help(
     signatures: &[ComputedSignature],
 ) -> String {
     let entity = &entities[index];
+    let borrows = matches!(kind, Kind::Valid | Kind::Computed);
     let typed = |fields: &[Field]| -> Vec<String> {
         fields
             .iter()
+            .filter(|f| borrows || !matches!(f.ty, Ty::Upload(_)))
             .map(|f| match &f.ty {
                 Ty::Enum(name) => format!("{}: {name}", f.name),
                 Ty::Int => format!("{}: i64", f.name),
@@ -1082,6 +1116,10 @@ fn param_help(
                 Ty::Bool => format!("{}: bool", f.name),
                 Ty::Str => format!("{}: string", f.name),
                 Ty::Char => format!("{}: char", f.name),
+                // Stored fields never have an expression-only type.
+                Ty::Upload(_) | Ty::ByteView | Ty::Usize | Ty::Byte | Ty::MaybeByte => {
+                    format!("{}: borrow Slice<u8>", f.name)
+                }
             })
             .collect()
     };
@@ -1227,6 +1265,8 @@ fn invariant_rules(program: &Program, entities: &[Entity]) -> Vec<(usize, Functi
         let bound = entities[index]
             .fields
             .iter()
+            // Use `<entity>_valid` for a rule over the contents of an upload.
+            .filter(|field| !matches!(field.ty, Ty::Upload(_)))
             .map(|field| Bound {
                 name: field.name.clone(),
                 js: format!("r.{}", field.name),

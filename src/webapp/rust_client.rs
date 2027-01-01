@@ -2,6 +2,7 @@
 //! Authored text enters Rust only as an escaped literal or through ident().
 
 mod reference;
+mod uploads;
 
 use super::model::{Entity, Field, Model};
 use super::Ty;
@@ -140,8 +141,20 @@ pub(super) fn render(
     let shared = Shared {
         reads: model.entities.len() > 1,
         references: model.entities.iter().any(has_reference_filter),
-        writes: !read_only && model.entities.iter().filter(|e| !account(model, e)).count() > 1,
+        writes: !read_only
+            && model
+                .entities
+                .iter()
+                .filter(|e| !account(model, e) && !e.has_uploads())
+                .count()
+                > 1,
     };
+    if model.has_uploads() {
+        out.push_str(uploads::READS);
+        if !read_only {
+            out.push_str(uploads::WRITES);
+        }
+    }
     shared.emit(&mut out);
     if shared.references {
         out.push_str(REFERENCE_FILTER);
@@ -498,6 +511,10 @@ fn rust_type(ty: &Ty, scope: &str) -> String {
         Ty::Str => "::std::string::String".to_owned(),
         Ty::Char => "char".to_owned(),
         Ty::Enum(name) => format!("{scope}enums::{}", ident(name)),
+        // Stored fields never have an expression-only type.
+        Ty::Upload(_) | Ty::ByteView | Ty::Usize | Ty::Byte | Ty::MaybeByte => {
+            "client::Upload".to_owned()
+        }
     }
 }
 
@@ -609,31 +626,38 @@ pub struct Row {
         }
         out.push_str(");\n");
     }
+    uploads::downloads(out, entity);
     if !read_only {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",
         );
         for stored in &entity.fields {
-            field(out, stored, Side::Write);
-        }
-        out.push_str("}\n");
-        out.push_str(if shared.writes {
-            "client::__spx_writes!("
-        } else {
-            WRITE_BEGIN
-        });
-        // Start a draft from the exact stored values. Synthetic id, computed
-        // fields and rollups must never enter a replacement request.
-        for stored in &entity.fields {
-            let name = ident(&stored.name);
-            let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
-            if shared.writes {
-                write!(out, "{name}{copy},").unwrap();
-            } else {
-                writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+            if !matches!(stored.ty, Ty::Upload(_)) {
+                field(out, stored, Side::Write);
             }
         }
-        out.push_str(if shared.writes { ");\n" } else { WRITE_END });
+        out.push_str("}\n");
+        if entity.has_uploads() {
+            uploads::writes(out, entity);
+        } else {
+            out.push_str(if shared.writes {
+                "client::__spx_writes!("
+            } else {
+                WRITE_BEGIN
+            });
+            // Start a draft from the exact stored values. Synthetic id, computed
+            // fields and rollups must never enter a replacement request.
+            for stored in &entity.fields {
+                let name = ident(&stored.name);
+                let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
+                if shared.writes {
+                    write!(out, "{name}{copy},").unwrap();
+                } else {
+                    writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+                }
+            }
+            out.push_str(if shared.writes { ");\n" } else { WRITE_END });
+        }
         if !entity.action_inputs.is_empty() {
             out.push_str("pub mod actions {\n");
             for (verb, inputs) in &entity.action_inputs {

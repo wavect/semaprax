@@ -1049,4 +1049,5 @@ mod defaults;
 mod forms;
 mod sg_regressions;
 mod tables;
+mod uploads;
 mod views;

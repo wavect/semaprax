@@ -6110,6 +6110,11 @@ constructor. `app.js` creates DOM nodes. For the optional
 It rechecks the actor and latest row after reading the body, then uses the
 ordinary candidate validation, update and audit path.
 
+[Bounded uploads](WEBAPP-UPLOADS-V1.md) are classified in
+`webapp/model/uploads.rs`. `webapp/runtime/uploads.mjs` parses untrusted
+multipart bodies within declared bounds and never touches storage. Only
+`server.mjs` stores an upload, and only with the operator's `--allow-uploads`.
+
 The [Webapp client](WEBAPP-CLIENT-V1.md) uses the same verified model
 and source snapshot as the application. `webapp/api_contract.rs` projects
 only the exposed HTTP types and routes. `webapp/rust_client.rs` emits the

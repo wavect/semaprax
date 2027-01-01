@@ -198,14 +198,19 @@ fn other<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
     assert!(cli(&["lock", ".", "--verify"]).status.success());
     // Mutate a held file after rendering, while the callback still owns the
     // operation. A successful callback cannot turn drift into evidence.
-    let errors = semaprax::project::with_program_lock(&fixture.manifest(), false, |_, _, _, _| {
-        fs::write(
-            root.join("src/tests.spx"),
-            tests.replace("    0\n", "    1\n"),
-        )
-        .unwrap();
-        Ok(())
-    })
+    let errors = semaprax::project::with_program_lock(
+        &fixture.manifest(),
+        false,
+        |_| panic!("the scalar linker refuses this project"),
+        |_, _, _, _| {
+            fs::write(
+                root.join("src/tests.spx"),
+                tests.replace("    0\n", "    1\n"),
+            )
+            .unwrap();
+            Ok(())
+        },
+    )
     .unwrap_err();
     assert!(errors.iter().any(|e| e.code == "SPX-J102"), "{errors:?}");
 }

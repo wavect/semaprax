@@ -235,7 +235,7 @@ fn admit(url: Url) -> Result<Url, HttpFailure> {
     Ok(url)
 }
 
-fn initial_url(text: &str) -> Result<Url, HttpFailure> {
+pub(super) fn initial_url(text: &str) -> Result<Url, HttpFailure> {
     if !admitted_text(text) {
         return Err(HttpFailure::InvalidUrl);
     }
@@ -250,7 +250,7 @@ fn initial_url(text: &str) -> Result<Url, HttpFailure> {
 }
 
 /// Resolve exactly one `Location` against the URL that returned it.
-fn destination(base: &Url, headers: &[(String, Vec<u8>)]) -> Result<Url, HttpFailure> {
+pub(super) fn destination(base: &Url, headers: &[(String, Vec<u8>)]) -> Result<Url, HttpFailure> {
     let mut locations = headers
         .iter()
         .filter(|(name, _)| name.eq_ignore_ascii_case("location"));

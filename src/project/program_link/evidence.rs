@@ -1,5 +1,6 @@
 //! Replayable evidence for the joined linker. The scalar image and its
 //! handles have a separate contract and are never synthesized here.
+use super::handoff::with_linked;
 use super::{inventory, with_held_program, Inputs, ProjectProgram, Refusal};
 use crate::diagnostic::Diagnostic;
 use crate::digest_hex::{framed_values_digest, payload_digest, sha256_hex};
@@ -102,33 +103,44 @@ impl Evidence {
     }
 }
 
-/// Supply canonical bytes and digest while all inputs remain held. Publication
-/// is explicit and owned by the caller. A drift after publication is uncertain.
+/// Run `scalar` on the ordinary link. After a refusal of the scalar profile,
+/// supply canonical joined bytes and digest from the same held inputs.
+/// Publication is explicit and owned by the caller. A drift after publication
+/// is uncertain.
 pub fn with_program_lock<T>(
     manifest: &Path,
     write: bool,
+    scalar: impl FnOnce(&mut ProjectSnapshot) -> Result<T, Refusal>,
     operation: impl FnOnce(&Path, &str, &str, &str) -> Result<T, Refusal>,
 ) -> Result<T, Refusal> {
-    with_held_program(manifest, |held, project| {
-        let proof = Evidence::build(held, &project)?;
-        let path = held.root.join(PROJECT_LOCK_FILE);
-        if write
-            && held
-                .declared_inputs
-                .iter()
-                .any(|i| i.canonical_path == path)
-        {
-            return Err(error(
-                "SPX-J125",
-                "the lock destination is a declared program input",
-            ));
+    let joined =
+        |held: &mut ProjectSnapshot<Inputs>, project: ProjectProgram| -> Result<T, Refusal> {
+            let proof = Evidence::build(held, &project)?;
+            let path = held.root.join(PROJECT_LOCK_FILE);
+            if write
+                && held
+                    .declared_inputs
+                    .iter()
+                    .any(|i| i.canonical_path == path)
+            {
+                return Err(error(
+                    "SPX-J125",
+                    "the lock destination is a declared program input",
+                ));
+            }
+            held.recheck()?;
+            let result = operation(&path, project.name(), &proof.lock, &proof.digest);
+            if write && result.is_ok() {
+                held.published_subject = Some("joined program lock");
+            }
+            result
+        };
+    with_linked(manifest, scalar, joined, |errors, cause| {
+        if cause.is_empty() {
+            errors
+        } else {
+            cause
         }
-        held.recheck()?;
-        let result = operation(&path, project.name(), &proof.lock, &proof.digest);
-        if write && result.is_ok() {
-            held.published_subject = Some("joined program lock");
-        }
-        result
     })
 }
 
@@ -245,22 +257,27 @@ pub(in crate::project) fn with_locked_packages<T>(
     })
 }
 
-/// Inspect the joined program's entry and test roots. Cursors carry no
-/// authority and cannot be reused across templates, page sizes or revisions.
+/// Run `scalar` on the ordinary link. After a refusal of the scalar profile,
+/// inspect the joined program's entry and test roots from the same held inputs.
+/// Cursors carry no authority and cannot be reused across templates, page sizes
+/// or revisions.
 pub fn joined_instances(
     manifest: &Path,
     template: &str,
     required: Option<&str>,
     cursor: Option<&str>,
     options: ImageFacetOptions,
+    scalar: impl FnOnce(&mut ProjectSnapshot) -> Result<String, Refusal>,
 ) -> Result<String, Refusal> {
-    if template.is_empty() || template.len() > 4096 || cursor.is_some_and(|s| s.len() > 100) {
-        return Err(error(
-            "SPX-G228",
-            "joined instance selector exceeds its bounds",
-        ));
-    }
-    with_held_program(manifest, |held, project| {
+    let joined = |held: &mut ProjectSnapshot<Inputs>,
+                  project: ProjectProgram|
+     -> Result<String, Refusal> {
+        if template.is_empty() || template.len() > 4096 || cursor.is_some_and(|s| s.len() > 100) {
+            return Err(error(
+                "SPX-G228",
+                "joined instance selector exceeds its bounds",
+            ));
+        }
         let proof = Evidence::build(held, &project)?;
         let owner = project
             .whole()
@@ -327,5 +344,16 @@ pub fn joined_instances(
             ));
         }
         Ok(report)
+    };
+    with_linked(manifest, scalar, joined, |errors, mut cause| {
+        // Keep the original portability refusal when a replacement provider
+        // also breaks type checking in the joined linker.
+        if cause.is_empty() || cause.iter().any(|d| d.code.starts_with("SPX-T")) {
+            cause.extend(errors);
+        }
+        cause
     })
 }
+
+#[cfg(test)]
+mod tests;

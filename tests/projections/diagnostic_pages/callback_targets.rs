@@ -71,3 +71,19 @@ fn check_batch_session_editor_review_follows_computed_callbacks() {
         );
     }
 }
+
+/// Both branches point directly at the same import. The old review profile
+/// refused this expression. The direct-only protocol still must refuse it.
+pub(super) fn assert_agreed_imports(row: &Value) {
+    assert_eq!(row["diagnostics"], json!([]));
+    let projection = &row["projection"];
+    let uses = projection["references"].as_array().unwrap();
+    assert_eq!(uses.len(), 2);
+    assert!(uses.iter().all(|site| site["target"] == "lib.score"));
+    let calls = projection["indirect"].as_array().unwrap();
+    assert_eq!(calls.len(), 2);
+    for call in calls {
+        assert_eq!(call["resolution"], "exact");
+        assert_eq!(call["targets"], json!(["lib.score"]));
+    }
+}

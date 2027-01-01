@@ -1,5 +1,7 @@
 //! Summarize the checked Rust surface without rendering or parsing Rust source.
-use super::{account, has_reference_filter, ident, rust_type, stored_filters, Field, Model};
+use super::{
+    account, has_reference_filter, ident, rust_type, stored_filters, Entity, Field, Model, Ty,
+};
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
 
@@ -32,6 +34,26 @@ fn fields(out: &mut String, group: &str, members: &[Field]) {
         write!(out, "{}:{}", ident(&field.name), rust_type(&field.ty, "")).unwrap();
     }
     out.push_str("}\n");
+}
+
+fn uploads(out: &mut String, entity: &Entity, read_only: bool) {
+    let names: Vec<_> = entity
+        .fields
+        .iter()
+        .filter(|f| matches!(f.ty, Ty::Upload(_)))
+        .map(|f| f.name.as_str())
+        .collect();
+    for name in &names {
+        writeln!(out, "  download_{name}(id:i64)? -> Vec<u8>").unwrap();
+    }
+    if read_only {
+        return;
+    }
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| format!("{}:Option<client::File>", ident(name)))
+        .collect();
+    writeln!(out, "  Files {{{}}} holds the uploads listed above. The writable Fields struct omits them.\n  ticket.create(&Fields, &Files)? and snapshot.replace(&Fields, &Files)? -> client::UploadRequest<Row>. Send its content_type(). No unguarded create or replace.", files.join(", ")).unwrap();
 }
 
 pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
@@ -127,6 +149,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
             write!(out, ", {name}:Option<{ty}>").unwrap();
         }
         out.push_str("}\n");
+        if e.has_uploads() {
+            uploads(&mut out, e, read_only);
+        }
         if !e.incoming.is_empty() {
             let groups = e
                 .incoming

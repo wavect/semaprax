@@ -1,5 +1,8 @@
 // Explicit, fail-closed field migration and whole-candidate pairwise constraints.
+import { createHash } from "node:crypto";
 import * as rt from "./runtime.js";
+// A stored upload must include contents matching its own digest.
+const intact = (v) => !!v?.bytes && createHash("sha256").update(v.bytes).digest("hex") === v.sha256;
 export const stateSchema = (entities, enums) => ({ entities: entities.map((e) => ({ path: e.path, fields: e.fields })), enums });
 export function constraintErrors(tables, change = null) {
   // Constraints read the current tables. Only the proposed change needs
@@ -121,6 +124,7 @@ export function loadState(bytes, tables, enums, account, migrate) {
         }
       }
       const { row, errors } = rt.decodeRow(table.ent, enums, input, true);
+      for (const f of table.ent.fields) if (f.type === "upload" && !intact(row[f.name])) errors.push({ field: f.name, message: "stored upload is damaged" });
       if (errors.length || row.id === undefined || row.id <= 0n || rows.has(row.id)) throw new Error(`invalid stored row ${path}: ${JSON.stringify(errors)}`);
       rows.set(row.id, row); if (row.id >= next) next = row.id + 1n;
     }
@@ -269,6 +273,10 @@ function historicalSchema(schema) {
       if (type === "enum") {
         require(identifier(field.enum) && Object.hasOwn(enums, field.enum));
         return { name, type, enum: field.enum };
+      }
+      if (type === "upload") {
+        require(typeof field.max === "string" && /^[1-9][0-9]{0,6}$/.test(field.max) && Number(field.max) <= 1048576);
+        return { name, type, max: field.max };
       }
       require(["int", "float", "bool", "string", "char"].includes(type));
       require(type !== "int" || !name.endsWith("_id") || !paths.has(name.slice(0, -3)));

@@ -2,13 +2,13 @@
 //! This is not a directory transaction. A rename failure can leave a mix of
 //! generations, and the caller must exclude concurrent path substitution.
 
-use super::{Diagnostic, Projection, RUNTIME_FILES, SCHEMA_HEADER};
+use super::{runtime_files, Diagnostic, Projection, SCHEMA_HEADER, UPLOAD_RUNTIME};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-fn inventory() -> impl Iterator<Item = &'static str> {
-    std::iter::once("schema.js").chain(RUNTIME_FILES.iter().map(|(name, _)| *name))
+fn inventory(uploads: bool) -> impl Iterator<Item = &'static str> {
+    std::iter::once("schema.js").chain(runtime_files(uploads).iter().map(|(name, _)| *name))
 }
 
 // A missing entry is allowed. Other inspection failures, including Windows
@@ -31,11 +31,11 @@ fn inspect(path: &Path) -> io::Result<Option<Metadata>> {
 }
 
 struct Entries {
-    present: [bool; RUNTIME_FILES.len() + 1],
+    present: [bool; UPLOAD_RUNTIME.len() + 1],
     extra: bool,
 }
 
-fn entries(output: &Path) -> io::Result<Entries> {
+fn entries(output: &Path, uploads: bool) -> io::Result<Entries> {
     if inspect(output)?.is_none_or(|root| !root.is_dir()) {
         return Err(io::Error::other(
             "expected a direct webapp output directory",
@@ -44,11 +44,11 @@ fn entries(output: &Path) -> io::Result<Entries> {
 
     // On a case-insensitive filesystem, an unrelated entry may resolve
     // under a generated name. Only replace exact directory entry names.
-    let mut present = [false; RUNTIME_FILES.len() + 1];
+    let mut present = [false; UPLOAD_RUNTIME.len() + 1];
     let mut extra = false;
     for entry in fs::read_dir(output)? {
         let name = entry?.file_name();
-        if let Some(index) = inventory().position(|expected| name == expected) {
+        if let Some(index) = inventory(uploads).position(|expected| name == expected) {
             present[index] = true;
         } else {
             extra = true;
@@ -57,16 +57,21 @@ fn entries(output: &Path) -> io::Result<Entries> {
     Ok(Entries { present, extra })
 }
 
-fn prepare(output: &Path) -> io::Result<()> {
+fn prepare(output: &Path, uploads: bool) -> io::Result<()> {
     if inspect(output)?.is_none() {
         fs::create_dir_all(output)?;
     }
     // Creating a missing ancestor can change resolution through "..".
-    let Entries { present, extra } = entries(output)?;
+    let Entries { present, extra } = entries(output, uploads)?;
     if !extra && !present.contains(&true) {
         return Ok(());
     }
-    for (index, name) in inventory().enumerate() {
+    if !uploads && inspect(&output.join("uploads.mjs"))?.is_some() {
+        return Err(io::Error::other(
+            "use a fresh output directory when removing uploads",
+        ));
+    }
+    for (index, name) in inventory(uploads).enumerate() {
         if let Some(metadata) = inspect(&output.join(name))? {
             if !metadata.is_file() || !present[index] {
                 return Err(io::Error::other(format!(
@@ -99,7 +104,7 @@ impl Drop for Stages {
 }
 
 fn publish(output: &Path, projection: &Projection) -> io::Result<()> {
-    prepare(output)?;
+    prepare(output, projection.uploads)?;
     let mut stages = Stages::default();
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -132,7 +137,7 @@ fn output_path<'a>(output: &'a Path, projection: &Projection) -> Result<&'a Path
         .files
         .iter()
         .map(|(name, _)| name.as_str())
-        .eq(inventory())
+        .eq(inventory(projection.uploads))
     {
         return Err("invalid webapp output inventory");
     }
@@ -174,8 +179,8 @@ pub fn verify_site(output: &Path, projection: &Projection) -> Result<(), Diagnos
     }
 
     let output = output_path(output, projection).map_err(mismatch)?;
-    let Entries { present, extra } =
-        entries(output).map_err(|_| mismatch("cannot inspect webapp site directory"))?;
+    let Entries { present, extra } = entries(output, projection.uploads)
+        .map_err(|_| mismatch("cannot inspect webapp site directory"))?;
     for (index, (name, text)) in projection.files.iter().enumerate() {
         if !present[index] {
             return Err(mismatch(format!("missing webapp site file `{name}`")));

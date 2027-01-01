@@ -30,6 +30,8 @@ pub(super) fn descriptor(name: &str, ty: &Ty, reference: Option<&str>) -> String
     let kind = match (reference, ty) {
         (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
         (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
+        // Stored schemas compare exact text, so keep the bound a string.
+        (None, Ty::Upload(max)) => format!("type: \"upload\", max: \"{max}\""),
         (None, ty) => format!("type: \"{}\"", ty.js_name()),
     };
     format!("{{ name: {}, {kind} }}", js_string(name))
@@ -39,6 +41,7 @@ pub(super) fn api_field(name: &str, ty: &Ty, reference: Option<&str>) -> String 
     match (reference, ty) {
         (Some(target), _) => format!("{name}->{target}"),
         (None, Ty::Enum(variant)) => format!("{name}:{variant}"),
+        (None, Ty::Upload(max)) => format!("{name}:upload<={max}"),
         (None, ty) => format!("{name}:{}", ty.js_name()),
     }
 }
@@ -168,6 +171,9 @@ pub(super) fn api(model: &Model) -> String {
     );
     if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");
+    }
+    if model.has_uploads() {
+        out.push_str("uploads (--allow-uploads): send multipart/form-data with one ~row JSON part and one file part per upload field. POST /api/<entity>/once needs X-Semaprax-Create-Ticket and PUT /api/<entity>/<id> needs X-Semaprax-If-Row; GET /api/<entity>/<id>/uploads/<field> returns the bytes\n");
     }
     for entity in &model.entities {
         let fields: Vec<String> = entity

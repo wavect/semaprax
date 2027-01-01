@@ -24,6 +24,7 @@ mod fixture;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub mod redirect;
 pub mod resolver;
+pub mod session;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod tcp;
 

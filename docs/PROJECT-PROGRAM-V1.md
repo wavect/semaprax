@@ -106,6 +106,16 @@ wire formats. Only ordinary scalar-profile linker refusals `SPX-G172` and
 `SPX-G174` allow the joined linker to try. All source, type, effect and
 ownership checks still apply.
 
+`lock` and `package instances` acquire their inputs once. After a scalar
+refusal the joined linker takes the same held files, verified coordinates
+and source bytes. All inputs are rechecked before that link, before the lock
+callback and on return. A change between the two links gives `SPX-J102`, and
+the command does not continue with the new files. Reuse ends with the
+command. An existing lock or cursor never replaces verification, so each
+instance page is a new invocation that verifies the inputs and builds both
+checked graphs again. `package inspect`, contract verification, `run` and
+`test` keep their own acquisition.
+
 ### Program Lock v1
 
 `lock .` prints the exact bytes that `--write` stages beside the manifest

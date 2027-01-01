@@ -191,6 +191,8 @@ pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubjec
 pub fn verify_dependency_subject_with_minimum_compiler(
     bytes: &str,
 ) -> Result<(VerifiedDependencySubject, Option<String>), Diagnostic> {
+    #[cfg(test)]
+    SUBJECT_REPLAYS.with(|count| count.set(count.get() + 1));
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_RENDER_BYTES, || {
         let mut work = 0usize;
         let (subject, minimum) = subject::parse_subject_for_resolution(bytes, &mut work)?;
@@ -287,6 +289,12 @@ fn validate_options(options: &LockOptions) -> Result<(), Diagnostic> {
     LockOptions::new(options.max_bytes).map(|_| ())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Complete subject replays on this test thread. Resolver evidence is
+    /// built and replayed separately and is not counted here.
+    pub(crate) static SUBJECT_REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 #[cfg(test)]
 use graph::aggregate_targets;
 #[cfg(test)]

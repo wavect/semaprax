@@ -1342,10 +1342,10 @@ use function @id("lib.score") from helper as compute;
 "#;
     let req = format!("  {} ", serde_json::json!({"moduleReview":[helper,probe]}));
     let old = serde_json::json!({"modules":[helper,probe]});
-    let ambiguous = serde_json::json!({"moduleReview":[helper,probe.replace("let cb = compute;", "let cb = if true { compute } else { compute };")]});
+    let agreed = serde_json::json!({"moduleReview":[helper,probe.replace("let cb = compute;", "let cb = if true { compute } else { compute };")]});
     let run = check_input(
         &flags,
-        format!("{req}\n{old}\n{ambiguous}\n{req}\n").as_bytes(),
+        format!("{req}\n{old}\n{agreed}\n{req}\n").as_bytes(),
     );
     assert!(run.status.success(), "{run:?}");
     let rows: Vec<Value> = String::from_utf8(run.stdout)
@@ -1372,7 +1372,7 @@ use function @id("lib.score") from helper as compute;
     assert_eq!(rows[1]["schema"], "semaprax.editor-modules.v1");
     assert!(rows[1].get("diagnostics").is_none());
     assert!(rows[1]["projection"].is_null());
-    assert!(rows[2]["projection"].is_null());
+    callback_targets::assert_agreed_imports(&rows[2]);
     let site = |needle: &str, name: &str| {
         let start = probe.find(needle).unwrap();
         serde_json::json!({"caller":"entry","target":"lib.score","doc":1,"name":name,"start":start,"end":start+name.len()})

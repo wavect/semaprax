@@ -303,3 +303,40 @@ This consumer does not make arbitrary HTTP payloads secret-free. For a final
 non-redirect response, a peer can echo a query or other secret in its body or
 in a non-reserved header. A caller that publishes the raw response bytes must
 apply its own policy; the origin-only guarantee does not redact those bytes.
+
+## Host-only session core
+
+`network_provider::session::Session` is an opt-in host-side primitive. A
+trusted host explicitly creates one for a canonical HTTPS origin and a nonzero
+lifetime of at most 24 hours, passes a single-hop sender, and can call `logout`.
+Sessions retain at most 16 cookies and 4096 cookie-header bytes in memory.
+Only `Secure; HttpOnly; Path=/` host-only cookies are admitted; unsupported or
+duplicate scope attributes are refused. Requests and redirects stay on the
+same origin. Failed chains do not publish their candidate cookie changes.
+The sender is trusted with credentials and must not log or persist them. The
+session's result contains status and redirect count only, not response headers,
+body, URL, or credentials. Existing HTTP routes remain stateless.
+
+This core is not connected to the SEMAPRAX language or the built-in live or
+fixture transports. It provides no source-level session handle or working
+language session example, and does not by itself grant network authority. Its
+expiry is checked at operations; it cannot erase memory at the instant a session
+expires while idle. The focused host tests are `cargo test --locked --lib
+network_provider::session::tests`.
+
+A checked-source integration is available through the synchronous resumable
+source driver. `examples/https-redirect/session.spx` yields scalar route indices
+and receives `status * 100 + redirect_count`; `-1` explicitly logs out and
+returns zero. The host creates the principal and at most eight same-origin
+`SessionRoute`s, injects a trusted single-hop sender into `SessionHandler`, and
+passes that handler and an explicit `CapabilityPolicy` to
+`run_source_resumable`. Unknown indices, wrong request types, expiry and a
+closed session refuse without exposing host error details. Cancellation and
+denied capabilities stop before dispatch. The source and driver records hold
+only route indices and status/count values, not URLs or cookies.
+
+This is an opt-in Rust-hosted bridge, not an ordinary `run` CLI route, a native
+or Wasm session ABI, or an ambient credential store. The host's injected sender
+is trusted with cookies and must not log or persist them. The integration test
+uses an in-memory deterministic response sender; run its focused harness with
+`cargo test --locked --test useful_data https_session_source`.

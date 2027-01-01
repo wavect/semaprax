@@ -88,6 +88,8 @@ mod filesystem_v2_wasm;
 mod host_command_operations;
 #[path = "useful_data/hosted_retention.rs"]
 mod hosted_retention;
+#[path = "useful_data/https_session_source.rs"]
+mod https_session_source;
 #[path = "useful_data/interpreter.rs"]
 mod interpreter;
 #[path = "useful_data/job_service_project.rs"]

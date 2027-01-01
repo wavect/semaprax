@@ -16,6 +16,9 @@ fn fields(items: &[Field]) -> Vec<Value> {
             (None, Ty::Enum(name)) => {
                 json!({"name": field.name, "type": "enum", "enum": name})
             }
+            (None, Ty::Upload(max)) => {
+                json!({"name": field.name, "type": "upload", "max_bytes": max})
+            }
             (None, ty) => json!({"name": field.name, "type": ty.js_name()}),
         })
         .collect()
@@ -195,6 +198,19 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
             "max_body_bytes":1048576
         }
     });
+    if model.has_uploads() {
+        contract["uploads"] = json!({
+            "enabled_by":"--allow-uploads","disabled":403,
+            "content_type":"multipart/form-data","row_part":"~row","file_parts":"upload_field_names",
+            "create":{"requires":"X-Semaprax-Create-Ticket","missing":428},
+            "update":{"requires":"X-Semaprax-If-Row","missing":428,"omitted_file":"retained"},
+            "download":{"method":"GET","path":"/api/{entity}/{id}/uploads/{field}","status":200,
+                "content_type":"application/octet-stream"},
+            "descriptor":{"name":"client_data","size":"bytes","sha256":"lowercase_hex"},
+            "max_part_header_bytes":4096,"max_name_bytes":255,"max_stored_bytes":16777216,
+            "concurrent":4,"malformed":400,"too_large":413,"storage_full":507,"busy":503
+        });
+    }
     if scoped {
         contract["selection"] = model.entities.iter().map(|e| json!(e.path)).collect();
     }

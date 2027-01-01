@@ -794,6 +794,7 @@ Audience: all documentation readers.
 - [Web application projection v3](WEBAPP-PROJECTION-V3.md)
 - [Webapp client v1](WEBAPP-CLIENT-V1.md)
 - [Typed webapp views](WEBAPP-VIEWS-V1.md)
+- [Webapp uploads](WEBAPP-UPLOADS-V1.md)
 - [Conformance trace](CONFORMANCE-TRACE-V1.md)
 
 # Internal development documentation

@@ -33,6 +33,7 @@ pub(super) fn separate<'p>(
     let mut controls = BTreeMap::new();
     let mut hints = BTreeMap::new();
     let mut rule_messages = BTreeMap::new();
+    let mut uploads = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
@@ -75,6 +76,13 @@ pub(super) fn separate<'p>(
             )
         } else if function.name.ends_with("_summary") {
             (Presentation::Summary, "_summary", "Summary", SUMMARY_HELP)
+        } else if function.name.ends_with("_uploads") {
+            (
+                Presentation::Uploads,
+                "_uploads",
+                "Uploads",
+                super::uploads::HELP,
+            )
         } else {
             continue;
         };
@@ -169,6 +177,9 @@ pub(super) fn separate<'p>(
             });
             defaults.insert(owner.path.clone(), (fields, locked_fields));
         }
+        if role == Presentation::Uploads {
+            uploads.insert(owner.path.clone(), super::uploads::bounds(function, owner)?);
+        }
         let options = match role {
             Presentation::Controls => Some(&mut controls),
             Presentation::Hints => Some(&mut hints),
@@ -197,6 +208,13 @@ pub(super) fn separate<'p>(
             e.defaults = fields;
             if let Some(names) = locked {
                 e.summary.push(format!("locked({names})"));
+            }
+        }
+        if let Some(bounds) = uploads.remove(&e.path) {
+            for field in &mut e.fields {
+                if let Some(bound) = bounds.get(&field.name) {
+                    field.ty = super::Ty::Upload(*bound);
+                }
             }
         }
         if let Some(fields) = controls.remove(&e.path) {

@@ -124,6 +124,7 @@ EXCLUDED = {
     "operation_coverage": "this differential checker",
     "encoder_inventory": "probe supported IEEE combinations",
     "operation_floats": "differential checks for IEEE terms",
+    "operation_tuples": "differential checks for tuple fields and operators",
     "operation_data": "differential checks for text, vector and map terms",
 }
 

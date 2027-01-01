@@ -269,7 +269,9 @@ def compare(row, wanted, actual, target):
     )
 
 
-def execute(checker, rows, predictor=predict):
+def execute(checker, rows, predictor=predict, *, representatives=None):
+    if representatives is None:
+        representatives = REPRESENTATIVES
     source = module(rows)
 
     def unavailable(row, status, detail):
@@ -322,7 +324,7 @@ def execute(checker, rows, predictor=predict):
                 traced = backends.failed(failure["domain_id"], failure["code"])
             record = compare(row, wanted, traced, "interpreter")
             reports.append(record)
-            if record["status"] == "agreed" and row.name in REPRESENTATIVES:
+            if record["status"] == "agreed" and row.name in representatives:
                 for lane, host in checker.hosts.items():
                     actual = backends.execute(
                         lane, checker.compiler, host, module([row])

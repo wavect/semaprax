@@ -2,8 +2,10 @@
 
 import argparse
 from dataclasses import dataclass
+import inspect
 import math
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -94,6 +96,20 @@ def cases():
         yield Case("bool-" + name, f"binary:{op}:bool", "bool", f"{left} {op} {right}")
     for name, left, right in (("nan-first", nan, inf), ("range-first", inf, nan)):
         yield Case(name, "binary:==:i64", "bool", f"{left} == {right}", True)
+    upper = "i64_from_f64(9223372036854775808.0)"
+    for name, left, right in (
+        ("range-inf-upper", inf, upper),
+        ("range-upper-inf", upper, inf),
+        ("nan-twice", nan, nan),
+    ):
+        yield Case(name, "binary:==:i64", "bool", f"{left} == {right}", True)
+    yield Case(
+        "lazy-second",
+        "binary:||:bool",
+        "bool",
+        f"(false && ({nan} == 0)) || ({nan} == 0)",
+        True,
+    )
     for name in ("abs", "sqrt", "ceil", "floor", "trunc"):
         arg = "2.0" if name == "sqrt" else "-2.75"
         yield Case(
@@ -152,21 +168,108 @@ def operation(expr):
     return f"{expr['kind']}:{expr['op']}:{expr[child]['type_id']}"
 
 
+def conversion_sites(row, body):
+    """Match checked calls in lexical order to the one-line ASCII fixture."""
+
+    def calls(node):
+        if node.get("callee") == "core.num.i64_from_f64":
+            yield node["id"]
+        for field in ("tail", "condition", "then", "else", "left", "right", "value"):
+            child = node.get(field)
+            if isinstance(child, dict):
+                yield from calls(child)
+        for arg in node.get("args", []):
+            yield from calls(arg)
+
+    line = row.render()
+    regression.require(line.isascii() and line.count("\n") == 1, "invalid fixture line")
+    columns = [m.start() + 1 for m in re.finditer(r"\bi64_from_f64\(", line)]
+    sites = dict(zip(calls(body), columns, strict=True))
+    regression.require(len(sites) == len(columns), "duplicate conversion identity")
+    return sites
+
+
+class ConversionFaults(list):
+    """Observe the emitting checked node without changing the pinned lowerer."""
+
+    def append(self, fault):
+        # The lowerer supplies only (guard, code). Pairing those by position
+        # would silently accept a reversed traversal of identical faults.
+        frame = inspect.currentframe()
+        try:
+            caller = frame.f_back if frame else None
+            regression.require(
+                caller is not None
+                and caller.f_globals is vars(float_terms)
+                and caller.f_code.co_name == "lower",
+                "cannot locate conversion emitter",
+            )
+            node = caller.f_locals["node"]
+            regression.require(
+                node["callee"] == "core.num.i64_from_f64", "unexpected fault emitter"
+            )
+            super().append((*fault, node["id"]))
+        finally:
+            del frame
+
+
+def runtime_column(compiler, work, row, actual):
+    """Plain run exposes the expression location omitted from interpret JSON."""
+    call = row.function + "()"
+    entry = call if row.ty == "i64" else f"if {call} {{ 1 }} else {{ 0 }}"
+    source = module([row], entry)
+    path = work / "site.spx"
+    path.write_bytes(source)
+    done = subprocess.run(
+        [compiler, "run", path.name],
+        cwd=work,
+        env={"LC_ALL": "C"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+    )
+    regression.require(
+        done.returncode == 1 and not done.stdout and path.read_bytes() == source,
+        "failure location replay refused",
+    )
+    lines = done.stderr.decode().splitlines()
+    prefix = "single-file execution failed with language status "
+    status = f"semaprax.status.v1/{actual['domain']}/{actual['code']}"
+    locations = [line for line in lines if line.startswith("  source: ")]
+    faults = [line for line in lines if line.startswith("  fault: ")]
+    regression.require(
+        [line.split(" (")[0] for line in lines if line.startswith(prefix)]
+        == [prefix + status]
+        and len(locations) == len(faults) == 1
+        and faults[0].endswith(" in " + row.case),
+        "failure location replay drift",
+    )
+    match = re.fullmatch(r"  source: site\.spx:2:([1-9][0-9]*)", locations[0])
+    regression.require(match, "unexpected failure location")
+    return int(match[1])
+
+
 def predict(row, node):
     regression.require(
         node["return_type_id"] == row.ty and operation(node["body"]["tail"]) == row.key,
         "checked operation drift",
     )
     width = 32 if row.key.endswith(":f32") else 64
-    faults = []
+    faults = ConversionFaults()
     term = float_terms.term(node["body"], {}, width, faults)
+    sites = conversion_sites(row, node["body"])
+    regression.require(
+        sorted((site, code) for _, code, site in faults)
+        == sorted((site, code) for site in sites for code in (1, 2)),
+        "missing conversion guard",
+    )
     solver = z3.Solver()
     solver.set(timeout=1000, rlimit=1_000_000)
     # Force evaluation under the configured limits. Use SMT equality here
     # so the binding preserves signed zero and permits NaN.
     result = z3.Const("result", term.sort())
     solver.add(result == term)
-    for i, (guard, _) in enumerate(faults):
+    for i, (guard, _, _) in enumerate(faults):
         solver.add(z3.Bool(f"fault_{i}") == guard)
     if solver.check() != z3.sat:
         reason = solver.reason_unknown()
@@ -180,9 +283,9 @@ def predict(row, node):
         )
         return z3.is_true(result)
 
-    for condition, code in faults:
+    for condition, code, site in faults:
         if truth(condition):
-            return backends.failed("semaprax.convert.v1", code)
+            return dict(backends.failed("semaprax.convert.v1", code), column=sites[site])
     if row.ty == "bool":
         value = str(truth(term)).lower()
     elif row.ty == "i64":
@@ -215,9 +318,12 @@ def wrapper(row, wanted):
     """Transport a typed observation over the backends' i64 entry ABI."""
     call = row.function + "()"
     if row.ty == "i64":
-        return module([row], call), wanted if row.failure else backends.returned(
-            wanted["value"]
+        expected = (
+            backends.failed(wanted["domain"], wanted["code"])
+            if row.failure
+            else backends.returned(wanted["value"])
         )
+        return module([row], call), expected
     if row.ty == "bool":
         test = "x" if wanted["value"] == "true" else "!x"
     elif wanted["value"] == "nan":
@@ -277,6 +383,10 @@ def execute(checker, rows, predictor):
                     [],
                 )
                 actual = observed(execution["outcome"])
+                if actual["kind"] == "failed" and row.failure:
+                    actual["column"] = runtime_column(
+                        checker.compiler, work, row, actual
+                    )
             except (ValueError, KeyError, z3.Z3Exception) as exc:
                 status = (
                     "rejected"

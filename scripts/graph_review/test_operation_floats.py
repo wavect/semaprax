@@ -50,6 +50,25 @@ class Live(unittest.TestCase):
         self.assertIn("-0.0", row["source"])
         self.assertEqual(fp.run(checker, [row["name"]])["status"], "selection_agreed")
 
+    def test_same_status_wrong_site_disagrees(self):
+        def wrong(row, node):
+            first = fp.predict(row, node)
+            second = row.render().rindex("i64_from_f64(") + 1
+            return dict(first, column=second)
+
+        checker = fp.ops.Checker(SPX)
+        report = fp.run(checker, ["nan-twice"], predictor=wrong)
+        self.assertEqual(report["status"], "disagreement")
+        (record,) = report["rows"]
+        line = record["source"].splitlines()[1]
+        status = fp.backends.failed("semaprax.convert.v1", 2)
+        self.assertEqual(
+            record["actual"], dict(status, column=line.index("i64_from_f64(") + 1)
+        )
+        self.assertEqual(
+            record["expected"], dict(status, column=line.rindex("i64_from_f64(") + 1)
+        )
+
     def test_checked_float_operations(self):
         hosts = {
             key: Path(os.environ[var])
@@ -62,6 +81,19 @@ class Live(unittest.TestCase):
             "agreed",
             [row for row in report["rows"] if row["status"] != "agreed"],
         )
+        by_name = {
+            r["name"]: r["actual"]
+            for r in report["rows"]
+            if r["target"] == "interpreter"
+        }
+        for row in fp.CASES:
+            if row.name in ("range-inf-upper", "range-upper-inf", "nan-twice"):
+                column = row.render().index("i64_from_f64(") + 1
+            elif row.name == "lazy-second":
+                column = row.render().rindex("i64_from_f64(") + 1
+            else:
+                continue
+            self.assertEqual(by_name[row.name]["column"], column, row.name)
         self.assertEqual(
             report["totals"]["agreed"],
             len(fp.CASES) + len(fp.REPRESENTATIVES) * len(hosts),

@@ -144,30 +144,76 @@ expressions, including integer and Boolean subexpressions supported by this
 lowerer. Function signature admission and tuple laws are outside this check.
 
 The interpreter comparison preserves IEEE bits including the sign of zero.
-NaNs compare by class. Guarded conversions compare the first selected status,
-including opposite orders of two distinct failures and skipped operands.
+NaNs compare by class. Guarded conversions compare the first selected status
+and the exact call column. Cases include two identical NaN failures on one
+line, out-of-range operands in either order and a lazy expression that skips
+the first of two identical calls. Use `--only lazy-second` to replay the last.
+
+The pinned lowerer emits guard and code pairs. A test collector reads the
+emitting expression ID from the active Python frame and maps calls in lexical
+order to the generated ASCII function line. Missing frame support or changed
+emitter shape makes this check incomplete. For expected failures, a separate
+plain `run` calls the same function in a one-row module. The check requires
+the status from `interpret`, the function ID and a source location on line 2,
+then compares the one-based column with the solver selection. This expression
+check is specific to the floating-point interpreter lane.
+
 The native and Wasm representatives use an integer entry point. Predicates
 observe the expected float, with reciprocal sign for zero and self-inequality
 for NaN. Integer conversions return the integer or propagate the fault.
 The host paths are optional. A report without one of them supplies no
 evidence for that host. Use `--only` with a case name to replay one example.
 
+## Tuple field operations
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_tuples.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_tuples.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_tuples.py --compiler "$SPX" --only i32-add-over
+```
+
+The [tuple probe](operation_tuples.py) offers every unary and binary operator
+in the scalar inventory to the record lowerer for each allowed tuple field
+type. The inventory requires at least one successful case per admitted
+signature, and separate overflow cases for integer addition, subtraction and
+multiplication. It lists the reason for each refused combination. A change to
+either encoder file invalidates its review digest.
+
+Each closed input constructs a pair, applies an operation to projections and
+constructs a result with two to four fields. The solver predicts every field
+in order. The interpreter independently checks all projected fields against
+the same fixed expectations using a scalar return flag. An unexpected zero
+fails even if both sides return it. For overflow the check compares the
+selected arithmetic status instead. This exercises the tuple field lowerer
+outside text mode. It does not exercise every function signature, branch
+merge or possible field combination.
+
+The focused macOS run covered 69 signatures with 181 interpreter cases,
+plus ten cases each for native and Web Wasm. They include signed extrema,
+unsigned underflow, Unicode scalars, both Boolean inputs, negative zero and
+NaN by class. [Controls](test_operation_tuples.py) detect a missing normal
+or overflow row, a new operator, a changed encoder and subtraction replaced
+by addition. Each divergent row carries a standalone example and the name
+to pass to `--only`. On macOS use the SDK-selecting `/usr/bin/clang` as
+the native host in the restricted environment.
+
 ## Limits
 
-- The scalar, floating-point and data inventories cover different parts of the
+- The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
   boundary values. They do not enumerate every expression or minimize new
   counterexamples. Other record operations, quantified lists, variants,
-  tuples, folds and induction need separate coverage.
+  tuple branch merges, folds and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
   conventional names. Language builtins that no encoder mentions are not listed.
 - Branch coverage is by line. It does not separate conditional expressions
   within one line, and it does not show that a branch is correct.
-- The solver gives definedness and a site, not an arithmetic code. The code is
+- The scalar solver gives definedness and a site. The code is
   checked between the replay evaluator and execution.
-- The site inside a function body is not resolved to one expression.
+- Only the floating-point interpreter check resolves individual conversion
+  sites within a function body.
 - Backend lanes do not compare failure sites or rerun every boundary value.
 
 ## Tests
@@ -176,6 +222,7 @@ evidence for that host. Use `--only` with a case name to replay one example.
 "$PYTHON" -B scripts/graph_review/test_operation_coverage.py
 "$PYTHON" -B scripts/graph_review/test_operation_data.py
 "$PYTHON" -B scripts/graph_review/test_operation_floats.py
+"$PYTHON" -B scripts/graph_review/test_operation_tuples.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

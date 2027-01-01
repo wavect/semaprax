@@ -1,3 +1,9 @@
+## Scoped worker cancellation
+
+- A [panicking Rust worker](docs/STRUCTURED-TASKS-RUNTIME-V1.md) now signals
+  waiting siblings during unwind, even when the parent joins a waiting
+  sibling first (#4155).
+
 ## Concurrent reference service
 
 - [Serve multiple loopback clients](docs/REFERENCE-SERVICE-HOST-V1.md#concurrent-serving-and-shutdown)

@@ -18,6 +18,13 @@ nonzero-physical, cancellation, and panic outcomes trigger cancellation;
 siblings may observe it through `is_cancelled` or `cancellation_point`, but all
 started work drains. Reports are canonical regardless of completion order.
 
+An unwinding worker signals cancellation before the parent joins it. A
+waiting sibling can therefore observe cancellation even when its ID comes
+first in join order. Join records the panic as `Panicked`. If a cancelled
+sibling sorts first, its `Cancelled` outcome remains the canonical first
+failure. This guarantee requires panic unwinding. It cannot recover from a
+process abort or interrupt a sibling that never checks its token.
+
 `TaskScope::spawn_https_get` moves one explicit `NetworkProvider` into a
 lexical task and returns its bytes through an `HttpsTaskOutput` slot. Callers
 inspect that slot only after `task_scope` returns. The provider settles exactly

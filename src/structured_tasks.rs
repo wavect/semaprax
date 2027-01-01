@@ -99,6 +99,18 @@ impl std::error::Error for TaskRuntimeError {}
 type TaskBody<'scope> =
     Box<dyn FnOnce(CancellationToken) -> Result<(), TaskFailure> + Send + 'scope>;
 
+// A sibling earlier in join order may be waiting for this signal.
+// Leave panic normalization to join, but signal from the unwinding worker.
+struct CancelOnPanic<'a>(&'a AtomicBool);
+
+impl Drop for CancelOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+}
+
 pub struct TaskScope<'scope, 'env> {
     scope: &'scope std::thread::Scope<'scope, 'env>,
     cancellation: CancellationToken,
@@ -224,6 +236,7 @@ impl<'scope, 'env> TaskScope<'scope, 'env> {
             handles.push((
                 id,
                 self.scope.spawn(move || {
+                    let _on_panic = CancelOnPanic(&token.0);
                     let result = body(token.clone());
                     if result.is_err() {
                         token.0.store(true, Ordering::Release);
@@ -380,6 +393,62 @@ mod tests {
             ["a", "z"]
         );
         assert_eq!(report.first_failure, None);
+    }
+
+    #[test]
+    fn worker_panic_cancels_a_running_sibling_before_either_join_order_can_block() {
+        for (waiting, failing) in [("a", "z"), ("z", "a")] {
+            let (ready, started) = std::sync::mpsc::channel();
+            let limit = Duration::from_secs(5);
+            let (_, report) = task_scope(|scope| {
+                scope.spawn(waiting, move |token| {
+                    ready.send(()).unwrap();
+                    let start = Instant::now();
+                    while !token.is_cancelled() {
+                        if start.elapsed() >= limit {
+                            return Err(TaskFailure::DeadlineExceeded);
+                        }
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    token.cancellation_point()
+                })?;
+                scope.spawn(failing, move |_| {
+                    if started.recv_timeout(limit).is_err() {
+                        return Err(TaskFailure::DeadlineExceeded);
+                    }
+                    panic!("worker failed after sibling started");
+                })
+            })
+            .unwrap();
+            let mut expected = vec![
+                TaskResult {
+                    id: waiting.into(),
+                    outcome: Err(TaskFailure::Cancelled),
+                },
+                TaskResult {
+                    id: failing.into(),
+                    outcome: Err(TaskFailure::Panicked),
+                },
+            ];
+            expected.sort_by(|left, right| left.id.cmp(&right.id));
+            assert_eq!(report.tasks, expected);
+            assert_eq!(
+                report.first_failure,
+                Some(("a".into(), expected[0].outcome.clone().unwrap_err()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_successful_worker_leaves_the_shared_token_clear() {
+        let (token, report) = task_scope(|scope| {
+            let token = scope.cancellation.clone();
+            scope.spawn("successful", |worker| worker.cancellation_point())?;
+            Ok(token)
+        })
+        .unwrap();
+        assert_eq!(report.first_failure, None);
+        assert!(!token.is_cancelled());
     }
 
     #[test]

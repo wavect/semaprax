@@ -27,5 +27,5 @@ record ParcelSummary {
 
 fn parcel_summary(count_rows: i64, sum_grams: i64) -> ParcelSummary
 {
-    ParcelSummary { title: "Weight in grams", value: sum_grams, detail: "Parcels: " + string_from_i64(count_rows), highlight: sum_grams > 20000 }
+    ParcelSummary { title: "Weight in grams", value: sum_grams, detail: string_concat("Parcels: ", string_from_i64(count_rows)), highlight: sum_grams > 20000 }
 }

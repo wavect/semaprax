@@ -34,18 +34,14 @@ fn request_ticket(state: i64) -> i64
 fn request_phase(state: i64) -> string
 {
     let phase = i64_bit_and(state, 3);
-    if phase == 0 { "Idle" } else if phase == 1 { "Waiting" } else { "Visible" }
+    if phase == 0 { "Idle" } else { if phase == 1 { "Waiting" } else { "Visible" } }
 }
 
 @id("requests.start")
 fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
-    ensures result.state == if input_ticket > i64_ushr(state, 2) {
-        i64_shl(input_ticket, 2) + 1
-    } else {
-        state
-    }
+    ensures result.state == if input_ticket > i64_ushr(state, 2) { i64_shl(input_ticket, 2) + 1 } else { state }
 {
     RequestChanges { state: step(state, 0, input_ticket) }
 }
@@ -54,11 +50,7 @@ fn request_action_start(state: i64, input_ticket: i64) -> RequestChanges
 fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
-    ensures result.state == if input_ticket == i64_ushr(state, 2) {
-        i64_shl(input_ticket, 2)
-    } else {
-        state
-    }
+    ensures result.state == if input_ticket == i64_ushr(state, 2) { i64_shl(input_ticket, 2) } else { state }
 {
     RequestChanges { state: step(state, 1, input_ticket) }
 }
@@ -67,11 +59,7 @@ fn request_action_cancel(state: i64, input_ticket: i64) -> RequestChanges
 fn request_action_finish(state: i64, input_ticket: i64) -> RequestChanges
     requires valid_state(state)
     requires input_ticket > 0 && input_ticket <= 2305843009213693951
-    ensures result.state == if state == i64_shl(input_ticket, 2) + 1 {
-        i64_shl(input_ticket, 2) + 2
-    } else {
-        state
-    }
+    ensures result.state == if state == i64_shl(input_ticket, 2) + 1 { i64_shl(input_ticket, 2) + 2 } else { state }
 {
     RequestChanges { state: step(state, 2, input_ticket) }
 }
@@ -83,30 +71,10 @@ fn step(state: i64, event: i64, ticket: i64) -> i64
     requires ticket > 0 && ticket <= 2305843009213693951
     ensures result == 0 || result >= 4 && i64_bit_and(result, 3) < 3
     ensures i64_ushr(result, 2) >= i64_ushr(state, 2)
-    ensures event != 0 || result == if ticket > i64_ushr(state, 2) {
-        i64_shl(ticket, 2) + 1
-    } else {
-        state
-    }
-    ensures event != 1 || result == if ticket == i64_ushr(state, 2) {
-        i64_shl(ticket, 2)
-    } else {
-        state
-    }
-    ensures event != 2 || result == if state == i64_shl(ticket, 2) + 1 {
-        i64_shl(ticket, 2) + 2
-    } else {
-        state
-    }
+    ensures event != 0 || result == if ticket > i64_ushr(state, 2) { i64_shl(ticket, 2) + 1 } else { state }
+    ensures event != 1 || result == if ticket == i64_ushr(state, 2) { i64_shl(ticket, 2) } else { state }
+    ensures event != 2 || result == if state == i64_shl(ticket, 2) + 1 { i64_shl(ticket, 2) + 2 } else { state }
 {
     let base = i64_shl(ticket, 2);
-    if event == 0 && base > state {
-        i64_bit_or(base, 1)
-    } else if event == 1 && i64_bit_and(state, -4) == base {
-        base
-    } else if event == 2 && state == i64_bit_or(base, 1) {
-        i64_bit_or(base, 2)
-    } else {
-        state
-    }
+    if event == 0 && base > state { i64_bit_or(base, 1) } else { if event == 1 && i64_bit_and(state, -4) == base { base } else { if event == 2 && state == i64_bit_or(base, 1) { i64_bit_or(base, 2) } else { state } } }
 }

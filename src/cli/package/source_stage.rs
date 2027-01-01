@@ -1,5 +1,5 @@
 //! Private staging and bounded no-follow input reads.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod platform {
@@ -8,7 +8,7 @@ mod platform {
     use std::{
         io::Read,
         os::{fd::OwnedFd, unix::ffi::OsStrExt},
-        path::Component,
+        path::{Component, PathBuf},
     };
 
     const DIR: OFlags = OFlags::RDONLY

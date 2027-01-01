@@ -167,12 +167,14 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
 }
 
 fn directory(parent: &Path) -> io::Result<PathBuf> {
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     for i in 0..64 {
         let work = parent.join(format!(".spx-verify-{}-{i}", std::process::id()));
         match builder.create(&work) {

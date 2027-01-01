@@ -1,0 +1,227 @@
+module effectful.app;
+use function @id("effectful.list.filter_effect") from effectful.list as filter_effect;
+use function @id("effectful.list.map_effect") from effectful.list as map_effect;
+
+permit { process.args.read, process.stderr.write, process.stdout.write }
+
+// The value 13 fails after its line is written.
+@id("effectful.app.lookup")
+fn lookup(value: i64) -> i64
+    uses { process.stdout.write }
+{
+    let line = string_concat(string_from_i64(value), "\n");
+    let view = string_as_str(line);
+    let written = stdout_write(str_as_bytes(view));
+    if value == 13 { 1 / (value - 13) } else { value * 10 }
+}
+
+// Audit each keep or drop decision on the other channel.
+@id("effectful.app.audit")
+fn audit(value: i64) -> bool
+    uses { process.stderr.write }
+{
+    let line = string_concat(string_from_i64(value), "\n");
+    let view = string_as_str(line);
+    let written = stderr_write(str_as_bytes(view));
+    if value == 13 { 1 / (value - 13) == 0 } else { value % 2 == 0 }
+}
+
+// Map: one pass, one allocation. The result stays private until it is complete.
+@id("effectful.app.annotate")
+fn annotate(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.stdout.write }
+{
+    map_effect(values, lookup)
+}
+
+// Filter: capacity comes from the input, never from a second callback pass.
+@id("effectful.app.approve")
+fn approve(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.stderr.write }
+{
+    filter_effect(values, audit)
+}
+
+@id("effectful.app.weigh")
+fn weigh(value: i64) -> i64
+    uses { process.args.read }
+{
+    value + i64_from_usize(args_len())
+}
+
+@id("effectful.app.gate")
+fn gate(value: i64) -> bool
+    uses { process.args.read }
+{
+    value % 2 == 0 && args_len() > 0usize
+}
+
+@id("effectful.app.weigh_all")
+fn weigh_all(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.args.read }
+{
+    map_effect(values, weigh)
+}
+
+@id("effectful.app.gate_all")
+fn gate_all(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.args.read }
+{
+    filter_effect(values, gate)
+}
+
+// The explicit loops call the same functions without the reusable steps.
+@id("effectful.app.weigh_direct")
+fn weigh_direct(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.args.read }
+{
+    let length = vec_len<i64>(values);
+    let mut output = vec_with_capacity<i64>(length);
+    let mut index = 0usize;
+    while index < length {
+        let item = weigh(vec_get<i64>(values, index));
+        output = vec_push<i64>(output, item);
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("effectful.app.gate_direct")
+fn gate_direct(values: borrow Vec<i64>) -> Vec<i64>
+    uses { process.args.read }
+{
+    let length = vec_len<i64>(values);
+    let mut output = vec_with_capacity<i64>(length);
+    let mut index = 0usize;
+    while index < length {
+        let keep = gate(vec_get<i64>(values, index));
+        let kept = if keep { output = vec_push<i64>(output, vec_get<i64>(values, index)); true } else { false };
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+// Encodes length and order for the small values used here.
+@id("effectful.app.digest")
+fn digest(values: borrow Vec<i64>) -> i64
+{
+    let length = vec_len<i64>(values);
+    let mut total = 1;
+    let mut index = 0usize;
+    while index < length {
+        total = total * 100 + vec_get<i64>(values, index);
+        index = index + 1usize;
+        index < length
+    }
+    total
+}
+
+@id("effectful.app.sum")
+fn sum(values: borrow Vec<i64>) -> i64
+{
+    let length = vec_len<i64>(values);
+    let mut total = 0;
+    let mut index = 0usize;
+    while index < length {
+        total = total + vec_get<i64>(values, index);
+        index = index + 1usize;
+        index < length
+    }
+    total
+}
+
+@id("effectful.app.ramp")
+fn ramp(length: usize) -> Vec<i64>
+{
+    let mut output = vec_with_capacity<i64>(length);
+    let mut index = 0usize;
+    while index < length {
+        output = vec_push<i64>(output, i64_from_usize(index));
+        index = index + 1usize;
+        index < length
+    }
+    output
+}
+
+@id("effectful.app.checked")
+fn checked() -> i64
+    uses { process.stderr.write, process.stdout.write }
+{
+    let mixed = vec_of<i64>(3, 4, 5, 6);
+    let odd = vec_of<i64>(1, 3);
+    let even = vec_of<i64>(2, 8);
+    let empty = vec_with_capacity<i64>(0usize);
+    let mapped = annotate(mixed);
+    let unmapped = annotate(empty);
+    let chosen = approve(mixed);
+    let dropped = approve(odd);
+    let retained = approve(even);
+    let absent = approve(empty);
+    let maps = digest(mapped) == 130405060 && digest(unmapped) == 1;
+    let filters = digest(chosen) == 10406 && digest(dropped) == 1 && digest(retained) == 10208 && digest(absent) == 1;
+    if maps && filters && vec_len<i64>(mixed) == 4usize { 0 } else { 1 }
+}
+
+// 777 would appear only if the failed map had published a result.
+@id("effectful.app.fail_map")
+fn fail_map() -> i64
+    uses { process.stdout.write }
+{
+    let values = vec_of<i64>(2, 13, 8);
+    let output = annotate(values);
+    let published = lookup(777);
+    if vec_len<i64>(output) == 3usize { 0 } else { published }
+}
+
+@id("effectful.app.fail_filter")
+fn fail_filter() -> i64
+    uses { process.stderr.write, process.stdout.write }
+{
+    let values = vec_of<i64>(2, 13, 8);
+    let output = approve(values);
+    let published = lookup(777);
+    if vec_len<i64>(output) == 2usize { 0 } else { published }
+}
+
+@id("effectful.app.step_total")
+fn step_total(values: borrow Vec<i64>) -> i64
+    uses { process.args.read }
+{
+    let weighed = weigh_all(values);
+    let gated = gate_all(weighed);
+    sum(gated)
+}
+
+@id("effectful.app.direct_total")
+fn direct_total(values: borrow Vec<i64>) -> i64
+    uses { process.args.read }
+{
+    let weighed = weigh_direct(values);
+    let gated = gate_direct(weighed);
+    sum(gated)
+}
+
+// Modes 3 and 5 use the steps, 4 and 6 the explicit loops.
+@id("effectful.app.scale")
+fn scale(mode: usize) -> i64
+    uses { process.args.read }
+{
+    let length = if mode > 4usize { 4096usize } else { 1024usize };
+    let values = ramp(length);
+    let actual = if mode % 2usize == 1usize { step_total(values) } else { direct_total(values) };
+    let shift = i64_from_usize(mode);
+    let half = i64_from_usize(length) / 2;
+    let expected = half * (shift + shift % 2) + half * (half - 1);
+    if actual == expected { 0 } else { 1 }
+}
+
+// The argument count selects a case, so one build runs them all.
+@id("effectful.app.main")
+fn main() -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let mode = args_len();
+    if mode == 0usize { checked() } else { if mode == 1usize { fail_map() } else { if mode == 2usize { fail_filter() } else { scale(mode) } } }
+}

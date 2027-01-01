@@ -1,0 +1,216 @@
+module column.core;
+
+@id("column.result")
+record Column {
+    @id("column.result.status")
+    status: i64,
+    @id("column.result.offset")
+    offset: i64,
+    @id("column.result.data")
+    data: Vec<f64>,
+}
+
+@id("column.failure")
+fn failure(status: i64, offset: i64) -> Column
+{
+    Column { status: status, offset: offset, data: vec_with_capacity<f64>(0usize) }
+}
+
+@id("column.at")
+fn at(text: borrow str, i: i64) -> i64
+{
+    match str_byte_at(text, usize_from_i64(i)) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, }
+}
+
+@id("column.space")
+fn space(c: i64) -> bool
+{
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+@id("column.skip")
+fn skip(text: borrow str, start: i64) -> i64
+{
+    let mut i = start;
+    while space(at(text, i)) {
+        i = i + 1;
+        0
+    }
+    i
+}
+
+@id("column.digit")
+fn digit(c: i64) -> bool
+{
+    c >= 48 && c <= 57
+}
+
+// A negative cursor encodes the first missing digit at -1 - cursor.
+@id("column.digits")
+fn digits(text: borrow str, start: i64) -> i64
+{
+    if !digit(at(text, start)) { -1 - start } else { let mut i = start + 1; while digit(at(text, i)) { i = i + 1; 0 } i }
+}
+
+@id("column.number_end")
+fn number_end(text: borrow str, start: i64) -> i64
+{
+    let whole = if at(text, start) == 45 { start + 1 } else { start };
+    let mut i = if at(text, whole) == 48 { whole + 1 } else { digits(text, whole) };
+    if i < 0 { return i; }
+    if at(text, i) == 46 { i = digits(text, i + 1); if i < 0 { return i; } }
+    let marker = at(text, i);
+    if marker == 69 || marker == 101 { let c = at(text, i + 1); digits(text, if c == 43 || c == 45 { i + 2 } else { i + 1 }) } else { i }
+}
+
+// Integers with at most 15 decimal digits are exactly representable.
+// Leave negative zero and every rounded conversion to the decimal parser.
+@id("column.short_integer")
+fn short_integer(text: borrow str, start: i64, end: i64) -> i64
+{
+    if end - start > 15 { return -1; }
+    let mut i = start;
+    let mut value = 0;
+    while i < end {
+        let c = at(text, i);
+        if !digit(c) { return -1; }
+        value = value * 10 + c - 48;
+        i = i + 1;
+        0
+    }
+    value
+}
+
+@id("column.decode")
+fn decode(text: borrow str, bytes: usize, elements: usize) -> Column
+{
+    let size = usize_from_i64(str_len_bytes(text));
+    let limit = if bytes < 4194304usize { bytes } else { 4194304usize };
+    if size > limit { return failure(1, i64_from_usize(limit)); }
+    let open = skip(text, 0);
+    if at(text, open) != 91 { return failure(2, open); }
+    let mut pos = skip(text, open + 1);
+    let mut more = at(text, pos) != 93;
+    let bound = size / 2usize;
+    let mut data = vec_with_capacity<f64>(if elements < bound { elements } else { bound });
+    let source = string_from_str(text);
+    while more {
+        if vec_len<f64>(data) >= elements { return failure(3, pos); }
+        let end = number_end(text, pos);
+        if end < 0 { return failure(2, -1 - end); }
+        let exact = short_integer(text, pos, end);
+        let x = if exact >= 0 { f64_from_i64(exact) } else { let token = string_slice(source, pos, end); match string_to_f64(string_as_str(token)) { Option::Some { value } => value, Option::None {} => 1.0 / 0.0, } };
+        if x - x != 0.0 { return failure(4, pos); }
+        data = vec_push<f64>(data, x);
+        pos = skip(text, end);
+        let sep = at(text, pos);
+        if sep != 44 && sep != 93 { return failure(2, pos); }
+        more = sep == 44;
+        if more { pos = skip(text, pos + 1); }
+        0
+    }
+    let tail = skip(text, pos + 1);
+    if at(text, tail) != -1 { return failure(2, tail); }
+    Column { status: 0, offset: tail, data: data }
+}
+
+@id("column.core.string_to_f64")
+fn string_to_f64(text: borrow str) -> Option<f64>
+{
+    let whole = string_from_str(text);
+    let size = string_len(whole);
+    let first = if string_starts_with(whole, "-") { 1 } else { 0 };
+    let mut digits = 0;
+    let mut power = 0;
+    let mut more = false;
+    let mut start = size;
+    let mut point = size;
+    let mut end = size;
+    let mut raised = 0;
+    let mut lowers = false;
+    let mut open = true;
+    let mut valid = true;
+    let mut at = first;
+    while at < size {
+        let code = string_byte_at(whole, at);
+        if code >= 48 && code <= 57 { open = false; if end < size { raised = if raised < 100000000 { raised * 10 + code - 48 } else { raised }; } else if digits < 100000000000000000 { start = if digits == 0 { at } else { start }; digits = digits * 10 + code - 48; power = if point < size { power - 1 } else { power }; } else { more = more || code > 48; power = if point < size { power } else { power + 1 }; } } else if open { valid = false; } else if code == 46 && point == size && end == size { point = at; open = true; } else if (code == 101 || code == 69) && end == size { end = at; open = true; let sign = if at + 1 < size { string_byte_at(whole, at + 1) } else { 0 }; lowers = sign == 45; at = if sign == 45 || sign == 43 { at + 1 } else { at }; } else { valid = false; }
+        at = at + 1;
+        0
+    }
+    valid = valid && !open;
+    power = if lowers { power - raised } else { power + raised };
+    let mut magnitude = if valid { f64_near_decimal(digits, power) } else { 0.0 };
+    if valid && more { let above = f64_near_decimal(digits + 1, power); if above > magnitude { let kept = if point > start && point < end { string_concat(string_slice(whole, start, point), string_slice(whole, point + 1, end)) } else { string_slice(whole, start, end) }; magnitude = if f64_text_rounds_up(kept, power + 18, magnitude) { above } else { magnitude }; } }
+    let value = if first == 1 { -magnitude } else { magnitude };
+    if valid { Option<f64>::Some { value: value } } else { Option<f64>::None {} }
+}
+
+@id("column.core.f64_near_decimal")
+fn f64_near_decimal(digits: i64, power: i64) -> f64
+{
+    if digits == 0 || power < -345 { 0.0 } else { if power > 310 { 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0 * 10.0 } else { let mut twos = if digits < 2147483648 { -31 } else { 0 }; let mut d5 = if twos < 0 { digits } else { digits / 2147483648 }; let mut d4 = if twos < 0 { 0 } else { digits % 2147483648 }; let mut d3 = 0; let mut d2 = 0; let mut d1 = 0; let mut d0 = 0; let mut left = power; while left > 0 { let factor = if left >= 9 { 1000000000 } else { 10 }; left = if left >= 9 { left - 9 } else { left - 1 }; d0 = d0 * factor; d1 = d1 * factor + d0 / 2147483648; d2 = d2 * factor + d1 / 2147483648; d3 = d3 * factor + d2 / 2147483648; d4 = d4 * factor + d3 / 2147483648; d5 = d5 * factor + d4 / 2147483648; d0 = d0 % 2147483648; d1 = d1 % 2147483648; d2 = d2 % 2147483648; d3 = d3 % 2147483648; d4 = d4 % 2147483648; if d5 >= 2147483648 { d0 = d1; d1 = d2; d2 = d3; d3 = d4; d4 = d5 % 2147483648; d5 = d5 / 2147483648; twos = twos + 31; } 0 } while left < 0 { let factor = if left <= -9 { 1000000000 } else { 10 }; left = if left <= -9 { left + 9 } else { left + 1 }; d4 = d5 % factor * 2147483648 + d4; d3 = d4 % factor * 2147483648 + d3; d2 = d3 % factor * 2147483648 + d2; d1 = d2 % factor * 2147483648 + d1; d0 = d1 % factor * 2147483648 + d0; let below = d0 % factor * 2147483648 / factor; d5 = d5 / factor; d4 = d4 / factor; d3 = d3 / factor; d2 = d2 / factor; d1 = d1 / factor; d0 = d0 / factor; if d5 == 0 { d5 = d4; d4 = d3; d3 = d2; d2 = d1; d1 = d0; d0 = below; twos = twos - 31; } 0 } let mut head = d5 * 2147483648 + d4; while head < 2305843009213693952 { d3 = d3 * 2; head = head * 2 + d3 / 2147483648; d3 = d3 % 2147483648; twos = twos - 1; 0 } let mut rest = d3 > 0 || d2 > 0 || d1 > 0 || d0 > 0; while twos < -1083 { rest = rest || head % 2 == 1; head = head / 2; twos = twos + 1; 0 } let half = head % 512; let whole = head / 512; let up = half > 256 || half == 256 && (rest || whole % 2 == 1); let mut value = f64_from_i64(if up { whole + 1 } else { whole }); twos = twos + 9; while twos >= 32 { value = value * 4294967296.0; twos = twos - 32; 0 } while twos > 0 { value = value * 2.0; twos = twos - 1; 0 } while twos <= -32 { value = value * 0.00000000023283064365386963; twos = twos + 32; 0 } while twos < 0 { value = value * 0.5; twos = twos + 1; 0 } value } }
+}
+
+@id("column.core.f64_text_rounds_up")
+fn f64_text_rounds_up(digits: string, place: i64, size: f64) -> bool
+{
+    let mut m = size;
+    let mut twos = -1;
+    while m < 4503599627370496.0 && twos > -1075 {
+        m = m * 2.0;
+        twos = twos - 1;
+        0
+    }
+    while m >= 9007199254740992.0 {
+        m = m * 0.5;
+        twos = twos + 1;
+        0
+    }
+    let mantissa = i64_from_f64(m);
+    let mut half = string_from_i64(mantissa * 2 + 1);
+    let mut left = twos;
+    while left != 0 {
+        let factor = if left >= 30 { 1073741824 } else { if left > 0 { 2 } else { if left <= -13 { 1220703125 } else { 5 } } };
+        left = if left >= 30 { left - 30 } else { if left > 0 { left - 1 } else { if left <= -13 { left + 13 } else { left + 1 } } };
+        half = f64_long_product(half, factor);
+        0
+    }
+    let known = string_len(digits);
+    let length = string_len(half);
+    let point = if twos < 0 { length + twos } else { length };
+    let mut order = place - point;
+    let mut at = 0;
+    while order == 0 && (at < known || at < length) {
+        let left_digit = if at < known { string_byte_at(digits, at) } else { 48 };
+        let right_digit = if at < length { string_byte_at(half, at) } else { 48 };
+        order = left_digit - right_digit;
+        at = at + 1;
+        0
+    }
+    order > 0 || order == 0 && mantissa % 2 == 1
+}
+
+@id("column.core.f64_long_product")
+fn f64_long_product(digits: string, factor: i64) -> string
+{
+    let mut done = "";
+    let mut over = 0;
+    let mut end = string_len(digits);
+    while end > 0 {
+        let start = if end > 9 { end - 9 } else { 0 };
+        let part = match string_to_i64(string_slice(digits, start, end)) { Option::Some { value: n } => n, Option::None {} => 0, };
+        let grown = part * factor + over;
+        over = grown / 1000000000;
+        done = string_concat(string_slice(string_from_i64(1000000000 + grown % 1000000000), 1, 10), done);
+        end = start;
+        0
+    }
+    let all = string_concat(string_from_i64(over), done);
+    let size = string_len(all);
+    let mut first = 0;
+    while first + 1 < size && string_byte_at(all, first) == 48 {
+        first = first + 1;
+        0
+    }
+    string_slice(all, first, size)
+}

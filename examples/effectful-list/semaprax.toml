@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "effectful-list"
+version = "0.1.0"
+
+[modules]
+entry = "effectful.app"
+sources = ["src/app.spx", "src/list.spx", "src/tests.spx"]
+tests = ["effectful.tests"]
+
+[exports]
+web = ["effectful.app.main"]

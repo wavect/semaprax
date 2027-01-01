@@ -386,3 +386,54 @@ fn pair(f: fn(i64) -> i64, g: fn(i64) -> i64, x: i64) -> i64
     assert!(errors.contains("SPX-E102"), "{errors}");
     assert!(errors.contains(STDERR), "{errors}");
 }
+
+#[test]
+fn vector_helpers_keep_scalar_callbacks_and_separate_grants() {
+    let source = include_str!("../../examples/effectful-list/src/list.spx").replace(
+        "module effectful.list;",
+        "module effectful.list;\npermit { process.stdout.write, process.stderr.write }",
+    ) + r#"
+@id("demo.show") fn show(x: i64) -> i64 uses { process.stdout.write } { println("map"); x }
+@id("demo.keep") fn keep(x: i64) -> bool uses { process.stderr.write } { eprintln("filter"); x > 0 }
+@id("demo.main") fn main() -> i64 uses { process.stdout.write, process.stderr.write } {
+    let input = vec_of<i64>(1, -2, 3);
+    let mapped = map_effect(input, show);
+    let kept = filter_effect(mapped, keep);
+    vec_get<i64>(kept, 1usize)
+}
+"#;
+    let program = semaprax::check(&source, "pipeline.spx").unwrap();
+    let canonical = format::canonical(&program);
+    semaprax::check(&canonical, "pipeline.spx").unwrap();
+    let graph = graph_of(&source);
+    let rows = graph["effect_instances"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (helper, target, grant) in [
+        ("effectful.list.map_effect", "demo.show", STDOUT),
+        ("effectful.list.filter_effect", "demo.keep", STDERR),
+    ] {
+        let facts = rows.iter().find(|r| r["template_id"] == helper).unwrap();
+        assert_eq!(facts["callback_id"], target);
+        assert_eq!(facts["effects"], json!([grant]));
+    }
+    refused(
+        &changed(
+            &source,
+            "map_effect(input, show)",
+            "map_effect(input, keep)",
+        ),
+        "SPX-E160",
+    );
+    refused(
+        &changed(
+            &source,
+            "main() -> i64 uses { process.stdout.write, process.stderr.write }",
+            "main() -> i64 uses { process.stderr.write }",
+        ),
+        "SPX-E102",
+    );
+    refused(
+        &changed(&source, "-> Vec<i64>", "-> Vec<string>"),
+        "SPX-E160",
+    );
+}

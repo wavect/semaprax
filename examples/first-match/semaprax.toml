@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "first-match"
+version = "0.1.0"
+
+[modules]
+entry = "first.app"
+sources = ["src/app.spx", "src/records.spx", "src/search.spx", "src/tests.spx"]
+tests = ["first.tests"]
+
+[exports]
+web = ["first.app.main"]

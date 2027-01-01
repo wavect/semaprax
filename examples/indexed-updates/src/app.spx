@@ -1,0 +1,101 @@
+module indexed.app;
+use type @id("indexed.updates.integers") from indexed.updates as Integers;
+use type @id("indexed.updates.floats") from indexed.updates as Floats;
+use function @id("indexed.updates.replace") from indexed.updates as replace;
+use function @id("indexed.updates.combine") from indexed.updates as combine;
+use function @id("indexed.updates.scatter-add") from indexed.updates as scatter_add;
+
+@id("indexed.app.append_digit")
+fn append_digit(previous: i64, value: i64) -> i64
+{
+    previous * 10 + value
+}
+
+// A downstream histogram adjustment and an ordered, noncommutative reduction.
+@id("indexed.app.histogram")
+fn consumer() -> i64
+{
+    let indices = vec_of<usize>(2usize, 0usize, 2usize);
+    let values = vec_of<i64>(3, 4, 5);
+    let base = vec_of<i64>(10, 20, 30);
+    let replaced = replace(base, indices, values);
+    let reduced = combine(base, indices, values, append_digit);
+    let weights = vec_of<f64>(3.0, 4.0, 5.0);
+    let histogram = vec_of<f64>(10.0, 20.0, 30.0);
+    let added = scatter_add(histogram, indices, weights);
+    if replaced.status == 0 && reduced.status == 0 && added.status == 0 && vec_get<i64>(replaced.values, 0usize) == 4 && vec_get<i64>(replaced.values, 1usize) == 20 && vec_get<i64>(replaced.values, 2usize) == 5 && vec_get<i64>(reduced.values, 2usize) == 3035 && vec_get<f64>(added.values, 0usize) == 14.0 && vec_get<f64>(added.values, 1usize) == 20.0 && vec_get<f64>(added.values, 2usize) == 38.0 { 0 } else { 1 }
+}
+
+@id("indexed.app.explode")
+fn explode(previous: i64, value: i64) -> i64
+{
+    previous / value
+}
+
+@id("indexed.app.check-consumer")
+fn test_consumer() -> i64
+{
+    consumer()
+}
+
+@id("indexed.app.empty")
+fn test_empty() -> i64
+{
+    let base = vec_of<i64>(7, 9);
+    let indices = vec_with_capacity<usize>(0usize);
+    let values = vec_with_capacity<i64>(0usize);
+    let outcome = replace(base, indices, values);
+    if outcome.status == 0 && vec_len<i64>(outcome.values) == 2usize && vec_get<i64>(outcome.values, 0usize) == 7 { 0 } else { 1 }
+}
+
+@id("indexed.app.ordered")
+fn test_ordered() -> i64
+{
+    let base = vec_of<i64>(10, 20, 30);
+    let indices = vec_of<usize>(2usize, 0usize, 2usize);
+    let values = vec_of<i64>(3, 4, 5);
+    let outcome = combine(base, indices, values, append_digit);
+    if outcome.status == 0 && vec_get<i64>(outcome.values, 0usize) == 104 && vec_get<i64>(outcome.values, 2usize) == 3035 && vec_get<i64>(base, 2usize) == 30 { 0 } else { 1 }
+}
+
+@id("indexed.app.invalid-late")
+fn test_invalid_late() -> i64
+{
+    let base = vec_of<i64>(10);
+    let indices = vec_of<usize>(0usize, 1usize);
+    let values = vec_of<i64>(0, 0);
+    let outcome = combine(base, indices, values, explode);
+    if outcome.status == 2 && vec_len<i64>(outcome.values) == 0usize && vec_get<i64>(base, 0usize) == 10 { 0 } else { 1 }
+}
+
+@id("indexed.app.shape")
+fn test_shape() -> i64
+{
+    let base = vec_of<i64>(1);
+    let indices = vec_of<usize>(4usize);
+    let values = vec_with_capacity<i64>(0usize);
+    let outcome = replace(base, indices, values);
+    if outcome.status == 1 && vec_len<i64>(outcome.values) == 0usize { 0 } else { 1 }
+}
+
+@id("indexed.app.nonfinite")
+fn test_nonfinite() -> i64
+{
+    let p32 = 65536.0 * 65536.0;
+    let p64 = p32 * p32;
+    let p128 = p64 * p64;
+    let p256 = p128 * p128;
+    let p512 = p256 * p256;
+    let finite_large = p512 * p256 * p128 * p64 * p32 * 32768.0 * 65536.0;
+    let base = vec_of<f64>(finite_large);
+    let values = vec_of<f64>(finite_large);
+    let indices = vec_of<usize>(0usize);
+    let outcome = scatter_add(base, indices, values);
+    if outcome.status == 3 && vec_len<f64>(outcome.values) == 0usize && vec_get<f64>(base, 0usize) == finite_large { 0 } else { 1 }
+}
+
+@id("indexed.app.main")
+fn main() -> i64
+{
+    test_consumer() + 2 * test_empty() + 4 * test_ordered() + 8 * test_invalid_late() + 16 * test_shape() + 32 * test_nonfinite()
+}

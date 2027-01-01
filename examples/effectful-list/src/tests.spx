@@ -1,0 +1,26 @@
+module effectful.tests;
+use function @id("effectful.list.filter_effect") from effectful.list as filter_effect;
+use function @id("effectful.list.map_effect") from effectful.list as map_effect;
+
+@id("effectful.tests.double")
+fn double(value: i64) -> i64
+{
+    value * 2
+}
+
+@id("effectful.tests.positive")
+fn positive(value: i64) -> bool
+{
+    value > 0
+}
+
+@id("effectful.tests.main")
+fn main() -> i64
+{
+    let values = vec_of<i64>(-3, 4);
+    let mapped = map_effect(values, double);
+    let filtered = filter_effect(values, positive);
+    let pairs = vec_get<i64>(mapped, 0usize) == -6 && vec_get<i64>(mapped, 1usize) == 8;
+    let kept = vec_len<i64>(filtered) == 1usize && vec_get<i64>(filtered, 0usize) == 4;
+    if pairs && kept && vec_len<i64>(values) == 2usize { 0 } else { 1 }
+}

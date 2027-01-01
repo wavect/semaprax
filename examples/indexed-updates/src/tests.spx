@@ -1,0 +1,8 @@
+module indexed.tests;
+use function @id("indexed.app.main") from indexed.app as consumer;
+
+@id("indexed.tests.main")
+fn main() -> i64
+{
+    consumer()
+}

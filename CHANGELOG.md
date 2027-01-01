@@ -1,3 +1,15 @@
+## Search, transform and load vectors
+
+- [Effectful map and filter](examples/effectful-list/README.md) can return
+  a complete vector while checking each callback's permissions (#4076).
+- [Find the first match](examples/first-match/README.md) with a pure
+  predicate. A standalone [checker](scripts/graph_review/FIRST-MATCH-LAW.md)
+  verifies the position or absence and replays incorrect results (#4073).
+- [Decode a JSON number column](examples/json-column/README.md) with
+  byte and element limits and byte offsets for bad input (#4079).
+- Apply [indexed updates](examples/indexed-updates/README.md) in order,
+  checking all destinations before the first callback (#4080).
+
 ## Check numerical results and vector reversal
 
 - Solve [small dense systems](examples/dense-solve/README.md) with a

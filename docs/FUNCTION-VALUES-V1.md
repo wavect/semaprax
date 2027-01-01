@@ -216,8 +216,12 @@ Use one callback parameter, or [two](#two-callbacks), on an ordinary
 monomorphic helper, with at most
 eight parameters total. The helper may also take scalar values and
 borrow vectors of those scalars. The callback receives only scalar values.
-Both functions return scalars, and both require
-explicit identities. Invoke the parameter directly in the body, or
+The callback returns a scalar. The helper can return a scalar or an owned
+`Vec<i64>`. A vector result follows the usual checked ownership, cleanup
+and publication rules. The result type does not expand which effects may
+repeat in a loop. The [map and filter consumer](../examples/effectful-list/README.md)
+uses this to collect results without invoking a callback twice. Both
+functions require explicit identities. Invoke the parameter directly in the body, or
 [forward it](#forwarding-a-callback). An immutable,
 unannotated alias in the outer caller block may name one target before use.
 An ordinary caller with an explicit identity may also bind an immutable choice

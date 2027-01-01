@@ -1,0 +1,48 @@
+module first.tests;
+use function @id("first.search.find-index") from first.search as find_index;
+use function @id("first.records.too-many-batches") from first.records as too_many_batches;
+use function @id("first.records.negative") from first.records as negative;
+use function @id("first.records.position") from first.records as position;
+
+@id("first.tests.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("first.tests.duplicates")
+fn test_duplicates() -> i64
+{
+    let values = vec_of<i64>(3, -7, -7, 5, -1);
+    let found = find_index(values, negative);
+    if position(found) == 1 { 0 } else { 1 }
+}
+
+// Evaluating the predicate at the last element would divide by zero.
+@id("first.tests.failing-tail")
+fn test_failing_tail() -> i64
+{
+    let sizes = vec_of<i64>(50, 4, 0);
+    let found = find_index(sizes, too_many_batches);
+    if position(found) == 1 { 0 } else { 1 }
+}
+
+@id("first.tests.absent")
+fn test_absent() -> i64
+{
+    let empty = vec_with_capacity<i64>(0usize);
+    let values = vec_of<i64>(3, 0, 5);
+    let nothing = find_index(empty, negative);
+    let none = find_index(values, negative);
+    if position(nothing) == -1 && position(none) == -1 { 0 } else { 1 }
+}
+
+// The same vector serves two searches and a later read.
+@id("first.tests.reuse")
+fn test_reuse() -> i64
+{
+    let values = vec_of<i64>(-4, 2);
+    let first = find_index(values, negative);
+    let second = find_index(values, too_many_batches);
+    if position(first) == 0 && position(second) == 1 && vec_get<i64>(values, 0usize) == -4 { 0 } else { 1 }
+}

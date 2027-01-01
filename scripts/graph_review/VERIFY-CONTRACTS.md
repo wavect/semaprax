@@ -911,7 +911,8 @@ uncertainty yield incomplete results. Other functions, unrelated contracts,
 available memory and execution fuel are outside the claim.
 
 For the position of every element after `values.reverse()`, use the separate
-[vector reversal checker](VECTOR-REVERSE-LAW.md).
+[vector reversal checker](VECTOR-REVERSE-LAW.md). For the position returned by a
+predicate search, use the [first-match checker](FIRST-MATCH-LAW.md).
 
 ### Verify map lookups and updates
 

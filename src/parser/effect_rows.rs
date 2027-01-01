@@ -91,7 +91,6 @@ fn ordinary(f: &Function) -> bool {
         && f.type_parameters.is_empty()
         && f.yields.is_none()
         && f.follows.is_none()
-        && scalar(&f.return_type)
 }
 
 fn template_slots(program: &Program, f: &Function) -> Result<Vec<usize>, Diagnostic> {
@@ -120,7 +119,11 @@ fn template_slots(program: &Program, f: &Function) -> Result<Vec<usize>, Diagnos
         }
         slots.push(slot);
     }
-    if !ordinary(f) || f.params.len() > 8 {
+    // A helper can build a private vector and return it through the ordinary
+    // owned-result path. Never admit an owned callback result on that basis.
+    let vector = matches!(&f.return_type, Type::Named { name, arguments }
+        if name == "Vec" && matches!(arguments.as_slice(), [Type::I64]));
+    if !ordinary(f) || f.params.len() > 8 || !(scalar(&f.return_type) || vector) {
         return Err(bad(names[0]));
     }
     for (i, p) in f.params.iter().enumerate() {
@@ -765,6 +768,7 @@ fn lower_with_calls(
                     .ok_or_else(|| reject(slot))?;
                 let target = *functions.get(selected).ok_or_else(|| reject(slot))?;
                 if !ordinary(target)
+                    || !scalar(&target.return_type)
                     || target.params.iter().any(|p| p.mode != ParamMode::Value)
                     || marker(program, target).is_some()
                     || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))

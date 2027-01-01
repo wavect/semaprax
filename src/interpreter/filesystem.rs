@@ -5,7 +5,7 @@ use super::effect_trace::{self, EffectOperand};
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::filesystem_ops as ops;
-use crate::filesystem_provider::{FileFailure, FileProvider};
+use crate::filesystem_provider::{FileFailure, FileOperation, FileProvider};
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Op};
 use std::sync::Arc;
 
@@ -130,6 +130,13 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|input| input.filesystem.as_mut())
             .ok_or_else(|| failure(FileFailure::AuthorityDenied))?;
+        state.provider.attempt(match call.operation {
+            Op::FileRead => FileOperation::Read,
+            Op::FileStat => FileOperation::Stat,
+            Op::FileList => FileOperation::List,
+            Op::FileWriteNew => FileOperation::WriteNew,
+            _ => FileOperation::OtherWrite,
+        });
         match (call.operation, values.as_slice()) {
             (
                 Op::FileRead | Op::FileList,
@@ -280,6 +287,7 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|input| input.filesystem.as_mut())
             .ok_or_else(|| failure(FileFailure::AuthorityDenied))?;
+        state.provider.attempt(FileOperation::Read);
         state.reserve(0)?;
         state.admit(path).map_err(failure)?;
         let bytes = state.provider.read(path, max as usize).map_err(failure)?;

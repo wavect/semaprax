@@ -94,6 +94,10 @@ pub(super) fn emit_carrier_declarations(
             }
         });
     }
+    let composed = hir::closure::inventory(program).iter().any(|site| {
+        matches!(&site.kind, ResolvedExprKind::Closure { captures, .. }
+            if captures.iter().any(|capture| matches!(capture.binding.ty, ResolvedType::Function { .. })))
+    });
     for signature in signatures.into_values() {
         let ResolvedType::Function { parameters, result } = &signature else {
             unreachable!()
@@ -127,9 +131,19 @@ pub(super) fn emit_carrier_declarations(
             carrier
         )
         .expect("writing to a string cannot fail");
+        if composed {
+            let entry = entry_type(&signature)?;
+            writeln!(output, "_Static_assert(sizeof({entry}) <= sizeof(uint64_t), \"callable pointer exceeds one closure cell\");").expect("writing to a string cannot fail");
+            writeln!(output, "static __attribute__((unused)) uint64_t {carrier}_pack_entry({entry} value) {{ uint64_t cell = UINT64_C(0); memcpy(&cell, &value, sizeof value); return cell; }}").expect("writing to a string cannot fail");
+            writeln!(output, "static __attribute__((unused)) {entry} {carrier}_unpack_entry(uint64_t cell) {{ {entry} value; memcpy(&value, &cell, sizeof value); return value; }}").expect("writing to a string cannot fail");
+        }
     }
     output.push('\n');
     Ok(())
+}
+
+fn cells(captures: &[hir::ResolvedClosureCapture]) -> Vec<usize> {
+    hir::closure::composed::capture_cells(captures.iter().map(|capture| &capture.binding.ty))
 }
 
 pub(super) fn pack(ty: &ResolvedType, value: &str) -> Result<String, Diagnostic> {
@@ -158,6 +172,24 @@ fn unpack(ty: &ResolvedType, cell: usize) -> Result<String, Diagnostic> {
             "(spx_str_v1){ .data = (const uint8_t *)(uintptr_t)spx_cells[0], .len = spx_cells[1] }"
                 .into(),
         );
+    }
+    if matches!(ty, ResolvedType::Function { .. }) {
+        // The environment of the callable follows its entry. `{0}` is the
+        // whole environment when the entry is in the last cell.
+        let environment = (cell + 1..CAPTURE_SLOTS)
+            .map(|cell| format!("spx_cells[{cell}]"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(format!(
+            "({}){{ .entry = {}_unpack_entry(spx_cells[{cell}]), .cells = {{ {} }} }}",
+            carrier_type(ty)?,
+            carrier_type(ty)?,
+            if environment.is_empty() {
+                "0"
+            } else {
+                &environment
+            }
+        ));
     }
     let helper = match ty {
         ResolvedType::I64 => "i64",
@@ -339,7 +371,7 @@ pub(super) fn emit_thunks(
         output.push_str("    return ");
         output.push_str(&target.symbol);
         output.push_str("(spx_ctx");
-        for (slot, capture) in captures.iter().enumerate() {
+        for (slot, capture) in cells(captures).into_iter().zip(captures) {
             write!(output, ", {}", unpack(&capture.binding.ty, slot)?)
                 .expect("writing to a string cannot fail");
         }
@@ -458,7 +490,7 @@ pub(super) fn construct<O: COutput>(
     }
     let carrier = emitter.temporary(&expr.ty)?;
     emitter.line(&format!("{carrier}.entry = {};", thunk_symbol(&expr.id)));
-    for (slot, capture) in captures.iter().enumerate() {
+    for (slot, capture) in cells(captures).into_iter().zip(captures) {
         let value = emitter.emit_expr(&capture.value)?;
         emitter.require_type(&value.ty, &capture.binding.ty, "closure capture")?;
         let staged = emitter.temporary(&value.ty)?;
@@ -469,6 +501,18 @@ pub(super) fn construct<O: COutput>(
                 "{carrier}.cells[0] = (uint64_t)(uintptr_t){staged}.data;"
             ));
             emitter.line(&format!("{carrier}.cells[1] = {staged}.len;"));
+            continue;
+        }
+        if matches!(capture.binding.ty, ResolvedType::Function { .. }) {
+            emitter.line(&format!(
+                "{carrier}.cells[{slot}] = {}_pack_entry({staged}.entry);",
+                carrier_type(&capture.binding.ty)?
+            ));
+            for (inner, cell) in (slot + 1..CAPTURE_SLOTS).enumerate() {
+                emitter.line(&format!(
+                    "{carrier}.cells[{cell}] = {staged}.cells[{inner}];"
+                ));
+            }
             continue;
         }
         emitter.line(&format!(

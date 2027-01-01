@@ -392,6 +392,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Verify if args.get(1).is_some_and(|s| s == "--contract-source") => {
             cli::verify::contracts::source(&args[2..])
         }
+        CommandId::Verify if cli::verify::contracts::setup::accepts(&args) => {
+            cli::verify::contracts::setup::run(&args[1..])
+        }
         CommandId::Verify if args.get(1).is_some_and(|s| s == "--contracts") => {
             cli::verify::contracts::run(&args[2..])
         }

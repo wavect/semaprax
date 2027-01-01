@@ -3385,7 +3385,7 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
-        extras.files.is_some(),
+        extras.file_effects,
         extras.clock_ms,
     )?;
     execute_prepared_hosted_command(
@@ -3397,6 +3397,8 @@ fn evaluate_language_command_inner(
 #[derive(Default)]
 pub(crate) struct HostedExtras<'a> {
     pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
+    /// The file effects that the module may permit (`module_effects`).
+    pub(crate) file_effects: &'static [&'static str],
     pub(crate) journal: Option<command_journal::CommandJournal>,
     pub(crate) clock_ms: Option<i64>,
 }
@@ -3453,7 +3455,7 @@ fn prepare_hosted_command<'a>(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
-    file_reads: bool,
+    file_effects: &[&str],
     clock_ms: Option<i64>,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
@@ -3467,32 +3469,26 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    // Canonical permit order. Only a caller that supplies a file provider also
-    // admits a module that permits `fs.read`, and only one that supplies a time
-    // admits a module that permits `clock.read`.
+    // Canonical permit order. Only a caller that grants file operations also
+    // admits a module that permits their effects, and only one that supplies a
+    // time admits a module that permits `clock.read`.
     let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
         .map_err(|message| vec![option_error(message)])?;
     let command_permits = crate::clock_ops::without_clock(&program.permits);
     let command_effects = [
-        crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
-    let reads_files = file_reads
-        && program
-            .permits
-            .iter()
-            .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
-    let required_effects = &command_effects[usize::from(!reads_files)..];
+    let required_effects = &command_effects[..];
     if budget.is_some() {
         // A budget meters every operation, so a module may permit only the
         // effects it uses.
         let other: Vec<&str> = command_permits
             .iter()
             .map(String::as_str)
-            .filter(|permit| !required_effects.contains(permit))
+            .filter(|permit| !required_effects.contains(permit) && !file_effects.contains(permit))
             .collect();
         if !other.is_empty() {
             return Err(vec![selection_error(
@@ -3504,8 +3500,9 @@ fn prepare_hosted_command<'a>(
             )
             .with_help(
                 "under `run --policy`, `fs.read` needs its `--caps` grant and a `files` \
-                 allowlist, and only the four command permits and `clock.read` are admitted \
-                 beside it; remove every other permit",
+                 allowlist (or an `fs.stat` or `fs.list` grant with its scope), `fs.write` needs \
+                 its grant and a `write` scope, and only the four command permits and \
+                 `clock.read` are admitted beside them; remove every other permit",
             )]);
         }
     } else if command_permits != required_effects {

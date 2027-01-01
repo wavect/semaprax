@@ -22,6 +22,9 @@ Record the returned `pin` and distribute it independently to approved
 consumers. A catalog operator can serve the directory as static files at the
 root of one HTTPS origin. A new catalog requires a new pin.
 
+To require namespace authorization and passing tests before a version enters
+a catalog, use the [local publishing workflow](PACKAGE-PUBLISH-V1.md).
+
 ## Find and install
 
 Use the `semaprax.toml` and consumer sources from the same example, in

@@ -21,6 +21,8 @@ pub(crate) struct BuildOptions {
     pub(crate) json: bool,
     /// Write the Kernel-0 receipt beside the Wasm module.
     pub(crate) certify: bool,
+    /// Compile the C of one source file without optimization.
+    pub(crate) dev: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -503,6 +505,7 @@ pub(crate) fn parse_with_capabilities(
     let mut managed = None;
     let mut json = false;
     let mut certify = false;
+    let mut dev = false;
     let mut index = 0;
     while index < args.len() {
         let argument = &args[index];
@@ -521,6 +524,15 @@ pub(crate) fn parse_with_capabilities(
                 return Err(2);
             }
             certify = true;
+            index += 1;
+            continue;
+        }
+        if argument == "--dev" {
+            if dev {
+                eprintln!("build option `--dev` may not be repeated");
+                return Err(2);
+            }
+            dev = true;
             index += 1;
             continue;
         }
@@ -560,6 +572,7 @@ pub(crate) fn parse_with_capabilities(
                                 | "--output"
                                 | "--json"
                                 | "--certify"
+                                | "--dev"
                         )
                         || !value.starts_with('-')
                 })
@@ -624,6 +637,21 @@ pub(crate) fn parse_with_capabilities(
             "native".to_owned()
         }
     });
+    // Checked before the profiles, whose own refusals would not name `--dev`.
+    if dev
+        && (!matches!(&input, BuildInput::Source(_))
+            || target != "native"
+            || profile.is_some()
+            || managed.is_some()
+            || function.is_some()
+            || !exports.is_empty()
+            || certify)
+    {
+        eprintln!(
+            "--dev requires one source file and --target native, without --profile, --managed-bytes, --function, --export or --certify"
+        );
+        return Err(2);
+    }
     let fused_account = if profile.as_deref() == Some(semaprax::fused_source::PROFILE) {
         if !matches!(&input, BuildInput::Source(_))
             || !matches!(target.as_str(), "native" | "wasm")
@@ -732,6 +760,7 @@ pub(crate) fn parse_with_capabilities(
         fused_account,
         json,
         certify,
+        dev,
     })
 }
 

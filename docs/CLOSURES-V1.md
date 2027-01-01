@@ -33,9 +33,10 @@ is one of `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, or `bool`.
 Free lexical values become captures; parameter and local bindings shadow outer
 names normally. Captures and parameters are immutable inside the body. A mutable
 outer binding is read once at construction, so later outer mutation does not
-change the captured snapshot. Owning values, borrowed views, function values,
-resource fields, and projected capture places are excluded. Capture expressions
-are not authored: each is exactly one unprojected scalar place read.
+change the captured snapshot. Owning values, borrowed views, resource fields,
+and projected capture places are excluded. One function value can be captured
+under the rules for [captured callables](#captured-callables). Capture
+expressions are not authored: each is exactly one unprojected place read.
 
 An immutable local alias can name the target of an ordinary direct call.
 For example, after `let op = inc;`, the body of
@@ -49,6 +50,7 @@ expression in a nongeneric function. The earlier alias must be an
 unannotated, immutable local bound directly to one explicitly identified,
 pure scalar function. Both names must be unambiguous. Nested closures,
 a mutable alias, shadowing and a target chosen at runtime do not qualify.
+They use a [captured callable](#captured-callables) where that is admitted.
 The original binding is still checked. Ordinary call and cycle checks
 apply to the resolved body. The [composition regression](../scripts/test-closure-composition.py)
 checks aliases, returned closures and snapshots.
@@ -66,6 +68,62 @@ It may be copied, selected, passed to private helpers, returned from private
 helpers, or supplied to existing generic collection callback parameters.
 No function-valued public boundary, captured environment ownership, capture
 mutation, escaping borrow, or implicit ambient capability is introduced.
+
+## Captured callables
+
+Seven [focused tests](../tests/language/function_values/composed_closures.rs)
+passed locally on macOS arm64. They cover the interpreter, Clang at both
+`-O0` and `-O2`, Node WebAssembly, graph metadata and refused escapes.
+The release evidence above predates callable captures.
+
+A closure body can call one outer binding of a scalar function type, such as a
+callback parameter or the result of a branch:
+
+```semaprax
+module example.composed;
+@id("example.scaled") fn scaled(factor:i64)->fn(i64)->i64 {
+    fn(value:i64)->i64 { value * factor }
+}
+@id("example.compose") fn compose(op:fn(i64)->i64, offset:i64)->fn(i64)->i64 {
+    fn(value:i64)->i64 { op(value) + offset }
+}
+@id("example.main") fn main()->i64 {
+    let composed = compose(scaled(4), 2);
+    composed(10)
+}
+```
+
+The result is 42. Construction copies the selected target and its own
+environment, so the closure can be copied and returned from a private helper.
+No cell points into the frame of the creator.
+
+The carrier keeps its eight cells, and scalar-only closures keep their layout.
+Scalar snapshots fill the first cells in capture order. The callable follows
+them with one cell for its target and then its own environment. A composed
+closure can itself be captured while the total fits:
+
+- cells = scalar snapshots + 1 + the largest environment any possible target needs;
+- more than eight cells is `SPX-H006`, as is a closure whose environment can
+  contain itself.
+
+A whole-program flow over bindings, arguments, results and branches finds the
+possible targets of each capture. It is independent of control-flow order. HIR
+validation recomputes it and checks each target's signature. The same targets
+are the call edges of the body for cycle checks and Wasm stack bounds, and they
+are its `candidate_targets` in the graph.
+
+Limits:
+
+- One callable for each closure, which the body can only call. Reading it as a
+  value or writing a closure inside the body is `SPX-T288`.
+- No captured callable in a generic function, and no capture of an owning,
+  mutable, affine or borrowed-text callable.
+- A callable from an expression the flow does not know, or with no authenticated target, is refused. The flow has a 1,000,000-step bound.
+- Native C stores callable pointers by copying their object representation. It refuses to compile on a platform where one function pointer does not fit in a 64-bit cell.
+- The project link inventory reports the target inside the body as unknown.
+
+The [composed closure regression](../tests/language/function_values/composed_closures.rs)
+covers the interpreter, native O0/O2, WebAssembly and forged metadata.
 
 ## Identity and independent replay
 

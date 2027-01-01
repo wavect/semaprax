@@ -77,9 +77,9 @@ mod text_toolkit;
 #[cfg(test)]
 use compiler::write_and_compile_c_with_runner;
 pub(super) use compiler::{
-    write_and_compile_c, write_and_compile_c_with_curl, write_and_compile_c_with_mode,
-    write_compile_and_publish_c, write_compile_and_publish_c_with_curl,
-    write_compile_and_publish_c_with_threads,
+    write_and_compile_c, write_and_compile_c_for_dev, write_and_compile_c_with_curl,
+    write_and_compile_c_with_mode, write_compile_and_publish_c,
+    write_compile_and_publish_c_with_curl, write_compile_and_publish_c_with_threads,
 };
 pub use filesystem_io::{emit_c_with_filesystem_io, emit_hir_c_with_filesystem_io};
 pub use filesystem_io_v2::{emit_c_with_filesystem_io_v2, emit_hir_c_with_filesystem_io_v2};

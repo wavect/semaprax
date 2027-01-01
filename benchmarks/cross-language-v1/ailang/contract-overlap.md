@@ -8,6 +8,9 @@ and 255.37 ms longer than AILANG alongside the new build. Only the
 prepared environment beat the original opening time. All three default
 medians remain slower than AILANG.
 
+See [the later scheduling changes](contract-first-proof.md), which are not
+part of these measurements.
+
 The [square edit sequence](contract-session.md) starts with a bounded input,
 exposes a checked overflow and restores the original. The session worker
 now reads the live executable while the main thread inventories the verifier,

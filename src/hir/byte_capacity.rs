@@ -711,7 +711,8 @@ fn byte_capacity_expression_in(
                     }
                     ResolvedExprKind::Invoke { callable, args } => {
                         let alternatives =
-                            super::function_value::candidate_names(program, &callable.ty)
+                            super::function_value::invocation_candidates(program, callable)?
+                                .into_iter()
                                 .map(|id| CapacityFlow::Call {
                                     site: format!(
                                         "{}:candidate:{}:{}",
@@ -719,7 +720,7 @@ fn byte_capacity_expression_in(
                                         id.len(),
                                         id
                                     ),
-                                    callee: id.into_owned(),
+                                    callee: id,
                                 })
                                 .collect();
                         frames.push(Frame::Sequence(args.len() + 2));

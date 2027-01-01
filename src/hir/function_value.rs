@@ -136,6 +136,25 @@ pub(crate) fn candidate_names<'a>(
         )
 }
 
+/// The targets one invocation can enter. A captured callable has exactly the
+/// targets that reach its capture; any other operand has its whole signature.
+pub(crate) fn invocation_candidates(
+    program: &ResolvedProgram,
+    callable: &ResolvedExpr,
+) -> Result<Vec<String>, Diagnostic> {
+    if let Some(root) = super::closure::composed::captured_root(program, callable) {
+        return Ok(super::closure::composed::capture_targets(program)?
+            .remove(root)
+            .into_iter()
+            .flatten()
+            .map(|target| target.as_str().to_owned())
+            .collect());
+    }
+    Ok(candidate_names(program, &callable.ty)
+        .map(std::borrow::Cow::into_owned)
+        .collect())
+}
+
 pub fn requires_function_values(program: &ResolvedProgram) -> bool {
     program
         .functions
@@ -265,6 +284,7 @@ pub(crate) struct CallInventory<'a> {
     program: &'a ResolvedProgram,
     named: Vec<&'a ResolvedFunction>,
     closures: Vec<(&'a ResolvedType, ResolvedFunction)>,
+    captured: super::closure::composed::CaptureTargets,
 }
 
 impl<'a> CallInventory<'a> {
@@ -284,6 +304,7 @@ impl<'a> CallInventory<'a> {
             program,
             named,
             closures,
+            captured: super::closure::composed::capture_targets(program)?,
         })
     }
 
@@ -322,6 +343,17 @@ impl<'a> CallInventory<'a> {
                 }
             }
             ResolvedExprKind::Invoke { callable, .. } => {
+                if let ResolvedExprKind::Place(place) = &callable.kind {
+                    if let Some(captured) = self.captured.get(&place.root) {
+                        targets.extend(
+                            captured
+                                .iter()
+                                .cloned()
+                                .map(FunctionExecutionId::Monomorphic),
+                        );
+                        return;
+                    }
+                }
                 let named = self
                     .named
                     .iter()

@@ -260,6 +260,12 @@ destination. `build --json` reports `status`, `target`, `product`, and
 Explicit single-file build outputs must be new. An existing path fails with
 `SPX-I307`. Builds do not merge into an existing directory or overwrite source.
 
+For a short edit cycle, `build <file> --target native --dev` compiles the
+generated C with `clang -O0` instead of `-O2`. It works only for one source
+file without `--profile`. The checks and the output rules stay the same. The
+executable is slower and needs more stack, so build without `--dev` to ship or
+to measure a program. See [Development builds](WORKFLOW-PROFILING-V1.md#development-builds).
+
 For `--target native` executables and Web packages built with `--export`, the
 output's parent directory must already exist and be a real directory, not a
 symbolic link or Windows junction. Otherwise the build fails with `SPX-I301`,

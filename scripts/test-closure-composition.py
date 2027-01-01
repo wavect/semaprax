@@ -163,7 +163,7 @@ class ClosureComposition(unittest.TestCase):
             rejected = run(SPX, "graph", source, success=False)
             self.assertIn(b"SPX-H006", rejected.stderr)
 
-            # Dynamic callable capture and mutable aliases remain outside the profile.
+            # A callable that is no static alias is captured with its environment.
             mutable = SOURCE.replace("let op = inc;", "let mut op = inc;")
             indirect = """module compose;
 @id("compose.apply") fn apply(op:fn(i64)->i64)->i64 {
@@ -174,22 +174,22 @@ class ClosureComposition(unittest.TestCase):
 @id("compose.inc") fn inc(x:i64)->i64 { x + 1 }
 @id("compose.main") fn main()->i64 { apply(inc) }
 """
-            # A returned closure cannot borrow a callable from its creator.
-            unsafe_return = (
+            # A returned closure owns a copy of the callable of its creator.
+            returned = (
                 escaped.replace("make(k:i64)", "make(k:i64, op:fn(i64)->i64)")
                 .replace("let op = inc;", "")
                 .replace("make(2)", "make(2, inc)")
             )
-            for invalid in (mutable, indirect, unsafe_return):
-                source.write_text(invalid)
-                out = run(SPX, "check", source, success=False)
-                self.assertIn(b"SPX-T288", out.stderr)
+            for captured, expected in ((mutable, 48), (indirect, 4), (returned, 46)):
+                source.write_text(captured)
+                run(SPX, "check", source)
+                for args in [(SPX, "run", source), (SPX, "run", source, "--native")]:
+                    self.assertEqual(run(*args).stdout, f"{expected}\n".encode())
             rebound = SOURCE.replace("offset = 99;", "offset = 99; let op = dec;")
             source.write_text(rebound)
             out = run(SPX, "check", source, success=False)
-            # A second declaration makes the alias ambiguous before the
-            # checker reaches that declaration. No target may be substituted.
-            self.assertIn(b"SPX-T288", out.stderr)
+            # A second declaration of the name stays an error.
+            self.assertIn(b"SPX-T209", out.stderr)
             source.write_text(SOURCE.replace("offset = 99;", "op = dec;"))
             assigned = run(SPX, "check", source, success=False)
             self.assertIn(b"SPX-U101", assigned.stderr)

@@ -44,18 +44,9 @@ def run(work, cmd):
         code, data = worker.interpret(work, cmd)
     else:
         with tempfile.TemporaryFile() as output:
-            proc = subprocess.run(
-                cmd,
-                cwd=work,
-                env={"LC_ALL": "C"},
-                timeout=60,
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.DEVNULL,
-            )
+            code = review.run_child(cmd, cwd=work, output=output, timeout=60)
             output.seek(0)
             data = output.read(LIMIT + 2)
-        code = proc.returncode
     require(len(data) <= LIMIT + 1, "oversized tool response")
     return code, data
 

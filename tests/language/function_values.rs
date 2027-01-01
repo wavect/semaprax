@@ -5,6 +5,8 @@ use semaprax::hir::{self, ResolvedExprKind, ResolvedType};
 mod borrowed_closures;
 #[path = "function_values/closures.rs"]
 mod closures;
+#[path = "function_values/composed_closures.rs"]
+mod composed_closures;
 #[path = "function_values/mutable_closures.rs"]
 mod mutable_closures;
 #[path = "function_values/native_closures.rs"]

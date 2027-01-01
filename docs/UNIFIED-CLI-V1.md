@@ -138,7 +138,9 @@ semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXIS
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
 and an existing private scratch parent. The compiler carries its own
-checker and performs no dependency downloads or PATH lookup. The default
+checker and performs no dependency downloads or PATH lookup. To install the
+solver from a pinned local wheel or diagnose an environment, see
+[solver setup](SOLVER-SETUP.md). The default
 JSON summary lists functions and their verification status. Use `--full`
 for a replayable report and `--replay RECEIPT` to compare a fresh report
 against the exact prior bytes before printing the requested projection.

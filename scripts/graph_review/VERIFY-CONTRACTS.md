@@ -18,7 +18,8 @@ It does not issue a whole-module verdict.
 
 Choose an absolute, trusted Python executable with `z3-solver==5.5.0.0`
 as `PYTHON` and an existing, private directory as `TMPDIR`. Keep both
-stable for the duration of a run. From the repository root, run these
+stable for the duration of a run. On macOS arm64 the compiler can
+[install the solver from a pinned wheel](../../docs/SOLVER-SETUP.md). From the repository root, run these
 commands separately.
 
 ```sh
@@ -516,14 +517,20 @@ Each live check, including the first, compares the reopened executable byte
 for byte through EOF. Read or write failures stop the check. Larger binaries
 use streaming SHA-256 on every read. No verdict survives the invocation.
 
-In a session, the initial and final live compiler reads overlap independent
-tool inventory work. The reader inherits the active comparison scope and
-joins before the worker accepts a request or sends a response. The
-separate live check immediately before each graph still runs in order.
+The compiler creates the graph while the main thread loads Z3 and inventories
+the tools. The live compiler check still runs immediately before each graph,
+and analysis starts only after both threads finish and the tools match the
+session. The final live compiler read also overlaps the second inventory.
+If a complete, well-formed first request is already waiting, that proof's own
+checks pin the tools. A partial request does not defer the initial pin.
+Otherwise the worker pins them before it waits for a request. The bounded
+child deadline kills and reaps the direct child; it is not a process-tree
+supervisor for programs that spawn descendants.
 On macOS the worker hashes the staged copy in blocks up to 2 MiB,
 requiring its full expected length and immediate EOF.
 
-See the [overlapping checks](../../benchmarks/cross-language-v1/ailang/contract-overlap.md)
+See the [first proof scheduling](../../benchmarks/cross-language-v1/ailang/contract-first-proof.md),
+the [overlapping checks](../../benchmarks/cross-language-v1/ailang/contract-overlap.md)
 and [earlier startup measurements](../../benchmarks/cross-language-v1/ailang/contract-startup.md)
 for the memory and latency tradeoff and an optional setup step for a trusted
 solver environment.

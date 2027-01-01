@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""Publish checked source packages into a local, namespace-authorized store.
+
+This host script makes no network requests and creates no signature. The
+compiler checks every release, and `snapshot` emits an ordinary pinned source
+catalog for `semaprax package install`.
+See docs/PACKAGE-PUBLISH-V1.md for the authority and its limits.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+AUTHORITY = "semaprax.package-authority.v1"
+RELEASE = "semaprax.package-release.v1"
+REVOCATION = "semaprax.package-revocation.v1"
+MAX_SOURCE = 4 * 1024 * 1024
+MAX_SUBJECT = 16 * 1024 * 1024
+MAX_RECORD = 64 * 1024
+MAX_RELEASES = 64
+NAME = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*")
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+class Refused(Exception):
+    """An expected refusal, reported without a traceback."""
+
+
+def digest(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def encoded(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def read_regular(path, limit, private=False):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused(f"not a regular file: {path}")
+        if private and (info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise Refused("credential file must be owned by you with mode 0600")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise Refused(f"input exceeds {limit} bytes: {path}")
+    return data
+
+
+def check_name(name):
+    if (
+        not NAME.fullmatch(name)
+        or len(name) > 128
+        or name.split(".")[0] == "std"
+        or name[-1] in "-_"
+    ):
+        raise Refused(f"invalid or reserved package name: {name}")
+    return name
+
+
+def check_version(version):
+    if not VERSION.fullmatch(version) or any(
+        int(part) > 0xFFFFFFFF for part in version.split(".")
+    ):
+        raise Refused("version must be canonical X.Y.Z")
+    return version
+
+
+def within(package, namespace):
+    return package == namespace or package.startswith(namespace + ".")
+
+
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def write_once(path, data):
+    """Publish a complete file without replacing an existing entry."""
+    if os.path.lexists(path):
+        if read_regular(path, len(data)) != data:
+            raise Refused(f"immutable entry differs: {path.name}")
+        return
+    descriptor, temporary = tempfile.mkstemp(prefix=".semaprax-stage-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, path, follow_symlinks=False)
+        except FileExistsError:
+            if read_regular(path, len(data)) != data:
+                raise Refused(f"immutable entry differs: {path.name}")
+        sync_directory(path.parent)
+    finally:
+        os.unlink(temporary)
+
+
+def run_compiler(compiler, work, *args):
+    environment = {"PATH": os.environ.get("PATH", ""), "TMPDIR": str(work)}
+    result = subprocess.run(
+        [str(compiler), *map(str, args)],
+        cwd=work,
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=300,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).decode(errors="replace")[:4096]
+        raise Refused(f"compiler refused `{' '.join(map(str, args[:2]))}`:\n{detail}")
+    return result.stdout
+
+
+def compiler_path(value):
+    path = Path(value)
+    if not path.is_absolute() or not path.is_file():
+        raise argparse.ArgumentTypeError("select an absolute compiler path")
+    return path
+
+
+class Store:
+    def __init__(self, path):
+        requested = Path(path)
+        info = os.lstat(requested)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise Refused("store must be a user-owned directory, not a link")
+        self.root = requested.resolve(strict=True)
+        info = os.stat(self.root)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise Refused("store must be user-owned and not writable by others")
+        self.releases = self.root / "releases"
+        self.objects = self.root / "objects"
+        self.revocations = self.root / "revocations"
+        for directory in (self.releases, self.objects, self.revocations):
+            info = os.lstat(directory)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                raise Refused("store subdirectories must be owned and not writable by others")
+        self.authority = self.record(self.root / "authority.json", AUTHORITY)
+        namespaces = self.authority.get("namespaces")
+        if set(self.authority) != {"schema", "namespaces"} or not isinstance(namespaces, dict) or not namespaces:
+            raise Refused("invalid namespace authority")
+        for namespace, granted in namespaces.items():
+            check_name(namespace)
+            if not isinstance(granted, str) or not DIGEST.fullmatch(granted):
+                raise Refused("invalid namespace authority")
+        names = list(namespaces)
+        if any(within(a, b) or within(b, a) for i, a in enumerate(names) for b in names[:i]):
+            raise Refused("namespace grants overlap")
+
+    @staticmethod
+    def record(path, schema):
+        data = read_regular(path, MAX_RECORD)
+        value = json.loads(data)
+        if not isinstance(value, dict) or value.get("schema") != schema or encoded(value) != data:
+            raise Refused(f"unexpected record schema: {path.name}")
+        return value
+
+    @contextlib.contextmanager
+    def locked(self):
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+        descriptor = os.open(self.root / "lock", flags, 0o600)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                raise Refused("store lock must be a private regular file")
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
+
+    def authorize(self, package, token_file):
+        token = read_regular(token_file, 4096, private=True)
+        if len(token) < 32:
+            raise Refused("credential must contain at least 32 bytes")
+        presented = digest(token)
+        for namespace, granted in self.authority["namespaces"].items():
+            if within(package, namespace) and hmac.compare_digest(granted, presented):
+                return namespace
+        raise Refused(f"credential does not authorize package {package}")
+
+    def release(self, name):
+        path = self.releases / name
+        if not os.path.lexists(path):
+            return None
+        value = self.record(path, RELEASE)
+        if set(value) != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
+            raise Refused("invalid release record")
+        package = check_name(value["package"])
+        version = check_version(value["version"])
+        if f"{package}@{version}.json" != name or value["namespace"] not in self.authority["namespaces"] or not within(package, value["namespace"]):
+            raise Refused("release record does not match its authority or name")
+        if any(not isinstance(value[k], str) or not DIGEST.fullmatch(value[k]) for k in ("source", "subject", "compiler")):
+            raise Refused("invalid release digest")
+        return value
+
+    def revoked(self, name):
+        path = self.revocations / name
+        if not os.path.lexists(path):
+            return None
+        value = self.record(path, REVOCATION)
+        if set(value) != {"schema", "package", "version", "subject", "reason"}:
+            raise Refused("invalid revocation record")
+        release = self.release(name)
+        if release is None or any(value[k] != release[k] for k in ("package", "version", "subject")):
+            raise Refused("revocation does not match release")
+        if not isinstance(value["reason"], str) or not 1 <= len(value["reason"]) <= 512 or not value["reason"].isprintable():
+            raise Refused("invalid revocation reason")
+        return value
+
+    def subject(self, release):
+        data = read_regular(
+            self.objects / (release["subject"][7:] + ".json"), MAX_SUBJECT
+        )
+        if digest(data) != release["subject"]:
+            raise Refused("stored package bytes changed")
+        subject = json.loads(data)
+        payload = subject.get("payload") if isinstance(subject, dict) else None
+        if not isinstance(payload, dict) or any(payload.get(k) != release[k] for k in ("package", "version")):
+            raise Refused("stored package coordinate differs from release")
+        return data
+
+
+def initialize(args):
+    namespaces = {}
+    for grant in args.grant:
+        namespace, _, granted = grant.partition("=")
+        check_name(namespace)
+        if not DIGEST.fullmatch(granted):
+            raise Refused("expected --grant NAMESPACE=sha256:DIGEST")
+        if any(within(namespace, n) or within(n, namespace) for n in namespaces):
+            raise Refused("namespace grants overlap")
+        namespaces[namespace] = granted
+    root = Path(args.store)
+    root.mkdir(mode=0o700)
+    for name in ("objects", "releases", "revocations"):
+        (root / name).mkdir(mode=0o700)
+    write_once(
+        root / "authority.json", encoded({"schema": AUTHORITY, "namespaces": namespaces})
+    )
+    return {"schema": AUTHORITY, "namespaces": sorted(namespaces)}
+
+
+def checked_subject(compiler, source, package, version):
+    """Run the package's tests, then build a subject from the same held bytes."""
+    with tempfile.TemporaryDirectory(prefix="semaprax-publish-") as temporary:
+        work = Path(temporary).resolve(strict=True)
+        # A fixed relative name keeps the subject independent of author paths.
+        (work / "package.spx").write_bytes(source)
+        # A file without a test or law fails here too.
+        run_compiler(compiler, work, "test", "package.spx")
+        subject = run_compiler(
+            compiler, work, "package", "subject", "package.spx", "--version", version
+        )
+        if len(subject) > MAX_SUBJECT:
+            raise Refused("package subject is too large")
+        if (work / "package.spx").read_bytes() != source:
+            raise Refused("checked source changed")
+        (work / "subject.json").write_bytes(subject)
+        # A one-entry catalog replays the subject and states its coordinate.
+        run_compiler(
+            compiler, work, "package", "catalog", "--out", work / "probe",
+            "--issued", "0", "--expires", "1", "subject.json",
+        )  # fmt: skip
+        [entry] = json.loads((work / "probe/index.json").read_bytes())["packages"]
+    if (entry["package"], entry["version"]) != (package, version):
+        raise Refused(
+            f"source declares module {entry['package']}, requested package {package}"
+        )
+    if entry["digest"] != digest(subject):
+        raise Refused("compiler catalog holds different package bytes")
+    return subject
+
+
+def publish(args):
+    store = Store(args.store)
+    package, version = check_name(args.package), check_version(args.version)
+    name = f"{package}@{version}.json"
+    namespace = store.authorize(package, args.token_file)
+    source = read_regular(args.source, MAX_SOURCE)
+
+    def settled():
+        """The receipt for a coordinate that exists, or None if it is free."""
+        if store.revoked(name):
+            raise Refused(f"{package}@{version} is revoked. Publish a new version")
+        release = store.release(name)
+        if release is None:
+            return None
+        if release["source"] != digest(source):
+            raise Refused(f"{package}@{version} is immutable and holds other source")
+        store.subject(release)
+        return {**release, "status": "already-published"}
+
+    with store.locked():
+        receipt = settled()
+    if receipt:
+        return receipt
+    compiler_digest = digest(args.compiler.read_bytes())
+    subject = checked_subject(args.compiler, source, package, version)
+    if digest(args.compiler.read_bytes()) != compiler_digest:
+        raise Refused("compiler changed during verification")
+    release = {
+        "schema": RELEASE,
+        "package": package,
+        "version": version,
+        "namespace": namespace,
+        "source": digest(source),
+        "subject": digest(subject),
+        "compiler": compiler_digest,
+    }
+    with store.locked():
+        # Another publisher can have finished while the compiler ran.
+        receipt = settled()
+        if receipt:
+            return receipt
+        write_once(store.objects / (digest(subject)[7:] + ".json"), subject)
+        # This rename is the commit. An object without a record is inert.
+        write_once(store.releases / name, encoded(release))
+    return {**release, "status": "published"}
+
+
+def revoke(args):
+    store = Store(args.store)
+    package, version = check_name(args.package), check_version(args.version)
+    name = f"{package}@{version}.json"
+    store.authorize(package, args.token_file)
+    if not 1 <= len(args.reason) <= 512 or not args.reason.isprintable():
+        raise Refused("reason must be 1 to 512 printable characters")
+    with store.locked():
+        previous = store.revoked(name)
+        if previous:
+            return {**previous, "status": "already-revoked"}
+        release = store.release(name)
+        if release is None:
+            raise Refused(f"{package}@{version} is not published")
+        record = {
+            "schema": REVOCATION,
+            "package": package,
+            "version": version,
+            "subject": release["subject"],
+            "reason": args.reason,
+        }
+        write_once(store.revocations / name, encoded(record))
+    return {**record, "status": "revoked"}
+
+
+def snapshot(args):
+    store = Store(args.store)
+    out = Path(os.path.abspath(args.out))
+    with (
+        store.locked(),
+        tempfile.TemporaryDirectory(prefix="semaprax-snapshot-") as temporary,
+    ):
+        work = Path(temporary).resolve(strict=True)
+        names = sorted(
+            p.name for p in store.releases.iterdir() if not p.name.startswith(".")
+        )
+        live = [name for name in names if not store.revoked(name)]
+        if not 1 <= len(live) <= MAX_RELEASES:
+            raise Refused(f"a catalog needs 1 to {MAX_RELEASES} unrevoked releases")
+        files = []
+        for index, name in enumerate(live):
+            release = store.release(name)
+            if f"{release['package']}@{release['version']}.json" != name:
+                raise Refused(f"release record does not match its name: {name}")
+            (work / f"{index}.json").write_bytes(store.subject(release))
+            files.append(f"{index}.json")
+        # The compiler replays every subject and renames the catalog into place.
+        receipt = json.loads(
+            run_compiler(
+                args.compiler, work, "package", "catalog", "--out", out,
+                "--issued", args.issued, "--expires", args.expires, *files,
+            )  # fmt: skip
+        )
+    return {**receipt, "revoked": len(names) - len(live)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, action, *flags):
+        child = commands.add_parser(name)
+        child.set_defaults(action=action)
+        for flag in ("store", *flags):
+            kind = compiler_path if flag == "compiler" else str
+            child.add_argument("--" + flag, required=True, type=kind)
+        return child
+
+    command("init", initialize).add_argument(
+        "--grant", required=True, action="append", metavar="NAMESPACE=sha256:DIGEST"
+    )
+    command(
+        "publish", publish, "compiler", "token-file", "package", "version", "source"
+    )
+    command("revoke", revoke, "token-file", "package", "version", "reason")
+    command("snapshot", snapshot, "compiler", "out", "issued", "expires")
+    args = parser.parse_args()
+    try:
+        receipt = args.action(args)
+    except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 1
+    sys.stdout.buffer.write(encoded(receipt))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

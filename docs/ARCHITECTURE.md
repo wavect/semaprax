@@ -190,12 +190,19 @@ The report binds the compiler, solver, Python, bundled modules, source and
 graph. Replay compares the entire regenerated report before summarizing
 it. This evidence has no authority over compiler admission or execution.
 
+`src/cli/verify/solver_setup.rs` embeds `scripts/solver_setup.py` for
+[offline solver setup](SOLVER-SETUP.md). It runs only the Python the caller
+names and installs only a wheel that matches the caller's digest.
+
 For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
 `src/cli/verify/contract_session.rs` bounds request and receipt frames,
 idle time, response time and worker lifetime. The embedded
 `scripts/graph_review/compiler_session.py` pins the tool inventory and
 checks the submitted source digest before and after each standalone proof.
+A complete, well-formed request already waiting at startup pins the tools
+through its own checks. A partial request does not defer the initial pin.
 `compiler_reads.py` overlaps a bounded compiler snapshot with tool imports.
+Graph creation also overlaps the tool inventory and joins before analysis.
 On macOS `src/cli/verify/contracts.rs` stages a session copy for the
 worker to open and unlink. Elsewhere the worker creates the scratch handle.
 Every live read checks all
@@ -791,6 +798,8 @@ two checked locks and binds supplied subject bytes without editing projects.
 inside the reference interpreter. Its observations grant no capabilities.
 `src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
 and the refusal reason for file reads on that route.
+`src/filesystem_provider/updates.rs` does so for the separate stat, listing and
+single-write grants, and publishes the staged write after settlement.
 `src/interpreter/command_journal.rs` records or replays its charged operations.
 The CLI owns the recording file format.
 
@@ -1445,7 +1454,8 @@ bounded source, Project, and prepared Rust API context routes;
 `source_execution.rs` owns single-file build, run, and diagnostics.
 For [protected commands](COMMAND-FLOW-V1.md), `hosted_interpreter/flow.rs`
 resolves the selected program and `flow/walk.rs` checks source and sink
-ordering before dispatch. `flow/prompt.rs` checks host-attributed model
+ordering before dispatch. `flow/confine.rs` owns the opt-in value labels and
+redactor digests. `flow/prompt.rs` checks host-attributed model
 requests before the underlying adapter starts. The host owns the policy,
 destination binding and prompt provenance. Ordinary grants remain independent.
 Its `diagnostic_pages` child recomputes single-source diagnostics and binds

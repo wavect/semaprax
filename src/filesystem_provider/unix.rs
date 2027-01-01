@@ -54,15 +54,94 @@ impl ScopedFileProvider {
         })
     }
 
-    /// A read-only root for an allowlist. Unlike `open` this admits `.`, which
-    /// holds the working directory without resolving its pathname again.
-    pub(super) fn open_read_root(root: &Path) -> Result<Self, FileFailure> {
+    /// A root for an allowlist. Unlike `open` this admits `.`, which holds the
+    /// working directory without resolving its pathname again.
+    pub(super) fn open_scope_root(root: &Path, access: FileAccess) -> Result<Self, FileFailure> {
         let root = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
         Ok(Self {
             root,
-            access: FileAccess::ReadOnly,
+            access,
             keep_mode: false,
         })
+    }
+
+    /// Check that a new file could be created here, without creating anything.
+    pub(super) fn admit_new(&self, path: &[u8]) -> Result<OwnedFd, FileFailure> {
+        if self.access == FileAccess::ReadOnly {
+            return Err(FileFailure::AuthorityDenied);
+        }
+        let (parent, name) = self.parent(path)?;
+        match fs::statat(
+            &parent,
+            OsStr::from_bytes(&name),
+            fs::AtFlags::SYMLINK_NOFOLLOW,
+        ) {
+            Ok(metadata) => match FileType::from_raw_mode(metadata.st_mode) {
+                FileType::RegularFile | FileType::Directory => Err(FileFailure::AlreadyExists),
+                _ => Err(FileFailure::InvalidFileType),
+            },
+            Err(rustix::io::Errno::NOENT) => Ok(parent),
+            Err(error) => Err(io_failure(error)),
+        }
+    }
+
+    /// Create a file whose name appears only with its complete contents. The
+    /// bytes go to a temporary file in the same directory, and a hard link
+    /// then adds the final name, which fails if anything has that name.
+    pub(super) fn publish_new(
+        &self,
+        path: &[u8],
+        data: &[u8],
+        held_parent: &OwnedFd,
+    ) -> Result<(), FileFailure> {
+        if self.access == FileAccess::ReadOnly {
+            return Err(FileFailure::AuthorityDenied);
+        }
+        if data.len() > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        let (parent, name) = self.parent(path)?;
+        let metadata = fs::fstat(&parent).map_err(io_failure)?;
+        let held = fs::fstat(held_parent).map_err(io_failure)?;
+        if metadata.st_dev != held.st_dev || metadata.st_ino != held.st_ino {
+            return Err(FileFailure::AlreadyExists);
+        }
+        for _ in 0..ATOMIC_TEMP_ATTEMPTS {
+            let temporary = format!(
+                ".semaprax-atomic-{}-{}",
+                std::process::id(),
+                NEXT_ATOMIC_TEMP.fetch_add(1, Ordering::Relaxed)
+            );
+            if temporary.as_bytes() == name {
+                continue;
+            }
+            let file = match fs::openat(
+                &parent,
+                OsStr::new(&temporary),
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::RUSR | Mode::WUSR,
+            ) {
+                Ok(file) => file,
+                Err(rustix::io::Errno::EXIST) => continue,
+                Err(error) => return Err(io_failure(error)),
+            };
+            let result = std::fs::File::from(file)
+                .write_all(data)
+                .map_err(|_| FileFailure::IoFailure)
+                .and_then(|()| {
+                    fs::linkat(
+                        &parent,
+                        OsStr::new(&temporary),
+                        &parent,
+                        OsStr::from_bytes(&name),
+                        fs::AtFlags::empty(),
+                    )
+                    .map_err(io_failure)
+                });
+            let _ = fs::unlinkat(&parent, OsStr::new(&temporary), fs::AtFlags::empty());
+            return result;
+        }
+        Err(FileFailure::IoFailure)
     }
 
     /// A narrower scope below this one, opened without following links.

@@ -3,7 +3,10 @@
 use super::{checked_with_text, cli, compile_native, report};
 use cli::execution::{CommandJournalFile, CommandPolicy, ExecutionInput, ExecutionOptions};
 use semaprax::audit_capsule::sha256_digest;
-use semaprax::filesystem_provider::{FileReadAllowlist, FileReadDenial};
+use semaprax::filesystem_provider::{
+    module_effects, FileGrant, FileOperation, FileReadAllowlist, FileReadDenial, FileUpdateReason,
+    FileUpdateSpec, FileUpdates,
+};
 use semaprax::hosted_interpreter::{
     self as host, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
     HostedCommandAccess, HostedCommandBudget, HostedCommandInput, HostedCommandResult,
@@ -28,15 +31,25 @@ use recording::Recording;
 mod recorded_case;
 pub(crate) use recorded_case::print_case;
 
-const EFFECTS: [&str; 6] = [
+const EFFECTS: [&str; 9] = [
     "process.args.read",
     "process.stdin.read",
     "process.stdout.write",
     "process.stderr.write",
     FILE_READ,
     CLOCK_READ,
+    FILE_STAT,
+    FILE_LIST,
+    FILE_WRITE,
 ];
+/// One flag for each entry of `EFFECTS`.
+type Grants = [bool; EFFECTS.len()];
 const FILE_READ: &str = "fs.read";
+/// Names of grants, not of language effects: a module permits `fs.read` for
+/// metadata and listings as well.
+const FILE_STAT: &str = "fs.stat";
+const FILE_LIST: &str = "fs.list";
+const FILE_WRITE: &str = "fs.write";
 const CLOCK_READ: &str = "clock.read";
 const MAX_INPUT: usize = 65536;
 const MAX_POLICY: usize = 65536;
@@ -83,6 +96,43 @@ struct Files {
     max_bytes: usize,
 }
 
+/// Directories whose entries the program may inspect, without their contents.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Metadata {
+    directories: Vec<String>,
+    max_calls: usize,
+}
+
+/// The scope of listings, or of the single write.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Transfer {
+    directories: Vec<String>,
+    max_calls: usize,
+    max_bytes: usize,
+}
+
+impl From<Metadata> for FileGrant {
+    fn from(scope: Metadata) -> Self {
+        Self {
+            directories: scope.directories,
+            max_calls: scope.max_calls,
+            max_bytes: 0,
+        }
+    }
+}
+
+impl From<Transfer> for FileGrant {
+    fn from(scope: Transfer) -> Self {
+        Self {
+            directories: scope.directories,
+            max_calls: scope.max_calls,
+            max_bytes: scope.max_bytes,
+        }
+    }
+}
+
 /// The time that a granted clock shows. Without `fixed_ms` it is the host's.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,14 +152,18 @@ struct Policy {
     #[serde(default)]
     publication: Release,
     files: Option<Files>,
+    stat: Option<Metadata>,
+    list: Option<Transfer>,
+    write: Option<Transfer>,
     clock: Option<Clock>,
     flow: Option<host::flow::Policy>,
 }
 
 struct Plan {
     policy_bytes: Vec<u8>,
-    granted: [bool; 6],
+    granted: Grants,
     files: Option<Files>,
+    updates: FileUpdateSpec,
     fixed_ms: Option<i64>,
     flow: Option<host::flow::Policy>,
     entry: String,
@@ -140,8 +194,8 @@ fn check_entry(program: &hir::ResolvedProgram, entry: &str) -> Result<(), u8> {
     )))
 }
 
-fn grants(input: &str) -> Result<[bool; 6], u8> {
-    let mut granted = [false; 6];
+fn grants(input: &str) -> Result<Grants, u8> {
+    let mut granted = [false; EFFECTS.len()];
     if input != "none" {
         for name in input.split(',') {
             let i = EFFECTS
@@ -157,7 +211,7 @@ fn grants(input: &str) -> Result<[bool; 6], u8> {
 }
 
 impl Limits {
-    fn bind(self, caps: [bool; 6]) -> Result<CommandEffectLimits, u8> {
+    fn bind(self, caps: Grants) -> Result<CommandEffectLimits, u8> {
         let one = |limit: Limit, granted: bool| {
             if limit.max.is_some_and(|max| max < limit.min)
                 || (!granted && (limit.min != 0 || limit.max.unwrap_or(0) != 0))
@@ -193,7 +247,11 @@ fn named(value: &Value, root: bool) -> bool {
                     && field["release"]
                         .as_array()
                         .is_some_and(|rows| rows.iter().all(Value::is_object))
-            } else if root && key == "files" {
+                    && field.get("confine").is_none_or(|rows| {
+                        rows.as_array()
+                            .is_some_and(|rows| rows.iter().all(Value::is_object))
+                    })
+            } else if root && ["files", "stat", "list", "write"].contains(&key.as_str()) {
                 field.as_object().is_some_and(|files| {
                     files.iter().all(|(key, field)| match field {
                         Value::Array(rows) => {
@@ -234,6 +292,35 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     if caps[4] != policy.files.is_some() {
         return Err(refuse("fs.read and the files allowlist require each other"));
     }
+    for (granted, scoped, message) in [
+        (
+            caps[6],
+            policy.stat.is_some(),
+            "fs.stat and the stat scope require each other",
+        ),
+        (
+            caps[7],
+            policy.list.is_some(),
+            "fs.list and the list scope require each other",
+        ),
+        (
+            caps[8],
+            policy.write.is_some(),
+            "fs.write and the write scope require each other",
+        ),
+    ] {
+        if granted != scoped {
+            return Err(refuse(message));
+        }
+    }
+    let updates = FileUpdateSpec {
+        stat: policy.stat.map(FileGrant::from),
+        list: policy.list.map(FileGrant::from),
+        write: policy.write.map(FileGrant::from),
+    };
+    if updates.validate().is_err() {
+        return Err(refuse("invalid stat, list or write scope"));
+    }
     if policy.clock.is_some() && !caps[5] {
         return Err(refuse("the clock setting requires a clock.read grant"));
     }
@@ -271,6 +358,7 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
         policy_bytes: bytes,
         granted: caps,
         files: policy.files,
+        updates,
         fixed_ms,
         flow: policy.flow,
         entry: policy.entry,
@@ -313,6 +401,11 @@ pub(crate) fn run_with_policy(
         return Err(refuse("single source required"));
     };
     if let Some(_ms) = policy.deadline_ms {
+        // The supervisor could stop the worker between publishing the file and
+        // reporting it, and would then deny a run that had its effect.
+        if policy.caps.split(',').any(|name| name == FILE_WRITE) {
+            return Err(refuse("fs.write cannot run under --deadline-ms"));
+        }
         #[cfg(unix)]
         return deadline::run(options, policy, _ms);
         #[cfg(not(unix))]
@@ -321,6 +414,18 @@ pub(crate) fn run_with_policy(
     let plan = plan(policy)?;
     if plan.flow.is_some() && policy.journal.is_some() {
         return Err(refuse("flow incomplete for journal capture or replay"));
+    }
+    if !plan.updates.is_empty() {
+        if policy.journal.is_some() {
+            return Err(refuse(
+                "recordings do not cover fs.stat, fs.list or fs.write",
+            ));
+        }
+        if options.native || policy.wasm {
+            return Err(refuse(
+                "fs.stat, fs.list and fs.write require the interpreter",
+            ));
+        }
     }
     // A replay takes its arguments, stdin and fuel from the recording, and each
     // passes the checks below like live input.
@@ -360,6 +465,9 @@ pub(crate) fn run_with_policy(
     let (source, text) = checked_with_text(path, options.json)?;
     let mut program = if let Some(flow) = &plan.flow {
         flow.resolve(&source, &plan.entry).map_err(|error| {
+            for note in flow.confinement_notes(&source, &plan.entry) {
+                eprintln!("command policy flow: {note}");
+            }
             refuse(match error {
                 host::flow::Denial::Denied => "flow denied",
                 _ => "flow incomplete",
@@ -414,7 +522,12 @@ pub(crate) fn run_with_policy(
                     &arguments,
                     fuel.max_steps,
                     &plan.budget,
-                    plan.files.is_some(),
+                    module_effects(
+                        plan.files.is_some()
+                            || plan.updates.stat.is_some()
+                            || plan.updates.list.is_some(),
+                        plan.updates.write.is_some(),
+                    ),
                     plan.granted[5].then_some(plan.fixed_ms.unwrap_or(0)),
                 )
                 .map_err(|errors| report(&errors, options.json))?;
@@ -464,6 +577,12 @@ pub(crate) fn run_with_policy(
             .map_err(|_| refuse("cannot hold the allowed directories"))?,
         ),
     };
+    let mut updates = if plan.updates.is_empty() {
+        None
+    } else {
+        let held = FileUpdates::open(std::path::Path::new("."), &plan.updates);
+        Some(held.map_err(|_| refuse("cannot hold the allowed directories"))?)
+    };
     // Created before the first input, and removed again unless the run settles.
     let target = match &policy.journal {
         Some(CommandJournalFile::Record { path, denials }) => {
@@ -512,7 +631,7 @@ pub(crate) fn run_with_policy(
                 interpret(plan.budget.clone()).map_err(|errors| report(&errors, false))?;
             if !checked.result.completed {
                 cli::help::mark_program_exit_status();
-                let (receipt, status) = receipt(&checked, None);
+                let (receipt, status) = receipt(&checked, None, None);
                 let denial = denial(&checked, &receipt, &plan.publication);
                 return publish(&checked.result.command, None, denial.as_deref(), status);
             }
@@ -537,7 +656,7 @@ pub(crate) fn run_with_policy(
                 let reason = match expected {
                     Some(_) => None,
                     None => interpret(plan.budget.clone()).ok().and_then(|checked| {
-                        let (receipt, _) = receipt(&checked, None);
+                        let (receipt, _) = receipt(&checked, None, None);
                         denial(&checked, &receipt, &plan.publication)
                     }),
                 };
@@ -570,13 +689,18 @@ pub(crate) fn run_with_policy(
         &plan.publication,
         HostedCommandAccess {
             files: files.as_mut(),
+            updates: updates.as_mut(),
             journal: journal.clone(),
             clock_ms,
         },
     )
     .map_err(|errors| report(&errors, options.json))?;
     cli::help::mark_program_exit_status();
-    let (mut receipt, status) = receipt(&output, files.as_ref().zip(plan.files.as_ref()));
+    let (mut receipt, status) = receipt(
+        &output,
+        files.as_ref().zip(plan.files.as_ref()),
+        updates.as_ref(),
+    );
     let denial = denial(&output, &receipt, &plan.publication);
     let command = output.result.command;
     if let (Some((target, denials)), Some(journal)) = (target, &journal) {
@@ -730,6 +854,21 @@ fn preview(
             "max_bytes": files.max_bytes
         });
     }
+    if let Some(stat) = &plan.updates.stat {
+        summary["stat"] = json!({
+            "directories": stat.directories.len(),
+            "max_calls": stat.max_calls
+        });
+    }
+    for (name, grant) in [("list", &plan.updates.list), ("write", &plan.updates.write)] {
+        if let Some(grant) = grant {
+            summary[name] = json!({
+                "directories": grant.directories.len(),
+                "max_calls": grant.max_calls,
+                "max_bytes": grant.max_bytes
+            });
+        }
+    }
     if plan.granted[5] {
         summary["clock"] = json!({"fixed_ms": plan.fixed_ms});
     }
@@ -747,12 +886,46 @@ fn file_failure(files: &FileReadAllowlist, limits: &Files) -> Option<Value> {
     Some(json!({"kind":kind,"function":null,"effect":FILE_READ,"used":used,"limit":limit}))
 }
 
+/// A refused stat, listing or write, or a write that was not published. Like a
+/// refused read it names no path.
+fn update_failure(updates: &FileUpdates) -> Option<Value> {
+    use FileUpdateReason as Reason;
+    let denial = updates.denial()?;
+    let effect = match denial.operation {
+        FileOperation::Read => FILE_READ,
+        FileOperation::Stat => FILE_STAT,
+        FileOperation::List => FILE_LIST,
+        FileOperation::WriteNew | FileOperation::OtherWrite => FILE_WRITE,
+    };
+    let usage = updates.usage(denial.operation);
+    let calls = (usage.calls, usage.max_calls);
+    let (kind, (used, limit)) = match denial.reason {
+        Reason::Ungranted => ("ungranted", calls),
+        Reason::Unsupported => ("unsupported", calls),
+        Reason::Scope => ("scope", calls),
+        Reason::Operations => ("maximum", calls),
+        Reason::Bytes => ("maximum_bytes", (usage.bytes, usage.max_bytes)),
+        Reason::Conflict => ("conflict", calls),
+        Reason::Publication => ("publication", calls),
+    };
+    Some(json!({"kind":kind,"function":null,"effect":effect,"used":used,"limit":limit}))
+}
+
 /// The content-free summary of a settled run, and its exit status.
 fn receipt(
     output: &HostedPolicyCommandResult,
     files: Option<(&FileReadAllowlist, &Files)>,
+    updates: Option<&FileUpdates>,
 ) -> (Value, u8) {
-    let file_failure = files.and_then(|(files, limits)| file_failure(files, limits));
+    let unpublished = updates.and_then(FileUpdates::denial).is_some_and(|denial| {
+        matches!(
+            denial.reason,
+            FileUpdateReason::Conflict | FileUpdateReason::Publication
+        )
+    });
+    let file_failure = files
+        .and_then(|(files, limits)| file_failure(files, limits))
+        .or_else(|| updates.and_then(update_failure));
     let result = &output.result;
     let command = &result.command;
     let (outcome, status) = match command.evaluation.outcome {
@@ -761,6 +934,7 @@ fn receipt(
         CommandEvaluationOutcome::LanguageFailure(_) => ("language_failure", 2),
         CommandEvaluationOutcome::FuelExhausted => ("fuel_exhausted", 2),
         CommandEvaluationOutcome::CallDepthExceeded => ("depth_exceeded", 2),
+        CommandEvaluationOutcome::GuardError(_) if unpublished => ("write_failed", 2),
         CommandEvaluationOutcome::GuardError(_)
             if result.budget.failure.is_some() || file_failure.is_some() =>
         {
@@ -797,6 +971,16 @@ fn receipt(
         receipt["used"]["files"] = json!(files.reads());
         receipt["used"]["file_bytes"] = json!(files.bytes());
     }
+    if let Some(updates) = updates {
+        let list = updates.usage(FileOperation::List);
+        let write = updates.usage(FileOperation::WriteNew);
+        receipt["used"]["stat"] = json!(updates.usage(FileOperation::Stat).calls);
+        receipt["used"]["list"] = json!(list.calls);
+        receipt["used"]["list_bytes"] = json!(list.bytes);
+        receipt["used"]["write"] = json!(write.calls);
+        receipt["used"]["write_bytes"] = json!(write.bytes);
+        receipt["published_files"] = json!(u8::from(updates.published()));
+    }
     (receipt, status)
 }
 
@@ -831,6 +1015,10 @@ fn denial(
         "minimum" => format!("too few {effect}{place}: minimum {limit}, used {used}"),
         "scope" => format!("denied {effect}{place}: outside the allowed directories"),
         "maximum_bytes" => format!("denied {effect}{place}: limit {limit} bytes, used {used}"),
+        "ungranted" => format!("denied {effect}{place}: not granted"),
+        "unsupported" => format!("denied {effect}{place}: only file_write_new is supported"),
+        "conflict" => format!("failed {effect}{place}: the destination changed during the run"),
+        "publication" => format!("failed {effect}{place}: the file could not be published"),
         "counter_overflow" => format!("denied {effect}{place}: counter overflow"),
         _ => format!("denied {effect}{place}: limit {limit}, used {used}"),
     })

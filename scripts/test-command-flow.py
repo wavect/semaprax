@@ -219,6 +219,76 @@ class CommandFlow(unittest.TestCase):
             )
             self.assertIn(b"flow incomplete", incomplete.stderr)
 
+            # Value-level mode still follows helpers, branches, lazy operands
+            # and callbacks, and releases nothing without a row.
+            confined = {"protect": ["fs.read"], "release": [], "confine": []}
+            for candidate in (SOURCE, indirect, branch, lazy, callback, prefix, loop):
+                denied = run(candidate, confined)
+                self.assertEqual(
+                    (denied.returncode, denied.stdout), (2, b""), denied.stderr
+                )
+                self.assertIn(b"flow denied", denied.stderr)
+            public = SOURCE.replace(
+                "stdout_append(view) == byte_len(view)",
+                "let marker = [65u8]; let shown = array_as_slice(marker); stdout_append(shown) == 1usize",
+            )
+            out = run(public, confined)
+            self.assertEqual((out.returncode, out.stdout), (0, b"A"), out.stderr)
+
+            # One reviewed redactor at one site, through the real command.
+            redacted = SOURCE.replace(
+                '@id("line.show")',
+                """@id("line.redact") fn redact(data: borrow Slice<u8>) -> usize {
+    byte_len(data)
+}
+@id("line.show")""",
+            ).replace(
+                "stdout_append(view) == byte_len(view)",
+                "let length = redact(view); let clean = string_from_usize(length); let clean_text = string_as_str(clean); let safe = str_as_bytes(clean_text); let sent = stdout_append(safe); true",
+            )
+            row = {
+                "source": "fs.read",
+                "sink": "process.stdout.write",
+                "entry": "line.run",
+                "revision": "sha256:" + "0" * 64,
+                "redactor": "line.redact",
+                "redactor_digest": "sha256:" + "0" * 64,
+                "site": "pending",
+                "review": "ticket-124",
+            }
+            out = run(redacted, dict(confined, confine=[row]))
+            self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+            notes = [
+                line.removeprefix("command policy flow: ")
+                for line in out.stderr.decode().splitlines()
+            ]
+
+            def note(start):
+                return next(n for n in notes if n.startswith(start))[len(start) :]
+
+            row["revision"] = note("revision ")
+            row["redactor_digest"] = note("redactor line.redact digest ")
+            row["site"] = note("site ").split(" sink ")[0]
+            approved = dict(confined, confine=[row])
+            out = run(redacted, approved)
+            self.assertEqual(
+                (out.returncode, out.stdout),
+                (0, str(len(SECRET)).encode()),
+                out.stderr,
+            )
+            # The row grants no capability and does not cover a raw write.
+            out = run(redacted, approved, "process.args.read,fs.read")
+            self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+            out = run(
+                redacted.replace(
+                    "let length = redact(view);",
+                    "let leak = stdout_append(view); let length = redact(view);",
+                ),
+                approved,
+            )
+            self.assertEqual((out.returncode, out.stdout), (2, b""), out.stderr)
+            self.assertIn(b"carries raw input", out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

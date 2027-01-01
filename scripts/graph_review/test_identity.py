@@ -23,7 +23,7 @@ class CompilerIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             compiler = Path(work) / "compiler"
             compiler.write_bytes(b"new compiler")
-            with patch.object(review.subprocess, "run") as run:
+            with patch.object(review, "run_child") as run:
                 with self.assertRaisesRegex(ValueError, "compiler drift"):
                     review.compile_snapshot(
                         compiler, b"source", regression.file_digest(Path(__file__))
@@ -38,9 +38,9 @@ class CompilerIdentityTests(unittest.TestCase):
 
             def mutate(*args, **kwargs):
                 compiler.write_bytes(b"modified compiler")
-                return type("Result", (), {"returncode": 0})()
+                return 0
 
-            with patch.object(review.subprocess, "run", side_effect=mutate):
+            with patch.object(review, "run_child", side_effect=mutate):
                 with self.assertRaisesRegex(ValueError, "compiler changed"):
                     review.compile_snapshot(compiler, b"source", expected)
 

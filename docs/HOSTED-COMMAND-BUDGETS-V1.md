@@ -71,6 +71,9 @@ semantic input or stage output, including a zero-length write.
 | `process.stderr.write` | `stderr` | Write or append error output |
 | `fs.read` | [`files`](#limit-file-reads-to-named-directories) | Read one file below an allowed directory |
 | `clock.read` | [`clock`](#grant-a-clock) | None; the host supplies one time |
+| `fs.stat` | [`stat`](#inspect-directories-and-create-one-file) | Inspect one entry |
+| `fs.list` | [`list`](#inspect-directories-and-create-one-file) | List one directory |
+| `fs.write` | [`write`](#inspect-directories-and-create-one-file) | Create one new file |
 
 Pass application arguments after `--`. The host refuses supplied arguments
 without a positive argument allowance. It disconnects stdin when stdin
@@ -184,8 +187,9 @@ with the directory count and both limits.
 
 The policy admits `file_read`, `file_read_text` and the Text Toolkit's
 `file_status`, which uses the read provider and returns a status code.
-`file_stat`, `file_list` and every write stay refused, and `calls` cannot
-limit files per function.
+The `fs.read` grant never admits `file_stat`, `file_list` or a write, which
+need [grants of their own](#inspect-directories-and-create-one-file). `calls`
+cannot limit files per function.
 The allowlist decides by name: a hard link or a mount below an allowed
 directory belongs to that directory. Keep untrusted writers out of it.
 
@@ -198,6 +202,87 @@ They exist on Unix hosts. On any other host, such as Windows, every run with
 The hosted Rust route is `execute_language_command_with_access` with a
 `FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
 try each escape, including a component that is swapped while reads run.
+
+### Inspect directories and create one file
+
+`fs.stat`, `fs.list` and `fs.write` are separate grants. Each needs the policy
+object of its name and has its own directories and budgets. No grant implies
+another, and none of these three reads file contents.
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "stat": { "directories": ["data"], "max_calls": 8 },
+  "list": { "directories": ["data"], "max_calls": 2, "max_bytes": 4096 },
+  "write": { "directories": ["out"], "max_calls": 1, "max_bytes": 65536 }
+}
+```
+
+| Grant | Operation | Module permit | Limits |
+| --- | --- | --- | --- |
+| `fs.stat` | `file_stat` | `fs.read` | At most 64 calls |
+| `fs.list` | `file_list` | `fs.read` | At most 64 calls and 1,048,576 returned bytes, 65,536 per call |
+| `fs.write` | `file_write_new` | `fs.write` | At most one call and 65,536 bytes |
+
+All fields are mandatory. Directories follow the rules of
+[file reads](#limit-file-reads-to-named-directories): the host opens each one
+before it acquires input, holds it, and never follows a link below it. A
+listing or stat may name a granted directory itself. A listing holds the names
+of one directory in byte order, each followed by a zero byte, and never
+descends. It includes the names of links, which every operation then refuses.
+All file operations of a run also share the evaluator's ceilings of 64
+operations and 1,048,576 requested bytes.
+
+**A write is staged.** `file_write_new` checks the destination and keeps the
+bytes in memory. The host creates the file only after the command returned
+`true` or `false`, met its minima and passed the publication policy. Any
+failure or refusal before that creates nothing. The bytes go to a temporary
+file in the same directory, and a hard link then adds the final name. The name
+therefore never shows partial contents and never replaces anything. The
+program cannot see its own staged file.
+
+- A destination that exists when the program writes is an ordinary language
+  failure.
+- If the destination or its directory changes before publication, the other
+  file stays as it is. The run exits 2, releases no output and reports the
+  outcome `write_failed` with the kind `conflict`. Any other publication error
+  has the kind `publication`.
+- `file_write_atomic`, `file_write_atomic_checked`, `file_create_dir` and
+  `file_remove` are refused with the kind `unsupported`.
+
+Other refusals have the outcome `budget_denied`. The `failure` names the grant
+as its `effect`, with the kind `ungranted`, `scope`, `maximum` or
+`maximum_bytes`, and never a path. The receipt adds `used.stat`, `used.list`,
+`used.list_bytes`, `used.write`, `used.write_bytes` and `published_files`,
+which is 1 only when the file exists under its name. A preview adds the limits
+and the number of directories of each object.
+
+Limits of this support:
+
+- Only the interpreter has it. `--native`, `--wasm`, recording and replay
+  refuse these grants. `--deadline-ms` refuses `fs.write`, because it could
+  stop a worker between publication and its report.
+- Hosts without directory-relative opens, such as Windows, refuse every live
+  run. A filesystem without hard links, such as exFAT, fails publication.
+- The new file has mode 0600 and is not synced, so this is no durability
+  claim. A crash can leave a `.semaprax-atomic-*` file, which other processes
+  can also see during publication. The held roots, their ancestors and granted
+  directories must remain trusted and protected from concurrent modification by
+  outside authors throughout the run; these checks do not isolate same-user path
+  replacement during publication. Output delivery can still fail after the
+  file exists. On a network filesystem, an error can follow a successful link.
+- A write grant reveals whether its destination exists. A listing of more than
+  1,024 entries is refused, as `maximum_bytes` when less than the requested
+  byte count was left.
+- A [flow policy](COMMAND-FLOW-V1.md) treats metadata and names as `fs.read`
+  input and the write as an `fs.write` sink. Its `confine` mode supports none
+  of these operations and refuses them.
+
+The hosted Rust route is the `updates` field of `HostedCommandAccess` with a
+`FileUpdates`, which cannot be combined with a journal. Run the
+[update regressions](../tests/useful_data/command_policy_updates.rs) with
+`cargo test --locked --test useful_data command_policy_updates_`.
 
 ### Grant a clock
 

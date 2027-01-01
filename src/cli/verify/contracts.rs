@@ -17,6 +17,9 @@ mod sampler;
 #[path = "contract_session.rs"]
 mod session;
 
+#[path = "solver_setup.rs"]
+pub(crate) mod setup;
+
 const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--session] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
 const LIMIT: u64 = 4 << 20;
 const SNAPSHOT: &str = "compiler.snapshot";
@@ -495,7 +498,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         return Err(2);
     };
     if !options.solver.is_absolute() || !options.solver.is_file() {
-        eprintln!("select a trusted absolute Python executable with z3-solver==5.5.0.0");
+        eprintln!("select a trusted absolute Python executable with z3-solver==5.5.0.0; diagnose it with verify --check-solver <absolute-python>");
         return Err(2);
     }
     if !options.source.is_file() || options.replay.is_some_and(|path| !path.is_file()) {

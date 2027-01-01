@@ -90,6 +90,71 @@ alone can preserve the revision. A changed operation requires a fresh match.
 The review ID is an operator assertion. The checker neither contacts a
 review service nor authenticates the reviewer.
 
+## Confine a release to one redactor
+
+An entry-wide row also covers a raw write to the same channel. To release
+only what one reviewed function returns, add a `confine` array. Its presence,
+even empty, replaces the path check above with the
+[value checker](../src/hosted_interpreter/flow/confine.rs). Leave `release`
+empty, because an entry-wide row would bypass the confinement.
+
+```json
+"flow": {
+  "protect": ["fs.read"],
+  "release": [],
+  "confine": [{
+    "source": "fs.read",
+    "sink": "process.stdout.write",
+    "entry": "line.run",
+    "revision": "<reviewed graph revision>",
+    "redactor": "line.redact",
+    "redactor_digest": "<reviewed redactor digest>",
+    "site": "<sink expression identity>",
+    "review": "ticket-124"
+  }]
+}
+```
+
+Each value carries the sources that influenced it. Labels follow arguments,
+results, views, record and variant payloads, assignments, contracts and
+callbacks. A condition, match, lazy operand or loop test adds its labels to
+everything it controls. An independent public value can therefore be
+written after a protected read. The redactor changes the labels of its own
+result only. It does not release the decision to call it.
+
+A write passes when every protected label came through a redactor whose row
+matches the source, sink, entry, revision, digest and site. A site is one
+source expression. A write inside a helper is one site for all its callers,
+and it is denied if any caller passes raw input. The entry result must carry no protected label, including a redacted label,
+because completion is observable. A protected condition cannot control a sink
+even when its value has passed through an approved redactor.
+
+The redactor must be an ordinary function without effects or callable
+parameters, outside a module that declares agents. Its digest covers the
+function, every function it can reach, the module's types and declarations,
+and the selected prelude. It does not identify the compiler binary or backend;
+the host must bind its review to a trusted toolchain separately. A name alone
+grants nothing.
+
+To find the values for a row, submit it with a well-formed placeholder
+revision, digest and site. The refusal prints the current revision, the
+redactor digest and each reached site to stderr. These notes hold program
+identities, never input. Review the redactor before copying them. Embedders
+can call `Policy::confinement_notes`.
+
+This mode admits argument, stdin, file-content and environment reads, and
+stdout and stderr writes. It refuses stdin reads that protected input
+controls. Plain `while` loops are admitted. File status, listing and writes,
+network, process, clock, maps, vectors, closures, recursion, early exits, `?`
+and every unlisted operation return `flow incomplete`. The
+[integration tests](../tests/useful_data/command_flow/confine.rs) cover
+raw and redacted writes, ordering, aliases, secret branches and drift.
+
+The checker does not judge whether the redactor removes enough. That is the
+reviewer's decision, and it holds for any input of the named source.
+Failures that depend on protected input, such as a contract or a bound,
+can still reveal that the command stopped.
+
 ## Embed the policy
 
 Use `semaprax::hosted_interpreter::flow::Policy::from_json` on the inner

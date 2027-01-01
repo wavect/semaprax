@@ -1,3 +1,24 @@
+## Build and check application code
+
+- Capture a [runtime-selected callable](docs/CLOSURES-V1.md#captured-callables)
+  with its snapshots inside a bounded closure (#3956).
+- Grant [stat, list and create](docs/HOSTED-COMMAND-BUDGETS-V1.md) separately
+  to a hosted command and publish a new file only after success (#3823).
+- [Install a pinned solver wheel offline](docs/SOLVER-SETUP.md) on macOS
+  arm64 and check the selected environment (#3996). The verifier can now
+  overlap graph creation with solver startup (#3957).
+- Exercise a [local package publisher](docs/PACKAGE-PUBLISH-V1.md) and an
+  independent consumer, including retry and revocation (#3825).
+
+- Reuse a [compiled JSON schema](scripts/json_schema/COMPILED.md) across
+  decoded documents and inspect a typed failure and its path (#3848).
+- Confine a [reviewed redaction](docs/COMMAND-FLOW-V1.md) to one source,
+  redactor and sink site under the opt-in command policy (#3969).
+- Select `build --target native --dev` for one source file during local
+  iteration. The default stays optimized (#3918).
+- Compare [checked record reductions](benchmarks/record-reduction-v1/README.md)
+  with and without an intermediate vector on three backends (#3868).
+
 ## Declare package interfaces and grant host services
 
 - Choose which identified declarations a package exposes and give them an

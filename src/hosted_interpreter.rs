@@ -245,6 +245,10 @@ fn execute_budgeted(
 pub struct HostedCommandAccess<'a> {
     /// Admits a module that permits `fs.read` beside the four command effects.
     pub files: Option<&'a mut crate::filesystem_provider::FileReadAllowlist>,
+    /// Separate metadata, listing and single-write grants. The first two admit
+    /// a module that permits `fs.read`, the last one `fs.write`. They cannot be
+    /// combined with a journal.
+    pub updates: Option<&'a mut crate::filesystem_provider::FileUpdates>,
     /// Records every charged operation, or replays a recording.
     pub journal: Option<crate::interpreter::command_journal::CommandJournal>,
     /// The time that `clock_read` returns, in milliseconds since 1970. A module
@@ -252,10 +256,21 @@ pub struct HostedCommandAccess<'a> {
     pub clock_ms: Option<i64>,
 }
 
-/// Execute the command profile with directory-limited file reads, a journal,
-/// or both. Every refused read is a guard failure without a language status and
-/// without output, as for a denied channel; `files` keeps the reason and the
-/// counts. A journal that stopped the command keeps its reason as well.
+/// Withhold both transcripts of a command that the host stopped.
+fn withhold(result: &mut HostedBudgetedCommandResult, reason: &str) {
+    result.completed = false;
+    result.command.stdout = Vec::new();
+    result.command.stderr = Vec::new();
+    result.command.evaluation.outcome =
+        crate::interpreter::CommandEvaluationOutcome::GuardError(reason.to_owned());
+}
+
+/// Execute the command profile with directory-limited file operations, a
+/// journal of reads, or both. Every refused operation is a guard failure
+/// without a language status and without output, as for a denied channel;
+/// `files` and `updates` keep the reason and the counts. A journal that stopped
+/// the command keeps its reason as well. A staged write is published last, only
+/// after the command, its budget and its publication policy have succeeded.
 pub fn execute_language_command_with_access(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -266,42 +281,68 @@ pub fn execute_language_command_with_access(
     access: HostedCommandAccess<'_>,
 ) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
     use crate::filesystem_ops::{INVALID_PATH, STATUS_DOMAIN};
+    use crate::filesystem_provider::{module_effects, FileProvider, GrantedFiles};
     use crate::interpreter::CommandEvaluationOutcome;
     let HostedCommandAccess {
         mut files,
+        mut updates,
         journal,
         clock_ms,
     } = access;
+    if updates.is_some() && journal.is_some() {
+        return Err(vec![Diagnostic::io(
+            "SPX-F101",
+            "a command journal covers neither file metadata, listings nor writes",
+        )]);
+    }
     if let (Some(files), Some(journal)) = (&mut files, &journal) {
         files.follow(journal.clone());
     }
+    let inspects = updates.as_ref().is_some_and(|updates| updates.inspects());
+    let writes = updates.as_ref().is_some_and(|updates| updates.writes());
+    let file_effects = module_effects(files.is_some() || inspects, writes);
+    let mut granted;
+    let provider = match (files.as_deref_mut(), updates.as_deref_mut()) {
+        (reads, Some(updates)) => {
+            granted = GrantedFiles { reads, updates };
+            Some(&mut granted as &mut dyn FileProvider)
+        }
+        (Some(files), None) => Some(files as &mut dyn FileProvider),
+        (None, None) => None,
+    };
     let extras = HostedExtras {
-        files: files
-            .as_deref_mut()
-            .map(|files| files as &mut dyn crate::filesystem_provider::FileProvider),
+        files: provider,
+        file_effects,
         journal: journal.clone(),
         clock_ms,
     };
     let mut result = execute_budgeted(program, entry_id, input, max_steps, budget, extras)?;
-    let mut stopped = journal.and_then(|journal| journal.stop()).is_some();
-    if let Some(files) = files {
-        // The evaluator checks the path grammar before it calls a provider.
-        if matches!(&result.command.evaluation.outcome,
-            CommandEvaluationOutcome::LanguageFailure(status)
-                if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
-        {
-            files.deny_path();
+    // The evaluator checks the path grammar before it calls a provider.
+    if matches!(&result.command.evaluation.outcome,
+        CommandEvaluationOutcome::LanguageFailure(status)
+            if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
+    {
+        match (files.as_deref_mut(), updates.as_deref_mut()) {
+            (reads, Some(updates)) => updates.deny_path(reads),
+            (Some(files), None) => files.deny_path(),
+            (None, None) => {}
         }
-        stopped |= files.denial().is_some();
     }
-    if stopped {
-        result.completed = false;
-        result.command.stdout = Vec::new();
-        result.command.stderr = Vec::new();
-        result.command.evaluation.outcome =
-            CommandEvaluationOutcome::GuardError("hosted command access denied".to_owned());
+    if journal.and_then(|journal| journal.stop()).is_some()
+        || files.is_some_and(|files| files.denial().is_some())
+        || updates
+            .as_ref()
+            .is_some_and(|updates| updates.denial().is_some())
+    {
+        withhold(&mut result, "hosted command access denied");
     }
-    Ok(settle_publication(result, policy))
+    let mut settled = settle_publication(result, policy);
+    if let Some(updates) = updates {
+        if !updates.finish(settled.result.completed) {
+            withhold(&mut settled.result, "hosted command write not published");
+        }
+    }
+    Ok(settled)
 }
 
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,

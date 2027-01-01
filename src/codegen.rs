@@ -1404,6 +1404,11 @@ pub fn compile_native_executable(c_source: &str, output: &Path) -> Result<(), Di
     native_emit::write_and_compile_c_with_mode(c_source, output, false)
 }
 
+/// [`compile_native_executable`] at `-O0`, for `build --target native --dev`.
+pub fn compile_native_dev_executable(c_source: &str, output: &Path) -> Result<(), Diagnostic> {
+    native_emit::write_and_compile_c_for_dev(c_source, output)
+}
+
 /// Compile one emitted native Useful Data Command translation unit.
 ///
 /// This keeps the ordinary native compiler command byte-for-byte unchanged.

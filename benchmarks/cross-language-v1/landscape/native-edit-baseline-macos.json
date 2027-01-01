@@ -1,0 +1,1746 @@
+{
+  "clang_version": [
+    "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "Target: arm64-apple-darwin25.5.0",
+    "Thread model: posix",
+    "InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+  ],
+  "host": {
+    "machine": "arm64",
+    "system": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+  },
+  "results": [
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 299077667,
+            "median_ns": 299077667,
+            "min_ns": 299077667,
+            "samples_ns": [
+              299077667
+            ]
+          },
+          "process": {
+            "max_ns": 121295125,
+            "median_ns": 121295125,
+            "min_ns": 121295125,
+            "samples_ns": [
+              121295125
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 101023334,
+            "median_ns": 101023334,
+            "min_ns": 101023334,
+            "samples_ns": [
+              101023334
+            ]
+          },
+          "link": {
+            "max_ns": 29062917,
+            "median_ns": 29062917,
+            "min_ns": 29062917,
+            "samples_ns": [
+              29062917
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 294301000,
+            "median_ns": 294301000,
+            "min_ns": 294301000,
+            "samples_ns": [
+              294301000
+            ]
+          },
+          "process": {
+            "max_ns": 58536333,
+            "median_ns": 58536333,
+            "min_ns": 58536333,
+            "samples_ns": [
+              58536333
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 28879209,
+            "median_ns": 28879209,
+            "min_ns": 28879209,
+            "samples_ns": [
+              28879209
+            ]
+          },
+          "link": {
+            "max_ns": 32821167,
+            "median_ns": 32821167,
+            "min_ns": 32821167,
+            "samples_ns": [
+              32821167
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 8820833,
+            "median_ns": 8820833,
+            "min_ns": 8820833,
+            "samples_ns": [
+              8820833
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 4405459,
+            "median_ns": 4405459,
+            "min_ns": 4405459,
+            "samples_ns": [
+              4405459
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 651459,
+            "median_ns": 651459,
+            "min_ns": 651459,
+            "samples_ns": [
+              651459
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 1596791,
+            "median_ns": 1596791,
+            "min_ns": 1596791,
+            "samples_ns": [
+              1596791
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 6458,
+            "median_ns": 6458,
+            "min_ns": 6458,
+            "samples_ns": [
+              6458
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 117583,
+            "median_ns": 117583,
+            "min_ns": 117583,
+            "samples_ns": [
+              117583
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 103541,
+            "median_ns": 103541,
+            "min_ns": 103541,
+            "samples_ns": [
+              103541
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 1492667,
+            "median_ns": 1492667,
+            "min_ns": 1492667,
+            "samples_ns": [
+              1492667
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 99709458,
+            "median_ns": 99709458,
+            "min_ns": 99709458,
+            "samples_ns": [
+              99709458
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 657334,
+            "median_ns": 657334,
+            "min_ns": 657334,
+            "samples_ns": [
+              657334
+            ]
+          },
+          "process": {
+            "max_ns": 117561583,
+            "median_ns": 117561583,
+            "min_ns": 117561583,
+            "samples_ns": [
+              117561583
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 512541,
+            "median_ns": 512541,
+            "min_ns": 512541,
+            "samples_ns": [
+              512541
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 2055666,
+            "median_ns": 2055666,
+            "min_ns": 2055666,
+            "samples_ns": [
+              2055666
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 281277500,
+            "median_ns": 281277500,
+            "min_ns": 281277500,
+            "samples_ns": [
+              281277500
+            ]
+          },
+          "process": {
+            "max_ns": 2163275834,
+            "median_ns": 2163275834,
+            "min_ns": 2163275834,
+            "samples_ns": [
+              2163275834
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 183004334,
+            "median_ns": 183004334,
+            "min_ns": 183004334,
+            "samples_ns": [
+              183004334
+            ]
+          },
+          "process": {
+            "max_ns": 123496500,
+            "median_ns": 123496500,
+            "min_ns": 123496500,
+            "samples_ns": [
+              123496500
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 16896917,
+            "median_ns": 16896917,
+            "min_ns": 16896917,
+            "samples_ns": [
+              16896917
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 62758792
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 8820833
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 4405459
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 1596791
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 1492667
+          },
+          {
+            "cost": "verification",
+            "median_ns": 657334
+          },
+          {
+            "cost": "finish",
+            "median_ns": 651459
+          },
+          {
+            "cost": "publication",
+            "median_ns": 117583
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 103541
+          }
+        ]
+      },
+      "fixture": "print",
+      "workload": "first"
+    },
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 297323333,
+            "median_ns": 294181979,
+            "min_ns": 291040625,
+            "samples_ns": [
+              297323333,
+              291040625
+            ]
+          },
+          "process": {
+            "max_ns": 120652291,
+            "median_ns": 119912041,
+            "min_ns": 119171792,
+            "samples_ns": [
+              119171792,
+              120652291
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 111736250,
+            "median_ns": 103877333,
+            "min_ns": 96018417,
+            "samples_ns": [
+              111736250,
+              96018417
+            ]
+          },
+          "link": {
+            "max_ns": 27676875,
+            "median_ns": 27432021,
+            "min_ns": 27187167,
+            "samples_ns": [
+              27676875,
+              27187167
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 297265083,
+            "median_ns": 293114249,
+            "min_ns": 288963416,
+            "samples_ns": [
+              297265083,
+              288963416
+            ]
+          },
+          "process": {
+            "max_ns": 63929625,
+            "median_ns": 59280520,
+            "min_ns": 54631416,
+            "samples_ns": [
+              63929625,
+              54631416
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 41898875,
+            "median_ns": 32694979,
+            "min_ns": 23491084,
+            "samples_ns": [
+              41898875,
+              23491084
+            ]
+          },
+          "link": {
+            "max_ns": 32251292,
+            "median_ns": 30095187,
+            "min_ns": 27939083,
+            "samples_ns": [
+              32251292,
+              27939083
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 9270250,
+            "median_ns": 8954812,
+            "min_ns": 8639375,
+            "samples_ns": [
+              9270250,
+              8639375
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 4543208,
+            "median_ns": 4473854,
+            "min_ns": 4404500,
+            "samples_ns": [
+              4543208,
+              4404500
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 1128292,
+            "median_ns": 818708,
+            "min_ns": 509125,
+            "samples_ns": [
+              1128292,
+              509125
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 1730375,
+            "median_ns": 1726937,
+            "min_ns": 1723500,
+            "samples_ns": [
+              1730375,
+              1723500
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 6333,
+            "median_ns": 6208,
+            "min_ns": 6083,
+            "samples_ns": [
+              6083,
+              6333
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 150334,
+            "median_ns": 132313,
+            "min_ns": 114292,
+            "samples_ns": [
+              150334,
+              114292
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 92875,
+            "median_ns": 89917,
+            "min_ns": 86959,
+            "samples_ns": [
+              86959,
+              92875
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 2223791,
+            "median_ns": 1978499,
+            "min_ns": 1733208,
+            "samples_ns": [
+              2223791,
+              1733208
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 105237125,
+            "median_ns": 102236521,
+            "min_ns": 99235917,
+            "samples_ns": [
+              105237125,
+              99235917
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 716042,
+            "median_ns": 705666,
+            "min_ns": 695291,
+            "samples_ns": [
+              695291,
+              716042
+            ]
+          },
+          "process": {
+            "max_ns": 125071708,
+            "median_ns": 121123437,
+            "min_ns": 117175167,
+            "samples_ns": [
+              125071708,
+              117175167
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 517125,
+            "median_ns": 515583,
+            "min_ns": 514041,
+            "samples_ns": [
+              514041,
+              517125
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 2261667,
+            "median_ns": 2235708,
+            "min_ns": 2209750,
+            "samples_ns": [
+              2261667,
+              2209750
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 181641791,
+            "median_ns": 180326312,
+            "min_ns": 179010834,
+            "samples_ns": [
+              181641791,
+              179010834
+            ]
+          },
+          "process": {
+            "max_ns": 117834167,
+            "median_ns": 116762604,
+            "min_ns": 115691041,
+            "samples_ns": [
+              117834167,
+              115691041
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 184194250,
+            "median_ns": 179014083,
+            "min_ns": 173833916,
+            "samples_ns": [
+              173833916,
+              184194250
+            ]
+          },
+          "process": {
+            "max_ns": 116257000,
+            "median_ns": 115117916,
+            "min_ns": 113978833,
+            "samples_ns": [
+              113978833,
+              116257000
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 19083083,
+            "median_ns": 17579312,
+            "min_ns": 16075542,
+            "samples_ns": [
+              19083083,
+              16075542
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 60631521
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 8954812
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 4473854
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 1978499
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 1726937
+          },
+          {
+            "cost": "finish",
+            "median_ns": 818708
+          },
+          {
+            "cost": "verification",
+            "median_ns": 705666
+          },
+          {
+            "cost": "publication",
+            "median_ns": 132313
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 89917
+          }
+        ]
+      },
+      "fixture": "print",
+      "workload": "edit"
+    },
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 210775083,
+            "median_ns": 188738791,
+            "min_ns": 166702500,
+            "samples_ns": [
+              166702500,
+              210775083
+            ]
+          },
+          "process": {
+            "max_ns": 128614250,
+            "median_ns": 124685062,
+            "min_ns": 120755875,
+            "samples_ns": [
+              120755875,
+              128614250
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 103962333,
+            "median_ns": 103620374,
+            "min_ns": 103278416,
+            "samples_ns": [
+              103962333,
+              103278416
+            ]
+          },
+          "link": {
+            "max_ns": 27103833,
+            "median_ns": 27014312,
+            "min_ns": 26924791,
+            "samples_ns": [
+              27103833,
+              26924791
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 146791708,
+            "median_ns": 146326395,
+            "min_ns": 145861083,
+            "samples_ns": [
+              145861083,
+              146791708
+            ]
+          },
+          "process": {
+            "max_ns": 56370875,
+            "median_ns": 53948750,
+            "min_ns": 51526625,
+            "samples_ns": [
+              51526625,
+              56370875
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 39308791,
+            "median_ns": 30679291,
+            "min_ns": 22049792,
+            "samples_ns": [
+              22049792,
+              39308791
+            ]
+          },
+          "link": {
+            "max_ns": 30942292,
+            "median_ns": 28344541,
+            "min_ns": 25746791,
+            "samples_ns": [
+              25746791,
+              30942292
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 9051000,
+            "median_ns": 8796896,
+            "min_ns": 8542792,
+            "samples_ns": [
+              8542792,
+              9051000
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 4646375,
+            "median_ns": 4569396,
+            "min_ns": 4492417,
+            "samples_ns": [
+              4492417,
+              4646375
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 338042,
+            "median_ns": 201208,
+            "min_ns": 64375,
+            "samples_ns": [
+              338042,
+              64375
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 1798583,
+            "median_ns": 1762041,
+            "min_ns": 1725500,
+            "samples_ns": [
+              1725500,
+              1798583
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 7500,
+            "median_ns": 7500,
+            "min_ns": 7500,
+            "samples_ns": [
+              7500,
+              7500
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 107708,
+            "median_ns": 107312,
+            "min_ns": 106917,
+            "samples_ns": [
+              107708,
+              106917
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 100666,
+            "median_ns": 99395,
+            "min_ns": 98125,
+            "samples_ns": [
+              98125,
+              100666
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 2045833,
+            "median_ns": 1885208,
+            "min_ns": 1724583,
+            "samples_ns": [
+              2045833,
+              1724583
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 99998750,
+            "median_ns": 99695437,
+            "min_ns": 99392125,
+            "samples_ns": [
+              99998750,
+              99392125
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 775084,
+            "median_ns": 751521,
+            "min_ns": 727958,
+            "samples_ns": [
+              727958,
+              775084
+            ]
+          },
+          "process": {
+            "max_ns": 118084625,
+            "median_ns": 117875916,
+            "min_ns": 117667208,
+            "samples_ns": [
+              118084625,
+              117667208
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 519000,
+            "median_ns": 514916,
+            "min_ns": 510833,
+            "samples_ns": [
+              510833,
+              519000
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 2377250,
+            "median_ns": 2318500,
+            "min_ns": 2259750,
+            "samples_ns": [
+              2259750,
+              2377250
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 178774083,
+            "median_ns": 177307937,
+            "min_ns": 175841791,
+            "samples_ns": [
+              175841791,
+              178774083
+            ]
+          },
+          "process": {
+            "max_ns": 122513166,
+            "median_ns": 118775041,
+            "min_ns": 115036917,
+            "samples_ns": [
+              122513166,
+              115036917
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 226622250,
+            "median_ns": 202235333,
+            "min_ns": 177848416,
+            "samples_ns": [
+              177848416,
+              226622250
+            ]
+          },
+          "process": {
+            "max_ns": 114368708,
+            "median_ns": 114013895,
+            "min_ns": 113659083,
+            "samples_ns": [
+              113659083,
+              114368708
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 18411875,
+            "median_ns": 17078666,
+            "min_ns": 15745458,
+            "samples_ns": [
+              15745458,
+              18411875
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 70736312
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 8796896
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 4569396
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 1885208
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 1762041
+          },
+          {
+            "cost": "verification",
+            "median_ns": 751521
+          },
+          {
+            "cost": "finish",
+            "median_ns": 201208
+          },
+          {
+            "cost": "publication",
+            "median_ns": 107312
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 99395
+          }
+        ]
+      },
+      "fixture": "print",
+      "workload": "unchanged"
+    },
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 292193917,
+            "median_ns": 292193917,
+            "min_ns": 292193917,
+            "samples_ns": [
+              292193917
+            ]
+          },
+          "process": {
+            "max_ns": 125939292,
+            "median_ns": 125939292,
+            "min_ns": 125939292,
+            "samples_ns": [
+              125939292
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 111249291,
+            "median_ns": 111249291,
+            "min_ns": 111249291,
+            "samples_ns": [
+              111249291
+            ]
+          },
+          "link": {
+            "max_ns": 26494125,
+            "median_ns": 26494125,
+            "min_ns": 26494125,
+            "samples_ns": [
+              26494125
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 294718500,
+            "median_ns": 294718500,
+            "min_ns": 294718500,
+            "samples_ns": [
+              294718500
+            ]
+          },
+          "process": {
+            "max_ns": 63714709,
+            "median_ns": 63714709,
+            "min_ns": 63714709,
+            "samples_ns": [
+              63714709
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 44038667,
+            "median_ns": 44038667,
+            "min_ns": 44038667,
+            "samples_ns": [
+              44038667
+            ]
+          },
+          "link": {
+            "max_ns": 35502375,
+            "median_ns": 35502375,
+            "min_ns": 35502375,
+            "samples_ns": [
+              35502375
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 8961375,
+            "median_ns": 8961375,
+            "min_ns": 8961375,
+            "samples_ns": [
+              8961375
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 6337292,
+            "median_ns": 6337292,
+            "min_ns": 6337292,
+            "samples_ns": [
+              6337292
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 77542,
+            "median_ns": 77542,
+            "min_ns": 77542,
+            "samples_ns": [
+              77542
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 2064334,
+            "median_ns": 2064334,
+            "min_ns": 2064334,
+            "samples_ns": [
+              2064334
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 5458,
+            "median_ns": 5458,
+            "min_ns": 5458,
+            "samples_ns": [
+              5458
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 127917,
+            "median_ns": 127917,
+            "min_ns": 127917,
+            "samples_ns": [
+              127917
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 90458,
+            "median_ns": 90458,
+            "min_ns": 90458,
+            "samples_ns": [
+              90458
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 1214624,
+            "median_ns": 1214624,
+            "min_ns": 1214624,
+            "samples_ns": [
+              1214624
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 105229834,
+            "median_ns": 105229834,
+            "min_ns": 105229834,
+            "samples_ns": [
+              105229834
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 860208,
+            "median_ns": 860208,
+            "min_ns": 860208,
+            "samples_ns": [
+              860208
+            ]
+          },
+          "process": {
+            "max_ns": 124969042,
+            "median_ns": 124969042,
+            "min_ns": 124969042,
+            "samples_ns": [
+              124969042
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 1045333,
+            "median_ns": 1045333,
+            "min_ns": 1045333,
+            "samples_ns": [
+              1045333
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 3142625,
+            "median_ns": 3142625,
+            "min_ns": 3142625,
+            "samples_ns": [
+              3142625
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 265733792,
+            "median_ns": 265733792,
+            "min_ns": 265733792,
+            "samples_ns": [
+              265733792
+            ]
+          },
+          "process": {
+            "max_ns": 126023083,
+            "median_ns": 126023083,
+            "min_ns": 126023083,
+            "samples_ns": [
+              126023083
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 179698291,
+            "median_ns": 179698291,
+            "min_ns": 179698291,
+            "samples_ns": [
+              179698291
+            ]
+          },
+          "process": {
+            "max_ns": 113845417,
+            "median_ns": 113845417,
+            "min_ns": 113845417,
+            "samples_ns": [
+              113845417
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 19858375,
+            "median_ns": 19858375,
+            "min_ns": 19858375,
+            "samples_ns": [
+              19858375
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 62224583
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 8961375
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 6337292
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 2064334
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 1214624
+          },
+          {
+            "cost": "verification",
+            "median_ns": 860208
+          },
+          {
+            "cost": "publication",
+            "median_ns": 127917
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 90458
+          },
+          {
+            "cost": "finish",
+            "median_ns": 77542
+          }
+        ]
+      },
+      "fixture": "call",
+      "workload": "first"
+    },
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 301335792,
+            "median_ns": 288095667,
+            "min_ns": 274855542,
+            "samples_ns": [
+              274855542,
+              301335792
+            ]
+          },
+          "process": {
+            "max_ns": 128131292,
+            "median_ns": 125560333,
+            "min_ns": 122989375,
+            "samples_ns": [
+              122989375,
+              128131292
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 155960500,
+            "median_ns": 125314333,
+            "min_ns": 94668167,
+            "samples_ns": [
+              94668167,
+              155960500
+            ]
+          },
+          "link": {
+            "max_ns": 50527375,
+            "median_ns": 40687687,
+            "min_ns": 30848000,
+            "samples_ns": [
+              50527375,
+              30848000
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 298364625,
+            "median_ns": 283228750,
+            "min_ns": 268092875,
+            "samples_ns": [
+              268092875,
+              298364625
+            ]
+          },
+          "process": {
+            "max_ns": 62042250,
+            "median_ns": 52022125,
+            "min_ns": 42002000,
+            "samples_ns": [
+              42002000,
+              62042250
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 27218750,
+            "median_ns": 25251146,
+            "min_ns": 23283542,
+            "samples_ns": [
+              27218750,
+              23283542
+            ]
+          },
+          "link": {
+            "max_ns": 29410125,
+            "median_ns": 29262104,
+            "min_ns": 29114083,
+            "samples_ns": [
+              29114083,
+              29410125
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 10039792,
+            "median_ns": 9564437,
+            "min_ns": 9089083,
+            "samples_ns": [
+              9089083,
+              10039792
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 6521875,
+            "median_ns": 6377812,
+            "min_ns": 6233750,
+            "samples_ns": [
+              6233750,
+              6521875
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 105042,
+            "median_ns": 85292,
+            "min_ns": 65542,
+            "samples_ns": [
+              65542,
+              105042
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 2148750,
+            "median_ns": 2051396,
+            "min_ns": 1954042,
+            "samples_ns": [
+              1954042,
+              2148750
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 5834,
+            "median_ns": 5563,
+            "min_ns": 5292,
+            "samples_ns": [
+              5292,
+              5834
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 160833,
+            "median_ns": 139645,
+            "min_ns": 118458,
+            "samples_ns": [
+              118458,
+              160833
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 102584,
+            "median_ns": 98438,
+            "min_ns": 94292,
+            "samples_ns": [
+              102584,
+              94292
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 1523583,
+            "median_ns": 1376479,
+            "min_ns": 1229375,
+            "samples_ns": [
+              1523583,
+              1229375
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 106864041,
+            "median_ns": 105495583,
+            "min_ns": 104127125,
+            "samples_ns": [
+              104127125,
+              106864041
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 858666,
+            "median_ns": 855437,
+            "min_ns": 852208,
+            "samples_ns": [
+              852208,
+              858666
+            ]
+          },
+          "process": {
+            "max_ns": 128028500,
+            "median_ns": 126050083,
+            "min_ns": 124071667,
+            "samples_ns": [
+              124071667,
+              128028500
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 1101958,
+            "median_ns": 1066687,
+            "min_ns": 1031416,
+            "samples_ns": [
+              1031416,
+              1101958
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 3169625,
+            "median_ns": 3130916,
+            "min_ns": 3092208,
+            "samples_ns": [
+              3092208,
+              3169625
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 213526916,
+            "median_ns": 192923437,
+            "min_ns": 172319958,
+            "samples_ns": [
+              172319958,
+              213526916
+            ]
+          },
+          "process": {
+            "max_ns": 206688375,
+            "median_ns": 174877166,
+            "min_ns": 143065958,
+            "samples_ns": [
+              206688375,
+              143065958
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 211881500,
+            "median_ns": 190480458,
+            "min_ns": 169079416,
+            "samples_ns": [
+              169079416,
+              211881500
+            ]
+          },
+          "process": {
+            "max_ns": 119884792,
+            "median_ns": 117704833,
+            "min_ns": 115524875,
+            "samples_ns": [
+              119884792,
+              115524875
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 10390958,
+            "median_ns": 10053604,
+            "min_ns": 9716250,
+            "samples_ns": [
+              10390958,
+              9716250
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 73538208
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 9564437
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 6377812
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 2051396
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 1376479
+          },
+          {
+            "cost": "verification",
+            "median_ns": 855437
+          },
+          {
+            "cost": "publication",
+            "median_ns": 139645
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 98438
+          },
+          {
+            "cost": "finish",
+            "median_ns": 85292
+          }
+        ]
+      },
+      "fixture": "call",
+      "workload": "edit"
+    },
+    {
+      "arms": {
+        "emitted_c": {
+          "first_run": {
+            "max_ns": 165237709,
+            "median_ns": 159184771,
+            "min_ns": 153131834,
+            "samples_ns": [
+              165237709,
+              153131834
+            ]
+          },
+          "process": {
+            "max_ns": 112677625,
+            "median_ns": 111567417,
+            "min_ns": 110457209,
+            "samples_ns": [
+              110457209,
+              112677625
+            ]
+          }
+        },
+        "emitted_c_split": {
+          "compile": {
+            "max_ns": 93744500,
+            "median_ns": 91537833,
+            "min_ns": 89331167,
+            "samples_ns": [
+              89331167,
+              93744500
+            ]
+          },
+          "link": {
+            "max_ns": 31913708,
+            "median_ns": 30469979,
+            "min_ns": 29026250,
+            "samples_ns": [
+              29026250,
+              31913708
+            ]
+          }
+        },
+        "plain_c": {
+          "first_run": {
+            "max_ns": 138213208,
+            "median_ns": 137694062,
+            "min_ns": 137174917,
+            "samples_ns": [
+              138213208,
+              137174917
+            ]
+          },
+          "process": {
+            "max_ns": 41780625,
+            "median_ns": 41416333,
+            "min_ns": 41052041,
+            "samples_ns": [
+              41780625,
+              41052041
+            ]
+          }
+        },
+        "plain_c_split": {
+          "compile": {
+            "max_ns": 29372375,
+            "median_ns": 27914208,
+            "min_ns": 26456042,
+            "samples_ns": [
+              26456042,
+              29372375
+            ]
+          },
+          "link": {
+            "max_ns": 29594000,
+            "median_ns": 28936521,
+            "min_ns": 28279042,
+            "samples_ns": [
+              28279042,
+              29594000
+            ]
+          }
+        },
+        "profiled:candidate": {
+          "outside_phases": {
+            "max_ns": 26738000,
+            "median_ns": 22570437,
+            "min_ns": 18402875,
+            "samples_ns": [
+              26738000,
+              18402875
+            ]
+          },
+          "phase.c_emission": {
+            "max_ns": 6238667,
+            "median_ns": 6149062,
+            "min_ns": 6059458,
+            "samples_ns": [
+              6059458,
+              6238667
+            ]
+          },
+          "phase.finish": {
+            "max_ns": 116500,
+            "median_ns": 108479,
+            "min_ns": 100458,
+            "samples_ns": [
+              100458,
+              116500
+            ]
+          },
+          "phase.frontend": {
+            "max_ns": 1979250,
+            "median_ns": 1952479,
+            "min_ns": 1925708,
+            "samples_ns": [
+              1925708,
+              1979250
+            ]
+          },
+          "phase.observer": {
+            "max_ns": 5375,
+            "median_ns": 5375,
+            "min_ns": 5375,
+            "samples_ns": [
+              5375,
+              5375
+            ]
+          },
+          "phase.publication": {
+            "max_ns": 189042,
+            "median_ns": 166708,
+            "min_ns": 144375,
+            "samples_ns": [
+              144375,
+              189042
+            ]
+          },
+          "phase.reservation": {
+            "max_ns": 95666,
+            "median_ns": 95625,
+            "min_ns": 95584,
+            "samples_ns": [
+              95584,
+              95666
+            ]
+          },
+          "phase.scratch": {
+            "max_ns": 6205833,
+            "median_ns": 4909645,
+            "min_ns": 3613458,
+            "samples_ns": [
+              6205833,
+              3613458
+            ]
+          },
+          "phase.tool_process": {
+            "max_ns": 129006125,
+            "median_ns": 125044104,
+            "min_ns": 121082084,
+            "samples_ns": [
+              121082084,
+              129006125
+            ]
+          },
+          "phase.verification": {
+            "max_ns": 826709,
+            "median_ns": 816354,
+            "min_ns": 806000,
+            "samples_ns": [
+              806000,
+              826709
+            ]
+          },
+          "process": {
+            "max_ns": 163162875,
+            "median_ns": 161818271,
+            "min_ns": 160473667,
+            "samples_ns": [
+              163162875,
+              160473667
+            ]
+          },
+          "within_c_emission.hir_validate": {
+            "max_ns": 1075625,
+            "median_ns": 1053375,
+            "min_ns": 1031125,
+            "samples_ns": [
+              1031125,
+              1075625
+            ]
+          },
+          "within_c_emission.resolve": {
+            "max_ns": 3019834,
+            "median_ns": 2998313,
+            "min_ns": 2976792,
+            "samples_ns": [
+              2976792,
+              3019834
+            ]
+          }
+        },
+        "semaprax:before": {
+          "first_run": {
+            "max_ns": 191357500,
+            "median_ns": 183009479,
+            "min_ns": 174661459,
+            "samples_ns": [
+              174661459,
+              191357500
+            ]
+          },
+          "process": {
+            "max_ns": 164574583,
+            "median_ns": 162571416,
+            "min_ns": 160568250,
+            "samples_ns": [
+              160568250,
+              164574583
+            ]
+          }
+        },
+        "semaprax:prior-release": {
+          "first_run": {
+            "max_ns": 165643375,
+            "median_ns": 162729062,
+            "min_ns": 159814750,
+            "samples_ns": [
+              165643375,
+              159814750
+            ]
+          },
+          "process": {
+            "max_ns": 139713166,
+            "median_ns": 136817812,
+            "min_ns": 133922459,
+            "samples_ns": [
+              139713166,
+              133922459
+            ]
+          }
+        },
+        "tool_startup": {
+          "process": {
+            "max_ns": 13603750,
+            "median_ns": 11621104,
+            "min_ns": 9638458,
+            "samples_ns": [
+              13603750,
+              9638458
+            ]
+          }
+        }
+      },
+      "costs": {
+        "profiled:candidate": [
+          {
+            "cost": "emitted_c_over_plain_c",
+            "median_ns": 70151084
+          },
+          {
+            "cost": "outside_phases",
+            "median_ns": 22570437
+          },
+          {
+            "cost": "c_emission",
+            "median_ns": 6149062
+          },
+          {
+            "cost": "scratch",
+            "median_ns": 4909645
+          },
+          {
+            "cost": "frontend",
+            "median_ns": 1952479
+          },
+          {
+            "cost": "verification",
+            "median_ns": 816354
+          },
+          {
+            "cost": "publication",
+            "median_ns": 166708
+          },
+          {
+            "cost": "finish",
+            "median_ns": 108479
+          },
+          {
+            "cost": "reservation",
+            "median_ns": 95625
+          }
+        ]
+      },
+      "fixture": "call",
+      "workload": "unchanged"
+    }
+  ],
+  "samples": 2,
+  "schema": "benchmark.native-edit-build.v1",
+  "subjects_sha256": {
+    "clang": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "profiled:candidate": "d733647966f09ee40837204486c0eb78b55939471fe195b19fb53be9e9ee8fea",
+    "semaprax:before": "b3dfc3939165039fa1cb38704baf7abc06b60d9de618d185cb0940721a7310dc",
+    "semaprax:prior-release": "e044c7d320327a027d10d9c775cc3be5ddc4b74912b690eb28d99fa46b947190"
+  }
+}

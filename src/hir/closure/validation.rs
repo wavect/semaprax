@@ -96,7 +96,16 @@ pub(crate) fn validate_shape_scoped(
     })?;
     let mut names = BTreeSet::new();
     let mut captured_roots = Vec::new();
+    // `composed::capture_targets` bounds the environment behind the callable.
+    let mut callable = None;
     for (index, capture) in captures.iter().enumerate() {
+        if owner.is_none() && super::super::function_value::is_signature(&capture.value.ty) {
+            if callable.replace(&capture.binding).is_some() {
+                return Err(hir_error("closure captures more than one callable"));
+            }
+        } else if !scalar(&capture.value.ty) {
+            return Err(hir_error("closure capture binding is not canonical"));
+        }
         let ResolvedExprKind::Place(place) = &capture.value.kind else {
             return Err(hir_error("closure capture must snapshot one scalar place"));
         };
@@ -105,7 +114,6 @@ pub(crate) fn validate_shape_scoped(
             || capture.binding.ty != capture.value.ty
             || capture.binding.ownership != OwnershipMode::Value
             || capture.value.ownership != OwnershipMode::Value
-            || !scalar(&capture.value.ty)
             || !names.insert(capture.binding.name.as_str())
         {
             return Err(hir_error("closure capture binding is not canonical"));
@@ -190,6 +198,23 @@ pub(crate) fn validate_shape_scoped(
                         "closure body call is not an ordinary scalar target",
                     ));
                 }
+                pending.extend(args.iter().rev());
+            }
+            // Only the captured callable is invoked. Any other read of it has
+            // a function type, which the scalar check above refuses.
+            ResolvedExprKind::Invoke {
+                callable: invoked,
+                args,
+            } => {
+                super::super::function_value::validate_invocation(node)?;
+                let (ResolvedExprKind::Place(place), Some(binding)) = (&invoked.kind, callable)
+                else {
+                    return Err(hir_error("closure body invokes no captured callable"));
+                };
+                if place.root != binding.id || invoked.ty != binding.ty {
+                    return Err(hir_error("closure body invokes no captured callable"));
+                }
+                used.insert(&place.root);
                 pending.extend(args.iter().rev());
             }
             ResolvedExprKind::Block { statements, tail }

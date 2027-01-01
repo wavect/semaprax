@@ -18,13 +18,21 @@ pub(super) fn checked(path: &Path, json: bool) -> Result<(verify::VerifiedSource
 /// writes files or reads the environment takes `--allow-write`, `--allow-read`
 /// and `--allow-env` itself. As in [`or_what_main_reaches`], a refused program
 /// is tried again without what `main` does not reach. That part is another
-/// program, so it is verified on its own.
-pub(super) fn native_source(source: &verify::VerifiedSource) -> Result<String, Diagnostic> {
+/// program, so it is verified on its own. A `dev` build keeps the whole runtime
+/// of a small command: at `-O0`, finding what to leave out costs more.
+pub(super) fn native_source(
+    source: &verify::VerifiedSource,
+    dev: bool,
+) -> Result<String, Diagnostic> {
     let program = source.program();
     let emitted = if semaprax::source_grants::selects(&program.permits) {
         codegen::emit_c_with_source_grants(program)
     } else if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_verified_build_c_with_source_command(source)
+        if dev {
+            codegen::emit_verified_c_with_source_command(source)
+        } else {
+            codegen::emit_verified_build_c_with_source_command(source)
+        }
     } else {
         codegen::emit_verified_c(source)
     };
@@ -43,5 +51,13 @@ pub(super) fn native_source_of(program: &semaprax::ast::Program) -> Result<Strin
         codegen::emit_c_with_source_command(program)
     } else {
         codegen::emit_c(program)
+    }
+}
+
+pub(super) fn product_name(dev: bool) -> &'static str {
+    if dev {
+        "native development executable"
+    } else {
+        "native executable"
     }
 }

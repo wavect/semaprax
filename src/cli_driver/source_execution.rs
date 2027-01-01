@@ -256,7 +256,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             .map_err(|errors| report(&errors, options.json))?;
         let destination = cli::build::SourceNativeOutput::prepare(output)
             .map_err(|error| report(&[error], options.json))?;
-        publish_native_source(&c_source, destination, options.json)?;
+        publish_native_source(&c_source, destination, options.json, false)?;
         report_source_build_success(options, "native byte partition executable", output, None);
         return Ok(());
     }
@@ -272,12 +272,14 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             #[cfg(feature = "unstable-workflow-profiling")]
             native_profile::lap(native_profile::Phase::Reservation);
             #[cfg(feature = "unstable-workflow-profiling")]
-            let c_source = native_profile::emission(|| verified_native::native_source(&source));
+            let c_source =
+                native_profile::emission(|| verified_native::native_source(&source, options.dev));
             #[cfg(not(feature = "unstable-workflow-profiling"))]
-            let c_source = verified_native::native_source(&source);
+            let c_source = verified_native::native_source(&source, options.dev);
             let c_source = c_source.map_err(refused)?;
-            publish_native_source(&c_source, destination, options.json)?;
-            report_source_build_success(options, "native executable", output, None);
+            publish_native_source(&c_source, destination, options.json, options.dev)?;
+            let product = verified_native::product_name(options.dev);
+            report_source_build_success(options, product, output, None);
             #[cfg(feature = "unstable-workflow-profiling")]
             native_profile::finish(profile);
         }
@@ -396,6 +398,7 @@ fn publish_native_source(
     c_source: &str,
     mut destination: cli::build::SourceNativeOutput,
     json: bool,
+    dev: bool,
 ) -> Result<(), u8> {
     let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
     let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
@@ -407,8 +410,12 @@ fn publish_native_source(
             json,
         )
     })?;
-    codegen::compile_native_executable(c_source, scratch.path())
-        .map_err(|error| report(&[error], json))?;
+    let compiled = if dev {
+        codegen::compile_native_dev_executable(c_source, scratch.path())
+    } else {
+        codegen::compile_native_executable(c_source, scratch.path())
+    };
+    compiled.map_err(|error| report(&[error], json))?;
     scratch.seal().map_err(|error| {
         report(
             &[Diagnostic::io(

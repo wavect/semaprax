@@ -101,6 +101,9 @@ fn parent_path(path: &[u8]) -> Option<&[u8]> {
 /// writes cannot be rolled back by a later language failure. `settle` releases
 /// invocation transients; it does not imply transaction commit or durability.
 pub trait FileProvider {
+    /// Names the operation before its operands are checked, so that a provider
+    /// with separate grants can attribute a refusal. It grants nothing.
+    fn attempt(&mut self, _operation: FileOperation) {}
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure>;
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure>;
     fn stat(&mut self, _path: &[u8]) -> Result<FileMetadata, FileFailure> {
@@ -529,6 +532,25 @@ pub enum FileAccess {
 
 mod allowlist;
 pub use allowlist::{FileReadAllowlist, FileReadDenial, MAX_ALLOWED_DIRECTORIES};
+mod updates;
+pub(crate) use updates::GrantedFiles;
+pub use updates::{
+    FileGrant, FileOperation, FileUpdateDenial, FileUpdateReason, FileUpdateSpec, FileUpdates,
+    FileUsage, MAX_STAGED_WRITES,
+};
+
+/// The file effects that a module may permit when the host grants some
+/// operation that reads (contents, metadata or names) or writes. Admitting the
+/// permit grants no operation: the provider still decides each one.
+pub fn module_effects(reads: bool, writes: bool) -> &'static [&'static str] {
+    use crate::filesystem_ops::{READ_EFFECT, WRITE_EFFECT};
+    match (reads, writes) {
+        (false, false) => &[],
+        (true, false) => &[READ_EFFECT],
+        (false, true) => &[WRITE_EFFECT],
+        (true, true) => &[READ_EFFECT, WRITE_EFFECT],
+    }
+}
 #[cfg(unix)]
 mod private_case;
 #[cfg(unix)]

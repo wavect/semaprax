@@ -21,6 +21,10 @@ fn source_type(ty: &ResolvedType, scope: &crate::ast::Function) -> Type {
                 arguments: Vec::new(),
             })
             .unwrap_or(Type::String),
+        ResolvedType::Function { parameters, result } => Type::Function {
+            parameters: parameters.iter().map(|ty| source_type(ty, scope)).collect(),
+            result: Box::new(source_type(result, scope)),
+        },
         _ => Type::String,
     }
 }
@@ -117,6 +121,8 @@ impl Resolver<'_, '_> {
             };
             if captured.ownership != ownership
                 || !((borrowed.is_some() && captured.ty == ResolvedType::Str)
+                    || (source_function.payload().type_parameters.is_empty()
+                        && super::super::function_value::is_signature(&captured.ty))
                     || (super::super::function_value::scalar(&captured.ty)
                         || super::super::generic_collection::parameter(
                             &captured.ty,

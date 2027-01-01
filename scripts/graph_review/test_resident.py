@@ -174,6 +174,7 @@ for line in sys.stdin.buffer:
         with (
             patch.object(preview_edit, "tools", return_value={}),
             patch.object(subprocess, "run", side_effect=AssertionError),
+            patch.object(review, "run_child", side_effect=AssertionError),
             patch.object(
                 ps.Session,
                 "_snapshot",
@@ -208,6 +209,7 @@ class LiveResident(unittest.TestCase):
             with (
                 patch.object(subprocess, "Popen", wraps=subprocess.Popen) as launch,
                 patch.object(subprocess, "run", side_effect=AssertionError),
+                patch.object(review, "run_child", side_effect=AssertionError),
                 ps.Session.open_resident(compiler, before, root) as (session, metrics),
             ):
                 self.assertEqual(metrics.stats()["worker_graph"], 1)
@@ -254,7 +256,10 @@ class LiveResident(unittest.TestCase):
             raw = review.encode(proof)
             session = ps.Session(compiler, before, "body", root, incremental=True)
             with session.resident() as reads:
-                with patch.object(subprocess, "run", side_effect=AssertionError):
+                with (
+                    patch.object(subprocess, "run", side_effect=AssertionError),
+                    patch.object(review, "run_child", side_effect=AssertionError),
+                ):
                     self.assertEqual(
                         session.preview_batch([(edit, 0), (edit, 1)]),
                         [(3, raw), (3, raw)],

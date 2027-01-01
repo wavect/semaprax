@@ -75,6 +75,44 @@ class NativeEditBuild(unittest.TestCase):
                 with self.subTest(fixture=name, language=language):
                     self.assertEqual(fixture[language].count("@EDIT@"), 1)
 
+    def test_dev_options_select_the_cli_flag_and_keep_their_own_arms(self):
+        with tempfile.NamedTemporaryFile() as binary:
+            value = f"a={binary.name}"
+            base = ["--compiler", value, "--profiled", value, "--scratch", "/"]
+            plain = measure.parser().parse_args(base)
+            both = measure.parser().parse_args(
+                base + ["--dev-compiler", value, "--dev-profiled", value]
+            )
+        for kind in ("compiler", "profiled"):
+            self.assertEqual([row[0] for row in measure.selected(plain, kind)], [False])
+            self.assertEqual([row[0] for row in measure.selected(both, kind)], [False, True])
+        self.assertNotIn("--dev", measure.BUILD_OPTIONS[False])
+        self.assertIn("--dev", measure.BUILD_OPTIONS[True])
+        self.assertEqual(measure.arm_name("semaprax", False, "a"), "semaprax:a")
+        self.assertEqual(measure.arm_name("semaprax", True, "a"), "semaprax-dev:a")
+
+    def test_the_recorded_clang_level_must_match_the_option(self):
+        measure.check_optimization(["-O2", "-Wall"], False)
+        measure.check_optimization(["-O0", "-Wall"], True)
+        for arguments, dev in ((["-O2"], True), (["-O0"], False), ([], True), (["-O0", "-O2"], True)):
+            with self.subTest(arguments=arguments, dev=dev):
+                with self.assertRaises(measure.MeasurementError):
+                    measure.check_optimization(arguments, dev)
+
+    def test_dev_costs_use_plain_c_at_the_same_level(self):
+        ranked = measure.costs(
+            {
+                "emitted_c": {"process": [90]},
+                "plain_c": {"process": [50]},
+                "emitted_c_dev": {"process": [60]},
+                "plain_c_dev": {"process": [45]},
+                "profiled:a": {"outside_phases": [1]},
+                "profiled-dev:a": {"outside_phases": [1]},
+            }
+        )
+        self.assertEqual(ranked["profiled:a"][0]["median_ns"], 40)
+        self.assertEqual(ranked["profiled-dev:a"][0]["median_ns"], 15)
+
     def test_costs_separate_the_shared_c_toolchain_from_its_excess(self):
         ranked = measure.costs(
             {

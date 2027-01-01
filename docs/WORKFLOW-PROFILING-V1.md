@@ -156,6 +156,14 @@ that changes, unequal C from the profiled compilers, a different selected C tool
 | `emitted_c_split`, `plain_c_split` | the same flags as a separate compile and link |
 | `tool_startup` | `clang --version` |
 
+To measure [development builds](#development-builds) too, add
+`--dev-compiler LABEL=PATH` and `--dev-profiled LABEL=PATH`. They take the same
+binaries and build with `--dev`. Their arms are `semaprax-dev:LABEL`,
+`profiled-dev:LABEL`, `emitted_c_dev`, `plain_c_dev` and the two `_dev_split`
+arms; the C arms need `--dev-profiled`. `build_options` in the document gives
+the CLI options of each compiler arm. The measurement ends if the recorded clang
+level is not `-O2` for an ordinary build or `-O0` for a development build.
+
 `first_run` is the first execution of an artifact and is never part of a build.
 `costs` ranks the phases and the excess of `emitted_c` over `plain_c`. That
 excess, not the whole clang process, is what other C could avoid.
@@ -256,6 +264,50 @@ Limits: `if`, loops, `let mut`, `print` of a string variable and every other
 permit keep the full runtime. So do `run --native`, Projects, the public
 `emit_c*` functions, and the part of a refused program that is tried again.
 All ordinary system headers remain included.
+
+### Development builds
+
+[Five samples per repeated workload](../benchmarks/cross-language-v1/landscape/native-edit-dev-macos.json)
+on an M3 Pro with Apple Clang 21 used the same profiling-enabled development
+compiler for both options. Process wall times in milliseconds follow. Each
+first invocation is a single observation with OS caches available. Edit and
+unchanged times are medians, with collection of internal phases turned off.
+Every invocation used a fresh destination and executed the resulting binary.
+
+| Program | Option | First | Edit | Unchanged | Emitted C edit | Plain C edit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Print | default | 125.3 | 123.1 | 126.0 | 114.3 | 57.9 |
+| Print | `--dev` | 80.2 | 79.3 | 79.2 | 65.6 | 60.8 |
+| Call | default | 136.2 | 132.5 | 138.7 | 131.3 | 58.9 |
+| Call | `--dev` | 267.2 | 82.0 | 84.0 | 75.3 | 57.3 |
+
+Median edit time fell by 36% and 38%. The first call build took longer.
+Separate instrumented edits place the largest reduction in the tool process,
+from 101.1 to 59.3 ms for print and 108.9 to 59.0 ms for call. The JSON
+includes the frontend, verification, C emission, separate compile and link
+runs, scratch, reservation, publication and binary hashes.
+
+An [earlier two-sample control](../benchmarks/cross-language-v1/landscape/native-edit-baseline-macos.json)
+used an optimized compiler without the new option. Its default edit medians
+were 115.1 and 117.7 ms. The rows above compare the optimization levels of
+the **generated program** within one compiler. They do not measure a change
+to the execution speed of that program.
+
+`--dev` changes two things: clang gets `-O0` instead of `-O2`, and the C of a
+[small printing program](#small-printing-programs) is not shortened. Source
+verification, the other clang flags, the private scratch, the fresh output
+reservation and the identity checks before publication are the same. Nothing is
+cached. `--json` reports the product as `native development executable`.
+
+Limits:
+
+- It needs one source file and the `native` target. Projects, other targets,
+  `--profile`, `--managed-bytes`, `--function`, `--export` and `--certify` are
+  refused with status 2 before any output exists.
+- `run --native` and `test --target native` have no such option.
+- The program runs slower and uses more stack for each call, so deep recursion
+  can exhaust the stack earlier. Do not use it for run-time measurements.
+- It adds no debug information.
 
 ## PLAN comparison diagnostic census
 

@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clauses import review_clauses  # noqa: E402
@@ -146,6 +147,54 @@ def read(path, limit):
     return data
 
 
+def run_child(command, *, cwd, output, timeout):
+    """Run one bounded child and return its exit code without polling.
+
+    subprocess.run with a timeout sleeps between checks for up to 50 ms. Block
+    in the kernel instead and let a timer enforce the deadline.
+    """
+    expired = threading.Event()
+    finished = threading.Event()
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        env={"LC_ALL": "C"},
+        stdin=subprocess.DEVNULL,
+        stdout=output,
+        stderr=subprocess.DEVNULL,
+    ) as process:
+
+        def stop():
+            if not finished.is_set() and process.poll() is None:
+                expired.set()
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+
+        timer = threading.Timer(timeout, stop)
+        timer.daemon = True
+        started = False
+        try:
+            timer.start()
+            started = True
+            code = process.wait()
+        except BaseException:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            raise
+        finally:
+            finished.set()
+            timer.cancel()
+            if started:
+                timer.join()
+    if expired.is_set():
+        raise subprocess.TimeoutExpired(command, timeout)
+    return code
+
+
 def compile_snapshot(compiler, source, expected_compiler=None):
     """Run only the caller's compiler, with an immutable input copy and no project lookup."""
     if not compiler.is_absolute() or not compiler.is_file():
@@ -165,16 +214,12 @@ def compile_snapshot(compiler, source, expected_compiler=None):
             tempfile.TemporaryFile() as output,
         ):
             (Path(work) / "snapshot.spx").write_bytes(source)
-            result = subprocess.run(
+            if run_child(
                 [compiler, "graph", "snapshot.spx"],
                 cwd=work,
-                env={"LC_ALL": "C"},
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.DEVNULL,
+                output=output,
                 timeout=60,
-            )
-            if result.returncode:
+            ):
                 raise ValueError(
                     "graph refused input; run semaprax check for diagnostics"
                 )

@@ -24,6 +24,11 @@ PHASE_SCHEMA = "semaprax.native-build-phases.v1"
 PROFILE_VARIABLE = "SEMAPRAX_NATIVE_BUILD_PROFILE"
 TIMEOUT_SECONDS = 120
 MAX_SAMPLES = 20
+# The CLI options, the clang level they must select, and the suffix of the arms,
+# of an ordinary build (False) and of a development build (True).
+BUILD_OPTIONS = {False: ["--target", "native"], True: ["--target", "native", "--dev"]}
+OPTIMIZATION = {False: "-O2", True: "-O0"}
+SUFFIX = {False: "", True: "_dev"}
 
 # Each fixture has one line that depends on the edit number, in both languages.
 FIXTURES = {
@@ -119,6 +124,24 @@ def read_phases(directory):
     return report
 
 
+def check_optimization(arguments, dev):
+    """Refuse a build whose clang level is not the one its option selects."""
+    levels = [part for part in arguments if part.startswith("-O")]
+    if levels != [OPTIMIZATION[dev]]:
+        raise MeasurementError(f"expected clang {OPTIMIZATION[dev]}, recorded {levels}")
+
+
+def arm_name(kind, dev, label):
+    return f"{kind}-dev:{label}" if dev else f"{kind}:{label}"
+
+
+def selected(options, kind):
+    """(dev, label, path) of each `kind` binary, ordinary builds first."""
+    return [(False, *row) for row in getattr(options, kind)] + [
+        (True, *row) for row in getattr(options, f"dev_{kind}")
+    ]
+
+
 def tool_commands(program, arguments, source, objects, output):
     """The recorded one-shot command, and the same work as compile then link."""
     places = {"{source}": str(source), "{output}": str(output)}
@@ -164,7 +187,10 @@ class Campaign:
         self.serial = 0
         self.rows = {}
         self.emitted = {}
-        self.pins = {Path(path): digest(path) for _, path in options.compiler + options.profiled}
+        self.pins = {
+            Path(path): digest(path)
+            for _, _, path in selected(options, "compiler") + selected(options, "profiled")
+        }
         self.pins[Path(clang)] = digest(clang)
 
     def pin(self, *paths):
@@ -183,24 +209,25 @@ class Campaign:
         arms = self.rows.setdefault(key, {})
         arms.setdefault(arm, {}).setdefault(metric, []).append(value)
 
-    def profiled(self, key, label, compiler, source, expected):
+    def profiled(self, key, dev, label, compiler, source, expected):
         directory, reports = self.fresh(), self.fresh()
         output = directory / "program.exe"
         environment = {**self.environment, PROFILE_VARIABLE: str(reports)}
         self.pin(compiler, self.clang)
         elapsed, _ = timed(
-            [compiler, "build", source, "--target", "native", "--output", output],
+            [compiler, "build", source, *BUILD_OPTIONS[dev], "--output", output],
             environment,
         )
         self.pin(compiler, self.clang)
         report = read_phases(reports)
+        check_optimization(report["tool"]["arguments"], dev)
         tool = report["tool"].get("program")
         selected = shutil.which(tool) if isinstance(tool, str) else None
         if selected is None or Path(selected).resolve() != Path(self.clang).resolve():
             raise MeasurementError("profiled compiler used a different C toolchain")
         if report["total_ns"] > elapsed:
             raise MeasurementError("phase time exceeds process time")
-        arm = f"profiled:{label}"
+        arm = arm_name("profiled", dev, label)
         self.record(key, arm, "process", elapsed)
         self.record(key, arm, "outside_phases", elapsed - report["total_ns"])
         for phase, value in report["phases_ns"].items():
@@ -210,15 +237,15 @@ class Campaign:
         check_output(output, expected, self.environment)
         return report, (reports / "emitted.c").read_bytes()
 
-    def semaprax(self, key, label, compiler, source, expected):
+    def semaprax(self, key, dev, label, compiler, source, expected):
         output = self.fresh() / "program.exe"
         self.pin(compiler, self.clang)
         elapsed, _ = timed(
-            [compiler, "build", source, "--target", "native", "--output", output],
+            [compiler, "build", source, *BUILD_OPTIONS[dev], "--output", output],
             self.environment,
         )
         self.pin(compiler, self.clang)
-        arm = f"semaprax:{label}"
+        arm = arm_name("semaprax", dev, label)
         self.record(key, arm, "process", elapsed)
         first_run = check_output(output, expected, self.environment)
         self.record(key, arm, "first_run", first_run)
@@ -250,6 +277,16 @@ class Campaign:
         self.pin(self.clang)
         check_output(output, expected, self.environment)
 
+    def matched_c(self, key, dev, arguments, emitted, plain, expected):
+        """The C arms that repeat the clang command recorded for one option."""
+        return [
+            lambda run=run, arm=f"{name}{SUFFIX[dev]}{split}", text=text: run(
+                key, arm, arguments, text, expected
+            )
+            for run, split in ((self.c_one_shot, ""), (self.c_split, "_split"))
+            for name, text in (("emitted_c", emitted), ("plain_c", plain))
+        ]
+
     def round(self, fixture, workload, edit, index):
         """One matched round: every arm builds the same edit of one fixture."""
         key = (fixture, workload)
@@ -266,10 +303,10 @@ class Campaign:
         plain = program["c"].replace("@EDIT@", str(edit)).encode()
 
         normal = [
-            lambda label=label, path=path: self.semaprax(
-                key, label, path, source, expected
+            lambda dev=dev, label=label, path=path: self.semaprax(
+                key, dev, label, path, source, expected
             )
-            for label, path in self.options.compiler
+            for dev, label, path in selected(self.options, "compiler")
         ]
         # The first normal build must precede the profiled one, or the latter
         # would warm the toolchain for it.
@@ -278,30 +315,28 @@ class Campaign:
                 run()
             normal = []
 
-        arguments = emitted = None
-        for label, path in self.options.profiled:
-            report, c_source = self.profiled(key, label, path, source, expected)
-            if emitted is not None and (
-                c_source != emitted or report["tool"]["arguments"] != arguments
-            ):
+        # Only builds with the same option must record the same C and command.
+        recorded = {}
+        for dev, label, path in selected(self.options, "profiled"):
+            report, c_source = self.profiled(key, dev, label, path, source, expected)
+            one_build = (report["tool"]["arguments"], c_source)
+            if recorded.setdefault(dev, one_build) != one_build:
                 raise MeasurementError("the profiled compilers emit different C builds")
-            arguments, emitted = report["tool"]["arguments"], c_source
-        identity = hashlib.sha256(emitted).hexdigest()
-        if self.emitted.setdefault((fixture, edit), identity) != identity:
-            raise MeasurementError("unchanged source emitted different C")
 
-        arms = normal + [
-            lambda: self.c_one_shot(key, "emitted_c", arguments, emitted, expected),
-            lambda: self.c_one_shot(key, "plain_c", arguments, plain, expected),
-            lambda: self.c_split(key, "emitted_c_split", arguments, emitted, expected),
-            lambda: self.c_split(key, "plain_c_split", arguments, plain, expected),
+        arms = list(normal)
+        for dev, (arguments, emitted) in recorded.items():
+            identity = hashlib.sha256(emitted).hexdigest()
+            if self.emitted.setdefault((fixture, edit, dev), identity) != identity:
+                raise MeasurementError("unchanged source emitted different C")
+            arms += self.matched_c(key, dev, arguments, emitted, plain, expected)
+        arms.append(
             lambda: self.record(
                 key,
                 "tool_startup",
                 "process",
                 timed([self.clang, "--version"], self.environment)[0],
-            ),
-        ]
+            )
+        )
         # Rotate, so that no arm always follows the same neighbour.
         shift = index % len(arms)
         for run in arms[shift:] + arms[:shift]:
@@ -335,15 +370,17 @@ def costs(arms):
     """Rank what one profiled build spends beyond the matched plain C build.
 
     The clang process is split: only its excess over plain C is a cost that a
-    change to the emitted C could avoid.
+    change to the emitted C could avoid. A development build is compared with
+    plain C at its own clang level.
     """
 
     def median(arm, metric):
         return int(statistics.median(arms[arm][metric]))
 
-    excess = median("emitted_c", "process") - median("plain_c", "process")
     ranked = {}
-    for arm in (name for name in arms if name.startswith("profiled:")):
+    for arm in (name for name in arms if name.startswith(("profiled:", "profiled-dev:"))):
+        suffix = SUFFIX[arm.startswith("profiled-dev:")]
+        excess = median(f"emitted_c{suffix}", "process") - median(f"plain_c{suffix}", "process")
         rows = {
             metric.removeprefix("phase."): median(arm, metric)
             for metric in arms[arm]
@@ -377,6 +414,22 @@ def parser():
         metavar="LABEL=PATH",
         help="binary built with unstable-workflow-profiling (repeatable)",
     )
+    result.add_argument(
+        "--dev-compiler",
+        action="append",
+        default=[],
+        type=labelled,
+        metavar="LABEL=PATH",
+        help="ordinary semaprax binary, timed with `build --dev` (repeatable)",
+    )
+    result.add_argument(
+        "--dev-profiled",
+        action="append",
+        default=[],
+        type=labelled,
+        metavar="LABEL=PATH",
+        help="profiled semaprax binary, observed with `build --dev` (repeatable)",
+    )
     result.add_argument("--samples", type=samples, default=5)
     result.add_argument("--scratch", required=True, type=Path, help="existing absolute temporary parent")
     return result
@@ -384,8 +437,8 @@ def parser():
 
 def main(argv=None):
     options = parser().parse_args(argv)
-    for name in ("compiler", "profiled"):
-        labels = [label for label, _ in getattr(options, name)]
+    for name in ("compiler", "profiled", "dev-compiler", "dev-profiled"):
+        labels = [label for label, _ in getattr(options, name.replace("-", "_"))]
         if len(set(labels)) != len(labels):
             print(f"duplicate --{name} label", file=sys.stderr)
             return 2
@@ -396,11 +449,12 @@ def main(argv=None):
     if clang is None:
         print("clang is not on PATH", file=sys.stderr)
         return 2
-    subjects = {
-        **{f"semaprax:{label}": path for label, path in options.compiler},
-        **{f"profiled:{label}": path for label, path in options.profiled},
-        "clang": Path(clang),
-    }
+    builds = [
+        (arm_name(kind, dev, label), dev, path)
+        for kind, name in (("semaprax", "compiler"), ("profiled", "profiled"))
+        for dev, label, path in selected(options, name)
+    ]
+    subjects = {**{arm: path for arm, _, path in builds}, "clang": Path(clang)}
     try:
         before = {name: digest(path) for name, path in subjects.items()}
         with tempfile.TemporaryDirectory(prefix="semaprax-edit-build-", dir=options.scratch) as root:
@@ -417,6 +471,7 @@ def main(argv=None):
         "host": {"system": platform.platform(), "machine": platform.machine()},
         "clang_version": version.decode("utf-8", "replace").splitlines(),
         "subjects_sha256": before,
+        "build_options": {arm: BUILD_OPTIONS[dev] for arm, dev, _ in builds},
         "samples": options.samples,
         "results": campaign.results(),
     }

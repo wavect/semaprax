@@ -1,6 +1,7 @@
 //! Opt-in confidentiality checks before a bounded command touches its providers.
 //! The trusted host supplies the policy. Approval never grants an operation.
 
+mod confine;
 mod prompt;
 mod walk;
 
@@ -59,20 +60,46 @@ struct Release {
     review: String,
 }
 
+/// Release what one redactor returns, at one sink expression of one revision.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confine {
+    source: Source,
+    sink: Sink,
+    entry: String,
+    revision: String,
+    redactor: String,
+    redactor_digest: String,
+    site: String,
+    review: String,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wire {
     protect: Vec<Source>,
     release: Vec<Release>,
+    confine: Option<Vec<Confine>>,
 }
 
 /// A release applies to one reviewed entry and revision, per source and sink.
 /// The host controls the review process and ensures the policy is trusted.
+/// Supplying `confine`, even empty, selects value-level tracking instead of the
+/// conservative path check and excludes entry-wide releases.
 #[derive(Deserialize)]
 #[serde(try_from = "Wire")]
 pub struct Policy {
     protect: BTreeSet<Source>,
     release: Vec<Release>,
+    confine: Option<Vec<Confine>>,
+}
+
+fn valid_digest(s: &str) -> bool {
+    s.strip_prefix("sha256:").is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 fn valid_name(s: &str) -> bool {
@@ -93,19 +120,44 @@ impl TryFrom<Wire> for Policy {
             if !protect.contains(&r.source)
                 || !valid_name(&r.entry)
                 || !valid_name(&r.review)
-                || !r.revision.strip_prefix("sha256:").is_some_and(|s| {
-                    s.len() == 64
-                        && s.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                })
+                || !valid_digest(&r.revision)
                 || !keys.insert((r.source, r.sink, &r.entry, &r.revision))
             {
                 return Err("invalid flow release");
             }
         }
+        if let Some(rows) = &wire.confine {
+            if !wire.release.is_empty() || rows.len() > 128 {
+                return Err("invalid flow confinement");
+            }
+            let mut keys = BTreeSet::new();
+            for r in rows {
+                if !protect.contains(&r.source)
+                    || !matches!(r.sink, Sink::Stdout | Sink::Stderr)
+                    || !valid_name(&r.entry)
+                    || !valid_name(&r.redactor)
+                    || !valid_name(&r.review)
+                    || !valid_digest(&r.revision)
+                    || !valid_digest(&r.redactor_digest)
+                    || !(1..=1024).contains(&r.site.len())
+                    || !r.site.bytes().all(|b| (b' '..=b'~').contains(&b))
+                    || !keys.insert((
+                        r.source,
+                        r.sink,
+                        &r.entry,
+                        &r.revision,
+                        &r.redactor,
+                        &r.site,
+                    ))
+                {
+                    return Err("invalid flow confinement");
+                }
+            }
+        }
         Ok(Self {
             protect,
             release: wire.release,
+            confine: wire.confine,
         })
     }
 }
@@ -119,6 +171,10 @@ impl Policy {
                     && v["release"]
                         .as_array()
                         .is_some_and(|a| a.iter().all(serde_json::Value::is_object))
+                    && v.get("confine").is_none_or(|rows| {
+                        rows.as_array()
+                            .is_some_and(|a| a.iter().all(serde_json::Value::is_object))
+                    })
             })
         {
             return Err(Denial::InvalidPolicy);
@@ -147,8 +203,28 @@ impl Policy {
     /// The caller must execute this value at this entry, with ordinary grants.
     pub fn resolve(&self, source: &Program, entry: &str) -> Result<hir::ResolvedProgram, Denial> {
         let program = hir::resolve(source).map_err(|_| Denial::Incomplete)?;
-        walk::check(&program, entry, self, &graph::revision(source))?;
+        let revision = graph::revision(source);
+        match &self.confine {
+            Some(rows) => {
+                confine::check(source, &program, entry, self, rows, &revision).result?;
+            }
+            None => walk::check(&program, entry, self, &revision)?,
+        }
         Ok(program)
+    }
+
+    /// Explain a confined check: each named redactor's current digest and each
+    /// sink site that protected input reaches. This grants nothing and holds
+    /// program identities only. It is empty in the conservative mode.
+    #[must_use]
+    pub fn confinement_notes(&self, source: &Program, entry: &str) -> Vec<String> {
+        let (Some(rows), Ok(program)) = (&self.confine, hir::resolve(source)) else {
+            return Vec::new();
+        };
+        let revision = graph::revision(source);
+        let mut notes = confine::check(source, &program, entry, self, rows, &revision).notes;
+        notes.insert(0, format!("revision {revision}"));
+        notes
     }
 
     /// Apply the flow policy before the first file provider callback.

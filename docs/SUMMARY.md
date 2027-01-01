@@ -772,6 +772,7 @@ Audience: all documentation readers.
 - [Offline deterministic package resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md)
 - [Package commands v1](PACKAGE-COMMANDS-V1.md)
 - [Package exports v1](PACKAGE-EXPORTS-V1.md)
+- [Publish a source package locally](PACKAGE-PUBLISH-V1.md)
 - [Package registry snapshot v1](PACKAGE-REGISTRY-SNAPSHOT-V1.md)
 - [Package registry snapshot v2](PACKAGE-REGISTRY-SNAPSHOT-V2.md)
 - [Package registry snapshot v3](PACKAGE-REGISTRY-SNAPSHOT-V3.md)

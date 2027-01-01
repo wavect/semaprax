@@ -288,7 +288,7 @@ pub(in super::super) fn build_native_after_refusal(
         .map_err(refused)?;
     let destination =
         cli::build::SourceNativeOutput::prepare_for("project", &output).map_err(refused)?;
-    publish_native_source(&c_source, destination, options.json)?;
+    publish_native_source(&c_source, destination, options.json, false)?;
     if let Some(parent) = &mut parent {
         parent.retain().map_err(refused)?;
     }

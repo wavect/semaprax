@@ -58,6 +58,11 @@ pub(super) fn table_plan(program: &ResolvedProgram) -> Result<TablePlan, Diagnos
         );
         let mut target = body.clone();
         target.params.drain(..values.len());
+        crate::hir::function_value::walk(&body, |expression| {
+            if let ResolvedExprKind::Invoke { callable, .. } = &expression.kind {
+                signatures.insert(callable.ty.identity_key(), callable.ty.clone());
+            }
+        });
         targets.push(target);
         bodies.push(body);
     }
@@ -210,6 +215,16 @@ impl super::Emitter<'_> {
             };
             // Invocation borrows the unique receiver storage; it does not
             // materialize or transfer the callback owner.
+            self.place_value(place)?
+        } else if let (true, ResolvedExprKind::Place(place)) = (
+            self.function
+                .id
+                .as_str()
+                .starts_with(crate::hir::closure::ID_PREFIX),
+            &callable.kind,
+        ) {
+            // A captured callable points into the environment of this body,
+            // which is shorter than a carrier. It is immutable: do not copy it.
             self.place_value(place)?
         } else {
             self.emit_expr(callable)?

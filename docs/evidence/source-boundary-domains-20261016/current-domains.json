@@ -3278,9 +3278,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "5f1ea15105866caab611b900f0683f1eec40fcd20f468cd0ce8a621b57694335",
-      "full_raw_sha256": "59b6b2eb87fbe3e75be68809133cb6aa3b4f1042c9950bd40b4bb44b02eb9b07",
-      "full_authenticated_production_sha256": "f2101671aa2c7dbf4cae193ed0321f26aa66f66e3e1f52bda7b22023d18476c2"
+      "full_manifest_sha256": "f1d290f078a852cc104a9029764f581fb5492127b41a58630bf5f9411d62a149",
+      "full_raw_sha256": "ac7bb144f0a6e12a437a47fbf19c90dbdaea482246b2a87d7325eae06f8b571a",
+      "full_authenticated_production_sha256": "f0d09bbbb3fe5c3199d9fae5bc1364510f421aaca30c22c73fee4f45174f4ecd"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4240,6 +4240,7 @@
         "src/hir/canonical_loan_storage/scratch.rs",
         "src/hir/closure.rs",
         "src/hir/closure/borrowed.rs",
+        "src/hir/closure/composed.rs",
         "src/hir/closure/materialize.rs",
         "src/hir/closure/mutable.rs",
         "src/hir/closure/once.rs",
@@ -4636,9 +4637,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "6ca466694b1238949ffd7a713eab80e18d3fdc8902ef5193248f33b5ce6af0e2",
-      "full_raw_sha256": "5f689e7b25aa88d86a76609fac802d20968c19cb3e4d6e1b304571ad89098452",
-      "full_authenticated_production_sha256": "c7f6fffc4caf5ae257a11a753d77226a1318844cb070807a3c2223d97cd206c5"
+      "full_manifest_sha256": "fa47b2cf1963948d432178806e548ba3f8358b90d0284fd6edbda3543eab47bb",
+      "full_raw_sha256": "47988dbf48695b7ed399e5de12c2e8947bf0d525bbaac21aa2a8db615248ada2",
+      "full_authenticated_production_sha256": "a18871ca542d9520dba7d0cc05da956f4005e3488e9d21380e5938873180b290"
     }
   }
 }

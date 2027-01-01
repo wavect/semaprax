@@ -6,6 +6,7 @@
 mod methods;
 mod modules;
 pub mod reference;
+mod targets;
 pub use modules::{module_review, modules};
 
 use crate::ast::{Program, Span};

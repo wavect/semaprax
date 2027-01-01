@@ -144,6 +144,7 @@ pub(in super::super) static INPUT: Rule = Rule {
         input(At::Host(Op::NetRecv), "net_recv"),
         input(At::Host(Op::HttpsGet), "https_get"),
         input(At::Host(Op::HttpsPost), "https_post"),
+        input(At::Host(Op::HttpsGetRedirect), "https_get_redirect"),
         input(At::Host(Op::ProcessRun), "process_run"),
         input(
             At::Function("core.stdin-stream.chunk"),
@@ -196,6 +197,12 @@ pub(in super::super) static INPUT: Rule = Rule {
         sink(At::Host(Op::NetListen), 0, "net_listen", "a host"),
         sink(At::Host(Op::HttpsGet), 0, "https_get", "a URL"),
         sink(At::Host(Op::HttpsPost), 0, "https_post", "a URL"),
+        sink(
+            At::Host(Op::HttpsGetRedirect),
+            0,
+            "https_get_redirect",
+            "a URL",
+        ),
         sink(
             At::Host(Op::ProcessRun),
             1,

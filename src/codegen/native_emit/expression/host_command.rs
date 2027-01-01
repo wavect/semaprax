@@ -133,6 +133,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     Operation::HttpsGet | Operation::HttpsPost => {
                         self.emit_https_command_expr(expr, call)?
                     }
+                    // Every native entry refuses this earlier; see
+                    // `source_command::refuse_https_redirect`.
+                    Operation::HttpsGetRedirect => {
+                        return Err(backend_error(crate::source_command::HTTPS_REDIRECT_REFUSAL));
+                    }
                     Operation::NetTlsConnect
                     | Operation::NetListen
                     | Operation::NetAccept

@@ -743,7 +743,7 @@ set -- verify --contracts "$demo/app/semaprax.toml" --list-laws --solver "$PYTHO
 "$SPX" "$@" --replay "$demo/laws.json"
 ```
 
-For a manifest the checker requires a current [joined program lock](../../docs/PROJECT-PROGRAM-V1.md#program-instances-v1).
+For a manifest the checker requires a current [joined program lock](../../docs/PROJECT-PROGRAM-V1.md#program-instances-v2).
 It checks the entry graph against its canonical single-module projection
 and matches map and filter instances and callback targets against the
 joined entry inventory. Test-only targets stay outside the proof. Source,

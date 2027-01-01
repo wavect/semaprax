@@ -559,7 +559,8 @@ direct edges for one agent request from a complete checked symbol response.
 For an explicit [module group](EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory),
 `group.py` holds one complete snapshot and invalidates it on any member change.
 `src/editor_sites/modules.rs` uses the workspace verifier on in-memory canonical
-projections and maps resolved names back to the original tokens. `modules.py`
+projections and maps resolved names back to the original tokens. Its sibling
+`targets.rs` finds the functions that a callable local can hold. `modules.py`
 checks the inventory and answers read-only requests. `module_context.py`
 selects a direct neighborhood for a stable identity. `module_tokens.py`
 computes group-bound semantic tokens and structural ranges. `module_rename.py`
@@ -1642,6 +1643,10 @@ charges in memory without claiming generic-journal crash recovery.
 and the reservation trail. It consumes an explicit provider factory and host
 backoff/classification seams; it adds no durable journal or deployment authority.
 `model_budget_policy/durable` derives retained execution and deployment limits.
+`model_budget_policy/request_limits` owns the granted, read-only request
+planning report; the ledger repeats its admission check at dispatch. Its
+`source` child maps that query to an existing typed `yields` request and answer
+and holds no authority of its own.
 `model_routing/engine` is the one deterministic model-routing decision core
 (screen, rules, policy, frozen plans, advisory validation, v2 rendering,
 cache/replay), also mounted as the `publish = false` workspace crate
@@ -3174,6 +3179,10 @@ On Unix, `codegen/native_source_https.rs` emits a bounded request and reply
 protocol on a private duplex descriptor in place of stdin. The native child
 has no HTTP client, and stdout and stderr never enter the request protocol.
 `source_command::validate_https_get` restricts both paths to GET and output.
+`src/network_provider/redirect.rs` owns the caller-selected redirect loop,
+destination authorization and redacted metadata for `https_get_redirect`. The
+fixture, TCP and CLI providers supply only its single-request sender, and
+`source_command::refuse_https_redirect` stops native and Wasm emission.
 The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for

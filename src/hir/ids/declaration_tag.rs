@@ -109,6 +109,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::NetTlsAccept,
             crate::hir::ResolvedHostCommandOperation::HttpsGet,
             crate::hir::ResolvedHostCommandOperation::HttpsPost,
+            crate::hir::ResolvedHostCommandOperation::HttpsGetRedirect,
             crate::hir::ResolvedHostCommandOperation::FileRead,
             crate::hir::ResolvedHostCommandOperation::FileWriteNew,
             crate::hir::ResolvedHostCommandOperation::FileStat,

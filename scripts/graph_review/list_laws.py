@@ -84,7 +84,19 @@ def inventory(graph, nodes, project):
                 and not row["effects"]
                 and row["callback_targets"]
                 == [
-                    dict(root="entry", bindings=[dict(argument=1, target=target)])
+                    dict(
+                        root="entry",
+                        bindings=[
+                            dict(
+                                argument=1,
+                                target=target,
+                                target_kind="function",
+                                resolution="exact",
+                                reason=None,
+                                producers=[],
+                            )
+                        ],
+                    )
                     for target in sorted(t for k, t in calls if k == key)
                 ],
                 "locked list callback inventory mismatch",

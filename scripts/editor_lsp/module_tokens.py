@@ -49,7 +49,7 @@ def answer(
             sources,
             request,
             {
-                "schema": "semaprax.editor-module-review.v1",
+                "schema": "semaprax.editor-module-review.v2",
                 "request": digest(request),
                 "projection": dict(projection),
                 "diagnostics": [],

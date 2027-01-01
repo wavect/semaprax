@@ -74,7 +74,7 @@ def compare(root, before, after):
             if args[0] == "package":
                 page = json.loads(data)
                 if (
-                    page["schema"] != "semaprax.program-instances.v1"
+                    page["schema"] != "semaprax.program-instances.v2"
                     or not page["instances"][0]["entry"]
                 ):
                     raise AssertionError("missing joined instance")

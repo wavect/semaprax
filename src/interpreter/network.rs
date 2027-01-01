@@ -251,6 +251,35 @@ impl<'a> NetworkState<'a> {
             .map_err(|_| http_failure(network_io_ops::HTTP_RESPONSE_TOO_LARGE))?;
         Ok(response)
     }
+
+    fn https_get_redirect(
+        &mut self,
+        url: &[u8],
+        follow: u64,
+        observe: bool,
+        max: u64,
+    ) -> Result<Vec<u8>, Flow> {
+        if url.is_empty() || url.len() > 2_048 || url.contains(&0) {
+            return Err(http_failure(network_io_ops::HTTP_INVALID_URL));
+        }
+        let url =
+            std::str::from_utf8(url).map_err(|_| http_failure(network_io_ops::HTTP_INVALID_URL))?;
+        let too_large = || http_failure(network_io_ops::HTTP_RESPONSE_TOO_LARGE);
+        if max == 0 || max > network_io_ops::MAX_CHUNK_BYTES {
+            return Err(too_large());
+        }
+        let follow = usize::try_from(follow).map_err(|_| too_large())?;
+        let response = self
+            .provider
+            .https_get_redirect(url, follow, observe, max as usize)
+            .map_err(provider_http_failure)?;
+        if response.len() > max as usize {
+            return Err(too_large());
+        }
+        self.charge(response.len()).map_err(|_| too_large())?;
+        Ok(response)
+    }
+
     fn https_post(&mut self, url: &[u8], body: &[u8], max: u64) -> Result<Vec<u8>, Flow> {
         if url.is_empty() || url.len() > 2_048 || url.contains(&0) {
             return Err(http_failure(network_io_ops::HTTP_INVALID_URL));
@@ -448,6 +477,34 @@ impl Evaluator<'_> {
                 if next_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES {
                     return Err(http_failure(network_io_ops::HTTP_RESPONSE_TOO_LARGE));
                 }
+                self.next_byte_allocation = next_count;
+                self.allocated_byte_payload = next_payload;
+                Ok(Value::Bytes(OwnedBytesValue {
+                    allocation: next_count,
+                    bytes: Arc::<[u8]>::from(response).into(),
+                }))
+            }
+            (
+                Operation::HttpsGetRedirect,
+                [Value::BorrowedSlice(url), Value::Usize(follow), Value::Bool(observe), Value::Usize(max)],
+            ) => {
+                let too_large = || http_failure(network_io_ops::HTTP_RESPONSE_TOO_LARGE);
+                let fits = |length: u64| {
+                    self.allocated_byte_payload
+                        .checked_add(length)
+                        .filter(|next| {
+                            *next <= crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES
+                        })
+                };
+                // Reserve the site and the largest payload before any request.
+                let next_count = self
+                    .next_byte_allocation
+                    .checked_add(1)
+                    .filter(|next| *next <= crate::byte_data_capacity::MAX_BYTES_COPY_SITES)
+                    .ok_or_else(too_large)?;
+                fits(*max).ok_or_else(too_large)?;
+                let response = network.https_get_redirect(url.bytes(), *follow, *observe, *max)?;
+                let next_payload = fits(response.len() as u64).ok_or_else(too_large)?;
                 self.next_byte_allocation = next_count;
                 self.allocated_byte_payload = next_payload;
                 Ok(Value::Bytes(OwnedBytesValue {

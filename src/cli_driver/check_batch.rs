@@ -628,7 +628,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             let mut out = Response::default();
             let receipt = if review {
                 let (projection, diagnostics) = semaprax::editor_sites::module_review(&sources);
-                serde_json::json!({"schema":"semaprax.editor-module-review.v1",
+                serde_json::json!({"schema":"semaprax.editor-module-review.v2",
                     "request":format!("sha256:{hash:x}"),"projection":projection,"diagnostics":diagnostics})
             } else {
                 serde_json::json!({"schema":"semaprax.editor-modules.v1",

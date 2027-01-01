@@ -144,9 +144,9 @@ the exact entry map and filter bindings to the solver. A test-only binding
 can invalidate a stale lock but receives no entry proof. The result covers
 the selected list laws and does not attest to unrelated program behavior.
 
-### Program Instances v1
+### Program Instances v2
 
-`semaprax.program-instances.v1` identifies the template's source module,
+`semaprax.program-instances.v2` identifies the template's source module,
 path and line. Its `lock_digest` is recomputed from held inputs even when
 there is no lock file. Each row gives the derived instance ID, ordered
 type identity keys, effects and separate `entry` and `test` flags.
@@ -154,12 +154,34 @@ Entry roots include main and Web exports. Test roots include test main,
 cases and laws. These flags describe structural reachability. An untaken
 branch may contribute a call.
 
-`callback_targets` groups exact bindings by root and call context. Each
-binding pairs a zero-based argument position with a persistent target ID.
-The traversal follows directly named functions, immutable local aliases
-and forwarded callback parameters. Computed or unresolved callable flow,
-closures and unsupported intrinsic calls can give `SPX-G227`. A reachable
-function with a compatible type alone supplies no evidence of a binding.
+`callback_targets` groups whole binding vectors by root and call context.
+Each binding has a zero-based `argument`, a `target`, its `target_kind`
+and a `resolution`:
+
+- `exact`: this call context passes only this target if it runs.
+- `possible`: a selection on the way had several targets. Conditions are
+  not evaluated, so `if true` is also a selection.
+- `unknown`: the analysis cannot follow the value. `target` is null and
+  `reason` says why. No compatible function is offered in its place.
+
+The analysis follows named functions, closures, immutable locals, `if`,
+`match`, blocks, early `return`, forwarded parameters and functions that
+return a callable. `producers` lists the calls that returned the value,
+innermost first, with callee and source position. A closure target is the
+revision-scoped identity of its creation site. Captured scalar values are
+not reported. Two uses of one binding stay correlated: passing `chosen`
+twice never mixes its targets. Two separate selections are combined
+freely, also when they test the same condition.
+
+`unresolved` lists reachable invocations without a known target and
+compiler operations that take a callback. `callable_flow` is then `open`
+for that root, and the page may omit instances reached through them.
+A missing row proves absence only when the root is `closed`. Mutable
+callable locals and affine or mutable closures are unresolved. A target
+or instance that disagrees with its checked declaration, and a call that
+the joined inventory does not support, give `SPX-G227`. The list-law
+checker refuses an open entry and accepts only `exact` named callbacks.
+
 `--require` checks the exact template and instance in the entry closure.
 A test-only instance fails that check.
 
@@ -167,11 +189,14 @@ Results are sorted by instance ID. Use `--cursor` with the returned
 `next_cursor`, the same template and the same page size. Cursors bind
 the offset and lock digest. Stale or mismatched cursors give `SPX-G229`.
 Page size is 1 to 128, default 32, with a 1 MiB CLI report ceiling.
-Each traversal allows up to 4,096 states and 131,072 visited expressions.
+Each traversal allows up to 4,096 states and 131,072 visited expressions,
+256 alternatives per value, block or argument vector and 128 nested flow
+steps. Exceeding a bound gives `SPX-G228` without a partial page.
 The inventory supplies no image handles or execution authority.
 
 Focused regressions live in [generic callback dependencies](../tests/project/generic_callback_dependency.rs)
-and [joined instances](../tests/project/joined_instances.rs).
+and [joined instances](../tests/project/joined_instances.rs), including
+[computed callbacks](../tests/project/joined_instances/computed.rs).
 
 ## Tests
 

@@ -3,8 +3,9 @@
 //! provider usage observations. Reservations remain spent even if a later
 //! gate refuses. This retained hook is not a crash-recovery journal.
 use super::{
-    AttemptKind, AttemptRequest, AttemptReservation, EffectiveModelBudget, ModelPolicyLedger,
-    ProviderPolicy, ProviderSlot,
+    AttemptKind, AttemptRequest, AttemptReservation, EffectiveModelBudget, ModelLimitGrant,
+    ModelLimitQuery, ModelLimitRefusal, ModelPolicyLedger, ModelRequestLimits, ProviderPolicy,
+    ProviderSlot,
 };
 use crate::agent_runtime::AgentCancellation;
 use crate::live_invocation::budget::{InvocationClock, DEADLINE_EXCEEDED, RESERVATION_MISMATCH};
@@ -95,6 +96,25 @@ impl<'a> LiveModelPolicyHook<'a> {
             cancellation,
             reservations: Vec::new(),
         })
+    }
+
+    /// Attaches granted metadata for this hook's one provider.
+    pub fn with_model_limits(mut self, grant: ModelLimitGrant) -> Result<Self, ModelLimitRefusal> {
+        self.ledger = self.ledger.with_model_limits(grant)?;
+        Ok(self)
+    }
+
+    /// Plans the next fresh turn from the policy ledger. The inner work hook
+    /// is not queried and may still refuse at reservation.
+    pub fn request_limits(
+        &self,
+        name: &str,
+        output_reservation: u64,
+    ) -> Result<ModelRequestLimits, ModelLimitRefusal> {
+        self.ledger.request_limits(
+            self.cancellation,
+            &ModelLimitQuery::fresh(name, output_reservation),
+        )
     }
 
     pub fn reservations(&self) -> &[LivePolicyReservation] {

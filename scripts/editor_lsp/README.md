@@ -316,9 +316,11 @@ uses the existing `modules` compiler request. To include function values
 and compiler diagnostics, set `semapraxModuleProfile` to `"review"` next
 to `semapraxModules` in `initializationOptions`. This requires a compiler
 supporting `moduleReview`. The selected profile stays fixed for the session.
-An indirect call needs an immutable local initialized directly from a
-checked function reference. For imported functions, put this binding in
-the outer function body. Other indirect or closure shapes fail closed.
+Calls through locals follow immutable aliases and branches. An ambiguous call
+offers [all its targets](../../docs/EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename),
+and a callback parameter is reported as dynamic. Bind each imported function to
+an immutable local in the outer function body before a branch selects it.
+Closures fail closed.
 Local alias spelling is retained.
 Group navigation, call hierarchy, highlights, document and workspace symbols,
 semantic tokens, selection and folding ranges, and checked rename use the

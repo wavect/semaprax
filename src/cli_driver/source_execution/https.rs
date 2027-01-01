@@ -1,12 +1,17 @@
 //! Single-file GET policy lives in the invoking CLI, shared by both engines.
-//! Fixture mode never creates a transport. Neither path follows redirects.
+//! Fixture mode never creates a transport. `https_get` never follows redirects.
+//! `https_get_redirect` follows only what the program asks for, and only to
+//! granted hosts. The native engine refuses it.
 
 use super::*;
 use cli::execution::HttpsOptions;
-use semaprax::https_client::{HttpsClient, HttpsError};
+use semaprax::https_client::{HttpsClient, HttpsError, MAX_HTTPS_REDIRECTS};
+use semaprax::network_provider::redirect::{
+    fetch, fixture_response, RedirectAuthority, RedirectPolicy,
+};
 use semaprax::network_provider::{
-    FixtureNetworkProvider, HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection,
-    WaitState, MAX_NETWORK_FIXTURE_BYTES,
+    DeadlinePolicy, FixtureNetworkProvider, HttpFailure, NetworkFailure, NetworkProvider,
+    ProviderConnection, WaitState, MAX_NETWORK_FIXTURE_BYTES,
 };
 
 pub(super) fn admit(program: &semaprax::ast::Program, granted: bool, json: bool) -> Result<(), u8> {
@@ -203,6 +208,45 @@ impl NetworkProvider for Provider {
         Ok(response)
     }
 
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        if !(1..=65_536).contains(&max) || self.remaining == 0 {
+            return Err(HttpFailure::ResponseTooLarge);
+        }
+        let max = max.min(self.remaining);
+        let origins: Vec<&str> = self.origins.iter().map(reqwest::Url::as_str).collect();
+        let authority = RedirectAuthority::new(&origins, MAX_HTTPS_REDIRECTS)?;
+        let policy = RedirectPolicy { follow, observe };
+        let deadline = DeadlinePolicy::default().start();
+        let transport = &mut self.transport;
+        let response = fetch(
+            url,
+            policy,
+            max,
+            &authority,
+            &deadline,
+            |url, max, remaining| match &mut *transport {
+                Transport::Fixture(fixture) => {
+                    fixture_response(&fixture.https_get(url.as_str(), max)?)
+                }
+                Transport::Live(client) => {
+                    client.get_hop(url.clone(), max, remaining).map_err(failure)
+                }
+            },
+        )?
+        .canonical_http1_bytes(max)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(response.len())
+            .ok_or(HttpFailure::ResponseTooLarge)?;
+        Ok(response)
+    }
+
     fn connect(&mut self, _: &str, _: u16) -> Result<ProviderConnection, NetworkFailure> {
         Err(NetworkFailure::AuthorityDenied)
     }
@@ -367,6 +411,27 @@ mod tests {
         }
         assert_eq!(host.https_get(URL, 1024).unwrap(), OK.as_bytes());
         assert_eq!(host.remaining, 0);
+    }
+
+    #[test]
+    fn redirect_control_uses_the_cli_grants_and_budget() {
+        let reply = "HTTP/1.1 302 Found\r\nlocation: https://other.test/?t=secret\r\n\r\n";
+        let mut host = provider(reply, 1024);
+        let observed = host.https_get_redirect(URL, 0, true, 4096).unwrap();
+        assert_eq!(host.remaining, 1024 - observed.len());
+        let text = String::from_utf8(observed).unwrap();
+        assert!(text.contains("x-semaprax-destination-origin: https://other.test\r\n"));
+        assert!(text.contains("x-semaprax-destination-authorized: false\r\n"));
+        assert!(!text.contains("secret"));
+        // Following needs a grant for the destination as well.
+        let mut host = provider(reply, 1024);
+        assert_eq!(
+            host.https_get_redirect(URL, 1, false, 1024),
+            Err(HttpFailure::AuthorityDenied)
+        );
+        // The plain GET still refuses every redirect.
+        let mut host = provider(reply, 1024);
+        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::AuthorityDenied));
     }
 
     #[test]

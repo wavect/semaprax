@@ -50,6 +50,8 @@ pub struct TcpNetworkProvider {
     https_client: Option<crate::https_client::HttpsClient>,
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
     https_post_origins: Vec<reqwest::Url>,
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    https_redirect: Option<super::redirect::RedirectAuthority>,
 }
 
 /// One established transport. The TLS variants keep the connection and the
@@ -151,6 +153,8 @@ impl Default for TcpNetworkProvider {
             https_client,
             #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
             https_post_origins: Vec::new(),
+            #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+            https_redirect: None,
         }
     }
 }
@@ -178,6 +182,45 @@ impl TcpNetworkProvider {
     pub fn set_https_post_origins(&mut self, origins: &[&str]) -> Result<(), HttpFailure> {
         self.https_post_origins = parse_https_post_origins(origins)?;
         Ok(())
+    }
+
+    /// Authorize the origins and redirect ceiling of `https_get_redirect`.
+    /// Without this every such request is denied. `https_get` is unaffected.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn set_https_redirect_authority(&mut self, authority: super::redirect::RedirectAuthority) {
+        self.https_redirect = Some(authority);
+    }
+
+    /// GET under an explicit redirect policy and one aggregate deadline that
+    /// covers every hop.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn https_get_with_redirect_policy(
+        &self,
+        url: &str,
+        policy: super::redirect::RedirectPolicy,
+        max: usize,
+    ) -> Result<super::redirect::RedirectResponse, HttpFailure> {
+        let authority = self
+            .https_redirect
+            .as_ref()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let client = self
+            .https_client
+            .as_ref()
+            .ok_or(HttpFailure::TransportFailed)?;
+        let deadline = self.policy.start();
+        super::redirect::fetch(
+            url,
+            policy,
+            max,
+            authority,
+            &deadline,
+            |url, max, remaining| {
+                client
+                    .get_hop(url.clone(), max, remaining)
+                    .map_err(map_https_error)
+            },
+        )
     }
 
     /// Create a provider with an explicitly constructed Rustls client policy.
@@ -423,7 +466,7 @@ pub fn client_tls_config_trusting(
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
-fn parse_https_post_origins(origins: &[&str]) -> Result<Vec<reqwest::Url>, HttpFailure> {
+pub(super) fn parse_https_post_origins(origins: &[&str]) -> Result<Vec<reqwest::Url>, HttpFailure> {
     if origins.len() > MAX_HTTPS_POST_ORIGINS {
         return Err(HttpFailure::AuthorityDenied);
     }
@@ -512,6 +555,19 @@ impl NetworkProvider for TcpNetworkProvider {
             .as_ref()
             .ok_or(HttpFailure::TransportFailed)?;
         client.get_canonical(url, max).map_err(map_https_error)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        let policy = super::redirect::RedirectPolicy { follow, observe };
+        self.https_get_with_redirect_policy(url, policy, max)?
+            .canonical_http1_bytes(max)
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]

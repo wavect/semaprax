@@ -244,6 +244,33 @@ pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     validate_authority_inner(program, true, true, false, false)
 }
 
+pub(crate) const HTTPS_REDIRECT_REFUSAL: &str = "`https_get_redirect` runs only in the hosted interpreter and in `semaprax run` without `--native`; this target has no redirect-control adapter";
+
+/// Refuse a target without a redirect-control adapter before it emits
+/// anything, rather than running the call under that target's fixed policy.
+pub(crate) fn refuse_https_redirect(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let functions = program.functions.iter().chain(
+        program
+            .function_instances
+            .iter()
+            .map(|instance| &instance.function),
+    );
+    let mut found = false;
+    for function in functions {
+        crate::hir::function_value::walk(function, |expression| {
+            found |= matches!(
+                &expression.kind,
+                ResolvedExprKind::HostCommandCall(call)
+                    if call.operation == ResolvedHostCommandOperation::HttpsGetRedirect
+            );
+        });
+    }
+    if found {
+        return Err(Diagnostic::io("SPX-B103", HTTPS_REDIRECT_REFUSAL));
+    }
+    Ok(())
+}
+
 fn validate_authority_inner(
     program: &ResolvedProgram,
     selected: bool,
@@ -288,6 +315,7 @@ fn validate_authority_inner(
                 let base = if https {
                     match call.operation {
                         ResolvedHostCommandOperation::HttpsGet
+                        | ResolvedHostCommandOperation::HttpsGetRedirect
                         | ResolvedHostCommandOperation::StderrWrite => true,
                         ResolvedHostCommandOperation::StdoutAppend
                         | ResolvedHostCommandOperation::StderrAppend => false,

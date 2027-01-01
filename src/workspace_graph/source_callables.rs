@@ -117,6 +117,73 @@ pub(crate) fn checked_source_callable_closures(
     Ok(closures)
 }
 
+/// Reconstruct import uses from authored lexical scopes before consulting HIR.
+/// A call through a local still consumes a call ordinal. Only an unshadowed
+/// alias can contribute an import edge. A value reference is evidence for
+/// HIR comparison alone, never an invocation or effect requirement.
+pub(super) fn visit_import_sites<T>(
+    expression: &Expr,
+    root: &str,
+    params: &[crate::ast::Param],
+    imports: &BTreeMap<&str, T>,
+    references: bool,
+    visit: &mut impl FnMut(Option<&T>, &str) -> Result<(), Vec<Diagnostic>>,
+) -> Result<(), Vec<Diagnostic>> {
+    // Record only binders with an imported spelling. Use the structural
+    // path, never client-supplied source coordinates, to establish scope.
+    let mut scopes = BTreeMap::<&str, BTreeMap<String, usize>>::new();
+    visit_ast_expression_sites(expression, root, &mut |expr, path| {
+        let name = match &expr.kind {
+            ExprKind::Block { statements, .. } => {
+                for (index, statement) in statements.iter().enumerate() {
+                    let crate::ast::Statement::Let { name, .. } = statement else {
+                        continue;
+                    };
+                    if let Some((&alias, _)) = imports.get_key_value(name.as_str()) {
+                        reserve_builder_structure(std::mem::size_of::<(
+                            &str,
+                            BTreeMap<String, usize>,
+                            String,
+                            usize,
+                        )>())?;
+                        scopes
+                            .entry(alias)
+                            .or_default()
+                            .entry(crate::bounded_output::budgeted_clone(path))
+                            .or_insert(index);
+                    }
+                }
+                return Ok(());
+            }
+            ExprKind::Call { name, .. } => name,
+            ExprKind::Var(name) if references => name,
+            _ => return Ok(()),
+        };
+        let target = imports.get(name.as_str()).filter(|_| {
+            !params.iter().any(|param| param.name == *name)
+                && !scopes.get(name.as_str()).is_some_and(|bindings| {
+                    // Probe ancestors only. Sibling blocks can reuse the same
+                    // name without making a lookup linear in all previous lets.
+                    path.match_indices('.').any(|(offset, _)| {
+                        let Some(index) = bindings.get(&path[..offset]) else {
+                            return false;
+                        };
+                        let segment = path[offset + 1..].split('.').next().unwrap_or_default();
+                        segment == "tail"
+                            || segment
+                                .strip_prefix('s')
+                                .and_then(|n| n.parse::<usize>().ok())
+                                .is_some_and(|statement| statement > *index)
+                    })
+                })
+        });
+        if target.is_some() || matches!(expr.kind, ExprKind::Call { .. }) {
+            visit(target, path)?;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn visit_ast_call_sites(
     expression: &Expr,
     path: &str,

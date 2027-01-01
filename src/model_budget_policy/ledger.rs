@@ -37,8 +37,9 @@ use crate::agent_runtime::AgentCancellation;
 use crate::live_invocation::budget::InvocationClock;
 
 use super::classification::{retry_is_permitted, AttemptOutcomeClass};
-use super::limits::EffectiveModelBudget;
+use super::limits::{EffectiveModelBudget, ModelBudgetLimits};
 use super::provider_policy::{ProviderPolicy, ProviderRefusal};
+use super::request_limits::{ModelLimitGrant, ModelLimitRefusal};
 
 /// What kind of attempt one [`AttemptRequest`] describes. Every kind
 /// produces its own distinct, uniquely ordinaled [`AttemptReservation`] —
@@ -128,6 +129,13 @@ pub enum AttemptRefusal {
     /// This attempt alone would exceed the per-attempt output-token
     /// ceiling.
     OutputTokensExceeded { requested: u64, max: u64 },
+    /// This attempt alone would exceed a known provider ceiling from the
+    /// attached [`ModelLimitGrant`].
+    ProviderTokensExceeded {
+        dimension: &'static str,
+        requested: u64,
+        max: u64,
+    },
     /// This attempt would push the cumulative context+output token total
     /// past `max_aggregate_tokens`.
     AggregateTokensExhausted { requested: u64, remaining: u64 },
@@ -164,6 +172,7 @@ pub struct ModelPolicyLedger<'a> {
     cost_committed_micros: i64,
     next_ordinal: u64,
     usage: Vec<AttemptUsage>,
+    model_limits: Option<ModelLimitGrant>,
 }
 
 impl<'a> ModelPolicyLedger<'a> {
@@ -199,7 +208,25 @@ impl<'a> ModelPolicyLedger<'a> {
             cost_committed_micros: 0,
             next_ordinal: 0,
             usage: Vec::new(),
+            model_limits: None,
         }
+    }
+
+    /// Attaches host-granted model metadata. This enables
+    /// [`Self::request_limits`] for exactly those models and makes their known
+    /// provider ceilings binding on every later reservation.
+    pub fn with_model_limits(mut self, grant: ModelLimitGrant) -> Result<Self, ModelLimitRefusal> {
+        grant.check_policy(&self.providers)?;
+        self.model_limits = Some(grant);
+        Ok(self)
+    }
+
+    pub(super) fn model_limits(&self) -> Option<&ModelLimitGrant> {
+        self.model_limits.as_ref()
+    }
+
+    pub(super) fn limits(&self) -> ModelBudgetLimits {
+        self.limits.limits()
     }
 
     /// Reconstructs a ledger's committed counters from an already-durable
@@ -301,15 +328,16 @@ impl<'a> ModelPolicyLedger<'a> {
         }
     }
 
-    /// Admits or refuses one attempt against every #179 budget dimension
-    /// this ledger tracks, committing nonrefundably on admission.
-    /// Cancellation is checked strictly first: a cancelled call costs
-    /// nothing, not even a call-count unit.
-    pub fn reserve_attempt(
-        &mut self,
+    /// Checks one attempt against every #179 budget dimension without
+    /// committing anything, and returns its total tokens. Shared by
+    /// [`Self::reserve_attempt`] and the read-only planning query so the two
+    /// cannot disagree. Cancellation is checked strictly first: a cancelled
+    /// call costs nothing, not even a call-count unit.
+    pub(super) fn check_attempt(
+        &self,
         cancellation: &AgentCancellation,
         request: &AttemptRequest,
-    ) -> Result<AttemptReservation, AttemptRefusal> {
+    ) -> Result<u64, AttemptRefusal> {
         if cancellation.is_cancelled() {
             return Err(AttemptRefusal::Cancelled);
         }
@@ -367,6 +395,13 @@ impl<'a> ModelPolicyLedger<'a> {
                 max: limits.max_output_tokens,
             });
         }
+        if let Some(model) = self
+            .model_limits
+            .as_ref()
+            .and_then(|grant| grant.for_provider(&request.provider_id))
+        {
+            model.check(request.context_tokens, request.requested_output_tokens)?;
+        }
         let requested_tokens = request
             .context_tokens
             .checked_add(request.requested_output_tokens)
@@ -394,6 +429,17 @@ impl<'a> ModelPolicyLedger<'a> {
                 remaining: remaining_cost,
             });
         }
+        Ok(requested_tokens)
+    }
+
+    /// Admits or refuses one attempt, committing nonrefundably on admission.
+    /// Every limit is checked here again, whatever an earlier query reported.
+    pub fn reserve_attempt(
+        &mut self,
+        cancellation: &AgentCancellation,
+        request: &AttemptRequest,
+    ) -> Result<AttemptReservation, AttemptRefusal> {
+        let requested_tokens = self.check_attempt(cancellation, request)?;
 
         // Every check passed: commit nonrefundably, in the same call,
         // before returning `Ok` — matching `CumulativeBudgetLedger::

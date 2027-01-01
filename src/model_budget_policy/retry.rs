@@ -16,9 +16,8 @@ use crate::live_invocation::{
 };
 use crate::provider_adapter_sdk::bridge::adapter_request_for;
 use crate::provider_adapter_sdk::{
-    negotiate, AdapterEvent, AdapterInvocationCapability, AdapterPoll, AdapterRefusal,
-    AdapterRequest, AdapterUsage, NegotiationRefusal, ProviderAdapter, RequiredCapabilities,
-    StructuredOutputMode,
+    AdapterEvent, AdapterInvocationCapability, AdapterPoll, AdapterRefusal, AdapterRequest,
+    AdapterUsage, NegotiationRefusal, ProviderAdapter, RequiredCapabilities, StructuredOutputMode,
 };
 
 use super::{
@@ -241,6 +240,11 @@ pub enum SchedulerRefusal {
     Backoff(RetryBackoffRefusal),
     Factory(AdapterFactoryRefusal),
     Negotiation(NegotiationRefusal),
+    ProviderTokenCeiling {
+        dimension: &'static str,
+        requested: u64,
+        max: u64,
+    },
     ProviderProfileMismatch {
         selected: String,
         declared: String,
@@ -820,18 +824,13 @@ impl<'a> RetryFailoverScheduler<'a> {
         }
         if let Some(expected) = expected_model {
             if let Err(refusal) =
-                durable::require_model_identity(adapter.as_ref(), provider_id, expected)
+                durable::require_deployed_model(adapter.as_ref(), provider_id, expected, plan)
             {
                 return failed(AttemptOutcomeClass::NotDispatched, None, 0, Some(refusal));
             }
         }
-        if let Err(refusal) = negotiate(adapter.capabilities(), &plan.required) {
-            return failed(
-                AttemptOutcomeClass::NotDispatched,
-                None,
-                0,
-                Some(SchedulerRefusal::Negotiation(refusal)),
-            );
+        if let Err(refusal) = durable::require_adapter_limits(adapter.capabilities(), plan) {
+            return failed(AttemptOutcomeClass::NotDispatched, None, 0, Some(refusal));
         }
         if self.cancellation.is_cancelled() {
             return failed(

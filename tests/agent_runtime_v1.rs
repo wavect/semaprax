@@ -863,6 +863,9 @@ mod source_agent_embedded;
 #[path = "agent_runtime_v1/runtime_routing.rs"]
 mod runtime_routing;
 
+#[path = "agent_runtime_v1/model_request_limits.rs"]
+mod model_request_limits;
+
 #[path = "agent_runtime_v1/runtime_reroute.rs"]
 mod runtime_reroute;
 

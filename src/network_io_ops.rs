@@ -32,6 +32,8 @@ pub(crate) const NET_TLS_ACCEPT_NAME: &str = "net_tls_accept";
 pub(crate) const HTTPS_POST_NAME: &str = "https_post";
 pub(crate) const HTTPS_POST_ID: &str = "core.host.https-post";
 pub(crate) const HTTPS_GET_NAME: &str = "https_get";
+pub(crate) const HTTPS_GET_REDIRECT_NAME: &str = "https_get_redirect";
+pub(crate) const HTTPS_GET_REDIRECT_ID: &str = "core.host.https-get-redirect";
 
 pub(crate) const NET_CONNECT_ID: &str = "core.host.net-connect";
 pub(crate) const NET_SEND_ID: &str = "core.host.net-send";
@@ -138,7 +140,7 @@ pub(crate) const WAIT_READABLE: u64 = 1;
 pub(crate) const WAIT_CLOSED: u64 = 2;
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const OPERATIONS: [ResolvedHostCommandOperation; 13] = [
+pub(crate) const OPERATIONS: [ResolvedHostCommandOperation; 14] = [
     ResolvedHostCommandOperation::NetConnect,
     ResolvedHostCommandOperation::NetSend,
     ResolvedHostCommandOperation::NetRecv,
@@ -152,6 +154,7 @@ pub(crate) const OPERATIONS: [ResolvedHostCommandOperation; 13] = [
     ResolvedHostCommandOperation::NetTlsAccept,
     ResolvedHostCommandOperation::HttpsGet,
     ResolvedHostCommandOperation::HttpsPost,
+    ResolvedHostCommandOperation::HttpsGetRedirect,
 ];
 
 pub(crate) const fn is_network(op: ResolvedHostCommandOperation) -> bool {
@@ -170,13 +173,16 @@ pub(crate) const fn is_network(op: ResolvedHostCommandOperation) -> bool {
             | ResolvedHostCommandOperation::NetTlsAccept
             | ResolvedHostCommandOperation::HttpsGet
             | ResolvedHostCommandOperation::HttpsPost
+            | ResolvedHostCommandOperation::HttpsGetRedirect
     )
 }
 
 pub(crate) const fn is_http(op: ResolvedHostCommandOperation) -> bool {
     matches!(
         op,
-        ResolvedHostCommandOperation::HttpsGet | ResolvedHostCommandOperation::HttpsPost
+        ResolvedHostCommandOperation::HttpsGet
+            | ResolvedHostCommandOperation::HttpsPost
+            | ResolvedHostCommandOperation::HttpsGetRedirect
     )
 }
 
@@ -206,6 +212,7 @@ pub(crate) fn by_name(name: &str) -> Option<ResolvedHostCommandOperation> {
         NET_TLS_ACCEPT_NAME => Some(ResolvedHostCommandOperation::NetTlsAccept),
         HTTPS_GET_NAME => Some(ResolvedHostCommandOperation::HttpsGet),
         HTTPS_POST_NAME => Some(ResolvedHostCommandOperation::HttpsPost),
+        HTTPS_GET_REDIRECT_NAME => Some(ResolvedHostCommandOperation::HttpsGetRedirect),
         _ => None,
     }
 }
@@ -225,6 +232,7 @@ pub(crate) fn by_id(id: &str) -> Option<ResolvedHostCommandOperation> {
         NET_TLS_ACCEPT_ID => Some(ResolvedHostCommandOperation::NetTlsAccept),
         HTTPS_GET_ID => Some(ResolvedHostCommandOperation::HttpsGet),
         HTTPS_POST_ID => Some(ResolvedHostCommandOperation::HttpsPost),
+        HTTPS_GET_REDIRECT_ID => Some(ResolvedHostCommandOperation::HttpsGetRedirect),
         _ => None,
     }
 }
@@ -246,6 +254,7 @@ pub(crate) const fn name(op: ResolvedHostCommandOperation) -> &'static str {
         ResolvedHostCommandOperation::NetTlsAccept => NET_TLS_ACCEPT_NAME,
         ResolvedHostCommandOperation::HttpsGet => HTTPS_GET_NAME,
         ResolvedHostCommandOperation::HttpsPost => HTTPS_POST_NAME,
+        ResolvedHostCommandOperation::HttpsGetRedirect => HTTPS_GET_REDIRECT_NAME,
         _ => unreachable!(),
     }
 }
@@ -265,6 +274,7 @@ pub(crate) const fn id(op: ResolvedHostCommandOperation) -> &'static str {
         ResolvedHostCommandOperation::NetTlsAccept => NET_TLS_ACCEPT_ID,
         ResolvedHostCommandOperation::HttpsGet => HTTPS_GET_ID,
         ResolvedHostCommandOperation::HttpsPost => HTTPS_POST_ID,
+        ResolvedHostCommandOperation::HttpsGetRedirect => HTTPS_GET_REDIRECT_ID,
         _ => unreachable!(),
     }
 }
@@ -284,9 +294,9 @@ pub(crate) const fn effect(op: ResolvedHostCommandOperation) -> &'static str {
         ResolvedHostCommandOperation::NetRecv
         | ResolvedHostCommandOperation::NetStreamStdout
         | ResolvedHostCommandOperation::NetWait => NETWORK_READ_EFFECT,
-        ResolvedHostCommandOperation::HttpsGet | ResolvedHostCommandOperation::HttpsPost => {
-            NETWORK_HTTP_EFFECT
-        }
+        ResolvedHostCommandOperation::HttpsGet
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect => NETWORK_HTTP_EFFECT,
         _ => unreachable!(),
     }
 }
@@ -318,6 +328,7 @@ pub(crate) const fn arity(op: ResolvedHostCommandOperation) -> usize {
         | ResolvedHostCommandOperation::NetWait => 2,
         ResolvedHostCommandOperation::HttpsGet => 2,
         ResolvedHostCommandOperation::HttpsPost => 3,
+        ResolvedHostCommandOperation::HttpsGetRedirect => 4,
         _ => unreachable!(),
     }
 }
@@ -326,7 +337,8 @@ pub(crate) const fn ast_return_type(op: ResolvedHostCommandOperation) -> Type {
     match op {
         ResolvedHostCommandOperation::NetRecv
         | ResolvedHostCommandOperation::HttpsGet
-        | ResolvedHostCommandOperation::HttpsPost => Type::Bytes,
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect => Type::Bytes,
         _ => Type::Usize,
     }
 }
@@ -335,7 +347,8 @@ pub(crate) const fn return_type(op: ResolvedHostCommandOperation) -> ResolvedTyp
     match op {
         ResolvedHostCommandOperation::NetRecv
         | ResolvedHostCommandOperation::HttpsGet
-        | ResolvedHostCommandOperation::HttpsPost => ResolvedType::Bytes,
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect => ResolvedType::Bytes,
         _ => ResolvedType::Usize,
     }
 }
@@ -344,7 +357,8 @@ pub(crate) const fn result_ownership(op: ResolvedHostCommandOperation) -> Owners
     match op {
         ResolvedHostCommandOperation::NetRecv
         | ResolvedHostCommandOperation::HttpsGet
-        | ResolvedHostCommandOperation::HttpsPost => OwnershipMode::Own,
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect => OwnershipMode::Own,
         _ => OwnershipMode::Value,
     }
 }
@@ -358,6 +372,7 @@ pub(crate) const fn admitted_in_while(op: ResolvedHostCommandOperation) -> bool 
         ResolvedHostCommandOperation::NetRecv
             | ResolvedHostCommandOperation::HttpsGet
             | ResolvedHostCommandOperation::HttpsPost
+            | ResolvedHostCommandOperation::HttpsGetRedirect
     )
 }
 
@@ -394,6 +409,12 @@ const fn param_types(
             ("body", ParamMode::Borrow, Type::SliceU8),
             ("max", ParamMode::Value, Type::Usize),
         ],
+        ResolvedHostCommandOperation::HttpsGetRedirect => &[
+            ("url", ParamMode::Borrow, Type::SliceU8),
+            ("follow", ParamMode::Value, Type::Usize),
+            ("observe", ParamMode::Value, Type::Bool),
+            ("max", ParamMode::Value, Type::Usize),
+        ],
         ResolvedHostCommandOperation::HttpsGet => &[
             ("url", ParamMode::Borrow, Type::SliceU8),
             ("max", ParamMode::Value, Type::Usize),
@@ -422,6 +443,7 @@ pub(crate) fn accepts_resolved(
     param_types(op)
         .get(index)
         .is_some_and(|(_, _, expected)| match expected {
+            Type::Bool => *ty == ResolvedType::Bool,
             Type::Usize => *ty == ResolvedType::Usize,
             Type::SliceU8 => *ty == ResolvedType::SliceU8,
             _ => false,
@@ -453,7 +475,8 @@ mod tests {
             assert!(
                 id(op).starts_with("core.host.net-")
                     || id(op) == HTTPS_GET_ID
-                    || id(op) == HTTPS_POST_ID,
+                    || id(op) == HTTPS_POST_ID
+                    || id(op) == HTTPS_GET_REDIRECT_ID,
                 "unexpected network operation id: {}",
                 id(op)
             );

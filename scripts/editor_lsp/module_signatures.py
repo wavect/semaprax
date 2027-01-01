@@ -181,8 +181,9 @@ def _sites(sources, report, doc, signatures_dict):
         barrier = (row, tokens[op][1], tokens[close][1], None, None)
         if (
             angles[close] != angles[op + 1]
-            or row["target"] not in signatures_dict
+            # An indirect row has a target list and no single signature.
             or ordinal >= len(report["calls"])
+            or row["target"] not in signatures_dict
         ):
             out.append(barrier)
             continue

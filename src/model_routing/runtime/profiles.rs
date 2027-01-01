@@ -7,8 +7,12 @@ use serde_json::{json, Value};
 
 use super::error::RuntimeRoutingError;
 use crate::agent_deployment::{bind_agent_deployment, BoundAgentDeployment};
+use crate::agent_runtime::AgentCancellation;
+use crate::live_invocation::InvocationClock;
 use crate::model_budget_policy::{
-    DurablePolicyBinding, EffectiveModelBudget, ProviderPolicy, ProviderSlot,
+    DurablePolicyBinding, EffectiveModelBudget, ModelLimitGrant, ModelLimitMetadata,
+    ModelLimitQuery, ModelLimitRefusal, ModelPolicyLedger, ModelRequestLimits, ProviderPolicy,
+    ProviderSlot,
 };
 use crate::model_routing::engine::json;
 use crate::model_routing::engine::{Destination, Modality, ModelPlan, RoutePolicy};
@@ -97,6 +101,51 @@ impl ApprovedProfile {
     }
     pub fn model(&self) -> &ProfileModel {
         &self.model
+    }
+
+    /// Plans the first request of a new invocation on this approved profile.
+    /// The profile alias names its primary model. Deployments declare a
+    /// context ceiling but no output ceiling, so the latter is unknown and the
+    /// output reservation counts against the context window.
+    /// Dispatch binds and checks the policy again.
+    pub fn request_limits(
+        &self,
+        query: &ModelLimitQuery<'_>,
+        started_at_millis: i64,
+        clock: &dyn InvocationClock,
+        cancellation: &AgentCancellation,
+    ) -> Result<ModelRequestLimits, ModelLimitRefusal> {
+        let models = self
+            .deployment
+            .model_selections()
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.policy.slot(*index).is_some_and(|slot| slot.authorized))
+            .map(|(index, row)| ModelLimitMetadata {
+                provider_id: row.provider_id().to_owned(),
+                model_id: row.model_id().to_owned(),
+                aliases: if index == 0 {
+                    vec![self.model.alias.clone()]
+                } else {
+                    Vec::new()
+                },
+                max_context_tokens: Some(row.max_context_tokens()),
+                // Dispatch applies the same rule in `require_deployed_model`.
+                output_shares_context: true,
+                max_output_tokens: None,
+            })
+            .collect();
+        let deadline = match self.limits.limits().max_latency_millis {
+            i64::MAX => None,
+            latency => Some(
+                started_at_millis
+                    .checked_add(latency)
+                    .ok_or(ModelLimitRefusal::DeadlineOverflow)?,
+            ),
+        };
+        ModelPolicyLedger::new(self.limits, self.policy.clone(), deadline, clock)
+            .with_model_limits(ModelLimitGrant::new(models)?)?
+            .request_limits(cancellation, query)
     }
 
     /// The candidate the decision core sees: profile id plus logical

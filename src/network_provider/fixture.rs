@@ -86,6 +86,8 @@ pub struct FixtureNetworkProvider {
     next_listener: usize,
     https: VecDeque<FixtureHttpsRequest>,
     https_post: Option<VecDeque<FixtureHttpsPost>>,
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    https_redirect: Option<super::redirect::RedirectAuthority>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -229,7 +231,16 @@ impl FixtureNetworkProvider {
             next_listener: 0,
             https,
             https_post,
+            #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+            https_redirect: None,
         })
+    }
+
+    /// Authorize `https_get_redirect` destinations. A fixture document cannot
+    /// grant this itself; without it every such request is denied.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn set_https_redirect_authority(&mut self, authority: super::redirect::RedirectAuthority) {
+        self.https_redirect = Some(authority);
     }
 
     fn connection_mut(
@@ -492,6 +503,28 @@ impl FixtureConnection {
 }
 
 impl NetworkProvider for FixtureNetworkProvider {
+    /// Each hop consumes one matching `https` entry.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        use super::redirect::{fetch, fixture_response, RedirectPolicy};
+        let authority = self
+            .https_redirect
+            .clone()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let policy = RedirectPolicy { follow, observe };
+        let deadline = super::DeadlinePolicy::default().start();
+        fetch(url, policy, max, &authority, &deadline, |url, max, _| {
+            fixture_response(&self.https_get(url.as_str(), max)?)
+        })?
+        .canonical_http1_bytes(max)
+    }
+
     fn https_post(&mut self, url: &str, body: &[u8], max: usize) -> Result<Vec<u8>, HttpFailure> {
         let queue = self
             .https_post

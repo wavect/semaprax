@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const LOCK: &str = "semaprax.program-lock.v1";
-const INSTANCES: &str = "semaprax.program-instances.v1";
+const INSTANCES: &str = "semaprax.program-instances.v2";
 
 fn error(code: &'static str, message: &'static str) -> Refusal {
     vec![Diagnostic::io(code, message)]
@@ -160,7 +160,14 @@ pub fn with_locked_list_law_source<T>(
                 "list-law projection changed the joined entry",
             ));
         }
-        let mut rows = inventory::inventory(&project, &proof.entry)?;
+        let found = inventory::inventory(&project, &proof.entry)?;
+        if found.entry_open {
+            return Err(error(
+                "SPX-G227",
+                "list laws require every entry callback target to be known",
+            ));
+        }
+        let mut rows = found.rows;
         rows.retain(|row| {
             row["entry"] == true
                 && matches!(
@@ -262,7 +269,9 @@ pub fn joined_instances(
             .find(|f| f.id.as_str() == template)
             .ok_or_else(|| error("SPX-G227", "joined program template is unavailable"))?;
         let part = project.layout.part(owner.span.line);
-        let mut rows = inventory::inventory(&project, &proof.entry)?;
+        let found = inventory::inventory(&project, &proof.entry)?;
+        let status = |open: bool| if open { "open" } else { "closed" };
+        let mut rows = found.rows;
         rows.retain(|row| row["template_id"] == template);
         if required.is_some_and(|id| {
             !rows
@@ -280,7 +289,7 @@ pub fn joined_instances(
                 "{}:{}",
                 offset,
                 framed_values_digest(
-                    b"semaprax.program-instances.cursor.v1\0",
+                    b"semaprax.program-instances.cursor.v2\0",
                     &[
                         &proof.digest,
                         template,
@@ -306,6 +315,8 @@ pub fn joined_instances(
             "module":part.module,"path":part.path,"line":owner.span.line-part.lines,
             "offset":offset,"total_instances":rows.len(),"instances":&rows[offset..end],
             "next_cursor":(end<rows.len()).then(||cursor_for(end)),
+            "callable_flow":{"entry":status(found.entry_open),"test":status(found.test_open)},
+            "unresolved":found.unresolved,
             "source_authority":false,"target_execution":false,
         })
         .to_string();

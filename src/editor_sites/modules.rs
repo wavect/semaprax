@@ -1,5 +1,6 @@
 //! Read-only module inventories derived from the checked workspace HIR.
 //! Synthetic slot names are compiler labels only. No path is opened.
+use super::targets::{Bindings, Flow};
 use super::{name_token, MAX_CALLS, MAX_ID};
 use crate::ast::loop_invariants::{check as loop_check, Step};
 use crate::ast::{ModuleUseKind, Span};
@@ -16,8 +17,9 @@ pub fn modules(sources: &[String]) -> Option<Value> {
     collect(sources, false, &mut Vec::new())
 }
 
-/// A review admits statically identified function values and retains
-/// source-bound diagnostic information on a refused group.
+/// A review also admits function values and calls through locals. Each such
+/// call lists its known targets and whether that list is complete. A refused
+/// group retains source-bound diagnostic information.
 pub fn module_review(sources: &[String]) -> (Option<Value>, Vec<Value>) {
     let mut diagnostics = Vec::new();
     let projection = collect(sources, true, &mut diagnostics);
@@ -25,6 +27,13 @@ pub fn module_review(sources: &[String]) -> (Option<Value>, Vec<Value>) {
 }
 
 type Origins = BTreeMap<usize, (usize, Span)>;
+
+enum Site<'s, 'a> {
+    /// A call (0) or a function value (1) that spells its declaration.
+    Named(usize, &'a str),
+    /// A call through a local, with every target that local can hold.
+    Local(&'a str, &'s Flow<'a>),
+}
 
 fn diagnostic(error: &Diagnostic, doc: Option<usize>, span: Option<Span>) -> Value {
     // Slot labels are internal. Trim the original before copying or expanding it.
@@ -199,6 +208,7 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
     }
     let mut sites = Vec::new();
     let mut visited = BTreeSet::new();
+    let mut alternatives = 0usize;
     for f in graph.validated_functions() {
         let caller = f.id.as_str();
         if loop_check(caller).is_some() {
@@ -208,7 +218,7 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
         if !visited.insert(caller) {
             return None;
         }
-        let mut bindings = BTreeMap::new();
+        let mut bindings = Bindings::new(f);
         let mut pending = vec![&f.body];
         pending.extend(&f.requires);
         pending.extend(&f.ensures);
@@ -221,35 +231,16 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
                     }
                     None
                 }
-                ResolvedExprKind::Call { callee, .. } => Some((0, callee.as_str(), None)),
-                ResolvedExprKind::Block { statements, .. } if review => {
-                    // Lexical spelling is not identity. Only an immutable let
-                    // initialized directly from a checked function is eligible.
-                    for statement in statements {
-                        if let hir::ResolvedStatement::Let {
-                            binding,
-                            mutable: false,
-                            value,
-                            ..
-                        } = statement
-                        {
-                            if let ResolvedExprKind::FunctionReference { target } = &value.kind {
-                                if bindings
-                                    .insert(
-                                        binding.id.as_str(),
-                                        (target.as_str(), binding.name.as_str()),
-                                    )
-                                    .is_some()
-                                {
-                                    return None;
-                                }
-                            }
-                        }
-                    }
+                ResolvedExprKind::Call { callee, .. } => Some(Site::Named(0, callee.as_str())),
+                ResolvedExprKind::Block { statements, .. }
+                | ResolvedExprKind::VecConstructor { statements, .. }
+                    if review =>
+                {
+                    bindings.block(statements, 0);
                     None
                 }
                 ResolvedExprKind::FunctionReference { target } if review => {
-                    Some((1, target.as_str(), None))
+                    Some(Site::Named(1, target.as_str()))
                 }
                 ResolvedExprKind::Invoke { callable, .. } if review => {
                     let ResolvedExprKind::Place(place) = &callable.kind else {
@@ -258,22 +249,36 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
                     if !place.projections.is_empty() {
                         return None;
                     }
-                    let &(target, local) = bindings.get(place.root.as_str())?;
-                    Some((2, target, Some(local)))
+                    let (local, flow) = bindings.get(place.root.as_str())?;
+                    // One row can name many targets. Bound their total too.
+                    alternatives += flow.targets.len();
+                    if alternatives > MAX_CALLS {
+                        return None;
+                    }
+                    Some(Site::Local(*local, flow))
                 }
                 ResolvedExprKind::FunctionReference { .. }
                 | ResolvedExprKind::Invoke { .. }
                 | ResolvedExprKind::Closure { .. } => return None,
                 _ => None,
             };
-            if let Some((kind, target, local)) = site {
-                let (provider, def) = *owners.get(target)?;
-                let name = if let Some(local) = local {
-                    local
-                } else if doc == provider {
-                    def.name.as_str()
-                } else {
-                    *aliases.get(&(doc, target))?
+            if let Some(site) = site {
+                let (kind, name) = match &site {
+                    Site::Named(kind, target) => {
+                        let (provider, def) = *owners.get(target)?;
+                        let name = if doc == provider {
+                            def.name.as_str()
+                        } else {
+                            *aliases.get(&(doc, *target))?
+                        };
+                        (*kind, name)
+                    }
+                    Site::Local(name, flow) => {
+                        if flow.targets.iter().any(|id| !owners.contains_key(id)) {
+                            return None;
+                        }
+                        (2, *name)
+                    }
                 };
                 let &(end, source_span) = origins[doc].get(&expr.span.start)?;
                 if end > expr.span.end || name.len() > 128 {
@@ -286,14 +291,14 @@ fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Op
                 {
                     return None;
                 }
-                sites.push((
-                    doc,
-                    span.start,
-                    span.end,
-                    kind,
-                    json!({"doc":doc,"caller":caller,"target":target,
-                    "name":name,"start":span.start,"end":span.end}),
-                ));
+                let row = match site {
+                    Site::Named(_, target) => json!({"doc":doc,"caller":caller,"target":target,
+                        "name":name,"start":span.start,"end":span.end}),
+                    Site::Local(_, flow) => json!({"doc":doc,"caller":caller,
+                        "targets":flow.targets,"resolution":flow.resolution(),
+                        "name":name,"start":span.start,"end":span.end}),
+                };
+                sites.push((doc, span.start, span.end, kind, row));
             }
             hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
         }

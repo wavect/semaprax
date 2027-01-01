@@ -793,6 +793,7 @@ pub(crate) fn resolved_params(op: ResolvedHostCommandOperation) -> Vec<ResolvedP
             ownership: param.mode.into(),
             ty: match param.ty {
                 Type::Usize => ResolvedType::Usize,
+                Type::Bool => ResolvedType::Bool,
                 Type::SliceU8 => ResolvedType::SliceU8,
                 _ => unreachable!("closed command I/O parameter table"),
             },
@@ -931,6 +932,7 @@ fn legacy() -> bool uses { network.connect, process.stdout.write } {
                     ResolvedHostCommandOperation::NetRecv
                         | ResolvedHostCommandOperation::HttpsGet
                         | ResolvedHostCommandOperation::HttpsPost
+                        | ResolvedHostCommandOperation::HttpsGetRedirect
                 ),
                 "{op:?}"
             );

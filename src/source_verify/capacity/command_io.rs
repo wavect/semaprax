@@ -73,13 +73,13 @@ pub(super) fn flow(
                 conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
             })
         }
-        ResolvedHostCommandOperation::HttpsGet | ResolvedHostCommandOperation::HttpsPost => {
-            Some(CapacityFlow::BytesCopy {
-                site,
-                operation: crate::command_io_ops::name(operation),
-                conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
-            })
-        }
+        ResolvedHostCommandOperation::HttpsGet
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect => Some(CapacityFlow::BytesCopy {
+            site,
+            operation: crate::command_io_ops::name(operation),
+            conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
+        }),
         ResolvedHostCommandOperation::ClockRead
         | ResolvedHostCommandOperation::EnvLen
         | ResolvedHostCommandOperation::EnvNameUtf8

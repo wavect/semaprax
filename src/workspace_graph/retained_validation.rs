@@ -34,8 +34,8 @@ pub(super) use dependency_closure::{
 };
 
 use super::{
-    graph_error, limit_error, push_edge, reserve_builder_structure, visit_ast_call_sites,
-    CallOccurrenceKey, WorkspaceDeclarationFact, WorkspaceEdge, WorkspaceResolvedModule, MAX_CALLS,
+    graph_error, limit_error, push_edge, reserve_builder_structure, CallOccurrenceKey,
+    WorkspaceDeclarationFact, WorkspaceEdge, WorkspaceResolvedModule, MAX_CALLS,
 };
 use edge_projection::push_edge_reference;
 use resolved_calls::visit_resolved_calls;
@@ -372,7 +372,7 @@ fn visit_authenticated_calls(
                 ("body", std::slice::from_ref(&function.body)),
                 ("ensures", function.ensures.as_slice()),
             ];
-            (caller, caller, sites)
+            (caller, caller, sites, function.params.as_slice())
         });
         let clauses = records.iter().map(|(owner, record)| {
             let sites = [
@@ -380,9 +380,9 @@ fn visit_authenticated_calls(
                 ("body", &[][..]),
                 ("ensures", &[][..]),
             ];
-            (record.stable_id.as_str(), owner.as_str(), sites)
+            (record.stable_id.as_str(), owner.as_str(), sites, &[][..])
         });
-        for (caller, owner, sites) in functions.chain(clauses) {
+        for (caller, owner, sites, params) in functions.chain(clauses) {
             for (site, expressions) in sites {
                 for (root_index, expression) in expressions.iter().enumerate() {
                     let root = match site {
@@ -396,34 +396,41 @@ fn visit_authenticated_calls(
                         _ => unreachable!(),
                     };
                     let mut ordinal = 0usize;
-                    visit_ast_call_sites(expression, &root, &mut |name, path| {
-                        let call_ordinal = ordinal;
-                        ordinal = ordinal
-                            .checked_add(1)
-                            .ok_or_else(|| vec![limit_error("calls", MAX_CALLS)])?;
-                        let Some(module_use) = function_uses.get(name) else {
-                            return Ok(());
-                        };
-                        let target_path = module_paths
-                            .get(module_use.target_module.as_str())
-                            .ok_or_else(|| {
+                    super::source_callables::visit_import_sites(
+                        expression,
+                        &root,
+                        params,
+                        &function_uses,
+                        false,
+                        &mut |import, path| {
+                            let call_ordinal = ordinal;
+                            ordinal = ordinal
+                                .checked_add(1)
+                                .ok_or_else(|| vec![limit_error("calls", MAX_CALLS)])?;
+                            let Some(module_use) = import else {
+                                return Ok(());
+                            };
+                            let target_path = module_paths
+                                .get(module_use.target_module.as_str())
+                                .ok_or_else(|| {
                                 vec![graph_error(
                                     "SPX-G173",
                                     "authenticated call target module has no retained path",
                                 )]
                             })?;
-                        visit(AuthenticatedCall {
-                            caller_path: &program.path,
-                            caller,
-                            owner,
-                            target_path,
-                            target: &module_use.persistent_id,
-                            site,
-                            path,
-                            alias: &module_use.alias,
-                            ordinal: call_ordinal,
-                        })
-                    })?;
+                            visit(AuthenticatedCall {
+                                caller_path: &program.path,
+                                caller,
+                                owner,
+                                target_path,
+                                target: &module_use.persistent_id,
+                                site,
+                                path,
+                                alias: &module_use.alias,
+                                ordinal: call_ordinal,
+                            })
+                        },
+                    )?;
                 }
             }
         }

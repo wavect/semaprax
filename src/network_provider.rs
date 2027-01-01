@@ -21,6 +21,8 @@
 
 pub mod deadline;
 mod fixture;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod redirect;
 pub mod resolver;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod tcp;
@@ -255,6 +257,19 @@ pub trait NetworkProvider {
     /// Fetch one HTTPS URL and return a bounded, canonical HTTP/1.1-shaped
     /// response that can be consumed by `std.http`.
     fn https_get(&mut self, _url: &str, _max: usize) -> Result<Vec<u8>, HttpFailure> {
+        Err(HttpFailure::AuthorityDenied)
+    }
+
+    /// GET under a caller-selected redirect policy: follow at most `follow`
+    /// redirects, then return (`observe`) or refuse the next one. The provider
+    /// authorizes every destination and returns redacted metadata, never a URL.
+    fn https_get_redirect(
+        &mut self,
+        _url: &str,
+        _follow: usize,
+        _observe: bool,
+        _max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
         Err(HttpFailure::AuthorityDenied)
     }
 

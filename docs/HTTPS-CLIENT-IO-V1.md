@@ -66,6 +66,70 @@ This route has no POST, stdin, argv, directory or environment
 grants. A native run requires Unix and uses a private duplex channel to the
 invoking CLI. The standalone `build` command supplies no transport.
 
+## Redirect control
+
+Status: implemented for hosted interpretation and interpreted single files.
+Local evidence only.
+
+```semaprax
+https_get_redirect(url: borrow Slice<u8>, follow: usize, observe: bool, max: usize) -> own Bytes
+```
+
+`follow` is the number of redirects the caller accepts. `observe` decides what
+happens to the next one: `true` returns it without contacting its destination,
+`false` fails the call. So `0usize, false` refuses redirects, `0usize, true`
+observes the first, and `3usize, false` follows at most three. Statuses 301,
+302, 303, 307 and 308 are redirects. `https_get` and `https_post` are unchanged.
+
+The result is the canonical response with three more reserved fields:
+
+| Field | Value |
+| --- | --- |
+| `x-semaprax-redirect-count` | redirects followed, not counting an observed one |
+| `x-semaprax-destination-origin` | `https://host[:port]` of the observed destination, or of the server that answered |
+| `x-semaprax-destination-authorized` | whether the host's grants include that origin |
+
+Rust hosts get the same facts as a typed `RedirectResponse` from
+`TcpNetworkProvider::https_get_with_redirect_policy`.
+
+An observed redirect has no peer headers and no body, because both commonly
+repeat the full URL. Other responses lose `location`, `content-location`,
+`refresh` and any peer field starting with `x-semaprax-`. The origin omits
+userinfo, path, query and fragment. It does name the host, so a secret placed in
+a host name is still visible to the program.
+
+The host grants at most eight exact origins and a ceiling of at most ten
+redirects through `set_https_redirect_authority`. Without that grant the call
+is denied, also for a fixture. The single-file CLI uses its `--allow-https`
+hosts and a ceiling of ten. Every destination is authorized before it is
+contacted. Each hop is a new GET without cookies, credentials or `Referer`.
+One deadline covers the whole chain.
+
+URLs are visible ASCII without a backslash or userinfo. The initial URL has no
+fragment; a fragment in `Location` is dropped. Failures use the codes below:
+
+| Code | Redirect cause |
+| ---: | --- |
+| 1 | missing, repeated or malformed `Location`, or one with userinfo |
+| 2 | destination is not HTTPS |
+| 3 | transport failure or the deadline passed |
+| 4 | `follow` above the host ceiling, or the response above `max` |
+| 6 | redirect refused or over the limit, a loop, or an origin without a grant |
+
+These codes can follow a completed request, so they do not prove that no
+request was sent. Redirect hops do not count against the response byte budget.
+A fixture needs one `https` entry per hop, with the normalized URL.
+
+Core Wasm, npm/Web and both native routes refuse the operation with `SPX-B103`
+before emission. `network-run --fixture` has no redirect grant option, so there
+the call fails with code 6. There is no source-level response record, and POST
+has no redirect control.
+
+```sh
+cargo test --locked --lib network_provider::redirect::tests
+cargo test --locked --test useful_data network_io_interpreter::https_get_redirect
+```
+
 ## Project fixtures
 
 `semaprax.network-fixture.v3` is the deterministic carrier. It preserves v1
@@ -225,3 +289,17 @@ language/backend task lowering remain open.
 [HTTPS Client I/O v2](HTTPS-CLIENT-IO-V2.md) adds bounded POST with explicit
 destination authorization and fixture v4; it does not change the GET contract
 or promote its local evidence to hosted support.
+
+The standalone source example `examples/https-redirect/metadata.spx` consumes
+this projection into an owned `Response` with `valid`, status, redirect count,
+authorization and origin fields. It accepts a deliberately narrower ASCII
+header profile, validates the bounded reserved fields and header terminator,
+and never exposes response body or peer headers to its caller. The origin is
+validated and copied as a string only after the metadata passes. Its opt-in
+fixture regression is `scripts/test-https-redirect-metadata.py --compiler
+ABSOLUTE_COMPILER --scratch ABSOLUTE_EXISTING_DIRECTORY`.
+
+This consumer does not make arbitrary HTTP payloads secret-free. For a final
+non-redirect response, a peer can echo a query or other secret in its body or
+in a non-reserved header. A caller that publishes the raw response bytes must
+apply its own policy; the origin-only guarantee does not redact those bytes.

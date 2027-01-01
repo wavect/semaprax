@@ -76,7 +76,8 @@ def fixture():
         {
             "doc": 2,
             "caller": "app2.main",
-            "target": "core.score",
+            "targets": ["core.score"],
+            "resolution": "exact",
             "name": "f",
             "start": ind,
             "end": ind + 1,

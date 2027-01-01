@@ -602,6 +602,7 @@ pub enum ResolvedHostCommandOperation {
     NetTlsAccept,
     HttpsGet,
     HttpsPost,
+    HttpsGetRedirect,
     FileRead,
     FileWriteNew,
     FileStat,

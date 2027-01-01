@@ -363,6 +363,33 @@ impl HttpsClient {
         Self::collect_response(response, max)
     }
 
+    /// One GET hop for a caller that owns redirect policy. Redirects and
+    /// retries are disabled, `timeout` covers the whole exchange, and the body
+    /// of a redirect is dropped unread.
+    pub fn get_hop(
+        &self,
+        url: reqwest::Url,
+        max: usize,
+        timeout: Duration,
+    ) -> Result<HttpsResponse, HttpsError> {
+        if max == 0 || max > MAX_HTTPS_BODY_BYTES || timeout.is_zero() {
+            return Err(HttpsError::InvalidConfiguration);
+        }
+        if url.scheme() != "https" {
+            return Err(HttpsError::InsecureScheme);
+        }
+        let response = self
+            .post_client
+            .get(url)
+            .timeout(timeout)
+            .send()
+            .map_err(|_| HttpsError::TransportFailed)?;
+        if is_redirect_status(response.status().as_u16()) {
+            return Self::response_head(&response);
+        }
+        Self::collect_response(response, max)
+    }
+
     fn get_parsed(
         &self,
         url: reqwest::Url,
@@ -402,6 +429,22 @@ impl HttpsClient {
         {
             return Err(HttpsError::ResponseTooLarge);
         }
+        let mut collected = Self::response_head(&response)?;
+        let take = u64::try_from(max_body_bytes)
+            .map_err(|_| HttpsError::InvalidConfiguration)?
+            .saturating_add(1);
+        response
+            .take(take)
+            .read_to_end(&mut collected.body)
+            .map_err(|_| HttpsError::TransportFailed)?;
+        if collected.body.len() > max_body_bytes {
+            return Err(HttpsError::ResponseTooLarge);
+        }
+        Ok(collected)
+    }
+
+    /// Status, version and headers, with an empty body.
+    fn response_head(response: &reqwest::blocking::Response) -> Result<HttpsResponse, HttpsError> {
         let status = response.status().as_u16();
         let version = match response.version() {
             reqwest::Version::HTTP_09 => HttpVersion::Http09,
@@ -420,28 +463,23 @@ impl HttpsClient {
         // Preserve receipt order for repeated values of the same name;
         // distinct names remain deterministically ordered (RFC 9110 5.2-5.3).
         headers.sort_by(|a, b| a.0.cmp(&b.0));
-        let take = u64::try_from(max_body_bytes)
-            .map_err(|_| HttpsError::InvalidConfiguration)?
-            .saturating_add(1);
-        let mut body = Vec::new();
-        response
-            .take(take)
-            .read_to_end(&mut body)
-            .map_err(|_| HttpsError::TransportFailed)?;
-        if body.len() > max_body_bytes {
-            return Err(HttpsError::ResponseTooLarge);
-        }
         Ok(HttpsResponse {
             status,
             version,
             final_url,
             headers,
-            body,
+            body: Vec::new(),
         })
     }
 }
 
-fn has_url_userinfo(url: &str) -> bool {
+/// The statuses that redirect a GET through `Location`. Other 3xx statuses,
+/// such as 304, are ordinary responses.
+pub(crate) const fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+pub(crate) fn has_url_userinfo(url: &str) -> bool {
     let Some((_, authority_and_rest)) = url.split_once("://") else {
         return false;
     };

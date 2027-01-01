@@ -293,7 +293,7 @@ frame counts each member toward the session source budget.
 | A source string | `editor-buffer outline` |
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
 | An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
-| An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v1` review |
+| An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v2` review |
 | An object with only `lintReview` holding a source string | Request-bound `semaprax.editor-lint.v1` verdict and checked lint |
 
 All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group

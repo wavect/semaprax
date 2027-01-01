@@ -74,6 +74,21 @@ fn https_post_appends_its_import_without_changing_https_get() {
 }
 
 #[test]
+fn https_lane_refuses_redirect_control_before_emission() {
+    let source = SOURCE.replace(
+        "https_get(array_as_slice(url), 1024usize)",
+        "https_get_redirect(array_as_slice(url), 1usize, false, 1024usize)",
+    );
+    let program =
+        crate::hir::resolve(&crate::parse(&source, Path::new("https-redirect.spx")).unwrap())
+            .unwrap();
+    let error =
+        super::emit_resolved_https_command_io_v1(&program, "test.https_wasm.run").unwrap_err();
+    assert_eq!(error.code, "SPX-B103");
+    assert!(error.message.contains("https_get_redirect"));
+}
+
+#[test]
 fn https_lane_requires_the_exact_http_permit_family() {
     assert!(super::check_permits(&["network.http".to_owned()]).is_ok());
     assert!(super::check_permits(&["network.connect".to_owned()]).is_err());

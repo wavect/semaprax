@@ -141,6 +141,65 @@ fn loopback_tls_post_preserves_body_and_never_follows_redirects() {
     redirect_server.join().expect("redirect server");
 }
 
+/// The live sender under redirect control: one TLS request, then nothing.
+#[test]
+fn loopback_tls_get_observes_a_redirect_without_following_it() {
+    use super::super::redirect::{RedirectAuthority, RedirectPolicy};
+
+    let (client_config, server_config) = trusted_loopback_tls_configs();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("loopback bind");
+    let port = listener.local_addr().expect("local address").port();
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().expect("one TLS client");
+        socket
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .expect("read timeout");
+        let connection =
+            rustls::ServerConnection::new(Arc::new(server_config)).expect("TLS server");
+        let mut stream = rustls::StreamOwned::new(connection, socket);
+        let mut request = Vec::new();
+        let mut byte = [0u8; 1];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).expect("request headers");
+            request.push(byte[0]);
+            assert!(request.len() < 16_384, "bounded request headers");
+        }
+        stream
+            .write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: /moved?token=secret\r\nContent-Length: 0\r\n\r\n",
+            )
+            .expect("write redirect");
+        stream.flush().expect("flush redirect");
+        assert!(
+            !matches!(stream.read(&mut byte), Ok(count) if count > 0),
+            "observation caused another request"
+        );
+        String::from_utf8(request).expect("ASCII request")
+    });
+    let origin = format!("https://localhost:{port}");
+    let url = format!("{origin}/start");
+    let mut provider = TcpNetworkProvider::with_tls_config(Arc::new(client_config));
+    assert_eq!(
+        provider.https_get_with_redirect_policy(&url, RedirectPolicy::OBSERVE, 1_024),
+        Err(HttpFailure::AuthorityDenied),
+        "no connection is made without a grant"
+    );
+    provider.set_https_redirect_authority(
+        RedirectAuthority::new(&[&origin], 1).expect("host grants the loopback origin"),
+    );
+    let observed = provider
+        .https_get_with_redirect_policy(&url, RedirectPolicy::OBSERVE, 1_024)
+        .expect("observed redirect");
+    assert_eq!((observed.status, observed.redirect_count), (302, 0));
+    assert_eq!(observed.destination_origin, origin);
+    assert!(observed.headers.is_empty());
+    let request = server.join().expect("redirect server").to_ascii_lowercase();
+    assert!(request.starts_with("get /start http/1.1\r\n"));
+    for name in ["authorization:", "cookie:", "referer:"] {
+        assert!(!request.contains(name), "unexpected {name}");
+    }
+}
+
 #[test]
 fn post_authority_and_capacity_refusals_happen_before_dispatch() {
     let (client_config, _) = trusted_loopback_tls_configs();

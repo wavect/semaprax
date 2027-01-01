@@ -10,6 +10,7 @@ use crate::diagnostic::Diagnostic;
 pub fn emit_c_with_source_https(program: &Program) -> Result<String, Diagnostic> {
     let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
     crate::source_command::validate_https_get(&resolved)?;
+    crate::source_command::refuse_https_redirect(&resolved)?;
     super::reject_native_rust_for_native(&resolved)?;
     let labels = super::contract_labels(program, &resolved);
     let source = super::emit_hir_c_with_labels(

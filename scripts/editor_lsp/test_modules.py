@@ -208,7 +208,8 @@ def review_fixture():
         {
             "doc": 1,
             "caller": "b.main",
-            "target": "a.score",
+            "targets": ["a.score"],
+            "resolution": "exact",
             "name": "f",
             "start": indirect,
             "end": indirect + 1,
@@ -216,7 +217,7 @@ def review_fixture():
     ]
     request = compact({"moduleReview": [A.decode(), REVIEW_B.decode()]})
     env = {
-        "schema": "semaprax.editor-module-review.v1",
+        "schema": "semaprax.editor-module-review.v2",
         "request": digest(request),
         "projection": report,
         "diagnostics": [],
@@ -287,11 +288,39 @@ class ReviewTests(unittest.TestCase):
         )
         self.assertEqual(len(incoming[1]["fromRanges"]), 2)
 
+    def test_dynamic_target_is_explicit(self):
+        row = self.env["projection"]["indirect"][0]
+        params = at(REVIEW_B, U1, REVIEW_B.index(b"f();"))
+        for known in (["a.score"], []):
+            row.update(targets=known, resolution="dynamic")
+            proj, _ = modules.validate_review([A, REVIEW_B], self.request, self.env)
+
+            def ask(method):
+                return modules.answer(self.docs, proj, "utf-16", U1, method, params)
+
+            with self.subTest(known=known):
+                self.assertIsNone(ask("textDocument/definition"))
+                hover = ask("textDocument/hover")["contents"]["value"]
+                self.assertTrue(
+                    hover.startswith(f"Dynamic target. Known: {len(known)}"), hover
+                )
+                self.assertEqual(
+                    len(ask("textDocument/prepareCallHierarchy")), len(known)
+                )
+
     def test_invalid_review_diagnostics_and_value_sites(self):
         mutations = [
             lambda e: e.__setitem__("request", "bad"),
             lambda e: e["projection"]["indirect"][0].__setitem__("caller", "a.score"),
             lambda e: e["projection"]["indirect"][0].__setitem__("start", True),
+            lambda e: e["projection"]["indirect"][0].__setitem__("targets", []),
+            lambda e: e["projection"]["indirect"][0].__setitem__("targets", "a.score"),
+            lambda e: e["projection"]["indirect"][0].__setitem__(
+                "targets", ["a.score", "a.score"]
+            ),
+            lambda e: e["projection"]["indirect"][0].__setitem__(
+                "resolution", "possible"
+            ),
             lambda e: e["projection"]["references"].clear(),
             lambda e: e["projection"]["references"][0].__setitem__("name", "wrong"),
             lambda e: e["diagnostics"].append(

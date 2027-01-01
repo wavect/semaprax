@@ -9,12 +9,40 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "effect_choices.rs"]
 mod choices;
 
-fn marker(f: &Function) -> Option<&str> {
-    f.effects.iter().find_map(|e| e.strip_prefix("callback."))
+// These two pre-existing RI-08 effects belong to declared Rust imports.
+// They remain ordinary effects, subject to the usual authority checks.
+fn native_callback_effect(program: &Program, effect: &str) -> bool {
+    let domain = match effect {
+        "callback.registry" => "semaprax.rich-callback-registry.v1",
+        "callback.result" => "semaprax.callback.result.v1",
+        _ => return false,
+    };
+    program.interfaces.iter().any(|interface| {
+        interface.permits.iter().any(|permit| permit == effect)
+            && interface.imports.iter().any(|import| {
+                import.native_rust
+                    && import.effects == [effect]
+                    && matches!(&import.failure, crate::ast::ImportFailure::Status { domain_id } if domain_id == domain)
+            })
+    })
+}
+
+fn marker<'a>(program: &Program, f: &'a Function) -> Option<&'a str> {
+    f.effects.iter().find_map(|effect| {
+        let name = effect.strip_prefix("callback.")?;
+        (f.params
+            .iter()
+            .any(|param| param.name == name && matches!(param.ty, Type::Function { .. }))
+            || !native_callback_effect(program, effect))
+        .then_some(name)
+    })
 }
 
 pub(super) fn present(program: &Program) -> bool {
-    program.functions.iter().any(|f| marker(f).is_some())
+    program
+        .functions
+        .iter()
+        .any(|f| marker(program, f).is_some())
 }
 
 fn error(program: &Program, span: Span, reason: impl Into<String>) -> Diagnostic {
@@ -270,7 +298,15 @@ fn lower_with_calls(
     if !present(program) {
         return Ok(None);
     }
-    if program.permits.iter().any(|e| e.starts_with("callback.")) {
+    if program.permits.iter().any(|effect| {
+        effect.strip_prefix("callback.").is_some_and(|name| {
+            !native_callback_effect(program, effect)
+                || program
+                    .functions
+                    .iter()
+                    .any(|f| marker(program, f) == Some(name))
+        })
+    }) {
         return Err(error(
             program,
             program.functions[0].name_span,
@@ -287,7 +323,7 @@ fn lower_with_calls(
                 "ambiguous function name in callback program",
             ));
         }
-        if let Some(name) = marker(f) {
+        if let Some(name) = marker(program, f) {
             templates.insert(f.name.as_str(), (f, template_slot(program, f, name)?));
         }
     }
@@ -364,7 +400,7 @@ fn lower_with_calls(
             let target = *functions.get(selected).ok_or_else(reject)?;
             if !ordinary(target)
                 || target.params.iter().any(|p| p.mode != ParamMode::Value)
-                || marker(target).is_some()
+                || marker(program, target).is_some()
                 || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))
             {
                 return Err(reject());

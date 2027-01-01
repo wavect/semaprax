@@ -3,7 +3,7 @@
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{
     Expr, ExprKind, Function, ImportDeclaration, InterfaceDeclaration, MatchPattern, ParamMode,
-    RecordMatchFieldPattern, Statement, Type,
+    Statement, Type,
 };
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding};
@@ -890,7 +890,7 @@ fn check_omitted_generic_mappings(
             );
             for arm in arms {
                 let mut arm_scope = bindings.clone();
-                clear_pattern_bindings(&arm.pattern, &mut arm_scope);
+                match_scope::clear_pattern_bindings(&arm.pattern, &mut arm_scope);
                 match_scope::bind(
                     program,
                     current,
@@ -978,40 +978,6 @@ fn check_omitted_generic_mappings(
         | ExprKind::ArrayU8(_)
         | ExprKind::RepeatArrayU8 { .. }
         | ExprKind::Var(_) => {}
-    }
-}
-fn clear_pattern_bindings(pattern: &MatchPattern, bindings: &mut HashMap<String, Binding>) {
-    match pattern {
-        MatchPattern::Variant { fields, .. } => {
-            for field in fields {
-                bindings.remove(&field.binding);
-            }
-        }
-        MatchPattern::Record { fields, .. } => {
-            for field in fields {
-                clear_record_pattern_bindings(&field.pattern, bindings);
-            }
-        }
-        MatchPattern::Binding { name, .. } => {
-            bindings.remove(name);
-        }
-        MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } | MatchPattern::Or { .. } => {}
-    }
-}
-fn clear_record_pattern_bindings(
-    pattern: &RecordMatchFieldPattern,
-    bindings: &mut HashMap<String, Binding>,
-) {
-    match pattern {
-        RecordMatchFieldPattern::Binding { name, .. } => {
-            bindings.remove(name);
-        }
-        RecordMatchFieldPattern::Record { fields, .. } => {
-            for field in fields {
-                clear_record_pattern_bindings(&field.pattern, bindings);
-            }
-        }
-        RecordMatchFieldPattern::Wildcard { .. } => {}
     }
 }
 pub(super) fn check_function_bodies<'p>(

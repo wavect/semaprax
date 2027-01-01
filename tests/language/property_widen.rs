@@ -476,6 +476,8 @@ record Pair {
     right: bool,
 }
 
+record Wide { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, }
+
 variant Choice {
     None,
     Number { value: i64, },
@@ -483,6 +485,9 @@ variant Choice {
 
 @id("t.paired")
 fn paired(value: Pair) -> i64 { value.left }
+
+@id("t.wide")
+fn wide(value: Wide) -> i64 { value.a }
 
 @id("t.generic")
 fn generic<T>(value: T) -> T { value }
@@ -517,12 +522,16 @@ fn main() -> i64 { 0 }
     let path = write_source("closed-shapes", source);
     let report = generate_value(&path, &PropertyTestOptions::default());
     let expected: &[(&str, &str)] = &[
-        // `string` is generated now, so a record is the closed probe.
-        ("paired", "unsupported_parameter_type"),
+        ("wide", "unsupported_parameter_type"),
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
         ("constructs", "record_construction"),
     ];
+    let paired = function_entry(&report, "paired");
+    assert_eq!(paired["outcome"], "analyzed");
+    assert!(paired["cases_attempted"]
+        .as_u64()
+        .is_some_and(|count| count > 0));
     // The reference interpreter evaluates a variant `match` since #3013.
     assert_eq!(function_entry(&report, "branches")["outcome"], "analyzed");
     for (name, reason) in expected {

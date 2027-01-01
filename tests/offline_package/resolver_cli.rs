@@ -292,6 +292,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
+        ("semaprax package impact BASE.json CANDIDATE.json --scratch DIR CONSUMER_DIR [CONSUMER_DIR ...]\n", ""),
         ("semaprax package catalog --out DIR --issued N --expires N SUBJECT...\n", ""),
         ("semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),

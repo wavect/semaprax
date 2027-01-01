@@ -126,6 +126,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::ClockRead,
             crate::hir::ResolvedHostCommandOperation::HostRandomBytes,
             crate::hir::ResolvedHostCommandOperation::HostUuidV4,
+            crate::hir::ResolvedHostCommandOperation::FileListChecked,
         ]
         .into_iter()
         .map(Command),

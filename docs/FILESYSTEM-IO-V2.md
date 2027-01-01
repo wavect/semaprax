@@ -48,7 +48,8 @@ NUL byte. Names are unique and sorted by unsigned raw-byte order; the result is
 canonical and contains no path separators. There are at most 1,024 names, each
 at most 4,096 bytes, and the complete NUL-terminated payload is at most 65,536
 bytes. The requested `max` is also at most 65,536 bytes. The empty listing is
-the empty byte sequence.
+the empty byte sequence. To continue after a missing directory, see the
+[checked listing in v3](PROJECT-MANIFEST-V19.md#checked-directory-listing).
 
 Every attempted operation reserves first and never refunds. Reads and lists
 reserve their requested `max`; writes reserve `data_length`; stat, create-dir,

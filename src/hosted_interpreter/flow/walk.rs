@@ -93,7 +93,7 @@ impl Walk<'_> {
             H::StdinRead | H::StdinStreamOpen | H::StdinStreamNext => {
                 labels.insert(Source::Stdin);
             }
-            H::FileRead | H::FileStat | H::FileList => {
+            H::FileRead | H::FileStat | H::FileList | H::FileListChecked => {
                 labels.insert(Source::File);
             }
             H::EnvLen | H::EnvNameUtf8 | H::EnvValueUtf8 => {

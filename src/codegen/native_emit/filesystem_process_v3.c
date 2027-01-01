@@ -14,7 +14,7 @@
 #define SPX_FS_CREATE_FLAGS_V3 (O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC)
 #define SPX_FS_MAX_NAMES_V3 1024u
 
-struct spx_fs_root_v3 { int directory; uint64_t temporaries; };
+struct spx_fs_root_v3 { int directory; uint64_t temporaries; const char *name; };
 struct spx_fs_place_v3 { int parent; char name[SPX_FILESYSTEM_MAX_PATH_BYTES_V2 + 1u]; };
 
 static uint32_t spx_fs_errno_v3(int error) {
@@ -127,22 +127,9 @@ static int spx_fs_compare_names_v3(const void *left, const void *right) {
     return strcmp(*(char *const *)left, *(char *const *)right);
 }
 
-static uint32_t spx_fs_list_v3(void *context, spx_slice_u8_v1 path, uint64_t length, uint8_t *bytes, uint64_t capacity, uint64_t *written) {
-    int directory;
+/* Write the canonical listing of an opened directory, and close it. */
+static uint32_t spx_fs_list_opened_v3(int directory, uint8_t *bytes, uint64_t capacity, uint64_t *written) {
     uint32_t code = UINT32_C(0);
-    if (length == UINT64_C(0)) {
-        /* A new description, so the retained root keeps its own position. */
-        directory = openat(((struct spx_fs_root_v3 *)context)->directory, ".", SPX_FS_DIRECTORY_FLAGS_V3);
-        if (directory < 0) code = spx_fs_errno_v3(errno);
-    } else {
-        struct spx_fs_place_v3 place;
-        code = spx_fs_locate_v3(context, path, length, &place);
-        if (code != UINT32_C(0)) return code;
-        directory = openat(place.parent, place.name, SPX_FS_DIRECTORY_FLAGS_V3);
-        if (directory < 0) code = spx_fs_errno_v3(errno);
-        (void)close(place.parent);
-    }
-    if (code != UINT32_C(0)) return code;
     DIR *entries = fdopendir(directory);
     if (entries == NULL) {
         code = spx_fs_errno_v3(errno);
@@ -187,6 +174,92 @@ static uint32_t spx_fs_list_v3(void *context, spx_slice_u8_v1 path, uint64_t len
     if (code == UINT32_C(0)) *written = used;
     return code;
 }
+
+static uint32_t spx_fs_list_v3(void *context, spx_slice_u8_v1 path, uint64_t length, uint8_t *bytes, uint64_t capacity, uint64_t *written) {
+    int directory;
+    uint32_t code = UINT32_C(0);
+    if (length == UINT64_C(0)) {
+        /* A new description, so the retained root keeps its own position. */
+        directory = openat(((struct spx_fs_root_v3 *)context)->directory, ".", SPX_FS_DIRECTORY_FLAGS_V3);
+        if (directory < 0) code = spx_fs_errno_v3(errno);
+    } else {
+        struct spx_fs_place_v3 place;
+        code = spx_fs_locate_v3(context, path, length, &place);
+        if (code != UINT32_C(0)) return code;
+        directory = openat(place.parent, place.name, SPX_FS_DIRECTORY_FLAGS_V3);
+        if (directory < 0) code = spx_fs_errno_v3(errno);
+        (void)close(place.parent);
+    }
+    if (code != UINT32_C(0)) return code;
+    return spx_fs_list_opened_v3(directory, bytes, capacity, written);
+}
+
+#ifdef SPX_FILESYSTEM_LIST_CHECKED_V3
+/* Whether the retained root can still be searched and is still linked. Both
+   tests are needed: a removed root may still open as `.` on Linux. */
+static uint32_t spx_fs_root_live_v3(const struct spx_fs_root_v3 *root) {
+    int probe = openat(root->directory, ".", SPX_FS_DIRECTORY_FLAGS_V3);
+    if (probe < 0) return errno == EACCES || errno == EPERM ? SPX_FILESYSTEM_AUTHORITY_DENIED_V2 : SPX_FILESYSTEM_IO_FAILURE_V2;
+    struct stat metadata, named;
+    bool live = fstat(probe, &metadata) == 0 && metadata.st_nlink != 0 &&
+        lstat(root->name, &named) == 0 && metadata.st_dev == named.st_dev && metadata.st_ino == named.st_ino;
+    (void)close(probe);
+    return live ? UINT32_C(0) : SPX_FILESYSTEM_IO_FAILURE_V2;
+}
+
+/* Only open directories. A no-follow lookup after a refused open may
+   classify the entry but never authorizes a second open. An ambiguous
+   EACCES may be a policy refusal and must stay a denial. */
+static uint32_t spx_fs_open_listed_v3(int parent, const char *name, int *opened) {
+    *opened = openat(parent, name, SPX_FS_DIRECTORY_FLAGS_V3);
+    if (*opened >= 0) return UINT32_C(0);
+    int error = errno;
+    struct stat metadata;
+    if (error == ENOTDIR || error == EACCES) {
+        if (fstatat(parent, name, &metadata, AT_SYMLINK_NOFOLLOW) != 0) return spx_fs_errno_v3(errno);
+        if (error == ENOTDIR && !S_ISREG(metadata.st_mode)) return SPX_FILESYSTEM_INVALID_FILE_TYPE_V2;
+        if (error == EACCES && (!S_ISDIR(metadata.st_mode) || (metadata.st_mode & 0444) != 0))
+            return SPX_FILESYSTEM_AUTHORITY_DENIED_V2;
+    } else if (error != ENOENT) {
+        return spx_fs_errno_v3(error);
+    }
+    if (fstat(parent, &metadata) != 0 || metadata.st_nlink == 0) return SPX_FILESYSTEM_IO_FAILURE_V2;
+    return SPX_FILESYSTEM_UNAVAILABLE_V3;
+}
+
+/* A missing, non-directory or unreadable component is unavailable. The root
+   itself never is: it is the authority, not an entry within it. */
+static uint32_t spx_fs_list_checked_v3(void *context, spx_slice_u8_v1 path, uint64_t length, uint8_t *bytes, uint64_t capacity, uint64_t *written) {
+    const struct spx_fs_root_v3 *root = (const struct spx_fs_root_v3 *)context;
+    uint32_t initial = spx_fs_root_live_v3(root);
+    if (initial != UINT32_C(0)) return initial;
+    int directory = openat(root->directory, ".", SPX_FS_DIRECTORY_FLAGS_V3);
+    if (directory < 0) return errno == EACCES || errno == EPERM ? SPX_FILESYSTEM_AUTHORITY_DENIED_V2 : SPX_FILESYSTEM_IO_FAILURE_V2;
+    uint32_t code = UINT32_C(0);
+    uint64_t start = UINT64_C(0);
+    while (code == UINT32_C(0) && start < length) {
+        char name[SPX_FILESYSTEM_MAX_PATH_BYTES_V2 + 1u];
+        uint64_t end = start;
+        while (end < length && path.ptr[end] != (uint8_t)'/') ++end;
+        memcpy(name, path.ptr + start, (size_t)(end - start));
+        name[end - start] = '\0';
+        start = end + UINT64_C(1);
+        int next = -1;
+        code = spx_fs_open_listed_v3(directory, name, &next);
+        (void)close(directory);
+        directory = next;
+    }
+    if (code == UINT32_C(0)) code = spx_fs_list_opened_v3(directory, bytes, capacity, written);
+    /* Checked last: a root removed at any earlier point is still removed now,
+       so its missing entries cannot pass for an unavailable or empty one. */
+    if (code == UINT32_C(0) || code == SPX_FILESYSTEM_UNAVAILABLE_V3) {
+        uint32_t live = spx_fs_root_live_v3(root);
+        if (live != UINT32_C(0)) code = live;
+    }
+    if (code != UINT32_C(0)) *written = UINT64_C(0);
+    return code;
+}
+#endif
 
 static uint32_t spx_fs_create_dir_v3(void *context, spx_slice_u8_v1 path, uint64_t length, uint64_t *out) {
     struct spx_fs_place_v3 place;
@@ -268,7 +341,7 @@ int main(int argc, char **argv) {
         fputs("SEMAPRAX filesystem command: give the directory it may use as its one argument\n", stderr);
         return 2;
     }
-    struct spx_fs_root_v3 root = {.directory = open(argv[1], SPX_FS_DIRECTORY_FLAGS_V3)};
+    struct spx_fs_root_v3 root = {.directory = open(argv[1], SPX_FS_DIRECTORY_FLAGS_V3), .name = argv[1]};
     if (root.directory < 0) {
         fprintf(stderr, "SEMAPRAX filesystem command: cannot open the directory: %s\n", strerror(errno));
         return 2;
@@ -284,6 +357,9 @@ int main(int argc, char **argv) {
         .write_atomic = SPX_FS_MAY_WRITE_V3 ? spx_fs_write_atomic_v3 : NULL,
         .write_atomic_checked = SPX_FS_MAY_WRITE_V3 ? spx_fs_write_atomic_checked_v3 : NULL,
         .settle = NULL,
+#ifdef SPX_FILESYSTEM_LIST_CHECKED_V3
+        .list_checked = SPX_FS_MAY_READ_V3 ? spx_fs_list_checked_v3 : NULL,
+#endif
     };
     struct spx_filesystem_command_result_v3 result;
     int ran = spx_run_filesystem_command_v3(&callbacks, &result);

@@ -221,6 +221,10 @@ impl FileProvider for FileReadAllowlist {
         self.deny(FileReadDenial::Scope)
     }
 
+    fn list_checked(&mut self, _: &[u8], _: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        self.deny(FileReadDenial::Scope)
+    }
+
     fn list(&mut self, _: &[u8], _: usize) -> Result<Vec<u8>, FileFailure> {
         self.deny(FileReadDenial::Scope)
     }

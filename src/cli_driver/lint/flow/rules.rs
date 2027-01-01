@@ -141,6 +141,7 @@ pub(in super::super) static INPUT: Rule = Rule {
         input(At::Host(Op::FileRead), "file_read"),
         input(At::Function("core.host.file-read-text"), "file_read_text"),
         input(At::Host(Op::FileList), "file_list"),
+        input(At::Host(Op::FileListChecked), "file_list_checked"),
         input(At::Host(Op::NetRecv), "net_recv"),
         input(At::Host(Op::HttpsGet), "https_get"),
         input(At::Host(Op::HttpsPost), "https_post"),
@@ -168,6 +169,12 @@ pub(in super::super) static INPUT: Rule = Rule {
         ),
         sink(At::Host(Op::FileStat), 0, "file_stat", "a file path"),
         sink(At::Host(Op::FileList), 0, "file_list", "a file path"),
+        sink(
+            At::Host(Op::FileListChecked),
+            0,
+            "file_list_checked",
+            "a file path",
+        ),
         sink(
             At::Host(Op::FileCreateDir),
             0,

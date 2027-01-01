@@ -876,6 +876,7 @@ fn byte_capacity_expression_in(
                             call.operation,
                             ResolvedHostCommandOperation::FileRead
                                 | ResolvedHostCommandOperation::FileList
+                                | ResolvedHostCommandOperation::FileListChecked
                         ) {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),

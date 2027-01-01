@@ -120,6 +120,11 @@ pub trait FileProvider {
     fn list(&mut self, _path: &[u8], _max: usize) -> Result<Vec<u8>, FileFailure> {
         Err(FileFailure::AuthorityDenied)
     }
+    /// Returns absence only for a positively classified ordinary unavailable entry.
+    /// Policy denials, invalid paths, capacity and provider failures stay errors.
+    fn list_checked(&mut self, _path: &[u8], _max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        Err(FileFailure::AuthorityDenied)
+    }
     fn create_dir(&mut self, _path: &[u8]) -> Result<usize, FileFailure> {
         Err(FileFailure::AuthorityDenied)
     }
@@ -199,6 +204,14 @@ impl FileProvider for ReadOnlyFileProvider<'_> {
             return Err(FileFailure::CapacityExceeded);
         }
         self.inner.list(path, max)
+    }
+
+    fn list_checked(&mut self, path: &[u8], max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        self.admit(path, true)?;
+        if max > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        self.inner.list_checked(path, max)
     }
 
     fn write_new(&mut self, path: &[u8], _: &[u8]) -> Result<usize, FileFailure> {
@@ -453,6 +466,13 @@ impl FileProvider for FixtureFileProvider {
             out.push(0);
         }
         Ok(out)
+    }
+    fn list_checked(&mut self, path: &[u8], max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        match self.list(path, max) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(FileFailure::NotFound | FileFailure::InvalidFileType) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
     fn create_dir(&mut self, path: &[u8]) -> Result<usize, FileFailure> {
         validate_path(path)?;

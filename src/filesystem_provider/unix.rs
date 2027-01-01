@@ -21,10 +21,20 @@ const ATOMIC_TEMP_ATTEMPTS: usize = 64;
 /// Read/write operations close their transient descriptors on every exit.
 pub struct ScopedFileProvider {
     root: OwnedFd,
+    listing_root: ListingRoot,
     access: FileAccess,
     /// Whether `write_atomic` gives the new file the permission bits of the
     /// regular file it replaces. Without it every written file has 0600.
     keep_mode: bool,
+}
+
+// A removed directory on APFS may still report two links and open ".".
+// Recheck the granted name for checked listings only. A matching name is
+// never used for dispatch: all operations stay on the original descriptor.
+enum ListingRoot {
+    Absolute(std::path::PathBuf),
+    Child(OwnedFd, Vec<u8>),
+    Unnamed,
 }
 
 impl ScopedFileProvider {
@@ -33,9 +43,10 @@ impl ScopedFileProvider {
         if !root.is_absolute() {
             return Err(FileFailure::InvalidPath);
         }
-        let root = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
+        let held = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
         Ok(Self {
-            root,
+            root: held,
+            listing_root: ListingRoot::Absolute(root.to_owned()),
             access,
             keep_mode: false,
         })
@@ -46,9 +57,14 @@ impl ScopedFileProvider {
     /// links included, and the descriptor is the scope from then on.
     pub fn open_named(root: &Path, access: FileAccess) -> Result<Self, FileFailure> {
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NONBLOCK;
-        let root = fs::open(root, flags, Mode::empty()).map_err(io_failure)?;
+        let held = fs::open(root, flags, Mode::empty()).map_err(io_failure)?;
         Ok(Self {
-            root,
+            root: held,
+            listing_root: if root.is_absolute() {
+                ListingRoot::Absolute(root.to_owned())
+            } else {
+                ListingRoot::Unnamed
+            },
             access,
             keep_mode: true,
         })
@@ -60,6 +76,7 @@ impl ScopedFileProvider {
         let root = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
         Ok(Self {
             root,
+            listing_root: ListingRoot::Unnamed,
             access,
             keep_mode: false,
         })
@@ -156,6 +173,7 @@ impl ScopedFileProvider {
         .map_err(io_failure)?;
         Ok(Self {
             root,
+            listing_root: ListingRoot::Child(parent, name),
             access: self.access,
             keep_mode: self.keep_mode,
         })
@@ -297,36 +315,64 @@ impl FileProvider for ScopedFileProvider {
             )
             .map_err(io_failure)?
         };
-        let mut directory = fs::Dir::read_from(&directory).map_err(io_failure)?;
-        let mut names = Vec::new();
-        while let Some(entry) = directory.read() {
-            let entry = entry.map_err(io_failure)?;
-            let name = entry.file_name().to_bytes();
-            if name == b"." || name == b".." {
-                continue;
-            }
-            if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
-                return Err(FileFailure::IoFailure);
-            }
-            if names.len() >= 1024 {
-                return Err(FileFailure::CapacityExceeded);
-            }
-            names.push(name.to_vec());
+        list_directory(&directory, max)
+    }
+
+    fn list_checked(&mut self, path: &[u8], max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        if self.access == FileAccess::WriteOnly {
+            return Err(FileFailure::AuthorityDenied);
         }
-        names.sort();
-        let mut out = Vec::new();
-        for name in names {
-            let next = out
-                .len()
-                .checked_add(name.len() + 1)
-                .ok_or(FileFailure::CapacityExceeded)?;
-            if next > max {
-                return Err(FileFailure::CapacityExceeded);
-            }
-            out.extend_from_slice(&name);
-            out.push(0);
+        if !path.is_empty() {
+            validate_path(path)?;
         }
-        Ok(out)
+        if max > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        self.ensure_listing_root(&self.root)?;
+        let mut directory = rustix::io::dup(&self.root).map_err(io_failure)?;
+        if !path.is_empty() {
+            for part in path.split(|byte| *byte == b'/') {
+                // Only open directories. Classify NOTDIR after the failed open,
+                // without following a link or reopening the entry.
+                directory = match fs::openat(
+                    &directory,
+                    OsStr::from_bytes(part),
+                    directory_flags(),
+                    Mode::empty(),
+                ) {
+                    Ok(fd) => fd,
+                    Err(rustix::io::Errno::NOENT) => {
+                        self.ensure_listing_root(&directory)?;
+                        return Ok(None);
+                    }
+                    Err(error @ (rustix::io::Errno::NOTDIR | rustix::io::Errno::ACCESS)) => {
+                        let metadata = fs::statat(
+                            &directory,
+                            OsStr::from_bytes(part),
+                            fs::AtFlags::SYMLINK_NOFOLLOW,
+                        )
+                        .map_err(io_failure)?;
+                        // A policy or sandbox can also return EACCES. Only
+                        // recover a directory with no read bits set, or a
+                        // positively identified regular file after NOTDIR.
+                        let kind = FileType::from_raw_mode(metadata.st_mode);
+                        if error == rustix::io::Errno::ACCESS {
+                            if kind != FileType::Directory || metadata.st_mode & 0o444 != 0 {
+                                return Err(FileFailure::AuthorityDenied);
+                            }
+                        } else if kind != FileType::RegularFile {
+                            return Err(FileFailure::InvalidFileType);
+                        }
+                        self.ensure_listing_root(&directory)?;
+                        return Ok(None);
+                    }
+                    Err(error) => return Err(io_failure(error)),
+                };
+            }
+        }
+        let bytes = list_directory(&directory, max)?;
+        self.ensure_listing_root(&directory)?;
+        Ok(Some(bytes))
     }
 
     fn create_dir(&mut self, path: &[u8]) -> Result<usize, FileFailure> {
@@ -514,6 +560,32 @@ impl FileProvider for ScopedFileProvider {
     }
 }
 
+impl ScopedFileProvider {
+    fn ensure_listing_root(&self, directory: &OwnedFd) -> Result<(), FileFailure> {
+        let held = fs::fstat(&self.root).map_err(io_failure)?;
+        let named = match &self.listing_root {
+            ListingRoot::Absolute(path) => {
+                fs::statat(&self.root, path.as_path(), fs::AtFlags::SYMLINK_NOFOLLOW)
+            }
+            ListingRoot::Child(parent, name) => fs::statat(
+                parent,
+                OsStr::from_bytes(name),
+                fs::AtFlags::SYMLINK_NOFOLLOW,
+            ),
+            ListingRoot::Unnamed => return Err(FileFailure::AuthorityDenied),
+        }
+        .map_err(|_| FileFailure::IoFailure)?;
+        if held.st_dev != named.st_dev
+            || held.st_ino != named.st_ino
+            || held.st_nlink == 0
+            || fs::fstat(directory).map_err(io_failure)?.st_nlink == 0
+        {
+            return Err(FileFailure::IoFailure);
+        }
+        Ok(())
+    }
+}
+
 fn directory_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK
 }
@@ -526,4 +598,37 @@ fn io_failure(error: rustix::io::Errno) -> FileFailure {
         rustix::io::Errno::LOOP | rustix::io::Errno::NOTDIR => FileFailure::InvalidFileType,
         _ => FileFailure::IoFailure,
     }
+}
+
+fn list_directory(directory: &OwnedFd, max: usize) -> Result<Vec<u8>, FileFailure> {
+    let mut directory = fs::Dir::read_from(directory).map_err(io_failure)?;
+    let mut names = Vec::new();
+    while let Some(entry) = directory.read() {
+        let entry = entry.map_err(io_failure)?;
+        let name = entry.file_name().to_bytes();
+        if name == b"." || name == b".." {
+            continue;
+        }
+        if name.is_empty() || name.contains(&0) || name.contains(&b'/') {
+            return Err(FileFailure::IoFailure);
+        }
+        if names.len() >= 1024 {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        names.push(name.to_vec());
+    }
+    names.sort();
+    let mut out = Vec::new();
+    for name in names {
+        let next = out
+            .len()
+            .checked_add(name.len() + 1)
+            .ok_or(FileFailure::CapacityExceeded)?;
+        if next > max {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        out.extend_from_slice(&name);
+        out.push(0);
+    }
+    Ok(out)
 }

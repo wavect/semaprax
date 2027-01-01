@@ -42,6 +42,7 @@ fn lint_input_names_every_source_at_every_destination() {
         ("stdin_read", "let raw = stdin_read(); let input = bytes_as_slice(raw);"),
         ("file_read", "let raw = file_read(data, 1usize, 64usize); let input = bytes_as_slice(raw);"),
         ("file_list", "let raw = file_list(data, 1usize, 64usize); let input = bytes_as_slice(raw);"),
+        ("file_list_checked", "let raw = file_list_checked(data, 1usize, 64usize); let input = bytes_as_slice(raw);"),
         ("net_recv", "let handle = net_connect(host, 80usize); let raw = net_recv(handle, 64usize); let input = bytes_as_slice(raw);"),
         ("https_get", "let raw = https_get(host, 64usize); let input = bytes_as_slice(raw);"),
         ("https_post", "let raw = https_post(host, data, 64usize); let input = bytes_as_slice(raw);"),
@@ -57,6 +58,11 @@ fn lint_input_names_every_source_at_every_destination() {
             "file_list",
             "a file path",
             "file_list(input, 1usize, 8usize)",
+        ),
+        (
+            "file_list_checked",
+            "a file path",
+            "file_list_checked(input, 1usize, 8usize)",
         ),
         (
             "file_create_dir",

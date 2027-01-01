@@ -126,6 +126,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     | Operation::FileWriteNew
                     | Operation::FileStat
                     | Operation::FileList
+                    | Operation::FileListChecked
                     | Operation::FileCreateDir
                     | Operation::FileRemove
                     | Operation::FileWriteAtomic
@@ -459,6 +460,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ));
         }
         let name = ops::name(call.operation);
+        if call.operation == Operation::FileListChecked
+            && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
+        {
+            return Err(backend_error(format!(
+                "{name} requires the native filesystem v3 command profile"
+            )));
+        }
         if call.args.len() != ops::arity(call.operation) {
             return Err(backend_error(format!("{name} arity disagrees with HIR")));
         }
@@ -510,6 +518,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     "spx_host_file_list_v2"
                 }
             }
+            Operation::FileListChecked => "spx_host_file_list_checked_v3",
             Operation::FileCreateDir => {
                 if self.output_profile == NativeOutputProfile::FilesystemCommandIoV3 {
                     "spx_host_file_create_dir_v3"
@@ -535,7 +544,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             _ => unreachable!("filesystem operation membership was checked above"),
         };
         let arguments = staged.join(", ");
-        if matches!(call.operation, Operation::FileRead | Operation::FileList) {
+        if matches!(
+            call.operation,
+            Operation::FileRead | Operation::FileList | Operation::FileListChecked
+        ) {
             let plan = self
                 .bytes_plan
                 .ok_or_else(|| backend_error("filesystem owned result has no cleanup plan"))?;

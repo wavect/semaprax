@@ -264,7 +264,7 @@ pub(crate) fn validate_operation_profile(
     ) {
         if saw_filesystem_v3 && profile != CommandOperationProfile::FilesystemV3 {
             return Err(profile_error(
-                "checked filesystem publication outcomes require Filesystem I/O v3",
+                "checked filesystem outcomes require Filesystem I/O v3",
             ));
         }
         if saw_filesystem_v2
@@ -687,7 +687,9 @@ pub(crate) const fn admitted_in_while(op: ResolvedHostCommandOperation) -> bool 
         ResolvedHostCommandOperation::StdinRead | ResolvedHostCommandOperation::StderrWrite => {
             false
         }
-        ResolvedHostCommandOperation::FileRead | ResolvedHostCommandOperation::FileList => false,
+        ResolvedHostCommandOperation::FileRead
+        | ResolvedHostCommandOperation::FileList
+        | ResolvedHostCommandOperation::FileListChecked => false,
         ResolvedHostCommandOperation::FileWriteNew
         | ResolvedHostCommandOperation::FileStat
         | ResolvedHostCommandOperation::FileCreateDir

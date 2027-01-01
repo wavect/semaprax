@@ -619,6 +619,7 @@ pub enum ResolvedHostCommandOperation {
     ClockRead,
     HostRandomBytes,
     HostUuidV4,
+    FileListChecked,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

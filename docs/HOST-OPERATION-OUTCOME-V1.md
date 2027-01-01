@@ -8,6 +8,10 @@ Audience: reviewers deciding whether to admit this profile, the implementing
 agent once admitted, and anyone hitting issue #228's gap in the meantime
 (directly: issue #123/#124's catalog-normalizer follow-on).
 
+The [checked directory listing](PROJECT-MANIFEST-V19.md#checked-directory-listing)
+also uses the v3 profile. It returns an availability flag and owned listing bytes through `std.fs`.
+The publication rules below apply to atomic writes.
+
 ## Why this exists
 
 Issue #228 addresses a limitation of the legacy host-operation route:

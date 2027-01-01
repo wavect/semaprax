@@ -1,7 +1,7 @@
 # Project Manifest v19: Filesystem I/O v3
 
 Status: **implemented with local conformance.** Project v19 admits the private
-`filesystem-io.v3` profile and its checked atomic-write route.
+`filesystem-io.v3` profile with checked atomic writes and directory listings.
 
 Audience: compiler, project-tooling, and standard-library contributors.
 
@@ -68,6 +68,66 @@ The physical provider reports `1` for pre-commit failure, `2` only for rename
 including cleanup failure after that success. These outcomes make no
 filesystem durability claim. The authoritative rename contract is the
 [POSIX `rename()` specification](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html).
+
+## Checked directory listing
+
+Use `std.fs.list-checked` to skip an ordinary unavailable directory and
+continue with another path. The function takes an owned `Path` and a byte
+limit, uses `fs.read` and returns a `Listing` record. Import both
+`std.path.value.path` and `std.fs.listing` as types. Use `match own` to take
+the flag and owned `data: Bytes` together. The [discovery example](../tests/project/standard_library/filesystem_v3_sources/list.spx)
+visits three directories in order.
+
+| Result | Meaning |
+| --- | --- |
+| `available = false`, zero bytes | The provider positively classified an unavailable entry within its scope. |
+| `available = true`, zero bytes | The directory exists and is empty. |
+| `available = true`, nonempty data | Immediate names in unsigned byte order, each terminated by NUL. |
+| Filesystem failure | The command stops. No later directory is visited. |
+
+The primitive `file_list_checked(path, length, max)` returns owned bytes.
+Its stable ID is `core.host.file-list-checked`. The arguments, root path,
+listing validation, bounds and limits follow [v2](FILESYSTEM-IO-V2.md).
+One call reserves one operation and the greater of one byte and `max`
+before validation or provider dispatch. The provider receives the original
+limit, including zero. The one-byte result `[0]` encodes absence. An ordinary
+listing cannot encode a nameless entry, so a provider returning those bytes
+as a successful listing fails validation. The library consumes the marker
+before returning a record. The graph records this distinction
+in `filesystem.checked_list`. The existing `file_list` still stops on errors.
+
+### Providers and policy
+
+Rust providers implement `FileProvider::list_checked` and return
+`Ok(None)` for absence. The default denies access. The native callback
+`list_checked` follows `settle` in the v3 table when needed. The equivalent
+Core Wasm import `env.spx_filesystem_list_checked_v3` follows the checked
+write import and has the five `i32` arguments of the v2 listing. Both use
+private return code 8 with an untouched output for absence. A contradictory
+output or unknown code fails with I/O status 5. Status zero supplies a
+canonical listing, subject to the usual ownership and capacity checks.
+All seven ordinary filesystem status codes remain failures, even code 2
+from a provider unable to classify the missing entry.
+
+On Unix, the scoped provider opens directories relative to held descriptors
+with link following disabled. A missing component can yield absence. After
+a refused open, a no-follow metadata lookup may identify a regular file
+or a directory with no read bits after `EACCES`. This observation never
+authorizes a second open. It observes the entry at classification time.
+Links, special files, ambiguous permission errors, unlinked roots and
+errors during enumeration fail closed. Checked listing compares the granted
+root name with the held descriptor before dispatch and again before publishing
+a listing or absence. An unlinked directory on macOS can still have a positive
+link count. A missing or replaced name therefore fails even when that count
+looks valid. No absolute host path is returned.
+
+A host must enforce its own directory grants before classifying absence.
+The read-only command allowlist still refuses listing. A list grant has
+independent scope, call and returned-byte limits. No provider gains access
+from a Wasm import or a manifest alone. The local process provider cannot
+classify an external sandbox's hidden policy decisions. Hosted operators
+must supply a provider that distinguishes denials, or leave this operation
+disabled.
 
 ## Native executable
 

@@ -124,7 +124,7 @@ impl Evaluator<'_> {
         match call.operation {
             Op::FileRead => self.note_attempt(Attempt::FileRead),
             Op::FileStat => self.note_attempt(Attempt::FileStat),
-            Op::FileList => self.note_attempt(Attempt::FileList),
+            Op::FileList | Op::FileListChecked => self.note_attempt(Attempt::FileList),
             _ => {}
         }
         let state = self
@@ -135,16 +135,19 @@ impl Evaluator<'_> {
         state.provider.attempt(match call.operation {
             Op::FileRead => FileOperation::Read,
             Op::FileStat => FileOperation::Stat,
-            Op::FileList => FileOperation::List,
+            Op::FileList | Op::FileListChecked => FileOperation::List,
             Op::FileWriteNew => FileOperation::WriteNew,
             _ => FileOperation::OtherWrite,
         });
         match (call.operation, values.as_slice()) {
             (
-                Op::FileRead | Op::FileList,
+                Op::FileRead | Op::FileList | Op::FileListChecked,
                 [Value::BorrowedSlice(path), Value::Usize(length), Value::Usize(max)],
             ) => {
-                state.reserve(*max)?;
+                // The unavailable marker takes one byte even on a zero-limit call.
+                let checked = call.operation == Op::FileListChecked;
+                let charge = if checked { (*max).max(1) } else { *max };
+                state.reserve(charge)?;
                 let path =
                     prefix(path.bytes(), *length).map_err(|_| failure(FileFailure::InvalidPath))?;
                 if !(path.is_empty() && ops::permits_root(call.operation)) {
@@ -162,23 +165,34 @@ impl Evaluator<'_> {
                 }
                 let reserved_payload = self
                     .allocated_byte_payload
-                    .checked_add(*max)
+                    .checked_add(charge)
                     .ok_or_else(|| failure(FileFailure::CapacityExceeded))?;
                 if reserved_payload > crate::byte_data_capacity::MAX_OWNED_BYTE_PAYLOAD_BYTES {
                     return Err(failure(FileFailure::CapacityExceeded));
                 }
-                let bytes = if call.operation == Op::FileList {
-                    state.provider.list(path, *max as usize)
+                let response = if checked {
+                    state.provider.list_checked(path, *max as usize)
+                } else if call.operation == Op::FileList {
+                    state.provider.list(path, *max as usize).map(Some)
                 } else {
-                    state.provider.read(path, *max as usize)
+                    state.provider.read(path, *max as usize).map(Some)
                 }
                 .map_err(failure)?;
-                if call.operation == Op::FileList {
-                    ops::validate_listing(&bytes).map_err(failure)?;
-                }
-                if bytes.len() as u64 > *max {
-                    return Err(failure(FileFailure::CapacityExceeded));
-                }
+                let bytes = if let Some(bytes) = response {
+                    if call.operation == Op::FileList {
+                        ops::validate_listing(&bytes).map_err(failure)?;
+                    }
+                    if bytes.len() as u64 > *max {
+                        return Err(failure(FileFailure::CapacityExceeded));
+                    }
+                    if checked {
+                        ops::validate_listing(&bytes).map_err(failure)?;
+                    }
+                    bytes
+                } else {
+                    // A canonical nonempty directory listing is at least two bytes.
+                    vec![0]
+                };
                 self.next_byte_allocation = next;
                 self.allocated_byte_payload += bytes.len() as u64;
                 if state.grows_steps {

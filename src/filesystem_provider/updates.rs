@@ -373,6 +373,37 @@ impl FileProvider for FileUpdates {
         result
     }
 
+    fn list_checked(&mut self, path: &[u8], max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        let (index, rest) = self.admit(FileOperation::List, path)?;
+        if max > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        let usage = self.usage(FileOperation::List);
+        let limit = max.min(usage.max_bytes - usage.bytes);
+        let result = match &mut self.list {
+            Some(scope) => scope.directories[index].1.list_checked(rest, limit),
+            None => Err(FileFailure::AuthorityDenied),
+        };
+        match &result {
+            Err(FileFailure::InvalidFileType) => {
+                return self.deny(FileOperation::List, FileUpdateReason::Scope);
+            }
+            Err(FileFailure::CapacityExceeded) if limit < max => {
+                return self.deny(FileOperation::List, FileUpdateReason::Bytes);
+            }
+            _ => {}
+        }
+        charge(
+            &mut self.list,
+            result
+                .as_ref()
+                .ok()
+                .and_then(Option::as_ref)
+                .map_or(0, Vec::len),
+        );
+        result
+    }
+
     /// Stage one new file. Its name stays absent until `finish` publishes it.
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
         let (index, rest) = self.admit(FileOperation::WriteNew, path)?;
@@ -459,6 +490,10 @@ impl FileProvider for GrantedFiles<'_> {
 
     fn list(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         self.updates()?.list(path, max)
+    }
+
+    fn list_checked(&mut self, path: &[u8], max: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+        self.updates()?.list_checked(path, max)
     }
 
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {

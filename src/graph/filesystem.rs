@@ -150,6 +150,7 @@ pub(super) fn graph_json(
         &format!("{{\"schema\":{}", quote_json(graph_schema(program)?)),
     );
     let mut calls = Vec::new();
+    let mut checked_list = false;
     for function in program
         .functions
         .iter()
@@ -161,6 +162,8 @@ pub(super) fn graph_json(
         hir::function_value::walk(function, |expression| {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
                 if crate::filesystem_ops::is_filesystem(call.operation) {
+                    checked_list |=
+                        call.operation == hir::ResolvedHostCommandOperation::FileListChecked;
                     calls.push(json!({"function":function.id.as_str(),"expression":expression.id.as_str(),"operation":crate::filesystem_ops::id(call.operation),"effect":crate::filesystem_ops::effect(call.operation),"status_domain":crate::filesystem_ops::STATUS_DOMAIN,"status_codes":crate::filesystem_ops::STATUS_CODES}));
                 }
             }
@@ -186,6 +189,19 @@ pub(super) fn graph_json(
         facts["checked_atomic_outcomes"] = json!([0, 1, 2]);
         facts["accounting"] =
             json!("reserve-read-or-list-max-write-length-before-dispatch-no-refund");
+    }
+    if checked_list {
+        facts["root_path_operations"] = json!([
+            "core.host.file-stat",
+            "core.host.file-list",
+            "core.host.file-list-checked"
+        ]);
+        facts["checked_list"] = json!({
+            "unavailable": [0],
+            "present": "canonical-listing-including-empty",
+            "reservation": "max-of-one-and-requested-limit-before-dispatch-no-refund",
+            "provider_failure": "sticky"
+        });
     }
     graph.pop();
     Ok(format!(

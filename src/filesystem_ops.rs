@@ -28,7 +28,7 @@ pub(crate) const MAX_PATH_BYTES: u64 = crate::filesystem_provider::MAX_PATH_BYTE
 pub(crate) const MAX_FILE_BYTES: u64 = crate::filesystem_provider::MAX_FILE_BYTES as u64;
 pub(crate) const MAX_TOTAL_BYTES: u64 = crate::filesystem_provider::MAX_TOTAL_BYTES as u64;
 pub(crate) const MAX_OPERATIONS: u64 = crate::filesystem_provider::MAX_OPERATIONS as u64;
-pub(crate) const OPERATIONS: [Op; 8] = [
+pub(crate) const OPERATIONS: [Op; 9] = [
     Op::FileRead,
     Op::FileWriteNew,
     Op::FileStat,
@@ -37,9 +37,33 @@ pub(crate) const OPERATIONS: [Op; 8] = [
     Op::FileRemove,
     Op::FileWriteAtomic,
     Op::FileWriteAtomicChecked,
+    Op::FileListChecked,
 ];
+pub(crate) fn program_uses_list_checked(program: &crate::hir::ResolvedProgram) -> bool {
+    program
+        .functions
+        .iter()
+        .chain(
+            program
+                .function_instances
+                .iter()
+                .map(|instance| &instance.function),
+        )
+        .any(|function| {
+            let mut found = false;
+            crate::hir::function_value::walk(function, |expression| {
+                found |= matches!(
+                    &expression.kind,
+                    crate::hir::ResolvedExprKind::HostCommandCall(call)
+                        if call.operation
+                            == crate::hir::ResolvedHostCommandOperation::FileListChecked
+                );
+            });
+            found
+        })
+}
 pub(crate) const fn is_v3(op: Op) -> bool {
-    matches!(op, Op::FileWriteAtomicChecked)
+    matches!(op, Op::FileWriteAtomicChecked | Op::FileListChecked)
 }
 pub(crate) const fn is_v2(op: Op) -> bool {
     matches!(
@@ -48,7 +72,7 @@ pub(crate) const fn is_v2(op: Op) -> bool {
     )
 }
 pub(crate) const fn permits_root(op: Op) -> bool {
-    matches!(op, Op::FileStat | Op::FileList)
+    matches!(op, Op::FileStat | Op::FileList | Op::FileListChecked)
 }
 pub(crate) const fn is_filesystem(op: Op) -> bool {
     matches!(op, Op::FileRead | Op::FileWriteNew) || is_v2(op) || is_v3(op)
@@ -71,6 +95,7 @@ pub(crate) const fn name(op: Op) -> &'static str {
         Op::FileRead => READ_NAME,
         Op::FileStat => "file_stat",
         Op::FileList => "file_list",
+        Op::FileListChecked => "file_list_checked",
         Op::FileCreateDir => "file_create_dir",
         Op::FileRemove => "file_remove",
         Op::FileWriteAtomic => "file_write_atomic",
@@ -84,6 +109,7 @@ pub(crate) const fn id(op: Op) -> &'static str {
         Op::FileRead => READ_ID,
         Op::FileStat => "core.host.file-stat",
         Op::FileList => "core.host.file-list",
+        Op::FileListChecked => "core.host.file-list-checked",
         Op::FileCreateDir => "core.host.file-create-dir",
         Op::FileRemove => "core.host.file-remove",
         Op::FileWriteAtomic => "core.host.file-write-atomic",
@@ -94,7 +120,7 @@ pub(crate) const fn id(op: Op) -> &'static str {
 }
 pub(crate) const fn effect(op: Op) -> &'static str {
     match op {
-        Op::FileRead | Op::FileStat | Op::FileList => READ_EFFECT,
+        Op::FileRead | Op::FileStat | Op::FileList | Op::FileListChecked => READ_EFFECT,
         Op::FileWriteNew
         | Op::FileCreateDir
         | Op::FileRemove
@@ -105,7 +131,7 @@ pub(crate) const fn effect(op: Op) -> &'static str {
 }
 pub(crate) const fn arity(op: Op) -> usize {
     match op {
-        Op::FileRead | Op::FileList => 3,
+        Op::FileRead | Op::FileList | Op::FileListChecked => 3,
         Op::FileWriteNew | Op::FileWriteAtomic | Op::FileWriteAtomicChecked => 4,
         Op::FileStat | Op::FileCreateDir | Op::FileRemove => 2,
         _ => panic!("not a filesystem operation"),
@@ -113,7 +139,7 @@ pub(crate) const fn arity(op: Op) -> usize {
 }
 pub(crate) const fn ast_return_type(op: Op) -> Type {
     match op {
-        Op::FileRead | Op::FileList => Type::Bytes,
+        Op::FileRead | Op::FileList | Op::FileListChecked => Type::Bytes,
         Op::FileWriteNew
         | Op::FileStat
         | Op::FileCreateDir
@@ -125,7 +151,7 @@ pub(crate) const fn ast_return_type(op: Op) -> Type {
 }
 pub(crate) const fn return_type(op: Op) -> ResolvedType {
     match op {
-        Op::FileRead | Op::FileList => ResolvedType::Bytes,
+        Op::FileRead | Op::FileList | Op::FileListChecked => ResolvedType::Bytes,
         Op::FileWriteNew
         | Op::FileStat
         | Op::FileCreateDir
@@ -137,7 +163,7 @@ pub(crate) const fn return_type(op: Op) -> ResolvedType {
 }
 pub(crate) const fn result_ownership(op: Op) -> OwnershipMode {
     match op {
-        Op::FileRead | Op::FileList => OwnershipMode::Own,
+        Op::FileRead | Op::FileList | Op::FileListChecked => OwnershipMode::Own,
         Op::FileWriteNew
         | Op::FileStat
         | Op::FileCreateDir

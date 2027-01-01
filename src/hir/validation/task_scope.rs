@@ -50,6 +50,8 @@ pub(super) fn authenticate(
             Err(invalid())
         };
     }
+    // A scope is pure in every row or an HTTP scope in every row.
+    let mut http = None;
     for (index, statement) in statements.iter().enumerate() {
         let ResolvedExprKind::Call {
             callee,
@@ -61,6 +63,24 @@ pub(super) fn authenticate(
             return Err(invalid());
         };
         let target = validator.functions.get(callee).ok_or_else(invalid)?;
+        let effectful = !target.effects.is_empty();
+        if *http.get_or_insert(effectful) != effectful {
+            return Err(invalid());
+        }
+        if effectful {
+            if http_row(target.effects.as_slice())
+                && type_arguments.is_empty()
+                && args.is_empty()
+                && target.params.is_empty()
+                && target.yields.is_none()
+                && target.return_type == ResolvedType::Bool
+                && statement.value().ty == ResolvedType::Bool
+                && statement.value().ownership == OwnershipMode::Value
+            {
+                continue;
+            }
+            return Err(invalid());
+        }
         if !type_arguments.is_empty()
             || !target.effects.is_empty()
             || target.yields.is_some()
@@ -109,6 +129,19 @@ pub(super) fn authenticate(
         }
         _ => Err(invalid()),
     }
+}
+
+/// The one effect row a task target may declare: `network.http`, alone or
+/// beside the provider mode that restricts it. Such a target takes nothing
+/// and returns `bool`, so its rows are independent and `join` may name any.
+/// This admits the shape only. Ordinary call validation still checks the
+/// caller's effects, and no backend may run these calls on a worker.
+fn http_row(effects: &[String]) -> bool {
+    let http = crate::network_io_ops::NETWORK_HTTP_EFFECT;
+    effects.iter().any(|effect| effect == http)
+        && effects.iter().all(|effect| {
+            effect == http || effect == crate::source_verify::provider_mode::HTTP_RECORDED
+        })
 }
 
 /// The one task scope that moves an owner: three pure single-argument calls

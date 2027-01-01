@@ -9,6 +9,7 @@
 
 mod checked;
 pub mod collection;
+pub mod io;
 pub mod mailbox;
 pub mod pipeline;
 

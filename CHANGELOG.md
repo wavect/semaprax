@@ -1,3 +1,8 @@
+## HTTP task batches
+
+- [Authorize independent GET tasks](docs/TASK-HTTP-V1.md) from Rust with a
+  shared deadline, per-child limits, cancellation and recorded replies (#4151).
+
 ## Ordered collections
 
 - [Map owned buffers and fold the results](docs/ORDERED-COLLECTIONS-V1.md)

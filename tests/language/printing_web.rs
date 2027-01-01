@@ -1173,6 +1173,8 @@ mod remainders;
 mod row_vectors;
 #[path = "printing_web/collection.rs"]
 mod collection;
+#[path = "printing_web/http_tasks.rs"]
+mod http_tasks;
 #[path = "printing_web/pipeline.rs"]
 mod pipeline;
 #[path = "printing_web/native_task_graph.rs"]

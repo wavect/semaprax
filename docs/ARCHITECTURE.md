@@ -3377,6 +3377,11 @@ as pipeline stages in `src/structured_tasks/checked.rs`. The collection
 engine assigns whole owners to scoped workers, selects failures by input
 index and publishes a complete ordered vector. Reduction stays sequential.
 
+[HTTP task batches](TASK-HTTP-V1.md) in `src/structured_tasks/io.rs` reserve
+per-child GET slots and reply bytes before dispatch. The admission module
+checks the wrapper and the provider module narrows grants at each hosted
+interpreter call. A live transport is an explicit host trust boundary.
+
 For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking

@@ -1124,6 +1124,7 @@ macro_rules! verifier_source_inventory {
                 include_str!("../../../../../src/source_verify/iterative.rs"),include_str!("../../../../../src/source_verify/iterative/effectful_callback.rs"),
                 "\n",
                 include_str!("../../../../../src/source_verify/iterative/blocks.rs"),
+                include_str!("../../../../../src/source_verify/iterative/blocks/http_tasks.rs"),
                 "\n",
                 include_str!("../../../../../src/source_verify/iterative/calls.rs"),
                 include_str!("../../../../../src/source_verify/iterative/calls/calls_before_components.rs"),

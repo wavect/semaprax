@@ -66,6 +66,13 @@ this schedule. Native code can overlap eligible calls as described below.
 The [native pair](SCOPED-PAIR-V1.md) and the [scripted model](SCOPED-TASKS-V1.md)
 have their own execution rules.
 
+## Independent HTTP calls
+
+[HTTP task scopes](TASK-HTTP-V1.md) contain only zero-argument Boolean
+functions declaring `network.http` and optionally its recorded mode.
+The Rust host may explicitly authorize overlapping GETs with a shared
+deadline, per-child grants and bounded reservations.
+
 ## Browser workers
 
 The [opt-in Project generator](../scripts/web_tasks/README.md) dispatches

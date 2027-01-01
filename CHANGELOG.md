@@ -9701,6 +9701,27 @@ format: `Unreleased` then release buckets, grouped by impact.
 
 ## Unreleased
 
+## 0.16.0 — 2027-01-01
+
+### Language and Projects
+
+- Analyze bounded nested records and additional scalar lists in property tests.
+- Add checked callback effect rows and finite callback choices.
+- Inspect joined Project graphs and explicit property-test instances.
+
+### Web and packages
+
+- Use create tickets to check whether a lost Web response committed a draft.
+- Clear expired session views and fence late reads and writes.
+- Search a pinned source catalog, review an update, and check its effect on consumers before publication.
+- Declare a minimum compiler version in table manifests.
+
+### Tooling and verification
+
+- Set up a Project skill for Codex or Claude Code.
+- Expand source-audit coverage to follow the new verifier and CLI submodules.
+- Preserve the existing native callback authority checks and replay both historical artifact manifests.
+
 ## 0.15.0 — 2026-12-30
 
 ### Language and execution

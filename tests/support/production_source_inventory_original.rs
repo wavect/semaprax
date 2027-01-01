@@ -587,7 +587,10 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "c17c86fd34bd6175a70ebe8e587b9f64966f20b7fb8ac583231e409c8348408a";
+    const ACTUAL_SHA: &str = "89d05498154721ad78ac1a5b4430567ba59b169c365cf28def049b0405916cf7";
+    const RELEASE_SHA: &str = "cf846d5495a35e5859e01f78159eefd21505494c845e4940cc9212f877f1d3ac";
+    const TERMINAL_SHA: &str = "067b86daed5cf6f999b7ce03f5032e2e3ba4bf28e11cbc02452dec062c8af8de";
+    const PRE_016_SHA: &str = "c17c86fd34bd6175a70ebe8e587b9f64966f20b7fb8ac583231e409c8348408a";
     const PRE_015_SHA: &str = "58847aa1f403306694c0051ef0873ed7c53a3669540c79c399caf7d2fa59380f";
     const PRE_PLAYGROUND_SHA: &str = "058b1f93a3483214a70ee90257f8ff2131ec7623ca0b72675f28796eb422006d";
     const PRE_014_SHA: &str = "50f31eaa718b1c79562e88144dd00d01056a74613482627b33aee9f3f0d43a20";
@@ -624,12 +627,25 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
     let version = r#"version = "0.11.0""#;
-    let release_version = r#"version = "0.15.0""#;
+    let release_version = r#"version = "0.16.0""#;
+    let v015 = r#"version = "0.15.0""#;
     let current_version = r#"version = "0.14.0""#;
     let v013 = r#"version = "0.13.0""#;
     let v012 = r#"version = "0.12.0""#;
     assert_eq!(ACTUAL.matches(release_version).count(), 1);
-    let pre_015 = ACTUAL.replacen(release_version, current_version, 1);
+    // The release and terminal changes came from different parents. Authenticate
+    // both whole manifests and require both inverse paths to reach the same base.
+    let with_terminal = r#"rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "process", "std", "stdio", "termios", "pty"] }"#;
+    let without_terminal = r#"rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std", "stdio"] }"#;
+    assert_eq!(ACTUAL.matches(with_terminal).count(), 1);
+    let release = ACTUAL.replacen(with_terminal, without_terminal, 1);
+    let terminal = ACTUAL.replacen(release_version, v015, 1);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(release.as_bytes()))), RELEASE_SHA);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(terminal.as_bytes()))), TERMINAL_SHA);
+    let pre_016 = release.replacen(release_version, v015, 1);
+    assert_eq!(terminal.replacen(with_terminal, without_terminal, 1), pre_016);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_016.as_bytes()))), PRE_016_SHA);
+    let pre_015 = pre_016.replacen(v015, current_version, 1);
     assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_015.as_bytes()))), PRE_015_SHA);
     // Reverse the native-only dependency move in original declaration order.
     // The full physical manifest is authenticated on both sides of this replay.
@@ -704,6 +720,9 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (release.as_str(), RELEASE_SHA),
+        (terminal.as_str(), TERMINAL_SHA),
+        (pre_016.as_str(), PRE_016_SHA),
         (pre_015.as_str(), PRE_015_SHA),
         (pre_playground.as_str(), PRE_PLAYGROUND_SHA),
         (pre_014.as_str(), PRE_014_SHA),
@@ -730,6 +749,20 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     };
     authenticate();
     result
+}
+
+#[test]
+fn manifest_replays_release_and_terminal_parents() {
+    for (length, sha256) in [
+        (4752, "89d05498154721ad78ac1a5b4430567ba59b169c365cf28def049b0405916cf7"),
+        (4725, "cf846d5495a35e5859e01f78159eefd21505494c845e4940cc9212f877f1d3ac"),
+        (4752, "067b86daed5cf6f999b7ce03f5032e2e3ba4bf28e11cbc02452dec062c8af8de"),
+        (4725, "c17c86fd34bd6175a70ebe8e587b9f64966f20b7fb8ac583231e409c8348408a"),
+    ] {
+        let input = current_manifest_source(&serde_json::json!({"length": length, "sha256": sha256}));
+        assert_eq!(input.len(), length);
+        assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(input.as_bytes()))), sha256);
+    }
 }
 
 fn current_source(path: &str, row: &serde_json::Value) -> String {
